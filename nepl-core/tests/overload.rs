@@ -14,7 +14,7 @@ fn stdlib_root() -> PathBuf {
         .join("stdlib")
 }
 
-fn typecheck_src_with_target(src: &str, target: CompileTarget) {
+fn typecheck_src_with_target(src: &str, target: CompileTarget) -> typecheck::TypeCheckResult {
     let mut loader = Loader::new(stdlib_root());
     let loaded = loader
         .load_inline(PathBuf::from("overload_regression.nepl"), src.to_string())
@@ -32,6 +32,7 @@ fn typecheck_src_with_target(src: &str, target: CompileTarget) {
     {
         panic!("typecheck failure: {:?}", checked.diagnostics);
     }
+    checked
 }
 
 fn diagnostics_for_src_with_target(
@@ -56,6 +57,126 @@ fn diagnostics_for_src_with_target(
 // - Function Name
 // - Argument Types
 // - Return Type
+
+fn nested_overload_source(consumer: &str, expression: &str, result: &str) -> String {
+    format!(
+        r#"
+#entry main
+#indent 4
+#target wasm
+#no_prelude
+
+fn read %fn i32 i32 \x: 41
+fn read %fn i32 bool \x: false
+{consumer}
+
+fn main %fn void i32 \void:
+    let v {expression}
+    {result}
+"#
+    )
+}
+
+#[test]
+fn nested_overload_uses_consumer_input_without_ascription() {
+    for expression in ["take read 1", "read 1 |> take", "1 |> read |> take"] {
+        let src = nested_overload_source(r"fn take %fn i32 i32 \x: x", expression, "v");
+        assert_eq!(run_main_i32(&src), 41, "{expression}");
+    }
+}
+
+#[test]
+fn nested_overload_filters_consumers_by_result_in_either_order() {
+    let int = r"fn take %fn i32 i32 \x: x";
+    let boolean = r"fn take %fn bool bool \x: x";
+    for consumer in [format!("{int}\n{boolean}"), format!("{boolean}\n{int}")] {
+        for (expression, result, expected) in [
+            ("%i32 take read 1", "v", 41),
+            ("%i32 read 1 |> take", "v", 41),
+            ("%bool take read 1", "if v 0 1", 1),
+            ("%bool read 1 |> take", "if v 0 1", 1),
+        ] {
+            let src = nested_overload_source(&consumer, expression, result);
+            assert_eq!(run_main_i32(&src), expected, "{expression}");
+        }
+    }
+}
+
+#[test]
+fn nested_overload_reports_ambiguity_when_consumers_disagree() {
+    let consumer = r"fn take %fn i32 i32 \x: x
+fn take %fn bool i32 \x: 0";
+    for expression in [
+        "take read 1",
+        "read 1 |> take",
+        "%i32 take read 1",
+        "%i32 read 1 |> take",
+    ] {
+        let src = nested_overload_source(consumer, expression, "v");
+        let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| { d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous) }),
+            "{expression}: {diagnostics:?}"
+        );
+    }
+}
+
+#[test]
+fn nested_overload_preserves_selected_calls_in_typed_hir() {
+    use nepl_core::ast::Effect;
+    use nepl_core::hir::{FuncRef, HirBody, HirExprKind};
+
+    let src = r#"
+#entry main
+#target wasm
+#no_prelude
+fn read %fn i32 bool \x: false
+fn read %fn i32 i32 \x: 41
+fn keep <.T> %fn .T .T \x: x
+fn main %fn void i32 \void:
+    let a %i32 keep read 1
+    let b %i32 read 1 |> keep
+    b
+"#;
+    let checked = typecheck_src_with_target(src, CompileTarget::Wasm);
+    let module = checked.module.expect("typed module");
+    let main = module
+        .functions
+        .iter()
+        .find(|f| f.origin_name == "main")
+        .unwrap();
+    let HirBody::Block(block) = &main.body else {
+        panic!("expected main block");
+    };
+    let i32_ty = checked.types.i32();
+    let mut calls = Vec::new();
+    for line in &block.lines[..2] {
+        let HirExprKind::Let { value, .. } = &line.expr.kind else {
+            panic!("expected let binding");
+        };
+        let mut expr = value.as_ref();
+        for (name, expected_args) in [("keep", vec![i32_ty]), ("read", vec![])] {
+            let HirExprKind::Call { callee, args } = &expr.kind else {
+                panic!("expected {name} call, got {expr:?}");
+            };
+            let FuncRef::User(symbol, type_args, def_id) = callee else {
+                panic!("expected user function");
+            };
+            let definition = module.functions.iter().find(|f| f.name == *symbol).unwrap();
+            assert_eq!(definition.origin_name, name);
+            assert_eq!(definition.effect, Effect::Pure);
+            assert_eq!(type_args, &expected_args);
+            assert!(checked.types.same_type(expr.ty, i32_ty));
+            assert_eq!(args.len(), 1);
+            assert!(checked.types.same_type(args[0].ty, i32_ty));
+            calls.push((symbol, def_id));
+            expr = &args[0];
+        }
+    }
+    assert_eq!(calls[..2], calls[2..]);
+}
 
 #[test]
 fn test_overload_cast_like() {

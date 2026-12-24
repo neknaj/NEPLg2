@@ -207,7 +207,7 @@ fn test_neplg21_expected_result_flows_through_generic_consumer_argument() {
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main %fn void i32 \void:
+fn main %impure fn void i32 \void:
     let v %Vec i32 unwrap_ok new
     free v;
     0
@@ -228,7 +228,7 @@ fn test_neplg21_block_result_flows_through_generic_consumer_argument() {
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main %fn void i32 \void:
+fn main %impure fn void i32 \void:
     let v %Vec i32:
         unwrap_ok new
         |> push 1
@@ -253,7 +253,7 @@ fn test_neplg21_expected_result_flows_through_outer_consumer_after_inner_args() 
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main %fn void i32 \void:
+fn main %impure fn void i32 \void:
     let v %Vec i32 unwrap_ok with_capacity 2
     free v;
     0
@@ -274,7 +274,7 @@ fn test_neplg21_block_pipe_result_flows_into_pending_segment_constructor() {
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main %fn void i32 \void:
+fn main %impure fn void i32 \void:
     let v %Vec i32:
         unwrap_ok with_capacity 2
         |> push 1

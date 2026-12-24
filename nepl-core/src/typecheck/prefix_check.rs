@@ -662,6 +662,10 @@ impl<'a> BlockChecker<'a> {
         let mut dropped = false;
         let mut last_expr: Option<HirExpr> = None;
         let mut pipe_pending: Option<Vec<StackEntry>> = None;
+        let last_pipe = expr
+            .items
+            .iter()
+            .rposition(|item| matches!(item, PrefixItem::Pipe(_)));
         // Expected type to apply once the annotated expression has produced
         // exactly one stack value above the depth where the expectation started.
         let mut pending_ascription: Option<TypeExpectation> =
@@ -687,6 +691,14 @@ impl<'a> BlockChecker<'a> {
                     *pending = None;
                 }
             }
+        }
+
+        // A pipe never consumes an enclosing let or set.
+        fn pipe_base_depth(stack: &[StackEntry], base_depth: usize) -> usize {
+            stack
+                .iter()
+                .rposition(|entry| entry.assign.is_some())
+                .map_or(base_depth, |pos| base_depth.max(pos + 1))
         }
 
         // pipe 直前でも、現在の引数式だけに付いた型注釈は次の pipe へ持ち越さない。
@@ -2158,18 +2170,14 @@ impl<'a> BlockChecker<'a> {
                         ));
                         continue;
                     }
-                    // Don't drain past any let/set binding on the stack.
-                    let default_pipe_base = stack
-                        .iter()
-                        .rposition(|e| e.assign.is_some())
-                        .map(|p| base_depth.max(p + 1))
-                        .unwrap_or(base_depth);
+                    let default_pipe_base = pipe_base_depth(stack, base_depth);
                     // A block or expression result expectation belongs to the
                     // whole pipe chain. Before the pipe target is known, the
                     // left segment may be underconstrained, so keep the full
                     // segment intact and let pipe injection reduce it with the
                     // target input or final expected type.
                     let pipe_base = if pending_ascription.is_some()
+                        && !self.pipe_source_needs_more_args(stack, default_pipe_base)
                         && !is_local_pending_ascription(
                             stack.as_slice(),
                             pending_ascription,
@@ -2203,7 +2211,12 @@ impl<'a> BlockChecker<'a> {
                             let Some(lowered_val) = self.reduce_pipe_pending_segment_with_target(
                                 pending,
                                 top,
-                                pending_ascription.map(|expectation| expectation.target()),
+                                pending_ascription
+                                    .filter(|expectation| {
+                                        expectation.applies_at_stack_len(stack.len())
+                                    })
+                                    .map(|expectation| expectation.target()),
+                                last_pipe.is_some_and(|pipe| pipe < idx),
                             ) else {
                                 self.diagnostics.push(type_error(
                                     TypeDiagnosticCode::PipeInvalid,
@@ -2291,8 +2304,12 @@ impl<'a> BlockChecker<'a> {
             // generic constructor selection from failing before the pipe target
             // can provide the correct input type.
             let defer_for_pipe_expected = next_is_pipe
-                && pending_ascription.is_some()
-                && !is_local_pending_ascription(stack.as_slice(), pending_ascription, base_depth);
+                && !is_local_pending_ascription(stack.as_slice(), pending_ascription, base_depth)
+                && (pending_ascription.is_some()
+                    || self.complete_overloaded_pipe_source(
+                        stack,
+                        pipe_base_depth(stack, base_depth),
+                    ));
             if !delay_overloaded_nullary && !defer_unresolved_overload && !defer_for_pipe_expected {
                 let mut pending_base =
                     pending_ascription.map(|expectation| expectation.base_depth());

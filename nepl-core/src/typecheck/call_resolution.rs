@@ -8,7 +8,7 @@ use crate::ast::{
 use crate::hir::{HirExpr, HirExprKind};
 use crate::types::{TypeId, TypeKind};
 
-use super::env::{Binding, BindingKind};
+use super::env::BindingKind;
 use super::traits::insert_substitution_mapping;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
@@ -220,39 +220,56 @@ impl<'a> BlockChecker<'a> {
         })
     }
 
-    fn unresolved_overload_argument_expectation(
+    /// Only the argument shape shared by all viable consumers can constrain
+    /// a nested call. Instantiate each signature separately so that a rejected
+    /// result cannot bind variables in the next candidate or the caller.
+    pub(super) fn overloaded_argument_expectation(
         &mut self,
-        bindings: &[Binding],
+        entry: &StackEntry,
         user_arg_idx: usize,
-    ) -> Option<TypeId> {
-        // An unresolved outer overload can still provide useful consumer-side
-        // evidence when all viable overloads agree on the current argument
-        // shape. This keeps nested producer inference type-directed without
-        // choosing the outer overload before its argument has been reduced.
+        expected_result: Option<TypeId>,
+    ) -> Option<(TypeId, bool)> {
+        let HirExprKind::Var(name) = &entry.expr.kind else {
+            return None;
+        };
+        let signatures = self
+            .env
+            .lookup_all_callables(name)
+            .into_iter()
+            .filter_map(|binding| match binding.kind {
+                BindingKind::Func { arity, .. } if user_arg_idx < arity => {
+                    Some((binding.ty, arity))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let concrete_result = expected_result.filter(|ty| self.is_concrete_type(*ty));
         let mut expected = None;
-        for binding in bindings {
-            let BindingKind::Func { arity, .. } = &binding.kind else {
+        let mut refined = false;
+        for (signature, arity) in signatures {
+            let (ty, _, _) = self.ctx.instantiate(signature);
+            let TypeKind::Function { params, result, .. } = self.ctx.get(ty) else {
                 continue;
             };
-            if user_arg_idx >= *arity {
-                continue;
+            let param_idx = params.len().checked_sub(arity)? + user_arg_idx;
+            let input = params[param_idx];
+            if let Some(target) = concrete_result {
+                let before = self.ctx.snapshot_type_var_bindings(input);
+                let checkpoint = self.ctx.checkpoint();
+                if self.ctx.unify(result, target).is_err() {
+                    self.ctx.rollback(checkpoint);
+                    continue;
+                }
+                self.ctx.commit(checkpoint);
+                refined |= before != self.ctx.snapshot_type_var_bindings(input);
             }
-            let TypeKind::Function { params, .. } = self.ctx.get(binding.ty) else {
-                continue;
-            };
-            let capture_len = params.len().saturating_sub(*arity);
-            let param_idx = capture_len + user_arg_idx;
-            let Some(param_ty) = params.get(param_idx).copied() else {
-                continue;
-            };
-            let param_ty = self.ctx.resolve_id(param_ty);
-            expected = match expected {
-                Some(current) => self.merge_expected_argument_type(current, param_ty),
-                None => Some(param_ty),
-            };
-            expected?;
+            let input = self.ctx.resolve_id(input);
+            expected = Some(match expected {
+                Some(current) => self.merge_expected_argument_type(current, input)?,
+                None => input,
+            });
         }
-        expected
+        expected.map(|input| (input, refined))
     }
 
     pub(super) fn merge_expected_argument_type(
@@ -358,16 +375,12 @@ impl<'a> BlockChecker<'a> {
                     continue;
                 }
                 let user_arg_idx = inner_pos - (j + 1);
-                let HirExprKind::Var(name) = &stack[j].expr.kind else {
-                    continue;
-                };
-                let bindings = self
-                    .env
-                    .lookup_all_callables(name)
-                    .into_iter()
-                    .cloned()
-                    .collect::<Vec<_>>();
-                return self.unresolved_overload_argument_expectation(&bindings, user_arg_idx);
+                let expected_result = expected
+                    .filter(|expectation| expectation.base_depth() == j)
+                    .map(|expectation| expectation.target());
+                return self
+                    .overloaded_argument_expectation(&stack[j], user_arg_idx, expected_result)
+                    .map(|(input, _)| input);
             }
             if !stack[j].auto_call {
                 continue;
@@ -453,16 +466,9 @@ impl<'a> BlockChecker<'a> {
                     continue;
                 }
                 let user_arg_idx = inner_pos - (j + 1);
-                let HirExprKind::Var(name) = &stack[j].expr.kind else {
-                    continue;
-                };
-                let bindings = self
-                    .env
-                    .lookup_all_callables(name)
-                    .into_iter()
-                    .cloned()
-                    .collect::<Vec<_>>();
-                return self.unresolved_overload_argument_expectation(&bindings, user_arg_idx);
+                return self
+                    .overloaded_argument_expectation(&stack[j], user_arg_idx, None)
+                    .map(|(input, _)| input);
             }
             if !stack[j].auto_call {
                 continue;

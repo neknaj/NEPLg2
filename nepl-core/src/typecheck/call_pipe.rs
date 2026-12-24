@@ -7,75 +7,51 @@ use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
 
 impl<'a> BlockChecker<'a> {
-    fn unresolved_overloaded_pipe_target_input_type(
-        &mut self,
-        entry: &StackEntry,
-        expected_result: Option<TypeId>,
-    ) -> Option<(TypeId, bool)> {
-        let crate::hir::HirExprKind::Var(name) = &entry.expr.kind else {
-            return None;
+    /// A complete overloaded call may need the pipe target's first parameter
+    /// to select its result. Determine its extent without resolving it first.
+    pub(super) fn complete_overloaded_pipe_source(
+        &self,
+        stack: &[StackEntry],
+        base: usize,
+    ) -> bool {
+        let Some(entry) = stack.get(base) else {
+            return false;
         };
-        if !entry.type_args.is_empty() {
-            return None;
+        if !entry.auto_call || !entry.type_args.is_empty() {
+            return false;
         }
-        let bindings = self
-            .env
-            .lookup_all_callables(name)
-            .into_iter()
-            .cloned()
-            .collect::<Vec<_>>();
-        if bindings.len() <= 1 {
-            return None;
-        }
-        let mut merged_input = None;
-        let mut refined_input_by_expected = false;
-        for binding in bindings {
-            let BindingKind::Func {
-                arity, captures, ..
-            } = binding.kind
-            else {
-                continue;
-            };
-            if arity == 0 {
-                continue;
-            }
-            let (inst_ty, _fresh_args, _mapping) = self.ctx.instantiate(binding.ty);
-            let TypeKind::Function { params, result, .. } = self.ctx.get(inst_ty) else {
-                continue;
-            };
-            let capture_len = captures.len();
-            if params.len() < capture_len + arity {
-                continue;
-            }
-            let input = params[capture_len];
-            let input_before_expected = self.ctx.snapshot_type_var_bindings(input);
-            if let Some(expected_result) = expected_result {
-                let checkpoint = self.ctx.checkpoint();
-                if self.ctx.unify(result, expected_result).is_ok() {
-                    let input_after_expected = self.ctx.snapshot_type_var_bindings(input);
-                    refined_input_by_expected |= input_after_expected != input_before_expected;
-                    self.ctx.commit(checkpoint);
-                } else {
-                    self.ctx.rollback(checkpoint);
-                }
-            }
-            merged_input = match merged_input {
-                Some(current) => Some(self.merge_expected_argument_type(current, input)?),
-                None => Some(input),
-            };
-        }
-        merged_input.map(|input| (self.ctx.resolve_id(input), refined_input_by_expected))
+        let crate::hir::HirExprKind::Var(name) = &entry.expr.kind else {
+            return false;
+        };
+        let bindings = self.env.lookup_all_callables(name);
+        let supplied = stack.len() - base - 1;
+        bindings.len() > 1 && bindings.iter().any(|binding| {
+            matches!(binding.kind, BindingKind::Func { arity, .. } if arity == supplied)
+        })
     }
 
-    pub(super) fn pipe_target_input_type(
+    /// An incomplete outer call stays on the stack while its last argument
+    /// passes through the pipe, as in `add 1 |> add 2 3`.
+    pub(super) fn pipe_source_needs_more_args(&self, stack: &[StackEntry], base: usize) -> bool {
+        let Some(entry) = stack.get(base) else {
+            return false;
+        };
+        if !entry.auto_call {
+            return false;
+        }
+        let TypeKind::Function { params, .. } = self.ctx.get(self.ctx.resolve_id(entry.ty)) else {
+            return false;
+        };
+        self.user_visible_arity(&entry.expr, &params) > stack.len() - base - 1
+    }
+
+    fn pipe_target_input_type(
         &mut self,
         entry: &StackEntry,
         expected_result: Option<TypeId>,
     ) -> Option<(TypeId, bool)> {
-        if let Some(input) =
-            self.unresolved_overloaded_pipe_target_input_type(entry, expected_result)
-        {
-            return Some(input);
+        if self.is_unresolved_overloaded_callable_entry(entry) {
+            return self.overloaded_argument_expectation(entry, 0, expected_result);
         }
         let Some((params, result, _effect)) = self.function_signature_for_entry(entry) else {
             return None;
@@ -136,11 +112,16 @@ impl<'a> BlockChecker<'a> {
         mut pending: Vec<StackEntry>,
         target: &StackEntry,
         fallback_expected: Option<TypeId>,
+        final_target: bool,
     ) -> Option<StackEntry> {
         if pending.is_empty() {
             return None;
         }
-        let target_input = self.pipe_target_input_type(target, fallback_expected);
+        // An intermediate target may return a wrapper such as Result<Vec<T>, E>
+        // even when the chain returns Vec<T>. Only the final target is required
+        // to produce the chain's result type.
+        let target_result = fallback_expected.filter(|_| final_target);
+        let target_input = self.pipe_target_input_type(target, target_result);
         let expected_input = target_input.and_then(|(target_input, refined_by_expected)| {
             if refined_by_expected || self.is_concrete_type(target_input) {
                 return Some(target_input);
@@ -176,7 +157,9 @@ impl<'a> BlockChecker<'a> {
         open_calls: &[usize],
         default_base: usize,
     ) -> usize {
-        if stack.len() <= default_base + 1 {
+        if stack.len() <= default_base + 1
+            || self.complete_overloaded_pipe_source(stack, default_base)
+        {
             return default_base;
         }
         let top_idx = stack.len() - 1;
