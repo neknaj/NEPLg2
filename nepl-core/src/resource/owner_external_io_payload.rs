@@ -162,7 +162,10 @@ impl ResourceOwnerCheckEngine<'_> {
                 true
             }
             OwnerExtentProof::Mismatch => {
-                self.push_unavailable(operation, &resolved, state, span);
+                let mismatch = super::owner_extent_coverage::known_extent_mismatch(
+                    raw_aliases, &extent, length,
+                );
+                self.push_unavailable_with_extent(operation, &resolved, state, mismatch, span);
                 false
             }
         }

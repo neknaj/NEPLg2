@@ -5,7 +5,7 @@ use crate::resource_primitives::type_is_raw_pointer;
 use crate::types::TypeCtx;
 
 use super::model::{Place, ResourceFunction, ResourceTerminator};
-use super::owner_summary_i32_leaf::raw_i32_owner_leaf_places;
+use super::owner_summary_i32_leaf::{can_carry_raw_owner, raw_i32_owner_leaf_places};
 use super::owner_summary_leaf::{owner_leaf_places, OwnerLeafPlace};
 use super::owner_summary_owner_token_type::type_contains_owner_token;
 use super::owner_summary_raw_alias::collect_raw_owner_aliases;
@@ -28,7 +28,7 @@ pub(super) fn owner_seed_leaf_places(
         Vec::new()
     };
     for leaf in raw_i32_owner_leaf_places(types, base) {
-        if raw_i32_leaf_is_copy_metadata(types, base, &leaf) {
+        if !can_carry_raw_owner(types, base, &leaf.suffix) {
             continue;
         }
         let consumes_raw_owner = function_consumes_raw_owner_from(function, &leaf.place, summaries);

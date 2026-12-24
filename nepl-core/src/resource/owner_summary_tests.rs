@@ -26,6 +26,74 @@ fn stdlib_root() -> PathBuf {
 }
 
 #[test]
+fn variant_owner_moves_through_a_nested_constructor_and_an_unwrap_call() {
+    let source = r#"
+#entry main
+#indent 4
+#target wasm
+#import "core/result" as *
+#import "core/mem" as *
+
+linear enum Socket:
+    First %RegionToken u8
+    Second %RegionToken u8
+
+fn attach %fn RegionToken u8 fn bool Socket \data\first:
+    if first Socket::First data Socket::Second data
+
+fn make %fn bool Result Socket i32 \first:
+    match alloc_region<u8> 16:
+        Result::Ok data:
+            Result::Ok attach data first
+        Result::Err _:
+            Result::Err 1
+
+fn main %fn void i32 \void:
+    match unwrap_ok make true:
+        Socket::First data:
+            let _ dealloc_region data
+            1
+        Socket::Second data:
+            let _ dealloc_region data
+            2
+"#;
+    let mut loader = Loader::new(stdlib_root());
+    let loaded = loader
+        .load_inline(stdlib_root().join("nested_owner.nepl"), source.to_string())
+        .unwrap();
+    let checked = crate::typecheck::typecheck(
+        &loaded.module,
+        CompileTarget::Wasm,
+        BuildProfile::Release,
+        Some(&loaded.source_map),
+    );
+    assert!(
+        checked.diagnostics.iter().all(|d| !matches!(d.severity, Severity::Error)),
+        "{:?}", checked.diagnostics
+    );
+    let mut types = checked.types;
+    let mono = crate::monomorphize::monomorphize(&mut types, checked.module.unwrap());
+    let resource = lower_hir_module(&mono.module, &types);
+    let root = resource.functions.iter().position(|f| f.origin_name == "main").unwrap();
+    let summaries = compute_owner_return_summaries_for_root_for_test(&resource, &types, root);
+    let make = summaries.iter().find(|s| s.function.starts_with("make__")).unwrap();
+    assert_eq!(make.variant_projection_returns.len(), 2, "{make:#?}");
+    for name in ["First", "Second"] {
+        assert!(make.variant_projection_returns.iter().any(|entry| {
+            entry.variant == "Ok"
+                && matches!(&entry.suffix[..], [
+                    PlaceProjection::EnumPayload { variant: result },
+                    PlaceProjection::EnumPayload { variant: socket },
+                    PlaceProjection::Field { index: 0, .. }
+                ] if result == "Ok" && socket == name)
+                && matches!(entry.owner, OwnerProjectionReturnOwner::Fresh { .. })
+        }), "missing Ok.{name}: {make:#?}");
+    }
+    let owners = check_resource_owner_obligations(&resource, &types);
+    assert!(owners.diagnostics.is_empty(), "{:?}", owners.diagnostics);
+}
+
+#[test]
 fn variant_payload_conditions_intersect_across_collected_return_paths() {
     let source = r#"
 #indent 4
@@ -459,17 +527,10 @@ fn budget <(OwnerPair,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool)*>Result
         36,
         "{retry_read:#?}"
     );
-    assert_eq!(retry_read.projection_returns.len(), 5);
-    assert!(retry_read.projection_returns.iter().all(|projection| {
-        projection.returns_fresh_owner
-            && projection.parameter_indices.is_empty()
-            && projection.parameter_sources.is_empty()
-            && matches!(
-                projection.suffix.as_slice(),
-                [PlaceProjection::EnumPayload { variant }, PlaceProjection::EnumPayload { variant: error_variant }, ..]
-                    if variant == "Err" && error_variant == "Direct"
-            )
-    }));
+    assert!(
+        retry_read.projection_returns.is_empty(),
+        "retry_read only forwards parameter fields through variants: {retry_read:#?}"
+    );
     assert!(retry_read.parameter_indices.is_empty());
     assert!(retry_read.parameter_sources.is_empty());
     assert!(!retry_read.returns_fresh_owner);

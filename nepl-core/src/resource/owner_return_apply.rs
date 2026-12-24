@@ -242,11 +242,18 @@ impl ResourceOwnerCheckEngine<'_> {
                     keys.entry(leaf.suffix).or_default().insert(leaf.place.ty);
                     keys
                 });
+        let mut raw_leaves = None;
         for projection in &summary.projection_returns {
             let output_projection = place_with_suffix(output, &projection.suffix, projection.ty);
             if !output_owner_leaf_keys
                 .get(&projection.suffix)
                 .is_some_and(|types| types.contains(&output_projection.ty))
+                && !super::owner_summary_i32_leaf::matches_raw_owner_return(
+                    self.types,
+                    output,
+                    projection,
+                    &mut raw_leaves,
+                )
             {
                 continue;
             }

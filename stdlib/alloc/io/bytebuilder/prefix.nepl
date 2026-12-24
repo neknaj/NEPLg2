@@ -18,7 +18,7 @@
 //: [範囲外/はんいがい]の[指定/してい]では[元/もと]のバッファを[返/かえ]す。
 //: [計算量/けいさんりょう]は[残/のこ]りのバイト[数/すう]に[比例/ひれい]する。0 バイトまたは[全体/ぜんたい]の[除去/じょきょ]は O(1) である。
 pub fn remove_prefix %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\count:
-    let length *get_ref &builder "len"
+    let length len &builder
     let capacity *get_ref &builder "cap"
     if:
         or lt count 0 or gt count length gt length capacity

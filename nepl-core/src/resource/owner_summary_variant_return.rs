@@ -22,17 +22,23 @@ pub(super) fn record_variant_projection_returns(
     parameter_storage_sources: &[OwnerParameterStorageSource],
 ) -> Vec<OwnerProjectionSource> {
     let variant = normalize_variant_name(variant);
+    let result = Place::unknown(result_ty);
     let mut owner_leaves = None;
+    let mut raw_leaves = None;
     let mut ambiguous_parameter_sources = Vec::new();
     for projection in projection_returns {
         if !projection_targets_variant(projection, &variant) {
             continue;
         }
-        let owner_leaves = owner_leaves.get_or_insert_with(|| {
-            let result = Place::unknown(result_ty);
-            owner_leaf_places(types, &result)
-        });
-        if !projection_can_carry_owner(owner_leaves, projection) {
+        let owner_leaves = owner_leaves.get_or_insert_with(|| owner_leaf_places(types, &result));
+        if !projection_can_carry_owner(owner_leaves, projection)
+            && !super::owner_summary_i32_leaf::matches_raw_owner_return(
+                types,
+                &result,
+                projection,
+                &mut raw_leaves,
+            )
+        {
             continue;
         }
         for parameter_index in &projection.parameter_indices {

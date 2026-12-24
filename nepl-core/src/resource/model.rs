@@ -227,6 +227,35 @@ pub enum ResourceOp {
     },
 }
 
+/// 分岐は両経路を、ループは条件と本体をそれぞれ一度たどる。
+pub(super) fn visit_ops(ops: &[ResourceOp], visit: &mut impl FnMut(&ResourceOp)) {
+    for op in ops {
+        visit(op);
+        match op {
+            ResourceOp::Branch {
+                then_ops, else_ops, ..
+            } => {
+                visit_ops(then_ops, visit);
+                visit_ops(else_ops, visit);
+            }
+            ResourceOp::Loop {
+                condition_ops,
+                body_ops,
+                ..
+            } => {
+                visit_ops(condition_ops, visit);
+                visit_ops(body_ops, visit);
+            }
+            ResourceOp::Match { arms, .. } => {
+                for arm in arms {
+                    visit_ops(&arm.ops, visit);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RawAddressViewKind {
     Offset,

@@ -76,7 +76,7 @@ impl ResourceOwnerCheckEngine<'_> {
             &raw_aliases,
             &raw_views,
             &storage_origins,
-            function.span,
+            function,
         );
         owners.into_entries()
     }
@@ -264,7 +264,7 @@ impl ResourceOwnerCheckEngine<'_> {
                     function_aliases.copy_alias(initializer, place);
                     raw_views.copy(initializer, place);
                     pending_reallocs.copy_result(initializer, place);
-                    variant_owner_effects.copy_result(initializer, place);
+                    variant_owner_effects.move_result(initializer, place);
                 } else {
                     variant_owner_effects.clear_result(place);
                 }
@@ -334,13 +334,28 @@ impl ResourceOwnerCheckEngine<'_> {
                     raw_views.clear(source);
                 }
                 pending_reallocs.copy_result(source, output);
-                variant_owner_effects.copy_result(source, output);
+                if read_moves_owner {
+                    variant_owner_effects.move_result(source, output);
+                } else {
+                    variant_owner_effects.copy_result(source, output);
+                }
             }
             ResourceOp::Assign {
                 target,
                 value,
                 span,
             } => {
+                if target != value && variant_owner_effects.has_result_effects(target) {
+                    variant_owner_effects.materialize_result_owner_effects(
+                        self,
+                        owners,
+                        raw_aliases,
+                        raw_views,
+                        storage_origins,
+                        target,
+                        *span,
+                    );
+                }
                 self.report_overwritten_owners(
                     owners,
                     raw_aliases,
@@ -349,6 +364,9 @@ impl ResourceOwnerCheckEngine<'_> {
                     value,
                     *span,
                 );
+                if !super::place_utils::places_overlap(target, value) {
+                    owners.forget_replaced_value(target);
+                }
                 if variant_owner_effects.reject_reserved_source_use(
                     self,
                     owners,
@@ -393,7 +411,7 @@ impl ResourceOwnerCheckEngine<'_> {
                 function_aliases.copy_alias(value, target);
                 raw_views.copy(value, target);
                 pending_reallocs.copy_result(value, target);
-                variant_owner_effects.copy_result(value, target);
+                variant_owner_effects.move_result(value, target);
             }
             ResourceOp::Move {
                 source,
@@ -424,7 +442,7 @@ impl ResourceOwnerCheckEngine<'_> {
                 raw_views.copy(source, output);
                 raw_views.clear(source);
                 pending_reallocs.copy_result(source, output);
-                variant_owner_effects.copy_result(source, output);
+                variant_owner_effects.move_result(source, output);
             }
             ResourceOp::RawMemory {
                 operation,
@@ -612,6 +630,19 @@ impl ResourceOwnerCheckEngine<'_> {
                     inputs,
                     *span,
                 ) {
+                    for input in inputs {
+                        if variant_owner_effects.has_result_effects(input) {
+                            variant_owner_effects.materialize_result_owner_effects(
+                                self,
+                                owners,
+                                raw_aliases,
+                                raw_views,
+                                storage_origins,
+                                input,
+                                *span,
+                            );
+                        }
+                    }
                     self.construct_owner_fields(
                         owners,
                         raw_aliases,
@@ -757,6 +788,22 @@ impl ResourceOwnerCheckEngine<'_> {
                 result,
                 span,
             } => {
+                for local in locals {
+                    if Some(local) != result.as_ref()
+                        && variant_owner_effects.has_result_effects(local)
+                        && !self.types.is_copy(local.ty)
+                    {
+                        variant_owner_effects.materialize_result_owner_effects(
+                            self,
+                            owners,
+                            raw_aliases,
+                            raw_views,
+                            storage_origins,
+                            local,
+                            *span,
+                        );
+                    }
+                }
                 self.auto_drop_scope_owner_obligations(
                     owners,
                     raw_aliases,

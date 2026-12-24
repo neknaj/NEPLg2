@@ -86,6 +86,22 @@ impl OwnerTable {
         }
     }
 
+    /// 再代入前の値に属する移動・解放の記録だけを解除する。
+    /// ポインタの参照先は、ポインタ自体の更新後も同じ領域を指し得る。
+    pub(super) fn forget_replaced_value(&mut self, target: &Place) {
+        self.owners.retain(|entry| {
+            if !matches!(entry.state, OwnerState::Moved | OwnerState::Freed)
+                || entry.place.root != target.root
+            {
+                return true;
+            }
+            match entry.place.projections.strip_prefix(target.projections.as_slice()) {
+                Some(suffix) => suffix.contains(&PlaceProjection::Deref),
+                None => true,
+            }
+        });
+    }
+
     pub(super) fn live_entries(&self) -> Vec<OwnerStateEntry> {
         self.owners
             .iter()

@@ -43,8 +43,8 @@
 //: [注意/ちゅうい]:
 //: - 返った `ByteBuf` は caller が `io_bytebuf_free` で[解放/かいほう]してください。
 pub fn byte_builder_finish %fn ByteBuilder Result ByteBuf ByteBuilderError \builder:
-    let len0 %i32 get builder "len"
-    let cap0 %i32 get builder "cap"
+    let len0 %i32 len &builder
+    let cap0 %i32 cap &builder
     let storage %ByteBuilderStorage get builder "storage"
     if:
         le len0 0

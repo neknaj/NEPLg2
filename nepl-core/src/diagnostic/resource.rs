@@ -185,9 +185,24 @@ pub(crate) fn owner_error(error: &ResourceOwnerDiagnostic) -> Diagnostic {
             operation,
             place,
             state,
+            extent_mismatch,
             span,
             ..
         } => {
+            if let Some(mismatch) = extent_mismatch {
+                let available = mismatch.available_bytes;
+                let required = mismatch.required_bytes;
+                let units = |n| if n == 1 { "byte" } else { "bytes" };
+                return Diagnostic::error_with_code(
+                    code,
+                    format!(
+                        "this access to {} requires {required} {} from the start of an allocation of {available} {}",
+                        subject(place), units(required), units(available)
+                    ),
+                    *span,
+                )
+                .with_help("reduce the offset or length, or allocate enough space for the entire range");
+            }
             let action = match operation {
                 OwnerOp::Dealloc | OwnerOp::DeallocExtent => "free",
                 OwnerOp::ReallocInput | OwnerOp::ReallocExtent => "reallocate",
@@ -220,27 +235,30 @@ pub(crate) fn owner_error(error: &ResourceOwnerDiagnostic) -> Diagnostic {
             )
             .with_help(help)
         }
-        ResourceOwnerDiagnostic::OwnerLeaked { place, span, .. } => Diagnostic::error_with_code(
-            code,
-            format!(
-                "{} still owns storage when the function returns",
-                subject(place)
-            ),
-            *span,
-        )
-        .with_help(
-            "return the owner, transfer it to another owner, or free the storage before returning",
-        ),
-        ResourceOwnerDiagnostic::OwnerMaybeLeaked { place, span, .. } => {
-            Diagnostic::error_with_code(
-                code,
-                format!(
-                    "{} may still own storage when the function returns",
-                    subject(place)
-                ),
-                *span,
-            )
-            .with_help("check that every return path transfers ownership or frees the storage")
+        ResourceOwnerDiagnostic::OwnerLeaked { place, span, .. }
+        | ResourceOwnerDiagnostic::OwnerMaybeLeaked { place, span, .. } => {
+            let conditional = matches!(error, ResourceOwnerDiagnostic::OwnerMaybeLeaked { .. })
+                || place.projections.iter().any(|projection| {
+                    matches!(projection, PlaceProjection::EnumPayload { .. })
+                });
+            let discarded = matches!(
+                &place.root,
+                PlaceRoot::Local(name) if crate::hir::discard_span(name).is_some()
+            );
+            let message = match (discarded, conditional) {
+                (true, true) => String::from("`_` discards a value that may own storage"),
+                (true, false) => String::from("`_` discards a value that still owns storage"),
+                (false, true) => format!("{} may still own storage", subject(place)),
+                (false, false) => format!("{} still owns storage", subject(place)),
+            };
+            let help = if discarded {
+                "bind the value to a name, then return it or release its storage"
+            } else if conditional {
+                "handle every branch that owns storage and return or release the owner before discarding the value"
+            } else {
+                "return the owner or free its storage before it goes out of scope or is replaced"
+            };
+            Diagnostic::error_with_code(code, message, *span).with_help(help)
         }
     }
 }

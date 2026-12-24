@@ -428,8 +428,9 @@ impl ResourceOwnerCheckEngine<'_> {
         raw_aliases: &RawCellAddressAliases,
         raw_views: &RawAddressViewTable,
         storage_origins: &StorageOriginTable,
-        span: Span,
+        function: &super::model::ResourceFunction,
     ) {
+        let mut origins = None;
         for entry in owners.live_entries() {
             if self.owner_escapes_through_parameter_raw_cell(
                 raw_aliases,
@@ -439,6 +440,10 @@ impl ResourceOwnerCheckEngine<'_> {
             ) {
                 continue;
             }
+            let span = *origins
+                .get_or_insert_with(|| super::owner_origin::owner_origins(function))
+                .get(&entry.place.root)
+                .unwrap_or(&function.span);
             match entry.state {
                 OwnerState::Live { storage, .. } => {
                     self.diagnostics.push(ResourceOwnerDiagnostic::OwnerLeaked {
@@ -516,12 +521,24 @@ impl ResourceOwnerCheckEngine<'_> {
         state: OwnerState,
         span: Span,
     ) {
+        self.push_unavailable_with_extent(operation, place, state, None, span);
+    }
+
+    pub(super) fn push_unavailable_with_extent(
+        &mut self,
+        operation: ResourceOwnerOperation,
+        place: &Place,
+        state: OwnerState,
+        extent_mismatch: Option<super::report::OwnerExtentMismatch>,
+        span: Span,
+    ) {
         self.diagnostics
             .push(ResourceOwnerDiagnostic::OwnerUnavailable {
                 function: String::from(self.function),
                 operation,
                 place: place.clone(),
                 state,
+                extent_mismatch,
                 span,
             });
     }

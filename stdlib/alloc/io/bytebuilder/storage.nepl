@@ -268,8 +268,8 @@ fn byte_builder_reserve_owned_storage %fn RegionToken u8 fn i32 fn i32 fn i32 Re
 //: [注意/ちゅうい]:
 //: - 失敗時は `ByteBuilderError` に builder owner を[戻/もど]します。
 pub fn byte_builder_reserve %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\additional:
-    let len0 %i32 get builder "len"
-    let cap0 %i32 get builder "cap"
+    let len0 %i32 len &builder
+    let cap0 %i32 cap &builder
     if:
         lt additional 0
         then:

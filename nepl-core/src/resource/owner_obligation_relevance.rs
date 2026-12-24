@@ -8,30 +8,22 @@ use super::model::{Place, ResourceFunction, ResourceModule, ResourceOp};
 use super::owner_summary_leaf::owner_leaf_places;
 use super::summary_dependency::ResourceSummaryDependencyGraph;
 
-/// Owner obligation の本検査が必要な関数を保守的に抽出する。
-///
-/// owner checker は所有権を運ぶ型、raw memory boundary、storage origin、non-pure call
-/// に対する obligation を検査する。pure scalar helper のようにそれらを全く含まない
-/// 関数では、summary も final owner table も空になるため、cache がない cold compile で
-/// op 列全体を owner engine に再投入する必要がない。
-///
-/// この判定は過小評価を避けるため、raw address / storage / indirect call / non-pure call
-/// を常に relevant とし、関数 signature または body の place が owner leaf を含む場合も
-/// relevant に残す。false になるのは、owner checker が観測できる入力を持たない
-/// scalar-only 関数だけである。
+/// 所有権の検査結果が呼び出し先に依存する場合は、呼び出し元にも検査を適用する。
+/// 関数内のメモリ操作と所有権を持つ値に加え、引数と戻り値を介した移動を考慮する。
 pub(super) fn owner_obligation_relevant_functions(
     module: &ResourceModule,
     types: &TypeCtx,
     dependency_graph: &ResourceSummaryDependencyGraph,
 ) -> Vec<bool> {
-    module
+    let direct = module
         .functions
         .iter()
         .enumerate()
         .map(|(function_index, function)| {
             owner_obligation_relevant_function(types, function, dependency_graph, function_index)
         })
-        .collect()
+        .collect();
+    dependency_graph.include_owner_callers(direct)
 }
 
 fn owner_obligation_relevant_function(

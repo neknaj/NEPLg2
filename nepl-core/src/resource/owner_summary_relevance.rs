@@ -3,31 +3,29 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use super::model::{Place, ResourceFunction, ResourceModule};
+use super::owner_summary_i32_leaf::{can_carry_raw_owner, raw_i32_owner_leaf_places};
 use super::owner_summary_leaf::owner_leaf_places;
 use super::summary_dependency::ResourceSummaryDependencyGraph;
 use crate::types::TypeCtx;
 
-/// Owner return summary の固定点計算に入れる関数を保守的に絞る。
+/// 所有権の要約を計算する関数を選ぶ。
 ///
-/// summary は caller が callee の owner return / consume / host-memory contract を
-/// 適用するための情報であり、単なる scalar-only helper には facts が発生しない。
-/// ここでは owner leaf を運ぶ public signature と、raw memory / raw view / external
-/// memory contract を直接作る operation だけを relevant に残す。判定に含めた operation
-/// は通常の summary engine で再検査されるため、この関数は「不要と断定できるもの」を
-/// worklist から外すだけで、summary facts 自体を合成しない。
+/// 引数と戻り値の型に加え、領域の確保やメモリ操作を起点に呼び出し元をたどる。
+/// これにより、引数と戻り値がスカラー型だけの中継関数も検査できる。
 pub(super) fn owner_summary_relevant_functions(
     module: &ResourceModule,
     types: &TypeCtx,
     dependency_graph: &ResourceSummaryDependencyGraph,
 ) -> Vec<bool> {
-    module
+    let direct = module
         .functions
         .iter()
         .enumerate()
         .map(|(function_index, function)| {
             owner_summary_relevant_function(types, function, dependency_graph, function_index)
         })
-        .collect()
+        .collect();
+    dependency_graph.include_owner_callers(direct)
 }
 
 fn owner_summary_relevant_function(
@@ -44,11 +42,13 @@ fn function_signature_carries_owner_summary_facts(
     types: &TypeCtx,
     function: &ResourceFunction,
 ) -> bool {
-    function
-        .params
-        .iter()
-        .any(|param| place_type_has_owner_leaf(types, &param.place))
-        || place_type_has_owner_leaf(types, &Place::local("__return".into(), function.result))
+    function.params.iter().any(|param| {
+        let place = &param.place;
+        place_type_has_owner_leaf(types, place)
+            || raw_i32_owner_leaf_places(types, place).iter().any(|leaf| {
+                !leaf.suffix.is_empty() && can_carry_raw_owner(types, place, &leaf.suffix)
+            })
+    }) || place_type_has_owner_leaf(types, &Place::local("__return".into(), function.result))
 }
 
 fn place_type_has_owner_leaf(types: &TypeCtx, place: &Place) -> bool {

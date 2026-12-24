@@ -60,6 +60,68 @@ fn main %impure fn void i32 \void:
     test_report_exit_code shown
 ```
 
+## io_bytebuf_to_str_result_accepts_finished_zero_length_region
+
+neplg2:test
+exit_code: 0
+```neplg2
+#entry main
+#indent 4
+#target wasm
+
+#import "alloc/io" as *
+#import "alloc/string" as *
+#import "core/mem" as *
+#import "core/result" as *
+
+fn main %fn void i32 \void:
+    match alloc_region<u8> 1:
+        Result::Ok region:
+            let bytes io_bytebuf_finish_region region 0
+            match io_bytebuf_to_str_result bytes:
+                Result::Ok text:
+                    if str_eq text "" 0 1
+                Result::Err _:
+                    2
+        Result::Err _:
+            3
+```
+
+## byte_builder_len_and_cap_preserve_the_builder
+
+neplg2:test
+exit_code: 0
+```neplg2
+#entry main
+#indent 4
+#target wasm
+
+#import "alloc/io" as *
+#import "alloc/string" as *
+#import "core/math" as *
+#import "core/result" as *
+
+fn main %fn void i32 \void:
+    match byte_builder_with_capacity 8:
+        Result::Err _:
+            1
+        Result::Ok initial:
+            let size cap &initial
+            let start len &initial
+            match initial |> byte_builder_push_str "あ":
+                Result::Err e:
+                    byte_builder_error_free e
+                    2
+                Result::Ok filled:
+                    let used len &filled
+                    let capacity cap &filled
+                    let same eq used byte_builder_len &filled
+                    byte_builder_free filled
+                    let length_ok and eq start 0 eq used len "あ"
+                    let capacity_ok and ge size 8 eq capacity size
+                    if and same and length_ok capacity_ok 0 3
+```
+
 ## io_bytebuf_to_str_result_reports_invalid_utf8
 
 neplg2:test[stdio, normalize_newlines]

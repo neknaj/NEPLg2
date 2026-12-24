@@ -55,7 +55,7 @@
 |---|---|---|---|
 | B01 | 検証済み | 式内で `%Vec .` の要素型を決定し、手掛かりのない new を拒否する。 | `6b6ae6ec2`。[tests/compiler/type_wildcards.n.md](../../tests/compiler/type_wildcards.n.md) で受理と拒否を確認した。vec/storage/fill.nepl の重複した指定を除いた。 |
 | B02 | 検証済み | 名前付き型パラメータの宣言範囲を守り、同名の型を独立に具体化する。 | `6b6ae6ec2`、`b21fcbf09`。[nepl-core/tests/type_labels.rs](../../nepl-core/tests/type_labels.rs) と [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) で未宣言の型と矛盾も検査した。 |
-| B03 | 検証済み | 仮引数、let、match の `_` に名前を与えず、右辺の評価と所有権の移動を保つ。 | `6b6ae6ec2`。[tests/compiler/type_wildcards.n.md](../../tests/compiler/type_wildcards.n.md) で評価は一度、再利用は resource.cell.moved。push と literal_payload の未使用引数を移行した。 |
+| B03 | 検証済み | 仮引数、let、match の `_` に名前を与えず、右辺の評価と所有権の移動を保つ。 | [型と値のワイルドカード](../../tests/compiler/type_wildcards.n.md)で右辺の評価回数と移動後の再利用を検査した。[領域の所有権](../../nepl-core/tests/resource_ir/owner_discard.rs)では `let _` と `Result::Ok _` による未解放を `_` の位置で検出し、同じ式の診断を一件にまとめた。 |
 | B04 | 検証済み | 入れ子の関数が定義位置の変数を取り込み、同名の局所変数と区別する。 | `b21fcbf09`。[nepl-core/tests/type_labels/nested_functions.rs](../../nepl-core/tests/type_labels/nested_functions.rs) で兄弟関数、孫関数、再帰と関数値の呼び出しを確認した。 |
 | B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[nepl-core/tests/overload/pipe_chain.rs](../../nepl-core/tests/overload/pipe_chain.rs) で Vec と Stack を識別した。両者の用例の冗長な型引数を削除した。 |
 | B06 | 検証済み | 同じブロックの再宣言と最初の使用を区別し、非 mut の初期化を一度だけ行う。 | `2e235d55f`。[tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例で出力順、循環、可変変数への依存を照合した。分岐内の参照はその文の直前に初期化する。 |

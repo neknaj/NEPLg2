@@ -406,6 +406,7 @@ mod owner_extent_summary;
 mod owner_external_io;
 mod owner_external_io_payload;
 mod owner_flow;
+mod owner_origin;
 mod owner_host_dependent_span;
 mod owner_host_direct_span;
 mod owner_host_iov_descriptor;
@@ -602,7 +603,7 @@ pub use report::{
     ResourceBorrowCheckDeferred, ResourceBorrowCheckReport, ResourceBorrowDiagnostic,
     ResourceBorrowFunctionCheck, ResourceBorrowOperation, ResourceCheckDeferred,
     ResourceCheckDiagnostic, ResourceCheckOperation, ResourceCheckReport, ResourceFunctionCheck,
-    ResourceOwnerCheckDeferred, ResourceOwnerCheckReport, ResourceOwnerDiagnostic,
+    OwnerExtentMismatch, ResourceOwnerCheckDeferred, ResourceOwnerCheckReport, ResourceOwnerDiagnostic,
     ResourceOwnerFunctionCheck, ResourceOwnerOperation, ResourceSafetyShadowReport,
 };
 pub use resource_summary_value_cache::{

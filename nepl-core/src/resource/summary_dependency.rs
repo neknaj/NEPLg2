@@ -223,12 +223,26 @@ impl ResourceSummaryDependencyGraph {
             .unwrap_or(false)
     }
 
-    /// 関数内に owner return summary の起点になる operation があるかを返す。
-    ///
-    /// owner summary relevance は公開 signature の owner leaf と、raw memory /
-    /// raw address / storage origin / indirect call / non-pure call のような直接の
-    /// owner proof 起点から決まる。依存辺構築時に同じ op tree を既に走査しているため、
-    /// op 由来の relevance を graph に保持して、owner summary stage での再走査を避ける。
+    /// 純粋な関数も i32 の格納位置を経由して領域の所有権を返し得る。
+    /// 所有権の情報が伝播する呼び出し辺を逆向きにたどり、呼び出し元も検査に含める。
+    pub(super) fn include_owner_callers(&self, mut relevant: Vec<bool>) -> Vec<bool> {
+        let mut pending = relevant
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &needed)| needed.then_some(index))
+            .collect::<Vec<_>>();
+        while let Some(callee) = pending.pop() {
+            for &caller in &self.owner_dependents[callee] {
+                if !relevant[caller] {
+                    relevant[caller] = true;
+                    pending.push(caller);
+                }
+            }
+        }
+        relevant
+    }
+
+    /// 関数内の操作から所有権の要約を直接生成するかを返す。
     pub(super) fn has_direct_owner_summary_op(&self, function_index: usize) -> bool {
         self.direct_owner_summary_ops
             .get(function_index)

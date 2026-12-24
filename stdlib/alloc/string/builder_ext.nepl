@@ -74,25 +74,18 @@ pub fn sb_append_slice_result %fn StringBuilder fn str fn i32 fn i32 Result Stri
             string_builder_free sb
             Result::Err "string.builder append slice invalid utf8 boundary"
 
-//: sb_append_i32_result: i32 を 10 進文字列化して builder に追加する
+//: ## sb_append_i32_result
 //:
-//: [目的/もくてき]:
-//: - 診断やログで整数値を builder に混ぜるため、`v` を `from_i32_radix v 10` で文字列化して追加します。
-//:
-//: [実装/じっそう]:
-//: - 変換に成功した文字列を `sb_append_result` へ渡します。
-//:
-//: [注意/ちゅうい]:
-//: - 数値変換または builder grow の失敗は `Result::Err` として返します。
-//: - `sb_append_i32` は失敗時に空 builder fallback を返す互換 API です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(d) + builder append の cost です。`d` は 10 進桁数です。
+//: `v` を 10 [進/しん][表記/ひょうき]の[文字列/もじれつ]に[変換/へんかん]し、`sb` の[末尾/まつび]に[追加/ついか]する。
+//: [変換/へんかん]に[失敗/しっぱい]した[場合/ばあい]は `sb` を[解放/かいほう]する。
+//: [追加/ついか]に[失敗/しっぱい]した[場合/ばあい]は `sb_append_result` が[領域/りょういき]を[解放/かいほう]する。
+//: [変換/へんかん]の[計算量/けいさんりょう]は[桁数/けたすう]に[比例/ひれい]する。[領域/りょういき]の[再確保/さいかくほ]を[伴/ともな]う[場合/ばあい]は、[既存/きそん]の[文字列/もじれつ]も[複製/ふくせい]する。
 pub fn sb_append_i32_result %fn StringBuilder fn i32 Result StringBuilder str \sb\v:
     match from_i32_radix v 10:
         Result::Ok text:
             sb_append_result sb text
-        Result::Err _e:
+        Result::Err _:
+            string_builder_free sb
             Result::Err "string.builder append_i32 conversion failed"
 
 //: sb_append_i32: i32 を 10 進文字列化して builder に追加する互換 API

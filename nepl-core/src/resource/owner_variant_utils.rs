@@ -88,6 +88,7 @@ pub(super) fn push_unique_variant_projection_return(
         existing.variant == entry.variant
             && existing.suffix == entry.suffix
             && existing.ty == entry.ty
+            && existing.source_condition == entry.source_condition
             && existing.owner == entry.owner
     }) {
         return;
@@ -164,19 +165,26 @@ pub(super) fn return_conditions_are_mutually_exclusive(
     let (Some(left), Some(right)) = (left, right) else {
         return false;
     };
-    mutually_exclusive_parameter_sources(
-        &super::summary::OwnerProjectionReturnOwner::Parameter {
-            source: left.clone(),
-            returned_extent: super::summary::OwnerExtentSummary::Unknown,
-        },
-        &super::summary::OwnerProjectionReturnOwner::Parameter {
-            source: right.clone(),
-            returned_extent: super::summary::OwnerExtentSummary::Unknown,
-        },
-    )
+    if left.parameter_index != right.parameter_index {
+        return false;
+    }
+    for (left, right) in left.suffix.iter().zip(&right.suffix) {
+        if left == right {
+            continue;
+        }
+        return match (left, right) {
+            (
+                PlaceProjection::EnumPayload { variant: left },
+                PlaceProjection::EnumPayload { variant: right },
+            ) => normalize_variant_name(left) != normalize_variant_name(right),
+            _ => false,
+        };
+    }
+    false
 }
 
-pub(super) fn mutually_exclusive_parameter_sources(
+#[cfg(test)]
+fn mutually_exclusive_parameter_sources(
     left: &super::summary::OwnerProjectionReturnOwner,
     right: &super::summary::OwnerProjectionReturnOwner,
 ) -> bool {
@@ -193,22 +201,7 @@ pub(super) fn mutually_exclusive_parameter_sources(
     else {
         return false;
     };
-    if left_source.parameter_index != right_source.parameter_index {
-        return false;
-    }
-    for (left, right) in left_source.suffix.iter().zip(&right_source.suffix) {
-        if left == right {
-            continue;
-        }
-        return match (left, right) {
-            (
-                PlaceProjection::EnumPayload { variant: left },
-                PlaceProjection::EnumPayload { variant: right },
-            ) => normalize_variant_name(left) != normalize_variant_name(right),
-            _ => false,
-        };
-    }
-    false
+    return_conditions_are_mutually_exclusive(Some(left_source), Some(right_source))
 }
 
 pub(super) fn source_condition_for_projection_source(

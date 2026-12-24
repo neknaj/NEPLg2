@@ -180,6 +180,12 @@ pub struct ResourceOwnerCheckDeferred {
     pub match_merges: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnerExtentMismatch {
+    pub required_bytes: u64,
+    pub available_bytes: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResourceOwnerDiagnostic {
     OwnerUnavailable {
@@ -187,6 +193,7 @@ pub enum ResourceOwnerDiagnostic {
         operation: ResourceOwnerOperation,
         place: Place,
         state: OwnerState,
+        extent_mismatch: Option<OwnerExtentMismatch>,
         span: Span,
     },
     OwnerLeaked {

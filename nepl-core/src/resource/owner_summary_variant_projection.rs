@@ -20,6 +20,14 @@ pub(super) fn finalize_variant_projection_returns(
     result_ty: TypeId,
     parameter_storage_sources: &[OwnerParameterStorageSource],
 ) {
+    for projection in projection_returns.iter_mut() {
+        if projection.returns_fresh_owner
+            && has_exclusive_parameter_origins(projection, variant_returns)
+        {
+            projection.returns_fresh_owner = false;
+            projection.returns_fresh_owner_extent = super::summary::OwnerExtentSummary::Unknown;
+        }
+    }
     for source in record_ambiguous_enum_projection_returns_as_variant_returns(
         variant_returns,
         types,
@@ -36,6 +44,36 @@ pub(super) fn finalize_variant_projection_returns(
     );
     remove_variant_projection_return_sources(projection_returns, variant_returns);
     record_variant_projection_return_sources(returned_sources, variant_returns);
+}
+
+/// 分岐の合流時に異なる領域へ割り当てた共通の StorageId は、引数の StorageId と一致しない。
+/// 同じ戻り値の位置へ排他的な引数の所有権が移る場合は、各経路の対応を保持する。
+fn has_exclusive_parameter_origins(
+    projection: &OwnerProjectionReturnSummary,
+    variants: &[OwnerVariantProjectionReturn],
+) -> bool {
+    let mut conditions: Vec<&OwnerProjectionSource> = Vec::new();
+    for entry in variants
+        .iter()
+        .filter(|entry| entry.suffix == projection.suffix && entry.ty == projection.ty)
+    {
+        let OwnerProjectionReturnOwner::Parameter { .. } = entry.owner else {
+            return false;
+        };
+        let Some(condition) = entry.source_condition.as_ref() else {
+            return false;
+        };
+        if conditions.iter().any(|previous| {
+            !super::owner_variant_utils::return_conditions_are_mutually_exclusive(
+                Some(previous),
+                Some(condition),
+            )
+        }) {
+            return false;
+        }
+        conditions.push(condition);
+    }
+    conditions.len() >= 2
 }
 
 fn push_unique_variant_projection_source(
@@ -147,5 +185,69 @@ pub(super) fn record_variant_projection_return_sources(
         if let OwnerProjectionReturnOwner::Parameter { source, .. } = &variant_return.owner {
             push_unique_owner_projection_source(returned_sources, source);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::model::PlaceProjection;
+    use super::super::summary::OwnerExtentSummary;
+    use super::*;
+    use alloc::vec;
+
+    fn parameter(path: &[&str]) -> OwnerVariantProjectionReturn {
+        let source = OwnerProjectionSource {
+            parameter_index: 0,
+            suffix: path
+                .iter()
+                .map(|name| PlaceProjection::EnumPayload {
+                    variant: (*name).into(),
+                })
+                .collect(),
+            ty: TypeId(1),
+        };
+        OwnerVariantProjectionReturn {
+            variant: "Ok".into(),
+            suffix: vec![PlaceProjection::EnumPayload {
+                variant: "Ok".into(),
+            }],
+            ty: source.ty,
+            source_condition: Some(source.clone()),
+            owner: OwnerProjectionReturnOwner::Parameter {
+                source,
+                returned_extent: OwnerExtentSummary::Unknown,
+            },
+        }
+    }
+
+    #[test]
+    fn merged_projection_requires_pairwise_exclusive_parameter_origins() {
+        let mut variants = vec![
+            parameter(&["Left"]),
+            parameter(&["Right", "First"]),
+            parameter(&["Right", "Second"]),
+        ];
+        let projection = OwnerProjectionReturnSummary {
+            suffix: variants[0].suffix.clone(),
+            ty: variants[0].ty,
+            parameter_indices: Vec::new(),
+            parameter_sources: Vec::new(),
+            parameter_return_extents: Vec::new(),
+            returns_fresh_owner: true,
+            returns_fresh_owner_extent: OwnerExtentSummary::Unknown,
+            returns_maybe_owner: false,
+        };
+        assert!(has_exclusive_parameter_origins(&projection, &variants));
+        variants[2] = parameter(&["Right"]);
+        assert!(!has_exclusive_parameter_origins(&projection, &variants));
+        variants[2] = parameter(&["Right", "Second"]);
+        variants[2].owner = OwnerProjectionReturnOwner::Fresh {
+            extent: OwnerExtentSummary::Unknown,
+        };
+        assert!(!has_exclusive_parameter_origins(&projection, &variants));
+        assert!(!has_exclusive_parameter_origins(
+            &projection,
+            &variants[..1]
+        ));
     }
 }

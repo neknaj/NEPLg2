@@ -115,8 +115,19 @@ impl ResourceOwnerCheckEngine<'_> {
                     });
                 Some(true)
             }
-            Some((OwnerExtentProof::Mismatch, _)) => {
-                self.push_unavailable(operation, &candidate.owner, candidate.state, span);
+            Some((OwnerExtentProof::Mismatch, required)) => {
+                let mismatch = super::owner_extent_coverage::known_extent_mismatch(
+                    raw_aliases,
+                    &candidate.comparable_extent(),
+                    &required,
+                );
+                self.push_unavailable_with_extent(
+                    operation,
+                    &candidate.owner,
+                    candidate.state,
+                    mismatch,
+                    span,
+                );
                 Some(false)
             }
             None => None,

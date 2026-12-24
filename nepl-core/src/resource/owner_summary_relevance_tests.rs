@@ -160,6 +160,50 @@ fn owner_summary_relevance_reuses_nested_dependency_inventory() {
     assert_eq!(relevant, vec![true, true, false, false]);
 }
 
+#[test]
+fn owner_relevance_follows_scalar_calls_through_a_cycle() {
+    let types = TypeCtx::new();
+    let ty = types.i32();
+    let ptr = place("ptr", ty);
+    let call = |name: &str| ResourceOp::Call {
+        output: ptr.clone(),
+        target: ResourceCallTarget::User { name: name.into(), type_args: vec![] },
+        args: vec![],
+        effect: EffectOp::UserCall { name: name.into(), effect: Effect::Pure },
+        span: Span::dummy(),
+    };
+    let wrapper = |name: &str, ops| function(
+        name, vec![], ops,
+        ResourceTerminator::Return { value: Some(ptr.clone()), span: Span::dummy() },
+        ty,
+    );
+    let module = ResourceModule {
+        functions: vec![
+            wrapper("outer", vec![call("forward")]),
+            wrapper("forward", vec![call("recur")]),
+            wrapper("recur", vec![call("forward"), call("raw")]),
+            wrapper("raw", vec![ResourceOp::RawMemory {
+                operation: RawMemoryOp::Alloc,
+                output: ptr.clone(),
+                args: vec![Place::i32_constant(4, ty)],
+                span: Span::dummy(),
+            }]),
+            identity_function("unrelated", ty),
+        ],
+        entry: None,
+        string_literals: vec![],
+    };
+    let graph = ResourceSummaryDependencyGraph::build(&module);
+    let expected = vec![true, true, true, true, false];
+    assert_eq!(owner_summary_relevant_functions(&module, &types, &graph), expected);
+    assert_eq!(
+        crate::resource::owner_obligation_relevance::owner_obligation_relevant_functions(
+            &module, &types, &graph
+        ),
+        expected
+    );
+}
+
 fn identity_function(name: &str, ty: crate::types::TypeId) -> ResourceFunction {
     let input = place("x", ty);
     function(

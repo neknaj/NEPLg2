@@ -23,9 +23,12 @@ const fsDirReadFdCode = implementation('stdlib/std/fs/dir/read_fd.nepl');
 
 assert.match(ioRootCode, /pub\s+#import\s+"\.\/io\/bytebuf"\s+as\s+\*/, 'alloc/io root must re-export checked ByteBuf APIs');
 assert.doesNotMatch(ioRootCode, /fn\s+io_bytebuf_to_str_result\b/, 'alloc/io root must not own ByteBuf UTF-8 conversion');
-assert.match(ioCode, /fn\s+io_bytebuf_to_str_result\s+<\(ByteBuf\)->Result<str,\s*StdErrorKind>>\s+\(buf\):[\s\S]*string_utf8_validate_mem\s+data\s+byte_len/, 'io_bytebuf_to_str_result must validate UTF-8 before constructing str');
-assert.match(ioCode, /Result::Err\s+_e:[\s\S]*io_bytebuf_free\s+buf[\s\S]*Result::Err\s+StdErrorKind::InvalidUtf8/, 'io_bytebuf_to_str_result must reject invalid UTF-8 as InvalidUtf8 and consume the buffer');
-assert.match(ioCode, /Result::Ok\s+_:[\s\S]*string_from_mem_unchecked_result\s+data\s+byte_len/, 'io_bytebuf_to_str_result may only call unchecked construction after validation succeeds');
+const conversion = ioCode.match(/(?:^|\n)pub\s+fn\s+io_bytebuf_to_str_result\b[^\n]*(?:\n[ \t]+[^\n]*)*/)?.[0];
+assert.ok(conversion, 'ByteBuf conversion must be defined in alloc/io/bytebuf');
+assert.match(conversion, /string_utf8_validate_mem\s+data\s+byte_len[\s\S]*Result::Ok\s+_:[\s\S]*string_from_mem_unchecked_result\s+data\s+byte_len/, 'validate the input before copying it to str');
+assert.match(conversion, /Result::Err\s+\w+:\s+Result::Err\s+StdErrorKind::InvalidUtf8/, 'report invalid UTF-8 separately from allocation failure');
+assert.equal(conversion.match(/\bio_bytebuf_free\s+buf\b/g)?.length, 1, 'release the input at the common exit');
+assert.match(conversion, /\n    io_bytebuf_free\s+buf\n    \w+\s*$/, 'release the input after selecting the conversion result');
 
 assert.match(fsCode, /pub\s+#import\s+"\.\/fs\/error"\s+as\s+\*/, 'std/fs root must re-export typed fs errors');
 assert.match(fsErrorCode, /pub\s+enum\s+FsErrorKind:[\s\S]*InvalidUtf8[\s\S]*pub\s+struct\s+FsError:/, 'std/fs/error must expose typed error kind and payload');

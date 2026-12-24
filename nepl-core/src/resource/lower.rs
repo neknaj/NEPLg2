@@ -46,7 +46,7 @@ use super::lower_raw_memory::{
     raw_memory_call_uses_direct_raw_address, raw_memory_op_from_callee,
     raw_memory_op_from_intrinsic,
 };
-use super::lower_temporary_scope::push_line_copy_state_only_temporary_scope;
+use super::lower_temporary_scope::push_line_temporary_scope;
 use super::model::{
     AggregateKind, BorrowKind, EffectOp, Place, RawBodyKind, ResourceBlock, ResourceBlockId,
     ResourceExprKind, ResourceFunction, ResourceFunctionValueKind, ResourceId, ResourceLocal,
@@ -382,8 +382,9 @@ fn lower_block_skeleton(
     for line in &block.lines {
         let op_start = ops.len();
         let value = lower_expr_skeleton(&line.expr, ops, ctx, env);
-        let result = (!line.drop_result).then(|| value.clone());
-        push_line_copy_state_only_temporary_scope(env.types, ops, op_start, result, line.expr.span);
+        push_line_temporary_scope(
+            env.types, ops, op_start, &value, line.drop_result, line.expr.span,
+        );
         if !line.drop_result {
             last = value;
         }

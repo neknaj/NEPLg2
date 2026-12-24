@@ -1,13 +1,8 @@
 //: # io/bytebuilder/types
-//: ByteBuilder の型と owner-preserving helper
+//: `ByteBuilder` が[所有/しょゆう]する[領域/りょういき]と[使用量/しようりょう]を[管理/かんり]する。
 //:
-//: [目的/もくてき]:
-//: - growable byte builder の public state 型を定義します。
-//: - storage owner を取り出して包み直さずに field 全体で移す helper をここへ集約します。
-//:
-//: [注意/ちゅうい]:
-//: - 空 storage は enum の `Empty`、所有 storage は `Owned(region)` として表します。
-//: - この module は raw memory operation を直接持ちません。
+//: `ByteBuilderStorage::Empty` は[領域/りょういき]を[持/も]たず、`Owned` は[確保/かくほ]した[領域/りょういき]の `RegionToken` を[保持/ほじ]する。
+//: `len` と `cap` は `ByteBuilder` を[借用/しゃくよう]するため、[取得後/しゅとくご]も[同/おな]じバッファに[追記/ついき]できる。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -16,7 +11,10 @@
 //:| #import "alloc/io/bytebuilder" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     if eq byte_builder_len byte_builder_empty 0 1 0
+//:     let builder byte_builder_empty
+//:     let used len &builder
+//:     byte_builder_free builder
+//:     if eq used 0 1 0
 //: ```
 
 #indent 4
@@ -348,12 +346,15 @@ pub fn byte_builder_ptr_ref %fn &ByteBuilder Option MemPtr u8 \builder:
                 else:
                     some byte_builder_data_ptr_ref builder
 
-//: byte_builder_len: builder に現在入っている byte 数を返す
-//:
-//: [目的/もくてき]:
-//: - capacity ではなく、`finish` で有効 payload になる byte 数だけを返します。
-//:
-//: [注意/ちゅうい]:
-//: - builder は by-value で受け取ります。後続でも使う場合は caller 側で所有権の流れを分けてください。
-pub fn byte_builder_len %fn ByteBuilder i32 \builder:
-    get builder "len"
+//: len: [初期化/しょきか]した[部分/ぶぶん]のバイト[数/すう]を[返/かえ]す。
+//: [長/なが]さを[読/よ]み[取/と]るため、[時間計算量/じかんけいさんりょう]は O(1) である。
+pub fn len %fn &ByteBuilder i32 \builder:
+    *get_ref builder "len"
+
+//: cap: [再確保/さいかくほ]せずに[格納/かくのう]できる[総/そう]バイト[数/すう]を[返/かえ]す。
+//: [容量/ようりょう]を[読/よ]み[取/と]るため、[時間計算量/じかんけいさんりょう]は O(1) である。
+pub fn cap %fn &ByteBuilder i32 \builder:
+    *get_ref builder "cap"
+
+//: byte_builder_len: `len` の[別名/べつめい]である。[引数/ひきすう]は `&ByteBuilder` とする。
+pub fn byte_builder_len len;

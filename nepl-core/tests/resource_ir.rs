@@ -43,6 +43,8 @@ use std::path::PathBuf;
 mod condition_paths;
 #[path = "resource_ir/function_fields.rs"]
 mod function_fields;
+#[path = "resource_ir/owner_discard.rs"]
+mod owner_discard;
 #[path = "resource_ir/variant_paths.rs"]
 mod variant_paths;
 
@@ -62,6 +64,14 @@ fn function_value_identity(
 
 fn typecheck_resource_source(source: &str) -> (HirModule, TypeCtx) {
     typecheck_resource_source_with_target(source, CompileTarget::Wasm)
+}
+
+/// コンパイラと同じ順序で型引数を確定し、各呼び出しに対応する所有権の要約を検査する。
+fn monomorphize_resource_source(source: &str) -> (HirModule, TypeCtx) {
+    let (module, mut types) = typecheck_resource_source(source);
+    let mono = nepl_core::monomorphize::monomorphize(&mut types, module);
+    assert!(mono.unresolved_trait_calls.is_empty(), "{:?}", mono.unresolved_trait_calls);
+    (mono.module, types)
 }
 
 fn typecheck_resource_source_with_target(
@@ -9805,11 +9815,9 @@ fn resource_ir_cell_check_reports_field_read_after_aggregate_move() {
 
 #[test]
 fn resource_ir_owner_check_accepts_deallocated_alloc() {
-    let types = TypeCtx::new();
-    let span = Span::dummy();
-    let module = raw_owner_module(types.unit(), types.i32(), span, 1);
-
-    let resource = lower_hir_module_skeleton(&module);
+    let mut types = TypeCtx::new();
+    let module = raw_owner_module(&mut types, Span::dummy(), 1);
+    let resource = lower_hir_module(&module, &types);
     let report = check_resource_owner_obligations(&resource, &types);
     assert_eq!(report.diagnostics, vec![]);
 }
@@ -10333,11 +10341,9 @@ fn resource_ir_owner_check_reports_assign_over_aggregate_field_owner_leak() {
 
 #[test]
 fn resource_ir_owner_check_reports_leaked_alloc() {
-    let types = TypeCtx::new();
-    let span = Span::dummy();
-    let module = raw_owner_module(types.unit(), types.i32(), span, 0);
-
-    let resource = lower_hir_module_skeleton(&module);
+    let mut types = TypeCtx::new();
+    let module = raw_owner_module(&mut types, Span::dummy(), 0);
+    let resource = lower_hir_module(&module, &types);
     let report = check_resource_owner_obligations(&resource, &types);
     assert!(report.diagnostics.iter().any(|diagnostic| matches!(
         diagnostic,
@@ -12249,7 +12255,7 @@ fn main <()*>()> ():
             ()
 "#;
 
-    let (module, types) = typecheck_resource_source(source);
+    let (module, types) = monomorphize_resource_source(source);
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_owner_obligations(&resource, &types);
     let diagnostics = report
@@ -12826,7 +12832,7 @@ fn main <()*>()> ():
     dealloc_raw field::get box "ptr" 4
 "#;
 
-    let (module, types) = typecheck_resource_source(source);
+    let (module, types) = monomorphize_resource_source(source);
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_owner_obligations(&resource, &types);
     let diagnostics = report
@@ -13288,7 +13294,7 @@ fn main <()*>()> ():
     dealloc_raw field::get box "ptr" 4
 "#;
 
-    let (module, types) = typecheck_resource_source(source);
+    let (module, types) = monomorphize_resource_source(source);
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_owner_obligations(&resource, &types);
     let diagnostics = report
@@ -13342,7 +13348,7 @@ fn main <()*>()> ():
             ()
 "#;
 
-    let (module, types) = typecheck_resource_source(source);
+    let (module, types) = monomorphize_resource_source(source);
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_owner_obligations(&resource, &types);
     let diagnostics = report
@@ -13671,16 +13677,19 @@ fn main <()*>()> ():
     let (module, types) = typecheck_resource_source(source);
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_owner_obligations(&resource, &types);
+    let construction = source.find("region_new<u8> 16 1").unwrap();
     assert!(
         report.diagnostics.iter().any(|diagnostic| matches!(
             diagnostic,
             ResourceOwnerDiagnostic::OwnerUnavailable {
                 function,
+                operation: ResourceOwnerOperation::ConstructInput,
                 state: OwnerState::NoFreeObligation,
+                span,
                 ..
-            } if function.starts_with("main__")
+            } if function.starts_with("forge_fixed_region__") && span.start as usize == construction
         )),
-        "returned region_new token from fixed raw address must carry its owned storage obligation to the caller: {:#?}\nresource:\n{}",
+        "the fixed address has no allocation to transfer at region_new: {:#?}\nresource:\n{}",
         report.diagnostics,
         resource.dump_text()
     );
@@ -14211,7 +14220,7 @@ fn resource_ir_owner_check_uses_proven_region_token_identity_for_construct_exten
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(100),
+            func_ty: types.function(vec![], vec![], unit_ty, Effect::Impure),
             params: vec![],
             result: unit_ty,
             effect: Effect::Impure,
@@ -14644,22 +14653,22 @@ fn main <()*>()> ():
     let apply_span = source
         .find("apply_ptr p @id_ptr")
         .expect("test source must contain callback application");
-    let dealloc_span = source
-        .find("dealloc_region forged")
-        .expect("test source must contain forged dealloc");
+    let construction = source
+        .find("region_new<u8> raw 1")
+        .expect("test source must contain forged token construction");
     assert!(
         report.diagnostics.iter().any(|diagnostic| matches!(
             diagnostic,
             ResourceOwnerDiagnostic::OwnerUnavailable {
                 function,
+                operation: ResourceOwnerOperation::ConstructInput,
                 state: OwnerState::NoFreeObligation,
                 span,
                 ..
-            } if (function.starts_with("main__")
-                || function.starts_with("forge_region_from_callback_ptr__"))
-                && span.start as usize >= dealloc_span
+            } if function.starts_with("forge_region_from_callback_ptr__")
+                && span.start as usize == construction
         )),
-        "higher-order returned region_ptr must remain non-owning and fail at forged dealloc: {:#?}\nresource:\n{}",
+        "higher-order returned region_ptr must remain non-owning and fail at forged token construction: {:#?}\nresource:\n{}",
         report.diagnostics,
         resource.dump_text()
     );
@@ -14671,9 +14680,9 @@ fn main <()*>()> ():
                 span,
                 ..
             } if (span.start as usize) >= apply_span
-                && (span.start as usize) < dealloc_span
+                && (span.start as usize) < construction
         )),
-        "known identity callback must not be reported as owner consumption before the forged dealloc: {:#?}\nresource:\n{}",
+        "known identity callback must not be reported as owner consumption before the forged token construction: {:#?}\nresource:\n{}",
         report.diagnostics,
         resource.dump_text()
     );
@@ -14937,28 +14946,61 @@ fn resource_ir_owner_check_rejects_cstr_bounded_oversized_region_span() {
 #import "core/mem" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<u8> 1:
-        Result::Err _e:
+        Result::Err _:
             0
         Result::Ok region:
-            let p <MemPtr<u8>> region_ptr &region
-            let status <i32> match cstr_to_str_bounded_result p 100:
+            let p %MemPtr u8 region_ptr &region
+            let status %i32 match cstr_to_str_bounded_result p 100:
                 Result::Ok _s:
                     1
-                Result::Err _e:
+                Result::Err _:
                     0
             match dealloc_region<u8> region:
                 Result::Ok _:
                     status
-                Result::Err _e:
+                Result::Err _:
                     0
 "#;
 
-    assert_compile_resource_source_reports_code(
-        source,
+    let exact = source.replace("p 100", "p 1");
+    compile_resource_source_with_target(&exact, CompileTarget::Wasm)
+        .expect("a scan within the allocation must be permitted");
+    let error = compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect_err("a changing loop index must not be frozen at its initial value");
+    let nepl_core::CoreError::Diagnostics(diagnostics) = error else {
+        panic!("expected owner diagnostics");
+    };
+    let diagnostic = diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == "resource.owner.unavailable")
+        .expect("the affected call should report its required range");
+    assert!(diagnostic.message.contains("100 bytes"), "{diagnostic:#?}");
+    assert!(diagnostic.message.contains("1 byte"), "{diagnostic:#?}");
+    assert_eq!(
+        diagnostic.primary.span.start as usize,
+        source.find("cstr_to_str_bounded_result").unwrap()
+    );
+
+    let tail = source
+        .replace("alloc_region<u8> 1", "alloc_region<u8> 4")
+        .replace("p 100", "(mem_ptr_add p 1) 3");
+    compile_resource_source_with_raw_boundary(&tail, CompileTarget::Wasm)
+        .expect("the last three bytes are within the four-byte allocation");
+    let error = compile_resource_source_with_raw_boundary(
+        &tail.replace("p 1) 3", "p 1) 4"),
         CompileTarget::Wasm,
-        "resource.owner.unavailable",
+    )
+    .expect_err("the offset and length must fit together");
+    let nepl_core::CoreError::Diagnostics(diagnostics) = error else {
+        panic!("expected owner diagnostics");
+    };
+    assert!(
+        diagnostics.iter().any(|d| d.code.as_str() == "resource.owner.unavailable"
+            && d.message.contains("5 bytes")
+            && d.message.contains("4 bytes")),
+        "{diagnostics:#?}"
     );
 }
 
@@ -15123,22 +15165,31 @@ fn resource_ir_owner_check_forwards_nested_byte_builder_result_owner() {
 #import "alloc/io" as *
 #import "core/result" as *
 
-fn make_bytes <()* >Result<ByteBuf, StdErrorKind>> ():
+fn release_failed_builder %fn ByteBuilderError Result ByteBuf StdErrorKind \error:
+    let kind byte_builder_error_kind &error
+    byte_builder_error_free error
+    Result::Err kind
+
+fn make_bytes %fn void Result ByteBuf StdErrorKind \void:
     match byte_builder_new:
         Result::Err e:
-            Result<ByteBuf, StdErrorKind>::Err e
+            Result::Err e
         Result::Ok b0:
             match byte_builder_push_char_utf8 b0 'A':
                 Result::Err e:
-                    Result<ByteBuf, StdErrorKind>::Err e
+                    release_failed_builder e
                 Result::Ok b1:
                     match byte_builder_push_char_utf8 b1 'あ':
                         Result::Err e:
-                            Result<ByteBuf, StdErrorKind>::Err e
+                            release_failed_builder e
                         Result::Ok b2:
-                            byte_builder_finish b2
+                            match byte_builder_finish b2:
+                                Result::Ok bytes:
+                                    Result::Ok bytes
+                                Result::Err e:
+                                    release_failed_builder e
 
-fn main <()* >()> ():
+fn main %fn void unit \void:
     match make_bytes:
         Result::Ok bytes:
             io_bytebuf_free bytes
@@ -15176,18 +15227,27 @@ fn resource_ir_effect_check_accepts_byte_builder_finish_owner_return() {
 #import "alloc/io" as *
 #import "core/result" as *
 
-fn make_bytes <()* >Result<ByteBuf, StdErrorKind>> ():
+fn release_failed_builder %fn ByteBuilderError Result ByteBuf StdErrorKind \error:
+    let kind byte_builder_error_kind &error
+    byte_builder_error_free error
+    Result::Err kind
+
+fn make_bytes %fn void Result ByteBuf StdErrorKind \void:
     match byte_builder_new:
         Result::Err e:
-            Result<ByteBuf, StdErrorKind>::Err e
+            Result::Err e
         Result::Ok b0:
             match byte_builder_push_u8 b0 65:
                 Result::Err e:
-                    Result<ByteBuf, StdErrorKind>::Err e
+                    release_failed_builder e
                 Result::Ok b1:
-                    byte_builder_finish b1
+                    match byte_builder_finish b1:
+                        Result::Ok bytes:
+                            Result::Ok bytes
+                        Result::Err e:
+                            release_failed_builder e
 
-fn main <()* >()> ():
+fn main %fn void unit \void:
     match make_bytes:
         Result::Ok bytes:
             io_bytebuf_free bytes
@@ -15390,6 +15450,7 @@ fn resource_ir_owner_check_accepts_fs_normalize_build_ranges_builder_cleanup() {
 #import "alloc/collections/vec" as v
 #import "alloc/string/builder" as *
 #import "core/result" as *
+#import "std/fs/error" as *
 #import "std/fs/path/normalize/build" as normalize_build
 #import "std/fs/path/normalize/range_stack" as range_stack
 
@@ -15402,7 +15463,7 @@ fn main <()* >()> ():
                 Result::Err _e:
                     ()
                 Result::Ok stack:
-                    let result <Result<StringBuilder,i32>> normalize_build::fs_normalize_build_ranges_builder "a" &stack
+                    let result %Result StringBuilder FsError normalize_build::fs_normalize_build_ranges_builder "a" &stack
                     v::free<i32> stack
                     match result:
                         Result::Err _e:
@@ -15563,16 +15624,16 @@ fn resource_ir_owner_check_byte_builder_free_closes_region_by_token_size() {
 #import "alloc/io/bytebuilder" as *
 #import "core/result" as *
 
-fn main <()* >()> ():
+fn main %fn void unit \void:
     match byte_builder_new:
         Result::Ok b0:
             match byte_builder_push_u8 b0 65:
                 Result::Ok b1:
                     byte_builder_free b1
-                Result::Err _e:
-                    ()
-        Result::Err _e:
-            ()
+                Result::Err e:
+                    byte_builder_error_free e
+        Result::Err _:
+            unit
 "#;
 
     compile_resource_source_with_target(source, CompileTarget::Wasi)
@@ -15650,7 +15711,7 @@ fn resource_ir_owner_check_forwards_byte_builder_owner_through_leb32_loop() {
 #import "alloc/io" as *
 #import "core/result" as *
 
-fn main <()* >()> ():
+fn main %fn void unit \void:
     match byte_builder_new:
         Result::Ok b0:
             match byte_builder_push_leb_u32 b0 624485:
@@ -15658,12 +15719,12 @@ fn main <()* >()> ():
                     match byte_builder_finish b1:
                         Result::Ok bytes:
                             io_bytebuf_free bytes
-                        Result::Err _e:
-                            ()
-                Result::Err _e:
-                    ()
-        Result::Err _e:
-            ()
+                        Result::Err e:
+                            byte_builder_error_free e
+                Result::Err e:
+                    byte_builder_error_free e
+        Result::Err _:
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -15701,22 +15762,22 @@ fn resource_ir_owner_check_keeps_byte_builder_string_source_usable() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn main <()* >()> ():
-    let text <str> "abcdefghij"
+fn main %fn void unit \void:
+    let text "abcdefghij"
     match byte_builder_with_capacity 2:
-        Result::Err _e:
-            ()
+        Result::Err _:
+            unit
         Result::Ok b0:
             match byte_builder_push_str b0 text:
-                Result::Err _e:
-                    ()
+                Result::Err e:
+                    byte_builder_error_free e
                 Result::Ok b1:
-                    let keep_len <i32> len text
+                    let _ len text
                     match byte_builder_finish b1:
                         Result::Ok bytes:
                             io_bytebuf_free bytes
-                        Result::Err _e:
-                            ()
+                        Result::Err e:
+                            byte_builder_error_free e
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -17619,33 +17680,36 @@ fn resource_ir_owner_check_moves_stored_tail_owner_under_new_raw_node() {
 #import "core/result" as *
 
 struct List:
-    ptr <i32>
+    ptr %i32
 
-fn cons <(List)*>Result<List, str>> (tail):
-    let tail_ptr <i32> field::get tail "ptr"
-    let node <i32> alloc_raw 8
+fn cons %impure fn List Result List List \tail:
+    let node alloc_raw 8
     if:
         lt 0 node
         then:
-            store_i32 add node 4 tail_ptr
-            ok<List, str> List node
+            store_i32 add node 4 field::get tail "ptr";
+            Result::Ok List node
         else:
-            err<List, str> "oom"
+            Result::Err tail
 
-fn main <()*>()> ():
-    let tail_ptr <i32> alloc_raw 4
-    let tail <List> List tail_ptr
-    match cons tail:
-        Result::Ok ready:
-            let raw <i32> field::get ready "ptr"
-            let next <i32> load_i32 add raw 4
-            dealloc_raw next 4
-            dealloc_raw raw 8
-        Result::Err _e:
-            ()
+fn main %impure fn void unit \void:
+    let tail_ptr alloc_raw 4
+    if:
+        lt 0 tail_ptr
+        then:
+            match cons List tail_ptr:
+                Result::Ok ready:
+                    let raw field::get ready "ptr"
+                    let next load_i32 add raw 4
+                    dealloc_raw next 4;
+                    dealloc_raw raw 8
+                Result::Err retained:
+                    dealloc_raw field::get retained "ptr" 4
+        else:
+            unit
 "#;
 
-    let (module, types) = typecheck_resource_source(source);
+    let (module, types) = monomorphize_resource_source(source);
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_owner_obligations(&resource, &types);
     let diagnostics = report
@@ -17665,6 +17729,22 @@ fn main <()*>()> ():
         "owner stored into a raw node field must move under the new raw storage owner: {:#?}\nresource:\n{}",
         diagnostics,
         resource.dump_text()
+    );
+
+
+    let ignored = source.replace("dealloc_raw field::get retained \"ptr\" 4", "unit");
+    let (module, types) = monomorphize_resource_source(&ignored);
+    let resource = lower_hir_module(&module, &types);
+    let report = check_resource_owner_obligations(&resource, &types);
+    assert!(
+        report.diagnostics.iter().any(|diagnostic| matches!(
+            diagnostic,
+            ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
+                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. }
+                if function.starts_with("main__")
+        )),
+        "the caller must consume the tail returned after allocation failure: {:?}",
+        report.diagnostics
     );
 }
 
@@ -35565,12 +35645,9 @@ fn resource_function<'a>(resource: &'a ResourceModule, name: &str) -> &'a Resour
         .expect("resource function should exist")
 }
 
-fn raw_owner_module(
-    unit_ty: TypeId,
-    i32_ty: TypeId,
-    span: Span,
-    dealloc_count: usize,
-) -> HirModule {
+fn raw_owner_module(types: &mut TypeCtx, span: Span, dealloc_count: usize) -> HirModule {
+    let unit_ty = types.unit();
+    let i32_ty = types.i32();
     let mut lines = vec![HirLine {
         expr: HirExpr {
             ty: unit_ty,
@@ -35624,7 +35701,7 @@ fn raw_owner_module(
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(10),
+            func_ty: types.function(vec![], vec![], unit_ty, Effect::Impure),
             params: vec![],
             result: unit_ty,
             effect: Effect::Impure,
@@ -36279,11 +36356,11 @@ fn resource_ir_owner_summary_keeps_copy_str_views_after_selfhost_path_resolution
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/module/stdlib_map" as *
 
-fn main <()*>i32> ():
-    let map <SelfhostModulePathMap> selfhost_module_path_map_new "user" "stdlib"
-    let span <SelfhostSourceSpan> source_span_empty 0 0
-    let current_path <str> "user/app/main.nepl"
-    let resolved_ok <bool> match selfhost_module_path_resolve_import &map current_path span "./util":
+fn main %impure fn void i32 \void:
+    let paths selfhost_module_path_map_new "user" "stdlib"
+    let span source_span_empty_unchecked 0 0
+    let current_path "user/app/main.nepl"
+    let resolved_ok %bool match selfhost_module_path_resolve_import &paths current_path span "./util":
         Result::Ok resolved:
             str_eq resolved.path "user/app/util.nepl"
         Result::Err _diag:

@@ -13,6 +13,14 @@ use super::owner_variant_source_list::{push_unique_source, source_list_overlaps}
 use super::owner_variant_value_condition::PendingVariantValueCondition;
 
 impl PendingVariantOwnerEffects {
+    /// 結果の所有権が移ると、バリアントの選択に応じた処理も移動先で一度だけ行う。
+    pub(super) fn move_result(&mut self, source: &Place, target: &Place) {
+        if source != target {
+            self.copy_result(source, target);
+            self.clear_result(source);
+        }
+    }
+
     pub(super) fn copy_result(&mut self, source: &Place, target: &Place) {
         if source == target {
             return;

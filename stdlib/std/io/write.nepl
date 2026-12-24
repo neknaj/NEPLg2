@@ -155,9 +155,9 @@ pub fn write_all %impure fn i32 impure fn i32 Result unit WriteError \fd\byte:
 //: ## write_prefix
 //: [先頭/せんとう]から length バイトを[出力/しゅつりょく]する。バッファは[変更/へんこう]しない。
 pub fn write_prefix %impure fn i32 impure fn &ByteBuilder impure fn i32 Result unit WriteError \fd\builder\length:
-    let used *get_ref builder "len"
+    let used len builder
     if:
-        or lt length 0 or gt length used gt used *get_ref builder "cap"
+        or lt length 0 or gt length used gt used cap builder
         then:
             Result::Err WriteError::InvalidInput
         else:
@@ -177,8 +177,8 @@ pub fn write_prefix %impure fn i32 impure fn &ByteBuilder impure fn i32 Result u
 //: [失敗時/しっぱいじ]は[確認済/かくにんず]みのバイト[列/れつ]だけを[除去/じょきょ]し、[未出力分/みしゅつりょくぶん]をエラーに[含/ふく]める。
 //: UTF-8 の[文字/もじ]の[途中/とちゅう]でも、[次回/じかい]は[最初/さいしょ]の[未出力/みしゅつりょく]バイトから[再開/さいかい]する。
 pub fn drain %impure fn ByteBuilder impure fn i32 Result ByteBuilder ByteBuilderError \builder\fd:
-    let length *get_ref &builder "len"
-    let capacity *get_ref &builder "cap"
+    let length len &builder
+    let capacity cap &builder
     if:
         or lt length 0 gt length capacity
         then:

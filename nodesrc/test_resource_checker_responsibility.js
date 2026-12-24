@@ -1521,7 +1521,7 @@ assertNotContains(
 );
 assertContains(
     lowerTemporaryScope,
-    'pub(super) fn push_line_copy_state_only_temporary_scope',
+    'pub(super) fn push_line_temporary_scope',
     'lower_temporary_scope.rs',
 );
 assertContains(

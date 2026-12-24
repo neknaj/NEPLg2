@@ -554,25 +554,15 @@ pub fn io_bytebuf_from_str %fn str ByteBuf \text:
         Result::Err _e:
             io_bytebuf_empty
 
-//: io_bytebuf_to_str_result: `ByteBuf` を UTF-8 検証して `str` へ変換する
+//: io_bytebuf_to_str_result: `ByteBuf` を UTF-8 として[検証/けんしょう]し、`str` に[変換/へんかん]する。
 //:
-//: [目的/もくてき]:
-//: - 所有 byte buffer を text helper へ渡せる `str` 表現に詰め直し、invalid UTF-8 と確保失敗を `StdErrorKind` として返します。
-//:
-//: [実装/じっそう]:
-//: - `string_utf8_validate_mem` で UTF-8 として妥当か確認し、成功時だけ `string_from_mem_unchecked_result` で文字列領域を確保して複製します。
-//: - 検証と複製に使う pointer は借用 view から得て、入力 `ByteBuf` の所有権は最後に `io_bytebuf_free` で一度だけ消費します。
-//: - 成功時も失敗時も入力 `ByteBuf` はこの関数が解放します。
-//:
-//: [注意/ちゅうい]:
-//: - raw bytes を保持したい場合は `ByteBuf` のまま扱い、`str` へ変換しないでください。
-//: - 呼び出し後に入力 `ByteBuf` を再利用しないでください。
-//:
-//: [計算量/けいさんりょう]:
-//: - 入力長 n に対して O(n) です。
+//: [空/から]の[入力/にゅうりょく]には[空文字列/からもじれつ]を[返/かえ]す。
+//: UTF-8 が[不正/ふせい]な[場合/ばあい]は `InvalidUtf8`、[領域/りょういき]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は `OutOfMemory` を[返/かえ]す。
+//: [検証/けんしょう]と[複製/ふくせい]には[借用/しゃくよう]したポインタを[用/もち]い、[結果/けっか]にかかわらず[入力/にゅうりょく]の[領域/りょういき]を[解放/かいほう]する。
+//: [入力/にゅうりょく]が n バイトのとき、[時間計算量/じかんけいさんりょう]は O(n) である。
 pub fn io_bytebuf_to_str_result %fn ByteBuf Result str StdErrorKind \buf:
     let byte_len %i32 io_bytebuf_len_ref &buf
-    if:
+    let result %Result str StdErrorKind if:
         le byte_len 0
         then:
             Result::Ok ""
@@ -581,21 +571,19 @@ pub fn io_bytebuf_to_str_result %fn ByteBuf Result str StdErrorKind \buf:
             if:
                 le mem_ptr_addr data 0
                 then:
-                    io_bytebuf_free buf
                     Result::Err StdErrorKind::OutOfMemory
                 else:
                     match string_utf8_validate_mem data byte_len:
                         Result::Err _e:
-                            io_bytebuf_free buf
                             Result::Err StdErrorKind::InvalidUtf8
                         Result::Ok _:
                             match string_from_mem_unchecked_result data byte_len:
                                 Result::Err _e:
-                                    io_bytebuf_free buf
                                     Result::Err StdErrorKind::OutOfMemory
                                 Result::Ok text:
-                                    io_bytebuf_free buf
                                     Result::Ok text
+    io_bytebuf_free buf
+    result
 
 //: io_bytebuf_to_str: `ByteBuf` を `str` へ変換する互換 facade
 //:

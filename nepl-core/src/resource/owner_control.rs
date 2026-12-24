@@ -790,6 +790,19 @@ impl ResourceOwnerCheckEngine<'_> {
         let mut condition_owners = owners.clone();
         let mut condition_function_aliases = function_aliases.clone();
         let mut condition_raw_aliases = raw_aliases.clone();
+        // ループ内で更新する値には、二回目以降の条件評価で初期値を仮定できない。
+        // 条件から導く範囲制約は、この後に各経路で改めて記録する。
+        for ops in [condition_ops, body_ops] {
+            super::model::visit_ops(ops, &mut |op| match op {
+                ResourceOp::Assign { target, .. }
+                | ResourceOp::Borrow {
+                    source: target,
+                    kind: super::model::BorrowKind::Unique,
+                    ..
+                } => condition_raw_aliases.clear_scalar_facts(target),
+                _ => {}
+            });
+        }
         let mut condition_raw_views = raw_views.clone();
         let mut condition_storage_origins = storage_origins.clone();
         let mut condition_pending_reallocs = pending_reallocs.clone();
@@ -1233,6 +1246,7 @@ mod tests {
                 operation: ResourceOwnerOperation::Read,
                 place: owner.clone(),
                 state: OwnerState::Moved,
+                extent_mismatch: None,
                 span: Span::empty(crate::span::FileId(0), 0),
             },
         );
@@ -1288,6 +1302,7 @@ mod tests {
             operation: ResourceOwnerOperation::Read,
             place: owner.clone(),
             state: OwnerState::Moved,
+            extent_mismatch: None,
             span: Span::empty(crate::span::FileId(0), 0),
         };
         let extent = super::super::owner_extent::PendingOwnerExtentRequirement {
@@ -1364,6 +1379,7 @@ mod tests {
                 operation: ResourceOwnerOperation::Read,
                 place,
                 state: OwnerState::Moved,
+                extent_mismatch: None,
                 span: Span::empty(crate::span::FileId(0), 0),
             }
         };

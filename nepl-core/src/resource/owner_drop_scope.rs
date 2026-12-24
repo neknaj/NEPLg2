@@ -2,10 +2,7 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-use crate::backend_scalar_type::BackendScalarType;
-use crate::resource_primitives::type_is_raw_pointer;
 use crate::span::Span;
-use crate::types::{TypeId, TypeKind};
 
 use super::drop_plan::auto_drop_candidates_for_end_scope;
 use super::drop_requirement::ResourceDropRequirement;
@@ -38,14 +35,23 @@ impl ResourceOwnerCheckEngine<'_> {
             span,
             &mut drop_places,
         );
-        self.collect_state_only_scope_places(
-            owners,
-            raw_aliases,
-            storage_origins,
-            locals,
-            result,
-            &mut drop_places,
-        );
+        // str の生存期間は処理系が管理する。参照先の所有者には影響を与えない。
+        for local in locals.iter().rev() {
+            for leaf in owner_leaf_places(self.types, local) {
+                if self.types.resolve_id(leaf.place.ty) == self.types.str()
+                    && owners.state(&leaf.place).is_some()
+                {
+                    self.push_owned_leaf_drop_place(
+                        owners,
+                        raw_aliases,
+                        storage_origins,
+                        result,
+                        leaf.place,
+                        &mut drop_places,
+                    );
+                }
+            }
+        }
         drop_places
     }
 
@@ -60,6 +66,7 @@ impl ResourceOwnerCheckEngine<'_> {
         drop_places: &mut Vec<Place>,
     ) {
         for candidate in auto_drop_candidates_for_end_scope(self.types, locals, span) {
+            // StateOnly は移動状態の更新に限られる。解放処理が実行される値だけを消費する。
             if matches!(candidate.requirement, ResourceDropRequirement::StateOnly) {
                 continue;
             }
@@ -80,33 +87,6 @@ impl ResourceOwnerCheckEngine<'_> {
                 );
             } else {
                 push_unique_drop_place(drop_places, candidate.place);
-            }
-        }
-    }
-
-    fn collect_state_only_scope_places(
-        &self,
-        owners: &OwnerTable,
-        raw_aliases: &RawCellAddressAliases,
-        storage_origins: &StorageOriginTable,
-        locals: &[Place],
-        result: Option<&Place>,
-        drop_places: &mut Vec<Place>,
-    ) {
-        for local in locals.iter().rev() {
-            for leaf in owner_leaf_places(self.types, local) {
-                if self.state_only_leaf_can_auto_drop(leaf.place.ty)
-                    || self.scope_leaf_has_owner_obligation(owners, raw_aliases, &leaf.place)
-                {
-                    self.push_owned_leaf_drop_place(
-                        owners,
-                        raw_aliases,
-                        storage_origins,
-                        result,
-                        leaf.place,
-                        drop_places,
-                    );
-                }
             }
         }
     }
@@ -166,33 +146,6 @@ impl ResourceOwnerCheckEngine<'_> {
         }
         let resolved = resolve_owner_alias_place(owners, raw_aliases, place);
         resolved != *place && !owners.live_entries_under(&resolved).is_empty()
-    }
-
-    fn state_only_leaf_can_auto_drop(&self, ty: TypeId) -> bool {
-        match self
-            .types
-            .get_ref(self.types.resolve_named_type_id(self.types.resolve_id(ty)))
-        {
-            TypeKind::I32
-            | TypeKind::U8
-            | TypeKind::F32
-            | TypeKind::Bool
-            | TypeKind::Char
-            | TypeKind::Unit
-            | TypeKind::Never
-            | TypeKind::Reference(_, _)
-            | TypeKind::Function { .. } => false,
-            TypeKind::Named(name) if BackendScalarType::from_name(name).is_some() => false,
-            TypeKind::Struct { .. } if type_is_raw_pointer(self.types, ty) => false,
-            TypeKind::Apply { .. } => !type_is_raw_pointer(self.types, ty),
-            TypeKind::Struct { .. }
-            | TypeKind::Tuple { .. }
-            | TypeKind::Enum { .. }
-            | TypeKind::Str
-            | TypeKind::Named(_)
-            | TypeKind::Box(_)
-            | TypeKind::Var(_) => true,
-        }
     }
 }
 

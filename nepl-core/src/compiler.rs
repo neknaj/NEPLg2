@@ -1854,7 +1854,11 @@ fn run_resource_owner_obligation_gate(
 ) -> Result<(), CoreError> {
     let mut owner_errors = Vec::new();
     for diagnostic in &report.diagnostics {
-        owner_errors.push(resource_owner_diagnostic_to_error(diagnostic));
+        // 同一の式から生じる複数の所有経路が、同じ診断に対応することがある。
+        let message = resource_owner_diagnostic_to_error(diagnostic);
+        if !owner_errors.contains(&message) {
+            owner_errors.push(message);
+        }
     }
     if owner_errors.is_empty() {
         return Ok(());
@@ -3372,6 +3376,7 @@ mod tests {
             operation: ResourceOwnerOperation::Dealloc,
             place,
             state: OwnerState::Freed,
+            extent_mismatch: None,
             span: Span::dummy(),
         };
 
@@ -3418,6 +3423,7 @@ mod tests {
             operation: ResourceOwnerOperation::Dealloc,
             place,
             state: OwnerState::NoFreeObligation,
+            extent_mismatch: None,
             span: Span::dummy(),
         };
 
@@ -3441,6 +3447,7 @@ mod tests {
             operation: ResourceOwnerOperation::CallArgument,
             place,
             state: OwnerState::Reserved { storage: None },
+            extent_mismatch: None,
             span: Span::dummy(),
         };
 

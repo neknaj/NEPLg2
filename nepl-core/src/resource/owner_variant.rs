@@ -188,23 +188,66 @@ impl PendingVariantOwnerEffects {
         let Some(variant) = match_pattern_variant_name(pattern) else {
             return;
         };
-        if self.variant_is_unreachable(scrutinee, &variant) {
-            return;
-        }
+        self.apply_variant_returns(
+            engine,
+            owners,
+            raw_aliases,
+            raw_views,
+            storage_origins,
+            scrutinee,
+            Some(&variant),
+            span,
+            |_| {},
+        );
+    }
+
+    /// 排他的なバリアントへ同じ所有者が移る場合は、最初の移動で得た領域を各経路に対応させる。
+    fn apply_variant_returns(
+        &self,
+        engine: &mut ResourceOwnerCheckEngine<'_>,
+        owners: &mut OwnerTable,
+        raw_aliases: &mut RawCellAddressAliases,
+        raw_views: &mut RawAddressViewTable,
+        storage_origins: &mut StorageOriginTable,
+        result: &Place,
+        selected: Option<&str>,
+        span: Span,
+        mut record_source: impl FnMut(Place),
+    ) {
         let matching_returns = self
             .returns
             .iter()
-            .filter(|entry| entry.result == *scrutinee && entry.variant == variant)
+            .filter(|entry| {
+                entry.result == *result
+                    && selected.is_none_or(|variant| entry.variant == variant)
+                    && !self.variant_is_unreachable(result, &entry.variant)
+            })
             .cloned()
             .collect::<Vec<_>>();
+        if matching_returns.is_empty() {
+            return;
+        }
+        if let Some(variant) = selected {
+            if let Some(input) = forwarded_enum_place(&matching_returns) {
+                super::owner_match_payload::retire_inactive_enum_payload_owners(
+                    owners,
+                    raw_aliases,
+                    raw_views,
+                    storage_origins,
+                    &input,
+                    variant,
+                );
+            }
+        }
+        let matching_returns = matching_returns.as_slice();
         let available =
-            snapshot_return_availability(&matching_returns, engine, owners, raw_aliases);
+            snapshot_return_availability(matching_returns, engine, owners, raw_aliases);
         let mut applied_targets = BTreeMap::<AppliedOwnerSourceKey, Vec<Place>>::new();
         for (index, entry) in matching_returns.iter().enumerate() {
-            if should_skip_unavailable_alternative(&matching_returns, &available, index) {
+            if should_skip_unavailable_alternative(matching_returns, &available, index) {
                 continue;
             }
-            let target = summary_projection_place(scrutinee, &entry.target_suffix, entry.target_ty);
+            let target = summary_projection_place(result, &entry.target_suffix, entry.target_ty);
             let source_identity = available
                 .get(index)
                 .and_then(|availability| availability.source_identity.as_ref());
@@ -237,14 +280,15 @@ impl PendingVariantOwnerEffects {
                 raw_views,
                 storage_origins,
                 entry,
-                scrutinee,
+                result,
                 span,
             );
             if let Some(source) = applied_source {
                 let source_identity = available
                     .get(index)
                     .and_then(|availability| availability.source_identity.clone())
-                    .unwrap_or(AppliedOwnerSourceKey::Place(source.clone()));
+                    .unwrap_or_else(|| AppliedOwnerSourceKey::Place(source.clone()));
+                record_source(source);
                 applied_targets
                     .entry(source_identity)
                     .or_default()
@@ -394,32 +438,48 @@ impl PendingVariantOwnerEffects {
         result: &Place,
         span: Span,
     ) {
+        self.materialize_variant_effects(
+            engine,
+            owners,
+            raw_aliases,
+            raw_views,
+            storage_origins,
+            result,
+            None,
+            span,
+        );
+    }
+
+    fn materialize_variant_effects(
+        &mut self,
+        engine: &mut ResourceOwnerCheckEngine<'_>,
+        owners: &mut OwnerTable,
+        raw_aliases: &mut RawCellAddressAliases,
+        raw_views: &mut RawAddressViewTable,
+        storage_origins: &mut StorageOriginTable,
+        result: &Place,
+        selected: Option<&str>,
+        span: Span,
+    ) {
         let mut handled_sources = Vec::new();
-        for entry in self.returns.iter().filter(|entry| {
-            entry.result == *result && !self.variant_is_unreachable(result, &entry.variant)
-        }) {
-            if let Some(source) = pending_return_source(entry, raw_aliases) {
-                let ty = source.ty;
-                if source_list_overlaps(&handled_sources, &source, &[], ty) {
-                    continue;
-                }
-            }
-            if let Some(source) = apply_pending_variant_owner_return(
-                engine,
-                owners,
-                raw_aliases,
-                raw_views,
-                storage_origins,
-                entry,
-                result,
-                span,
-            ) {
+        self.apply_variant_returns(
+            engine,
+            owners,
+            raw_aliases,
+            raw_views,
+            storage_origins,
+            result,
+            selected,
+            span,
+            |source| {
                 let ty = source.ty;
                 push_unique_source(&mut handled_sources, source, Vec::new(), ty);
-            }
-        }
+            },
+        );
         for entry in self.consumptions.iter().filter(|entry| {
-            entry.result == *result && !self.variant_is_unreachable(result, &entry.variant)
+            entry.result == *result
+                && selected.is_none_or(|variant| entry.variant == variant)
+                && !self.variant_is_unreachable(result, &entry.variant)
         }) {
             let source = pending_consumption_source(entry, raw_aliases);
             let ty = source.ty;
@@ -820,54 +880,16 @@ impl PendingVariantOwnerEffects {
         span: Span,
     ) {
         let variant = normalize_variant_name(variant);
-        if self.variant_is_unreachable(result, &variant) {
-            self.resolve_result(result);
-            return;
-        }
-        let mut handled_sources = Vec::new();
-        for entry in self
-            .returns
-            .iter()
-            .filter(|entry| entry.result == *result && entry.variant == variant)
-        {
-            if let Some(source) = apply_pending_variant_owner_return(
-                engine,
-                owners,
-                raw_aliases,
-                raw_views,
-                storage_origins,
-                entry,
-                result,
-                span,
-            ) {
-                let ty = source.ty;
-                push_unique_source(&mut handled_sources, source, Vec::new(), ty);
-            }
-        }
-        for entry in self
-            .consumptions
-            .iter()
-            .filter(|entry| entry.result == *result && entry.variant == variant)
-        {
-            let source = pending_consumption_source(entry, raw_aliases);
-            let ty = source.ty;
-            if source_list_overlaps(&handled_sources, &source, &[], ty) {
-                continue;
-            }
-            if consume_pending_variant_owner(
-                engine,
-                owners,
-                raw_aliases,
-                storage_origins,
-                entry,
-                &source,
-                span,
-            ) {
-                raw_views.clear(&source);
-                push_unique_source(&mut handled_sources, source, Vec::new(), ty);
-            }
-        }
-        self.resolve_result(result);
+        self.materialize_variant_effects(
+            engine,
+            owners,
+            raw_aliases,
+            raw_views,
+            storage_origins,
+            result,
+            Some(&variant),
+            span,
+        );
     }
 
     pub(super) fn match_arm_reachable(
@@ -932,6 +954,40 @@ impl PendingVariantOwnerEffects {
             !source_list_overlaps(materialized_sources, &source, &[], ty)
         });
     }
+}
+
+/// 戻り値のバリアントから、同じ列挙値を保持していた引数内の位置を特定する。
+/// すべての所有権の移動元が一致し、入れ子のバリアントとフィールドが保存される場合に限る。
+fn forwarded_enum_place(returns: &[PendingVariantOwnerReturn]) -> Option<Place> {
+    use super::model::PlaceProjection::{EnumPayload, Field, TupleField};
+
+    let origin = |entry: &PendingVariantOwnerReturn| {
+        let PendingVariantOwnerReturnSource::Parameter {
+            arg,
+            source_suffix,
+            source_ty,
+            ..
+        } = &entry.source else {
+            return None;
+        };
+        let Some(EnumPayload { variant }) = entry.target_suffix.first() else {
+            return None;
+        };
+        let prefix = source_suffix.strip_suffix(entry.target_suffix.as_slice())?;
+        let condition = entry.source_condition.as_ref()?;
+        if variant != &entry.variant
+            || *source_ty != entry.target_ty
+            || !condition.suffix.starts_with(&source_suffix[..=prefix.len()])
+            || !source_suffix.starts_with(&condition.suffix)
+            || !source_suffix.iter().all(|p| matches!(p, EnumPayload { .. } | Field { .. } | TupleField { .. }))
+        {
+            return None;
+        }
+        Some(summary_projection_place(arg, prefix, entry.result.ty))
+    };
+    let (first, rest) = returns.split_first()?;
+    let input = origin(first)?;
+    rest.iter().all(|entry| origin(entry).as_ref() == Some(&input)).then_some(input)
 }
 
 fn snapshot_return_availability(
@@ -1231,6 +1287,34 @@ mod alternative_tests {
             source_identity: Some(AppliedOwnerSourceKey::Place(source)),
             transferable,
         }
+    }
+
+    #[test]
+    fn forwarding_requires_a_single_input_and_preserves_the_selected_tag() {
+        let parameter = |name: &str| {
+            let mut entry = pending("Ok");
+            entry.source = PendingVariantOwnerReturnSource::Parameter {
+                arg: Place::local(String::from(name), entry.result.ty),
+                source_suffix: entry.target_suffix.clone(),
+                source_ty: entry.target_ty,
+                extent_requirement: None,
+                returned_extent: super::super::model::OwnerStorageExtent::Unknown,
+            };
+            entry
+        };
+        let left = parameter("left");
+        assert_eq!(
+            forwarded_enum_place(core::slice::from_ref(&left)),
+            Some(Place::local(String::from("left"), left.result.ty))
+        );
+        assert!(forwarded_enum_place(&[left.clone(), parameter("right")]).is_none());
+        assert!(forwarded_enum_place(&[left.clone(), pending("Ok")]).is_none());
+        let mut distinct = left.clone();
+        distinct.variant = String::from("Err");
+        assert!(forwarded_enum_place(&[distinct]).is_none());
+        let mut other = left;
+        other.source_condition = Some(condition("Err"));
+        assert!(forwarded_enum_place(&[other]).is_none());
     }
 
     #[test]
