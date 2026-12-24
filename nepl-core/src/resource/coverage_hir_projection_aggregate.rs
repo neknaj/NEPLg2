@@ -27,7 +27,7 @@ pub(super) fn aggregate_field_exists(
     }
     aggregate_fields_with_offsets(types, owner_ty)
         .iter()
-        .any(|field| field.offset == offset && field_type_matches_result(types, field.ty, field_ty))
+        .any(|field| field.offset == offset && field_type_matches_result(types, owner_ty, field.ty, field_ty))
 }
 
 pub(super) fn aggregate_field_matches_selector(
@@ -50,7 +50,7 @@ pub(super) fn aggregate_field_matches_selector(
                 .get(index)
                 .copied()
         })
-        .is_some_and(|field| field_type_matches_result(types, field.ty, field_ty))
+        .is_some_and(|field| field_type_matches_result(types, owner_ty, field.ty, field_ty))
 }
 
 fn aggregate_field_index(types: &TypeCtx, owner_ty: TypeId, field_name: &str) -> Option<usize> {

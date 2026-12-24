@@ -42,7 +42,7 @@ mod local_map;
 mod string_data;
 
 use aggregate::aggregate_field_layout;
-use enum_helpers::{enum_match_type, enum_variant_payload, enum_variant_tag};
+use enum_helpers::{enum_match_type, enum_variant_tag};
 use local_map::LocalMap;
 use string_data::{lower_strings, StringDataLayout};
 
@@ -2994,13 +2994,10 @@ fn gen_expr(
                         None
                     };
                     locals.begin_scope();
-                    if let (Some(variant), Some(bind)) = (variant, &arm.bind_local) {
-                        if let Some(payload_ty) =
-                            enum_variant_payload(ctx, enum_match_ty.unwrap(), variant)
-                        {
-                            let bind_ty = arm.bind_ty.unwrap_or(payload_ty);
+                    if variant.is_some() {
+                        if let (Some(bind), Some(payload_ty)) = (&arm.bind_local, arm.bind_ty) {
                             let lidx =
-                                locals.ensure_local(bind.clone(), valtype(&ctx.get(bind_ty)));
+                                locals.ensure_local(bind.clone(), valtype(&ctx.get(payload_ty)));
                             let payload_offset = enum_payload_offset_bytes() as i32;
                             if matches!(arm.bind_mode, Some(HirMatchBindMode::Borrowed { .. })) {
                                 emit_linear_addr_from_local(scrut_local, payload_offset, insts);

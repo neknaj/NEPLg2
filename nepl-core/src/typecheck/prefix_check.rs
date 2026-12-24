@@ -661,11 +661,15 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
-        // A pipe never consumes an enclosing let or set.
+        // let と set はパイプ全体の結果を受け取る。& と * は左辺の式に含める。
+        fn is_assignment(entry: &StackEntry) -> bool {
+            matches!(entry.assign, Some(AssignKind::Let | AssignKind::Set))
+        }
+
         fn pipe_base_depth(stack: &[StackEntry], base_depth: usize) -> usize {
             stack
                 .iter()
-                .rposition(|entry| entry.assign.is_some())
+                .rposition(is_assignment)
                 .map_or(base_depth, |pos| base_depth.max(pos + 1))
         }
 
@@ -681,7 +685,7 @@ impl<'a> BlockChecker<'a> {
                     base > base_depth
                         && stack
                             .get(base.saturating_sub(1))
-                            .map(|entry| entry.assign.is_none())
+                            .map(|entry| !is_assignment(entry))
                             .unwrap_or(true)
                 })
                 .unwrap_or(false)
@@ -2225,7 +2229,7 @@ impl<'a> BlockChecker<'a> {
                     pending_ascription
                 };
                 if next_is_pipe {
-                    if let Some(assign_pos) = stack.iter().rposition(|e| e.assign.is_some()) {
+                    if let Some(assign_pos) = stack.iter().rposition(is_assignment) {
                         let guard_pos = assign_pos + 1;
                         pending_base =
                             Some(pending_base.map_or(guard_pos, |base| base.max(guard_pos)));

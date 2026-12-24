@@ -28,7 +28,7 @@ pub(super) fn aggregate_field_projection(
     let kind = aggregate_projection_kind(types, owner_ty)?;
     let fields = aggregate_fields_with_offsets(types, owner_ty);
     let (index, _) = fields.iter().enumerate().find(|(_, field)| {
-        field.offset == offset_bytes && field_type_matches_result(types, field.ty, field_ty)
+        field.offset == offset_bytes && field_type_matches_result(types, owner_ty, field.ty, field_ty)
     })?;
     Some(match kind {
         AggregateProjectionKind::Struct => PlaceProjection::Field {
@@ -95,7 +95,7 @@ fn aggregate_field_projection_by_index_with_kind(
 ) -> Option<PlaceProjection> {
     let fields = aggregate_fields_with_offsets(types, owner_ty);
     let field = fields.get(index)?;
-    if !field_type_matches_result(types, field.ty, field_ty) {
+    if !field_type_matches_result(types, owner_ty, field.ty, field_ty) {
         return None;
     }
     Some(match kind {

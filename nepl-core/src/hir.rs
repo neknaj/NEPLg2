@@ -243,6 +243,8 @@ pub enum HirMatchBindMode {
 pub struct HirMatchArm {
     pub pattern: HirMatchPattern,
     pub bind_local: Option<String>,
+    /// 単相化時に内部の型引数まで置換する。所有値のコピーにはこの型の
+    /// 格納サイズを用いる。借用の場合はペイロードへの参照型を保持する。
     pub bind_ty: Option<TypeId>,
     pub bind_mode: Option<HirMatchBindMode>,
     pub body: HirExpr,

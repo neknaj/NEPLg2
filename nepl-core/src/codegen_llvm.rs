@@ -2678,12 +2678,8 @@ fn lower_hir_expr(
                 ctx.push_line(&format!("{}:", arm_labels[idx]));
                 ctx.begin_scope();
                 if is_enum_match {
-                    if let (HirMatchPattern::Variant(variant), Some(bind)) =
-                        (&arm.pattern, &arm.bind_local)
-                    {
-                        if let Some(payload_ty) =
-                            enum_variant_payload(types, enum_match_ty.unwrap(), variant)
-                        {
+                    if matches!(&arm.pattern, HirMatchPattern::Variant(_)) {
+                        if let (Some(bind), Some(payload_ty)) = (&arm.bind_local, arm.bind_ty) {
                             let payload_ll = llty_for_type(types, payload_ty);
                             if matches!(arm.bind_mode, Some(HirMatchBindMode::Borrowed { .. })) {
                                 let payload_offset = enum_payload_offset_bytes() as i64;
@@ -3719,39 +3715,6 @@ fn enum_match_type(ctx: &TypeCtx, ty: TypeId) -> Option<TypeId> {
             }
         }
         TypeKind::Reference(target, _) => enum_match_type(ctx, target),
-        _ => None,
-    }
-}
-
-fn enum_variant_payload(ctx: &TypeCtx, enum_ty: TypeId, variant: &str) -> Option<TypeId> {
-    let name = crate::qualified_name::member_tail(variant);
-    let enum_ty = ctx.resolve_named_type_id(enum_ty);
-    match ctx.get(enum_ty) {
-        TypeKind::Enum { variants, .. } => variants
-            .iter()
-            .find(|v| v.name == name)
-            .and_then(|v| v.payload),
-        TypeKind::Apply { base, args } => match ctx.get(ctx.resolve_named_type_id(base)) {
-            TypeKind::Enum {
-                variants,
-                type_params,
-                ..
-            } => {
-                let payload = variants
-                    .iter()
-                    .find(|v| v.name == name)
-                    .and_then(|v| v.payload);
-                payload.map(|pty| {
-                    if let Some(pos) = type_params.iter().position(|tp| *tp == pty) {
-                        if let Some(arg) = args.get(pos) {
-                            return *arg;
-                        }
-                    }
-                    pty
-                })
-            }
-            _ => None,
-        },
         _ => None,
     }
 }
