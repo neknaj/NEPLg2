@@ -149,7 +149,7 @@ impl<'a> BlockChecker<'a> {
             },
             type_args: Vec::new(),
             assign: None,
-            explicit_function_ref: false,
+            function_ref: Default::default(),
             auto_call: true,
         }))
     }
@@ -246,7 +246,7 @@ impl<'a> BlockChecker<'a> {
             },
             type_args: Vec::new(),
             assign: None,
-            explicit_function_ref: false,
+            function_ref: Default::default(),
             auto_call: true,
         }))
     }

@@ -15,6 +15,7 @@
 | [pre_selfhost_audit_20260426.md](./pre_selfhost_audit_20260426.md) | self-host 開始前の Rust compiler / stdlib 監査と追加 Issue |
 | [pre_selfhost_performance_audit_20260426.md](./pre_selfhost_performance_audit_20260426.md) | self-host 開始前の計算量・メモリ監査と追加 Issue |
 | [compiler_performance_cache_design.md](./compiler_performance_cache_design.md) | NEPLg2.1 compile-time performance、Resource IR pruning、stdlib prechecked artifact、CompilerSession / incremental cache 設計 |
+| [lazy_iterator_design.md](./lazy_iterator_design.md) | 遅延変換における効果、借用、停止条件と標準ライブラリの構成案 |
 | [gui_standard_library_spec.md](./gui_standard_library_spec.md) | GUI / TUI を共通 UI substrate として扱う標準ライブラリ仕様 |
 | [gui_tui_implementation_plan.md](./gui_tui_implementation_plan.md) | `core/gui`、`alloc/gui`、`std/gui`、platform backend、既存 TUI 再設計の実装計画 |
 | [static_check_complexity_reduction_plan.md](./static_check_complexity_reduction_plan.md) | 静的検査の不必要な複雑化を Resource IR / owner token / internal effect 境界で解消する仕様と実装計画 |

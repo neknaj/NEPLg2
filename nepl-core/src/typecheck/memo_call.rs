@@ -241,7 +241,7 @@ impl<'a> BlockChecker<'a> {
             },
             type_args: Vec::new(),
             assign: None,
-            explicit_function_ref: false,
+            function_ref: Default::default(),
             auto_call: false,
         })
     }
@@ -275,7 +275,7 @@ impl<'a> BlockChecker<'a> {
 }
 
 fn explicit_function_value_argument(arg: &StackEntry) -> Option<FunctionValueIdentity> {
-    if !arg.explicit_function_ref {
+    if !matches!(arg.function_ref, super::function_ref::FunctionReference::Explicit) {
         return None;
     }
     match &arg.expr.kind {

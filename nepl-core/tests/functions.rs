@@ -382,6 +382,24 @@ fn main %fn void i32 \void:
 }
 
 #[test]
+fn function_memo_call_rejects_explicit_local_alias() {
+    let src = r#"
+#entry main
+#indent 4
+#target wasm
+#import "core/memo" as *
+
+fn same %fn i32 i32 \x: x
+
+fn main %fn void i32 \void:
+    let local @same
+    let f %fn i32 i32 memo_call @local
+    f 1
+"#;
+    compile_with_loader_err_has_type_code(src, TypeDiagnosticCode::MemoCallRequiresFunctionValue);
+}
+
+#[test]
 fn function_memo_call_rejects_implicit_function_argument() {
     let src = r#"
 #entry main

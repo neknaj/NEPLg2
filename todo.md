@@ -102,3 +102,5 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - セルフホスト版で `tests/compiler/pipe_overload.n.md` の第5〜7例を受理し、第8例を拒否する際に診断の理由を照合する。`tests/compiler/type_wildcards.n.md` の第5例を受理し、第2、3、6、7、9例を拒否する。
 - セルフホスト版の関数本体から借用検査へ参照の起点を渡す。`tests/compiler/borrow_return_paths.n.md`、`borrow_reborrow.n.md`、`borrow_parent.n.md`、`borrow_loop.n.md` の 16 例を受理し、28 例を対応する位置で拒否する。
 - 関数値の呼び出し先が未確定でも、戻り値の構造が引数と異なる場合に借用元を追跡する。再帰する借用経路について、解析が収束しないときに過小な要約で受理する経路を除く。
+- セルフホスト版で `tests/compiler/function_value_arguments.n.md` の第 1〜3、6、7、12 例と `tests/compiler/iterator_pipeline.n.md` を受理し、前者の第 16、18 例を拒否する。候補の定義、効果、拒否理由、実行結果も照合する。
+- 遅延変換の試作で、ループ内で構築する `Step` と状態の参照先が次の反復に残る条件を調べる。途中終了と借用の検査を保ち、`nodesrc/bench_iterator.cts` で状態の格納に必要な確保を比較する。

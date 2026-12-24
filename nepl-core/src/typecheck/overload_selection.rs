@@ -6,7 +6,6 @@ use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
-use super::binding_rules::function_user_param_specificity;
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
 use super::generic_call_constraints::{
@@ -312,24 +311,9 @@ impl<'a> BlockChecker<'a> {
                     );
                 }
                 stats.record_accepted();
-                let type_param_count = match self.ctx.get(self.ctx.resolve_id(binding.ty)) {
-                    TypeKind::Function { type_params, .. } => type_params.len(),
-                    _ => 0,
-                };
-                let instantiated_specificity =
-                    function_user_param_specificity(self.ctx, inst_ty, args.len());
-                let declared_specificity =
-                    function_user_param_specificity(self.ctx, binding.ty, args.len());
-                candidates.push(OverloadCandidate {
-                    binding,
-                    type_param_count,
-                    instantiated_specificity,
-                    declared_specificity,
-                    field_accessor: match &binding.kind {
-                        BindingKind::Func { field_accessor, .. } => *field_accessor,
-                        _ => None,
-                    },
-                });
+                candidates.push(OverloadCandidate::from_instantiation(
+                    self.ctx, binding, inst_ty, args.len(),
+                ));
             }
             self.ctx.rollback(checkpoint);
         }

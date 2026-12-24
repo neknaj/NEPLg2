@@ -1123,17 +1123,22 @@ impl TypeCtx {
                     type_params: a_tps,
                     params: a_ps,
                     result: a_r,
-                    ..
+                    effect: a_effect,
                 },
                 TypeKind::Function {
                     type_params: b_tps,
                     params: b_ps,
                     result: b_r,
-                    ..
+                    effect: b_effect,
                 },
             ) => {
-                a_tps.len() == b_tps.len()
+                a_effect == b_effect
+                    && a_tps.len() == b_tps.len()
                     && a_ps.len() == b_ps.len()
+                    && a_tps
+                        .iter()
+                        .zip(b_tps.iter())
+                        .all(|(x, y)| self.type_pattern_matches_inner(*x, *y, mapping, seen, stack))
                     && a_ps
                         .iter()
                         .zip(b_ps.iter())

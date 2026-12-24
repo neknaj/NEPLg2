@@ -43,7 +43,7 @@ impl<'a> BlockChecker<'a> {
             },
             type_args: Vec::new(),
             assign: None,
-            explicit_function_ref: false,
+            function_ref: Default::default(),
             auto_call: false,
         }
     }
@@ -76,6 +76,10 @@ impl<'a> BlockChecker<'a> {
                 func.expr.span,
             ));
             return None;
+        }
+
+        if !self.resolve_callback_arguments(&func, &mut args, expected_ret.map(|e| e.target())) {
+            return Some(self.failed_call_result(func.expr.span));
         }
 
         if let Some(assign) = func.assign {

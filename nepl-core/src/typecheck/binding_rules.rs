@@ -167,10 +167,8 @@ pub(super) fn type_shape_specificity(ctx: &TypeCtx, ty: TypeId) -> usize {
     }
 }
 
-/// 呼び出し元が実際に与えた引数型だけで overload 候補の具体度を測ります。
-///
-/// 戻り値型は、期待型がある場合の候補フィルタでは使えますが、
-/// 期待型が無い呼び出しで候補を一意化する根拠にはなりません。
+/// ユーザーが渡す引数の型から候補の具体度を求める。
+/// 戻り値の型は、期待型との照合に用いる。具体度の計算からは除外する。
 pub(super) fn function_user_param_specificity(
     ctx: &TypeCtx,
     ty: TypeId,

@@ -59,7 +59,7 @@
 | B04 | 検証済み | 入れ子の関数が定義位置の変数を取り込み、同名の局所変数と区別する。 | `b21fcbf09`。[nepl-core/tests/type_labels/nested_functions.rs](../../nepl-core/tests/type_labels/nested_functions.rs) で兄弟関数、孫関数、再帰と関数値の呼び出しを確認した。 |
 | B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[nepl-core/tests/overload/pipe_chain.rs](../../nepl-core/tests/overload/pipe_chain.rs) で Vec と Stack を識別した。両者の用例の冗長な型引数を削除した。 |
 | B06 | 検証済み | 同じブロックの再宣言と最初の使用を区別し、非 mut の初期化を一度だけ行う。 | `2e235d55f`。[tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例で出力順、循環、可変変数への依存を照合した。分岐内の参照はその文の直前に初期化する。 |
-| B07 | 一部対応 | 選択した定義、型引数、引数型、結果型、効果を一組で HIR に渡す。 | [nepl-core/src/typecheck](../../nepl-core/src/typecheck) で入れ子の呼び出しを修正した。候補の巻き戻しと全呼び出し形式での一致の検証が残る。 |
+| B07 | 一部対応 | 選択した定義、型引数、引数型、結果型、効果を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)で、名前付き関数の宣言順を変えても同じ引数型、戻り値型、効果の候補を選ぶ。入れ子の呼び出しと [パイプ](../../tests/compiler/function_value_arguments.n.md) を含む 12 例で Wasm 版と LLVM 版の値が一致した。trait と明示的な型引数を併用した場合の照合が残る。 |
 | B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 |
 | B09 | 未判定 | 戻り値から決まらない型だけを指定する方法を定める。 | [plan.md](../../plan.md) の式内推論ではサイズを返すだけの呼び出しの対象型を復元できない。通常の後置型引数の撤去条件を決める。 |
 
@@ -109,7 +109,7 @@
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
 | F01 | 一部対応 | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | [nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で 3 例 80 トークンが一致した。無効なエスケープに対する診断を照合する。 |
-| F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | pipe_overload.n.md と type_wildcards.n.md の 18 例で 4 例を誤って拒否し 6 例を誤って受理した。受理した式の定義の照合が残る。 |
+| F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | pipe_overload.n.md と type_wildcards.n.md の 18 例で 4 例を誤って拒否し 6 例を誤って受理した。[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例では 7 例を誤って拒否し 2 例を誤って受理した。選んだ定義と実行結果は未照合である。 |
 | F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) の 14 例で 8 例の判定が異なる。正しい第 1 例と拒否すべき 7 例を調べる。 |
 | F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例中、循環、可変変数依存、移動後の再利用の 3 例を誤って受理した。 |
 | F05 | 一部対応 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | [借用の共通入力](../../tests/compiler/borrow_loop.n.md)など 4 ファイルの 44 例に対し、セルフホスト版の `compiler_check` は受理すべき 16 例を受理し、拒否すべき 28 例も受理した。診断位置と生成コードの比較が残る。 |

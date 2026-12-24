@@ -123,7 +123,7 @@ pub(super) fn apply_indirect_function_call(
         },
         type_args: Vec::new(),
         assign: None,
-        explicit_function_ref: false,
+        function_ref: Default::default(),
         auto_call: true,
     })
 }

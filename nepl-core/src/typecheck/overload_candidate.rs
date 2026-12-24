@@ -2,7 +2,10 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::env::Binding;
+use crate::types::{TypeCtx, TypeId, TypeKind};
+
+use super::binding_rules::function_user_param_specificity;
+use super::env::{Binding, BindingKind};
 use super::FieldAccessorKind;
 
 #[derive(Clone, Copy)]
@@ -12,6 +15,31 @@ pub(super) struct OverloadCandidate<'b> {
     pub(super) instantiated_specificity: usize,
     pub(super) declared_specificity: usize,
     pub(super) field_accessor: Option<FieldAccessorKind>,
+}
+
+impl<'b> OverloadCandidate<'b> {
+    /// 型引数を代入した候補と、宣言時の候補の両方について仮引数の具体度を記録する。
+    pub(super) fn from_instantiation(
+        ctx: &TypeCtx,
+        binding: &'b Binding,
+        instantiated: TypeId,
+        arity: usize,
+    ) -> Self {
+        let type_param_count = match ctx.get_ref(ctx.resolve_id(binding.ty)) {
+            TypeKind::Function { type_params, .. } => type_params.len(),
+            _ => 0,
+        };
+        Self {
+            binding,
+            type_param_count,
+            instantiated_specificity: function_user_param_specificity(ctx, instantiated, arity),
+            declared_specificity: function_user_param_specificity(ctx, binding.ty, arity),
+            field_accessor: match &binding.kind {
+                BindingKind::Func { field_accessor, .. } => *field_accessor,
+                _ => None,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

@@ -744,19 +744,33 @@ impl<'a> BlockChecker<'a> {
                         },
                         type_args: Vec::new(),
                         assign: None,
-                        explicit_function_ref: false,
+                        function_ref: Default::default(),
                         auto_call: true,
                     });
                     last_expr = Some(stack.last().unwrap().expr.clone());
                 }
                 PrefixItem::Symbol(sym) => match sym {
                     Symbol::Ident(id, type_args, forced_value) => {
+                        let symbol_depth = stack.len();
                         let qualified_bindings = self.lookup_qualified_bindings(id);
                         let in_let_self_init = stack.iter().rev().any(|e| {
                             matches!(e.assign, Some(AssignKind::Let))
                                 && matches!(&e.expr.kind, HirExprKind::Var(n) if n == &id.name)
                         });
-                        if let Some(entry) = self.resolve_dotted_field_symbol(id, *forced_value) {
+                        let expected_argument = self.infer_expected_from_outer_consumer_next_arg(
+                            &stack, stack.len(), 0,
+                        );
+                        let expected_value = pending_ascription
+                            .filter(|e| stack.len() == e.base_depth() && idx + 1 >= expr.items.len())
+                            .map(|e| e.target())
+                            .or(expected_argument);
+                        let function_target = expected_value.filter(|&ty| {
+                            matches!(self.ctx.get_ref(self.ctx.resolve_id(ty)), TypeKind::Function { .. })
+                        });
+                        if let Some(mut entry) = self.resolve_dotted_field_symbol(id, *forced_value) {
+                            entry.auto_call = !*forced_value
+                                && !self.expects_function_value(core::iter::once(entry.ty), function_target);
+                            entry.function_ref = (*forced_value).into();
                             stack.push(entry);
                             last_expr = Some(stack.last().unwrap().expr.clone());
                         } else {
@@ -765,7 +779,7 @@ impl<'a> BlockChecker<'a> {
                             let selected_binding = if let Some((_, qualified)) = &qualified_bindings
                             {
                                 if qualified.len() == 1 {
-                                    Some((qualified[0].clone(), false))
+                                    Some(qualified[0].clone())
                                 } else {
                                     None
                                 }
@@ -794,34 +808,6 @@ impl<'a> BlockChecker<'a> {
                                     } else {
                                         None
                                     };
-                                let expected_function_from_outer = self
-                                    .infer_expected_from_outer_consumer_next_arg(
-                                        &stack,
-                                        stack.len(),
-                                        0,
-                                    )
-                                    .map(|t| {
-                                        let resolved = self.ctx.resolve(t);
-                                        matches!(self.ctx.get(resolved), TypeKind::Function { .. })
-                                    })
-                                    .unwrap_or(false);
-                                let expected_function_from_ascription = pending_ascription
-                                    .and_then(|expectation| {
-                                        if stack.len() == expectation.base_depth()
-                                            && idx + 1 >= expr.items.len()
-                                        {
-                                            let resolved = self.ctx.resolve(expectation.target());
-                                            match self.ctx.get(resolved) {
-                                                TypeKind::Function { .. } => Some(true),
-                                                _ => Some(false),
-                                            }
-                                        } else {
-                                            None
-                                        }
-                                    })
-                                    .unwrap_or(false);
-                                let expected_function_from_outer = expected_function_from_outer
-                                    || expected_function_from_ascription;
                                 let value_candidate =
                                     self.lookup_unqualified_value_for_read(id, !in_let_self_init);
                                 let has_any_value = self.lookup_unqualified_value_any(id).is_some();
@@ -858,11 +844,11 @@ impl<'a> BlockChecker<'a> {
                                         }
                                     })
                                     .and_then(|binding| {
-                                        let should_delay_overload_resolution = !*forced_value
-                                            && !expected_function_from_outer
-                                            && matches!(binding.kind, BindingKind::Func { .. })
-                                            && type_args.is_empty()
-                                            && (expr.items.get(idx + 1).is_some() || pipe_pending.is_some());
+                                        let should_delay_overload_resolution = binding.kind.is_callable()
+                                            && (*forced_value || function_target.is_some()
+                                                || (type_args.is_empty()
+                                                    && (expr.items.get(idx + 1).is_some()
+                                                        || pipe_pending.is_some())));
                                         if should_delay_overload_resolution {
                                             let candidates = self.lookup_all_unqualified_callables(id);
                                             if candidates.len() > 1 {
@@ -872,29 +858,14 @@ impl<'a> BlockChecker<'a> {
                                         }
                                         Some(binding)
                                     });
-                                selected
-                                    .cloned()
-                                    .map(|binding| (binding, expected_function_from_outer))
+                                selected.cloned()
                             };
-                            if let Some((binding, expected_function_from_outer)) = selected_binding
-                            {
+                            if let Some(binding) = selected_binding {
                                 if !binding.defined {
                                     self.generated_functions.reads_forward_binding = true;
                                 }
-                                if *forced_value && !binding.kind.is_callable() {
-                                    self.diagnostics.push(type_error(
-                                        TypeDiagnosticCode::FunctionRefRequiresCallable,
-                                        "only callable symbols can be referenced with '@'",
-                                        id.span,
-                                    ));
-                                    return None;
-                                }
-                                let auto_call = match &binding.kind {
-                                    BindingKind::Func { .. } => {
-                                        !*forced_value && !expected_function_from_outer
-                                    }
-                                    _ => !*forced_value,
-                                };
+                                let auto_call = !*forced_value
+                                    && !self.expects_function_value(core::iter::once(binding.ty), function_target);
                                 let explicit_args = match &binding.kind {
                                     BindingKind::Func { .. } => {
                                         let mut args = Vec::new();
@@ -937,37 +908,12 @@ impl<'a> BlockChecker<'a> {
                                     },
                                     type_args: explicit_args,
                                     assign: None,
-                                    explicit_function_ref: *forced_value,
+                                    function_ref: (*forced_value).into(),
                                     auto_call,
                                 });
                                 last_expr = Some(stack.last().unwrap().expr.clone());
                             } else {
                                 let mut lookup_name = id.name.clone();
-                                let outer_expected_callable_arity = self
-                                    .infer_expected_from_outer_consumer_next_arg(
-                                        &stack,
-                                        stack.len(),
-                                        0,
-                                    )
-                                    .and_then(|expected_ty| {
-                                        let resolved_target = self.ctx.resolve(expected_ty);
-                                        match self.ctx.get(resolved_target) {
-                                            TypeKind::Function { params, .. } => Some(
-                                                if params.len() == 1
-                                                    && matches!(
-                                                        self.ctx
-                                                            .get(self.ctx.resolve_id(params[0])),
-                                                        TypeKind::Unit
-                                                    )
-                                                {
-                                                    0
-                                                } else {
-                                                    params.len()
-                                                },
-                                            ),
-                                            _ => None,
-                                        }
-                                    });
                                 let mut bindings =
                                     if let Some((member, qualified)) = &qualified_bindings {
                                         lookup_name = member.clone();
@@ -1015,7 +961,23 @@ impl<'a> BlockChecker<'a> {
                                         }
                                     });
                                 }
-                                if qualified_bindings.is_some() && bindings.len() == 1 {
+                                if !bindings.is_empty()
+                                    && bindings.iter().all(|b| b.kind.is_callable())
+                                    && (*forced_value || self.expects_function_value(
+                                        bindings.iter().map(|binding| binding.ty), function_target,
+                                    ))
+                                {
+                                    let explicit = type_args.iter().map(|arg| {
+                                        type_from_expr(self.ctx, self.labels, arg)
+                                    }).collect();
+                                    let wait_for_call = next_is_pipe || open_calls.iter().rev()
+                                        .any(|&i| stack.get(i).is_some_and(|entry| entry.assign.is_none()));
+                                    let entry = self.overloaded_reference(
+                                        id, bindings, explicit, *forced_value, expected_value, wait_for_call,
+                                    );
+                                    last_expr = Some(entry.expr.clone());
+                                    stack.push(entry);
+                                } else if qualified_bindings.is_some() && bindings.len() == 1 {
                                     let binding = bindings.remove(0);
                                     let mut explicit_args = Vec::new();
                                     if matches!(binding.kind, BindingKind::Func { .. }) {
@@ -1033,9 +995,11 @@ impl<'a> BlockChecker<'a> {
                                             id.span,
                                         ));
                                     }
+                                    let auto_call = !*forced_value
+                                        && !self.expects_function_value(core::iter::once(binding.ty), function_target);
                                     let (ty, hir_kind) = if binding.kind.is_callable() {
                                         let identity = self.function_reference(
-                                            &binding, &explicit_args, id.span, !*forced_value,
+                                            &binding, &explicit_args, id.span, auto_call,
                                         )?;
                                         (identity.function_ty, HirExprKind::FnValue(identity))
                                     } else {
@@ -1050,8 +1014,8 @@ impl<'a> BlockChecker<'a> {
                                         },
                                         type_args: explicit_args,
                                         assign: None,
-                                        explicit_function_ref: false,
-                                        auto_call: !*forced_value,
+                                        function_ref: (*forced_value).into(),
+                                        auto_call,
                                     });
                                     last_expr = Some(stack.last().unwrap().expr.clone());
                                 } else if !bindings.is_empty() {
@@ -1083,24 +1047,15 @@ impl<'a> BlockChecker<'a> {
                                             .collect();
                                         arities.sort_unstable();
                                         arities.dedup();
-                                        let inferred_arity = outer_expected_callable_arity
-                                            .filter(|a| arities.contains(a))
-                                            .or_else(|| {
-                                                if matches!(
-                                                    expr.items.get(idx + 1),
-                                                    Some(PrefixItem::Pipe(_))
-                                                ) && arities.contains(&0)
-                                                {
-                                                    return Some(0);
-                                                }
-                                                arities
-                                                    .iter()
-                                                    .copied()
-                                                    .filter(|a| *a <= remaining_items)
-                                                    .max()
-                                            })
-                                            .or_else(|| arities.first().copied())
-                                            .unwrap_or(0);
+                                        let inferred_arity = if next_is_pipe && arities.contains(&0) {
+                                            0
+                                        } else {
+                                            arities.iter().copied()
+                                                .filter(|a| *a <= remaining_items)
+                                                .max()
+                                                .or_else(|| arities.first().copied())
+                                                .unwrap_or(0)
+                                        };
                                         let mut params = Vec::new();
                                         for _ in 0..inferred_arity {
                                             params.push(self.ctx.fresh_var(None));
@@ -1121,7 +1076,7 @@ impl<'a> BlockChecker<'a> {
                                             },
                                             type_args: Vec::new(),
                                             assign: None,
-                                            explicit_function_ref: false,
+                                            function_ref: Default::default(),
                                             auto_call: true,
                                         });
                                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1130,14 +1085,8 @@ impl<'a> BlockChecker<'a> {
                                         .cloned()
                                         .find(|b| b.kind.is_var())
                                     {
-                                        if *forced_value {
-                                            self.diagnostics.push(type_error(
-                                                TypeDiagnosticCode::FunctionRefRequiresCallable,
-                                                "only callable symbols can be referenced with '@'",
-                                                id.span,
-                                            ));
-                                            return None;
-                                        }
+                                        let auto_call = !*forced_value
+                                            && !self.expects_function_value(core::iter::once(binding.ty), function_target);
                                         if !type_args.is_empty() {
                                             self.diagnostics.push(type_error(
                                                 TypeDiagnosticCode::VariableTypeArgsNotAllowed,
@@ -1155,103 +1104,19 @@ impl<'a> BlockChecker<'a> {
                                             },
                                             type_args: Vec::new(),
                                             assign: None,
-                                            explicit_function_ref: false,
-                                            auto_call: !*forced_value,
+                                            function_ref: (*forced_value).into(),
+                                            auto_call,
                                         });
                                         if crate::log::is_verbose() {
                                             prefix_check_log!(
                                                 "push value {} ty={} auto_call={}",
                                                 lookup_name,
                                                 self.ctx.type_to_string(ty),
-                                                !*forced_value
+                                                auto_call
                                             );
                                         }
                                         last_expr = Some(stack.last().unwrap().expr.clone());
                                     } else {
-                                        let expected_callable_arity = pending_ascription
-                                            .and_then(|expectation| {
-                                                if stack.len() == expectation.base_depth() {
-                                                    let resolved_target =
-                                                        self.ctx.resolve(expectation.target());
-                                                    match self.ctx.get(resolved_target) {
-                                                        TypeKind::Function { params, .. } => Some(
-                                                            if params.len() == 1
-                                                                && matches!(
-                                                                    self.ctx.get(
-                                                                        self.ctx
-                                                                            .resolve_id(params[0])
-                                                                    ),
-                                                                    TypeKind::Unit
-                                                                )
-                                                            {
-                                                                0
-                                                            } else {
-                                                                params.len()
-                                                            },
-                                                        ),
-                                                        _ => None,
-                                                    }
-                                                } else {
-                                                    None
-                                                }
-                                            })
-                                            .or(outer_expected_callable_arity);
-                                        if let Some(exp_arity) = expected_callable_arity {
-                                            let allow_fnvalue_selection =
-                                                *forced_value || idx + 1 >= expr.items.len();
-                                            if allow_fnvalue_selection {
-                                                let mut arity_candidates: Vec<&Binding> = bindings
-                                            .iter()
-                                            .filter(|b| {
-                                                matches!(
-                                                    b.kind,
-                                                    BindingKind::Func { arity, .. } if arity == exp_arity
-                                                )
-                                            })
-                                            .collect();
-                                                if arity_candidates.len() == 1 {
-                                                    let binding = arity_candidates.remove(0);
-                                                    let mut explicit_args = Vec::new();
-                                                    if !type_args.is_empty() {
-                                                        for arg_expr in type_args {
-                                                            explicit_args.push(type_from_expr(
-                                                                self.ctx,
-                                                                self.labels,
-                                                                arg_expr,
-                                                            ));
-                                                        }
-                                                    }
-                                                    let identity = self.function_reference(
-                                                        binding, &explicit_args, id.span, false,
-                                                    )?;
-                                                    let ty = identity.function_ty;
-                                                    stack.push(StackEntry {
-                                                        ty,
-                                                        expr: HirExpr {
-                                                            ty,
-                                                            // 期待関数型で一意に選べた過負荷関数は
-                                                            // ここで関数値として確定させる。
-                                                            kind: HirExprKind::FnValue(identity),
-                                                            span: id.span,
-                                                        },
-                                                        type_args: explicit_args,
-                                                        assign: None,
-                                                        explicit_function_ref: *forced_value,
-                                                        auto_call: false,
-                                                    });
-                                                    last_expr =
-                                                        Some(stack.last().unwrap().expr.clone());
-                                                    continue;
-                                                } else if arity_candidates.len() > 1 {
-                                                    self.diagnostics.push(type_error(
-                                                        TypeDiagnosticCode::OverloadAmbiguous,
-                                                        "ambiguous overload",
-                                                        id.span,
-                                                    ));
-                                                    return None;
-                                                }
-                                            }
-                                        }
                                         let mut has_pure = false;
                                         let mut has_impure = false;
                                         let mut arity = None;
@@ -1298,21 +1163,12 @@ impl<'a> BlockChecker<'a> {
                                             ty,
                                             expr: HirExpr {
                                                 ty,
-                                                kind: if *forced_value {
-                                                    self.diagnostics.push(type_error(
-                                                        TypeDiagnosticCode::FunctionValueUnresolvedIdentity,
-                                                        "function value requires a resolved named function identity",
-                                                        id.span,
-                                                    ));
-                                                    return None;
-                                                } else {
-                                                    HirExprKind::Var(call_name.clone())
-                                                },
+                                                kind: HirExprKind::Var(call_name.clone()),
                                                 span: id.span,
                                             },
                                             type_args: explicit_args,
                                             assign: None,
-                                            explicit_function_ref: *forced_value,
+                                            function_ref: (*forced_value).into(),
                                             auto_call: true,
                                         });
                                         if crate::log::is_verbose() {
@@ -1396,7 +1252,7 @@ impl<'a> BlockChecker<'a> {
                                                 },
                                                 type_args: vec![method_self],
                                                 assign: None,
-                                                explicit_function_ref: *forced_value,
+                                                function_ref: (*forced_value).into(),
                                                 auto_call: !*forced_value,
                                             });
                                             last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1425,6 +1281,12 @@ impl<'a> BlockChecker<'a> {
                                         id.span,
                                     ));
                                 }
+                            }
+                        }
+                        if *forced_value {
+                            if let Some(entry) = stack.get_mut(symbol_depth) {
+                                self.validate_explicit_reference(id, entry);
+                                last_expr = Some(entry.expr.clone());
                             }
                         }
                     }
@@ -1503,7 +1365,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: Some(AssignKind::Let),
-                            explicit_function_ref: false,
+                            function_ref: Default::default(),
                             auto_call: false,
                         });
                         // defer applying ascription until the expression is complete
@@ -1540,7 +1402,7 @@ impl<'a> BlockChecker<'a> {
                                 },
                                 type_args: Vec::new(),
                                 assign: Some(AssignKind::Set),
-                                explicit_function_ref: false,
+                                function_ref: Default::default(),
                                 auto_call: true,
                             });
                             // defer applying ascription until the expression is complete
@@ -1569,7 +1431,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: Some(AssignKind::AddrOf(*mutable)),
-                            explicit_function_ref: false,
+                            function_ref: Default::default(),
                             auto_call: true,
                         });
                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1587,7 +1449,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: Some(AssignKind::Deref),
-                            explicit_function_ref: false,
+                            function_ref: Default::default(),
                             auto_call: true,
                         });
                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1612,7 +1474,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: None,
-                            explicit_function_ref: false,
+                            function_ref: Default::default(),
                             auto_call: true,
                         });
                         // defer applying ascription until the expression is complete
@@ -1637,7 +1499,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: None,
-                            explicit_function_ref: false,
+                            function_ref: Default::default(),
                             auto_call: true,
                         });
                         // defer applying ascription until the expression is complete
@@ -1765,7 +1627,7 @@ impl<'a> BlockChecker<'a> {
                                             expr: hexpr.clone(),
                                             type_args: Vec::new(),
                                             assign: None,
-                                            explicit_function_ref: false,
+                                            function_ref: Default::default(),
                                             auto_call: true,
                                         });
                                         last_expr = Some(hexpr);
@@ -1824,7 +1686,7 @@ impl<'a> BlockChecker<'a> {
                                             expr: hexpr.clone(),
                                             type_args: Vec::new(),
                                             assign: None,
-                                            explicit_function_ref: false,
+                                            function_ref: Default::default(),
                                             auto_call: true,
                                         });
                                         last_expr = Some(hexpr);
@@ -1906,7 +1768,7 @@ impl<'a> BlockChecker<'a> {
                                             expr: hexpr.clone(),
                                             type_args: Vec::new(),
                                             assign: None,
-                                            explicit_function_ref: false,
+                                            function_ref: Default::default(),
                                             auto_call: true,
                                         });
                                         last_expr = Some(hexpr);
@@ -1954,7 +1816,7 @@ impl<'a> BlockChecker<'a> {
                         },
                         type_args: Vec::new(),
                         assign: None,
-                        explicit_function_ref: false,
+                        function_ref: Default::default(),
                         auto_call: true,
                     });
                     last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1977,7 +1839,7 @@ impl<'a> BlockChecker<'a> {
                             expr: hexpr,
                             type_args: Vec::new(),
                             assign: None,
-                            explicit_function_ref: false,
+                            function_ref: Default::default(),
                             auto_call: true,
                         });
                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -2006,7 +1868,7 @@ impl<'a> BlockChecker<'a> {
                         },
                         type_args: Vec::new(),
                         assign: None,
-                        explicit_function_ref: false,
+                        function_ref: Default::default(),
                         auto_call: true,
                     });
                     last_expr = Some(stack.last().unwrap().expr.clone());
@@ -2019,7 +1881,7 @@ impl<'a> BlockChecker<'a> {
                             expr: hexpr,
                             type_args: Vec::new(),
                             assign: None,
-                            explicit_function_ref: false,
+                            function_ref: Default::default(),
                             auto_call: true,
                         });
                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -2048,7 +1910,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: None,
-                            explicit_function_ref: false,
+                            function_ref: Default::default(),
                             auto_call: false,
                         });
                         // defer applying ascription until the expression is complete
@@ -2405,7 +2267,7 @@ impl<'a> BlockChecker<'a> {
                     expr: let_expr.clone(),
                     type_args: Vec::new(),
                     assign: None,
-                    explicit_function_ref: false,
+                    function_ref: Default::default(),
                     auto_call: true,
                 });
                 return Some((let_expr, dropped));

@@ -73,7 +73,9 @@ impl<'a> BlockChecker<'a> {
             }
             let pty = self.ctx.resolve_id(params[arg_idx]);
             if matches!(self.ctx.get(pty), TypeKind::Function { .. }) {
-                return Some(j);
+                return self.expects_function_value(
+                    core::iter::once(stack[inner_pos].ty), Some(pty),
+                ).then_some(j);
             }
         }
         None
@@ -96,23 +98,27 @@ impl<'a> BlockChecker<'a> {
             return false;
         };
         let user_arg_idx = inner_pos - (outer_pos + 1);
-        self.env.lookup_all_callables(name).iter().any(|binding| {
+        let targets = self.env.lookup_all_callables(name).into_iter().filter_map(|binding| {
             let BindingKind::Func { arity, .. } = binding.kind else {
-                return false;
+                return None;
             };
             if user_arg_idx >= arity || stack.len() < outer_pos + 1 + arity {
-                return false;
+                return None;
             }
             let TypeKind::Function { params, .. } = self.ctx.get(binding.ty) else {
-                return false;
+                return None;
             };
             let capture_len = params.len().saturating_sub(arity);
             let param_idx = capture_len + user_arg_idx;
             let Some(param_ty) = params.get(param_idx).copied() else {
-                return false;
+                return None;
             };
             let resolved_param_ty = self.ctx.resolve_id(param_ty);
-            matches!(self.ctx.get(resolved_param_ty), TypeKind::Function { .. })
+            matches!(self.ctx.get_ref(resolved_param_ty), TypeKind::Function { .. })
+                .then_some(resolved_param_ty)
+        }).collect::<Vec<_>>();
+        targets.into_iter().any(|target| {
+            self.expects_function_value(core::iter::once(stack[inner_pos].ty), Some(target))
         })
     }
 
@@ -226,6 +232,17 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
+    /// 先行する引数の型を手掛かりにする。途中まで一致した型の束縛は、
+    /// 引数全体が一致したときに限って後続の引数の推論に用いる。
+    fn constrain_from_known_argument(&mut self, actual: TypeId, parameter: TypeId) {
+        let checkpoint = self.ctx.checkpoint();
+        if self.ctx.unify(actual, parameter).is_ok() {
+            self.ctx.commit(checkpoint);
+        } else {
+            self.ctx.rollback(checkpoint);
+        }
+    }
+
     pub(super) fn infer_expected_from_outer_consumer(
         &mut self,
         stack: &[StackEntry],
@@ -320,7 +337,7 @@ impl<'a> BlockChecker<'a> {
                 }
                 let pty = params[pidx];
                 let aty = stack[outer_arg_pos].ty;
-                let _ = self.ctx.unify(aty, pty);
+                self.constrain_from_known_argument(aty, pty);
             }
             return Some(self.ctx.resolve_id(params[arg_idx]));
         }
@@ -377,7 +394,7 @@ impl<'a> BlockChecker<'a> {
                 }
                 let pty = params[pidx];
                 let aty = stack[outer_arg_pos].ty;
-                let _ = self.ctx.unify(aty, pty);
+                self.constrain_from_known_argument(aty, pty);
             }
             return Some(self.ctx.resolve_id(params[arg_idx]));
         }
@@ -385,6 +402,9 @@ impl<'a> BlockChecker<'a> {
     }
 
     pub(super) fn is_unresolved_overloaded_callable_entry(&self, entry: &StackEntry) -> bool {
+        if !entry.auto_call {
+            return false;
+        }
         let HirExprKind::Var(name) = &entry.expr.kind else {
             return false;
         };

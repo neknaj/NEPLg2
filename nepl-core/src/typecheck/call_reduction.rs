@@ -386,7 +386,7 @@ impl<'a> BlockChecker<'a> {
             expr: current,
             type_args: Vec::new(),
             assign: None,
-            explicit_function_ref: false,
+            function_ref: Default::default(),
             auto_call: !forced_value,
         })
     }
