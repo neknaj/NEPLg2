@@ -148,4 +148,4 @@ node nodesrc/implementation_progress.cts --html tmp/implementation_progress.html
 node nodesrc/implementation_progress.cts --json
 ```
 
-HTML は一つのファイルで閲覧できる。状態や分野で絞り込んでも全体の分母は一定に保つ。再生成時に [Issue 台帳](../../issues/README.md)の各ファイルから従来の集計も更新する。
+HTML は一つのファイルで閲覧できる。左欄の行は分野、列は項目番号を示す。マスを選択すると該当する行と判定の根拠を表示する。状態や分野で絞り込んでも全体の分母は一定に保つ。再生成時に [Issue 台帳](../../issues/README.md)の各ファイルから従来の集計も更新する。根拠のファイルへのリンクには、HTML の出力先からの相対パスを用いる。

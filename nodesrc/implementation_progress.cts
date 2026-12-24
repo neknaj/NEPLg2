@@ -108,11 +108,30 @@ function refresh(source: string, report: Report) {
     return source.slice(0, source.indexOf(start)) + summary(report) + source.slice(source.indexOf(end) + end.length);
 }
 
-function renderHtml(template: string, report: Report) {
+function renderHtml(template: string, report: Report, target?: string) {
     const marker = "<!-- REPORT -->";
     if (template.split(marker).length !== 2) throw Error("HTML の挿入位置が不明である。");
     // 文書に HTML の終了タグや置換文字列が含まれる場合も、本文をデータとして扱う。
-    return template.replace(marker, () => JSON.stringify(report).replaceAll("<", "\\u003c"));
+    const href = (file: string) => {
+        const full = path.resolve(root, file);
+        if (target && full.startsWith(root + path.sep) && fs.existsSync(full)) {
+            return path.relative(path.dirname(target), full).split(path.sep).join("/");
+        }
+    };
+    const items = report.items.map(item => {
+        const files: Record<string, string> = {};
+        if (target) {
+            for (const [, file] of item.evidence.matchAll(/\]\(\.\.\/\.\.\/([\w./-]+)\)/g)) {
+                const url = href(file);
+                if (url) files[file] = url;
+            }
+        }
+        return { ...item, files };
+    });
+    const unresolved = report.legacy.unresolved.map(item =>
+        ({ ...item, href: href("issues/items/" + item.id + ".md") }));
+    const legacy = { ...report.legacy, unresolved };
+    return template.replace(marker, () => JSON.stringify({ ...report, items, legacy }).replaceAll("<", "\\u003c"));
 }
 
 function main() {
@@ -144,7 +163,7 @@ function main() {
         }
         const template = fs.readFileSync(path.join(__dirname, "implementation_progress.html"), "utf8");
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, renderHtml(template, report));
+        fs.writeFileSync(target, renderHtml(template, report, target));
     }
     console.log(summary(report));
 }

@@ -2,87 +2,163 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NEPLg2.1 の修正進捗</title>
+<title>NEPLg2.1 修正進捗</title>
 <style>
-:root {color-scheme:light;--ink:#132e3b;--muted:#476172;--line:#d6e0e5;--accent:#09675d}
 * {box-sizing:border-box}
-body {margin:0;color:var(--ink);background:#f3f6f7;font:15px/1.65 system-ui,"Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}
-main {width:min(1100px,94%);margin:28px auto 50px}
-h1,h2,p {margin:0} h1 {font-size:clamp(22px,4vw,32px);letter-spacing:.02em} h2,summary {font-size:18px;font-weight:700}
-header,.line {display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
-a {color:var(--accent);text-underline-offset:3px} a+a {margin-left:1em}
-section,details {background:white;padding:clamp(14px,3vw,26px);border:1px solid var(--line);border-radius:14px;margin:18px 0}
-small,#note,#counter,.sub {color:var(--muted);font-size:14px}
-#overview {display:grid;grid-template-columns:1fr 2fr;gap:26px;align-items:center}
-#fraction {font-size:21px;font-weight:650}
-#percent {font-size:clamp(48px,7vw,76px);font-weight:760;line-height:1.18;color:var(--accent);letter-spacing:-.04em}
-#note {margin-top:12px}
-.bar {display:flex;overflow:hidden;gap:0;border-radius:4px;height:12px;background:#ecf0f2}
-#full {height:18px} .bar span+span {border-left:2px solid white}
-.s0 {--c:#087866}.s1 {--c:#3778bc}.s2 {--c:#d99031}.s3 {--c:#96a9b5}
-.bar span,.dot {background:var(--c)}
-.dot {display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:7px}
-#keys {display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
-button,input,select {font:inherit;color:inherit;border:1px solid #b9cbd3;border-radius:7px;background:white;padding:7px 11px;min-width:0}
-button,summary,select {cursor:pointer}
-button:hover,button[aria-pressed=true] {background:#ecf6f3;border-color:var(--accent)}
-button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible {outline:3px solid #145eac;outline-offset:3px}
-#keys button {font-size:14px;text-align:left} #keys b {display:block;font-size:24px}
-#areas {margin-top:12px}
-#areas button {display:grid;grid-template-columns:minmax(240px,1fr) 2fr 80px;align-items:center;gap:15px;width:100%;text-align:left;border-radius:5px;border:1px solid transparent;padding:6px 9px}
-#areas button[aria-pressed=true] {border-color:var(--accent)}
-#areas b {text-align:right}
-#filters {display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 10px}
-input {flex:1 1 190px} select {max-width:100%}
-article {display:grid;gap:12px;grid-template-columns:110px 1fr;border-top:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
-article:last-child {padding-bottom:0} article b {font-size:16px}
-article strong {display:block;margin-bottom:4px} .sub {margin-top:4px}
-#legacy p {margin:8px 0} #legacy li {margin:8px 0;overflow-wrap:anywhere}
-@media(max-width:760px){
-  #overview {grid-template-columns:1fr;gap:14px}
-  #keys {grid-template-columns:repeat(2,1fr)}
-  #keys b {float:right;font-size:16px}
-  #areas button {grid-template-columns:1fr 60px;gap:2px;font-size:14px}
-  #areas .bar {grid-row:2;grid-column:1/3}
-  article {grid-template-columns:1fr;gap:6px} article strong {display:inline;margin-right:10px}
-  select {flex:1 1 145px}
+:root {color-scheme:dark;background:#000;color:#eee;font:16px/1.5 "Klee One","Yu Mincho",serif;--blue:#52baff;--amber:#ffa500}
+body,h1,h2,p {margin:0}
+main {display:grid;grid-template-columns:314px minmax(0,1fr);height:100dvh}
+aside {background:#0b0b0b;padding:6px 10px;overflow:auto;border-right:4px double #444}
+h1,h2 {font-size:18px;font-weight:600}
+h2 {border-top:1px solid #444;margin:8px 0 4px;padding-top:4px}
+a {color:#ddd}
+small,.hint {color:#bbb;font-size:14px}
+button,select,input,nav a {min-width:0;padding:1px 7px;font:600 15px/1.5 "Klee One","Yu Mincho",serif;color:white;border:1px solid #777;border-radius:3px;background:#212121}
+input {background:#000}
+button,select {cursor:pointer}
+button:hover,select:hover,nav a:hover {background:#393939;border-color:#fff}
+button:disabled {opacity:.4;cursor:default}
+#filters button {white-space:nowrap}
+button[aria-pressed=true] {background:#045908;color:#fff}
+:focus-visible {outline:2px solid var(--amber);outline-offset:1px}
+nav,.controls,.line,#tabs {display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.line {justify-content:space-between}
+nav a,#tabs button,footer button {padding:0 6px;font-size:14px}
+nav a {text-decoration:none;color:#9cdbff;border-color:#477b95}
+code,.num,output,time {font:15px/1.5 Consolas,monospace;font-variant-numeric:tabular-nums}
+#progress {margin:7px 0 5px;display:flex;gap:7px;align-items:center;white-space:nowrap}
+#fraction,#percent {background:#000;border:1px solid #777;border-radius:3px;padding:0 5px;text-align:right}
+#fraction {flex:auto} #percent {color:#a4e3ff;min-width:7ch;border-color:#477b95}
+.s0 {--fg:#90ed96;--bg:#07370b}
+.s1 {--fg:#ffba3c;--bg:#412900}
+.s2 {--fg:#bbb;--bg:#141414}
+.s3 {--fg:#7eceff;--bg:#102e40}
+#keys {display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#keys button {display:flex;gap:6px;align-items:center;font-size:14px}
+#keys output {margin-left:auto}
+.mark {color:var(--fg);font:600 15px monospace}
+#map {display:grid;grid-template-columns:1.3fr repeat(var(--width),1fr);margin-top:3px}
+#map>* {text-align:center;line-height:21px;height:21px;padding:0;border-radius:0;font:14px/20px Consolas,monospace}
+#map .axis {background:transparent;border:0;color:var(--blue)}
+#map button.axis:hover,#map .axis[aria-pressed=true] {background:#113345;color:#fff}
+#map .cell {background:var(--bg);border:1px solid #333;color:var(--fg)}
+#map button.cell:hover,#map button.cell[aria-current=true] {outline:1px solid white;outline-offset:-1px}
+#map button.dim {opacity:.3}
+#areas {display:grid;gap:3px;margin-top:4px}
+#areas button {display:grid;grid-template-columns:21px 1fr 54px;align-items:center;text-align:left;font-size:14px;padding:1px 5px}
+#areas code {color:#91d6ff}
+#areas output {text-align:right}
+#legacy p {font-size:14px;margin:3px 0}
+#legacy button {margin:4px 0}
+#workspace {min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+header {padding:4px 9px;border-bottom:1px solid #333;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+#tabs {flex:1 0 auto;justify-content:flex-start}
+#counter {margin-left:auto;white-space:nowrap}
+#filters {flex:1 1 100%;font-size:14px}
+#filters label {display:flex;gap:4px;align-items:center;max-width:100%;white-space:nowrap}
+#query {width:0;min-width:88px;flex:1}
+#search {flex:1;min-width:145px}
+#filters :is(select,button,input) {font-size:14px;padding:0 5px}
+#list {overflow:auto;scrollbar-gutter:stable;scroll-padding-block:32px 2px}
+table {border-collapse:separate;border-spacing:0;width:100%;text-align:left;font-size:15px;table-layout:fixed}
+th {position:sticky;top:0;z-index:1;color:#9cdbff;background:#0b0b0b;font-weight:400;border-bottom:1px solid #477b95}
+td,th {padding:3px 7px;vertical-align:top}
+td {border-bottom:1px solid #292929}
+td+td {border-left:1px solid #222}
+th:first-child {width:58px} th:nth-child(2) {width:90px}
+td:first-child,td:nth-child(2) {white-space:nowrap;text-align:center}
+td:nth-child(2) {color:var(--fg);font-size:14px;background:var(--bg)}
+td:last-child {overflow-wrap:anywhere}
+tr[data-id] {cursor:pointer}
+tr[data-id]:hover {background:#171717}
+tr[data-id][aria-current=true] {background:#123345}
+td button {font:15px/1.45 Consolas,monospace;padding:0 4px;background:transparent;border:0;color:#9cdbff}
+tr[aria-current=true] td button {color:white;outline:1px solid #fff;border-radius:0}
+tr[aria-current=true] td:last-child {color:#fff}
+td small {display:block;padding:2px 0}
+footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-height:35dvh;overflow:auto;overflow-wrap:anywhere;font-size:15px}
+#selection {color:#9cdbff}
+#goal {font-weight:600;margin:6px 0}
+#evidence {line-height:1.65;color:#ddd}
+#evidence a {color:#9cdbff}
+#empty {margin:10px}
+[hidden] {display:none!important}
+@media(max-width:820px){
+  main {display:flex;height:auto;flex-direction:column}
+  aside {padding:5px 9px;border:0;border-bottom:4px double #444;overflow:visible}
+  #progress {margin:3px 0}
+  #keys {grid-template-columns:repeat(4,1fr)}
+  #keys button {padding:0 3px;gap:3px;font-size:13px}
+  #keys .mark {display:none}
+  #map {max-width:530px}
+  #workspace {height:78dvh;min-height:440px;grid-template-rows:auto minmax(0,1fr) auto}
+  #areaGroup,#legacy,#note {display:none}
+  #filters label {font-size:0;gap:0}
+  #list {scrollbar-gutter:auto}
+  footer {min-height:112px;max-height:28dvh;font-size:14px}
+  table {font-size:14px}
+  td,th {padding:3px}
+  th:first-child {width:42px} th:nth-child(2) {width:64px}
+  td:nth-child(2) {font-size:13px}
+  #map>* {line-height:22px;height:22px}
+}
+@media(max-width:360px){
+  #keys {grid-template-columns:1fr 1fr}
+  #keys .mark {display:inline}
+  #stamp {font-size:13px}
 }
 @media print {
-  body {background:white;font-size:11pt} main {width:100%;margin:0} #filters,nav {display:none}
-  section,details {border:0;padding:0} article,#overview,#areas {break-inside:avoid}
-  .bar,.dot {print-color-adjust:exact}
+  main,aside,#workspace,#list {display:block!important;height:auto;overflow:visible;color:#111;background:white}
+  #filters,nav,footer,#map,#keys,#tabs button,#areas {display:none}
+  td,th,td button,td:nth-child(2),tr[aria-current=true] td:last-child {color:#111;background:white;border-color:#aaa}
+  td small {display:block!important;color:#444}
+  tr {break-inside:avoid}
 }
 </style>
 <main>
-<header><h1>NEPLg2.1 の修正進捗</h1>
-<nav><a href="https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1">実装方針</a><a href="https://github.com/neknaj/NEPLg2/wiki/review_20261224">レビュー</a></nav></header>
-<small id="stamp"></small>
-<section id="overview" aria-label="全体の進捗">
-<div><div id="percent"></div><p id="fraction"></p></div>
-<div><div id="full" class="bar"></div><div id="keys"></div>
-<p id="note">分母は実装方針とレビュー、その後の反例・追加要望から定めた項目数である。検証済みの割合は工数や未知の不具合の数を表さない。</p></div>
-</section>
-<section><div class="line"><h2>分野別の進捗</h2><small>検証済み / 対象</small></div><div id="areas"></div></section>
-<section id="detail">
-<div class="line"><h2>完了条件と判定の根拠</h2><p id="counter" role="status"></p></div>
-<p class="sub">実装とテストを照合し、対象の迂回策を利用側から除いた時点で検証済みとする。状態と分野の選択で一覧を絞り込める。</p>
-<div id="filters">
-<select id="area" aria-label="分野"><option value="">全分野</option></select>
-<select id="state" aria-label="状態"><option value="">全状態</option><option value="remaining">残る項目</option></select>
-<input id="query" type="search" placeholder="ID、関数名、確認事項を検索" aria-label="検索">
-<button id="reset">条件を解除</button>
+<aside>
+<div class="line"><h1>NEPLg2.1</h1>
+<nav><a href="https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1">実装方針</a><a href="https://github.com/neknaj/NEPLg2/wiki/review_20261224">レビュー</a></nav></div>
+<div class="line"><b>修正進捗</b><small id="left"></small><time id="stamp"></time></div>
+<div id="progress">検証済み <output id="fraction"></output><output id="percent"></output></div>
+<div id="keys"></div>
+<h2 class="line">修正項目 <small>↓ 分野　→ 番号</small></h2>
+<div id="map"></div>
+<div id="areaGroup"><h2 class="line">分野 <small>検証済み / 対象</small></h2><div id="areas"></div></div>
+<div id="legacy"><h2>Issue 台帳</h2><p id="counts"></p><p id="priority"></p></div>
+<p id="note" class="hint">修正項目と Issue は一部重複するため別に集計する。進捗は検証済みの項目数で表す。工数や未発見の不具合は含まない。</p>
+</aside>
+<div id="workspace">
+<header>
+<div id="tabs"><button id="current">修正項目</button><button id="older">未解決 Issue</button><output id="counter" role="status"></output></div>
+<div id="filters" class="controls">
+<label>分野<select id="area" aria-label="分野"></select></label>
+<label>状態<select id="state" aria-label="状態"></select></label>
+<label id="search">検索<input id="query" type="search" autocomplete="off" aria-label="検索" placeholder="ID・関数名・検査内容"></label>
+<button id="reset">解除</button><button id="expand" aria-pressed="false">根拠も表示</button>
 </div>
-<div id="items"></div>
-</section>
-<details id="legacy"><summary>従来の Issue 台帳</summary><p id="summary"></p><p class="sub">この台帳には対応を見送った項目があり、修正済みと検証済みを区別している。今回の対象と重複するため、別に集計する。</p>
-<ol id="open"></ol></details>
+</header>
+<div id="list">
+<table aria-label="修正項目と判定の根拠">
+<thead><tr><th id="idTitle">ID</th><th id="statusTitle">状態</th><th id="goalTitle">完了条件</th></tr></thead>
+<tbody id="items"></tbody>
+</table>
+<p id="empty" hidden>該当する項目がない。</p>
+</div>
+<footer aria-live="polite">
+<div class="line">
+<div class="controls"><button id="prev" aria-label="前の項目">↑</button><button id="next" aria-label="次の項目">↓</button><output id="selectedId"></output><b id="selection"></b></div>
+<span id="detailState"></span>
+</div>
+<p id="goal"></p><p id="evidence"></p>
+</footer>
+</div>
 </main>
 <script type="application/json" id="data"><!-- REPORT --></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const data = JSON.parse($("data").textContent);
-const {states, total, areas, items, legacy} = data;
+const {date, states, total, areas, items, legacy} = JSON.parse($("data").textContent);
 function add(parent, tag, text = "", cls = "") {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -90,78 +166,180 @@ function add(parent, tag, text = "", cls = "") {
     parent.append(node);
     return node;
 }
-function plain(s) {
-    return s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
+function press(node, active) { node.setAttribute("aria-pressed", String(active)); }
+function plain(text) { return text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", ""); }
+function evidence(node, entry) {
+    node.replaceChildren();
+    let pos = 0;
+    for (const m of entry.evidence.matchAll(/\[([^\]]+)\]\(\.\.\/\.\.\/([\w./-]+)\)|`([^`]+)`/g)) {
+        node.append(entry.evidence.slice(pos, m.index));
+        if (m[3]) add(node, "code", m[3]);
+        else if (entry.files?.[m[2]]) add(node, "a", m[1]).href = entry.files[m[2]];
+        else node.append(m[1]);
+        pos = m.index + m[0].length;
+    }
+    node.append(entry.evidence.slice(pos));
 }
-function bar(element, counts) {
-    const desc = states.map(s => s + " " + counts[s] + " 件").join("、");
-    element.title = desc;
-    element.setAttribute("role", "img");
-    element.setAttribute("aria-label", desc);
-    states.forEach((s, i) => {
-        if (counts[s]) add(element, "span", "", "s" + i).style.flex = String(counts[s]);
-    });
+const issues = legacy.unresolved.map((x,i) => ({
+    id:x.id, label:String(i+1), state:x.priority, goal:x.title, area:x.area, evidence:x.id, href:x.href
+}));
+let old = false, expanded = false, matches = [], selected = "";
+const controls = [], map = new Map();
+function toggle(field, value) {
+    if (old) setMode(false);
+    $(field).value = $(field).value === value ? "" : value;
+    update();
+    reveal();
 }
-$("stamp").textContent = "基準日 " + data.date + "　·　全 " + total.total + " 件のうち残り " + total.remaining + " 件";
-$("percent").textContent = total.percent + "%";
-$("fraction").textContent = "検証済み " + total.検証済み + " / " + total.total + " 件";
-bar($("full"), total);
-const buttons = [];
-function option(parent, field, value) {
-    add($(field), "option", value).value = value;
-    const btn = add($(parent), "button");
-    buttons.push({btn, field, value});
-    btn.onclick = () => {
-        $(field).value = $(field).value === value ? "" : value;
-        update();
-        $("detail").scrollIntoView({block:"start"});
-    };
+function linkControl(parent, field, value, label = "", cls = "") {
+    const btn = add(parent, "button", label, cls);
+    controls.push({btn, field, value});
+    btn.onclick = () => toggle(field, value);
     return btn;
 }
-states.forEach((s, i) => {
-    const btn = option("keys", "state", s);
-    add(btn, "span", "", "dot s" + i);
+function reveal() {
+    if (matchMedia("(max-width:820px)").matches) $("workspace").scrollIntoView({block:"start"});
+}
+$("stamp").textContent = date;
+$("left").textContent = "残り " + total.remaining + " 件";
+$("fraction").textContent = total.検証済み + " / " + total.total;
+$("percent").textContent = total.percent + "%";
+$("current").textContent += " " + total.total;
+$("older").textContent += " " + issues.length;
+const symbols = ["✓", "/", "·", "?"];
+states.forEach((s,i) => {
+    const btn = linkControl($("keys"), "state", s, "", "s"+i);
+    add(btn, "span", symbols[i], "mark");
     btn.append(s);
-    add(btn, "b", total[s] + " 件");
+    add(btn, "output", total[s]);
 });
-for (const counts of areas) {
-    const btn = option("areas", "area", counts.area);
-    add(btn, "span", counts.area);
-    bar(add(btn, "div", "", "bar"), counts);
-    add(btn, "b", counts.検証済み + " / " + counts.total);
+const width = Math.max(...items.map(x => Number(x.id.slice(1))));
+$("map").style.setProperty("--width", width);
+add($("map"), "span");
+for (let i=1;i<=width;i++) add($("map"), "span", String(i).padStart(2,"0"), "axis");
+for (const area of areas) {
+    const prefix = area.area[0];
+    const btn = linkControl($("areas"), "area", area.area);
+    add(btn, "code", prefix);
+    add(btn, "span", area.area.slice(2));
+    add(btn, "output", area.検証済み + "/" + area.total);
+    linkControl($("map"), "area", area.area, prefix, "axis").title = area.area;
+    for (let i=1;i<=width;i++) {
+        const id = prefix + String(i).padStart(2,"0");
+        const item = items.find(x => x.id === id);
+        if (!item) { add($("map"), "span"); continue; }
+        const n = states.indexOf(item.state);
+        const cell = add($("map"), "button", symbols[n], "cell s"+n);
+        map.set(id,cell);
+        cell.title = id + "　" + item.state + "　" + plain(item.goal);
+        cell.setAttribute("aria-label", cell.title);
+        cell.onclick = () => {
+            if (old || !matches.includes(item)) setMode(false);
+            select(item);
+            reveal();
+        };
+    }
+}
+const s = legacy.byStatus;
+$("counts").textContent = "全 " + legacy.total.toLocaleString("ja-JP") + " 件　検証済み " + s.verified + "　修正済み " +
+    s.fixed.toLocaleString("ja-JP") + "　見送り " + s.wontfix + "　調査中 " + s.investigating + "　未対応 " + s.open;
+$("priority").textContent = Object.entries(legacy.byPriority).map(([p,n])=>p+" "+n).join("　");
+function options(id, title, values) {
+    $(id).replaceChildren(new Option(title,""), ...values.map(s=>new Option(s,s)));
+}
+function setMode(legacyMode) {
+    old = legacyMode;
+    press($("current"), !old);
+    press($("older"), old);
+    options("area","全分野",old?[...new Set(issues.map(x=>x.area))].sort():areas.map(x=>x.area));
+    options("state",old?"全優先度":"全状態",old?Object.keys(legacy.byPriority):["残る項目", ...states]);
+    $("state").setAttribute("aria-label",old?"優先度":"状態");
+    $("state").parentNode.firstChild.textContent = old?"優先度":"状態";
+    $("idTitle").textContent = old?"番号":"ID";
+    $("statusTitle").textContent = old?"優先度":"状態";
+    $("goalTitle").textContent = old?"Issue":"完了条件";
+    $("query").value = "";
+    $("expand").hidden = old;
+    selected = "";
+    update();
+}
+function select(x, scroll = true, focus = false) {
+    const i = matches.indexOf(x);
+    selected = x?.id || "";
+    $("prev").disabled = i <= 0;
+    $("next").disabled = i < 0 || i >= matches.length-1;
+    $("selectedId").textContent = x?.label || selected;
+    $("selection").textContent = x ? (old ? x.area : x.area.slice(2)) : "";
+    $("detailState").textContent = x?.state || "";
+    $("detailState").className = x ? "s"+states.indexOf(x.state) : "";
+    $("detailState").style.color = "var(--fg,#eee)";
+    $("goal").textContent = x ? plain(x.goal) : "";
+    $("evidence").replaceChildren();
+    if (old && x?.href) add($("evidence"),"a",x.id).href = x.href;
+    else if (x) evidence($("evidence"),x);
+    for (const [id,cell] of map) cell.setAttribute("aria-current",String(id===selected));
+    const list = $("list");
+    for (const tr of $("items").rows) {
+        const active = tr.dataset.id === selected;
+        tr.setAttribute("aria-current",String(active));
+        if (!active) continue;
+        if (focus) tr.querySelector("button").focus({preventScroll:true});
+        if (scroll) {
+            const top = list.getBoundingClientRect().top + list.querySelector("thead").offsetHeight;
+            const rect = tr.getBoundingClientRect();
+            if (rect.top < top) list.scrollTop -= top - rect.top;
+            else if (rect.bottom > list.getBoundingClientRect().bottom) list.scrollTop += rect.bottom - list.getBoundingClientRect().bottom;
+        }
+    }
+    document.querySelector("footer").scrollTop = 0;
+}
+function step(d, focus = false) {
+    const x = matches[matches.findIndex(x=>x.id===selected)+d];
+    if (x) select(x,true,focus);
 }
 function update() {
     const query = $("query").value.trim().toLowerCase().split(/\s+/);
     const area = $("area").value, state = $("state").value;
-    for (const {btn, field, value} of buttons) btn.setAttribute("aria-pressed", String($(field).value === value));
-    const found = items.filter(x => (!area || x.area === area) &&
-        (!state || (state === "remaining" ? x.state !== "検証済み" : x.state === state)) &&
-        query.every(q => plain(Object.values(x).join(" ")).toLowerCase().includes(q)));
-    $("counter").textContent = found.length + " / " + total.total + " 件を表示";
+    for (const {btn, field, value} of controls) press(btn,!old && $(field).value===value);
+    const source = old ? issues : items;
+    matches = source.filter(x => (!area || area===x.area) &&
+        (!state || (state==="残る項目" ? x.state!=="検証済み" : state===x.state)) &&
+        query.every(q=>plain([x.id,x.goal,x.area,x.state,x.evidence].join(" ")).toLowerCase().includes(q)));
+    $("counter").textContent = matches.length+" / "+source.length+" 件";
+    $("empty").hidden = matches.length>0;
     $("items").replaceChildren();
-    if (!found.length) add($("items"), "p", "該当する項目がない。検索条件を変更すると再表示できる。");
-    for (const x of found) {
-        const row = add($("items"), "article"), info = add(row, "div"), body = add(row, "div");
-        add(info, "strong", x.id);
-        add(info, "span", "", "dot s" + states.indexOf(x.state));
-        info.append(x.state);
-        add(body, "b", plain(x.goal));
-        add(body, "p", plain(x.evidence));
-        add(body, "p", x.area, "sub");
+    const visible = new Set(matches.map(x=>x.id));
+    for (const [id,cell] of map) cell.classList.toggle("dim",!old && !visible.has(id));
+    for (const x of matches) {
+        const tr = add($("items"),"tr","","s"+states.indexOf(x.state));
+        tr.dataset.id = x.id;
+        const btn = add(add(tr,"td"),"button",x.label||x.id);
+        btn.setAttribute("aria-label", x.id + " の詳細");
+        add(tr,"td",x.state);
+        const goal = add(tr,"td",plain(x.goal));
+        add(goal,"small",plain(x.evidence)).hidden = !expanded || old;
+        tr.onclick = () => {select(x);reveal();};
     }
+    $("list").scrollTop = 0;
+    select(matches.find(x=>x.id===selected) || matches[0]);
 }
-for (const field of ["area", "state", "query"]) $(field).oninput = update;
-$("reset").onclick = () => {
-    for (const field of ["area", "state", "query"]) $(field).value = "";
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("list").onkeydown = e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        step(e.key === "ArrowDown" ? 1 : -1, true);
+    }
+};
+$("current").onclick = () => setMode(false);
+$("older").onclick = () => setMode(true);
+$("expand").onclick = () => {
+    expanded = !expanded;
+    press($("expand"), expanded);
     update();
 };
-const s = legacy.byStatus;
-$("summary").textContent = "全 " + legacy.total + " 件。検証済み " + s.verified + " 件、修正済み " + s.fixed +
-    " 件、対応見送り " + s.wontfix + " 件。未解決 " + legacy.unresolved.length + " 件を次に示す。";
-for (const issue of legacy.unresolved) {
-    const li = add($("open"), "li", issue.priority + " · " + issue.area + "　" + issue.title);
-    add(li, "div", issue.id, "sub");
-}
-update();
+for (const id of ["area","state","query"]) $(id).oninput = update;
+$("reset").onclick = () => setMode(old);
+setMode(false);
 </script>
 </html>
