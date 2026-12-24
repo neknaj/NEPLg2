@@ -35,6 +35,7 @@ use super::initialized_summary_release_build::collect_param_release_requirements
 use super::initialized_summary_return_byte_ranges::collect_return_initialized_raw_byte_ranges;
 use super::initialized_summary_seed::seed_summary_input_place;
 use super::initialized_summary_variant_build::collect_variant_param_initialized_raw_cells_from_return;
+use super::initialized_summary_variant_merge::VariantReturnFacts;
 use super::initialized_variant::PendingVariantRawCellInitializations;
 use super::model::{Place, ResourceFunction, ResourceModule, ResourceOp, ResourceTerminator};
 use super::owner_summary_type_params::owner_summary_type_params;
@@ -321,6 +322,7 @@ fn function_raw_cell_initialization_summary(
     let mut guaranteed_param_cells = None;
     let mut guaranteed_param_byte_ranges = None;
     let mut variant_initializations = PendingVariantRawCellInitializations::default();
+    let mut variant_facts = VariantReturnFacts::default();
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let raw_init_timing = RawInitSummaryTiming::from_env(function);
     for block in &function.blocks {
@@ -402,14 +404,11 @@ fn function_raw_cell_initialization_summary(
             value: Some(value), ..
         } = &block.terminator
         {
-            if ops_have_top_level_branch_output_for_return(&block.ops, value) {
+            if ops_produce_return_by_branch_or_match(&block.ops, value) {
                 #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
                 let variant_start = raw_init_timing.start("variant_param_cells");
                 collect_variant_param_initialized_raw_cells_from_return(
-                    &mut out.variant_param_cells,
-                    &mut out.variant_param_byte_ranges,
-                    &mut out.variant_required_param_cells,
-                    &mut out.variant_conditions,
+                    &mut variant_facts,
                     function,
                     types,
                     raw_alias_summaries,
@@ -420,9 +419,12 @@ fn function_raw_cell_initialization_summary(
                 );
                 #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
                 raw_init_timing.finish("variant_param_cells", variant_start);
+            } else if !super::place_utils::place_is_never(types, value) {
+                variant_facts.record_unknown_return();
             }
         }
     }
+    variant_facts.finish(&mut out);
     out.return_cells = guaranteed_return_cells.unwrap_or_default();
     out.return_byte_ranges = guaranteed_return_byte_ranges.unwrap_or_default();
     out.param_cells = guaranteed_param_cells.unwrap_or_default();
@@ -430,13 +432,12 @@ fn function_raw_cell_initialization_summary(
     out
 }
 
-fn ops_have_top_level_branch_output_for_return(ops: &[ResourceOp], return_value: &Place) -> bool {
-    // variant-param summary の collector は、現時点では return value そのものを
-    // output とする top-level Branch だけを facts の抽出対象にしている。
-    // その Branch がない block では collector を起動しても block prefix の再生だけが走るため、
-    // 観測境界を保ったままここで探索対象から外す。
-    ops.iter()
-        .any(|op| matches!(op, ResourceOp::Branch { output, .. } if output == return_value))
+/// 戻り値を直接生成する分岐がある場合だけ、経路別に再検査する。
+fn ops_produce_return_by_branch_or_match(ops: &[ResourceOp], return_value: &Place) -> bool {
+    ops.iter().any(|op| matches!(op,
+        ResourceOp::Branch { output, .. } | ResourceOp::Match { output, .. }
+            if output == return_value
+    ))
 }
 
 fn merge_guaranteed_facts<T: Clone + Eq>(guaranteed: &mut Option<Vec<T>>, path: Vec<T>) {

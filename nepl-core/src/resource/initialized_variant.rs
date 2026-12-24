@@ -40,15 +40,6 @@ struct PendingVariantRawCellInitialization {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct PendingVariantRawCellRequirement {
-    result: Place,
-    variant: String,
-    arg: Place,
-    suffix: Vec<super::model::PlaceProjection>,
-    ty: crate::types::TypeId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 struct PendingVariantRawByteRangeInitialization {
     result: Place,
     variant: String,
@@ -84,7 +75,6 @@ struct PendingVariantValueCondition {
 pub(super) struct PendingVariantRawCellInitializations {
     entries: Vec<PendingVariantRawCellInitialization>,
     byte_ranges: Vec<PendingVariantRawByteRangeInitialization>,
-    requirements: Vec<PendingVariantRawCellRequirement>,
     unreachable_variants: Vec<PendingUnreachableVariant>,
     concrete_variants: Vec<PendingConcreteVariant>,
     value_conditions: Vec<PendingVariantValueCondition>,
@@ -176,7 +166,27 @@ impl PendingVariantRawCellInitializations {
                 ty: instantiate_summary_type(&summary.type_params, type_args, range.ty),
             });
         }
+    }
+
+    /// 関数内の読み出しは呼び出し時点の初期化を要する。
+    /// 戻り値の利用や、その後の書き込みは判定に影響しない。
+    pub(super) fn check_call_reads(
+        &self,
+        engine: &mut ResourceCheckEngine<'_>,
+        cells: &CellTable,
+        raw_aliases: &RawCellAddressAliases,
+        output: &Place,
+        args: &[Place],
+        type_args: &[crate::types::TypeId],
+        summary: &RawCellInitializationFunctionSummary,
+        span: crate::span::Span,
+    ) -> bool {
+        let mut valid = true;
+        let types = engine.types;
         for cell in &summary.variant_required_param_cells {
+            if self.variant_is_unreachable(output, &cell.variant) {
+                continue;
+            }
             let Some(arg) = args.get(cell.param_index) else {
                 continue;
             };
@@ -187,24 +197,36 @@ impl PendingVariantRawCellInitializations {
             else {
                 continue;
             };
-            self.push_unique_requirement(PendingVariantRawCellRequirement {
-                result: output.clone(),
-                variant: normalize_variant_name(&cell.variant),
-                arg,
-                suffix,
-                ty: cell_ty,
-            });
+            let place = projected_place_with_concrete_type(types, &arg, &suffix, cell_ty);
+            if let Some(address) = raw_cell_address_prefix(&place) {
+                let address = raw_aliases.canonicalize(&address);
+                if cells.raw_cell_initialized_by_byte_range(&address, cell_ty, raw_aliases, types)
+                    || raw_aliases
+                        .aliases_for(&address)
+                        .iter()
+                        .any(|alias| cells.raw_cell_is_untracked_external(alias))
+                    || raw_memory_load_reads_zero_initialized_runtime_cell(cells, raw_aliases, &address)
+                {
+                    continue;
+                }
+            }
+            valid &= engine.ensure_available(
+                cells,
+                &place,
+                ResourceCheckOperation::RawMemoryLoadCell,
+                span,
+            );
         }
+        valid
     }
 
     pub(super) fn apply_match_arm(
         &self,
-        engine: &mut ResourceCheckEngine<'_>,
+        types: &TypeCtx,
         cells: &mut CellTable,
         raw_aliases: &mut RawCellAddressAliases,
         scrutinee: &Place,
         pattern: &ResourceMatchPattern,
-        span: crate::span::Span,
     ) {
         let Some(variant) = match_pattern_variant_name(pattern) else {
             return;
@@ -224,55 +246,14 @@ impl PendingVariantRawCellInitializations {
             }
             let address_arg = raw_aliases.canonicalize(&range.address_arg);
             let address = projected_place_with_concrete_type(
-                engine.types,
+                types,
                 &address_arg,
                 &range.address_suffix,
                 range.address_ty,
             );
-            let count = pending_variant_count_place(engine.types, raw_aliases, &range.count);
+            let count = pending_variant_count_place(types, raw_aliases, &range.count);
             let count = raw_aliases.canonicalize_scalar(&count);
             cells.mark_initialized_raw_byte_range(&address, &count, range.unit, range.ty);
-        }
-        for requirement in &self.requirements {
-            if requirement.result != *scrutinee || requirement.variant != variant {
-                continue;
-            }
-            let arg = raw_aliases.canonicalize(&requirement.arg);
-            let place = projected_place_with_concrete_type(
-                engine.types,
-                &arg,
-                &requirement.suffix,
-                requirement.ty,
-            );
-            let initialized_by_byte_range =
-                raw_cell_address_prefix(&place).is_some_and(|address| {
-                    cells.raw_cell_initialized_by_byte_range(
-                        &address,
-                        place.ty,
-                        raw_aliases,
-                        engine.types,
-                    )
-                });
-            let loaded_from_untracked_source =
-                raw_cell_address_prefix(&place).is_some_and(|address| {
-                    raw_aliases
-                        .aliases_for(&address)
-                        .iter()
-                        .any(|alias| cells.raw_cell_is_untracked_external(alias))
-                        || raw_memory_load_reads_zero_initialized_runtime_cell(
-                            cells,
-                            raw_aliases,
-                            &address,
-                        )
-                });
-            if !initialized_by_byte_range && !loaded_from_untracked_source {
-                engine.ensure_available(
-                    cells,
-                    &place,
-                    ResourceCheckOperation::RawMemoryLoadCell,
-                    span,
-                );
-            }
         }
         for condition in &self.value_conditions {
             if condition.result != *scrutinee || condition.variant != variant {
@@ -287,7 +268,7 @@ impl PendingVariantRawCellInitializations {
             }
             let arg = raw_aliases.canonicalize(&entry.arg);
             let place =
-                projected_place_with_concrete_type(engine.types, &arg, &entry.suffix, entry.ty);
+                projected_place_with_concrete_type(types, &arg, &entry.suffix, entry.ty);
             cells.mark_initialized(&place);
             if entry.holds_raw_address {
                 mark_known_raw_address(raw_aliases, &place);
@@ -334,20 +315,6 @@ impl PendingVariantRawCellInitializations {
                     suffix: entry.suffix.clone(),
                     ty: entry.ty,
                     holds_raw_address: entry.holds_raw_address,
-                })
-            })
-            .collect::<Vec<_>>();
-        let requirement_copies = self
-            .requirements
-            .iter()
-            .filter_map(|entry| {
-                let result = replace_place_prefix(&entry.result, source, target)?;
-                Some(PendingVariantRawCellRequirement {
-                    result,
-                    variant: entry.variant.clone(),
-                    arg: replace_embedded_place_prefixes(&entry.arg, source, target),
-                    suffix: entry.suffix.clone(),
-                    ty: entry.ty,
                 })
             })
             .collect::<Vec<_>>();
@@ -411,9 +378,6 @@ impl PendingVariantRawCellInitializations {
         for entry in copies {
             self.push_unique_entry(entry);
         }
-        for entry in requirement_copies {
-            self.push_unique_requirement(entry);
-        }
         for entry in byte_range_copies {
             self.push_unique_byte_range(entry);
         }
@@ -433,21 +397,14 @@ impl PendingVariantRawCellInitializations {
     }
 
     pub(super) fn resource_payload_entries_equal(&self, other: &Self) -> bool {
-        // Concrete variant / unreachable variant / scalar value condition は match の
-        // 到達性と値条件を狭める precision 情報である。一方、entries / byte_ranges /
-        // requirements は variant payload に閉じた raw-cell proof を表すため、ここが
-        // path 間で異なる場合は merged state へ畳むと安全性の証明そのものを失う。
-        self.entries == other.entries
-            && self.byte_ranges == other.byte_ranges
-            && self.requirements == other.requirements
+        // 各経路のバリアントに対応する初期化を統合前に照合する。
+        self.entries == other.entries && self.byte_ranges == other.byte_ranges
     }
 
     fn remove_result_at_or_below(&mut self, result: &Place) {
         self.entries
             .retain(|entry| place_suffix_after_prefix(&entry.result, result).is_none());
         self.byte_ranges
-            .retain(|entry| place_suffix_after_prefix(&entry.result, result).is_none());
-        self.requirements
             .retain(|entry| place_suffix_after_prefix(&entry.result, result).is_none());
         self.unreachable_variants
             .retain(|entry| place_suffix_after_prefix(&entry.result, result).is_none());
@@ -469,15 +426,6 @@ impl PendingVariantRawCellInitializations {
                 .all(|path| path.entries.iter().any(|existing| existing == entry))
             {
                 out.push_unique_entry(entry.clone());
-            }
-        }
-        for entry in &first.requirements {
-            if paths
-                .iter()
-                .skip(1)
-                .all(|path| path.requirements.iter().any(|existing| existing == entry))
-            {
-                out.push_unique_requirement(entry.clone());
             }
         }
         for entry in &first.byte_ranges {
@@ -644,13 +592,6 @@ impl PendingVariantRawCellInitializations {
             return;
         }
         self.entries.push(entry);
-    }
-
-    fn push_unique_requirement(&mut self, entry: PendingVariantRawCellRequirement) {
-        if self.requirements.iter().any(|existing| existing == &entry) {
-            return;
-        }
-        self.requirements.push(entry);
     }
 
     fn push_unique_byte_range(&mut self, entry: PendingVariantRawByteRangeInitialization) {

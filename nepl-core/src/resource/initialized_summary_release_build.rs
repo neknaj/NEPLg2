@@ -418,12 +418,11 @@ fn collect_match_release_requirements_and_step(
             }
         }
         arm_variant_initializations.apply_match_arm(
-            engine,
+            engine.types,
             &mut arm_cells,
             &mut arm_aliases,
             scrutinee,
             &arm.pattern,
-            arm.span,
         );
         collect_param_release_requirements_from_ops_with_engine(
             out,
@@ -857,12 +856,11 @@ fn collect_match_arm_release_requirements(
         }
     }
     arm_variant_initializations.apply_match_arm(
-        &mut arm_engine,
+        arm_engine.types,
         &mut arm_cells,
         &mut arm_aliases,
         scrutinee,
         &arm.pattern,
-        arm.span,
     );
     collect_param_release_requirements_from_ops(
         out,

@@ -56,12 +56,11 @@ pub(super) fn collection_slot_summary_match_arm_entry_state(
         }
     }
     arm_state.variant_initializations.apply_match_arm(
-        &mut arm_engine,
+        arm_engine.types,
         &mut arm_state.cells,
         &mut arm_state.raw_aliases,
         scrutinee,
         &arm.pattern,
-        arm.span,
     );
     Some(arm_state)
 }

@@ -445,12 +445,11 @@ impl ResourceCheckEngine<'_> {
                 }
             }
             arm_variant_initializations.apply_match_arm(
-                self,
+                self.types,
                 &mut arm_cells,
                 &mut arm_aliases,
                 scrutinee,
                 &arm.pattern,
-                arm.span,
             );
             self.check_ops(
                 &mut arm_cells,

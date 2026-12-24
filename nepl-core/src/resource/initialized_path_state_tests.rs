@@ -53,6 +53,43 @@ fn resource_check_state_with_result_variant(index: usize, result: &Place) -> Res
 }
 
 #[test]
+fn field_alias_survives_parent_alias_in_either_registration_order() {
+    use super::super::model::{PlaceProjection, ResourceId};
+
+    let mut types = TypeCtx::new();
+    let ty = types.i32();
+    let pair = types.tuple(vec![ty, ty]);
+    let ptr = Place::local(String::from("p"), pair);
+    let copy = Place::temporary(ResourceId(1), pair);
+    let raw = Place::local(String::from("raw"), ty);
+    let field = |index, offset_bytes| {
+        ptr.clone().with_projection(PlaceProjection::Field { index, offset_bytes }, ty)
+    };
+    let mut paths = [empty_resource_check_state(), empty_resource_check_state()];
+    let first = field(0, 0);
+    let sibling = field(1, 4);
+    for (i, path) in paths.iter_mut().enumerate() {
+        let mut pairs = [(&ptr, &copy), (&first, &raw)];
+        if i == 1 {
+            pairs.reverse();
+        }
+        for (from, to) in pairs {
+            path.raw_aliases.copy_explicit_raw_address_alias(from, to);
+        }
+        let aliases = &path.raw_aliases;
+        assert_eq!(aliases.canonicalize(&first), aliases.canonicalize(&raw));
+        assert_ne!(aliases.canonicalize(&sibling), aliases.canonicalize(&raw));
+    }
+    for _ in 0..2 {
+        let merged = merge_resource_check_states(&paths);
+        let aliases = &merged.raw_aliases;
+        assert!(aliases.aliases_for(&first).contains(&raw));
+        assert!(!aliases.aliases_for(&sibling).contains(&raw));
+        paths.reverse();
+    }
+}
+
+#[test]
 fn path_merge_proves_only_common_addresses_but_keeps_possible_release_sources() {
     let types = TypeCtx::new();
     let ty = types.i32();

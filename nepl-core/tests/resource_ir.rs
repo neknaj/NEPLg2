@@ -41,6 +41,8 @@ use std::path::PathBuf;
 
 #[path = "resource_ir/condition_paths.rs"]
 mod condition_paths;
+#[path = "resource_ir/variant_paths.rs"]
+mod variant_paths;
 
 fn stdlib_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

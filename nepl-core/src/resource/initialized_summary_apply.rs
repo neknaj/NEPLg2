@@ -65,6 +65,10 @@ impl ResourceCheckEngine<'_> {
             summary,
         );
 
+        let read_requirements_ok = variant_initializations.check_call_reads(
+            self, cells, raw_aliases, output, args, type_args, summary, span,
+        );
+
         apply_return_initialization_summary(
             self.types,
             cells,
@@ -83,6 +87,6 @@ impl ResourceCheckEngine<'_> {
             summary,
         );
 
-        release_requirements_ok
+        release_requirements_ok && read_requirements_ok
     }
 }

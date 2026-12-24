@@ -141,10 +141,7 @@ fn raw_init_call_boundary_relevance_preserves_recursive_closure() {
     assert_eq!(relevant, vec![true, true, true]);
 }
 
-/// variant-param summary の前提判定は、collector が実際に読む
-/// top-level Branch の output と return value の一致だけを見る。
-/// 一致しない Branch を候補に含めると、variant-param facts を作れない block でも
-/// ResourceCheckEngine の prefix replay が起動し、性能劣化だけが残る。
+/// 戻り値に関係しない分岐では経路別の検査を省略する。
 #[test]
 fn variant_param_summary_scan_skips_without_return_branch_output() {
     let types = TypeCtx::new();
@@ -153,7 +150,7 @@ fn variant_param_summary_scan_skips_without_return_branch_output() {
     let other_value = Place::local(String::from("other"), unit);
     let condition = Place::local(String::from("cond"), unit);
 
-    assert!(!ops_have_top_level_branch_output_for_return(
+    assert!(!ops_produce_return_by_branch_or_match(
         &[],
         &return_value
     ));
@@ -169,7 +166,7 @@ fn variant_param_summary_scan_skips_without_return_branch_output() {
         span: Span::dummy(),
     }];
 
-    assert!(!ops_have_top_level_branch_output_for_return(
+    assert!(!ops_produce_return_by_branch_or_match(
         &ops,
         &return_value
     ));
@@ -197,7 +194,7 @@ fn variant_param_summary_scan_detects_return_branch_output() {
         span: Span::dummy(),
     }];
 
-    assert!(ops_have_top_level_branch_output_for_return(
+    assert!(ops_produce_return_by_branch_or_match(
         &ops,
         &return_value
     ));

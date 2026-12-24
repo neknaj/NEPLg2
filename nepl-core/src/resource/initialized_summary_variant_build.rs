@@ -9,6 +9,7 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 use super::cell_state::CellTable;
 use super::collection_slot_state_table::CollectionSlotStateTable;
 use super::collection_slot_summary_model::CollectionSlotLifecycleFunctionSummaryIndex;
+use super::condition_fact::condition_fact_truth;
 use super::drop_point_path::ResourceDropPointPath;
 use super::function_alias::FunctionAliasTable;
 use super::initialized::ResourceCheckEngine;
@@ -17,31 +18,23 @@ use super::initialized_alias_flow::RawCellAddressReturnSummaryIndex;
 use super::initialized_control_slot_transfer::transfer_control_value_slots as transfer_slots;
 use super::initialized_scalar_flow::I32ScalarReturnSummaryIndex;
 use super::initialized_summary::RawCellInitializationFunctionSummaryIndex;
-use super::initialized_summary_byte_range_model::RawCellInitializationVariantParamByteRange;
 use super::initialized_summary_param_byte_ranges::collect_param_initialized_raw_byte_ranges;
 use super::initialized_summary_param_cells::collect_param_initialized_raw_cells;
 use super::initialized_summary_seed::seed_summary_input_place;
 use super::initialized_summary_variant_condition::{
     collect_variant_param_value_conditions, push_unique_variant_path_condition,
 };
-use super::initialized_summary_variant_model::{
-    RawCellInitializationVariantCondition, RawCellInitializationVariantParamCell,
-    RawCellInitializationVariantParamRequirement,
-};
+use super::initialized_summary_variant_merge::VariantReturnFacts;
 use super::initialized_summary_variant_requirement::collect_variant_param_required_raw_cells;
 use super::initialized_summary_variant_type::return_type_may_have_variant_param_summary;
-use super::initialized_summary_variant_unique::{
-    push_unique_variant_param_byte_range, push_unique_variant_param_cell,
-};
 use super::initialized_variant::PendingVariantRawCellInitializations;
 use super::model::{
     AggregateKind, Place, ResourceBlockId, ResourceConditionFact, ResourceFunction, ResourceLocal,
     ResourceMatchArm, ResourceOp,
 };
-use super::place_utils::{match_bind_payload_place, reference_target_place};
+use super::place_utils::{match_bind_payload_place, place_is_never, reference_target_place};
 use super::raw_realloc::PendingRawReallocs;
 use super::report::ResourceCheckDeferred;
-use super::variant_name::normalize_variant_name;
 
 #[derive(Clone)]
 struct SelectedVariantPathCondition {
@@ -51,10 +44,7 @@ struct SelectedVariantPathCondition {
 }
 
 pub(super) fn collect_variant_param_initialized_raw_cells_from_return(
-    out: &mut Vec<RawCellInitializationVariantParamCell>,
-    byte_range_out: &mut Vec<RawCellInitializationVariantParamByteRange>,
-    requirement_out: &mut Vec<RawCellInitializationVariantParamRequirement>,
-    condition_out: &mut Vec<RawCellInitializationVariantCondition>,
+    facts: &mut VariantReturnFacts,
     function: &ResourceFunction,
     types: &TypeCtx,
     raw_alias_summaries: &RawCellAddressReturnSummaryIndex<'_>,
@@ -94,10 +84,7 @@ pub(super) fn collect_variant_param_initialized_raw_cells_from_return(
     }
 
     collect_variant_param_initialized_raw_cells_from_nested_return(
-        out,
-        byte_range_out,
-        requirement_out,
-        condition_out,
+        facts,
         &engine,
         &cells,
         &raw_aliases,
@@ -113,10 +100,7 @@ pub(super) fn collect_variant_param_initialized_raw_cells_from_return(
 
 #[allow(clippy::too_many_arguments)]
 fn collect_variant_param_initialized_raw_cells_from_nested_return(
-    out: &mut Vec<RawCellInitializationVariantParamCell>,
-    byte_range_out: &mut Vec<RawCellInitializationVariantParamByteRange>,
-    requirement_out: &mut Vec<RawCellInitializationVariantParamRequirement>,
-    condition_out: &mut Vec<RawCellInitializationVariantCondition>,
+    facts: &mut VariantReturnFacts,
     engine: &ResourceCheckEngine<'_>,
     cells: &CellTable,
     raw_aliases: &RawCellAddressAliases,
@@ -160,10 +144,7 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
                 ..
             } if output == return_value => {
                 collect_branch_variant_path(
-                    out,
-                    byte_range_out,
-                    requirement_out,
-                    condition_out,
+                    facts,
                     &engine,
                     &cells,
                     &raw_aliases,
@@ -178,10 +159,7 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
                     then_value,
                 );
                 collect_branch_variant_path(
-                    out,
-                    byte_range_out,
-                    requirement_out,
-                    condition_out,
+                    facts,
                     &engine,
                     &cells,
                     &raw_aliases,
@@ -195,10 +173,7 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
                     else_ops,
                     else_value,
                 );
-                // return value を作る control op から variant-param facts を抽出した後は、
-                // 同じ branch を通常の ResourceCheckEngine で再生しても collector の
-                // 出力は増えない。後続 op は現行仕様でも variant facts の抽出対象ではないため、
-                // ここで探索を閉じて branch path の二重解析を避ける。
+                // 戻り値を生成した分岐の各経路は個別に検査済みである。
                 return;
             }
             ResourceOp::Match {
@@ -210,10 +185,7 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
             } if output == return_value => {
                 for arm in arms {
                     collect_match_variant_path(
-                        out,
-                        byte_range_out,
-                        requirement_out,
-                        condition_out,
+                        facts,
                         &engine,
                         &cells,
                         &raw_aliases,
@@ -227,9 +199,6 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
                         *span,
                     );
                 }
-                // Branch と同様に、return value を作る Match の arm facts を集めた時点で
-                // variant-param collector の責務は完了している。Match 全体をさらに
-                // replay すると、arm 数に比例した重複探索だけが残る。
                 return;
             }
             _ => {}
@@ -250,14 +219,12 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
         engine.auto_drop_points.clear();
         engine.path_alternatives = Default::default();
     }
+    facts.record_unknown_return();
 }
 
 #[allow(clippy::too_many_arguments)]
 fn collect_branch_variant_path(
-    out: &mut Vec<RawCellInitializationVariantParamCell>,
-    byte_range_out: &mut Vec<RawCellInitializationVariantParamByteRange>,
-    requirement_out: &mut Vec<RawCellInitializationVariantParamRequirement>,
-    condition_out: &mut Vec<RawCellInitializationVariantCondition>,
+    facts: &mut VariantReturnFacts,
     engine: &ResourceCheckEngine<'_>,
     cells: &CellTable,
     raw_aliases: &RawCellAddressAliases,
@@ -271,6 +238,13 @@ fn collect_branch_variant_path(
     path_ops: &[ResourceOp],
     path_value: &Place,
 ) {
+    if place_is_never(engine.types, path_value)
+        || condition_fact
+            .and_then(|fact| condition_fact_truth(raw_aliases, fact))
+            .is_some_and(|value| value != truthy_path)
+    {
+        return;
+    }
     let mut path_cells = cells.clone();
     let mut path_aliases = raw_aliases.clone();
     let mut path_pending_reallocs = pending_reallocs.clone();
@@ -291,10 +265,7 @@ fn collect_branch_variant_path(
         truthy_path,
     );
     collect_variant_param_initialized_raw_cells_from_path(
-        out,
-        byte_range_out,
-        requirement_out,
-        condition_out,
+        facts,
         &path_engine,
         &path_cells,
         &path_aliases,
@@ -310,10 +281,7 @@ fn collect_branch_variant_path(
 
 #[allow(clippy::too_many_arguments)]
 fn collect_match_variant_path(
-    out: &mut Vec<RawCellInitializationVariantParamCell>,
-    byte_range_out: &mut Vec<RawCellInitializationVariantParamByteRange>,
-    requirement_out: &mut Vec<RawCellInitializationVariantParamRequirement>,
-    condition_out: &mut Vec<RawCellInitializationVariantCondition>,
+    facts: &mut VariantReturnFacts,
     engine: &ResourceCheckEngine<'_>,
     cells: &CellTable,
     raw_aliases: &RawCellAddressAliases,
@@ -326,6 +294,9 @@ fn collect_match_variant_path(
     arm: &ResourceMatchArm,
     span: Span,
 ) {
+    if place_is_never(engine.types, &arm.value) {
+        return;
+    }
     let mut path_engine = clone_variant_summary_engine(engine);
     let mut path_cells = cells.clone();
     let mut path_collection_slots = CollectionSlotStateTable::new();
@@ -348,10 +319,7 @@ fn collect_match_variant_path(
         return;
     }
     collect_variant_param_initialized_raw_cells_from_path(
-        out,
-        byte_range_out,
-        requirement_out,
-        condition_out,
+        facts,
         &path_engine,
         &path_cells,
         &path_aliases,
@@ -367,10 +335,7 @@ fn collect_match_variant_path(
 
 #[allow(clippy::too_many_arguments)]
 fn collect_variant_param_initialized_raw_cells_from_path(
-    out: &mut Vec<RawCellInitializationVariantParamCell>,
-    byte_range_out: &mut Vec<RawCellInitializationVariantParamByteRange>,
-    requirement_out: &mut Vec<RawCellInitializationVariantParamRequirement>,
-    condition_out: &mut Vec<RawCellInitializationVariantCondition>,
+    facts: &mut VariantReturnFacts,
     engine: &ResourceCheckEngine<'_>,
     cells: &CellTable,
     raw_aliases: &RawCellAddressAliases,
@@ -384,10 +349,7 @@ fn collect_variant_param_initialized_raw_cells_from_path(
 ) {
     let Some(variant) = construct_variant_for_value(path_ops, path_value) else {
         collect_variant_param_initialized_raw_cells_from_nested_return(
-            out,
-            byte_range_out,
-            requirement_out,
-            condition_out,
+            facts,
             engine,
             cells,
             raw_aliases,
@@ -434,22 +396,10 @@ fn collect_variant_param_initialized_raw_cells_from_path(
             params,
         );
     }
-    push_unique_variant_path_condition(condition_out, &variant, variant_path_conditions);
+    push_unique_variant_path_condition(&mut facts.conditions, &variant, variant_path_conditions);
 
     let mut path_param_cells = Vec::new();
     collect_param_initialized_raw_cells(&mut path_param_cells, &path_cells, &path_aliases, params);
-    for cell in path_param_cells {
-        push_unique_variant_param_cell(
-            out,
-            RawCellInitializationVariantParamCell {
-                variant: normalize_variant_name(&variant),
-                param_index: cell.param_index,
-                suffix: cell.suffix,
-                ty: cell.ty,
-                holds_raw_address: cell.holds_raw_address,
-            },
-        );
-    }
     let mut path_param_byte_ranges = Vec::new();
     collect_param_initialized_raw_byte_ranges(
         &mut path_param_byte_ranges,
@@ -457,22 +407,9 @@ fn collect_variant_param_initialized_raw_cells_from_path(
         &path_aliases,
         params,
     );
-    for range in path_param_byte_ranges {
-        push_unique_variant_param_byte_range(
-            byte_range_out,
-            RawCellInitializationVariantParamByteRange {
-                variant: normalize_variant_name(&variant),
-                address_param_index: range.address_param_index,
-                address_suffix: range.address_suffix,
-                address_ty: range.address_ty,
-                count: range.count,
-                unit: range.unit,
-                ty: range.ty,
-            },
-        );
-    }
+    facts.merge_path(&variant, path_param_cells, path_param_byte_ranges);
     collect_variant_param_required_raw_cells(
-        requirement_out,
+        &mut facts.requirements,
         path_engine.types,
         path_engine.raw_init_summaries,
         cells,
@@ -560,12 +497,11 @@ fn apply_match_arm_entry(
         }
     }
     path_variant_initializations.apply_match_arm(
-        path_engine,
+        path_engine.types,
         path_cells,
         path_raw_aliases,
         scrutinee,
         &arm.pattern,
-        arm.span,
     );
     true
 }

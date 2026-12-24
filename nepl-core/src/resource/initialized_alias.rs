@@ -641,14 +641,27 @@ impl RawCellAddressAliases {
     }
 
     fn canonicalize_group_member(&self, place: &Place) -> Option<Place> {
+        // 構造体自身とフィールドが別々の組に属する場合は、最長の接頭辞を使う。
+        // 例えば p とその複製の組が、p.raw と取り出した値の対応を隠すことを防ぐ。
+        let mut best = None;
+        let mut prefix_len = 0;
         for group in &self.groups {
             for alias in group {
-                if let Some(suffix) = place_suffix_after_prefix(place, alias) {
-                    return Some(place_with_suffix(&group[0], &suffix, place.ty));
+                let len = alias.projections.len();
+                if alias.root != place.root
+                    || (best.is_some() && len <= prefix_len)
+                    || !place.projections.starts_with(&alias.projections)
+                {
+                    continue;
                 }
+                if len == place.projections.len() {
+                    return Some(place_with_suffix(&group[0], &[], place.ty));
+                }
+                best = Some(&group[0]);
+                prefix_len = len;
             }
         }
-        None
+        best.map(|base| place_with_suffix(base, &place.projections[prefix_len..], place.ty))
     }
 
     pub(super) fn scalar_aliases_for(&self, place: &Place) -> Vec<Place> {
