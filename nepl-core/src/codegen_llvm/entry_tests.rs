@@ -1,0 +1,213 @@
+use super::tests::parse_module;
+use super::*;
+
+fn span_text(src: &str, span: Span) -> &str {
+    &src[span.start as usize..span.end as usize]
+}
+
+#[test]
+fn library_keeps_entry_arguments_without_synthesizing_main() {
+    let src = r#"#target llvm
+#no_prelude
+#entry transform
+pub fn transform %fn i32 i32 \value:
+    value
+"#;
+    let module = parse_module(src);
+    let ll = emit_ll_with_options(
+        &module,
+        CompileTarget::Llvm,
+        BuildProfile::Release,
+        LlvmEmitOptions {
+            library: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert!(!llvm_output_has_function(&ll, "main"), "{ll}");
+    let (_, ret, params) = ll
+        .lines()
+        .filter_map(parse_define_signature)
+        .find(|(name, _, _)| *name == "transform")
+        .unwrap();
+    assert_eq!((ret, params.as_slice()), (LlTy::I32, &[LlTy::I32][..]));
+
+    let error = emit_ll_from_module(&module).unwrap_err();
+    let LlvmCodegenError::CodegenDiagnostic { diagnostic } = error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(
+        diagnostic.code,
+        DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
+            crate::diagnostic_codes::LlvmDiagnosticCode::EntrySignature,
+        )),
+    );
+    assert_eq!(span_text(src, diagnostic.primary.span), "transform");
+    assert!(diagnostic.message.contains("requires 1 argument"));
+    assert!(diagnostic
+        .helps
+        .iter()
+        .any(|item| item.contains("--llvm-library")));
+}
+
+#[test]
+fn executable_wrapper_calls_void_entry_and_returns_zero() {
+    let module = parse_module(
+        r#"#target llvm
+#entry boot
+#llvmir:
+    define void @boot() {
+    entry:
+        ret void
+    }
+"#,
+    );
+    let ll = emit_ll_from_module(&module).unwrap();
+    assert!(ll.contains("call void @boot()\n  ret i32 0"), "{ll}");
+}
+
+#[test]
+fn executable_wrapper_rejects_raw_entries_with_incompatible_signatures() {
+    for (signature, result) in [
+        ("i32 @boot(i32 %value)", "i32 %value"),
+        ("i64 @boot()", "i64 0"),
+    ] {
+        let src = format!("#target llvm\n#entry boot\n#llvmir:\n    define {signature} {{\n    entry:\n        ret {result}\n    }}\n");
+        let error = emit_ll_from_module(&parse_module(&src)).unwrap_err();
+        assert!(matches!(error, LlvmCodegenError::CodegenDiagnostic { .. }));
+    }
+}
+
+#[test]
+fn typed_main_uses_the_executable_abi_only_for_executable_output() {
+    let module =
+        parse_module("#target llvm\n#entry main\nfn main %fn void unit \\void:\n    unit\n");
+    let ll = emit_ll_from_module(&module).unwrap();
+    assert!(ll.contains("define i32 @main()"), "{ll}");
+    assert!(ll.contains("ret i32 0"), "{ll}");
+    let library = emit_ll_with_options(
+        &module,
+        CompileTarget::Llvm,
+        BuildProfile::Release,
+        LlvmEmitOptions {
+            library: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert!(library.contains("define void @\"main\"()"), "{library}");
+    assert!(!library.contains("define i32 @main()"), "{library}");
+
+    let module = parse_module("#target llvm\n#entry main\nfn main %fn i32 i32 \\x:\n    x\n");
+    assert!(matches!(
+        emit_ll_from_module(&module),
+        Err(LlvmCodegenError::CodegenDiagnostic { .. })
+    ));
+}
+
+#[test]
+fn library_without_an_entry_reports_missing_export() {
+    let module = parse_module("#target llvm\nfn identity %fn i32 i32 \\x:\n    x\n");
+    let error = emit_ll_with_options(
+        &module,
+        CompileTarget::Llvm,
+        BuildProfile::Release,
+        LlvmEmitOptions {
+            library: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap_err();
+    let LlvmCodegenError::CodegenDiagnostic { diagnostic } = error else {
+        panic!("{error:?}");
+    };
+    assert!(diagnostic.message.contains("no function was selected"));
+    assert!(diagnostic.helps.iter().any(|msg| msg.contains("#entry")));
+}
+
+#[test]
+fn executable_entry_takes_precedence_over_a_helper_named_main() {
+    for body in ["7", "let x 7\n    x"] {
+        let module = parse_module(&format!(
+                "#target llvm\n#no_prelude\n#entry boot\nfn main %fn void i32 \\void:\n    {body}\nfn boot %fn void i32 \\void:\n    main;\n    9\n"
+            ));
+        let ir = emit_ll_from_module(&module).unwrap();
+        let (_, wrapper) = ir.split_once("define i32 @main()").unwrap();
+        assert!(wrapper.contains("call i32 @\"boot__"), "{ir}");
+        assert!(!ir.contains("define i32 @\"main\"("), "{ir}");
+        assert!(ir.contains("call i32 @\"main__"), "{ir}");
+    }
+}
+
+#[test]
+fn raw_main_conflicts_with_an_explicit_alternative_entry() {
+    let module = parse_module(
+        r#"#target llvm
+#no_prelude
+#entry boot
+#llvmir:
+    define i32 @main() {
+    entry:
+        ret i32 7
+    }
+fn boot %fn void i32 \void:
+    9
+"#,
+    );
+    let LlvmCodegenError::CodegenDiagnostic { diagnostic } =
+        emit_ll_from_module(&module).unwrap_err()
+    else {
+        panic!("expected an entry conflict");
+    };
+    assert!(diagnostic.message.contains("already defines `main`"));
+}
+
+#[test]
+fn executable_does_not_use_a_string_address_as_an_exit_code() {
+    let module =
+        parse_module("#target llvm\n#entry main\nfn main %fn void str \\void:\n    \"text\"\n");
+    let LlvmCodegenError::CodegenDiagnostic { diagnostic } =
+        emit_ll_from_module(&module).unwrap_err()
+    else {
+        panic!("expected an entry signature diagnostic");
+    };
+    assert!(diagnostic.message.contains("returns str"), "{diagnostic:?}");
+}
+
+#[test]
+fn duplicate_library_entries_are_reported_before_pruning() {
+    let src = "#target llvm\n#entry a\n#entry b\nfn a %fn void i32 \\void:\n    1\nfn b %fn void i32 \\void:\n    2\n";
+    let module = parse_module(src);
+    let LlvmCodegenError::CodegenDiagnostic { diagnostic } = emit_ll_with_options(
+        &module,
+        CompileTarget::Llvm,
+        BuildProfile::Release,
+        LlvmEmitOptions {
+            library: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap_err() else {
+        panic!("expected a duplicate entry diagnostic");
+    };
+    assert_eq!(span_text(src, diagnostic.primary.span), "b");
+    assert_eq!(span_text(src, diagnostic.secondary[0].span), "a");
+}
+
+#[test]
+fn repeated_entry_name_points_to_the_second_declaration() {
+    let src = "#target llvm\n#entry f\n#entry f\nfn f %fn void i32 \\void:\n    0\n";
+    let module = parse_module(src);
+    let entries = entry::active_entries(&module, CompileTarget::Llvm, BuildProfile::Release, false);
+    let LlvmCodegenError::CodegenDiagnostic { diagnostic } =
+        entry::library_entry(&module, &entries).unwrap_err()
+    else {
+        panic!("expected a duplicate entry diagnostic")
+    };
+    assert_eq!(span_text(src, diagnostic.primary.span), "f");
+    assert!(diagnostic.primary.span.start > diagnostic.secondary[0].span.start);
+}

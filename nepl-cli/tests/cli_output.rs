@@ -522,6 +522,76 @@ fn llvm_target_default_accepts_available_clang_without_fixed_linux_version() {
 }
 
 #[test]
+fn llvm_library_exports_only_the_entry_and_preserves_its_parameter() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = write_source(
+        &temp,
+        "library.nepl",
+        r#"#target llvm
+#no_prelude
+#entry transform
+fn step %fn i32 i32 \x:
+    x
+pub fn transform %fn i32 i32 \x:
+    step x
+"#,
+    );
+    let fake = write_fake_clang(&temp, "21.1.0", "x86_64-pc-windows-msvc");
+    let run = |flags: &[&str], name: &str| {
+        cli_command()
+            .env("NEPL_LLVM_CLANG_BIN", &fake)
+            .env_remove("NEPL_LLVM_REQUIRED_HOST_OS")
+            .env_remove("NEPL_LLVM_REQUIRE_LINUX")
+            .env_remove("NEPL_LLVM_TRIPLE_CONTAINS")
+            .env_remove("NEPL_LLVM_CLANG_VERSION")
+            .env_remove("NEPL_LLVM_CLANG_VERSION_PREFIX")
+            .arg("-i")
+            .arg(&source)
+            .arg("-o")
+            .arg(temp.path().join(name))
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let executable = run(&[], "bad");
+    let stderr = output_text(&executable.stderr);
+    assert!(!executable.status.success());
+    assert!(stderr.contains("backend.llvm.entry_signature"), "{stderr}");
+    assert!(stderr.contains("#entry transform"), "{stderr}");
+    assert!(stderr.contains("--llvm-library"), "{stderr}");
+    assert!(!temp.path().join("bad.ll").exists());
+
+    let library = run(&["--llvm-library", "--emit", "llvm,llvm-min"], "library");
+    assert_success(&library);
+    for file in ["library.ll", "library.min.ll"] {
+        let ir = fs::read_to_string(temp.path().join(file)).unwrap();
+        let public: Vec<_> = ir
+            .lines()
+            .filter(|line| line.starts_with("define i32 "))
+            .collect();
+        assert_eq!(public.len(), 1, "{ir}");
+        assert!(public[0].contains("@\"transform\"(i32 "), "{ir}");
+        assert!(ir.contains("define internal i32 @\"step"), "{ir}");
+        assert!(!ir.contains("@main(") && !ir.contains("@\"main\"("), "{ir}");
+    }
+}
+
+#[test]
+fn llvm_library_rejects_wasm_target() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = write_ok_source(&temp, "input.nepl");
+    let output = cli_command()
+        .args(["--llvm-library", "--target", "wasm", "-i"])
+        .arg(&source)
+        .arg("-o")
+        .arg(temp.path().join("out"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output_text(&output.stderr).contains("--llvm-library requires --target llvm"));
+}
+
+#[test]
 fn lib_mode_fails_until_artifact_contract_exists() {
     let temp = tempfile::tempdir().expect("tempdir");
     let source = write_ok_source(&temp, "lib.nepl");

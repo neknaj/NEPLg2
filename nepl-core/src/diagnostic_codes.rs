@@ -312,6 +312,7 @@ pub enum WasmDiagnosticCode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LlvmDiagnosticCode {
+    EntrySignature,
     RawBodyMismatch,
     VariableUnknown,
     FunctionValueUnknown,
@@ -666,6 +667,9 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     )),
     DiagnosticCode::Backend(BackendDiagnosticCode::Wasm(
         WasmDiagnosticCode::ValidationFailed,
+    )),
+    DiagnosticCode::Backend(BackendDiagnosticCode::Llvm(
+        LlvmDiagnosticCode::EntrySignature,
     )),
     DiagnosticCode::Backend(BackendDiagnosticCode::Llvm(
         LlvmDiagnosticCode::RawBodyMismatch,
@@ -1762,6 +1766,7 @@ impl WasmDiagnosticCode {
 impl LlvmDiagnosticCode {
     const fn as_str(self) -> &'static str {
         match self {
+            LlvmDiagnosticCode::EntrySignature => "backend.llvm.entry_signature",
             LlvmDiagnosticCode::RawBodyMismatch => "backend.llvm.raw_body_mismatch",
             LlvmDiagnosticCode::VariableUnknown => "backend.llvm.variable_unknown",
             LlvmDiagnosticCode::FunctionValueUnknown => "backend.llvm.function_value_unknown",
@@ -1773,6 +1778,7 @@ impl LlvmDiagnosticCode {
 
     const fn message(self) -> &'static str {
         match self {
+            LlvmDiagnosticCode::EntrySignature => "entry signature does not match the LLVM executable entry point",
             LlvmDiagnosticCode::RawBodyMismatch => "raw body does not match the LLVM backend",
             LlvmDiagnosticCode::VariableUnknown => "unknown variable in LLVM codegen",
             LlvmDiagnosticCode::FunctionValueUnknown => "unknown function value in LLVM codegen",

@@ -27,6 +27,23 @@ fn c %fn void i32 \void:
     123
 ```
 
+## #entry が指定した関数が終了コードを決定する
+
+補助関数 `main` は 7 を返す。`boot` はその値を破棄して 9 を返すため、実行形式の終了コードは 9 になる。
+
+neplg2:test[llvm_cli]
+ret: 9
+```neplg2
+#target llvm
+#no_prelude
+#entry boot
+fn main %fn void i32 \void:
+    7
+fn boot %fn void i32 \void:
+    main;
+    9
+```
+
 ## llvm_rejects_wasm_body
 
 neplg2:test[llvm_cli, compile_fail]

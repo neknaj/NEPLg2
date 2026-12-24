@@ -113,3 +113,4 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - `StreamWriter` の未処理のエラーと出力先を検出する。利用例をパイプと型から選択する関数に移行する。
 - Linux のファイル属性取得とディレクトリ列挙を実装し、WASI と共通の入出力例で検査する。
 - LLVM 版で線形メモリを必要とするプログラムについて、配列長、確保量、範囲検査の上限を同じ設定から決定し、小容量の RAM で検査する。
+- RP2350 の実機で `examples/embedded/rp2350/README.md` の手順に従って起動し、USB CDC-ACM から送った 256 通りの入力への応答を電源再投入の前後で照合する。機種、対象コミット、結果を E09 に記載する。

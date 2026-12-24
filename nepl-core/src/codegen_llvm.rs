@@ -37,6 +37,7 @@ use crate::target_precheck::{self, ActiveRawBody};
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 mod aggregate;
+mod entry;
 mod scalar_intrinsic;
 mod type_map;
 
@@ -102,9 +103,7 @@ macro_rules! llvm_codegen_bail {
     }};
 }
 
-/// `#llvmir` ブロックを連結して LLVM IR テキストを生成する。
-///
-/// 現段階では手書き `#llvmir` を主経路とし、Parsed 関数は最小 subset のみ lower する。
+/// 到達可能な HIR 関数と有効な `#llvmir` ブロックから実行形式用の LLVM IR を生成する。
 pub fn emit_ll_from_module(module: &Module) -> Result<String, LlvmCodegenError> {
     emit_ll_from_module_for_target(module, CompileTarget::Llvm, BuildProfile::Debug, false)
 }
@@ -139,8 +138,47 @@ pub fn emit_ll_from_module_for_target_with_test_mode_and_source_map(
     minify: bool,
     source_map: Option<&SourceMap>,
 ) -> Result<String, LlvmCodegenError> {
+    emit_ll_with_options(
+        module,
+        target,
+        profile,
+        LlvmEmitOptions {
+            test_mode,
+            minify,
+            ..LlvmEmitOptions::default()
+        },
+        source_map,
+    )
+}
+
+/// 他の処理系が起動関数を定義する場合、NEPL は明示した関数だけを入口にする。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LlvmEmitOptions {
+    pub test_mode: bool,
+    pub minify: bool,
+    pub library: bool,
+}
+
+pub fn emit_ll_with_options(
+    module: &Module,
+    target: CompileTarget,
+    profile: BuildProfile,
+    options: LlvmEmitOptions,
+    source_map: Option<&SourceMap>,
+) -> Result<String, LlvmCodegenError> {
+    let LlvmEmitOptions {
+        test_mode,
+        minify,
+        library,
+    } = options;
     let mut out = String::new();
-    let entry_names = collect_active_entry_names(module, target, profile, test_mode);
+    let entries = entry::active_entries(module, target, profile, test_mode);
+    let library_entry = if library {
+        Some(entry::library_entry(module, &entries)?)
+    } else {
+        None
+    };
+    let entry_names: Vec<_> = entries.iter().map(|entry| entry.name.clone()).collect();
     let prepared = compiler::prepare_module_for_llvm_codegen_with_source_map_and_test_mode(
         module,
         target,
@@ -235,6 +273,9 @@ pub fn emit_ll_from_module_for_target_with_test_mode_and_source_map(
                                 DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(crate::diagnostic_codes::LlvmDiagnosticCode::RawBodyMismatch)),
                             ));
                         }
+                        Ok(None) if !prepared.resolved_entries.is_empty() => {
+                            // 型検査済みの関数は、定数を返す場合も解決済みの名前で一度だけ生成する。
+                        }
                         Ok(None) => {
                             if let Some(lowered) = lower_parsed_fn_with_gates(
                                 def.name.name.as_str(),
@@ -276,12 +317,14 @@ pub fn emit_ll_from_module_for_target_with_test_mode_and_source_map(
         }
     }
 
-    if let Some(entry) = entry_names.last() {
+    if let Some(ident) = entries.last() {
+        let entry = &ident.name;
         let mut resolved_entry = entry.clone();
         if !emitted_functions.iter().any(|n| n == entry) {
             resolved_entry = try_lower_entry_from_hir(
                 &prepared,
                 entry.as_str(),
+                library,
                 &mut out,
                 &mut emitted_functions,
             )?;
@@ -291,20 +334,20 @@ pub fn emit_ll_from_module_for_target_with_test_mode_and_source_map(
                 function: resolved_entry.clone(),
             });
         }
-        if emitted_functions.iter().any(|n| n == &resolved_entry)
-            && resolved_entry != "main"
-            && !emitted_functions.iter().any(|n| n == "main")
-        {
-            out.push_str(&format!(
-                "define i32 @main() {{\nentry:\n  %0 = call i32 @{}()\n  ret i32 %0\n}}\n\n",
-                resolved_entry
-            ));
+        if !library && resolved_entry != "main" {
+            if emitted_functions.iter().any(|n| n == "main") {
+                return Err(entry::main_conflict(ident));
+            }
+            entry::emit_main_wrapper(&prepared, ident, &resolved_entry, &mut out)?;
         }
     }
 
     emit_required_externs(&prepared, &mut out, &mut emitted_functions);
     emit_alloc_alias_if_needed(&mut out);
-    let final_out = deduplicate_overloaded_llvm_symbols(out.as_str());
+    let mut final_out = deduplicate_overloaded_llvm_symbols(out.as_str());
+    if let Some(entry) = library_entry {
+        final_out = entry::library_ir(entry, &final_out)?;
+    }
     if minify {
         Ok(minify_ll_text(&final_out))
     } else {
@@ -1111,6 +1154,7 @@ fn emit_required_externs(
 fn try_lower_entry_from_hir(
     prepared: &PreparedLlvmProgram,
     entry: &str,
+    library: bool,
     out: &mut String,
     emitted_functions: &mut Vec<String>,
 ) -> Result<String, LlvmCodegenError> {
@@ -1214,6 +1258,13 @@ fn try_lower_entry_from_hir(
         let Some(sig) = sigs.get(name.as_str()) else {
             continue;
         };
+        // 実行形式の main は #entry から生成する。補助関数 main は
+        // 解決済みの名前で呼び出し、起動関数と同名の別名を生成しない。
+        if !library
+            && find_mangled_signature_separator(&name).is_some_and(|end| &name[..end] == "main")
+        {
+            continue;
+        }
         let _ = emit_base_alias_to_mangled(name.as_str(), sig, &sigs, out, emitted_functions);
     }
 
@@ -3147,27 +3198,6 @@ fn llvm_output_has_function(out: &str, name: &str) -> bool {
         .any(|n| n == name)
 }
 
-fn collect_active_entry_names(
-    module: &Module,
-    target: CompileTarget,
-    profile: BuildProfile,
-    test_mode: bool,
-) -> Vec<String> {
-    let mut out = Vec::new();
-    for idx in target_precheck::active_stmt_indices_with_test_mode(
-        &module.root,
-        target,
-        profile,
-        test_mode,
-    ) {
-        let stmt = &module.root.items[idx];
-        if let Stmt::Directive(Directive::Entry { name }) = stmt {
-            out.push(name.name.clone());
-        }
-    }
-    out
-}
-
 pub fn minify_ll_text(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for line in input.lines() {
@@ -3262,6 +3292,9 @@ fn parse_i32_literal(text: &str) -> Option<i32> {
 }
 
 #[cfg(test)]
+mod entry_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::diagnostic::Severity;
@@ -3269,7 +3302,7 @@ mod tests {
     use crate::parser;
     use crate::span::FileId;
 
-    fn parse_module(src: &str) -> Module {
+    pub(super) fn parse_module(src: &str) -> Module {
         let file_id = FileId(0);
         let lexed = lexer::lex(file_id, src);
         let parsed = parser::parse_tokens(file_id, lexed);

@@ -423,9 +423,12 @@ struct Cli {
         value_enum,
         value_delimiter = ',',
         default_value = "wasm",
-        help = "Output formats: wasm, wat, wat-min, all"
+        help = "Output formats: wasm, wat, wat-min, llvm, llvm-min, all"
     )]
     emit: Vec<Emit>,
+
+    #[arg(long, help = "Emit LLVM IR without a generated main wrapper so another program can call the entry function")]
+    llvm_library: bool,
 
     // WAT 出力（wat / wat-min）の先頭に、-i で指定した入力ソースをコメントとして付加する
     #[arg(
@@ -646,18 +649,18 @@ fn execute_inner(cli: Cli) -> Result<()> {
 
     let mut emits = expand_emits(&cli.emit);
 
-    // If target is llvm, and no specific llvm-ish emits are requested,
-    // add Llvm to emits. This handles the case where --emit defaults to wasm.
-    if matches!(target_override, Some(CompileTarget::Llvm)) {
-        if !emits.contains(&Emit::Llvm) && !emits.contains(&Emit::LlvmMin) {
-            emits.insert(Emit::Llvm);
-        }
-    }
-
     let module_decl_target = detect_module_target(&module);
     let run_target = target_override
         .or(module_decl_target)
         .unwrap_or(CompileTarget::Wasm);
+
+    if matches!(run_target, CompileTarget::Llvm) {
+        if !emits.contains(&Emit::Llvm) && !emits.contains(&Emit::LlvmMin) {
+            emits.insert(Emit::Llvm);
+        }
+    } else if cli.llvm_library {
+        return Err(anyhow::anyhow!("--llvm-library requires --target llvm or #target llvm"));
+    }
 
     let is_check = cli.check;
     let options = CompileOptions {
@@ -803,29 +806,33 @@ fn execute_inner(cli: Cli) -> Result<()> {
             .ok_or_else(|| anyhow::anyhow!("--output is required for --target llvm"))?;
         let base = output_base_from_arg(output);
 
+        use nepl_core::codegen_llvm::{
+            emit_ll_with_options, minify_ll_text, LlvmCodegenError, LlvmEmitOptions,
+        };
+        let options = LlvmEmitOptions {
+            test_mode: cli.test_mode,
+            minify: false,
+            library: cli.llvm_library,
+        };
+        let ir = match emit_ll_with_options(
+            &module,
+            run_target,
+            active_profile,
+            options,
+            Some(&source_map),
+        ) {
+            Ok(ir) => ir,
+            Err(LlvmCodegenError::CodegenDiagnostic { diagnostic }) => {
+                render_diagnostics(&[diagnostic], &source_map);
+                return Err(anyhow::anyhow!("LLVM code generation failed"));
+            }
+            Err(error) => return Err(anyhow::anyhow!(error.to_string())),
+        };
         if emits.contains(&Emit::Llvm) {
-            let ir = nepl_core::codegen_llvm::emit_ll_from_module_for_target_with_test_mode_and_source_map(
-                &module,
-                run_target,
-                active_profile,
-                cli.test_mode,
-                false,
-                Some(&source_map),
-            )
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            write_bytes(&base.with_extension("ll"), ir.as_bytes())?;
+            write_bytes(&output_path(&base, Emit::Llvm), ir.as_bytes())?;
         }
         if emits.contains(&Emit::LlvmMin) {
-            let ir = nepl_core::codegen_llvm::emit_ll_from_module_for_target_with_test_mode_and_source_map(
-                &module,
-                run_target,
-                active_profile,
-                cli.test_mode,
-                true,
-                Some(&source_map),
-            )
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            write_bytes(&output_path(&base, Emit::LlvmMin), ir.as_bytes())?;
+            write_bytes(&output_path(&base, Emit::LlvmMin), minify_ll_text(&ir).as_bytes())?;
         }
         return Ok(());
     }

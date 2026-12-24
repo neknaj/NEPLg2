@@ -1,0 +1,8 @@
+#entry transform
+#target llvm
+#indent 4
+#no_prelude
+#import "core/math/i32/arith" as *
+
+pub fn transform %fn i32 i32 \value:
+    add mul value 3 1

@@ -1,0 +1,20 @@
+[package]
+name = "nepl-rp2350"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+cortex-m-rt = "0.7"
+embassy-executor = "0.10.0"
+embassy-futures = "0.1.2"
+embassy-rp = { version = "0.10.0", features = ["rp235xa", "critical-section-impl", "executor-thread", "time-driver"] }
+embassy-usb = { version = "0.6.0", default-features = false }
+panic-halt = "1"
+
+[profile.release]
+opt-level = "s"
+codegen-units = 1
+lto = "thin"
