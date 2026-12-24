@@ -275,6 +275,17 @@ pub struct ResourceBorrowCheckDeferred {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResourceBorrowDiagnostic {
+    StoredReference {
+        function: String,
+        source: Place,
+        target: Place,
+        span: Span,
+    },
+    MutatesInput {
+        function: String,
+        parameter: String,
+        span: Span,
+    },
     BorrowConflict {
         function: String,
         operation: ResourceBorrowOperation,
@@ -298,6 +309,12 @@ pub enum ResourceBorrowOperation {
 impl ResourceBorrowDiagnostic {
     pub fn diagnostic_code(&self) -> DiagnosticCode {
         match self {
+            ResourceBorrowDiagnostic::StoredReference { .. } => DiagnosticCode::Resource(
+                ResourceDiagnosticCode::Borrow(ResourceBorrowDiagnosticCode::ReturnEscape),
+            ),
+            ResourceBorrowDiagnostic::MutatesInput { .. } => {
+                DiagnosticCode::Effect(crate::diagnostic_codes::EffectDiagnosticCode::PureMutatesInput)
+            }
             ResourceBorrowDiagnostic::BorrowConflict {
                 operation, active, ..
             } => resource_borrow_conflict_diagnostic_code(*operation, active),

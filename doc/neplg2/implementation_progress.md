@@ -60,7 +60,7 @@
 | B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[nepl-core/tests/overload/pipe_chain.rs](../../nepl-core/tests/overload/pipe_chain.rs) で Vec と Stack を識別した。両者の用例の冗長な型引数を削除した。 |
 | B06 | 検証済み | 同じブロックの再宣言と最初の使用を区別し、非 mut の初期化を一度だけ行う。 | `2e235d55f`。[tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例で出力順、循環、可変変数への依存を照合した。分岐内の参照はその文の直前に初期化する。 |
 | B07 | 一部対応 | 選択した定義、型引数、引数型、結果型、効果を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)で、名前付き関数の宣言順を変えても同じ引数型、戻り値型、効果の候補を選ぶ。入れ子の呼び出しと [パイプ](../../tests/compiler/function_value_arguments.n.md) を含む 12 例で Wasm 版と LLVM 版の値が一致した。trait と明示的な型引数を併用した場合の照合が残る。 |
-| B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 |
+| B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 [フィールドの更新](../../tests/compiler/field_update.n.md)では型と選択位置を、[参照の保存](../../tests/compiler/field_escape.n.md)では借用元と保存先を示す。 |
 | B09 | 未判定 | 戻り値から決まらない型だけを指定する方法を定める。 | [plan.md](../../plan.md) の式内推論ではサイズを返すだけの呼び出しの対象型を復元できない。通常の後置型引数の撤去条件を決める。 |
 
 ### C　標準ライブラリと利用例
@@ -87,9 +87,9 @@
 | D01 | 検証済み | Vec の拡張に成功した経路だけで要素を移し、失敗時に元の所有者を回収する。 | `4935fb1fa`。[nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) と vec/mutation/push.nepl で再確保と失敗時の回収を照合し、後置の型指定を削除した。 |
 | D02 | 検証済み | タプルの一要素を移動してもほかの要素を利用できる。 | `d522df091`。[nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で別要素の利用を確認し、resource_ir_rejects_a_second_move_from_the_same_tuple_field で同一要素の再利用を拒否した。 |
 | D03 | 検証済み | 分岐の合流点で、全経路に共通するアドレスだけを初期化の根拠に使う。 | [cell_state_raw_range_merge_tests.rs](../../nepl-core/src/resource/cell_state_raw_range_merge_tests.rs) で経路の順序と範囲の長さを入れ替えた。[initialized_path_state_tests.rs](../../nepl-core/src/resource/initialized_path_state_tests.rs) で解放時に別名を介して到達する範囲だけを無効化することを確認した。 |
-| D04 | 検証済み | 呼び出し先が初期化する範囲を戻り値の分岐に対応させる。 | [variant_paths.rs](../../nepl-core/tests/resource_ir/variant_paths.rs) で `if` と `match` が同じバリアントを返す経路の共通部分を検査した。戻り値を捨てても、呼び出し後に書き込んでも、呼び出し先の未初期化の読み出しを拒否した。 |
+| D04 | 検証済み | 呼び出し先が初期化する範囲を戻り値の分岐に対応させる。 | [variant_paths.rs](../../nepl-core/tests/resource_ir/variant_paths.rs) で `if` と `match` が同じバリアントを返す経路の共通部分を検査した。戻り値を捨てても、呼び出し後に書き込んでも、呼び出し先の未初期化の読み出しを拒否した。 [アドレスの投影後の初期化範囲](../../nepl-core/src/resource/initialized_summary_apply_param_tests.rs)では長さ 0、隣接領域、別領域を区別した。 |
 | D05 | 一部対応 | 再帰する戻り値の別名を有限回で要約し、上限超過を診断する。 | [initialized_alias_flow_tests.rs](../../nepl-core/src/resource/initialized_alias_flow_tests.rs) で再帰に伴うオフセットの増加を検査した。戻り値の別名解析は上限を超えると `resource.raw.alias_limit` を返す。他の要約の停止条件を調べる。 |
-| D06 | 検証済み | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で実際の非 Copy 要素の移動、再初期化、解放を照合した。[move_check.n.md](../../tests/compiler/move_check.n.md) で分岐後の診断を区別し、[region_release.n.md](../../tests/compiler/region_release.n.md) で最後の読み出し後の解放だけを受理した。 [戻り値](../../tests/compiler/borrow_return_paths.n.md)、[再借用](../../tests/compiler/borrow_reborrow.n.md)、[親の参照](../../tests/compiler/borrow_parent.n.md)、[ループ](../../tests/compiler/borrow_loop.n.md)の 44 例で参照を利用できる範囲を照合した。 |
+| D06 | 検証済み | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で実際の非 Copy 要素の移動、再初期化、解放を照合した。[move_check.n.md](../../tests/compiler/move_check.n.md) で分岐後の診断を区別し、[region_release.n.md](../../tests/compiler/region_release.n.md) で最後の読み出し後の解放だけを受理した。 [戻り値](../../tests/compiler/borrow_return_paths.n.md)、[再借用](../../tests/compiler/borrow_reborrow.n.md)、[親の参照](../../tests/compiler/borrow_parent.n.md)、[ループ](../../tests/compiler/borrow_loop.n.md)の 44 例で参照を利用できる範囲を照合した。 [フィールドに保存した参照](../../tests/compiler/field_escape.n.md)の 22 例は、再借用、関数の引数への書き込み、交換後の参照先を含む。 |
 
 ### E　コンパイルと実行
 
@@ -112,7 +112,7 @@
 | F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | pipe_overload.n.md と type_wildcards.n.md の 18 例で 4 例を誤って拒否し 6 例を誤って受理した。[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例では 7 例を誤って拒否し 2 例を誤って受理した。選んだ定義と実行結果は未照合である。 |
 | F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) の 14 例で 8 例の判定が異なる。正しい第 1 例と拒否すべき 7 例を調べる。 |
 | F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例中、循環、可変変数依存、移動後の再利用の 3 例を誤って受理した。 |
-| F05 | 一部対応 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | [借用の共通入力](../../tests/compiler/borrow_loop.n.md)など 4 ファイルの 44 例に対し、セルフホスト版の `compiler_check` は受理すべき 16 例を受理し、拒否すべき 28 例も受理した。診断位置と生成コードの比較が残る。 |
+| F05 | 一部対応 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | [借用の共通入力](../../tests/compiler/borrow_loop.n.md)など 4 ファイルの 44 例に対し、セルフホスト版の `compiler_check` は受理すべき 16 例を受理し、拒否すべき 28 例も受理した。診断位置と生成コードの比較が残る。 [フィールドの操作](field_access.md)の共通入力 70 例では、セルフホスト版が 37 例を誤って受理し、組み込み命令を直接使う 1 例を誤って拒否した。 |
 
 ### G　エディタと検査基盤
 
@@ -123,7 +123,7 @@
 | G03 | 未着手 | GUI 再開テストが照合前の終了を検出する。 | レビューの Web フォント描画で戻り値 13、14、12 と呼び出し回数を親が結果の JSON と終了コードで判定する。 |
 | G04 | 検証済み | Resource IR のモジュール検査で存在しない宣言を拒否し、同じファイルの再読を省く。 | `526880ea5`。[nodesrc/test_resource_checker_responsibility.js](../../nodesrc/test_resource_checker_responsibility.js) の宣言 5 例で検査した。497 ファイルの読み出しは 243,153 回から 497 回になった。 |
 | G05 | 未着手 | チュートリアルの本文を総ルビに統一し、表示を確認する。 | [tutorials/getting_started](../../tutorials/getting_started) の 30 ファイルを対象に、コードとリンクを維持して読みとレンダリングを確認する。 |
-| G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。[StreamWriter](../../stdlib/std/streamio/writer/state.nepl) と追記処理の文書テスト 15 件で標準出力を照合した。JSON の assert true と異常終了の判定条件を調べる。 |
+| G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。[StreamWriter](../../stdlib/std/streamio/writer/state.nepl) と追記処理の文書テスト 15 件で標準出力を照合した。JSON の assert true と異常終了の判定条件を調べる。 [core/field](../../stdlib/core/field.nepl) の 4 例を Wasm と LLVM で検査した。 |
 
 ### H　形式証明
 

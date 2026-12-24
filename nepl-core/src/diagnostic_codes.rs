@@ -183,6 +183,7 @@ pub enum TypeDiagnosticCode {
 pub enum EffectDiagnosticCode {
     OverloadMismatch,
     PureCallsImpure,
+    PureMutatesInput,
     RawBodyMultipleActive,
     RawBodyTargetMismatch,
 }
@@ -376,6 +377,7 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     DiagnosticCode::Type(TypeDiagnosticCode::FunctionRefRequiresCallable),
     DiagnosticCode::Type(TypeDiagnosticCode::VariableTypeArgsNotAllowed),
     DiagnosticCode::Effect(EffectDiagnosticCode::PureCallsImpure),
+    DiagnosticCode::Effect(EffectDiagnosticCode::PureMutatesInput),
     DiagnosticCode::Type(TypeDiagnosticCode::AssignmentMismatch),
     DiagnosticCode::Type(TypeDiagnosticCode::AssignmentUndefinedVariable),
     DiagnosticCode::Type(TypeDiagnosticCode::IfArityMismatch),
@@ -1304,6 +1306,7 @@ impl EffectDiagnosticCode {
         match self {
             EffectDiagnosticCode::OverloadMismatch => "effect.overload.mismatch",
             EffectDiagnosticCode::PureCallsImpure => "effect.pure.calls_impure",
+            EffectDiagnosticCode::PureMutatesInput => "effect.pure.mutates_input",
             EffectDiagnosticCode::RawBodyMultipleActive => "effect.raw_body.multiple_active",
             EffectDiagnosticCode::RawBodyTargetMismatch => "effect.raw_body.target_mismatch",
         }
@@ -1315,6 +1318,7 @@ impl EffectDiagnosticCode {
                 "overloaded functions must have the same effect"
             }
             EffectDiagnosticCode::PureCallsImpure => "pure context cannot call impure function",
+            EffectDiagnosticCode::PureMutatesInput => "pure function mutates caller-owned data",
             EffectDiagnosticCode::RawBodyMultipleActive => {
                 "multiple active raw bodies in one function"
             }

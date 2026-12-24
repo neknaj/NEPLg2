@@ -31,6 +31,21 @@ impl CellTable {
         })
     }
 
+    /// 関数の要約を適用する際は、フィールドを選択した後にアドレスを正規化する。
+    /// 型の異なる MemPtr が同じ領域を指す場合、共通の別名を持つのは raw フィールドである。
+    pub(super) fn mark_projected_raw_byte_range(
+        &mut self,
+        address: &Place,
+        count: &Place,
+        unit: InitializedRawRangeUnit,
+        ty: TypeId,
+        raw_aliases: &RawCellAddressAliases,
+    ) {
+        let address = raw_aliases.canonicalize(address);
+        let count = raw_aliases.canonicalize_scalar(count);
+        self.mark_initialized_raw_byte_range(&address, &count, unit, ty);
+    }
+
     pub(super) fn mark_initialized_raw_byte_range(
         &mut self,
         address: &Place,

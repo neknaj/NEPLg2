@@ -1,75 +1,97 @@
-//: field: aggregate field access intrinsic の安全な入口
+//: field: [構造体/こうぞうたい]とタプルのフィールドを[読/よ]み[書/か]きする
 //:
-//: [目的/もくてき]:
-//: - struct / tuple field を名前または index で取得・設定する compiler intrinsic を公開します。
-//: - owned value を取り出す `get`、borrow のまま見る `get_ref`、field を書き換える `put` を分け、所有権の移動を呼び出し側で明示できるようにします。
+//: [構造体/こうぞうたい]のフィールドは[名前/なまえ]または 0 から[始/はじ]まる[番号/ばんごう]で[指定/してい]する。
+//: タプルの[要素/ようそ]は[番号/ばんごう]で[指定/してい]する。リテラルの `1` と `"1"` はどちらも 2 [番目/ばんめ]の[要素/ようそ]を[表/あらわ]す。
+
+//: get: フィールドの[値/あたい]を[取/と]り[出/だ]す
 //:
-//: [注意/ちゅうい]:
-//: - field selector の妥当性は型検査が解決します。存在しない field や tuple index は compile error です。
-//: - `get` は field value を移動します。非 Copy field を読むだけなら `get_ref` を使います。
+//: `Copy` を[実装/じっそう]した[型/かた]の[値/あたい]は[複製/ふくせい]する。それ[以外/いがい]の[値/あたい]は[所有権/しょゆうけん]を[移動/いどう]する。
+//: [移動後/いどうご]も、[他/ほか]のフィールドは[個別/こべつ]に[利用/りよう]できる。
+//: [同/おな]じスカラー[型/がた]の[要素/ようそ]からなるタプルには、[実行時/じっこうじ]に[求/もと]めた `i32` の[添字/そえじ]も[使用/しよう]できる。
+//: [添字/そえじ]が[範囲外/はんいがい]なら、リテラルは[型検査/かたけんさ]で[拒否/きょひ]し、[実行時/じっこうじ]の[添字/そえじ]はトラップを[生/しょう]じる。
+//: [処理時間/しょりじかん]は[取/と]り[出/だ]す[値/あたい]のバイト[数/すう]に[比例/ひれい]する。
 //:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 5
 //: ```neplg2
 //:| #entry main
-//:| #target std
-//:| fn main %impure fn void i32 \void:
-//:     unit
-//:     0
+//:| #target core
+//:| #indent 4
+//:| #import "core/field" as *
+//:
+//: fn main %fn void i32 \void:
+//:     let pair Tuple:
+//:         3
+//:         5
+//:     let idx 1
+//:     get pair idx
 //: ```
-
-//: get: field value を所有値として取り出す
-//:
-//: [目的/もくてき]:
-//: - `obj` の field selector `idx` に対応する field を所有値として返します。
-//: - tuple では `"0"` / `"1"` のような文字列 index、struct では field 名を selector にできます。
-//:
-//: [実装/じっそう]:
-//: - compiler intrinsic `get_field` が型情報から field offset と result 型を解決します。
-//: - 非 Copy field の場合、field value は `obj` から移動したものとして扱われます。
-//:
-//: [注意/ちゅうい]:
-//: - field を読むだけで owner を保持したい場合は `get_ref` を使います。
-//: - field を取り出した後の aggregate 全体の再利用可否は borrow / move checker の判定に従います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
 pub fn get <.T,.I,.R> %fn .T fn .I .R \obj\idx:
     #intrinsic "get_field" <> (obj,idx)
 
-// get_ref: [参照/さんしょう]からフィールドへの[参照/さんしょう]を[取得/しゅとく]します
-//: get_ref: [所有者/しょゆうしゃ]を[移動/いどう]せずにフィールドを[借用/しゃくよう]する
+//: get_ref: フィールドへの[共有参照/きょうゆうさんしょう]を[返/かえ]す
 //:
-//: [目的/もくてき]:
-//: - `&T` と field selector から、対象 field への `&R` を返します。
-//: - 複数 field を観察するだけの処理で aggregate owner を消費しないために使います。
+//: [先頭/せんとう]アドレスにフィールドのオフセットを[加/くわ]える。[計算量/けいさんりょう]は O(1) である。
+//: [所有権/しょゆうけん]は[元/もと]の[変数/へんすう]に[残/のこ]る。[参照/さんしょう]を[使用/しよう]する[間/あいだ]は、そのフィールドを[更新/こうしん]できない。
 //:
-//: [実装/じっそう]:
-//: - compiler intrinsic が aggregate layout を解決し、base address に field offset を加えた参照を返します。
-//: - field の値は load しないため、非 Copy field を暗黙に複製しません。
+//: neplg2:test
+//: ret: 37
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/field" as *
 //:
-//: [注意/ちゅうい]:
-//: - 返る参照は元の aggregate の寿命を超えて保持できません。
-//: - field の所有値が必要な場合は `get` を使い、その move を明示してください。
+//: struct Cell:
+//:     value %i32
 //:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: fn main %fn void i32 \void:
+//:     let c Cell 37
+//:     let p get_ref &c "value"
+//:     *p
+//: ```
 pub fn get_ref <.T,.I,.R> %fn &.T fn .I &.R \obj\idx:
     #intrinsic "get_field_ref" <> (obj,idx)
 
-//: put: aggregate field を書き換える
+//: put: [可変変数/かへんへんすう]または[可変参照/かへんさんしょう]を[介/かい]してフィールドを[更新/こうしん]する
 //:
-//: [目的/もくてき]:
-//: - `obj` の field selector `idx` に `val` を代入します。
-//: - mutable aggregate の一部だけを更新するための低レベル API です。
+//: フィールドの[名前/なまえ]または[番号/ばんごう]をリテラルで[指定/してい]する。[値/あたい]の[型/かた]はフィールドの[型/かた]と[一致/いっち]する[必要/ひつよう]がある。
+//: [呼/よ]び[出/だ]し[元/もと]から[受/う]け[取/と]った[参照/さんしょう]を[介/かい]して[更新/こうしん]する[関数/かんすう]には `%impure fn` を[指定/してい]する。
+//: [書/か]き[込/こ]みの[処理時間/しょりじかん]はフィールドのバイト[数/すう]に[比例/ひれい]する。
+//: `Copy` を[実装/じっそう]した[構造体/こうぞうたい]やタプルを[可変借用/かへんしゃくよう]すると、[値全体/あたいぜんたい]の[複製/ふくせい]が[発生/はっせい]する。
 //:
-//: [実装/じっそう]:
-//: - compiler intrinsic `set_field` が field offset を解決し、対象 field の storage へ `val` を書き込みます。
+//: neplg2:test
+//: ret: 37
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/field" as *
 //:
-//: [注意/ちゅうい]:
-//: - `val` は field へ移動します。古い field value の drop / overwrite 規則は compiler の所有権検査に従います。
-//: - selector が存在しない場合や型が合わない場合は compile error です。
+//: struct Cell:
+//:     value %i32
 //:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: fn main %fn void i32 \void:
+//:     let mut c Cell 23
+//:     put c "value" 37
+//:     get c "value"
+//: ```
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.assignment.mismatch
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/field" as *
+//:
+//: struct Cell:
+//:     value %i32
+//:
+//: fn main %fn void i32 \void:
+//:     let mut c Cell 23
+//:     put c "value" true
+//:     get c "value"
+//: ```
 pub fn put <.T,.I,.V> %fn .T fn .I fn .V unit \obj\idx\val:
     #intrinsic "set_field" <> (obj,idx,val)

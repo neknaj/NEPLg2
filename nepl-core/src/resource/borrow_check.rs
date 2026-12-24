@@ -41,6 +41,7 @@ pub fn check_resource_borrow_lifetimes(
         let mut engine = ResourceBorrowCheckEngine {
             function: function.name.as_str(),
             types,
+            effect: function.effect,
             summaries: &summary_index,
             parameter_names: Vec::new(),
             diagnostics: Vec::new(),
@@ -66,6 +67,7 @@ pub fn check_resource_borrow_lifetimes(
 pub(super) struct ResourceBorrowCheckEngine<'a> {
     pub(super) function: &'a str,
     pub(super) types: &'a TypeCtx,
+    pub(super) effect: crate::ast::Effect,
     pub(super) summaries: &'a BorrowTokenReturnSummaryIndex<'a>,
     pub(super) parameter_names: Vec<String>,
     pub(super) diagnostics: Vec<ResourceBorrowDiagnostic>,
@@ -243,7 +245,7 @@ impl ResourceBorrowCheckEngine<'_> {
                 span,
             } => {
                 let is_copy = self.types.is_copy(source.ty);
-                borrows.copy_or_move_token_tree(source, output, is_copy);
+                borrows.read(source, output, is_copy);
                 if is_copy {
                     self.check_source_read(borrows, source, *span);
                 } else {
@@ -267,9 +269,39 @@ impl ResourceBorrowCheckEngine<'_> {
                     ResourceBorrowOperation::Assign,
                     *span,
                 );
-                borrows.release_token_tree(target);
-                borrows.copy_or_move_token_tree(value, target, false);
-                function_aliases.copy_alias(value, target);
+                if self.effect == crate::ast::Effect::Pure {
+                    if let Some(index) = borrows.deref_parameter(target) {
+                        self.diagnostics
+                            .push(ResourceBorrowDiagnostic::MutatesInput {
+                                function: self.function.into(),
+                                parameter: self.parameter_names[index].clone(),
+                                span: *span,
+                            });
+                    }
+                }
+                let assign =
+                    |borrows: &mut BorrowTable, aliases: &mut FunctionAliasTable, place: &Place| {
+                        borrows.overwrite(place);
+                        borrows.copy_or_move_token_tree(value, place, false);
+                        aliases.copy_alias(value, place);
+                    };
+                let targets = borrows.deref_targets(target);
+                if targets.len() <= 1 {
+                    assign(borrows, function_aliases, targets.first().unwrap_or(target));
+                } else {
+                    // 一度の代入で更新する参照先は一つだけである。他の候補の借用は維持する。
+                    let mut paths = Vec::new();
+                    let mut aliases = Vec::new();
+                    for target in targets {
+                        let mut path = borrows.clone();
+                        let mut path_aliases = function_aliases.clone();
+                        assign(&mut path, &mut path_aliases, &target);
+                        paths.push(path);
+                        aliases.push(path_aliases);
+                    }
+                    *borrows = BorrowTable::merge_paths(&paths);
+                    *function_aliases = FunctionAliasTable::merge_paths(&aliases);
+                }
             }
             ResourceOp::Borrow {
                 source,
@@ -483,7 +515,7 @@ impl ResourceBorrowCheckEngine<'_> {
             }
             _ => {
                 if !borrows.reborrow(source, output, kind) {
-                    borrows.borrow(source, output, kind);
+                    borrows.borrow(source, output, kind, span);
                 }
             }
         }
@@ -544,19 +576,22 @@ impl ResourceBorrowCheckEngine<'_> {
         operation: ResourceBorrowOperation,
         span: Span,
     ) {
-        if let Some(active @ (BorrowState::Shared { .. } | BorrowState::Unique { .. })) =
-            borrows.active_state_for_deref_access(place)
-        {
-            self.push_conflict(operation, place, active, span);
-            return;
-        }
-        let active = borrows.active_state_overlapping(place).or_else(|| {
-            if operation == ResourceBorrowOperation::Assign {
-                None
-            } else {
-                borrows.active_reborrow(place)
-            }
-        });
+        // 可変参照を経由した代入は、その参照に与えられた書き込み権限を使う。
+        // 参照の再代入では、参照先の借用と参照変数の借用を区別する。
+        let active = if operation == ResourceBorrowOperation::Assign {
+            borrows.active_state_overlapping(place).or_else(|| {
+                if place.projections.contains(&PlaceProjection::Deref) {
+                    borrows.active_reborrow(place)
+                } else {
+                    None
+                }
+            })
+        } else {
+            borrows
+                .active_state_for_deref_access(place)
+                .or_else(|| borrows.active_state_overlapping(place))
+                .or_else(|| borrows.active_reborrow(place))
+        };
         match active {
             Some(active @ (BorrowState::Shared { .. } | BorrowState::Unique { .. })) => {
                 self.push_conflict(operation, place, active, span);

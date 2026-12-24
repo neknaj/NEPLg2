@@ -1,7 +1,9 @@
+use alloc::vec::Vec;
+
 use super::borrow_state::BorrowTable;
 use super::function_alias::FunctionAliasTable;
 use super::model::{BorrowKind, Place, PlaceRoot, ResourceCallTarget};
-use super::place_utils::place_with_suffix;
+use super::place_utils::{place_with_suffix, push_unique_place};
 use super::summary::{BorrowTokenReturnSummary, BorrowTokenReturnSummaryIndex};
 
 fn propagate_return_paths(
@@ -9,22 +11,56 @@ fn propagate_return_paths(
     summary: &BorrowTokenReturnSummary,
     output: &Place,
     args: &[Place],
+    unique_callee: bool,
 ) {
+    // フィールド同士の交換を含め、入力はすべて呼び出し直前の状態から取得する。
+    let mut stores = Vec::new();
+    let mut overwritten = Vec::new();
     for path in &summary.paths {
+        let Some(index) = path.destination else {
+            continue;
+        };
+        let Some(argument) = args.get(index) else {
+            continue;
+        };
+        let place = place_with_suffix(argument, &path.output, path.output_ty);
+        let targets = borrows.deref_targets(&place);
+        if unique_callee && path.replaces && targets.len() == 1 {
+            push_unique_place(&mut overwritten, &targets[0]);
+        }
+        for target in targets {
+            stores.push((path, target));
+        }
+    }
+    let mut pending = Vec::new();
+    let returns = summary
+        .paths
+        .iter()
+        .filter(|path| path.destination.is_none())
+        .map(|path| {
+            (
+                path,
+                place_with_suffix(output, &path.output, path.output_ty),
+            )
+        });
+    for (path, to) in returns.chain(stores) {
         let Some(argument) = args.get(path.parameter) else {
             continue;
         };
         let from = place_with_suffix(argument, &path.input, path.input_ty);
-        let to = place_with_suffix(output, &path.output, path.output_ty);
         let kind = if path.mutable {
             BorrowKind::Unique
         } else {
             BorrowKind::Shared
         };
-        if !borrows.reborrow(&from, &to, kind) {
-            borrows.copy_or_move_token_tree(&from, &to, true);
+        if !path.reborrowed || !borrows.collect_reborrows(&from, &to, kind, &mut pending) {
+            borrows.collect_read(&from, &to, &mut pending);
         }
     }
+    for target in overwritten {
+        borrows.overwrite(&target);
+    }
+    borrows.apply_bindings(pending);
 }
 
 pub(super) fn propagate_call_return_token(
@@ -40,7 +76,7 @@ pub(super) fn propagate_call_return_token(
     let Some(summary) = summaries.get(name) else {
         return;
     };
-    propagate_return_paths(borrows, summary, output, args);
+    propagate_return_paths(borrows, summary, output, args, true);
 }
 
 pub(super) fn propagate_indirect_call_return_token(
@@ -56,9 +92,10 @@ pub(super) fn propagate_indirect_call_return_token(
         propagate_unknown_indirect_call_return_token(borrows, output, args);
         return;
     }
+    let unique_callee = functions.len() == 1;
     for function in functions {
         if let Some(summary) = summaries.get(function) {
-            propagate_return_paths(borrows, summary, output, args);
+            propagate_return_paths(borrows, summary, output, args, unique_callee);
         }
     }
 }

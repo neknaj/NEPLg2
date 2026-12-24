@@ -52,12 +52,12 @@ pub(super) fn apply_return_initialization_summary(
                 instantiate_summary_type(&summary.type_params, type_args, *ty),
             ),
         };
-        let count = raw_aliases.canonicalize_scalar(&count);
-        cells.mark_initialized_raw_byte_range(
+        cells.mark_projected_raw_byte_range(
             &address,
             &count,
             range.unit,
             instantiate_summary_type(&summary.type_params, type_args, range.ty),
+            raw_aliases,
         );
     }
 }

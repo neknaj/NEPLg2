@@ -261,7 +261,7 @@ fn consume <(Wrapper)->i32> (_x):
     0
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     touch_mut &mut x;
     consume x;
     ()
@@ -284,7 +284,7 @@ fn use_both <(&mut Wrapper,&Wrapper)->i32> (_a, _b):
     0
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     use_both &mut x &x;
     ()
 "#;
@@ -309,7 +309,7 @@ fn use_both <(&Wrapper,&mut Wrapper)->i32> (_a, _b):
     0
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     use_both &x &mut x;
     ()
 "#;
@@ -335,7 +335,7 @@ struct RefPair:
     b <&Wrapper>
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     let p <RefPair> RefPair &mut x &x;
     ()
 "#;
@@ -357,7 +357,7 @@ enum Wrapper:
     Val <i32>
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     let p Tuple:
         &mut x
         &x
@@ -381,7 +381,7 @@ enum Wrapper:
     Val <i32>
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     let r <&mut Wrapper> &mut x;
     let y <Wrapper> x;
     let keep <&mut Wrapper> r;
@@ -404,7 +404,7 @@ enum Wrapper:
     Val <i32>
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     let r <&mut Wrapper> &mut x;
     let rr <&mut Wrapper> r;
     let y <Wrapper> x;
@@ -424,7 +424,7 @@ enum Wrapper:
     Val <i32>
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     let r <&mut Wrapper> &mut x;
     let rr <&mut Wrapper> r;
     let again <&mut Wrapper> r;
@@ -445,7 +445,7 @@ enum Wrapper:
     Val <i32>
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     let r <&Wrapper> &x;
     let u <&mut Wrapper> &mut x;
     let keep <&Wrapper> r;
@@ -468,7 +468,7 @@ enum Wrapper:
     Val <i32>
 
 fn main <()*>()>():
-    let x Wrapper::Val 1;
+    let mut x Wrapper::Val 1;
     let r <&mut Wrapper> &mut x;
     let s <&Wrapper> &x;
     let keep <&mut Wrapper> r;
@@ -486,7 +486,7 @@ fn move_copy_unique_borrow_blocks_shared_borrow() {
 #indent 4
 
 fn main <()*>()>():
-    let x <i32> 1;
+    let mut x <i32> 1;
     let u <&mut i32> &mut x;
     let s <&i32> &x;
     let keep <&mut i32> u;
@@ -504,7 +504,7 @@ fn move_copy_shared_borrow_blocks_unique_borrow() {
 #indent 4
 
 fn main <()*>()>():
-    let x <i32> 1;
+    let mut x <i32> 1;
     let s <&i32> &x;
     let u <&mut i32> &mut x;
     let keep <&i32> s;

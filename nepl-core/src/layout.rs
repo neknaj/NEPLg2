@@ -258,6 +258,25 @@ pub fn tuple_field_layout(types: &TypeCtx, ty: TypeId, index: usize) -> Option<F
     aggregate_fields_with_offsets(types, ty).get(index).copied()
 }
 
+/// 実行時の添字で読み出せるタプルの要素型と要素数を返す。
+/// 参照や所有値を含む場合、借用と移動の検査には静的なフィールドの経路が必要である。
+pub(crate) fn indexed_scalar_tuple(types: &TypeCtx, ty: TypeId) -> Option<(TypeId, usize)> {
+    let TypeKind::Tuple { items } = types.get_ref(types.resolve_named_type_id(ty)) else {
+        return None;
+    };
+    let first = types.resolve_named_type_id(*items.first()?);
+    let kind = types.get_ref(first);
+    let scalar = matches!(
+        kind,
+        TypeKind::I32 | TypeKind::U8 | TypeKind::Bool | TypeKind::F32 | TypeKind::Char | TypeKind::Str
+    ) || BackendScalarType::from_type_kind(kind).is_some();
+    if scalar && items.iter().all(|item| types.resolve_named_type_id(*item) == first) {
+        Some((first, items.len()))
+    } else {
+        None
+    }
+}
+
 pub fn tuple_field_layouts_by_result(
     types: &TypeCtx,
     ty: TypeId,

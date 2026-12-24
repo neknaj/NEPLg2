@@ -5,7 +5,7 @@ use crate::types::TypeCtx;
 use super::borrow_check::ResourceBorrowCheckEngine;
 use super::borrow_state::BorrowTable;
 use super::function_alias::FunctionAliasTable;
-use super::model::{ResourceFunction, ResourceModule, ResourceTerminator};
+use super::model::{PlaceProjection, ResourceFunction, ResourceModule, ResourceTerminator};
 use super::place_utils::place_suffix_after_prefix;
 use super::report::ResourceBorrowCheckDeferred;
 use super::summary::{BorrowReturnPath, BorrowTokenReturnSummary, BorrowTokenReturnSummaryIndex};
@@ -20,7 +20,7 @@ pub(super) fn compute_borrow_token_return_summaries(
         let summary_index = BorrowTokenReturnSummaryIndex::new(&summaries);
         for function in &module.functions {
             if function.params.is_empty()
-                || function.result == types.unit()
+                || (function.result == types.unit() && function.effect == crate::ast::Effect::Pure)
                 || function.result == types.never()
             {
                 continue;
@@ -51,6 +51,7 @@ fn borrow_return_paths(
     let mut engine = ResourceBorrowCheckEngine {
         function: function.name.as_str(),
         types,
+        effect: function.effect,
         summaries,
         parameter_names: function
             .params
@@ -70,11 +71,8 @@ fn borrow_return_paths(
             &block.ops,
             Some(&block.terminator),
         );
-        if let ResourceTerminator::Return {
-            value: Some(value), ..
-        } = &block.terminator
-        {
-            for binding in borrows.bindings_overlapping_token(value) {
+        if let ResourceTerminator::Return { value, .. } = &block.terminator {
+            for binding in borrows.bindings() {
                 let Some(parameter) = binding.parameter else {
                     continue;
                 };
@@ -83,10 +81,30 @@ fn borrow_return_paths(
                 else {
                     continue;
                 };
-                let Some(output) = place_suffix_after_prefix(&binding.token, value) else {
-                    continue;
-                };
+                let (destination, output) =
+                    if binding.token.projections.contains(&PlaceProjection::Deref) {
+                        let Some((index, path)) =
+                            function.params.iter().enumerate().find_map(|(i, param)| {
+                                place_suffix_after_prefix(&binding.token, &param.place)
+                                    .map(|path| (i, path))
+                            })
+                        else {
+                            continue;
+                        };
+                        (Some(index), path)
+                    } else {
+                        let Some(path) = value
+                            .as_ref()
+                            .and_then(|result| place_suffix_after_prefix(&binding.token, result))
+                        else {
+                            continue;
+                        };
+                        (None, path)
+                    };
                 paths.push(BorrowReturnPath {
+                    destination,
+                    reborrowed: binding.reborrowed,
+                    replaces: destination.is_some() && borrows.was_overwritten(&binding.token),
                     parameter,
                     input,
                     input_ty: binding.source.ty,

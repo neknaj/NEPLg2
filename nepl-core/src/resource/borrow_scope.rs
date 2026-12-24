@@ -40,6 +40,15 @@ pub(super) fn check_end_scope(
                 active,
                 BorrowState::Shared { .. } | BorrowState::Unique { .. }
             ) {
+                if token_is_outer_local && !token_is_block_result {
+                    diagnostics.push(ResourceBorrowDiagnostic::StoredReference {
+                        function: String::from(function),
+                        source: binding.source,
+                        target: binding.token,
+                        span: binding.origin.unwrap_or(span),
+                    });
+                    continue;
+                }
                 diagnostics.push(ResourceBorrowDiagnostic::BorrowConflict {
                     function: String::from(function),
                     operation: ResourceBorrowOperation::ReturnValue,

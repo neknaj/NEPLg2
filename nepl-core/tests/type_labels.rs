@@ -56,6 +56,39 @@ fn assert_type_error(src: &str, expected: TypeDiagnosticCode) {
 }
 
 #[test]
+fn immutable_binding_points_to_mut_borrow_and_the_declaration() {
+    let src = program("", "let x 1\n    let r &mut x\n    *r");
+    let diagnostics = errors(&src);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    let diagnostic = &diagnostics[0];
+    let text = |span: nepl_core::span::Span| &src[span.start as usize..span.end as usize];
+    assert_eq!(diagnostic.code, DiagnosticCode::Type(TypeDiagnosticCode::MutationImmutable));
+    assert_eq!(text(diagnostic.primary.span), "&mut");
+    assert!(diagnostic.secondary.iter().any(|label| {
+        text(label.span) == "x" && label.span.start < diagnostic.primary.span.start
+    }));
+    assert!(diagnostic.helps.iter().any(|help| help.contains("let mut")));
+}
+
+#[test]
+fn field_assignment_labels_the_wrong_value_and_the_selected_field() {
+    let src = program(
+        "struct Cell:\n    value %i32",
+        "let mut c Cell 1\n    #intrinsic \"set_field\" <> (c,\"value\",true)\n    0",
+    );
+    let diagnostics = errors(&src);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    let diagnostic = &diagnostics[0];
+    let text = |span: nepl_core::span::Span| &src[span.start as usize..span.end as usize];
+    assert_eq!(diagnostic.code, DiagnosticCode::Type(TypeDiagnosticCode::AssignmentMismatch));
+    assert_eq!(text(diagnostic.primary.span), "true");
+    assert!(diagnostic.message.contains("bool"));
+    assert!(diagnostic.secondary.iter().any(|label| {
+        text(label.span) == "\"value\"" && label.message.as_ref().is_some_and(|s| s.contains("i32"))
+    }));
+}
+
+#[test]
 fn mutable_reborrow_points_to_the_operator_and_the_shared_reference() {
     let src = program(
         r"fn invalid %fn &i32 &mut i32 \item: &mut *item",

@@ -252,8 +252,7 @@ impl PendingVariantRawCellInitializations {
                 range.address_ty,
             );
             let count = pending_variant_count_place(types, raw_aliases, &range.count);
-            let count = raw_aliases.canonicalize_scalar(&count);
-            cells.mark_initialized_raw_byte_range(&address, &count, range.unit, range.ty);
+            cells.mark_projected_raw_byte_range(&address, &count, range.unit, range.ty, raw_aliases);
         }
         for condition in &self.value_conditions {
             if condition.result != *scrutinee || condition.variant != variant {

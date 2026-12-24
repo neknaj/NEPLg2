@@ -144,6 +144,55 @@ fn param_cell_summary_instantiates_template_value_type_with_call_type_argument()
     );
 }
 
+#[test]
+fn projected_range_uses_the_address_alias_and_preserves_its_extent() {
+    let mut types = TypeCtx::new();
+    let ty = types.i32();
+    let pair = types.tuple(vec![ty, ty]);
+    let ptr = Place::local("typed".to_string(), pair);
+    let address = Place::local("original".to_string(), ty);
+    let first = ptr.clone().with_projection(
+        PlaceProjection::TupleField { index: 0, offset_bytes: 0 },
+        ty,
+    );
+    let other = ptr.clone().with_projection(
+        PlaceProjection::TupleField { index: 1, offset_bytes: 4 },
+        ty,
+    );
+    let next = address.clone().with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::Known(4)),
+        ty,
+    );
+    let mut raw_aliases = RawCellAddressAliases::default();
+    raw_aliases.mark(&address);
+    raw_aliases.copy_alias_if_tracked(&address, &first);
+    for count in [0, 1] {
+        let mut cells = CellTable::default();
+        let summary = summary_with_param_byte_range(RawCellInitializationParamByteRange {
+            address_param_index: 0,
+            address_suffix: vec![SummaryProjection::TupleField { index: 0, offset_bytes: 0 }],
+            address_ty: ty,
+            count: RawCellInitializationParamCount::KnownI32 { value: count, ty },
+            unit: InitializedRawRangeUnit::Elements { stride: 4 },
+            ty,
+        });
+        apply_param_initialization_summary(
+            &types,
+            &mut cells,
+            &mut raw_aliases,
+            core::slice::from_ref(&ptr),
+            &[],
+            &summary,
+        );
+        assert_eq!(
+            cells.raw_cell_initialized_by_byte_range(&address, ty, &raw_aliases, &types),
+            count == 1
+        );
+        assert!(!cells.raw_cell_initialized_by_byte_range(&other, ty, &raw_aliases, &types));
+        assert!(!cells.raw_cell_initialized_by_byte_range(&next, ty, &raw_aliases, &types));
+    }
+}
+
 fn summary_with_param_cell(
     cell: RawCellInitializationParamCell,
 ) -> RawCellInitializationFunctionSummary {

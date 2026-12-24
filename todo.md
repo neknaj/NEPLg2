@@ -106,3 +106,5 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - 遅延変換の試作で、ループ内で構築する `Step` と状態の参照先が次の反復に残る条件を調べる。途中終了と借用の検査を保ち、`nodesrc/bench_iterator.cts` で状態の格納に必要な確保を比較する。
 - 暗黙の確保を伴う `.neplobj` の関数断片について、確保関数の再配置情報とリンク先の ABI の一致を検査する。再生成した場合と同じ確保関数を選択することを確認する。
 - `tests/compiler/numeric_integer.n.md` と `numeric_conversion.n.md` をセルフホスト版と追加のバックエンドで共有し、正常終了とトラップの発生条件を照合する。
+- セルフホスト版で `field_update.n.md`、`field_layout.n.md`、`field_escape.n.md` の 70 例を共有する。誤受理 37 例と組み込み命令の誤拒否を解消し、拒否理由と実行時の境界検査を確認する。
+- `@get`、`@get_ref`、`@put` の型を式の使用位置で検査し、実行時のフィールド選択が成立しない場合に型診断を提示する。

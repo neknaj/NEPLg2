@@ -53,6 +53,23 @@ pub(super) fn get_field_ref_intrinsic_owner<'a>(
         .then_some(owner)
 }
 
+pub(super) fn put_field_intrinsic<'a>(
+    name: &str,
+    args: &'a [HirExpr],
+    types: &TypeCtx,
+    string_literals: &[String],
+) -> Option<(&'a HirExpr, &'a HirExpr)> {
+    if FieldAccessorKind::from_intrinsic_name(name) != Some(FieldAccessorKind::Put) {
+        return None;
+    }
+    let [owner, selector, value] = args else {
+        return None;
+    };
+    let base = reference_target_type(types, owner.ty)?;
+    aggregate_field_matches_selector(types, base, selector, value.ty, string_literals)
+        .then_some((owner, value))
+}
+
 pub(super) fn raw_load_address_expr(expr: &HirExpr) -> Option<&HirExpr> {
     match &expr.kind {
         HirExprKind::Intrinsic { name, args, .. }

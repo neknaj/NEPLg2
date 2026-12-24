@@ -8,7 +8,8 @@
 //: - section stack は最大 heading level 6 の Copy state で管理し、HTML tag は close 時に直接出力します。
 //:
 //: [注意/ちゅうい]:
-//: - 生成 HTML は最小限の escape を行います。属性値・text の両方で `escape_html` を通します。
+//: - `escape_html` は[本文/ほんぶん]と[属性値/ぞくせいち]の[特殊文字/とくしゅもじ]を[文字参照/もじさんしょう]に[変換/へんかん]する。
+//: - URL のスキームや CSS の[内容/ないよう]は[検査/けんさ]しない。
 //:
 //: [計算量/けいさんりょう]:
 //: - `render_document` は入力 size と出力 size に対して O(n + m) です。

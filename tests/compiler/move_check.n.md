@@ -13,13 +13,10 @@ stdout: "test_report name=\"move_simple_ok\" count=1 failed=0\nassertion index=0
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %impure fn void i32 \void:
-    let t %LocalToken LocalToken @token_id
+    let t %LocalToken LocalToken 1
     let u %LocalToken t
     let actual %i32 0
     let report:
@@ -38,13 +35,10 @@ diag_code: resource.cell.moved
 #indent 4
 #target core
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
-    let t %LocalToken LocalToken @token_id
+    let t %LocalToken LocalToken 1
     let u %LocalToken t
     let v %LocalToken t
     0
@@ -59,16 +53,13 @@ diag_code: resource.cell.possibly_moved
 #indent 4
 #target core
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn consume %fn LocalToken i32 \_t:
     1
 
 fn run %fn bool i32 \flag:
-    let t %LocalToken LocalToken @token_id
+    let t %LocalToken LocalToken 1
     if flag:
         then:
             consume t
@@ -89,16 +80,13 @@ diag_code: resource.cell.moved
 #indent 4
 #target core
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn consume %fn LocalToken i32 \_t:
     1
 
 fn main %fn void i32 \void:
-    let t %LocalToken LocalToken @token_id
+    let t %LocalToken LocalToken 1
     if true:
         then:
             consume t
@@ -116,16 +104,13 @@ ret: 1
 #indent 4
 #target core
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn consume %fn LocalToken i32 \_t:
     1
 
 fn main %fn void i32 \void:
-    let t %LocalToken LocalToken @token_id
+    let t %LocalToken LocalToken 1
     if false:
         then:
             consume t
@@ -144,16 +129,13 @@ diag_code: resource.cell.possibly_moved
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn consume %fn LocalToken unit \_t:
     unit
 
 fn main %fn void i32 \void:
-    let t %LocalToken LocalToken @token_id
+    let t %LocalToken LocalToken 1
     let mut c %bool true
     while c:
         do:
@@ -175,15 +157,12 @@ stdout: "test_report name=\"move_reassign_non_copy\" count=1 failed=0\nassertion
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %impure fn void i32 \void:
-    let mut x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     let y %LocalToken x
-    set x LocalToken @token_id
+    set x LocalToken 1
     let z %LocalToken x
     let actual %i32 0
     let report:
@@ -229,13 +208,10 @@ stdout: "test_report name=\"move_reference_ok\" count=1 failed=0\nassertion inde
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %impure fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     let r %&LocalToken &x
     let y %LocalToken x
     let actual %i32 0
@@ -256,13 +232,10 @@ diag_code: resource.borrow.move_from_shared
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     let r %&LocalToken &x
     let y %LocalToken x
     let z %&LocalToken r
@@ -281,13 +254,10 @@ stdout: "test_report name=\"move_branch_reference_last_use_releases_at_join\" co
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %impure fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     let r %&LocalToken &x
     let cnd %bool true
     if cnd:
@@ -315,14 +285,11 @@ diag_code: resource.borrow.move_from_shared
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
-    let y %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
+    let y %LocalToken LocalToken 1
     let mut r %&LocalToken &x
     let cnd %bool true
     if cnd:
@@ -348,10 +315,7 @@ stdout: "test_report name=\"move_reference_call_arg_is_temporary_borrow\" count=
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn observe %fn &LocalToken i32 \_x:
     1
@@ -360,7 +324,7 @@ fn consume %fn LocalToken i32 \_x:
     0
 
 fn main %impure fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     observe &x
     let actual %i32 consume x
     let report:
@@ -382,10 +346,7 @@ stdout: "test_report name=\"move_mut_reference_call_arg_is_temporary_borrow\" co
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn observe_mut %fn &mut LocalToken i32 \_x:
     1
@@ -394,7 +355,7 @@ fn consume %fn LocalToken i32 \_x:
     0
 
 fn main %impure fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     observe_mut &mut x
     let actual %i32 consume x
     let report:
@@ -414,16 +375,13 @@ diag_code: resource.borrow.borrow_during_unique
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn use_both %fn &mut LocalToken fn &LocalToken i32 \_a\_b:
     0
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     use_both &mut x &x
 ```
 
@@ -437,16 +395,13 @@ diag_code: resource.borrow.unique_during_shared
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn use_both %fn &LocalToken fn &mut LocalToken i32 \_a\_b:
     0
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     use_both &x &mut x
 ```
 
@@ -460,17 +415,14 @@ diag_code: resource.borrow.borrow_during_unique
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
+    value %i32
 
 struct RefPair:
     a %&mut LocalToken
     b %&LocalToken
 
-fn token_id %fn i32 i32 \x:
-    x
-
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     let p %RefPair RefPair &mut x &x
     0
 ```
@@ -485,13 +437,10 @@ diag_code: resource.borrow.borrow_during_unique
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     let p Tuple:
         &mut x
         &x
@@ -508,13 +457,10 @@ diag_code: resource.borrow.use_during_unique
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     let r %&mut LocalToken &mut x
     let y %LocalToken x
     let keep %&mut LocalToken r
@@ -533,13 +479,10 @@ stdout: "test_report name=\"move_unique_reference_last_use_releases_owner\" coun
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %impure fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     let r %&mut LocalToken &mut x
     let rr %&mut LocalToken r
     let y %LocalToken x
@@ -561,13 +504,10 @@ diag_code: resource.cell.moved
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     let r %&mut LocalToken &mut x
     let rr %&mut LocalToken r
     let again %&mut LocalToken r
@@ -584,13 +524,10 @@ diag_code: resource.borrow.unique_during_shared
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     let r %&LocalToken &x
     let u %&mut LocalToken &mut x
     let keep %&LocalToken r
@@ -607,13 +544,10 @@ diag_code: resource.borrow.borrow_during_unique
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     let r %&mut LocalToken &mut x
     let s %&LocalToken &x
     let keep %&mut LocalToken r
@@ -630,7 +564,7 @@ diag_code: resource.borrow.borrow_during_unique
 #target core
 
 fn main %fn void i32 \void:
-    let x %i32 1
+    let mut x %i32 1
     let u %&mut i32 &mut x
     let s %&i32 &x
     let keep %&mut i32 u
@@ -647,7 +581,7 @@ diag_code: resource.borrow.unique_during_shared
 #target core
 
 fn main %fn void i32 \void:
-    let x %i32 1
+    let mut x %i32 1
     let s %&i32 &x
     let u %&mut i32 &mut x
     let keep %&i32 s
@@ -689,13 +623,10 @@ diag_code: resource.cell.moved
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void unit \void:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     let y %LocalToken x
     let r %&LocalToken &x
 ```
@@ -710,16 +641,13 @@ diag_code: resource.cell.moved
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn consume %fn LocalToken i32 \_w:
     0
 
 fn main %fn void unit \void:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     consume x
     let y %LocalToken x
 ```
@@ -734,16 +662,13 @@ diag_code: resource.cell.moved
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 struct S:
     f %LocalToken
 
 fn main %fn void unit \void:
-    let s %S S LocalToken @token_id
+    let s %S S LocalToken 1
     let a %LocalToken s.f
     let b %LocalToken s.f
 ```
@@ -762,10 +687,7 @@ stdout: "test_report name=\"move_distinct_owned_struct_fields_once_ok\" count=1 
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 struct Pair:
     left %LocalToken
@@ -775,7 +697,7 @@ fn consume %fn LocalToken i32 \_w:
     0
 
 fn main %impure fn void i32 \void:
-    let p %Pair Pair (LocalToken @token_id) (LocalToken @token_id)
+    let p %Pair Pair (LocalToken 1) (LocalToken 1)
     let left %LocalToken field::get p "left"
     let right %LocalToken field::get p "right"
     consume left
@@ -799,17 +721,14 @@ diag_code: resource.cell.moved
 #import "core/field" as *
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 struct Pair:
     left %LocalToken
     right %LocalToken
 
 fn main %fn void unit \void:
-    let p %Pair Pair (LocalToken @token_id) (LocalToken @token_id)
+    let p %Pair Pair (LocalToken 1) (LocalToken 1)
     let left %LocalToken field::get p "left"
     let again %LocalToken field::get p "left"
 ```
@@ -826,10 +745,7 @@ diag_code: resource.cell.moved
 #import "core/field" as *
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 struct Pair:
     left %LocalToken
@@ -839,7 +755,7 @@ fn consume_pair %fn Pair unit \_p:
     unit
 
 fn main %fn void unit \void:
-    let p %Pair Pair (LocalToken @token_id) (LocalToken @token_id)
+    let p %Pair Pair (LocalToken 1) (LocalToken 1)
     let left %LocalToken field::get p "left"
     consume_pair p
 ```
@@ -856,10 +772,7 @@ diag_code: resource.borrow.move_from_shared
 #import "core/field" as *
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 struct Pair:
     left %LocalToken
@@ -869,7 +782,7 @@ fn observe %fn &Pair unit \_p:
     unit
 
 fn main %fn void unit \void:
-    let p %Pair Pair (LocalToken @token_id) (LocalToken @token_id)
+    let p %Pair Pair (LocalToken 1) (LocalToken 1)
     let borrowed %&Pair &p
     let left %LocalToken field::get p "left"
     observe borrowed
@@ -908,13 +821,10 @@ diag_code: resource.borrow.move_from_shared
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void unit \void:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     let y %LocalToken *&x
 ```
 
@@ -930,17 +840,14 @@ diag_code: resource.borrow.move_from_shared
 #import "core/field" as *
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 struct Pair:
     token %LocalToken
     count %i32
 
 fn main %fn void unit \void:
-    let p %Pair Pair (LocalToken @token_id) 7
+    let p %Pair Pair (LocalToken 1) 7
     let token %LocalToken *field::get_ref &p "token"
 ```
 
@@ -954,19 +861,16 @@ diag_code: resource.cell.possibly_moved
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn run %fn bool unit \flag:
-    let mut x %LocalToken LocalToken @token_id
+    let mut x %LocalToken LocalToken 1
     let cnd %bool flag
     if cnd:
         then:
             let y %LocalToken x
         else:
-            set x LocalToken @token_id
+            set x LocalToken 1
     let z %LocalToken x
 
 fn main %fn void unit \void:
@@ -983,15 +887,13 @@ diag_code: resource.cell.possibly_moved
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 enum BoolWrap:
     True
     False
 
 fn run %fn BoolWrap fn BoolWrap unit \a\b:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     match a:
         BoolWrap::True:
             match b:
@@ -1018,15 +920,13 @@ diag_code: resource.cell.possibly_moved
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 enum BoolWrap:
     True
     False
 
 fn run %fn BoolWrap unit \v:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     match v:
         BoolWrap::True:
             let y %LocalToken x
@@ -1049,17 +949,14 @@ diag_code: resource.borrow.move_from_shared
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 enum RefOpt:
     Some %&LocalToken
     None
 
 fn main %fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     let e %RefOpt RefOpt::Some &x
     match e:
         RefOpt::Some r:
@@ -1082,17 +979,14 @@ stdout: "test_report name=\"move_match_reference_payload_last_use_releases_owner
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 enum RefOpt:
     Some %&LocalToken
     None
 
 fn main %impure fn void i32 \void:
-    let x %LocalToken LocalToken @token_id
+    let x %LocalToken LocalToken 1
     let e %RefOpt RefOpt::Some &x
     let actual %i32 match e:
         RefOpt::Some r:
@@ -1118,13 +1012,10 @@ diag_code: resource.borrow.return_escape
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn leak %fn void &LocalToken \void:
-    let t %LocalToken LocalToken @token_id
+    let t %LocalToken LocalToken 1
     &t
 
 fn main %fn void i32 \void:
@@ -1142,14 +1033,11 @@ diag_code: resource.borrow.return_escape
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
     let r %&LocalToken block:
-        let t %LocalToken LocalToken @token_id
+        let t %LocalToken LocalToken 1
         &t
     0
 ```
@@ -1164,16 +1052,13 @@ diag_code: resource.borrow.return_escape
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn main %fn void i32 \void:
-    let outer %LocalToken LocalToken @token_id
+    let outer %LocalToken LocalToken 1
     let mut r %&LocalToken &outer
     block:
-        let inner %LocalToken LocalToken @token_id
+        let inner %LocalToken LocalToken 1
         set r &inner
     0
 ```
@@ -1188,16 +1073,13 @@ diag_code: resource.borrow.return_escape
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
+    value %i32
 
 struct RefBox:
     inner %&LocalToken
 
-fn token_id %fn i32 i32 \x:
-    x
-
 fn leak %fn void RefBox \void:
-    let t %LocalToken LocalToken @token_id
+    let t %LocalToken LocalToken 1
     let b %RefBox RefBox &t
     b
 
@@ -1216,17 +1098,14 @@ diag_code: resource.borrow.return_escape
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
+    value %i32
 
 struct RefBox:
     inner %&LocalToken
 
-fn token_id %fn i32 i32 \x:
-    x
-
 fn main %fn void i32 \void:
     let b %RefBox block:
-        let t %LocalToken LocalToken @token_id
+        let t %LocalToken LocalToken 1
         let local %RefBox RefBox &t
         local
     0
@@ -1242,19 +1121,16 @@ diag_code: resource.borrow.return_escape
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
+    value %i32
 
 struct RefBox:
     inner %&LocalToken
 
-fn token_id %fn i32 i32 \x:
-    x
-
 fn main %fn void i32 \void:
-    let outer %LocalToken LocalToken @token_id
+    let outer %LocalToken LocalToken 1
     let mut b %RefBox RefBox &outer
     block:
-        let inner %LocalToken LocalToken @token_id
+        let inner %LocalToken LocalToken 1
         let local %RefBox RefBox &inner
         set b local
     0
@@ -1270,17 +1146,14 @@ diag_code: resource.borrow.return_escape
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn id_ref %fn &LocalToken &LocalToken \x:
     x
 
 fn main %fn void i32 \void:
     let r %&LocalToken block:
-        let t %LocalToken LocalToken @token_id
+        let t %LocalToken LocalToken 1
         id_ref &t
     0
 ```
@@ -1295,20 +1168,17 @@ diag_code: resource.borrow.return_escape
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
+    value %i32
 
 struct RefBox:
     inner %&LocalToken
-
-fn token_id %fn i32 i32 \x:
-    x
 
 fn box_ref %fn &LocalToken RefBox \x:
     RefBox x
 
 fn main %fn void i32 \void:
     let b %RefBox block:
-        let t %LocalToken LocalToken @token_id
+        let t %LocalToken LocalToken 1
         box_ref &t
     0
 ```
@@ -1327,16 +1197,13 @@ stdout: "test_report name=\"move_loop_owned_accumulator_reassigned_after_result_
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn step %fn LocalToken Result LocalToken i32 \token:
     Result::Ok token
 
 fn main %impure fn void i32 \void:
-    let mut cur %LocalToken LocalToken @token_id
+    let mut cur %LocalToken LocalToken 1
     let mut i %i32 0
     while lt i 3:
         match step cur:
@@ -1366,16 +1233,13 @@ diag_code: resource.cell.possibly_moved
 #import "core/math" as *
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 fn step %fn LocalToken Result LocalToken i32 \token:
     Result::Ok token
 
 fn main %fn void i32 \void:
-    let mut cur %LocalToken LocalToken @token_id
+    let mut cur %LocalToken LocalToken 1
     let mut i %i32 0
     while lt i 3:
         match step cur:
@@ -1402,10 +1266,7 @@ stdout: "test_report name=\"move_borrowed_field_projection_keeps_owner_until_ref
 #import "std/test" as test
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 struct Pair:
     token %LocalToken
@@ -1418,7 +1279,7 @@ fn consume %fn Pair i32 \_p:
     0
 
 fn main %impure fn void i32 \void:
-    let p %Pair Pair (LocalToken @token_id) 7
+    let p %Pair Pair (LocalToken 1) 7
     let token_ref %&LocalToken field::get_ref &p "token"
     let count %i32 *field::get_ref &p "count"
     observe token_ref
@@ -1442,10 +1303,7 @@ diag_code: resource.borrow.move_from_shared
 #import "core/field" as *
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 struct Pair:
     token %LocalToken
@@ -1458,7 +1316,7 @@ fn consume %fn Pair i32 \_p:
     0
 
 fn main %fn void i32 \void:
-    let p %Pair Pair (LocalToken @token_id) 7
+    let p %Pair Pair (LocalToken 1) 7
     let token_ref %&LocalToken field::get_ref &p "token"
     consume p
     observe token_ref
@@ -1476,17 +1334,14 @@ diag_code: resource.borrow.return_escape
 #import "core/field" as *
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x:
-    x
+    value %i32
 
 struct Pair:
     token %LocalToken
     count %i32
 
 fn leak %fn void &LocalToken \void:
-    let p %Pair Pair (LocalToken @token_id) 7
+    let p %Pair Pair (LocalToken 1) 7
     field::get_ref &p "token"
 
 fn main %fn void i32 \void:

@@ -246,13 +246,31 @@ pub(crate) fn owner_error(error: &ResourceOwnerDiagnostic) -> Diagnostic {
 }
 
 pub(crate) fn borrow_error(error: &ResourceBorrowDiagnostic) -> Diagnostic {
-    let ResourceBorrowDiagnostic::BorrowConflict {
-        operation,
-        place,
-        active,
-        span,
-        ..
-    } = error;
+    let (operation, place, active, span) = match error {
+        ResourceBorrowDiagnostic::StoredReference { source, target, span, .. } => {
+            return Diagnostic::error_with_code(
+                error.diagnostic_code(),
+                format!(
+                    "a reference to {} stored in {} would outlive its owner",
+                    subject(source),
+                    subject(target)
+                ),
+                *span,
+            )
+            .with_help("borrow a value that lives as long as the destination, or replace the reference before leaving this scope");
+        }
+        ResourceBorrowDiagnostic::MutatesInput { parameter, span, .. } => {
+            return Diagnostic::error_with_code(
+                error.diagnostic_code(),
+                format!("a pure function cannot modify the caller's data through `{parameter}`"),
+                *span,
+            )
+            .with_help("return the updated value, or declare the function with `%impure fn`");
+        }
+        ResourceBorrowDiagnostic::BorrowConflict {
+            operation, place, active, span, ..
+        } => (operation, place, active, span),
+    };
     let value = match (&place.root, place.projections.as_slice()) {
         (PlaceRoot::Local(name), [PlaceProjection::Deref])
             if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') =>

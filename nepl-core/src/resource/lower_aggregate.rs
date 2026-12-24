@@ -95,7 +95,21 @@ pub(super) fn lower_get_field_ref_intrinsic_source(
     {
         return None;
     }
-    field_get_ref_source(args, ref_ty, ops, ctx, env)
+    let field_ty = reference_target_type(env.types, ref_ty)?;
+    referenced_field_place(args, field_ty, ops, ctx, env)
+}
+
+pub(super) fn lower_put_field_target(
+    name: &str,
+    args: &[HirExpr],
+    ops: &mut Vec<ResourceOp>,
+    ctx: &mut LoweringContext,
+    env: &LoweringEnvironment,
+) -> Option<Place> {
+    if FieldAccessorKind::from_intrinsic_name(name) != Some(FieldAccessorKind::Put) {
+        return None;
+    }
+    referenced_field_place(args, args.get(2)?.ty, ops, ctx, env)
 }
 
 pub(super) fn lower_reference_address_projection_source(
@@ -120,9 +134,9 @@ pub(super) fn lower_reference_address_projection_source(
     Some(base.with_projection(projection, field_ty))
 }
 
-fn field_get_ref_source(
+fn referenced_field_place(
     args: &[HirExpr],
-    ref_ty: TypeId,
+    field_ty: TypeId,
     ops: &mut Vec<ResourceOp>,
     ctx: &mut LoweringContext,
     env: &LoweringEnvironment,
@@ -130,7 +144,6 @@ fn field_get_ref_source(
     let owner = args.first()?;
     let owner_ref_target = reference_target_type(env.types, owner.ty);
     let owner_ty = owner_ref_target.unwrap_or(owner.ty);
-    let field_ty = reference_target_type(env.types, ref_ty)?;
     let selector = args.get(1)?;
     let Some(projection) = aggregate_field_projection_by_selector(
         env.types,

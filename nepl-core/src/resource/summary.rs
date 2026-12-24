@@ -19,6 +19,10 @@ pub(super) struct BorrowTokenReturnSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct BorrowReturnPath {
+    /// None は戻り値、Some は呼び出し元で更新される実引数の位置を示す。
+    pub(super) destination: Option<usize>,
+    pub(super) replaces: bool,
+    pub(super) reborrowed: bool,
     pub(super) parameter: usize,
     pub(super) input: Vec<PlaceProjection>,
     pub(super) input_ty: TypeId,

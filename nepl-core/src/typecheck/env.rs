@@ -228,6 +228,17 @@ impl Env {
         Ok(())
     }
 
+    /// HIR の局所変数名で束縛を検索し、同名の変数を区別する。
+    pub(super) fn lookup_hir_value(&self, name: &str) -> Option<&Binding> {
+        self.scopes.iter().rev().find_map(|scope| {
+            scope
+                .values
+                .iter()
+                .rev()
+                .find(|binding| binding.defined && binding.hir_name() == name)
+        })
+    }
+
     pub(super) fn lookup_current_value(&self, name: &str) -> Option<&Binding> {
         self.scopes
             .last()

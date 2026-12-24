@@ -15,7 +15,7 @@ use super::coverage_hir_place::{
 use super::coverage_hir_projection::{
     callee_projects_reference_address, callee_projects_reference_field,
     compiler_field_load_base_and_offset, get_field_intrinsic_owner, get_field_ref_intrinsic_owner,
-    intrinsic_projects_reference_address, intrinsic_projects_reference_field,
+    intrinsic_projects_reference_address, intrinsic_projects_reference_field, put_field_intrinsic,
 };
 use super::coverage_hir_raw::should_count_raw_memory_call;
 use super::coverage_hir_scope::{HirCoverageContext, HirCoverageModuleIndex};
@@ -179,6 +179,15 @@ impl HirCoverageContext<'_> {
                 self.hir_expr_coverage(value, counts, types, string_literals);
             }
             HirExprKind::Intrinsic { name, args, .. } => {
+                if let Some((owner, value)) = put_field_intrinsic(name, args, types, string_literals) {
+                    counts.assigns += 1;
+                    if !matches!(owner.kind, HirExprKind::AddrOf(_)) {
+                        counts.deref_projections += 1;
+                    }
+                    hir_reference_owner_source_coverage(owner, counts, types, string_literals);
+                    self.hir_expr_coverage(value, counts, types, string_literals);
+                    return;
+                }
                 if let Some(owner) =
                     get_field_ref_intrinsic_owner(name, args, expr.ty, types, string_literals)
                 {

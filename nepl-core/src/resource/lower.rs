@@ -20,7 +20,8 @@ use super::address_projection::storage_offset_base_and_offset;
 use super::drop_call_identity::DropCallIdentityIndex;
 use super::lower_aggregate::{
     lower_compiler_field_load_source, lower_get_field_intrinsic_source,
-    lower_get_field_ref_intrinsic_source, lower_reference_address_projection_source,
+    lower_get_field_ref_intrinsic_source, lower_put_field_target,
+    lower_reference_address_projection_source,
 };
 use super::lower_call::{
     call_effect_skeleton, func_ref_base_name, function_value_effect, intrinsic_effect_skeleton,
@@ -752,6 +753,22 @@ pub(super) fn lower_expr_skeleton(
                 });
                 ops.push(ResourceOp::Expr {
                     kind: ResourceExprKind::Borrow,
+                    output: output.clone(),
+                    ty: expr.ty,
+                    span: expr.span,
+                });
+                return output;
+            }
+            if let Some(target) = lower_put_field_target(name, args, ops, ctx, env) {
+                let value = lower_expr_skeleton(&args[2], ops, ctx, env);
+                ops.push(ResourceOp::Assign {
+                    target,
+                    value,
+                    span: expr.span,
+                });
+                let output = ctx.temporary(expr.ty);
+                ops.push(ResourceOp::Expr {
+                    kind: ResourceExprKind::Set,
                     output: output.clone(),
                     ty: expr.ty,
                     span: expr.span,

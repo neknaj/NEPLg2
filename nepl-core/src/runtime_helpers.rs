@@ -89,6 +89,20 @@ pub(crate) fn allocator_symbol<'a>(types: &TypeCtx, module: &'a HirModule) -> Op
         .map(|(_, _, name)| name)
 }
 
+/// Copy の集成型は読み出し時にアドレスを共有するため、可変借用の開始時に格納領域を分離する。
+pub(crate) fn mutable_copy_local<'a>(types: &TypeCtx, expr: &'a HirExpr) -> Option<&'a str> {
+    let HirExprKind::AddrOf(inner) = &expr.kind else {
+        return None;
+    };
+    let HirExprKind::Var(name) = &inner.kind else {
+        return None;
+    };
+    (matches!(types.get_ref(types.resolve_id(expr.ty)), crate::types::TypeKind::Reference(_, true))
+        && is_aggregate_storage_type(types, inner.ty)
+        && types.is_copy(inner.ty))
+        .then_some(name)
+}
+
 /// コード生成時に挿入する確保関数の呼び出しを、最初の到達可能な確保式で記録する。
 pub(crate) struct ImplicitAllocation<'a> {
     types: &'a TypeCtx,
@@ -115,7 +129,10 @@ impl<'a> ImplicitAllocation<'a> {
             // Wasm は文字列リテラルをデータセグメントに配置する。
             HirExprKind::LiteralStr(_) => self.target == CompileTarget::Llvm,
             HirExprKind::AddrOf(inner) => {
-                !aggregate(inner.ty) && self.types.resolve_id(inner.ty) != self.types.unit()
+                mutable_copy_local(self.types, expr).is_some()
+                    || (!matches!(inner.kind, HirExprKind::Deref(_))
+                        && !aggregate(inner.ty)
+                        && self.types.resolve_id(inner.ty) != self.types.unit())
             }
             HirExprKind::Deref(_) => aggregate(expr.ty),
             HirExprKind::Match { arms, .. } => arms.iter().any(|arm| {

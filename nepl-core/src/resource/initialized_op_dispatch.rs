@@ -145,6 +145,24 @@ impl ResourceCheckEngine<'_> {
                 value,
                 span,
             } => {
+                // フィールドの再初期化には、格納先の所有者と参照が必要である。
+                // 対象のフィールド自体や隣接するフィールドは移動済みでもよい。
+                if !target.projections.is_empty() {
+                    if let Some(base) = cells.entries().iter().find(|entry| {
+                        entry.place.root == target.root
+                            && target.projections.len() > entry.place.projections.len()
+                            && target.projections.starts_with(&entry.place.projections)
+                            && !matches!(entry.state, CellState::Initialized(_))
+                    }) {
+                        self.push_unavailable(
+                            ResourceCheckOperation::Borrow,
+                            &base.place,
+                            base.state.clone(),
+                            *span,
+                        );
+                        return;
+                    }
+                }
                 self.record_assignment_overwrite_drop(
                     cells,
                     raw_aliases,

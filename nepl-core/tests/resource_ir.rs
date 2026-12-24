@@ -19910,16 +19910,13 @@ fn resource_ir_compiler_rejects_unique_and_shared_reference_overlap() {
 #target core
 
 struct LocalToken:
-    raw <(i32)->i32>
+    value %i32
 
-fn token_id <(i32)->i32> (x):
-    x
-
-fn use_both <(&mut LocalToken,&LocalToken)->i32> (_a, _b):
+fn use_both %fn &mut LocalToken fn &LocalToken i32 \_a\_b:
     0
 
-fn main <()->i32> ():
-    let x <LocalToken> LocalToken @token_id
+fn main %fn void i32 \void:
+    let mut x LocalToken 1
     use_both &mut x &x
 "#;
 

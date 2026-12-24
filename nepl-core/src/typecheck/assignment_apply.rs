@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use crate::diagnostic::type_display::type_name;
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirExpr, HirExprKind};
+use crate::span::Span;
 use crate::types::TypeKind;
 
 use super::diagnostics::type_error;
@@ -43,6 +44,47 @@ macro_rules! assignment_apply_dump {
 }
 
 impl<'a> BlockChecker<'a> {
+    pub(super) fn check_mutable_place(&mut self, expr: &HirExpr, borrow_span: Span) {
+        match &expr.kind {
+            HirExprKind::Var(name) => {
+                if let Some(binding) = self.env.lookup_hir_value(name) {
+                    if !binding.mutable {
+                        self.diagnostics.push(
+                            type_error(
+                                TypeDiagnosticCode::MutationImmutable,
+                                format!("cannot mutably borrow immutable binding `{}`", binding.name),
+                                borrow_span,
+                            )
+                            .with_secondary_label(
+                                binding.span,
+                                Some(format!("`{}` is declared here", binding.name)),
+                            )
+                            .with_help("use a shared reference to read the value, or declare a mutable binding with `let mut`"),
+                        );
+                    }
+                }
+            }
+            HirExprKind::Deref(reference) => {
+                let ty = self.ctx.resolve_id(reference.ty);
+                if matches!(self.ctx.get_ref(ty), TypeKind::Reference(_, false)) {
+                    self.diagnostics.push(
+                        type_error(
+                            TypeDiagnosticCode::MutationImmutable,
+                            "cannot borrow through a shared reference as mutable",
+                            borrow_span,
+                        )
+                        .with_secondary_label(
+                            reference.span,
+                            Some(format!("this reference has type `{}`", type_name(self.ctx, ty))),
+                        )
+                        .with_help("use '&*' to share the value, or obtain a mutable reference from its owner"),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn apply_assignment_function(
         &mut self,
         func: StackEntry,
@@ -65,23 +107,7 @@ impl<'a> BlockChecker<'a> {
                 );
             }
             if mutable {
-                if let HirExprKind::Deref(reference) = &args[0].expr.kind {
-                    let ty = self.ctx.resolve_id(reference.ty);
-                    if matches!(self.ctx.get_ref(ty), TypeKind::Reference(_, false)) {
-                        self.diagnostics.push(
-                            type_error(
-                                TypeDiagnosticCode::MutationImmutable,
-                                "cannot borrow through a shared reference as mutable",
-                                func.expr.span,
-                            )
-                            .with_secondary_label(
-                                reference.span,
-                                Some(format!("this reference has type `{}`", type_name(self.ctx, ty))),
-                            )
-                            .with_help("use '&*' to share the value, or obtain a mutable reference from its owner"),
-                        );
-                    }
-                }
+                self.check_mutable_place(&args[0].expr, func.expr.span);
             }
             let inner_ty = args[0].ty;
             let res_ty = self.ctx.reference(inner_ty, mutable);

@@ -33,55 +33,52 @@ for (const relPath of targetFiles) {
     }
 }
 
-const requiredPhrasesByFile = [
-    [
-        'stdlib/core/field.nepl',
-        [
-            ['owned field move contract', 'get: field value \u3092\u6240\u6709\u5024\u3068\u3057\u3066\u53d6\u308a\u51fa\u3059'],
-            ['borrowed field contract', 'aggregate owner \u3092\u6d88\u8cbb\u3057\u306a\u3044\u305f\u3081\u306b\u4f7f\u3044\u307e\u3059'],
-            ['field overwrite contract', 'put: aggregate field \u3092\u66f8\u304d\u63db\u3048\u308b'],
-        ],
-    ],
-    [
-        'stdlib/nm/html_gen.nepl',
-        [
-            ['HTML escape scope', 'URL sanitizer \u3084 CSS sanitizer \u3067\u306f\u3042\u308a\u307e\u305b\u3093'],
-            ['direct serializer contract', '`Vec<Node>` \u3092\u69cb\u7bc9\u305b\u305a'],
-            ['code fence escape contract', 'code fence body \u306f inline \u5909\u63db\u305b\u305a'],
-        ],
-    ],
-    [
-        'stdlib/core/rand/xorshift32.nepl',
-        [
-            ['seed zero contract', 'seed 0 \u306f Xorshift \u306e\u56fa\u5b9a\u70b9'],
-            ['xorshift formula', 'x ^= x << 13; x ^= x >> 17; x ^= x << 5'],
-            ['non-crypto warning', '\u6697\u53f7\u8ad6\u7684\u5b89\u5168\u6027\u306f\u3042\u308a\u307e\u305b\u3093'],
-        ],
-    ],
-    [
-        'stdlib/alloc/hash/fnv1a32.nepl',
-        [
-            ['offset basis contract', 'FNV-1a offset basis'],
-            ['update rule contract', '(hash xor byte) * 16777619'],
-            ['collision/security warning', 'collision resistance \u3084 DoS \u8010\u6027\u306f\u3042\u308a\u307e\u305b\u3093'],
-        ],
-    ],
-    [
-        'stdlib/alloc/collections/vec/sort.nepl',
-        [
-            ['sort family contract', '`Vec` \u3068 raw slice \u306e in-place sort algorithms'],
-            ['quick sort caveat', 'Lomuto quick sort'],
-            ['merge sort stability', 'stable sort \u304c\u5fc5\u8981\u306a\u3089 `sort_merge`'],
-            ['heap sort complexity', 'O(n log n)\u3001\u8ffd\u52a0\u9818\u57df O(1)'],
-            ['raw helper boundary contract', '`0 <= idx < len(v)` \u3092\u547c\u3073\u51fa\u3057\u5074\u304c\u4fdd\u8a3c'],
-        ],
-    ],
-];
+const fieldSource = fs.readFileSync(path.join(repoRoot, 'stdlib/core/field.nepl'), 'utf8');
+const fieldDocs = fieldSource.split(/^pub fn /m);
+for (const [index, name] of ['get', 'get_ref', 'put'].entries()) {
+    const heading = `//: ${name}:`;
+    assert.ok(fieldDocs[index].includes(heading), `missing documentation for ${name}`);
+    const block = fieldDocs[index].split(heading).at(-1);
+    assert.match(fieldDocs[index + 1], new RegExp(`^${name}\\s`));
+    assert.match(block, /^\/\/: neplg2:test\r?\n\/\/: ret: \d+/m, `${name} needs an executable example`);
+    assert.match(block, new RegExp(`^//: +.*\\b${name}\\s`, 'm'), `example must call ${name}`);
+}
+assert.match(fieldDocs[2], /\/\/: diag_code: type\.assignment\.mismatch/);
 
-for (const [relPath, requiredPhrases] of requiredPhrasesByFile) {
-    const src = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
-    for (const [label, phrase] of requiredPhrases) {
-        assert.equal(src.includes(phrase), true, `${relPath} must document ${label}`);
+const requiredTopics = {
+    'stdlib/nm/html_gen.nepl': [
+        /escape_html/,
+        /URL.*CSS/,
+        /`Vec Node`/,
+        /code fence.*escape_html/i,
+    ],
+    'stdlib/core/rand/xorshift32.nepl': [
+        /seed 0.*固定点/,
+        /x \^= x << 13; x \^= x >> 17; x \^= x << 5/,
+        /暗号.*安全/,
+    ],
+    'stdlib/alloc/hash/fnv1a32.nepl': [
+        /0x811c9dc5/,
+        /\(hash xor byte\) \* 16777619/,
+        /暗号用途.*DoS/,
+    ],
+    'stdlib/alloc/collections/vec/sort.nepl': [
+        /`Vec`.*in-place/,
+        /Lomuto quick sort/,
+        /stable sort.*sort_merge/,
+        /heap sort.*O\(n log n\).*O\(1\)/,
+        /MemPtr.*公開しません/,
+    ],
+};
+
+for (const [relPath, topics] of Object.entries(requiredTopics)) {
+    const docs = fs.readFileSync(path.join(repoRoot, relPath), 'utf8')
+        .split(/\r?\n/)
+        .filter(line => line.startsWith('//:'))
+        .join('\n')
+        .replace(/\[([^\]\n/]+)\/[ぁ-ゖー]+\]/gu, '$1');
+    for (const topic of topics) {
+        assert.match(docs, topic, `${relPath} must document ${topic}`);
     }
 }
 

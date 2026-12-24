@@ -1792,6 +1792,50 @@ fn lower_i32_arithmetic_intrinsic(
     }))
 }
 
+fn lower_field_store(
+    types: &TypeCtx,
+    ctx: &mut LowerCtx<'_>,
+    base: &str,
+    offset: i64,
+    field: &HirExpr,
+) -> Result<(), LlvmCodegenError> {
+    let value = lower_hir_expr(types, ctx, field)?;
+    let ty = types.resolve_id(field.ty);
+    let expected = llty_for_type(types, ty);
+    if expected == LlTy::Void {
+        return Ok(());
+    }
+    let Some(v) = value else {
+        llvm_codegen_bail!(
+            "internal compiler error: missing field value in '{}'",
+            ctx.function_name
+        );
+    };
+    if v.ty != expected {
+        llvm_codegen_bail!(
+            "internal compiler error: field type mismatch in '{}' (expected {:?}, got {:?})",
+            ctx.function_name, expected, v.ty
+        );
+    }
+    if is_aggregate_storage_type(types, ty) {
+        let src = ctx.linear_i8_ptr_from_i32(v.repr.as_str());
+        emit_copy_linear_bytes_llvm(ctx, base, offset, &src, 0, storage_size_bytes(types, ty) as i64);
+    } else {
+        let ptr = llvm_i8_ptr_at(ctx, base, offset);
+        if matches!(types.get_ref(ty), TypeKind::U8) {
+            let byte = ctx.next_tmp();
+            ctx.push_line(&format!("  {} = trunc i32 {} to i8", byte, v.repr));
+            ctx.push_line(&format!("  store i8 {}, i8* {}, align 1", byte, ptr));
+        } else {
+            let typed = ctx.next_tmp();
+            let ir = expected.ir();
+            ctx.push_line(&format!("  {} = bitcast i8* {} to {}*", typed, ptr, ir));
+            ctx.push_line(&format!("  store {} {}, {}* {}, align 1", ir, v.repr, ir, typed));
+        }
+    }
+    Ok(())
+}
+
 fn lower_hir_expr(
     types: &TypeCtx,
     ctx: &mut LowerCtx<'_>,
@@ -2301,70 +2345,7 @@ fn lower_hir_expr(
             ctx.push_line(&format!("  store i32 {}, i32* {}, align 1", tag, tag_ptr));
 
             if let Some(p) = payload {
-                let pv = lower_hir_expr(types, ctx, p)?;
-                if is_aggregate_storage_type(types, p.ty) {
-                    let Some(pv) = pv else {
-                        llvm_codegen_bail!(
-                            "internal compiler error: enum aggregate payload must produce a value in '{}'",
-                            ctx.function_name
-                        );
-                    };
-                    if pv.ty != LlTy::I32 {
-                        llvm_codegen_bail!(
-                            "internal compiler error: enum aggregate payload type mismatch in '{}' ({:?})",
-                            ctx.function_name, pv.ty
-                        );
-                    }
-                    let src_ptr8 = ctx.linear_i8_ptr_from_i32(pv.repr.as_str());
-                    let payload_size = storage_size_bytes(types, p.ty) as i64;
-                    emit_copy_linear_bytes_llvm(
-                        ctx,
-                        base_ptr8.as_str(),
-                        payload_offset,
-                        src_ptr8.as_str(),
-                        0,
-                        payload_size,
-                    );
-                } else {
-                    let vty = llty_for_type(types, p.ty);
-                    if vty == LlTy::Void {
-                        return Ok(Some(LlValue {
-                            ty: LlTy::I32,
-                            repr: ptr,
-                        }));
-                    }
-                    let Some(pv) = pv else {
-                        llvm_codegen_bail!(
-                            "internal compiler error: enum payload must produce a value in '{}'",
-                            ctx.function_name
-                        );
-                    };
-                    if pv.ty != vty {
-                        llvm_codegen_bail!(
-                            "internal compiler error: enum payload type mismatch in '{}' ({:?} vs {:?})",
-                            ctx.function_name, vty, pv.ty
-                        );
-                    }
-                    let payload_ptr8 = ctx.next_tmp();
-                    let typed_ptr = ctx.next_tmp();
-                    ctx.push_line(&format!(
-                        "  {} = getelementptr i8, i8* {}, i64 {}",
-                        payload_ptr8, base_ptr8, payload_offset
-                    ));
-                    ctx.push_line(&format!(
-                        "  {} = bitcast i8* {} to {}*",
-                        typed_ptr,
-                        payload_ptr8,
-                        vty.ir()
-                    ));
-                    ctx.push_line(&format!(
-                        "  store {} {}, {}* {}, align 1",
-                        vty.ir(),
-                        pv.repr,
-                        vty.ir(),
-                        typed_ptr
-                    ));
-                }
+                lower_field_store(types, ctx, &base_ptr8, payload_offset, p)?;
             }
 
             Ok(Some(LlValue {
@@ -2372,11 +2353,8 @@ fn lower_hir_expr(
                 repr: ptr,
             }))
         }
-        HirExprKind::StructConstruct {
-            name: _,
-            fields,
-            type_args: _,
-        } => {
+        HirExprKind::StructConstruct { fields, .. }
+        | HirExprKind::TupleConstruct { items: fields } => {
             let mut offsets = Vec::with_capacity(fields.len());
             let mut total_size: i32 = 0;
             for f in fields.iter() {
@@ -2384,188 +2362,9 @@ fn lower_hir_expr(
                 total_size += storage_size_bytes(types, f.ty) as i32;
             }
             let ptr = ctx.emit_alloc_call(i64::from(total_size));
-            for (idx, f) in fields.iter().enumerate() {
-                let field_ty = f.ty;
-                let fty = llty_for_type(types, field_ty);
-                let fv = lower_hir_expr(types, ctx, f)?;
-                if is_aggregate_storage_type(types, field_ty) {
-                    let Some(fv) = fv else {
-                        llvm_codegen_bail!(
-                            "internal compiler error: aggregate struct field must produce a value in '{}'",
-                            ctx.function_name
-                        );
-                    };
-                    if fv.ty != LlTy::I32 {
-                        llvm_codegen_bail!(
-                            "internal compiler error: aggregate struct field must lower to pointer in '{}'",
-                            ctx.function_name
-                        );
-                    }
-                    let base_ptr8 = ctx.linear_i8_ptr_from_i32(ptr.as_str());
-                    let field_ptr8 = ctx.next_tmp();
-                    ctx.push_line(&format!(
-                        "  {} = getelementptr i8, i8* {}, i64 {}",
-                        field_ptr8, base_ptr8, offsets[idx]
-                    ));
-                    let src_ptr8 = ctx.linear_i8_ptr_from_i32(fv.repr.as_str());
-                    let size = storage_size_bytes(types, field_ty) as i64;
-                    for off in 0..size {
-                        let dst_byte_ptr = ctx.next_tmp();
-                        let src_byte_ptr = ctx.next_tmp();
-                        let byte_val = ctx.next_tmp();
-                        ctx.push_line(&format!(
-                            "  {} = getelementptr i8, i8* {}, i64 {}",
-                            dst_byte_ptr, field_ptr8, off
-                        ));
-                        ctx.push_line(&format!(
-                            "  {} = getelementptr i8, i8* {}, i64 {}",
-                            src_byte_ptr, src_ptr8, off
-                        ));
-                        ctx.push_line(&format!(
-                            "  {} = load i8, i8* {}, align 1",
-                            byte_val, src_byte_ptr
-                        ));
-                        ctx.push_line(&format!(
-                            "  store i8 {}, i8* {}, align 1",
-                            byte_val, dst_byte_ptr
-                        ));
-                    }
-                    continue;
-                }
-                if fty == LlTy::Void {
-                    continue;
-                }
-                let Some(fv) = fv else {
-                    llvm_codegen_bail!(
-                        "internal compiler error: struct field must produce a value in '{}'",
-                        ctx.function_name
-                    );
-                };
-                if fv.ty != fty {
-                    llvm_codegen_bail!(
-                        "internal compiler error: struct field type mismatch in '{}' ({:?} vs {:?})",
-                        ctx.function_name, fty, fv.ty
-                    );
-                }
-                let base_ptr8 = ctx.linear_i8_ptr_from_i32(ptr.as_str());
-                let field_ptr8 = ctx.next_tmp();
-                let typed_ptr = ctx.next_tmp();
-                ctx.push_line(&format!(
-                    "  {} = getelementptr i8, i8* {}, i64 {}",
-                    field_ptr8, base_ptr8, offsets[idx]
-                ));
-                ctx.push_line(&format!(
-                    "  {} = bitcast i8* {} to {}*",
-                    typed_ptr,
-                    field_ptr8,
-                    fty.ir()
-                ));
-                ctx.push_line(&format!(
-                    "  store {} {}, {}* {}, align 1",
-                    fty.ir(),
-                    fv.repr,
-                    fty.ir(),
-                    typed_ptr
-                ));
-            }
-            Ok(Some(LlValue {
-                ty: LlTy::I32,
-                repr: ptr,
-            }))
-        }
-        HirExprKind::TupleConstruct { items } => {
-            let mut offsets = Vec::with_capacity(items.len());
-            let mut total_size: i32 = 0;
-            for item in items.iter() {
-                offsets.push(total_size as i64);
-                total_size += storage_size_bytes(types, item.ty) as i32;
-            }
-            let ptr = ctx.emit_alloc_call(i64::from(total_size));
-            for (idx, item) in items.iter().enumerate() {
-                let item_ty = item.ty;
-                let ity = llty_for_type(types, item_ty);
-                let iv = lower_hir_expr(types, ctx, item)?;
-                if is_aggregate_storage_type(types, item_ty) {
-                    let Some(iv) = iv else {
-                        llvm_codegen_bail!(
-                            "internal compiler error: aggregate tuple item must produce a value in '{}'",
-                            ctx.function_name
-                        );
-                    };
-                    if iv.ty != LlTy::I32 {
-                        llvm_codegen_bail!(
-                            "internal compiler error: aggregate tuple item must lower to pointer in '{}'",
-                            ctx.function_name
-                        );
-                    }
-                    let base_ptr8 = ctx.linear_i8_ptr_from_i32(ptr.as_str());
-                    let item_ptr8 = ctx.next_tmp();
-                    ctx.push_line(&format!(
-                        "  {} = getelementptr i8, i8* {}, i64 {}",
-                        item_ptr8, base_ptr8, offsets[idx]
-                    ));
-                    let src_ptr8 = ctx.linear_i8_ptr_from_i32(iv.repr.as_str());
-                    let size = storage_size_bytes(types, item_ty) as i64;
-                    for off in 0..size {
-                        let dst_byte_ptr = ctx.next_tmp();
-                        let src_byte_ptr = ctx.next_tmp();
-                        let byte_val = ctx.next_tmp();
-                        ctx.push_line(&format!(
-                            "  {} = getelementptr i8, i8* {}, i64 {}",
-                            dst_byte_ptr, item_ptr8, off
-                        ));
-                        ctx.push_line(&format!(
-                            "  {} = getelementptr i8, i8* {}, i64 {}",
-                            src_byte_ptr, src_ptr8, off
-                        ));
-                        ctx.push_line(&format!(
-                            "  {} = load i8, i8* {}, align 1",
-                            byte_val, src_byte_ptr
-                        ));
-                        ctx.push_line(&format!(
-                            "  store i8 {}, i8* {}, align 1",
-                            byte_val, dst_byte_ptr
-                        ));
-                    }
-                    continue;
-                }
-                if ity == LlTy::Void {
-                    continue;
-                }
-                let Some(iv) = iv else {
-                    llvm_codegen_bail!(
-                        "internal compiler error: tuple item must produce a value in '{}'",
-                        ctx.function_name
-                    );
-                };
-                if iv.ty != ity {
-                    llvm_codegen_bail!(
-                        "internal compiler error: tuple item type mismatch in '{}' ({:?} vs {:?})",
-                        ctx.function_name,
-                        ity,
-                        iv.ty
-                    );
-                }
-                let base_ptr8 = ctx.linear_i8_ptr_from_i32(ptr.as_str());
-                let item_ptr8 = ctx.next_tmp();
-                let typed_ptr = ctx.next_tmp();
-                ctx.push_line(&format!(
-                    "  {} = getelementptr i8, i8* {}, i64 {}",
-                    item_ptr8, base_ptr8, offsets[idx]
-                ));
-                ctx.push_line(&format!(
-                    "  {} = bitcast i8* {} to {}*",
-                    typed_ptr,
-                    item_ptr8,
-                    ity.ir()
-                ));
-                ctx.push_line(&format!(
-                    "  store {} {}, {}* {}, align 1",
-                    ity.ir(),
-                    iv.repr,
-                    ity.ir(),
-                    typed_ptr
-                ));
+            let base_ptr8 = ctx.linear_i8_ptr_from_i32(ptr.as_str());
+            for (field, offset) in fields.iter().zip(offsets) {
+                lower_field_store(types, ctx, &base_ptr8, offset, field)?;
             }
             Ok(Some(LlValue {
                 ty: LlTy::I32,
@@ -3012,16 +2811,8 @@ fn lower_hir_expr(
                         ctx.function_name
                     );
                 }
-                let Some((_field_ty, offset)) =
-                    aggregate_field_layout(types, ctx, args[0].ty, &args[1])
-                else {
-                    llvm_codegen_bail!(
-                        "internal compiler error: unsupported get_field selector reached llvm lowering in '{}'",
-                        ctx.function_name
-                    );
-                };
                 let field_ty = expr.ty;
-                let Some(base_v) = lower_hir_expr(types, ctx, &args[0])? else {
+                let Some(mut base_v) = lower_hir_expr(types, ctx, &args[0])? else {
                     llvm_codegen_bail!(
                         "internal compiler error: intrinsic get_field base must produce a value in '{}'",
                         ctx.function_name
@@ -3033,37 +2824,46 @@ fn lower_hir_expr(
                         ctx.function_name, base_v.ty
                     );
                 }
+                let offset = if let Some((_, offset)) =
+                    aggregate_field_layout(types, ctx, args[0].ty, &args[1])
+                {
+                    offset
+                } else if let Some((element, len)) = crate::layout::indexed_scalar_tuple(types, args[0].ty)
+                    .filter(|(ty, _)| {
+                        types.resolve_id(args[1].ty) == types.i32()
+                            && types.resolve_named_type_id(field_ty) == *ty
+                    })
+                {
+                    let Some(index) = lower_hir_expr(types, ctx, &args[1])? else {
+                        llvm_codegen_bail!("missing tuple index in '{}'", ctx.function_name);
+                    };
+                    let valid = ctx.next_tmp();
+                    let ok = ctx.next_label("index_in_bounds");
+                    let failed = ctx.next_label("index_out_of_bounds");
+                    ctx.push_line(&format!("  {} = icmp ult i32 {}, {}", valid, index.repr, len));
+                    ctx.push_line(&format!("  br i1 {}, label %{}, label %{}", valid, ok, failed));
+                    ctx.push_line(&format!("{}:", failed));
+                    ctx.emit_trap();
+                    ctx.push_line(&format!("{}:", ok));
+                    let stride = storage_size_bytes(types, element);
+                    let offset = ctx.next_tmp();
+                    let address = ctx.next_tmp();
+                    ctx.push_line(&format!("  {} = mul i32 {}, {}", offset, index.repr, stride));
+                    ctx.push_line(&format!("  {} = add i32 {}, {}", address, base_v.repr, offset));
+                    base_v.repr = address;
+                    0
+                } else {
+                    llvm_codegen_bail!(
+                        "internal compiler error: unsupported get_field selector reached llvm lowering in '{}'",
+                        ctx.function_name
+                    );
+                };
                 if is_aggregate_storage_type(types, field_ty) {
                     let size = storage_size_bytes(types, field_ty) as i64;
                     let dst = ctx.emit_alloc_call(size);
                     let dst_ptr8 = ctx.linear_i8_ptr_from_i32(dst.as_str());
                     let src_base8 = ctx.linear_i8_ptr_from_i32(base_v.repr.as_str());
-                    let src_ptr8 = ctx.next_tmp();
-                    ctx.push_line(&format!(
-                        "  {} = getelementptr i8, i8* {}, i64 {}",
-                        src_ptr8, src_base8, offset
-                    ));
-                    for off in 0..size {
-                        let dst_byte_ptr = ctx.next_tmp();
-                        let src_byte_ptr = ctx.next_tmp();
-                        let byte_val = ctx.next_tmp();
-                        ctx.push_line(&format!(
-                            "  {} = getelementptr i8, i8* {}, i64 {}",
-                            dst_byte_ptr, dst_ptr8, off
-                        ));
-                        ctx.push_line(&format!(
-                            "  {} = getelementptr i8, i8* {}, i64 {}",
-                            src_byte_ptr, src_ptr8, off
-                        ));
-                        ctx.push_line(&format!(
-                            "  {} = load i8, i8* {}, align 1",
-                            byte_val, src_byte_ptr
-                        ));
-                        ctx.push_line(&format!(
-                            "  store i8 {}, i8* {}, align 1",
-                            byte_val, dst_byte_ptr
-                        ));
-                    }
+                    emit_copy_linear_bytes_llvm(ctx, &dst_ptr8, 0, &src_base8, offset, size);
                     return Ok(Some(LlValue {
                         ty: LlTy::I32,
                         repr: dst,
@@ -3074,13 +2874,19 @@ fn lower_hir_expr(
                     return Ok(None);
                 }
                 let base_ptr8 = ctx.linear_i8_ptr_from_i32(base_v.repr.as_str());
-                let field_ptr8 = ctx.next_tmp();
+                let field_ptr8 = llvm_i8_ptr_at(ctx, &base_ptr8, offset);
+                if matches!(types.get_ref(types.resolve_id(field_ty)), TypeKind::U8) {
+                    let byte = ctx.next_tmp();
+                    let out = ctx.next_tmp();
+                    ctx.push_line(&format!("  {} = load i8, i8* {}, align 1", byte, field_ptr8));
+                    ctx.push_line(&format!("  {} = zext i8 {} to i32", out, byte));
+                    return Ok(Some(LlValue {
+                        ty: LlTy::I32,
+                        repr: out,
+                    }));
+                }
                 let typed_ptr = ctx.next_tmp();
                 let out = ctx.next_tmp();
-                ctx.push_line(&format!(
-                    "  {} = getelementptr i8, i8* {}, i64 {}",
-                    field_ptr8, base_ptr8, offset
-                ));
                 ctx.push_line(&format!(
                     "  {} = bitcast i8* {} to {}*",
                     typed_ptr,
@@ -3147,15 +2953,18 @@ fn lower_hir_expr(
                         ctx.function_name
                     );
                 }
+                let base_ty = match types.get(types.resolve_id(args[0].ty)) {
+                    TypeKind::Reference(inner, true) => inner,
+                    _ => args[0].ty,
+                };
                 let Some((_field_ty, offset)) =
-                    aggregate_field_layout(types, ctx, args[0].ty, &args[1])
+                    aggregate_field_layout(types, ctx, base_ty, &args[1])
                 else {
                     llvm_codegen_bail!(
                         "internal compiler error: unsupported set_field selector reached llvm lowering in '{}'",
                         ctx.function_name
                     );
                 };
-                let field_ty = args[2].ty;
                 let Some(base_v) = lower_hir_expr(types, ctx, &args[0])? else {
                     llvm_codegen_bail!(
                         "internal compiler error: intrinsic set_field base must produce a value in '{}'",
@@ -3168,87 +2977,8 @@ fn lower_hir_expr(
                         ctx.function_name, base_v.ty
                     );
                 }
-                if is_aggregate_storage_type(types, field_ty) {
-                    let Some(src_v) = lower_hir_expr(types, ctx, &args[2])? else {
-                        llvm_codegen_bail!(
-                            "internal compiler error: aggregate set_field value must produce a value in '{}'",
-                            ctx.function_name
-                        );
-                    };
-                    if src_v.ty != LlTy::I32 {
-                        llvm_codegen_bail!(
-                            "internal compiler error: aggregate set_field value must lower to i32 handle in '{}'",
-                            ctx.function_name
-                        );
-                    }
-                    let dst_base8 = ctx.linear_i8_ptr_from_i32(base_v.repr.as_str());
-                    let dst_ptr8 = ctx.next_tmp();
-                    ctx.push_line(&format!(
-                        "  {} = getelementptr i8, i8* {}, i64 {}",
-                        dst_ptr8, dst_base8, offset
-                    ));
-                    let src_ptr8 = ctx.linear_i8_ptr_from_i32(src_v.repr.as_str());
-                    let size = storage_size_bytes(types, field_ty) as i64;
-                    for off in 0..size {
-                        let dst_byte_ptr = ctx.next_tmp();
-                        let src_byte_ptr = ctx.next_tmp();
-                        let byte_val = ctx.next_tmp();
-                        ctx.push_line(&format!(
-                            "  {} = getelementptr i8, i8* {}, i64 {}",
-                            dst_byte_ptr, dst_ptr8, off
-                        ));
-                        ctx.push_line(&format!(
-                            "  {} = getelementptr i8, i8* {}, i64 {}",
-                            src_byte_ptr, src_ptr8, off
-                        ));
-                        ctx.push_line(&format!(
-                            "  {} = load i8, i8* {}, align 1",
-                            byte_val, src_byte_ptr
-                        ));
-                        ctx.push_line(&format!(
-                            "  store i8 {}, i8* {}, align 1",
-                            byte_val, dst_byte_ptr
-                        ));
-                    }
-                    return Ok(None);
-                }
-                let val_ty = llty_for_type(types, field_ty);
-                if val_ty == LlTy::Void {
-                    let _ = lower_hir_expr(types, ctx, &args[2])?;
-                    return Ok(None);
-                }
-                let Some(val_v) = lower_hir_expr(types, ctx, &args[2])? else {
-                    llvm_codegen_bail!(
-                        "internal compiler error: set_field value must produce a value in '{}'",
-                        ctx.function_name
-                    );
-                };
-                if val_v.ty != val_ty {
-                    llvm_codegen_bail!(
-                        "internal compiler error: set_field value type mismatch in '{}' ({:?} vs {:?})",
-                        ctx.function_name, val_ty, val_v.ty
-                    );
-                }
-                let base_ptr8 = ctx.linear_i8_ptr_from_i32(base_v.repr.as_str());
-                let field_ptr8 = ctx.next_tmp();
-                let typed_ptr = ctx.next_tmp();
-                ctx.push_line(&format!(
-                    "  {} = getelementptr i8, i8* {}, i64 {}",
-                    field_ptr8, base_ptr8, offset
-                ));
-                ctx.push_line(&format!(
-                    "  {} = bitcast i8* {} to {}*",
-                    typed_ptr,
-                    field_ptr8,
-                    val_ty.ir()
-                ));
-                ctx.push_line(&format!(
-                    "  store {} {}, {}* {}, align 1",
-                    val_ty.ir(),
-                    val_v.repr,
-                    val_ty.ir(),
-                    typed_ptr
-                ));
+                let base = ctx.linear_i8_ptr_from_i32(base_v.repr.as_str());
+                lower_field_store(types, ctx, &base, offset, &args[2])?;
                 return Ok(None);
             }
             if let Some(kind) = I32ArithmeticPrimitive::from_codegen_intrinsic_name(name) {
@@ -3324,6 +3054,9 @@ fn lower_hir_expr(
             ))
         }
         HirExprKind::AddrOf(inner) => {
+            if let HirExprKind::Deref(reference) = &inner.kind {
+                return lower_hir_expr(types, ctx, reference);
+            }
             let inner_ty = types.resolve_id(inner.ty);
             if is_aggregate_storage_type(types, inner_ty) {
                 let Some(v) = lower_hir_expr(types, ctx, inner)? else {
@@ -3337,6 +3070,24 @@ fn lower_hir_expr(
                         "internal compiler error: aggregate address-of must lower to i32 handle in '{}' (got {:?})",
                         ctx.function_name, v.ty
                     );
+                }
+                if let Some(name) = crate::runtime_helpers::mutable_copy_local(types, expr) {
+                    let Some(binding) = ctx.lookup_local_fuzzy(name).cloned() else {
+                        llvm_codegen_bail!(
+                            "internal compiler error: missing mutable local '{}' in '{}'",
+                            name, ctx.function_name
+                        );
+                    };
+                    let size = storage_size_bytes(types, inner_ty) as i64;
+                    let ptr = ctx.emit_alloc_call(size);
+                    let dst = ctx.linear_i8_ptr_from_i32(&ptr);
+                    let src = ctx.linear_i8_ptr_from_i32(&v.repr);
+                    emit_copy_linear_bytes_llvm(ctx, &dst, 0, &src, 0, size);
+                    ctx.push_line(&format!("  store i32 {}, i32* {}", ptr, binding.ptr));
+                    return Ok(Some(LlValue {
+                        ty: LlTy::I32,
+                        repr: ptr,
+                    }));
                 }
                 return Ok(Some(v));
             }

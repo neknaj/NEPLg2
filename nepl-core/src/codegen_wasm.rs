@@ -26,7 +26,7 @@ use crate::hir::*;
 use crate::intrinsic_kinds::{ScalarIntrinsicBackendOp, ScalarIntrinsicKind};
 use crate::layout::{
     enum_payload_offset_bytes, intrinsic_storage_type, is_aggregate_storage_type,
-    storage_align_bytes, storage_size_bytes, tuple_field_layouts_by_result,
+    indexed_scalar_tuple, storage_align_bytes, storage_size_bytes,
 };
 use crate::resource_primitives::{CollectionSlotBorrowPrimitive, CollectionSlotLifecyclePrimitive};
 use crate::runtime_helpers::allocator_symbol;
@@ -1910,6 +1910,35 @@ fn gen_i32_arithmetic_intrinsic(
     Ok(Some(ValType::I32))
 }
 
+/// 型の格納幅に従い、構築時と更新時に同じ方法でフィールドを書き込む。
+fn gen_field_store(
+    ctx: &TypeCtx,
+    base: u32,
+    offset: i32,
+    value: &HirExpr,
+    name_map: &BTreeMap<String, u32>,
+    sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
+    strings: &StringDataLayout,
+    locals: &mut LocalMap,
+    insts: &mut Vec<Instruction<'static>>,
+) -> LowerResult<()> {
+    let ty = ctx.resolve_id(value.ty);
+    if is_aggregate_storage_type(ctx, ty) {
+        gen_expr(ctx, value, name_map, sig_map, strings, locals, insts)?;
+        let src = locals.alloc_temp(ValType::I32);
+        insts.push(Instruction::LocalSet(src));
+        emit_copy_linear_bytes(base, offset, src, 0, storage_size_bytes(ctx, ty) as i32, insts);
+    } else if let Some(vt) = valtype(&ctx.get(ty)) {
+        emit_linear_addr_from_local(base, offset, insts);
+        gen_expr(ctx, value, name_map, sig_map, strings, locals, insts)?;
+        emit_scalar_store(&ctx.get(ty), vt, value.span, insts)?;
+    } else {
+        // unit の式も評価し、副作用とトラップを保持する。
+        gen_expr(ctx, value, name_map, sig_map, strings, locals, insts)?;
+    }
+    Ok(())
+}
+
 fn gen_expr(
     ctx: &TypeCtx,
     expr: &HirExpr,
@@ -2262,187 +2291,72 @@ fn gen_expr(
                 gen_expr(ctx, &args[0], name_map, sig_map, strings, locals, insts)?;
                 let base_local = locals.alloc_temp(ValType::I32);
                 insts.push(Instruction::LocalSet(base_local));
-                if let Some((_field_ty, offset)) =
+                let offset = if let Some((_, offset)) =
                     aggregate_field_layout(ctx, args[0].ty, &args[1], strings)
                 {
-                    let field_ty = expr.ty;
-                    if is_aggregate_storage_type(ctx, field_ty) {
-                        let size = storage_size_bytes(ctx, field_ty) as i32;
-                        emit_alloc_call(locals, insts, size);
-                        let dst_local = locals.alloc_temp(ValType::I32);
-                        insts.push(Instruction::LocalSet(dst_local));
-                        for off in 0..size {
-                            insts.push(Instruction::LocalGet(dst_local));
-                            if off != 0 {
-                                insts.push(Instruction::I32Const(off));
-                                insts.push(Instruction::I32Add);
-                            }
-                            insts.push(Instruction::LocalGet(base_local));
-                            insts.push(Instruction::I32Const(offset as i32 + off));
-                            insts.push(Instruction::I32Add);
-                            insts.push(Instruction::I32Load8U(MemArg {
-                                offset: 0,
-                                align: 0,
-                                memory_index: 0,
-                            }));
-                            insts.push(Instruction::I32Store8(MemArg {
-                                offset: 0,
-                                align: 0,
-                                memory_index: 0,
-                            }));
-                        }
-                        insts.push(Instruction::LocalGet(dst_local));
-                        return Ok(Some(ValType::I32));
-                    }
-                    let field_kind = ctx.get(field_ty);
+                    offset as i32
+                } else if let Some((element, len)) = indexed_scalar_tuple(ctx, args[0].ty)
+                    .filter(|(ty, _)| {
+                        ctx.resolve_id(args[1].ty) == ctx.i32()
+                            && ctx.resolve_named_type_id(expr.ty) == *ty
+                    })
+                {
+                    gen_expr(ctx, &args[1], name_map, sig_map, strings, locals, insts)?;
+                    let index = locals.alloc_temp(ValType::I32);
+                    insts.push(Instruction::LocalTee(index));
+                    insts.push(Instruction::I32Const(len as i32));
+                    insts.push(Instruction::I32GeU);
+                    insts.push(Instruction::If(wasm_encoder::BlockType::Empty));
+                    insts.push(Instruction::Unreachable);
+                    insts.push(Instruction::End);
                     insts.push(Instruction::LocalGet(base_local));
-                    if offset != 0 {
-                        insts.push(Instruction::I32Const(offset as i32));
-                        insts.push(Instruction::I32Add);
-                    }
-                    return Ok(match valtype(&field_kind) {
-                        Some(ValType::I32) => {
-                            if matches!(field_kind, TypeKind::U8) {
-                                insts.push(Instruction::I32Load8U(MemArg {
-                                    offset: 0,
-                                    align: 0,
-                                    memory_index: 0,
-                                }));
-                            } else {
-                                insts.push(Instruction::I32Load(MemArg {
-                                    offset: 0,
-                                    align: 2,
-                                    memory_index: 0,
-                                }));
-                            }
-                            Some(ValType::I32)
-                        }
-                        Some(ValType::F32) => {
-                            insts.push(Instruction::F32Load(MemArg {
-                                offset: 0,
-                                align: 2,
-                                memory_index: 0,
-                            }));
-                            Some(ValType::F32)
-                        }
-                        Some(ValType::I64) => {
-                            insts.push(Instruction::I64Load(MemArg {
-                                offset: 0,
-                                align: 3,
-                                memory_index: 0,
-                            }));
-                            Some(ValType::I64)
-                        }
-                        Some(ValType::F64) => {
-                            insts.push(Instruction::F64Load(MemArg {
-                                offset: 0,
-                                align: 3,
-                                memory_index: 0,
-                            }));
-                            Some(ValType::F64)
-                        }
-                        None => {
-                            insts.push(Instruction::Drop);
-                            None
-                        }
-                        _ => None,
-                    });
-                }
-                let candidate_layouts = tuple_field_layouts_by_result(ctx, args[0].ty, expr.ty);
-                if candidate_layouts.is_empty() {
+                    insts.push(Instruction::LocalGet(index));
+                    insts.push(Instruction::I32Const(storage_size_bytes(ctx, element) as i32));
+                    insts.push(Instruction::I32Mul);
+                    insts.push(Instruction::I32Add);
+                    insts.push(Instruction::LocalSet(base_local));
+                    0
+                } else {
                     return Err(codegen_error(
                         "unsupported get_field selector reached wasm codegen",
                         expr.span,
-                        DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm( crate::diagnostic_codes::WasmDiagnosticCode::FieldSelectorUnsupported, )),
+                        DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm(
+                            crate::diagnostic_codes::WasmDiagnosticCode::FieldSelectorUnsupported,
+                        )),
                     ));
-                }
-                gen_expr(ctx, &args[1], name_map, sig_map, strings, locals, insts)?;
-                let idx_local = locals.alloc_temp(ValType::I32);
-                insts.push(Instruction::LocalSet(idx_local));
-                if is_aggregate_storage_type(ctx, expr.ty) {
-                    let size = storage_size_bytes(ctx, expr.ty) as i32;
+                };
+                let field_ty = ctx.resolve_id(expr.ty);
+                if is_aggregate_storage_type(ctx, field_ty) {
+                    let size = storage_size_bytes(ctx, field_ty) as i32;
                     emit_alloc_call(locals, insts, size);
-                    let dst_local = locals.alloc_temp(ValType::I32);
-                    insts.push(Instruction::LocalSet(dst_local));
-                    for layout in candidate_layouts {
-                        let position = layout.index;
-                        let offset = layout.field.offset;
-                        insts.push(Instruction::LocalGet(idx_local));
-                        insts.push(Instruction::I32Const(position as i32));
-                        insts.push(Instruction::I32Eq);
-                        insts.push(Instruction::If(wasm_encoder::BlockType::Empty));
-                        for off in 0..size {
-                            insts.push(Instruction::LocalGet(dst_local));
-                            if off != 0 {
-                                insts.push(Instruction::I32Const(off));
-                                insts.push(Instruction::I32Add);
-                            }
-                            insts.push(Instruction::LocalGet(base_local));
-                            insts.push(Instruction::I32Const(offset as i32 + off));
-                            insts.push(Instruction::I32Add);
-                            insts.push(Instruction::I32Load8U(MemArg {
-                                offset: 0,
-                                align: 0,
-                                memory_index: 0,
-                            }));
-                            insts.push(Instruction::I32Store8(MemArg {
-                                offset: 0,
-                                align: 0,
-                                memory_index: 0,
-                            }));
-                        }
-                        insts.push(Instruction::End);
-                    }
-                    insts.push(Instruction::LocalGet(dst_local));
-                    Some(ValType::I32)
-                } else {
-                    let out_local = locals.alloc_temp(ValType::I32);
-                    insts.push(Instruction::I32Const(0));
-                    insts.push(Instruction::LocalSet(out_local));
-                    for layout in candidate_layouts {
-                        let position = layout.index;
-                        let field_ty = layout.field.ty;
-                        let offset = layout.field.offset;
-                        let field_kind = ctx.get(field_ty);
-                        insts.push(Instruction::LocalGet(idx_local));
-                        insts.push(Instruction::I32Const(position as i32));
-                        insts.push(Instruction::I32Eq);
-                        insts.push(Instruction::If(wasm_encoder::BlockType::Empty));
-                        insts.push(Instruction::LocalGet(base_local));
-                        if offset != 0 {
-                            insts.push(Instruction::I32Const(offset as i32));
-                            insts.push(Instruction::I32Add);
-                        }
-                        match valtype(&field_kind) {
-                            Some(ValType::I32) => {
-                                if matches!(field_kind, TypeKind::U8) {
-                                    insts.push(Instruction::I32Load8U(MemArg {
-                                        offset: 0,
-                                        align: 0,
-                                        memory_index: 0,
-                                    }));
-                                } else {
-                                    insts.push(Instruction::I32Load(MemArg {
-                                        offset: 0,
-                                        align: 2,
-                                        memory_index: 0,
-                                    }));
-                                }
-                                insts.push(Instruction::LocalSet(out_local));
-                            }
-                            _ => {
-                                return Err(codegen_error(
-                                    "unsupported runtime get_field valtype reached wasm codegen",
-                                    expr.span,
-                                    DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm( crate::diagnostic_codes::WasmDiagnosticCode::FieldValueTypeUnsupported, )),
-                                ));
-                            }
-                        }
-                        insts.push(Instruction::End);
-                    }
-                    insts.push(Instruction::LocalGet(out_local));
-                    Some(ValType::I32)
+                    let dst = locals.alloc_temp(ValType::I32);
+                    insts.push(Instruction::LocalSet(dst));
+                    emit_copy_linear_bytes(dst, 0, base_local, offset, size, insts);
+                    insts.push(Instruction::LocalGet(dst));
+                    return Ok(Some(ValType::I32));
                 }
+                let field_kind = ctx.get(field_ty);
+                emit_linear_addr_from_local(base_local, offset, insts);
+                let mem = MemArg { offset: 0, align: 0, memory_index: 0 };
+                let ty = valtype(&field_kind);
+                insts.push(match ty {
+                    Some(ValType::I32) if matches!(field_kind, TypeKind::U8) => Instruction::I32Load8U(mem),
+                    Some(ValType::I32) => Instruction::I32Load(mem),
+                    Some(ValType::F32) => Instruction::F32Load(mem),
+                    Some(ValType::I64) => Instruction::I64Load(mem),
+                    Some(ValType::F64) => Instruction::F64Load(mem),
+                    None => Instruction::Drop,
+                    _ => {
+                        return Err(codegen_error(
+                            "unsupported get_field value type reached wasm codegen",
+                            expr.span,
+                            DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm(
+                                crate::diagnostic_codes::WasmDiagnosticCode::FieldValueTypeUnsupported,
+                            )),
+                        ));
+                    }
+                });
+                ty
             } else if name == "get_field_ref" {
                 if args.len() != 2 {
                     return Err(codegen_error(
@@ -2486,8 +2400,12 @@ fn gen_expr(
                         ),
                     ));
                 }
+                let base_ty = match ctx.get(ctx.resolve_id(args[0].ty)) {
+                    TypeKind::Reference(inner, true) => inner,
+                    _ => args[0].ty,
+                };
                 let Some((_field_ty, offset)) =
-                    aggregate_field_layout(ctx, args[0].ty, &args[1], strings)
+                    aggregate_field_layout(ctx, base_ty, &args[1], strings)
                 else {
                     return Err(codegen_error(
                         "unsupported set_field selector reached wasm codegen",
@@ -2495,93 +2413,13 @@ fn gen_expr(
                         DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm( crate::diagnostic_codes::WasmDiagnosticCode::FieldSelectorUnsupported, )),
                     ));
                 };
-                let field_ty = args[2].ty;
                 gen_expr(ctx, &args[0], name_map, sig_map, strings, locals, insts)?;
                 let base_local = locals.alloc_temp(ValType::I32);
                 insts.push(Instruction::LocalSet(base_local));
-                if is_aggregate_storage_type(ctx, field_ty) {
-                    gen_expr(ctx, &args[2], name_map, sig_map, strings, locals, insts)?;
-                    let src_local = locals.alloc_temp(ValType::I32);
-                    insts.push(Instruction::LocalSet(src_local));
-                    let size = storage_size_bytes(ctx, field_ty) as i32;
-                    for off in 0..size {
-                        insts.push(Instruction::LocalGet(base_local));
-                        insts.push(Instruction::I32Const(offset as i32 + off));
-                        insts.push(Instruction::I32Add);
-                        insts.push(Instruction::LocalGet(src_local));
-                        if off != 0 {
-                            insts.push(Instruction::I32Const(off));
-                            insts.push(Instruction::I32Add);
-                        }
-                        insts.push(Instruction::I32Load8U(MemArg {
-                            offset: 0,
-                            align: 0,
-                            memory_index: 0,
-                        }));
-                        insts.push(Instruction::I32Store8(MemArg {
-                            offset: 0,
-                            align: 0,
-                            memory_index: 0,
-                        }));
-                    }
-                    None
-                } else {
-                    let field_kind = ctx.get(field_ty);
-                    insts.push(Instruction::LocalGet(base_local));
-                    if offset != 0 {
-                        insts.push(Instruction::I32Const(offset as i32));
-                        insts.push(Instruction::I32Add);
-                    }
-                    gen_expr(ctx, &args[2], name_map, sig_map, strings, locals, insts)?;
-                    match valtype(&field_kind) {
-                        Some(ValType::I32) => {
-                            if matches!(field_kind, TypeKind::U8) {
-                                insts.push(Instruction::I32Store8(MemArg {
-                                    offset: 0,
-                                    align: 0,
-                                    memory_index: 0,
-                                }));
-                            } else {
-                                insts.push(Instruction::I32Store(MemArg {
-                                    offset: 0,
-                                    align: 2,
-                                    memory_index: 0,
-                                }));
-                            }
-                            None
-                        }
-                        Some(ValType::F32) => {
-                            insts.push(Instruction::F32Store(MemArg {
-                                offset: 0,
-                                align: 2,
-                                memory_index: 0,
-                            }));
-                            None
-                        }
-                        Some(ValType::I64) => {
-                            insts.push(Instruction::I64Store(MemArg {
-                                offset: 0,
-                                align: 3,
-                                memory_index: 0,
-                            }));
-                            None
-                        }
-                        Some(ValType::F64) => {
-                            insts.push(Instruction::F64Store(MemArg {
-                                offset: 0,
-                                align: 3,
-                                memory_index: 0,
-                            }));
-                            None
-                        }
-                        None => {
-                            insts.push(Instruction::Drop);
-                            insts.push(Instruction::Drop);
-                            None
-                        }
-                        _ => None,
-                    }
-                }
+                gen_field_store(
+                    ctx, base_local, offset as i32, &args[2], name_map, sig_map, strings, locals, insts,
+                )?;
+                None
             } else if name == "callsite_span" {
                 let size = 12;
                 emit_alloc_call(locals, insts, size);
@@ -2720,70 +2558,15 @@ fn gen_expr(
                 memory_index: 0,
             }));
             if let Some(p) = payload {
-                if is_aggregate_storage_type(ctx, p.ty) {
-                    gen_expr(ctx, p, name_map, sig_map, strings, locals, insts)?;
-                    let src_local = locals.alloc_temp(ValType::I32);
-                    insts.push(Instruction::LocalSet(src_local));
-                    let payload_size = storage_size_bytes(ctx, p.ty) as i32;
-                    emit_copy_linear_bytes(
-                        ptr_local,
-                        payload_offset,
-                        src_local,
-                        0,
-                        payload_size,
-                        insts,
-                    );
-                } else {
-                    match valtype(&ctx.get(p.ty)) {
-                        Some(vt) => {
-                            emit_linear_addr_from_local(ptr_local, payload_offset, insts);
-                            gen_expr(ctx, p, name_map, sig_map, strings, locals, insts)?;
-                            match vt {
-                                ValType::I32 => insts.push(Instruction::I32Store(MemArg {
-                                    offset: 0,
-                                    align: 2,
-                                    memory_index: 0,
-                                })),
-                                ValType::F32 => insts.push(Instruction::F32Store(MemArg {
-                                    offset: 0,
-                                    align: 2,
-                                    memory_index: 0,
-                                })),
-                                ValType::I64 => insts.push(Instruction::I64Store(MemArg {
-                                    offset: 0,
-                                    align: 3,
-                                    memory_index: 0,
-                                })),
-                                ValType::F64 => insts.push(Instruction::F64Store(MemArg {
-                                    offset: 0,
-                                    align: 3,
-                                    memory_index: 0,
-                                })),
-                                _ => {
-                                    return Err(codegen_error(
-                                        "unsupported enum payload valtype reached wasm codegen",
-                                        expr.span,
-                                        DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm( crate::diagnostic_codes::WasmDiagnosticCode::EnumPayloadTypeUnsupported, )),
-                                    ));
-                                }
-                            }
-                        }
-                        None => {
-                            // Preserve side effects even when payload has no runtime representation (e.g. unit).
-                            gen_expr(ctx, p, name_map, sig_map, strings, locals, insts)?;
-                        }
-                    }
-                }
+                gen_field_store(
+                    ctx, ptr_local, payload_offset, p, name_map, sig_map, strings, locals, insts,
+                )?;
             }
-            // leave pointer to constructed enum on the stack as the expression value
             insts.push(Instruction::LocalGet(ptr_local));
             Some(ValType::I32)
         }
-        HirExprKind::StructConstruct {
-            name: _,
-            fields,
-            type_args: _,
-        } => {
+        HirExprKind::StructConstruct { fields, .. }
+        | HirExprKind::TupleConstruct { items: fields } => {
             let mut offsets: Vec<u32> = Vec::with_capacity(fields.len());
             let mut size: u32 = 0;
             for f in fields.iter() {
@@ -2792,193 +2575,13 @@ fn gen_expr(
             }
             emit_alloc_call(locals, insts, size as i32);
             let ptr_local = locals.alloc_temp(ValType::I32);
-            insts.push(Instruction::LocalTee(ptr_local));
-            for (i, f) in fields.iter().enumerate() {
-                let offset = offsets[i];
-                let field_ty = f.ty;
-                let vk = ctx.get(field_ty);
-                if is_aggregate_storage_type(ctx, field_ty) {
-                    gen_expr(ctx, f, name_map, sig_map, strings, locals, insts)?;
-                    let src_local = locals.alloc_temp(ValType::I32);
-                    insts.push(Instruction::LocalSet(src_local));
-                    let field_size = storage_size_bytes(ctx, field_ty) as i32;
-                    for off in 0..field_size {
-                        insts.push(Instruction::LocalGet(ptr_local));
-                        insts.push(Instruction::I32Const(offset as i32 + off));
-                        insts.push(Instruction::I32Add);
-                        insts.push(Instruction::LocalGet(src_local));
-                        if off != 0 {
-                            insts.push(Instruction::I32Const(off));
-                            insts.push(Instruction::I32Add);
-                        }
-                        insts.push(Instruction::I32Load8U(MemArg {
-                            offset: 0,
-                            align: 0,
-                            memory_index: 0,
-                        }));
-                        insts.push(Instruction::I32Store8(MemArg {
-                            offset: 0,
-                            align: 0,
-                            memory_index: 0,
-                        }));
-                    }
-                    continue;
-                }
-                match valtype(&vk) {
-                    Some(vt) => {
-                        let temp = locals.alloc_temp(vt);
-                        gen_expr(ctx, f, name_map, sig_map, strings, locals, insts)?;
-                        insts.push(Instruction::LocalSet(temp));
-                        insts.push(Instruction::LocalGet(ptr_local));
-                        insts.push(Instruction::I32Const(offset as i32));
-                        insts.push(Instruction::I32Add);
-                        match vt {
-                            ValType::I32 => {
-                                insts.push(Instruction::LocalGet(temp));
-                                insts.push(Instruction::I32Store(MemArg {
-                                    offset: 0,
-                                    align: 2,
-                                    memory_index: 0,
-                                }))
-                            }
-                            ValType::F32 => {
-                                insts.push(Instruction::LocalGet(temp));
-                                insts.push(Instruction::F32Store(MemArg {
-                                    offset: 0,
-                                    align: 2,
-                                    memory_index: 0,
-                                }))
-                            }
-                            ValType::I64 => {
-                                insts.push(Instruction::LocalGet(temp));
-                                insts.push(Instruction::I64Store(MemArg {
-                                    offset: 0,
-                                    align: 3,
-                                    memory_index: 0,
-                                }))
-                            }
-                            ValType::F64 => {
-                                insts.push(Instruction::LocalGet(temp));
-                                insts.push(Instruction::F64Store(MemArg {
-                                    offset: 0,
-                                    align: 3,
-                                    memory_index: 0,
-                                }))
-                            }
-                            _ => {
-                                return Err(codegen_error(
-                                    "unsupported struct field valtype reached wasm codegen",
-                                    expr.span,
-                                    DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm( crate::diagnostic_codes::WasmDiagnosticCode::StructFieldTypeUnsupported, )),
-                                ));
-                            }
-                        }
-                    }
-                    None => {
-                        // unit field は storage を持たないため、副作用だけ評価する。
-                        gen_expr(ctx, f, name_map, sig_map, strings, locals, insts)?;
-                    }
-                }
+            insts.push(Instruction::LocalSet(ptr_local));
+            for (field, offset) in fields.iter().zip(offsets) {
+                gen_field_store(
+                    ctx, ptr_local, offset as i32, field, name_map, sig_map, strings, locals, insts,
+                )?;
             }
-            Some(ValType::I32)
-        }
-        HirExprKind::TupleConstruct { items } => {
-            let mut offsets: Vec<u32> = Vec::with_capacity(items.len());
-            let mut size: u32 = 0;
-            for item in items.iter() {
-                offsets.push(size);
-                size += storage_size_bytes(ctx, item.ty) as u32;
-            }
-            emit_alloc_call(locals, insts, size as i32);
-            let ptr_local = locals.alloc_temp(ValType::I32);
-            insts.push(Instruction::LocalTee(ptr_local));
-            for (i, item) in items.iter().enumerate() {
-                let offset = offsets[i];
-                let item_ty = item.ty;
-                let vk = ctx.get(item_ty);
-                if is_aggregate_storage_type(ctx, item_ty) {
-                    gen_expr(ctx, item, name_map, sig_map, strings, locals, insts)?;
-                    let src_local = locals.alloc_temp(ValType::I32);
-                    insts.push(Instruction::LocalSet(src_local));
-                    let item_size = storage_size_bytes(ctx, item_ty) as i32;
-                    for off in 0..item_size {
-                        insts.push(Instruction::LocalGet(ptr_local));
-                        insts.push(Instruction::I32Const(offset as i32 + off));
-                        insts.push(Instruction::I32Add);
-                        insts.push(Instruction::LocalGet(src_local));
-                        if off != 0 {
-                            insts.push(Instruction::I32Const(off));
-                            insts.push(Instruction::I32Add);
-                        }
-                        insts.push(Instruction::I32Load8U(MemArg {
-                            offset: 0,
-                            align: 0,
-                            memory_index: 0,
-                        }));
-                        insts.push(Instruction::I32Store8(MemArg {
-                            offset: 0,
-                            align: 0,
-                            memory_index: 0,
-                        }));
-                    }
-                    continue;
-                }
-                match valtype(&vk) {
-                    Some(vt) => {
-                        let temp = locals.alloc_temp(vt);
-                        gen_expr(ctx, item, name_map, sig_map, strings, locals, insts)?;
-                        insts.push(Instruction::LocalSet(temp));
-                        insts.push(Instruction::LocalGet(ptr_local));
-                        insts.push(Instruction::I32Const(offset as i32));
-                        insts.push(Instruction::I32Add);
-                        match vt {
-                            ValType::I32 => {
-                                insts.push(Instruction::LocalGet(temp));
-                                insts.push(Instruction::I32Store(MemArg {
-                                    offset: 0,
-                                    align: 2,
-                                    memory_index: 0,
-                                }))
-                            }
-                            ValType::F32 => {
-                                insts.push(Instruction::LocalGet(temp));
-                                insts.push(Instruction::F32Store(MemArg {
-                                    offset: 0,
-                                    align: 2,
-                                    memory_index: 0,
-                                }))
-                            }
-                            ValType::I64 => {
-                                insts.push(Instruction::LocalGet(temp));
-                                insts.push(Instruction::I64Store(MemArg {
-                                    offset: 0,
-                                    align: 3,
-                                    memory_index: 0,
-                                }))
-                            }
-                            ValType::F64 => {
-                                insts.push(Instruction::LocalGet(temp));
-                                insts.push(Instruction::F64Store(MemArg {
-                                    offset: 0,
-                                    align: 3,
-                                    memory_index: 0,
-                                }))
-                            }
-                            _ => {
-                                return Err(codegen_error(
-                                    "unsupported tuple element valtype reached wasm codegen",
-                                    expr.span,
-                                    DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm( crate::diagnostic_codes::WasmDiagnosticCode::TupleElementTypeUnsupported, )),
-                                ));
-                            }
-                        }
-                    }
-                    None => {
-                        // Unit takes 0 bytes in the tuple layout; just evaluate for side effects.
-                        gen_expr(ctx, item, name_map, sig_map, strings, locals, insts)?;
-                    }
-                }
-            }
+            insts.push(Instruction::LocalGet(ptr_local));
             Some(ValType::I32)
         }
         HirExprKind::Match { scrutinee, arms } => {
@@ -3059,6 +2662,13 @@ fn gen_expr(
                             } else if let Some(vt) = valtype(&ctx.get(payload_ty)) {
                                 emit_linear_addr_from_local(scrut_local, payload_offset, insts);
                                 match vt {
+                                    ValType::I32 if matches!(ctx.get(ctx.resolve_id(payload_ty)), TypeKind::U8) => {
+                                        insts.push(Instruction::I32Load8U(MemArg {
+                                            offset: 0,
+                                            align: 0,
+                                            memory_index: 0,
+                                        }));
+                                    }
                                     ValType::I32 => insts.push(Instruction::I32Load(MemArg {
                                         offset: 0,
                                         align: 2,
@@ -3181,9 +2791,30 @@ fn gen_expr(
             None
         }
         HirExprKind::AddrOf(inner) => {
+            if let HirExprKind::Deref(reference) = &inner.kind {
+                return gen_expr(ctx, reference, name_map, sig_map, strings, locals, insts);
+            }
             let inner_ty = ctx.resolve_id(inner.ty);
             if is_aggregate_storage_type(ctx, inner_ty) {
                 gen_expr(ctx, inner, name_map, sig_map, strings, locals, insts)?;
+                if let Some(name) = crate::runtime_helpers::mutable_copy_local(ctx, expr) {
+                    let Some(local) = locals.lookup(name) else {
+                        return Err(codegen_error(
+                            format!("unknown variable '{}' in mutable borrow", name),
+                            expr.span,
+                            DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm(
+                                crate::diagnostic_codes::WasmDiagnosticCode::VariableUnknown,
+                            )),
+                        ));
+                    };
+                    let size = storage_size_bytes(ctx, inner_ty) as i32;
+                    let src = locals.alloc_temp(ValType::I32);
+                    insts.push(Instruction::LocalSet(src));
+                    emit_alloc_call(locals, insts, size);
+                    insts.push(Instruction::LocalSet(local));
+                    emit_copy_linear_bytes(local, 0, src, 0, size, insts);
+                    insts.push(Instruction::LocalGet(local));
+                }
                 return Ok(Some(ValType::I32));
             }
 
