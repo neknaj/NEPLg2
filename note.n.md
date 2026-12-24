@@ -169359,3 +169359,10 @@ F5nxn registered side-edge sliceでは、F5nxm streaming Copy geometryを`metric
 - subagent reviewのMajorに従い、shared queueのunmatched eventを捨てずpendingと共にrouterへ返すownerを追加し、timer clearになるdelay 0以下をhost call前にowner-bearing errorとして拒否した。ScheduleFailed/PollFailed cleanup contractも追加した。
 - `trunk build`とPlayground editor JSON 13/13は通過した。一方Node v22.23.1では既存/new `runSingle` runtimeがguest終了後にJS assertion/JSONへ戻らず、actual evidenceは未確定である。無効だったharness試行はrevertし、専用bug issueを追加した。
 - F5oayはinvestigatingであり全体目標も未完了。次はNode 22 harnessをchild/worker isolationで修正し、evidence 13/14/12とBegin/Run/End 3/4/0、timer/poll 3/3を確認してF5oayをfixedにする。その後fresh entry、native provider、layout/raster/presentationへ進む。`plan.md`は変更していない。
+
+# 2026-12-24 処理系レビューと TypeScript 7.1.2 への移行
+
+- [処理系と標準ライブラリのレビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)は `661affde6` を対象とした。処理系と標準ライブラリの実装は変更していない。
+- `plan.md` は複行文字列で行末までの本文を保持すると定める。Rust 版の字句解析器は `##: https://example.org/a` を `https:` で切り、文字列中のバックスラッシュに続く「あ」でパニックになる。JSON と HTML のエスケープ処理では UTF-8 の途中を切り出すため `AあB` が 2 バイトになる。いずれも現行の Web 版で再現した。添字の検査対象と読み出し対象の対応、LLVM の境界値、未保存の依存文書の扱いは静的な指摘である。
+- 同じ `add` の整数リテラルを編集したとき、コンパイル時間の中央値は `core/math/i32/arith` で 5.22 ms、`core/math` で 72.14 ms だった。JSON の配列構築は追加のたびに本文を二度コピーする。計測条件、再現例、改善案は Wiki に記載した。Verus による形式検証は未導入である。
+- `web` の TypeScript を 5.9.3 から 7.1.2 に更新し、使っていない `baseUrl` を削除した。ロックファイルからの再導入、Web と nodesrc の型検査、repo_metrics.ts の型検査、trunk build が通過した。nodesrc/cli.js の Playground エディタテストは出力 JSON で 13 件中 13 件の成功を確認した。全件テスト、ブラウザ、GUI の実機動作、CI は未確認である。
