@@ -123,7 +123,7 @@
 | G03 | 未着手 | GUI 再開テストが照合前の終了を検出する。 | レビューの Web フォント描画で戻り値 13、14、12 と呼び出し回数を親が結果の JSON と終了コードで判定する。 |
 | G04 | 検証済み | Resource IR のモジュール検査で存在しない宣言を拒否し、同じファイルの再読を省く。 | `526880ea5`。[nodesrc/test_resource_checker_responsibility.js](../../nodesrc/test_resource_checker_responsibility.js) の宣言 5 例で検査した。497 ファイルの読み出しは 243,153 回から 497 回になった。 |
 | G05 | 未着手 | チュートリアルの本文を総ルビに統一し、表示を確認する。 | [tutorials/getting_started](../../tutorials/getting_started) の 30 ファイルを対象に、コードとリンクを維持して読みとレンダリングを確認する。 |
-| G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。JSON の assert true と異常終了の判定条件を調べる。 |
+| G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。[StreamWriter](../../stdlib/std/streamio/writer/state.nepl) と追記処理の文書テスト 15 件で標準出力を照合した。JSON の assert true と異常終了の判定条件を調べる。 |
 
 ### H　形式証明
 

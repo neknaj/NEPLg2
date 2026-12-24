@@ -149,7 +149,7 @@ const writerNewMatch = stateCode.match(/(?:pub\s+)?fn\s+stream_writer_new\b([\s\
 assert.ok(writerNewMatch, 'stream_writer_new body must be found');
 assert.match(
     writerNewMatch[1],
-    /\bmatch\s+byte_builder_with_capacity\s+4096:[\s\S]*Result::Ok\s+StreamWriter\s+builder\s+target\s+@stream_writer_noncopy_marker\b/,
+    /\bmatch\s+byte_builder_with_capacity\s+4096:[\s\S]*Result::Ok\s+StreamWriter\s+builder\s+target\s*$/m,
     'stream_writer_new must allocate through ByteBuilder and return the builder owner as a StreamWriter field',
 );
 

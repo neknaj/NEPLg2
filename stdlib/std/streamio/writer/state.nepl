@@ -1,9 +1,6 @@
 //: # streamio/writer/state
-//: `StreamWriter` の owning state と flush boundary
-//:
-//: ### [目的/もくてき]
-//: - writer の buffer owner を `ByteBuilder` に集約し、pending length、target enum を構造体 field として静的検査に見える形で管理します。
-//: - stdout/stderr の選択は `StreamWriterTargetKind` enum と `match` に閉じ、数値 code に戻しません。
+//: [標準出力/ひょうじゅんしゅつりょく]と[標準/ひょうじゅん]エラー[出力/しゅつりょく]に[対/たい]する[書/か]き[込/こ]みを[管理/かんり]する。
+//: `ByteBuilder` は[未出力/みしゅつりょく]のバイト[列/れつ]を[保持/ほじ]し、`StreamWriterTargetKind` は[出力先/しゅつりょくさき]を[表/あらわ]す。
 
 #indent 4
 
@@ -16,35 +13,30 @@
 #import "core/field" as *
 
 //: ## StreamWriter
-//: write target へ[追記/ついき]していく buffered sink
-//:
-//: ### [目的/もくてき]
-//: - `kpwrite` などの buffered write [中核/ちゅうかく]を `std` へ[昇格/しょうかく]し、競技向け helper 以外でも[再利用/さいりよう]できるようにします。
-//:
-//: ### [注意/ちゅうい]
-//: - [内部/ないぶ]で[確保/かくほ]した[書/か]き[込/こ]み buffer を[所有/しょゆう]するため `Copy` / `Clone` は[実装/じっそう]しません。
-//: - [使/つか]い[終/お]わったら `close` で[解放/かいほう]してください。`flush` は[出力/しゅつりょく]のみを[行/おこな]い、[所有権/しょゆうけん]は[維持/いじ]します。
-//: - target kind は stdout/stderr を[保持/ほじ]し、flush [時/じ]に[対応/たいおう]する fd へ[流/なが]します。
-//: - [各/かく] writer は[独立/どくりつ]した buffer を[持/も]つため、[複数/ふくすう]の reader / writer を[同時/どうじ]に[保持/ほじ]できます。
+//: [出力先/しゅつりょくさき]ごとに[独立/どくりつ]したバッファを[所有/しょゆう]する。`Copy` と `Clone` は[実装/じっそう]しない。
+//: `flush` は[出力後/しゅつりょくご]にバッファを[再利用/さいりよう]できる[状態/じょうたい]で[返/かえ]す。`close` は[出力後/しゅつりょくご]にバッファを[解放/かいほう]する。
 pub struct StreamWriter:
     builder %ByteBuilder
     target %StreamWriterTargetKind
-    marker %fn i32 i32
 
 pub enum StreamWriterTargetKind:
     Stdout
     Stderr
 
 //: ## StreamWriterErrorKind
-//: writer operation の失敗理由を静的検査できる enum として表す
+//: [操作/そうさ]が[失敗/しっぱい]した[原因/げんいん]を[表/あらわ]す。`stream_writer_error_name` で[表示用/ひょうじよう]の[文字列/もじれつ]を[得/え]る。
 //:
-//: ### [契約/けいやく]
-//: - 表示文字列ではなく error kind を data として保持し、表示は `stream_writer_error_name` 側に分離します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "UnsupportedTarget"
 //: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let kind %StreamWriterErrorKind StreamWriterErrorKind::UnsupportedTarget;
+//:| #import "std/stdio" as *
+//: fn main %impure fn void unit \void:
+//:     let kind StreamWriterErrorKind::UnsupportedTarget
+//:     print stream_writer_error_name kind
 //: ```
 pub enum StreamWriterErrorKind:
     UnsupportedTarget
@@ -70,94 +62,129 @@ impl Copy for StreamWriterErrorKind:
         kind
 
 //: ## StreamWriterError
-//: writer failure と recovery 用 writer owner をまとめる error data
+//: [失敗/しっぱい]の[原因/げんいん]と[回収/かいしゅう]できる `StreamWriter` を[保持/ほじ]する。
+//: [確保/かくほ]に[失敗/しっぱい]し、[回収/かいしゅう]するバッファがない[場合/ばあい]は `writer` が `Option::None` になる。
 //:
-//: ### [契約/けいやく]
-//: - writer owner が recover 可能な失敗では `Option::Some writer` を保持します。
-//: - owner が存在しない失敗では `Option::None` を保持し、caller は kind だけを処理します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "UnsupportedTarget"
 //: ```neplg2
-//:| #import "core/option" as *
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let e %StreamWriterError stream_writer_error_without_writer StreamWriterErrorKind::UnsupportedTarget;
+//:| #import "std/iotarget" as *
+//:| #import "std/stdio" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void unit \void:
+//:     match open WriteStream::Fs:
+//:         Result::Ok w:
+//:             close w
+//:         Result::Err e:
+//:             print stream_writer_error_name stream_writer_error_kind &e
+//:             stream_writer_error_free e
 //: ```
 pub struct StreamWriterError:
     kind %StreamWriterErrorKind
     writer %Option StreamWriter
 
-pub fn stream_writer_noncopy_marker %fn i32 i32 \x:
-    x
-
 //: ## stream_writer_error_without_writer
-//: owner を含まない writer error を作る
+//: [失敗/しっぱい]の[原因/げんいん]を[受/う]け[取/と]り、`writer` に `Option::None` を[格納/かくのう]する。
 //:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "UnsupportedTarget"
 //: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let e %StreamWriterError stream_writer_error_without_writer StreamWriterErrorKind::UnsupportedTarget;
+//:| #import "std/stdio" as *
+//: fn main %impure fn void unit \void:
+//:     let e stream_writer_error_without_writer StreamWriterErrorKind::UnsupportedTarget
+//:     print stream_writer_error_name stream_writer_error_kind &e
+//:     stream_writer_error_free e
 //: ```
 pub fn stream_writer_error_without_writer %fn StreamWriterErrorKind StreamWriterError \kind:
     StreamWriterError kind Option::None
 
 //: ## stream_writer_error_with_writer
-//: retry / cleanup 可能な writer owner 付き error を作る
+//: `w` の[所有権/しょゆうけん]を `Option::Some` に[移/うつ]し、[失敗/しっぱい]の[原因/げんいん]とともに[返/かえ]す。
 //:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "WriteFailed"
 //: ```neplg2
-//:| #import "core/result" as *
-//:| #import "std/iotarget" as *
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok open WriteStream::Stdio;
-//:| let e %StreamWriterError stream_writer_error_with_writer w StreamWriterErrorKind::WriteFailed;
-//:| stream_writer_error_free e;
+//:| #import "std/stdio" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void unit \void:
+//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
+//:     let e stream_writer_error_with_writer w StreamWriterErrorKind::WriteFailed
+//:     print stream_writer_error_name stream_writer_error_kind &e
+//:     stream_writer_error_free e
 //: ```
 pub fn stream_writer_error_with_writer %fn StreamWriter fn StreamWriterErrorKind StreamWriterError \w\kind:
     StreamWriterError kind Option::Some w
 
 //: ## stream_writer_error_kind
-//: error data から分類 enum を取り出す
+//: `e` を[借用/しゃくよう]し、[失敗/しっぱい]の[原因/げんいん]を[示/しめ]す[列挙値/れっきょち]を[複製/ふくせい]する。
 //:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "InvalidInput"
 //: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let e %StreamWriterError stream_writer_error_without_writer StreamWriterErrorKind::UnsupportedTarget;
-//:| let kind %StreamWriterErrorKind stream_writer_error_kind &e;
+//:| #import "std/stdio" as *
+//: fn main %impure fn void unit \void:
+//:     let e stream_writer_error_without_writer StreamWriterErrorKind::InvalidInput
+//:     let kind stream_writer_error_kind &e
+//:     stream_writer_error_free e
+//:     print stream_writer_error_name kind
 //: ```
 pub fn stream_writer_error_kind %fn &StreamWriterError StreamWriterErrorKind \e:
     *get_ref e "kind"
 
 //: ## stream_writer_error_recover_or_empty
-//: error payload の writer owner を回収し、なければ空 writer を返す互換 helper
+//: `e` から `StreamWriter` を[回収/かいしゅう]する。`Option::None` の[場合/ばあい]は[標準出力/ひょうじゅんしゅつりょく]を[指定/してい]した[空/から]のバッファを[返/かえ]す。
+//: [失敗/しっぱい]の[原因/げんいん]が[必要/ひつよう]な[場合/ばあい]は[先/さき]に `stream_writer_error_kind` で[確認/かくにん]する。
 //:
-//: ### [注意/ちゅうい]
-//: - 新規 code は error kind を `match` し、必要なら owner の有無を明示的に扱うべきです。
-//: - この helper は既存の sentinel 互換 API のために残します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "保留"
 //: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let e %StreamWriterError stream_writer_error_without_writer StreamWriterErrorKind::UnsupportedTarget;
-//:| let w %StreamWriter stream_writer_error_recover_or_empty e;
-//:| close w;
+//:| #import "core/result" as *
+//: fn main %impure fn void unit \void:
+//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
+//:     let pending write w "保留"
+//:     let e stream_writer_error_with_writer pending StreamWriterErrorKind::WriteFailed
+//:     close stream_writer_error_recover_or_empty e
 //: ```
 pub fn stream_writer_error_recover_or_empty %fn StreamWriterError StreamWriter \e:
     match get e "writer":
         Option::Some w:
             w
         Option::None:
-            StreamWriter byte_builder_empty StreamWriterTargetKind::Stdout @stream_writer_noncopy_marker
+            StreamWriter byte_builder_empty StreamWriterTargetKind::Stdout
 
 //: ## stream_writer_error_name
-//: error kind の安定した診断名を返す
+//: [列挙値/れっきょち]に[対応/たいおう]する[診断用/しんだんよう]の[文字列/もじれつ]を[返/かえ]す。
 //:
-//: ### [契約/けいやく]
-//: - error 自体は enum で保持し、この関数はログや doctest 用の表示名だけを担当します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "WriteFailed"
 //: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let name %str stream_writer_error_name StreamWriterErrorKind::WriteFailed;
+//:| #import "std/stdio" as *
+//: fn main %impure fn void unit \void:
+//:     print stream_writer_error_name StreamWriterErrorKind::WriteFailed
 //: ```
 pub fn stream_writer_error_name %fn StreamWriterErrorKind str \kind:
     match kind:
@@ -173,45 +200,51 @@ pub fn stream_writer_error_name %fn StreamWriterErrorKind str \kind:
             "InvalidInput"
 
 //: ## stream_writer_new
-//: StreamWriter の buffer を確保して owning handle を作る
+//: 4096 バイトのバッファを[確保/かくほ]し、[指定/してい]した[出力先/しゅつりょくさき]とともに[格納/かくのう]する。
+//: [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は `BufferAllocFailed` を[返/かえ]す。
 //:
-//: ### [目的/もくてき]
-//: - `StreamWriter` は非 Copy の owning struct として `ByteBuilder` と target enum を保持します。
-//: - raw pointer owner は writer state へ直接持たず、byte storage の所有権境界を `ByteBuilder` に集約します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "ok"
 //: ```neplg2
-//:| #import "core/result" as *
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| close w;
+//:| #import "core/result" as *
+//: fn main %impure fn void unit \void:
+//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
+//:     close write w "ok"
 //: ```
 pub fn stream_writer_new %impure fn StreamWriterTargetKind Result StreamWriter StreamWriterError \target:
     match byte_builder_with_capacity 4096:
         Result::Ok builder:
-            Result::Ok StreamWriter builder target @stream_writer_noncopy_marker
+            Result::Ok StreamWriter builder target
         Result::Err _e:
             Result::Err stream_writer_error_without_writer StreamWriterErrorKind::BufferAllocFailed
 
 //: ## stream_writer_close_impl
-//: buffered sink の[確保領域/かくほりょういき]を[解放/かいほう]する cleanup helper
-//:
-//: ### [注意/ちゅうい]
-//: - 公開 API 名 `close` は `std/streamio/writer` root が所有します。この helper は state layout を知る実装境界です。
-//: - 未 flush の[内容/ないよう]は[捨/す]てられます。[必要/ひつよう]なら[先/さき]に root の `flush` を[呼/よ]んでください。
+//: `w` からバッファを[取/と]り[出/だ]して[解放/かいほう]する。[未出力/みしゅつりょく]のデータは[破棄/はき]する。
+//: [残/のこ]りのデータも[出力/しゅつりょく]する[場合/ばあい]は `std/streamio/writer` の `close_result` を[使/つか]う。
 pub fn stream_writer_close_impl %impure fn StreamWriter unit \w:
     let builder %ByteBuilder get w "builder";
     byte_builder_free builder
     unit
 
 //: ## stream_writer_error_free
-//: error payload に残った writer owner を破棄する
+//: `e` に `StreamWriter` が[含/ふく]まれる[場合/ばあい]だけバッファを[解放/かいほう]する。
 //:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: ""
 //: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let e %StreamWriterError stream_writer_error_without_writer StreamWriterErrorKind::UnsupportedTarget;
-//:| stream_writer_error_free e;
+//:| #import "core/result" as *
+//: fn main %impure fn void unit \void:
+//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
+//:     let pending write w "未出力"
+//:     stream_writer_error_free stream_writer_error_with_writer pending StreamWriterErrorKind::WriteFailed
 //: ```
 pub fn stream_writer_error_free %impure fn StreamWriterError unit \e:
     match get e "writer":
@@ -221,22 +254,21 @@ pub fn stream_writer_error_free %impure fn StreamWriterError unit \e:
             unit
 
 //: ## drain_result
-//: buffered sink の[内容/ないよう]を target fd へ[書/か]き[出/だ]す
+//: [未出力/みしゅつりょく]の n バイトを[出力先/しゅつりょくさき]に[書/か]き[込/こ]み、[成功時/せいこうじ]にバッファの[長/なが]さを 0 に[戻/もど]す。[計算量/けいさんりょう]は O(n) である。
+//: [失敗時/しっぱいじ]はバッファの[内容/ないよう]を[保持/ほじ]したまま `WriteFailed` を[返/かえ]す。
 //:
-//: ### [実装/じっそう]
-//: - `ByteBuilder` の現在の有効 byte 範囲を target kind に[応/おう]じて stdout/stderr へ[出力/しゅつりょく]し、builder の[長/なが]さだけを 0 に[戻/もど]します。
-//: - write error の場合は buffer を消さず、`StreamWriterError` に writer owner を戻します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [現在/げんざい]の[書/か]き[込/こ]み[長/なが]さを n として O(n) です。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "AB"
 //: ```neplg2
-//:| #import "core/result" as *
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let flushed %StreamWriter unwrap_ok drain_result w;
-//:| close flushed;
+//:| #import "core/result" as *
+//: fn main %impure fn void unit \void:
+//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
+//:     let flushed unwrap_ok drain_result write w "A"
+//:     close write flushed "B"
 //: ```
 pub fn drain_result %impure fn StreamWriter Result StreamWriter StreamWriterError \w:
     let target %StreamWriterTargetKind *get_ref &w "target";
@@ -245,26 +277,26 @@ pub fn drain_result %impure fn StreamWriter Result StreamWriter StreamWriterErro
     if:
         le write_len 0
         then:
-            Result::Ok StreamWriter builder target @stream_writer_noncopy_marker
+            Result::Ok StreamWriter builder target
         else:
             match target:
                 StreamWriterTargetKind::Stdout:
                     match stdio_write_fd_bytebuilder_prefix_result 1 &builder write_len:
                         Result::Ok _:
-                            Result::Ok StreamWriter byte_builder_with_len builder 0 target @stream_writer_noncopy_marker
+                            Result::Ok StreamWriter byte_builder_with_len builder 0 target
                         Result::Err _:
-                            let failed %StreamWriter StreamWriter builder target @stream_writer_noncopy_marker
+                            let failed %StreamWriter StreamWriter builder target
                             Result::Err stream_writer_error_with_writer failed StreamWriterErrorKind::WriteFailed
                 StreamWriterTargetKind::Stderr:
                     match stdio_write_fd_bytebuilder_prefix_result 2 &builder write_len:
                         Result::Ok _:
-                            Result::Ok StreamWriter byte_builder_with_len builder 0 target @stream_writer_noncopy_marker
+                            Result::Ok StreamWriter byte_builder_with_len builder 0 target
                         Result::Err _:
-                            let failed %StreamWriter StreamWriter builder target @stream_writer_noncopy_marker
+                            let failed %StreamWriter StreamWriter builder target
                             Result::Err stream_writer_error_with_writer failed StreamWriterErrorKind::WriteFailed
 
 //: ## drain_impl
-//: `drain_result` の互換 facade
+//: `drain_result` の[成功時/せいこうじ]は[戻/もど]り[値/ち]を、[失敗時/しっぱいじ]は[回収/かいしゅう]した `StreamWriter` を[返/かえ]す。
 pub fn drain_impl %impure fn StreamWriter StreamWriter \w:
     match drain_result w:
         Result::Ok next:
@@ -273,34 +305,43 @@ pub fn drain_impl %impure fn StreamWriter StreamWriter \w:
             stream_writer_error_recover_or_empty e
 
 //: ## reserve_result
-//: need byte [分/ぶん]の[空/あ]きを[確保/かくほ]する
+//: [次/つぎ]の[書/か]き[込/こ]みに[必要/ひつよう]な `need` バイトの[空/あ]きを[確保/かくほ]する。
+//: [要求量/ようきゅうりょう]が[負/ふ]の[場合/ばあい]と[容量/ようりょう]を[超/こ]える[場合/ばあい]は、[出力/しゅつりょく]を[行/おこな]わず `InvalidInput` を[返/かえ]す。
+//: [空/あ]きが[十分/じゅうぶん]なら O(1) で[完了/かんりょう]する。[不足時/ふそくじ]は[未出力/みしゅつりょく]の n バイトを O(n) で[出力/しゅつりょく]する。
 //:
-//: ### [注意/ちゅうい]
-//: - need が capacity を[超/こ]える case は[呼/よ]び[出/だ]し[側/がわ]で[避/さ]けてください。この[版/ばん]では buffer [拡張/かくちょう]ではなく flush を[選/えら]びます。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "AB"
 //: ```neplg2
-//:| #import "core/result" as *
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let reserved %StreamWriter unwrap_ok reserve_result w 1;
-//:| close reserved;
+//:| #import "core/result" as *
+//: fn main %impure fn void unit \void:
+//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
+//:     let ready unwrap_ok reserve_result write w "A" 4096
+//:     close write ready "B"
 //: ```
 pub fn reserve_result %impure fn StreamWriter impure fn i32 Result StreamWriter StreamWriterError \w\need:
     let target %StreamWriterTargetKind *get_ref &w "target";
     let builder %ByteBuilder get w "builder";
     let cap %i32 *get_ref &builder "cap";
     let write_len %i32 *get_ref &builder "len";
-    let required %i32 add write_len need;
     if:
-        le required cap
+        or lt need 0 gt need cap
         then:
-            Result::Ok StreamWriter builder target @stream_writer_noncopy_marker
+            let failed StreamWriter builder target
+            Result::Err stream_writer_error_with_writer failed StreamWriterErrorKind::InvalidInput
         else:
-            drain_result StreamWriter builder target @stream_writer_noncopy_marker
+            if:
+                le need sub cap write_len
+                then:
+                    Result::Ok StreamWriter builder target
+                else:
+                    drain_result StreamWriter builder target
 
 //: ## reserve_impl
-//: `reserve_result` の互換 facade
+//: `reserve_result` の[成功時/せいこうじ]は[戻/もど]り[値/ち]を、[失敗時/しっぱいじ]は[回収/かいしゅう]した `StreamWriter` を[返/かえ]す。
 pub fn reserve_impl %impure fn StreamWriter impure fn i32 StreamWriter \w\need:
     match reserve_result w need:
         Result::Ok next:
@@ -309,18 +350,20 @@ pub fn reserve_impl %impure fn StreamWriter impure fn i32 StreamWriter \w\need:
             stream_writer_error_recover_or_empty e
 
 //: ## push_u8_result
-//: 1 byte [追記/ついき]する
+//: 1 バイトの[空/あ]きを[確保/かくほ]し、`b` を[追記/ついき]する。[通常/つうじょう]は O(1) を[要/よう]する。
+//: バッファが[満杯/まんぱい]の[場合/ばあい]は `drain_result` が[先/さき]に[内容/ないよう]を[出力/しゅつりょく]する。
 //:
-//: ### [計算量/けいさんりょう]
-//: - [通常/つうじょう]は O(1) で、flush が[入/はい]ると O(len) です。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "A"
 //: ```neplg2
-//:| #import "core/result" as *
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let next %StreamWriter unwrap_ok push_u8_result w 65;
-//:| close next;
+//:| #import "core/result" as *
+//: fn main %impure fn void unit \void:
+//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
+//:     close unwrap_ok push_u8_result w 65
 //: ```
 pub fn push_u8_result %impure fn StreamWriter impure fn i32 Result StreamWriter StreamWriterError \w\b:
     match reserve_result w 1:
@@ -331,14 +374,14 @@ pub fn push_u8_result %impure fn StreamWriter impure fn i32 Result StreamWriter 
             let builder %ByteBuilder get w1 "builder";
             match byte_builder_push_u8 builder b:
                 Result::Ok next_builder:
-                    Result::Ok StreamWriter next_builder target @stream_writer_noncopy_marker
+                    Result::Ok StreamWriter next_builder target
                 Result::Err e:
                     let returned %ByteBuilder byte_builder_error_builder e
-                    let failed %StreamWriter StreamWriter returned target @stream_writer_noncopy_marker
+                    let failed %StreamWriter StreamWriter returned target
                     Result::Err stream_writer_error_with_writer failed StreamWriterErrorKind::AppendFailed
 
 //: ## push_u8_impl
-//: `push_u8_result` の互換 facade
+//: `push_u8_result` の[成功時/せいこうじ]は[戻/もど]り[値/ち]を、[失敗時/しっぱいじ]は[回収/かいしゅう]した `StreamWriter` を[返/かえ]す。
 pub fn push_u8_impl %impure fn StreamWriter impure fn i32 StreamWriter \w\b:
     match push_u8_result w b:
         Result::Ok next:
@@ -346,20 +389,26 @@ pub fn push_u8_impl %impure fn StreamWriter impure fn i32 StreamWriter \w\b:
         Result::Err e:
             stream_writer_error_recover_or_empty e
 
-//: ## push_newline_impl
-//: [改行/かいぎょう] `\n` を 1 byte [出力/しゅつりょく]する
+//: ## push_newline_result
+//: [改行/かいぎょう]を[表/あらわ]す 1 バイト（LF）を `push_u8_result` で[追記/ついき]する。
 //:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "\n"
 //: ```neplg2
-//:| #import "core/result" as *
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let next %StreamWriter unwrap_ok push_newline_result w;
-//:| close next;
+//:| #import "core/result" as *
+//: fn main %impure fn void unit \void:
+//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
+//:     close unwrap_ok push_newline_result w
 //: ```
 pub fn push_newline_result %impure fn StreamWriter Result StreamWriter StreamWriterError \w:
     push_u8_result w 10
 
+//: ## push_newline_impl
+//: `push_newline_result` の[成功時/せいこうじ]は[戻/もど]り[値/ち]を、[失敗時/しっぱいじ]は[回収/かいしゅう]した `StreamWriter` を[返/かえ]す。
 pub fn push_newline_impl %impure fn StreamWriter StreamWriter \w:
     match push_newline_result w:
         Result::Ok next:

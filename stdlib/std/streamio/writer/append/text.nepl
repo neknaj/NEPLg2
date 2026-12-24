@@ -1,49 +1,43 @@
 //: # streamio/writer/append/text
-//: `StreamWriter` へ `str` を byte 列として追記する helper
-//:
-//: ### [目的/もくてき]
-//: - writer state の flush/buffer 管理から、文字列 byte 走査の責務を分離します。
-//: - 文字列の内部表現へ raw pointer で入らず、`alloc/string` の byte access helper を通します。
+//: `str` の UTF-8 バイト[列/れつ]を `StreamWriter` に[追記/ついき]する。
 
 #indent 4
 
 #import "alloc/io/bytebuilder" as *
-#import "alloc/string" as *
-#import "alloc/string/byte_index" as *
 #import "core/field" as *
 #import "core/result" as *
 #import "std/streamio/writer/state" as *
-#import "core/math" as *
-#import "core/option" as *
 
 //: ## append_str_result
-//: `str` を buffered sink へ[追記/ついき]する
+//: `byte_builder_push_str` が[文字列/もじれつ]を[一括/いっかつ]で[複製/ふくせい]する。
+//: [失敗時/しっぱいじ]は `StreamWriterError` から[出力先/しゅつりょくさき]とバッファを[回収/かいしゅう]できる。
 //:
-//: ### [注意/ちゅうい]
-//: - `str` の raw byte 範囲は `ByteBuilder` 側の checked bulk append に委譲します。
-//: - 失敗時は writer owner を `StreamWriterError` に戻し、呼び出し側が cleanup や retry を選べるようにします。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: stdout: "文字列"
 //: ```neplg2
-//:| #import "core/result" as *
+//:| #entry main
+//:| #indent 4
+//:| #target std
 //:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let next %StreamWriter unwrap_ok append_str_result w "abc";
-//:| close next;
+//:| #import "core/result" as *
+//:| #import "std/streamio/writer/append/text" as *
+//: fn main %impure fn void unit \void:
+//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
+//:     close unwrap_ok append_str_result w "文字列"
 //: ```
 pub fn append_str_result %impure fn StreamWriter impure fn str Result StreamWriter StreamWriterError \w\s:
     let target %StreamWriterTargetKind *get_ref &w "target";
     let builder %ByteBuilder get w "builder";
     match byte_builder_push_str builder s:
         Result::Ok next_builder:
-            Result::Ok StreamWriter next_builder target @stream_writer_noncopy_marker
+            Result::Ok StreamWriter next_builder target
         Result::Err e:
             let returned %ByteBuilder byte_builder_error_builder e
-            let failed %StreamWriter StreamWriter returned target @stream_writer_noncopy_marker
+            let failed %StreamWriter StreamWriter returned target
             Result::Err stream_writer_error_with_writer failed StreamWriterErrorKind::AppendFailed
 
 //: ## append_str_impl
-//: `append_str_result` の互換 facade
+//: `append_str_result` の[成功時/せいこうじ]は[戻/もど]り[値/ち]を、[失敗時/しっぱいじ]は[回収/かいしゅう]した `StreamWriter` を[返/かえ]す。
 pub fn append_str_impl %impure fn StreamWriter impure fn str StreamWriter \w\s:
     match append_str_result w s:
         Result::Ok next:

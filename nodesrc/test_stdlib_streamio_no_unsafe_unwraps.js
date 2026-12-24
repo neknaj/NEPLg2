@@ -248,7 +248,7 @@ assert.match(
 
 assert.match(
     code,
-    /fn\s+push_u8_result\s+<\(StreamWriter,i32\)\*>Result<StreamWriter,StreamWriterError>>\s+\(w,\s*b\):[\s\S]*reserve_result\s+w\s+1[\s\S]*match\s+byte_builder_push_u8\s+builder\s+b:[\s\S]*Result::Ok\s+next_builder:[\s\S]*Result::Ok\s+StreamWriter\s+next_builder\s+target\s+@stream_writer_noncopy_marker[\s\S]*Result::Err\s+e:[\s\S]*byte_builder_error_builder\s+e[\s\S]*stream_writer_error_with_writer\s+failed\s+StreamWriterErrorKind::AppendFailed/,
+    /fn\s+push_u8_result\s+<\(StreamWriter,i32\)\*>Result<StreamWriter,StreamWriterError>>\s+\(w,\s*b\):[\s\S]*reserve_result\s+w\s+1[\s\S]*match\s+byte_builder_push_u8\s+builder\s+b:[\s\S]*Result::Ok\s+next_builder:[\s\S]*Result::Ok\s+StreamWriter\s+next_builder\s+target\s+Result::Err\s+e:[\s\S]*byte_builder_error_builder\s+e[\s\S]*stream_writer_error_with_writer\s+failed\s+StreamWriterErrorKind::AppendFailed/,
     'push_u8_result must delegate byte storage and length advance to ByteBuilder while preserving the writer owner on failure',
 );
 assert.match(
