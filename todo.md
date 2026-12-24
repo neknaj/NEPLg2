@@ -112,3 +112,4 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - セルフホスト版で `linear enum` の型情報と所有権の移動を検査する。`tests/compiler/linear.n.md` の誤受理 30 例と誤拒否 5 例を解消し、診断位置と実行結果を照合する。
 - `StreamWriter` の未処理のエラーと出力先を検出する。利用例をパイプと型から選択する関数に移行する。
 - Linux のファイル属性取得とディレクトリ列挙を実装し、WASI と共通の入出力例で検査する。
+- LLVM 版で線形メモリを必要とするプログラムについて、配列長、確保量、範囲検査の上限を同じ設定から決定し、小容量の RAM で検査する。

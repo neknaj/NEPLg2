@@ -303,6 +303,7 @@ pub fn emit_ll_from_module_for_target_with_test_mode_and_source_map(
     }
 
     emit_required_externs(&prepared, &mut out, &mut emitted_functions);
+    emit_alloc_alias_if_needed(&mut out);
     let final_out = deduplicate_overloaded_llvm_symbols(out.as_str());
     if minify {
         Ok(minify_ll_text(&final_out))
@@ -817,14 +818,47 @@ struct LlValue {
     repr: String,
 }
 
+/// 関数値の番号と線形メモリの使用状況をモジュール単位で共有する。
+struct ModuleLowering {
+    function_ids: BTreeMap<String, i32>,
+    memory_global: &'static str,
+    alloc_symbol: String,
+    uses_memory: bool,
+    uses_allocator: bool,
+}
+
+impl ModuleLowering {
+    fn new(sigs: &BTreeMap<String, FnSig>, allocator: Option<&str>, out: &str) -> Self {
+        let function_ids = sigs
+            .keys()
+            .enumerate()
+            .map(|(index, name)| (name.clone(), index as i32 + 1))
+            .collect();
+        let memory_global = if allocator.is_some() || has_linear_memory(out) {
+            "@__nepl_mem"
+        } else {
+            "@__nepl_fallback_mem"
+        };
+        Self {
+            function_ids,
+            memory_global,
+            alloc_symbol: ll_symbol(allocator.unwrap_or("__nepl_fallback_alloc")),
+            uses_memory: false,
+            uses_allocator: false,
+        }
+    }
+}
+
+fn has_linear_memory(out: &str) -> bool {
+    out.lines().any(|line| line.trim_start().starts_with("@__nepl_mem ="))
+}
+
 struct LowerCtx<'a> {
     function_name: &'a str,
     sigs: &'a BTreeMap<String, FnSig>,
-    function_ids: BTreeMap<String, i32>,
+    module: &'a mut ModuleLowering,
     reachable: &'a BTreeSet<String>,
     strings: &'a [String],
-    memory_global: &'a str,
-    alloc_symbol: &'a str,
     out: String,
     tmp_seq: usize,
     label_seq: usize,
@@ -837,23 +871,14 @@ impl<'a> LowerCtx<'a> {
         sigs: &'a BTreeMap<String, FnSig>,
         reachable: &'a BTreeSet<String>,
         strings: &'a [String],
-        memory_global: &'a str,
-        alloc_symbol: &'a str,
+        module: &'a mut ModuleLowering,
     ) -> Self {
-        let mut function_ids = BTreeMap::new();
-        let mut next_id = 1i32;
-        for name in sigs.keys() {
-            function_ids.insert(name.clone(), next_id);
-            next_id += 1;
-        }
         Self {
             function_name,
             sigs,
-            function_ids,
             reachable,
             strings,
-            memory_global,
-            alloc_symbol,
+            module,
             out: String::new(),
             tmp_seq: 0,
             label_seq: 0,
@@ -874,12 +899,13 @@ impl<'a> LowerCtx<'a> {
     }
 
     fn emit_alloc_call(&mut self, size: i64) -> String {
+        self.module.uses_allocator = true;
         // 大きさが 0 の集成型にも、確保失敗と区別できるアドレスを与える。
         let size = if size == 0 { 1 } else { size };
         let ptr = self.next_tmp();
         self.push_line(&format!(
             "  {} = call i32 {}(i32 {})",
-            ptr, self.alloc_symbol, size
+            ptr, self.module.alloc_symbol, size
         ));
         let adjusted = self.next_tmp();
         let valid = self.next_tmp();
@@ -954,16 +980,17 @@ impl<'a> LowerCtx<'a> {
     }
 
     fn function_id_of(&self, name: &str) -> Option<i32> {
-        self.function_ids.get(name).copied()
+        self.module.function_ids.get(name).copied()
     }
 
     fn linear_i8_ptr_from_i32(&mut self, offset_i32: &str) -> String {
+        self.module.uses_memory = true;
         let idx_i64 = self.next_tmp();
         let ptr_i8 = self.next_tmp();
         self.push_line(&format!("  {} = zext i32 {} to i64", idx_i64, offset_i32));
         self.push_line(&format!(
             "  {} = getelementptr [67108864 x i8], [67108864 x i8]* {}, i64 0, i64 {}",
-            ptr_i8, self.memory_global, idx_i64
+            ptr_i8, self.module.memory_global, idx_i64
         ));
         ptr_i8
     }
@@ -1102,34 +1129,15 @@ fn try_lower_entry_from_hir(
         });
     };
 
-    let mut sigs = collect_hir_signatures(types, hir);
+    let sigs = collect_hir_signatures(types, hir);
     let alloc_helper_symbol = allocator_symbol(types, hir);
-    let mut backend_reachable_set = prepared.reachable_set.clone();
-    if let Some(helper_name) = alloc_helper_symbol {
-        extend_hir_reachable_from(
-            hir,
-            core::iter::once(String::from(helper_name)),
-            &mut backend_reachable_set,
-        );
-    } else {
-        emit_fallback_linear_memory_runtime(out);
-    }
-    let alloc_symbol = ll_symbol(alloc_helper_symbol.unwrap_or("__nepl_fallback_alloc"));
-    // 組み込みの load、store と core/mem/raw は同じ線形メモリを参照する。
-    let memory_global = if out.lines().any(|line| line.trim_start().starts_with("@__nepl_mem =")) {
-        "@__nepl_mem"
-    } else if alloc_helper_symbol.is_some() {
-        out.push_str("@__nepl_mem = internal global [67108864 x i8] zeroinitializer, align 16\n");
-        "@__nepl_mem"
-    } else {
-        "@__nepl_fallback_mem"
-    };
+    let mut lowering = ModuleLowering::new(&sigs, alloc_helper_symbol, out);
 
     if !prepared.reachable_set.is_empty() {
         out.push('\n');
     }
 
-    for name in &backend_reachable_set {
+    for name in &prepared.reachable_set {
         if emitted_functions.iter().any(|n| n == name) {
             continue;
         }
@@ -1189,9 +1197,8 @@ fn try_lower_entry_from_hir(
                     &types,
                     &hir,
                     &sigs,
-                    &backend_reachable_set,
-                    memory_global,
-                    &alloc_symbol,
+                    &prepared.reachable_set,
+                    &mut lowering,
                     func,
                     block,
                 )?;
@@ -1223,20 +1230,18 @@ fn try_lower_entry_from_hir(
         );
         emitted_functions.push(String::from("main"));
     }
-    if llvm_output_mentions_symbol(out, "alloc") && !llvm_output_has_function(out, "alloc") {
-        if !llvm_output_has_function(out, "__nepl_fallback_alloc") {
-            emit_fallback_linear_memory_runtime(out);
-        }
-        out.push_str("define i32 @alloc(i32 %size) {\nentry:\n");
-        out.push_str("  %0 = call i32 @__nepl_fallback_alloc(i32 %size)\n");
-        out.push_str("  ret i32 %0\n}\n\n");
-        if !emitted_functions.iter().any(|n| n == "alloc") {
-            emitted_functions.push(String::from("alloc"));
-        }
-    }
 
-    // suppress unused warning when future passes extend signature synthesis
-    sigs.clear();
+    // 到達可能な式だけが線形メモリや確保関数を必要とする。LLVM の最適化を無効にしても
+    // スカラー演算だけのモジュールにはヒープを配置しない。
+    if lowering.uses_memory && !has_linear_memory(out) {
+        out.push_str(&format!(
+            "{} = internal global [67108864 x i8] zeroinitializer, align 16\n",
+            lowering.memory_global
+        ));
+    }
+    if lowering.uses_allocator && alloc_helper_symbol.is_none() {
+        emit_fallback_allocator(out);
+    }
     Ok(resolved_entry.clone())
 }
 
@@ -1371,10 +1376,7 @@ fn emit_base_alias_to_mangled(
     true
 }
 
-fn emit_fallback_linear_memory_runtime(out: &mut String) {
-    out.push_str(
-        "@__nepl_fallback_mem = internal global [67108864 x i8] zeroinitializer, align 16\n",
-    );
+fn emit_fallback_allocator(out: &mut String) {
     out.push_str("@__nepl_fallback_heap = internal global i32 16, align 4\n");
     out.push_str("define internal i32 @__nepl_fallback_alloc(i32 %size) {\n");
     out.push_str("entry:\n");
@@ -1411,10 +1413,22 @@ fn find_mangled_signature_separator(name: &str) -> Option<usize> {
     None
 }
 
-fn llvm_output_mentions_symbol(out: &str, sym: &str) -> bool {
-    let plain = format!("@{}(", sym);
-    let quoted = format!("@\"{}\"(", sym);
-    out.contains(plain.as_str()) || out.contains(quoted.as_str())
+/// 生の LLVM IR から呼び出す alloc は、明示した外部関数や定義を優先する。
+fn emit_alloc_alias_if_needed(out: &mut String) {
+    if !out.contains("@alloc") && !out.contains("@\"alloc\"") {
+        return;
+    }
+    if !out.lines().any(|line| crate::effects::llvm_direct_callee(line).as_deref() == Some("alloc"))
+        || llvm_output_has_function(out, "alloc")
+    {
+        return;
+    }
+    if !llvm_output_has_function(out, "__nepl_fallback_alloc") {
+        emit_fallback_allocator(out);
+    }
+    out.push_str("define i32 @alloc(i32 %size) {\nentry:\n");
+    out.push_str("  %0 = call i32 @__nepl_fallback_alloc(i32 %size)\n");
+    out.push_str("  ret i32 %0\n}\n\n");
 }
 
 fn collect_hir_signatures(types: &TypeCtx, module: &HirModule) -> BTreeMap<String, FnSig> {
@@ -1443,142 +1457,12 @@ fn collect_hir_signatures(types: &TypeCtx, module: &HirModule) -> BTreeMap<Strin
     out
 }
 
-fn insert_hir_reachable_name(out: &mut BTreeSet<String>, name: String) {
-    if let Some(sep) = find_mangled_signature_separator(name.as_str()) {
-        out.insert(String::from(&name[..sep]));
-    }
-    out.insert(name);
-}
-
-fn extend_hir_reachable_from<I>(module: &HirModule, roots: I, out: &mut BTreeSet<String>)
-where
-    I: IntoIterator<Item = String>,
-{
-    let mut function_map: BTreeMap<String, &HirFunction> = BTreeMap::new();
-    for f in &module.functions {
-        function_map.insert(f.name.clone(), f);
-    }
-    let mut stack = roots.into_iter().collect::<Vec<_>>();
-    let mut visited = BTreeSet::new();
-    while let Some(name) = stack.pop() {
-        if !visited.insert(name.clone()) {
-            continue;
-        }
-        insert_hir_reachable_name(out, name.clone());
-        let Some(func) = function_map.get(name.as_str()) else {
-            continue;
-        };
-        collect_hir_called_functions_from_body(&func.body, &mut stack);
-    }
-}
-
-fn collect_hir_called_functions_from_body(body: &HirBody, stack: &mut Vec<String>) {
-    match body {
-        HirBody::Block(block) => collect_hir_called_functions_from_block(block, stack),
-        HirBody::Wasm(_) => {}
-        HirBody::LlvmIr(block) => {
-            for line in &block.lines {
-                collect_hir_called_functions_from_llvm_line(line.as_str(), stack);
-            }
-        }
-    }
-}
-
-fn collect_hir_called_functions_from_llvm_line(line: &str, stack: &mut Vec<String>) {
-    let mut rest = line;
-    while let Some(at_idx) = rest.find('@') {
-        let after_at = &rest[at_idx + 1..];
-        let Some(open_idx) = after_at.find('(') else {
-            break;
-        };
-        let mut name = after_at[..open_idx].trim();
-        if name.starts_with('"') && name.ends_with('"') && name.len() >= 2 {
-            name = &name[1..name.len() - 1];
-        }
-        if !name.is_empty() {
-            stack.push(String::from(name));
-        }
-        rest = &after_at[open_idx + 1..];
-    }
-}
-
-fn collect_hir_called_functions_from_block(block: &HirBlock, stack: &mut Vec<String>) {
-    for line in &block.lines {
-        collect_hir_called_functions_from_expr(&line.expr, stack);
-    }
-}
-
-fn collect_hir_called_functions_from_expr(expr: &HirExpr, stack: &mut Vec<String>) {
-    match &expr.kind {
-        HirExprKind::Call { callee, args } => {
-            if let FuncRef::User(name, _, _) = callee {
-                stack.push(name.clone());
-            }
-            for arg in args {
-                collect_hir_called_functions_from_expr(arg, stack);
-            }
-        }
-        HirExprKind::CallIndirect { callee, args, .. } => {
-            collect_hir_called_functions_from_expr(callee, stack);
-            for arg in args {
-                collect_hir_called_functions_from_expr(arg, stack);
-            }
-        }
-        HirExprKind::If {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            collect_hir_called_functions_from_expr(cond, stack);
-            collect_hir_called_functions_from_expr(then_branch, stack);
-            collect_hir_called_functions_from_expr(else_branch, stack);
-        }
-        HirExprKind::While { cond, body } => {
-            collect_hir_called_functions_from_expr(cond, stack);
-            collect_hir_called_functions_from_expr(body, stack);
-        }
-        HirExprKind::Match { scrutinee, arms } => {
-            collect_hir_called_functions_from_expr(scrutinee, stack);
-            for arm in arms {
-                collect_hir_called_functions_from_expr(&arm.body, stack);
-            }
-        }
-        HirExprKind::Block(block) => collect_hir_called_functions_from_block(block, stack),
-        HirExprKind::Let { value, .. }
-        | HirExprKind::Set { value, .. }
-        | HirExprKind::AddrOf(value)
-        | HirExprKind::Deref(value) => collect_hir_called_functions_from_expr(value, stack),
-        HirExprKind::EnumConstruct { payload, .. } => {
-            if let Some(payload) = payload {
-                collect_hir_called_functions_from_expr(payload, stack);
-            }
-        }
-        HirExprKind::StructConstruct { fields, .. }
-        | HirExprKind::TupleConstruct { items: fields }
-        | HirExprKind::Intrinsic { args: fields, .. } => {
-            for field in fields {
-                collect_hir_called_functions_from_expr(field, stack);
-            }
-        }
-        HirExprKind::LiteralI32(_)
-        | HirExprKind::LiteralF32(_)
-        | HirExprKind::LiteralBool(_)
-        | HirExprKind::LiteralStr(_)
-        | HirExprKind::Unit
-        | HirExprKind::Var(_)
-        | HirExprKind::FnValue(_)
-        | HirExprKind::MemoizedFunctionValue(_)
-        | HirExprKind::Drop { .. } => {}
-    }
-}
-
 fn lower_hir_function(
     types: &TypeCtx,
     module: &HirModule,
     sigs: &BTreeMap<String, FnSig>,
     reachable: &BTreeSet<String>,
-    memory_global: &str,
-    alloc_symbol: &str,
+    lowering: &mut ModuleLowering,
     func: &HirFunction,
     block: &HirBlock,
 ) -> Result<String, LlvmCodegenError> {
@@ -1594,8 +1478,7 @@ fn lower_hir_function(
         sigs,
         reachable,
         &module.string_literals,
-        memory_global,
-        alloc_symbol,
+        lowering,
     );
     let mut params = Vec::new();
     for (idx, p) in func.params.iter().enumerate() {
@@ -3396,6 +3279,51 @@ mod tests {
             .any(|d| matches!(d.severity, Severity::Error));
         assert!(!has_error, "parse diagnostics: {:?}", parsed.diagnostics);
         parsed.module.expect("module should parse")
+    }
+
+    #[test]
+    fn scalar_entry_omits_linear_memory_and_unreachable_allocator() {
+        for helper in ["", "fn alloc_raw %fn i32 i32 \\n:\n    n\n"] {
+            let src = format!(
+                "#target llvm\n#no_prelude\n#entry main\n{helper}fn id %fn i32 i32 \\x:\n    x\nfn main %fn void i32 \\void:\n    id 579\n"
+            );
+            let ll = emit_ll_from_module(&parse_module(&src)).unwrap();
+            assert!(llvm_output_has_function(&ll, "main"), "{ll}");
+            assert!(!ll.contains("__nepl_fallback"), "{ll}");
+            assert!(!ll.contains("67108864 x i8"), "{ll}");
+            assert!(!ll.contains("alloc_raw"), "{ll}");
+        }
+    }
+
+    #[test]
+    fn aggregate_entry_uses_exactly_one_linear_memory_and_allocator() {
+        for helper in ["", "fn alloc_raw %fn i32 i32 \\n:\n    16\n"] {
+            let src = format!(
+                "#target llvm\n#no_prelude\n#entry main\n{helper}struct Boxed:\n    n %i32\nfn main %fn void i32 \\void:\n    let b Boxed 579\n    b.n\n"
+            );
+            let ll = emit_ll_from_module(&parse_module(&src)).unwrap();
+            assert_eq!(ll.matches("global [67108864 x i8]").count(), 1, "{ll}");
+            assert_eq!(llvm_output_has_function(&ll, "__nepl_fallback_alloc"), helper.is_empty(), "{ll}");
+            assert_eq!(ll.contains("alloc_raw"), !helper.is_empty(), "{ll}");
+        }
+    }
+
+    #[test]
+    fn raw_alloc_call_uses_a_declared_provider_or_one_fallback() {
+        let call = "  %ptr = call i32 @\"alloc\" (i32 4)\n";
+        let mut comment = format!("; {call}");
+        emit_alloc_alias_if_needed(&mut comment);
+        assert!(!llvm_output_has_function(&comment, "alloc"));
+
+        let mut external = format!("declare i32 @alloc(i32)\n{call}");
+        emit_alloc_alias_if_needed(&mut external);
+        assert!(!external.contains("__nepl_fallback"));
+
+        let mut local = String::from(call);
+        emit_alloc_alias_if_needed(&mut local);
+        emit_alloc_alias_if_needed(&mut local);
+        assert_eq!(local.matches("define i32 @alloc(").count(), 1, "{local}");
+        assert_eq!(local.matches("define internal i32 @__nepl_fallback_alloc(").count(), 1);
     }
 
     #[test]

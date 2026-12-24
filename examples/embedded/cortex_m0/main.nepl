@@ -1,0 +1,8 @@
+#entry main
+#indent 4
+#target llvm
+#no_prelude
+#import "core/math/i32/arith" as *
+
+fn main %fn void i32 \void:
+    add 123 456
