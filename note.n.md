@@ -169366,3 +169366,10 @@ F5nxn registered side-edge sliceでは、F5nxm streaming Copy geometryを`metric
 - `plan.md` は複行文字列で行末までの本文を保持すると定める。Rust 版の字句解析器は `##: https://example.org/a` を `https:` で切り、文字列中のバックスラッシュに続く「あ」でパニックになる。JSON と HTML のエスケープ処理では UTF-8 の途中を切り出すため `AあB` が 2 バイトになる。いずれも現行の Web 版で再現した。添字の検査対象と読み出し対象の対応、LLVM の境界値、未保存の依存文書の扱いは静的な指摘である。
 - 同じ `add` の整数リテラルを編集したとき、コンパイル時間の中央値は `core/math/i32/arith` で 5.22 ms、`core/math` で 72.14 ms だった。JSON の配列構築は追加のたびに本文を二度コピーする。計測条件、再現例、改善案は Wiki に記載した。Verus による形式検証は未導入である。
 - `web` の TypeScript を 5.9.3 から 7.1.2 に更新し、使っていない `baseUrl` を削除した。ロックファイルからの再導入、Web と nodesrc の型検査、repo_metrics.ts の型検査、trunk build が通過した。nodesrc/cli.js の Playground エディタテストは出力 JSON で 13 件中 13 件の成功を確認した。全件テスト、ブラウザ、GUI の実機動作、CI は未確認である。
+
+# 2026-12-24 NEPLg2.1 の文字列の字句解析
+
+- `plan.md` の複行文字列の規定に従い、Rust 版の字句解析器はコメントを探す前に `##:` 行を識別する。URL の `//`、`//:`、`///`、末尾空白を本文に保持する。修正前は URL の `//` 以降の違いがコンパイル結果のキャッシュキーにも反映されなかった。
+- 単行文字列の無効なエスケープでは、バックスラッシュに続く Unicode スカラー値を一つ消費する。診断範囲はその文字の末尾までとし、次の文字から解析を再開する。
+- 修正前に Rust の回帰テスト 3 件と Web 版の URL の例で失敗を確認した。修正後は `cargo test --locked -p nepl-core --test lexer` 5 件、`trunk build`、`nodesrc/test_selfhost_lexer_rust_parity.js` 3 例、`nodesrc/cli.js` のエディタテスト 13 件が通過した。出力 JSON も確認した。
+- Node.js 上で Web 版の同一セッションに `https://one`、`https://two`、`https://two` を含むプログラムを順に渡し、生成した Wasm が末尾の空白と次行の `//: 本文` を含む各文字列を返すこと、3 回目だけキャッシュを使うことを確認した。セルフホスト版の実行は未検証である。JSON と HTML のエスケープ処理の問題は残っている。

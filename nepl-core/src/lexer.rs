@@ -189,10 +189,16 @@ pub fn lex(file_id: FileId, src: &str) -> LexResult {
 
 impl LexState {
     fn process_line(&mut self, line: &str, line_start: usize) {
-        // Handle DocComments before stripping them
+        // Everything after the mlstr marker is literal, including comment markers.
+        let mlstr_body = line.trim_start().strip_prefix("##:");
+        let comment_start = if mlstr_body.is_some() {
+            None
+        } else {
+            find_comment_start(line)
+        };
         let mut doc_comment: Option<String> = None;
         let mut doc_comment_start: Option<usize> = None;
-        let content_owned = match find_comment_start(line) {
+        let content = match comment_start {
             Some(idx) => {
                 let text_after = &line[idx..];
                 if let Some(prefix_len) = doc_comment_prefix_len(text_after) {
@@ -203,11 +209,10 @@ impl LexState {
                     doc_comment = Some(doc_text.to_string());
                     doc_comment_start = Some(idx);
                 }
-                line[..idx].to_string()
+                &line[..idx]
             }
-            None => line.to_string(),
+            None => line,
         };
-        let content = content_owned.as_str();
 
         // Comment-only doc lines still participate in indentation so they can
         // attach to the following item at the correct block depth.
@@ -283,8 +288,7 @@ impl LexState {
             }
         }
         let actual_indent = width;
-        let rest_owned = content[idx..].to_string();
-        let rest = rest_owned.as_str();
+        let rest = &content[idx..];
 
         // Handle raw block short-circuit (#wasm / #llvmir)
         let mut in_wasm = false;
@@ -341,7 +345,7 @@ impl LexState {
 
         let rest_trim = rest.trim_start();
         let mut directive_text: Option<String> = None;
-        if !in_wasm && !in_llvmir {
+        if !in_wasm && !in_llvmir && mlstr_body.is_none() {
             if rest_trim.starts_with('#') {
                 directive_text = Some(rest_trim.to_string());
             } else if let Some(after_pub) = rest_trim.strip_prefix("pub") {
@@ -384,8 +388,7 @@ impl LexState {
                 }
             }
         }
-        let is_mlstr_line = !in_wasm && !in_llvmir && rest_trim.starts_with("##:");
-        let is_directive = !in_wasm && !in_llvmir && !is_mlstr_line && directive_text.is_some();
+        let is_directive = directive_text.is_some();
 
         if is_directive && !allow_indent {
             let current_indent = *self.indent_stack.last().unwrap();
@@ -427,15 +430,13 @@ impl LexState {
                 line_offset,
                 content.len(),
             );
-        } else if is_mlstr_line {
-            let mut text = rest_trim.strip_prefix("##:").unwrap().to_string();
-            if let Some(stripped) = text.strip_prefix(' ') {
-                text = stripped.to_string();
-            }
+        } else if let Some(body) = mlstr_body {
+            let text = body.strip_prefix(' ').unwrap_or(body);
             let end = line_start + content.len();
-            self.push_token(TokenKind::MlstrLine(text), line_offset, end);
+            self.push_token(TokenKind::MlstrLine(text.to_string()), line_offset, end);
         } else {
             self.lex_regular(rest, line_offset);
+            self.expect_indent = content.trim_end().ends_with(':');
         }
 
         let newline_pos = line_start + content.len();
@@ -443,10 +444,6 @@ impl LexState {
             kind: TokenKind::Newline,
             span: Span::new(self.file_id, newline_pos as u32, newline_pos as u32),
         });
-
-        if !in_wasm && !in_llvmir && !is_directive && content.trim_end().ends_with(':') {
-            self.expect_indent = true;
-        }
     }
 
     fn adjust_indent(&mut self, indent: usize, line_start: usize, skip_width_check: bool) {
@@ -870,54 +867,44 @@ impl LexState {
                                 i += 1;
                                 break;
                             }
-                            b'\\' if i + 1 < bytes.len() => {
-                                let esc = bytes[i + 1];
-                                if esc == b'x' {
-                                    if i + 3 < bytes.len() {
-                                        if let (Some(h1), Some(h2)) =
-                                            (hex_val(bytes[i + 2]), hex_val(bytes[i + 3]))
-                                        {
-                                            let value = (h1 << 4) | h2;
-                                            buf.push(value as char);
-                                            i += 4;
-                                            continue;
-                                        }
+                            b'\\' => {
+                                let escape_start = i;
+                                i += 1;
+                                // Recovery must leave both the cursor and diagnostic on UTF-8 boundaries.
+                                let Some(esc) = text[i..].chars().next() else {
+                                    break;
+                                };
+                                i += esc.len_utf8();
+                                if esc == 'x' && i + 1 < bytes.len() {
+                                    if let (Some(h1), Some(h2)) =
+                                        (hex_val(bytes[i]), hex_val(bytes[i + 1]))
+                                    {
+                                        buf.push(((h1 << 4) | h2) as char);
+                                        i += 2;
+                                        continue;
                                     }
-                                    self.diagnostics.push(lexer_error(
-                                        LexerDiagnosticCode::StringInvalidEscape,
-                                        "invalid escape in string literal",
-                                        Span::new(
-                                            self.file_id,
-                                            (offset + i) as u32,
-                                            (offset + i + 2) as u32,
-                                        ),
-                                    ));
-                                    buf.push('x');
-                                    i += 2;
-                                    continue;
                                 }
                                 let ch = match esc {
-                                    b'n' => '\n',
-                                    b'r' => '\r',
-                                    b't' => '\t',
-                                    b'\\' => '\\',
-                                    b'"' => '"',
-                                    b'0' => '\0',
+                                    'n' => '\n',
+                                    'r' => '\r',
+                                    't' => '\t',
+                                    '\\' => '\\',
+                                    '"' => '"',
+                                    '0' => '\0',
                                     other => {
                                         self.diagnostics.push(lexer_error(
                                             LexerDiagnosticCode::StringInvalidEscape,
                                             "invalid escape in string literal",
                                             Span::new(
                                                 self.file_id,
+                                                (offset + escape_start) as u32,
                                                 (offset + i) as u32,
-                                                (offset + i + 2) as u32,
                                             ),
                                         ));
-                                        other as char
+                                        other
                                     }
                                 };
                                 buf.push(ch);
-                                i += 2;
                             }
                             _ => {
                                 if let Some(ch) = text[i..].chars().next() {

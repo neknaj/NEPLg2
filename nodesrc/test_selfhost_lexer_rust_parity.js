@@ -111,6 +111,15 @@ fn main %fn void i32 \\void:
         ],
     },
     {
+        id: 'mlstr_url_and_trailing_spaces',
+        source: '##: https://a  \r\n',
+        expected: [
+            tok('MlstrLine', 0, 15, 'https://a  '),
+            tok('Newline', 15, 15),
+            tok('Eof', 17, 17),
+        ],
+    },
+    {
         id: 'doc_mlstr_and_raw_blocks',
         source: `//: doc
 ##: text
