@@ -1,6 +1,5 @@
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use crate::diagnostic_codes::TypeDiagnosticCode;
@@ -108,11 +107,33 @@ impl<'a> BlockChecker<'a> {
             });
         }
 
-        let name = match &func.expr.kind {
-            HirExprKind::Var(n) => n.clone(),
-            _ => "_".to_string(),
+        let HirExprKind::Var(name) = &func.expr.kind else {
+            self.diagnostics.push(type_error(
+                TypeDiagnosticCode::AssignmentUndefinedVariable,
+                "expected a variable as the assignment target",
+                func.expr.span,
+            ));
+            return None;
         };
-        if let Some(b) = self.env.lookup_mut(&name) {
+        if name == "_" && matches!(assign, AssignKind::Let) {
+            return Some(StackEntry {
+                ty: self.ctx.unit(),
+                expr: HirExpr {
+                    ty: self.ctx.unit(),
+                    kind: HirExprKind::Let {
+                        name: super::model::local_name(name, func.expr.span),
+                        mutable: false,
+                        value: Box::new(args[0].expr.clone()),
+                    },
+                    span: func.expr.span,
+                },
+                type_args: Vec::new(),
+                assign: None,
+                explicit_function_ref: false,
+                auto_call: true,
+            });
+        }
+        if let Some(b) = self.env.lookup_mut(name) {
             let b_ty = b.ty;
             let b_mut = b.mutable;
             let b_defined = b.defined;

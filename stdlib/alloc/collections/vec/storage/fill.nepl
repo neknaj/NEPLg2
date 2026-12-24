@@ -51,7 +51,7 @@
 //:| #import "core/result" as *
 //:| #import "core/field" as *
 //: fn main %impure fn void i32 \void:
-//:     let filled_result %Result Vec i32 StdErrorKind filled 3 7
+//:     let filled_result %Result Vec . StdErrorKind filled 3 7
 //:     match filled_result:
 //:         Result::Ok v:
 //:             let observed_len %i32 len &v
@@ -108,7 +108,7 @@ fn vec_filled_slot_store_initialized <.T: Copy> %fn &RegionToken .T fn i32 fn .T
 //:| #import "core/result" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let v %Vec i32 unwrap_ok filled 3 7
+//:     let v %Vec . unwrap_ok filled 3 7
 //:     let observed_len %i32 len &v
 //:     let observed_middle %i32:
 //:         match get &v 1:

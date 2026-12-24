@@ -27,7 +27,7 @@ pub(super) fn narrow_overload_candidates<'b>(
     current_effect: Effect,
     name: &str,
     mut candidates: Vec<OverloadCandidate<'b>>,
-) -> Result<OverloadCandidate<'b>, OverloadAmbiguityReason> {
+) -> Result<OverloadCandidate<'b>, OverloadAmbiguityReason<'b>> {
     let mut last_narrowing_stage = OverloadCandidateNarrowingStage::InitialCandidates;
     if candidates.len() > 1 && matches!(current_effect, Effect::Pure) {
         let pure_only: Vec<OverloadCandidate<'_>> = candidates
@@ -132,7 +132,7 @@ pub(super) fn narrow_overload_candidates<'b>(
     if candidates.len() > 1 {
         return Err(OverloadAmbiguityReason::after_stage(
             last_narrowing_stage,
-            candidates.len(),
+            candidates,
         ));
     }
 

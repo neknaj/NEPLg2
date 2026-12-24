@@ -111,17 +111,10 @@ impl Parser {
                 }
                 Some(Neplg21ParsedType { ty, grouped: false })
             }
-            TokenKind::Dot => {
-                let _ = self.next();
-                let ty = if let Some(TokenKind::Ident(name)) = self.peek_kind() {
-                    let name = name.clone();
-                    let _ = self.next();
-                    TypeExpr::Label(Some(name))
-                } else {
-                    TypeExpr::Label(None)
-                };
-                Some(Neplg21ParsedType { ty, grouped: false })
-            }
+            TokenKind::Dot => Some(Neplg21ParsedType {
+                ty: self.parse_type_label()?,
+                grouped: false,
+            }),
             TokenKind::LParen => {
                 self.next();
                 if self.consume_if(&TokenKind::RParen) {

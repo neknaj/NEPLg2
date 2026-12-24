@@ -114,13 +114,78 @@ fn take %fn bool i32 \x: 0";
     ] {
         let src = nested_overload_source(consumer, expression, "v");
         let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
-        assert!(
-            diagnostics
-                .iter()
-                .any(|d| { d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous) }),
-            "{expression}: {diagnostics:?}"
+        let errors = diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect::<Vec<_>>();
+        assert_eq!(errors.len(), 1, "{expression}: {diagnostics:?}");
+        let error = errors[0];
+        assert_eq!(
+            error.code,
+            DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous)
         );
+        let span = error.primary.span;
+        assert_eq!(&src[span.start as usize..span.end as usize], "read");
+        assert!(error.message.contains("2 definitions of `read`"));
+        assert!(error
+            .helps
+            .iter()
+            .any(|h| h.contains("let") && h.contains("%bool") && h.contains("%i32")));
+        assert_eq!(error.secondary.len(), 2, "{diagnostics:?}");
+        for label in &error.secondary {
+            assert_eq!(
+                &src[label.span.start as usize..label.span.end as usize],
+                "read"
+            );
+        }
     }
+}
+
+#[test]
+fn rejected_call_does_not_hide_an_independent_error() {
+    let src = nested_overload_source("", "%i32 read true\n    let other missing 1", "v");
+    let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+    let errors = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect::<Vec<_>>();
+    assert_eq!(errors.len(), 2, "{diagnostics:?}");
+    let rejected = errors
+        .iter()
+        .find(|d| d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadNoMatch))
+        .expect("expected a rejected call");
+    assert!(rejected.message.contains("`read`"));
+    assert!(rejected.notes.iter().any(|n| n.contains("`bool`")));
+    assert!(
+        rejected.secondary.iter().any(|l| l
+            .message
+            .as_deref()
+            .is_some_and(|m| m.contains("must return `i32`")))
+            || rejected
+                .notes
+                .iter()
+                .any(|n| n.contains("must return `i32`")),
+        "{diagnostics:?}"
+    );
+    assert!(errors.iter().any(|d| {
+        let span = d.primary.span;
+        &src[span.start as usize..span.end as usize] == "missing"
+    }));
+}
+
+#[test]
+fn ambiguous_call_labels_only_surviving_declarations() {
+    let src = nested_overload_source(r#"fn read %fn bool str \x: """#, "read 1", "0");
+    let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+    let error = diagnostics
+        .iter()
+        .find(|d| d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous))
+        .expect("expected ambiguity");
+    assert_eq!(error.secondary.len(), 2, "{diagnostics:?}");
+    assert!(error
+        .secondary
+        .iter()
+        .all(|label| !label.message.as_deref().unwrap().contains("str")));
 }
 
 #[test]
@@ -291,14 +356,26 @@ fn main <()->i32> ():
     0
 "#;
     let diagnostics = diagnostics_for_src_with_target(src, CompileTarget::Wasm);
+    let error = diagnostics
+        .iter()
+        .find(|d| d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous))
+        .expect("expected ambiguity");
     assert!(
-        diagnostics.iter().any(|d| {
-            d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous)
-                && d.message.contains("after")
-                && d.message.contains("candidates remain")
-        }),
-        "expected typed overload ambiguity reason, got {diagnostics:?}"
+        error.message.contains("2 definitions of `magic`"),
+        "{diagnostics:?}"
     );
+    let labels = error
+        .secondary
+        .iter()
+        .filter_map(|l| l.message.as_deref())
+        .collect::<Vec<_>>();
+    assert!(labels
+        .iter()
+        .any(|label| label.contains("magic %fn i32 bool")));
+    assert!(labels
+        .iter()
+        .any(|label| label.contains("magic %fn i32 i32")));
+    assert!(!error.message.contains("specificity"));
 }
 
 #[test]

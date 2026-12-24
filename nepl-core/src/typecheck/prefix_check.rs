@@ -659,6 +659,8 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
+        let diagnostics_start = self.diagnostics.len();
+        let mut annotation_labels = Vec::new();
         let mut dropped = false;
         let mut last_expr: Option<HirExpr> = None;
         let mut pipe_pending: Option<Vec<StackEntry>> = None;
@@ -686,8 +688,7 @@ impl<'a> BlockChecker<'a> {
                 let top = stack.last().unwrap();
                 // Do not apply to functions
                 if !matches!(this.ctx.get(top.ty), TypeKind::Function { .. }) {
-                    let sp = expectation.diagnostic_span(top.expr.span);
-                    this.apply_ascription(stack.as_mut_slice(), expectation.target(), sp);
+                    this.apply_ascription(stack.as_mut_slice(), expectation);
                     *pending = None;
                 }
             }
@@ -1534,7 +1535,9 @@ impl<'a> BlockChecker<'a> {
                     } => {
                         // Use current-scope lookup so `let` always creates a local binding
                         // (shadowing outer bindings) rather than reusing an outer binding.
-                        let ty = if let Some(b) = self.env.lookup_current_value(&name.name) {
+                        let ty = if name.name == "_" {
+                            self.ctx.fresh_var(None)
+                        } else if let Some(b) = self.env.lookup_current_value(&name.name) {
                             if b.no_shadow && b.span != name.span {
                                 self.diagnostics.push(resolve_error(
                                     ResolveDiagnosticCode::ShadowNoShadowViolation,
@@ -2065,7 +2068,12 @@ impl<'a> BlockChecker<'a> {
                     last_expr = Some(stack.last().unwrap().expr.clone());
                 }
                 PrefixItem::TypeAnnotation(ty_expr, span) => {
-                    let ty = type_from_expr(self.ctx, self.labels, ty_expr);
+                    let ty = super::type_expr::type_from_annotation(
+                        self.ctx,
+                        self.labels,
+                        ty_expr,
+                        &mut |ty, span| annotation_labels.push((ty, span)),
+                    );
                     // record target type and current stack depth; do NOT treat as an expression
                     pending_ascription =
                         Some(TypeExpectation::explicit_ascription(ty, stack.len(), *span));
@@ -2377,6 +2385,7 @@ impl<'a> BlockChecker<'a> {
                 self.reduce_calls(stack, &mut open_calls, pending_ascription);
             }
         }
+        self.check_annotation_labels(&annotation_labels, diagnostics_start);
         // Validate final stack depth. `let` is special-cased because its RHS
         // expression remains on stack until we lower to `HirExprKind::Let`.
         if leading_let {
@@ -2483,7 +2492,7 @@ impl<'a> BlockChecker<'a> {
                 let let_expr = HirExpr {
                     ty: self.ctx.unit(),
                     kind: HirExprKind::Let {
-                        name: name.name.clone(),
+                        name: super::model::local_name(&name.name, name.span),
                         mutable: *mutable,
                         value: Box::new(value_expr),
                     },

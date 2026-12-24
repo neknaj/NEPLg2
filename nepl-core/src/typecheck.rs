@@ -36,6 +36,7 @@ mod memo_call;
 mod model;
 mod name_lookup;
 mod overload_candidate;
+mod overload_diagnostic;
 mod overload_narrowing;
 mod overload_selection;
 mod prefix_check;

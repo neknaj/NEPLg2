@@ -59,6 +59,9 @@ impl<'a> BlockChecker<'a> {
         expected_last_ty: Option<TypeId>,
     ) -> Option<(HirBlock, Option<TypeId>)> {
         let old_effect = self.current_effect;
+        // Match arms pre-open the value scope for their pattern variables.
+        // Their type labels still belong to the arm's own block.
+        let label_mark = self.labels.mark();
 
         if new_scope {
             self.env.push_scope();
@@ -75,6 +78,9 @@ impl<'a> BlockChecker<'a> {
                     no_shadow,
                 })) = items.first()
                 {
+                    if name.name == "_" {
+                        continue;
+                    }
                     if let Some(blocked) = shadow_blocked_by_nonshadow(self.env, &name.name) {
                         self.diagnostics.push(resolve_error(
                             ResolveDiagnosticCode::ShadowNoShadowViolation,
@@ -576,6 +582,7 @@ impl<'a> BlockChecker<'a> {
             self.env.pop_scope();
         }
 
+        self.labels.restore(label_mark);
         self.current_effect = old_effect;
 
         Some((

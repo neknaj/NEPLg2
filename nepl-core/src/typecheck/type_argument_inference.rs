@@ -2,7 +2,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::types::{TypeCtx, TypeId, TypeKind};
+use crate::types::{TypeCtx, TypeId};
 
 use super::traits::infer_type_param_from_instantiated_pair;
 
@@ -36,19 +36,8 @@ impl TypeArgumentConstraint {
         Self { original, actual }
     }
 
-    fn infer_for_type_param(
-        self,
-        ctx: &TypeCtx,
-        target_tp: TypeId,
-        target_label: Option<&str>,
-    ) -> Option<TypeId> {
-        infer_type_param_from_instantiated_pair(
-            ctx,
-            self.original,
-            self.actual,
-            target_tp,
-            target_label,
-        )
+    fn infer_for_type_param(self, ctx: &TypeCtx, target_tp: TypeId) -> Option<TypeId> {
+        infer_type_param_from_instantiated_pair(ctx, self.original, self.actual, target_tp)
     }
 }
 
@@ -61,12 +50,18 @@ impl TypeArgumentConflict {
         }
     }
 
+    pub(super) fn explains(self, ctx: &TypeCtx, constraint: TypeArgumentConstraint) -> bool {
+        constraint
+            .infer_for_type_param(ctx, self.type_param)
+            .is_some_and(|ty| ctx.same_type(ty, self.second))
+    }
+
     pub(super) fn diagnostic_message(self, ctx: &TypeCtx) -> String {
         format!(
-            "type parameter {} has inconsistent constraints ({} vs {})",
-            ctx.type_to_string(self.type_param),
-            ctx.type_to_string(self.first),
-            ctx.type_to_string(self.second)
+            "type parameter `{}` would have to be both `{}` and `{}`",
+            crate::diagnostic::type_display::type_name(ctx, self.type_param),
+            crate::diagnostic::type_display::type_name(ctx, self.first),
+            crate::diagnostic::type_display::type_name(ctx, self.second)
         )
     }
 }
@@ -114,17 +109,9 @@ pub(super) fn resolve_type_arguments_from_constraints(
     }
 
     for (idx, tp) in type_params.iter().enumerate() {
-        let label = match ctx.get(ctx.resolve_id(*tp)) {
-            TypeKind::Var(v) => v.label.clone(),
-            _ => None,
-        };
         let mut inference = TypeArgumentInference::NoEvidence;
         for constraint in constraints.iter().copied() {
-            inference = inference.merge(
-                ctx,
-                constraint.infer_for_type_param(ctx, *tp, label.as_deref()),
-                *tp,
-            );
+            inference = inference.merge(ctx, constraint.infer_for_type_param(ctx, *tp), *tp);
         }
         match inference {
             TypeArgumentInference::NoEvidence => {}

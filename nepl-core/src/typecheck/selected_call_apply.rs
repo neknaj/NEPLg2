@@ -1,4 +1,5 @@
 use alloc::collections::BTreeMap;
+use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
@@ -136,6 +137,7 @@ impl<'a> BlockChecker<'a> {
             .map(|(_, _, result, _)| *result)
             .unwrap_or(c_result);
         let mut generic_constraints = Vec::new();
+        let mut argument_errors = Vec::new();
         if let Some(expectation) = expected_ret {
             let constraint = GenericCallConstraint::expected_result(
                 declared_result,
@@ -143,13 +145,12 @@ impl<'a> BlockChecker<'a> {
                 expectation,
                 span,
             );
-            if let Err(violation) = constraint.check(self.ctx) {
-                self.diagnostics.push(type_error(
-                    violation.diagnostic_code(),
-                    violation.message(),
-                    violation.span(),
-                ));
-                return None;
+            if constraint.check(self.ctx).is_err() {
+                self.diagnostics.push(constraint.error(self.ctx, name));
+                if let Some(snapshot) = &selected_type_snapshot {
+                    self.ctx.restore_type_var_bindings(snapshot);
+                }
+                return Some(self.failed_call_result(span));
             }
             generic_constraints.push(constraint);
         }
@@ -182,11 +183,7 @@ impl<'a> BlockChecker<'a> {
                 arg.expr.span,
             );
             if let Err(violation) = constraint.check(self.ctx) {
-                self.diagnostics.push(type_error(
-                    violation.diagnostic_code(),
-                    violation.message(),
-                    violation.span(),
-                ));
+                argument_errors.push((constraint, violation));
             }
             generic_constraints.push(constraint);
         }
@@ -211,11 +208,23 @@ impl<'a> BlockChecker<'a> {
                 resolved_args = resolution.resolved_args;
                 let has_conflicts = !resolution.conflicts.is_empty();
                 for conflict in resolution.conflicts {
-                    self.diagnostics.push(type_error(
+                    let mut error = type_error(
                         TypeDiagnosticCode::GenericConstraintConflict,
-                        conflict.diagnostic_message(self.ctx),
+                        format!("in `{name}`, {}", conflict.diagnostic_message(self.ctx)),
                         span,
-                    ));
+                    );
+                    for (constraint, violation) in &argument_errors {
+                        if conflict.explains(self.ctx, constraint.type_argument_constraint()) {
+                            error = error.with_secondary_label(
+                                violation.span(),
+                                Some(constraint.error(self.ctx, name).message),
+                            );
+                        }
+                    }
+                    argument_errors.retain(|(constraint, _)| {
+                        !conflict.explains(self.ctx, constraint.type_argument_constraint())
+                    });
+                    self.diagnostics.push(error);
                 }
                 if !has_conflicts && type_params.len() == resolved_args.len() {
                     if let Some((type_params, _, declared_result, _)) = declared_func_data.as_ref()
@@ -231,6 +240,9 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
+        for (constraint, _) in argument_errors {
+            self.diagnostics.push(constraint.error(self.ctx, name));
+        }
         if let Some(snapshot) = &selected_type_snapshot {
             self.ctx.restore_type_var_bindings(snapshot);
         }

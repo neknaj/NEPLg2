@@ -513,7 +513,7 @@ fn selfhost_literal_argument_string_quotes_valid %fn str fn i32 bool \lexeme\n:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
-fn selfhost_literal_argument_string_builder_error %fn str fn SelfhostSourceSpan SelfhostLiteralArgumentError \_builder_error\span:
+fn selfhost_literal_argument_string_builder_error %fn str fn SelfhostSourceSpan SelfhostLiteralArgumentError \_\span:
     selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringBuildFailed span
 
 //: selfhost_literal_argument_string_append_decode: string builder に 1 scalar を[追加/ついか]する

@@ -1,3 +1,6 @@
+use crate::diagnostic::type_display::type_name;
+use crate::diagnostic::Diagnostic;
+use alloc::format;
 use alloc::vec::Vec;
 
 use crate::diagnostic_codes::TypeDiagnosticCode;
@@ -36,15 +39,6 @@ impl GenericCallConstraintViolation {
             GenericCallConstraintViolation::Argument { .. } => TypeDiagnosticCode::ArgumentMismatch,
             GenericCallConstraintViolation::ExpectedResult { .. } => {
                 TypeDiagnosticCode::AnnotationMismatch
-            }
-        }
-    }
-
-    pub(super) fn message(self) -> &'static str {
-        match self {
-            GenericCallConstraintViolation::Argument { .. } => "argument type mismatch",
-            GenericCallConstraintViolation::ExpectedResult { .. } => {
-                "call result does not match expected type"
             }
         }
     }
@@ -95,7 +89,23 @@ impl GenericCallConstraint {
             .map_err(|_| self.violation())
     }
 
-    fn type_argument_constraint(self) -> TypeArgumentConstraint {
+    pub(super) fn error(self, ctx: &TypeCtx, name: &str) -> Diagnostic {
+        let violation = self.violation();
+        let parameter = type_name(ctx, self.instantiated);
+        let value = type_name(ctx, self.actual);
+        let message = match violation {
+            GenericCallConstraintViolation::Argument { index, .. } => format!(
+                "argument {} of `{name}` must have type `{parameter}`, found `{value}`",
+                index + 1
+            ),
+            GenericCallConstraintViolation::ExpectedResult { .. } => {
+                format!("`{name}` returns `{parameter}`, but this expression requires `{value}`")
+            }
+        };
+        super::diagnostics::type_error(violation.diagnostic_code(), message, violation.span())
+    }
+
+    pub(super) fn type_argument_constraint(self) -> TypeArgumentConstraint {
         match self.source {
             GenericCallConstraintSource::Argument { .. }
             | GenericCallConstraintSource::ExpectedResult { .. } => {

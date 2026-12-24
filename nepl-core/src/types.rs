@@ -177,6 +177,9 @@ pub struct EnumVariantInfo {
 #[derive(Debug)]
 pub struct TypeCtx {
     arena: Vec<TypeKind>,
+    /// Parameters chosen by the caller cannot be specialized while checking
+    /// their definition. An instantiation always has its own inference variables.
+    rigid_parameters: Vec<TypeId>,
     unit: TypeId,
     i32_ty: TypeId,
     u8_ty: TypeId,
@@ -235,6 +238,7 @@ impl Clone for TypeCtx {
     fn clone(&self) -> Self {
         Self {
             arena: self.arena.clone(),
+            rigid_parameters: self.rigid_parameters.clone(),
             unit: self.unit,
             i32_ty: self.i32_ty,
             u8_ty: self.u8_ty,
@@ -287,6 +291,7 @@ impl TypeCtx {
 
         Self {
             arena,
+            rigid_parameters: Vec::new(),
             unit,
             i32_ty,
             u8_ty,
@@ -435,6 +440,22 @@ impl TypeCtx {
     /// `TypeId` そのものを cache key に入れず、arena 内の型を stable 表現へ変換して照合する。
     pub(crate) fn type_ids(&self) -> impl Iterator<Item = TypeId> + '_ {
         (0..self.arena.len()).map(TypeId)
+    }
+
+    pub(crate) fn with_rigid_parameters<R>(
+        &mut self,
+        params: &[TypeId],
+        check: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let mark = self.rigid_parameters.len();
+        self.rigid_parameters.extend_from_slice(params);
+        let result = check(self);
+        self.rigid_parameters.truncate(mark);
+        result
+    }
+
+    pub(crate) fn is_rigid_parameter(&self, ty: TypeId) -> bool {
+        self.rigid_parameters.contains(&self.resolve_id(ty))
     }
 
     pub fn fresh_var(&mut self, label: Option<alloc::string::String>) -> TypeId {
@@ -1627,7 +1648,9 @@ impl TypeCtx {
             }
             (TypeKind::Var(va), TypeKind::Var(vb)) => match (va.binding, vb.binding) {
                 (Some(ba), Some(bb)) => self.same_type_inner(ba, bb, seen),
-                (None, None) => va.label == vb.label,
+                (None, None) => {
+                    !self.is_rigid_parameter(ra) && !self.is_rigid_parameter(rb) && va.label == vb.label
+                }
                 (Some(ba), None) => self.same_type_inner(ba, rb, seen),
                 (None, Some(bb)) => self.same_type_inner(ra, bb, seen),
             },
@@ -1691,6 +1714,20 @@ impl TypeCtx {
             (TypeKind::Var(_), TypeKind::Never) => Ok(a),
             (TypeKind::Never, TypeKind::Var(_)) => Ok(b),
             (TypeKind::Var(va), TypeKind::Var(vb)) => {
+                // Equal ids have already returned. Distinct bound parameters
+                // cannot be identified, even when both are spelled `.T`.
+                match (self.is_rigid_parameter(ra), self.is_rigid_parameter(rb)) {
+                    (true, true) => return Err(UnifyError::Mismatch),
+                    (true, false) => {
+                        self.bind_var(rb, ra);
+                        return Ok(ra);
+                    }
+                    (false, true) => {
+                        self.bind_var(ra, rb);
+                        return Ok(rb);
+                    }
+                    _ => {}
+                }
                 if let (Some(la), Some(lb)) = (&va.label, &vb.label) {
                     if la != lb && la != "Self" && lb != "Self" {
                         return Err(UnifyError::Mismatch);
@@ -1712,7 +1749,7 @@ impl TypeCtx {
                 }
             }
             (TypeKind::Var(va), other) => {
-                if self.occurs_in(ra, rb, &mut BTreeSet::new()) {
+                if self.is_rigid_parameter(ra) || self.occurs_in(ra, rb, &mut BTreeSet::new()) {
                     return Err(UnifyError::Mismatch);
                 }
                 if let Some(label) = &va.label {
@@ -1725,7 +1762,7 @@ impl TypeCtx {
                 Ok(rb)
             }
             (other, TypeKind::Var(vb)) => {
-                if self.occurs_in(rb, ra, &mut BTreeSet::new()) {
+                if self.is_rigid_parameter(rb) || self.occurs_in(rb, ra, &mut BTreeSet::new()) {
                     return Err(UnifyError::Mismatch);
                 }
                 if let Some(label) = &vb.label {

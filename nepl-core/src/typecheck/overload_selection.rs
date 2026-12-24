@@ -15,6 +15,7 @@ use super::generic_call_constraints::{
 use super::overload_candidate::{
     OverloadCandidate, OverloadCandidateRejection, OverloadCandidateStats,
 };
+use super::overload_diagnostic::CallSite;
 use super::overload_narrowing::narrow_overload_candidates;
 use super::signature::function_signature_string;
 use super::traits::insert_substitution_mapping;
@@ -74,7 +75,6 @@ impl<'a> BlockChecker<'a> {
         }
 
         let mut candidates: Vec<OverloadCandidate<'_>> = Vec::new();
-        let mut mismatch_count = false;
         let mut first_generic_conflict = None;
         let mut stats = OverloadCandidateStats::default();
         for binding in bindings {
@@ -111,7 +111,6 @@ impl<'a> BlockChecker<'a> {
             };
             let (type_params, params, result, effect) = func_data;
             if !explicit_type_args.is_empty() && type_params.len() != explicit_type_args.len() {
-                mismatch_count = true;
                 stats.record_rejection(OverloadCandidateRejection::TypeArgumentCount);
                 continue;
             }
@@ -290,7 +289,15 @@ impl<'a> BlockChecker<'a> {
                         );
                     }
                     if first_generic_conflict.is_none() {
-                        first_generic_conflict = Some(conflict);
+                        // The instantiated type ids belong to the candidate's checkpoint.
+                        first_generic_conflict = Some(type_error(
+                            TypeDiagnosticCode::GenericConstraintConflict,
+                            format!(
+                                "in call to `{name}`, {}",
+                                conflict.diagnostic_message(self.ctx)
+                            ),
+                            span,
+                        ));
                     }
                     stats.record_rejection(OverloadCandidateRejection::GenericConstraintConflict);
                     ok = false;
@@ -303,13 +310,13 @@ impl<'a> BlockChecker<'a> {
                     } => type_param_bounds,
                     _ => unreachable!("callable binding must be a function"),
                 };
-                if !self.selected_function_trait_bounds_may_satisfy(
+                if let Err(reason) = self.check_candidate_trait_bounds(
                     binding.ty,
                     inst_ty,
                     type_param_bounds,
                     &type_arg_mapping,
                 ) {
-                    stats.record_rejection(OverloadCandidateRejection::TraitBoundUnsatisfied);
+                    stats.record_rejection(reason);
                     ok = false;
                 }
             }
@@ -374,42 +381,40 @@ impl<'a> BlockChecker<'a> {
                     all
                 );
             }
-            if let Some(conflict) = first_generic_conflict {
-                self.diagnostics.push(type_error(
-                    TypeDiagnosticCode::GenericConstraintConflict,
-                    conflict.diagnostic_message(self.ctx),
-                    span,
-                ));
-            } else if mismatch_count {
-                self.diagnostics.push(type_error(
-                    TypeDiagnosticCode::OverloadTypeArgsMismatch,
-                    "type arguments do not match any overload",
-                    span,
-                ));
-            } else if stats.rejected_only_by_trait_bounds_after_materialization() {
-                self.diagnostics.push(type_error(
-                    TypeDiagnosticCode::TraitBoundUnsatisfied,
-                    "no overload candidate satisfies the required trait bounds",
-                    span,
-                ));
-            } else {
-                self.diagnostics.push(type_error(
-                    TypeDiagnosticCode::OverloadNoMatch,
-                    "no matching overload found",
-                    span,
-                ));
-            }
+            let site = CallSite {
+                ctx: self.ctx,
+                name,
+                span,
+                args,
+                expected: expected_ret,
+            };
+            self.diagnostics.push(site.no_match(
+                bindings,
+                explicit_type_args,
+                &stats,
+                first_generic_conflict,
+            ));
             return None;
         }
 
         match narrow_overload_candidates(self.ctx, self.current_effect, name, candidates) {
             Ok(candidate) => Some(candidate.binding.clone()),
             Err(ambiguity) => {
-                self.diagnostics.push(type_error(
-                    TypeDiagnosticCode::OverloadAmbiguous,
-                    ambiguity.diagnostic_message(),
+                if crate::log::is_verbose() {
+                    overload_selection_log!(
+                        "overload debug: '{}' {}",
+                        name,
+                        ambiguity.debug_description()
+                    );
+                }
+                let site = CallSite {
+                    ctx: self.ctx,
+                    name,
                     span,
-                ));
+                    args,
+                    expected: expected_ret,
+                };
+                self.diagnostics.push(site.ambiguous(&ambiguity));
                 None
             }
         }

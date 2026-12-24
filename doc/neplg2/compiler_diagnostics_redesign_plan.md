@@ -1,7 +1,17 @@
 # NEPLg2 compiler diagnostic redesign plan
 
 作成日: 2026-04-29
-更新日: 2026-05-13
+更新日: 2026-12-24
+
+## 読者が修正箇所を判断できる診断
+
+型検査器は原因となった式を指し、そこで要求した型と式から得た型をソースの表記で示す。例えば `let v %i32 true` では `%i32` と `true` を対応付ける。後続の検査では `v` を宣言どおり `i32` と扱い、この食い違いだけを理由に戻り値まで誤りとしない。独立した未定義名の診断は残す。
+
+`read 1 |> take` の呼び出し先が複数残る場合は、候補の定義位置、シグネチャ、トレイト境界を示す。戻り値で区別できる候補には、その型を指定する書き方を添える。`%Vec . unwrap_ok new` では要素型が未決定なので、制約を満たさない型が確定した場合と診断を分ける。所有権検査でも、初期化済みであることを証明できない場合と、未初期化であることが確定した場合とを区別する。
+
+`diagnostic/render.rs` は CLI と Web のテキスト表示で位置、根拠、修正案を同じ順に示す。ソースの範囲は UTF-8 のバイト位置、テキストの行と桁は 1 から数えた行番号と文字位置、下線は表示幅で扱う。表示幅には [UnicodeWidthStr::width](https://docs.rs/unicode-width/0.2.2/unicode_width/trait.UnicodeWidthStr.html#tymethod.width) を使う。構造化された診断の位置は各クライアントの規約に従う。
+
+[詳細なラベルと修正案を分ける Rust の指針](https://rustc-dev-guide.rust-lang.org/diagnostics.html)、[関連する型の違いを示す Elm の例](https://elm-lang.org/news/compiler-errors-for-humans)、[誤りがあっても他の箇所の検査を続ける Gleam の例](https://gleam.run/news/gleam-version-1/) を参考にした。NEPL では一つの候補選択の失敗が外側の関数とパイプの両方に伝わるため、同じ失敗に依存する式を識別して重複する診断を抑える。
 
 ## 目的
 

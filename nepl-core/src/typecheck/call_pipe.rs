@@ -195,6 +195,7 @@ impl<'a> BlockChecker<'a> {
         }
         let checkpoint = self.ctx.checkpoint();
         let diagnostics_len = self.diagnostics.len();
+        let failed_calls_len = self.failed_call_results.len();
         let trait_checks_len = self.pending_trait_bound_checks.len();
         let mut segment = stack[segment_base..].to_vec();
         let mut open_calls = segment
@@ -210,7 +211,8 @@ impl<'a> BlockChecker<'a> {
             })
             .collect::<Vec<_>>();
         self.reduce_calls(&mut segment, &mut open_calls, None);
-        let reduced = segment.len() == 1;
+        let reduced = segment.len() == 1 && self.failed_call_results.len() == failed_calls_len;
+        self.failed_call_results.truncate(failed_calls_len);
         self.pending_trait_bound_checks.truncate(trait_checks_len);
         self.diagnostics.truncate(diagnostics_len);
         self.ctx.rollback(checkpoint);

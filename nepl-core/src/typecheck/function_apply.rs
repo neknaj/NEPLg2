@@ -2,7 +2,8 @@ use alloc::vec::Vec;
 
 use crate::ast::Effect;
 use crate::diagnostic_codes::{EffectDiagnosticCode, TypeDiagnosticCode};
-use crate::hir::HirExprKind;
+use crate::hir::{HirExpr, HirExprKind};
+use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
 use super::control_apply::SpecialApplyResult;
@@ -27,6 +28,26 @@ macro_rules! function_apply_log {
 }
 
 impl<'a> BlockChecker<'a> {
+    /// Keep one stack entry for the rejected expression, so a pipe, an outer
+    /// call or a let binding still consumes exactly one argument. Function
+    /// checking discards this body whenever the original error is present.
+    pub(super) fn failed_call_result(&mut self, span: Span) -> StackEntry {
+        let ty = self.ctx.fresh_var(None);
+        self.failed_call_results.push(ty);
+        StackEntry {
+            ty,
+            expr: HirExpr {
+                ty,
+                kind: HirExprKind::Unit,
+                span,
+            },
+            type_args: Vec::new(),
+            assign: None,
+            explicit_function_ref: false,
+            auto_call: false,
+        }
+    }
+
     pub(super) fn apply_function(
         &mut self,
         func: StackEntry,
@@ -37,6 +58,13 @@ impl<'a> BlockChecker<'a> {
         type_args: Vec<TypeId>,
         expected_ret: Option<TypeExpectation>,
     ) -> Option<StackEntry> {
+        if !self.failed_call_results.is_empty()
+            && args
+                .iter()
+                .any(|arg| self.failed_call_results.contains(&arg.ty))
+        {
+            return Some(self.failed_call_result(func.expr.span));
+        }
         if params.is_empty() && args.len() == 1 && matches!(args[0].expr.kind, HirExprKind::Unit) {
             args.clear();
         }
@@ -107,14 +135,16 @@ impl<'a> BlockChecker<'a> {
                 }
                 {
                     let explicit_type_args = type_args.clone();
-                    let binding = self.select_overload_candidate(
+                    let Some(binding) = self.select_overload_candidate(
                         name,
                         &callable_lookup.bindings,
                         &args,
                         &explicit_type_args,
                         expected_ret,
                         func.expr.span,
-                    )?;
+                    ) else {
+                        return Some(self.failed_call_result(func.expr.span));
+                    };
                     return self.apply_selected_callable_function(
                         name,
                         binding,

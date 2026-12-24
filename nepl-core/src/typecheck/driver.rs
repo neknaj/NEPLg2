@@ -49,7 +49,7 @@ use super::struct_shape::StructConstructorShape;
 use super::syntax_helpers::gate_allows;
 use super::traits::{
     collect_type_params, insert_substitution_mapping, BoundEnv, ImplInfo, ImplKind,
-    TraitApplication, TraitBound, TraitCapability, TraitId, TraitInfo, TraitSemantics, TypeParamId,
+    TraitApplication, TraitCapability, TraitId, TraitInfo, TraitSemantics,
 };
 use super::type_expr::{type_from_expr, LabelEnv, StringTable};
 
@@ -308,7 +308,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     materialized_public_surfaces: &[MaterializedPublicSurfaceInput],
 ) -> TypeCheckResult {
     let mut ctx = TypeCtx::new();
-    let mut label_env = LabelEnv::new();
     let mut env = Env::new();
     let mut diagnostics = Vec::new();
     diagnostics.extend(crate::target_gate::validate_module_gates(
@@ -373,7 +372,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 ));
                 return;
             }
-            let ty = type_from_expr(&mut ctx, &mut label_env, signature);
+            let ty = type_from_expr(&mut ctx, &mut LabelEnv::new(), signature);
             if let TypeKind::Function {
                 params,
                 result,
@@ -572,7 +571,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     ),
                     None => ctx.register_named(e.name.name.clone(), enum_kind),
                 };
-                label_env.insert(e.name.name.clone(), ty);
                 enums.insert(
                     e.name.name.clone(),
                     EnumInfo {
@@ -732,7 +730,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     },
                 });
 
-                label_env.insert(s.name.name.clone(), ty);
                 structs.insert(
                     s.name.name.clone(),
                     StructInfo {
@@ -749,7 +746,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             }
             Stmt::Trait(t) => {
                 let mut f_labels = LabelEnv::new();
-                let (_tps, _bounds_vec, _bounds_map) = collect_type_params(
+                let (tps, _bounds_vec, _bounds_map) = collect_type_params(
                     &mut ctx,
                     &mut f_labels,
                     &t.type_params,
@@ -783,21 +780,8 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         }
                     }
                 }
-                let mut type_param_labels = LabelEnv::new();
-                let (tps, _bounds_vec, _bounds_map) = collect_type_params(
-                    &mut ctx,
-                    &mut type_param_labels,
-                    &t.type_params,
-                    &traits,
-                    &mut diagnostics,
-                );
                 let self_ty = ctx.fresh_var(Some(String::from("Self")));
                 f_labels.insert(String::from("Self"), self_ty);
-                for tp in &t.type_params {
-                    if let Some(ty) = type_param_labels.get(&tp.name.name) {
-                        f_labels.insert(tp.name.name.clone(), *ty);
-                    }
-                }
                 let mut methods = BTreeMap::new();
                 for m in &t.methods {
                     if !m.type_params.is_empty() {
@@ -808,7 +792,8 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         ));
                         continue;
                     }
-                    let sig = type_from_expr(&mut ctx, &mut f_labels, &m.signature);
+                    let mut method_labels = f_labels.clone();
+                    let sig = type_from_expr(&mut ctx, &mut method_labels, &m.signature);
                     methods.insert(m.name.name.clone(), sig);
                 }
                 if capabilities.contains(&TraitCapability::Drop) && !methods.contains_key("drop") {
@@ -1113,6 +1098,9 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
 
     let mut pending_if: Option<bool> = None;
     let mut seen_callable_item_spans = BTreeSet::new();
+    // The signature and its body must resolve a type label to the same TypeId.
+    // No binding introduced by another function is visible through this map.
+    let mut signature_scopes = BTreeMap::new();
     for item in &module.root.items {
         if let Stmt::Directive(d) = item {
             if let Some(allowed) = gate_allows(d, target, profile, test_mode) {
@@ -1335,6 +1323,9 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         captures: Vec::new(),
                     },
                 });
+                if f_labels.mark() != 0 {
+                    signature_scopes.insert(span_key(f.name.span), (f_labels, bounds_map));
+                }
             } else {
                 diagnostics.push(type_error(
                     TypeDiagnosticCode::FunctionSignatureNotFunction,
@@ -1608,47 +1599,9 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     }
                 }
             };
-            let mut type_param_bounds = BoundEnv::new();
-            if let TypeKind::Function { type_params, .. } = ctx.get(f_ty) {
-                for (p_node, p_id) in f.type_params.iter().zip(type_params.iter()) {
-                    label_env.insert(p_node.name.name.clone(), *p_id);
-                    if !p_node.bounds.is_empty() {
-                        let mut bounds = Vec::new();
-                        for b in &p_node.bounds {
-                            if let Some(info) = traits.get(&b.name.name) {
-                                if info.type_params.len() != b.args.len() {
-                                    diagnostics.push(type_error(
-                                        TypeDiagnosticCode::TraitTypeParamsUnsupported,
-                                        format!(
-                                            "trait bound '{}' expects {} type arguments, found {}",
-                                            b.name.name,
-                                            info.type_params.len(),
-                                            b.args.len()
-                                        ),
-                                        b.name.span,
-                                    ));
-                                    continue;
-                                }
-                                let arg_tys: Vec<TypeId> = b
-                                    .args
-                                    .iter()
-                                    .map(|arg| type_from_expr(&mut ctx, &mut label_env, arg))
-                                    .collect();
-                                bounds.push(TraitBound {
-                                    application: TraitApplication {
-                                        trait_id: TraitId::from_name(&b.name.name),
-                                        args: arg_tys,
-                                    },
-                                    trait_self_ty: info.self_ty,
-                                });
-                            }
-                        }
-                        if !bounds.is_empty() {
-                            type_param_bounds.insert(TypeParamId::new(*p_id), bounds);
-                        }
-                    }
-                }
-            }
+            let (mut body_labels, type_param_bounds) = signature_scopes
+                .remove(&span_key(f.name.span))
+                .unwrap_or_default();
             let mut nested_functions = Vec::new();
             match check_function(
                 f,
@@ -1663,7 +1616,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 &[],
                 &mut ctx,
                 &mut env,
-                &mut label_env,
+                &mut body_labels,
                 &mut strings,
                 &enums,
                 &structs,
@@ -1806,7 +1759,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 }
             }
             f_labels.insert(String::from("Self"), target_ty);
-            let prev_self = label_env.insert(String::from("Self"), target_ty);
 
             let mut seen_methods = BTreeSet::new();
             for m in &i.methods {
@@ -1853,7 +1805,8 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     insert_substitution_mapping(&ctx, &mut mapping, *tp, *arg);
                 }
                 let expected_sig = ctx.substitute(trait_sig, &mapping);
-                let actual_sig = type_from_expr(&mut ctx, &mut f_labels, &m.signature);
+                let mut method_labels = f_labels.clone();
+                let actual_sig = type_from_expr(&mut ctx, &mut method_labels, &m.signature);
                 if !ctx.same_type(expected_sig, actual_sig) {
                     diagnostics.push(type_error(
                         TypeDiagnosticCode::ImplMethodSignatureMismatch,
@@ -1882,7 +1835,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     &[],
                     &mut ctx,
                     &mut env,
-                    &mut label_env,
+                    &mut method_labels,
                     &mut strings,
                     &enums,
                     &structs,
@@ -1925,12 +1878,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         i.span,
                     ));
                 }
-            }
-
-            if let Some(prev) = prev_self {
-                label_env.insert(String::from("Self"), prev);
-            } else {
-                label_env.remove("Self");
             }
 
             final_impls.push(HirImpl {

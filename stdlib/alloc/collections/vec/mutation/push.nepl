@@ -88,7 +88,7 @@ fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32
 //: struct DropPayload:
 //:     value %i32
 //: impl Drop for DropPayload:
-//:     fn drop %impure fn &DropPayload unit \_self:
+//:     fn drop %impure fn &DropPayload unit \_:
 //:         unit
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
@@ -159,7 +159,7 @@ pub fn vec_push_error_rejected <.T> %fn VecPushError .T VecPushRejected .T \e:
 //: struct DropPayload:
 //:     value %i32
 //: impl Drop for DropPayload:
-//:     fn drop %impure fn &DropPayload unit \_self:
+//:     fn drop %impure fn &DropPayload unit \_:
 //:         unit
 //: fn recover_failed_push %impure fn Vec DropPayload impure fn DropPayload i32 \returned\rejected:
 //:     Drop::drop &rejected
@@ -423,7 +423,7 @@ pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError
 //: struct DropPayload:
 //:     value %i32
 //: impl Drop for DropPayload:
-//:     fn drop %impure fn &DropPayload unit \_self:
+//:     fn drop %impure fn &DropPayload unit \_:
 //:         unit
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new

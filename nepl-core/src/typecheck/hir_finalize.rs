@@ -318,9 +318,9 @@ fn unresolved_generic_call_type_arg_diagnostics_in_expr(
     }
 }
 
-fn type_contains_unbound_var_outside(ctx: &TypeCtx, ty: TypeId, allowed: &[TypeId]) -> bool {
+pub(super) fn type_contains_unbound_var_outside(ctx: &TypeCtx, ty: TypeId, allowed: &[TypeId]) -> bool {
     let ty = ctx.resolve_id(ty);
-    if allowed.iter().any(|allowed| ctx.resolve_id(*allowed) == ty) {
+    if ctx.is_rigid_parameter(ty) || allowed.iter().any(|allowed| ctx.resolve_id(*allowed) == ty) {
         return false;
     }
     match ctx.get(ty) {

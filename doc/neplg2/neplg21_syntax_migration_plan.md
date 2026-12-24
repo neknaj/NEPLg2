@@ -28,11 +28,25 @@ NEPLg2.1 では、型注釈、型式、関数リテラルを NEPL の前置記�
 
 ```neplg2
 let n %i32 40
-let values %Vec i32 new |> add 1
+let values %Vec . unwrap_ok filled 3 7
 %Result i32 str some_result
 ```
 
-`%T expr` は「`expr` が `T` である」という期待型境界である。実行時の値や命令は生成しない。既存の `PrefixItem::TypeAnnotation` と `TypeExpectation::ExplicitAscription` に正規化する。
+型注釈 `%T expr` は `expr` に期待する型 `T` を伝える。構文解析器は `PrefixItem::TypeAnnotation` を作り、型検査器は `TypeExpectation::explicit_ascription` を通じて引数と結果の型を照合する。型注釈自体は実行時に命令を生成しない。
+
+### `.` は型を一つ推論させ、`.T` は同じ型を繰り返し指定する
+
+`%Vec .` はコレクションを `Vec` に絞り、要素型を推論に委ねる。上の `filled 3 7` では第2引数の `7` から要素型が `i32` に決まる。`filled 3 3.5` なら `f32`、`filled 3 "abc"` なら `str` に決まる。`let xs %Vec . unwrap_ok new` は要素の型を決める情報を含まない。この場合は `let xs %Vec i32 unwrap_ok new` と書く。後の行に現れる `push` を使って先の `new` の型を決めることはできない。
+
+`.` は出現ごとに新しい型変数を表す。二つの型引数を取る `Duo` で `%Duo . .` は `Duo 4 true` を受け入れる。`%Duo .T .T` は同じ型を要求するため、この値を受け入れない。`.` の直後に空白があればラベル名は続かない。`%Vec (.)` の括弧は型式のグループ化を表し、`%Vec .` と同じ意味になる。小数点や `v.len` のフィールド選択はそれぞれの構文に従う。
+
+関数の型パラメータ `<.T>` は呼び出す側が決める。例えば `fn id <.T> %fn .T .T \x: x` は引数を返せるが、同じシグネチャで常に `42` を返す定義は `id true` の結果型を満たせない。宣言のないラベルを局所注釈で使うと、その位置で推論した型を同じブロックと内側のブロックで共有する。内側で初めて使ったラベルは外側や隣の `match` の腕には伝わらない。別の関数の `.T` や型名 `T` とも区別する。
+
+### `_` は値を受け取る位置に名前を付けない
+
+`let _ expr` は `expr` を一度評価する。関数の仮引数 `\_` と `Result::Err _:` の `_` も値を受け取る。いずれも名前を導入せず、引数の個数、型、所有権の検査は通常どおり行う。`match` の `_:` は残りのパターンを受け入れる。値を参照するには `_value` などの名前を付ける。`set _`、型注釈 `%Vec _`、型ラベル `._` は使えない。
+
+`plan.md` の「型」「型推論」に従い、型の指定を省略できる範囲は、その式の検査が終わるまでに型が決まる部分とする。回帰例は `tests/compiler/type_wildcards.n.md` と `nepl-core/tests/type_labels.rs` にある。
 
 ### 型式
 

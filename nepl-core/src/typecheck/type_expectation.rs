@@ -47,6 +47,10 @@ impl TypeExpectation {
         }
     }
 
+    pub(super) fn is_block_result(self) -> bool {
+        matches!(self.source, TypeExpectationSource::BlockResult)
+    }
+
     pub(super) fn target(self) -> TypeId {
         self.target
     }

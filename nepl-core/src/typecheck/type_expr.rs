@@ -5,7 +5,38 @@ use alloc::vec::Vec;
 use crate::ast::TypeExpr;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
-pub(super) type LabelEnv = BTreeMap<String, TypeId>;
+/// A label is visible from its declaration (or its first use) to the end of
+/// the enclosing scope. A scope inherits the identity of each outer variable.
+#[derive(Clone, Default)]
+pub(super) struct LabelEnv {
+    bindings: Vec<(String, TypeId)>,
+}
+
+impl LabelEnv {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(super) fn get(&self, name: &str) -> Option<&TypeId> {
+        self.bindings
+            .iter()
+            .rev()
+            .find(|(label, _)| label == name)
+            .map(|(_, ty)| ty)
+    }
+
+    pub(super) fn insert(&mut self, name: String, id: TypeId) {
+        self.bindings.push((name, id));
+    }
+
+    pub(super) fn mark(&self) -> usize {
+        self.bindings.len()
+    }
+
+    pub(super) fn restore(&mut self, mark: usize) {
+        self.bindings.truncate(mark);
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct StringTable {
@@ -42,6 +73,15 @@ impl StringTable {
 }
 
 pub(super) fn type_from_expr(ctx: &mut TypeCtx, labels: &mut LabelEnv, t: &TypeExpr) -> TypeId {
+    type_from_annotation(ctx, labels, t, &mut |_, _| {})
+}
+
+pub(super) fn type_from_annotation(
+    ctx: &mut TypeCtx,
+    labels: &mut LabelEnv,
+    t: &TypeExpr,
+    label_used: &mut impl FnMut(TypeId, crate::span::Span),
+) -> TypeId {
     match t.as_unspanned() {
         TypeExpr::Unit => ctx.unit(),
         TypeExpr::I32 => ctx.i32(),
@@ -54,8 +94,12 @@ pub(super) fn type_from_expr(ctx: &mut TypeCtx, labels: &mut LabelEnv, t: &TypeE
         TypeExpr::Named(name) => match intrinsic_type_from_name(ctx, name) {
             Some(ty) => ty,
             None => {
-                if let Some(id) = labels.get(name) {
-                    return *id;
+                // Only the implicit trait receiver uses an unprefixed label.
+                // A declaration of `.Item` must not hide a type named `Item`.
+                if name == "Self" {
+                    if let Some(id) = labels.get(name) {
+                        return *id;
+                    }
                 }
                 if let Some(id) = ctx.lookup_named(name) {
                     id
@@ -65,28 +109,27 @@ pub(super) fn type_from_expr(ctx: &mut TypeCtx, labels: &mut LabelEnv, t: &TypeE
             }
         },
         TypeExpr::Apply(base, args) => {
-            let b = type_from_expr(ctx, labels, base);
+            let b = type_from_annotation(ctx, labels, base, label_used);
             let mut arg_tys = Vec::new();
             for a in args {
-                arg_tys.push(type_from_expr(ctx, labels, a));
+                arg_tys.push(type_from_annotation(ctx, labels, a, label_used));
             }
             ctx.apply(b, arg_tys)
         }
         TypeExpr::Label(label) => {
-            if let Some(name) = label {
-                if let Some(ty) = intrinsic_type_from_name(ctx, name) {
-                    return ty;
-                }
+            let id = if let Some(name) = label {
                 if let Some(existing) = labels.get(name) {
                     *existing
                 } else {
-                    let id = ctx.fresh_var(Some(name.clone()));
+                    let id = ctx.fresh_var(None);
                     labels.insert(name.clone(), id);
                     id
                 }
             } else {
                 ctx.fresh_var(None)
-            }
+            };
+            label_used(id, t.span());
+            id
         }
         TypeExpr::Function {
             params,
@@ -95,27 +138,27 @@ pub(super) fn type_from_expr(ctx: &mut TypeCtx, labels: &mut LabelEnv, t: &TypeE
         } => {
             let mut p = Vec::new();
             for ty in params {
-                p.push(type_from_expr(ctx, labels, ty));
+                p.push(type_from_annotation(ctx, labels, ty, label_used));
             }
-            let r = type_from_expr(ctx, labels, result);
+            let r = type_from_annotation(ctx, labels, result, label_used);
             ctx.function(Vec::new(), p, r, *effect)
         }
         TypeExpr::Tuple(items) => {
             let mut elems = Vec::new();
             for ty in items {
-                elems.push(type_from_expr(ctx, labels, ty));
+                elems.push(type_from_annotation(ctx, labels, ty, label_used));
             }
             ctx.tuple(elems)
         }
         TypeExpr::Boxed(inner) => {
-            let i = type_from_expr(ctx, labels, inner);
+            let i = type_from_annotation(ctx, labels, inner, label_used);
             ctx.box_ty(i)
         }
         TypeExpr::Reference(inner, is_mut) => {
-            let i = type_from_expr(ctx, labels, inner);
+            let i = type_from_annotation(ctx, labels, inner, label_used);
             ctx.reference(i, *is_mut)
         }
-        TypeExpr::Spanned(inner, _) => type_from_expr(ctx, labels, inner),
+        TypeExpr::Spanned(inner, _) => type_from_annotation(ctx, labels, inner, label_used),
     }
 }
 

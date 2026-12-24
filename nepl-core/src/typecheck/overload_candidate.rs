@@ -1,5 +1,6 @@
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::env::Binding;
 use super::FieldAccessorKind;
@@ -24,6 +25,7 @@ pub(super) enum OverloadCandidateRejection {
     ArgumentType,
     ExpectedResult,
     GenericConstraintConflict,
+    TraitBoundUndetermined,
     TraitBoundUnsatisfied,
 }
 
@@ -47,6 +49,7 @@ impl OverloadCandidateRejection {
             | OverloadCandidateRejection::ArgumentType
             | OverloadCandidateRejection::ExpectedResult
             | OverloadCandidateRejection::GenericConstraintConflict
+            | OverloadCandidateRejection::TraitBoundUndetermined
             | OverloadCandidateRejection::TraitBoundUnsatisfied => {
                 OverloadCandidateMaterializationPhase::AfterInstantiation
             }
@@ -70,6 +73,7 @@ pub(super) struct OverloadCandidateStats {
     argument_type: usize,
     expected_result: usize,
     generic_constraint_conflict: usize,
+    trait_bound_undetermined: usize,
     trait_bound_unsatisfied: usize,
 }
 
@@ -111,12 +115,21 @@ impl OverloadCandidateStats {
             OverloadCandidateRejection::GenericConstraintConflict => {
                 self.generic_constraint_conflict += 1
             }
+            OverloadCandidateRejection::TraitBoundUndetermined => self.trait_bound_undetermined += 1,
             OverloadCandidateRejection::TraitBoundUnsatisfied => self.trait_bound_unsatisfied += 1,
         }
     }
 
     pub(super) fn pre_materialized_rejections(&self) -> usize {
         self.rejected_before_materialization
+    }
+
+    pub(super) fn rejected_only_by_type_argument_count(&self) -> bool {
+        self.type_argument_count > 0 && self.type_argument_count == self.considered
+    }
+
+    pub(super) fn needs_type_for_trait_bound(&self) -> bool {
+        self.accepted == 0 && self.trait_bound_undetermined > 0
     }
 
     pub(super) fn rejected_only_by_trait_bounds_after_materialization(&self) -> bool {
@@ -170,16 +183,15 @@ impl OverloadCandidateNarrowingStage {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct OverloadAmbiguityReason {
+pub(super) struct OverloadAmbiguityReason<'b> {
     after_stage: OverloadCandidateNarrowingStage,
-    remaining_candidates: usize,
+    pub(super) remaining_candidates: Vec<OverloadCandidate<'b>>,
 }
 
-impl OverloadAmbiguityReason {
+impl<'b> OverloadAmbiguityReason<'b> {
     pub(super) fn after_stage(
         after_stage: OverloadCandidateNarrowingStage,
-        remaining_candidates: usize,
+        remaining_candidates: Vec<OverloadCandidate<'b>>,
     ) -> Self {
         Self {
             after_stage,
@@ -187,11 +199,11 @@ impl OverloadAmbiguityReason {
         }
     }
 
-    pub(super) fn diagnostic_message(self) -> String {
+    pub(super) fn debug_description(&self) -> String {
         format!(
             "ambiguous overload after {} ({} candidates remain)",
             self.after_stage.diagnostic_label(),
-            self.remaining_candidates
+            self.remaining_candidates.len()
         )
     }
 }

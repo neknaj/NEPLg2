@@ -1021,7 +1021,7 @@ impl Parser {
         let mut params = Vec::new();
         let mut end = start;
         loop {
-            let (pname, pspan) = self.expect_ident()?;
+            let (pname, pspan) = self.expect_binding_ident()?;
             end = end.join(pspan).unwrap_or(pspan);
             params.push(Ident {
                 name: pname,
@@ -1080,7 +1080,7 @@ impl Parser {
         let mut params = Vec::new();
         if !self.check(&TokenKind::RParen) {
             loop {
-                let (pname, pspan) = self.expect_ident()?;
+                let (pname, pspan) = self.expect_binding_ident()?;
                 params.push(Ident {
                     name: pname,
                     span: pspan,
@@ -1892,7 +1892,7 @@ impl Parser {
                 TokenKind::KwLet => {
                     let let_span = self.next().unwrap().span;
                     let (is_mut, no_shadow) = self.parse_let_modifiers(let_span);
-                    let (name, span) = self.expect_ident()?;
+                    let (name, span) = self.expect_binding_ident()?;
                     self.consume_if(&TokenKind::Equals);
                     items.push(PrefixItem::Symbol(Symbol::Let {
                         name: Ident { name, span },
@@ -2408,7 +2408,7 @@ impl Parser {
                 TokenKind::KwLet => {
                     let let_span = self.next().unwrap().span;
                     let (is_mut, no_shadow) = self.parse_let_modifiers(let_span);
-                    let (name, span) = self.expect_ident()?;
+                    let (name, span) = self.expect_binding_ident()?;
                     self.consume_if(&TokenKind::Equals);
                     items.push(PrefixItem::Symbol(Symbol::Let {
                         name: Ident { name, span },
@@ -2643,7 +2643,7 @@ impl Parser {
                 TokenKind::KwLet => {
                     let let_span = self.next().unwrap().span;
                     let (is_mut, no_shadow) = self.parse_let_modifiers(let_span);
-                    let (name, span) = self.expect_ident()?;
+                    let (name, span) = self.expect_binding_ident()?;
                     items.push(PrefixItem::Symbol(Symbol::Let {
                         name: Ident { name, span },
                         mutable: is_mut,
@@ -3555,24 +3555,22 @@ impl Parser {
                     }
                 }
             }
+            TokenKind::Ident(ref name) if name == "_" => {
+                let span = self.next()?.span;
+                Some(MatchPattern::Wildcard { span })
+            }
             TokenKind::Ident(_) => {
                 let (vname_tok, vspan_tok) = self.expect_ident()?;
                 let mut vname = vname_tok;
                 let mut vspan = vspan_tok;
-                let mut has_path = false;
                 while self.consume_if(&TokenKind::PathSep) {
                     let (part, pspan) = self.expect_ident()?;
-                    has_path = true;
                     vname.push_str("::");
                     vname.push_str(&part);
                     vspan = vspan.join(pspan).unwrap_or(vspan);
                 }
-                if !has_path && vname == "_" {
-                    return Some(MatchPattern::Wildcard { span: vspan });
-                }
-
                 let bind = if let Some(TokenKind::Ident(_)) = self.peek_kind() {
-                    let (bnm, bspan) = self.expect_ident()?;
+                    let (bnm, bspan) = self.expect_binding_ident()?;
                     Some(Ident {
                         name: bnm,
                         span: bspan,
@@ -3601,15 +3599,16 @@ impl Parser {
     }
 
     fn parse_generic_params(&mut self) -> Vec<TypeParam> {
-        let mut params = Vec::new();
+        let mut params: Vec<TypeParam> = Vec::new();
         if self.consume_if(&TokenKind::LAngle) {
             loop {
-                let mut has_dot = false;
-                if self.consume_if(&TokenKind::Dot) {
-                    has_dot = true;
-                }
+                let dot = if self.check(&TokenKind::Dot) {
+                    self.next().map(|t| t.span)
+                } else {
+                    None
+                };
                 if let Some((name, span)) = self.expect_ident() {
-                    if !has_dot {
+                    if !dot.is_some_and(|d| d.file_id == span.file_id && d.end == span.start) {
                         self.push_error_with_code(
                             DiagnosticCode::Parser(ParserDiagnosticCode::TypeExprInvalid),
                             "type parameter must be written as .T",
@@ -3643,6 +3642,17 @@ impl Parser {
                                 break;
                             }
                         }
+                    }
+                    if let Some(first) = params.iter().find(|p| p.name.name == name) {
+                        self.diagnostics.push(
+                            parser_error(
+                                ParserDiagnosticCode::TypeExprInvalid,
+                                alloc::format!("type parameter `.{name}` is declared twice"),
+                                span,
+                            )
+                            .with_secondary_label(first.name.span, Some("first declaration".into()))
+                            .with_help("use the same parameter in the signature or give the second parameter a different name"),
+                        );
                     }
                     params.push(TypeParam {
                         name: Ident { name, span },
@@ -3736,6 +3746,7 @@ impl Parser {
                     .next()
                     .map(|token| token.span)
                     .unwrap_or_else(Span::dummy);
+                self.require_named_ident(&name, name_span)?;
                 let mut ty = match name.as_str() {
                     "i32" => TypeExpr::I32,
                     "u8" => TypeExpr::U8,
@@ -3770,16 +3781,7 @@ impl Parser {
                 }
                 Some(ty)
             }
-            TokenKind::Dot => {
-                let _ = self.next();
-                if let Some(TokenKind::Ident(name)) = self.peek_kind() {
-                    let name = name.clone();
-                    let _ = self.next();
-                    Some(TypeExpr::Label(Some(name)))
-                } else {
-                    Some(TypeExpr::Label(None))
-                }
-            }
+            TokenKind::Dot => self.parse_type_label(),
             TokenKind::LParen => {
                 let lp_span = self.next().unwrap().span;
                 // Empty parens: could be unit type or zero-arg function params.
@@ -3905,6 +3907,7 @@ impl Parser {
             return None;
         };
 
+        self.require_named_ident(&name, tok.span)?;
         let mut full = name;
         let mut end_span = tok.span;
 
@@ -3919,6 +3922,7 @@ impl Parser {
                     } else {
                         unreachable!()
                     };
+                    self.require_named_ident(&n2, tok2.span)?;
                     full.push_str("::");
                     full.push_str(&n2);
                     end_span = end_span.join(tok2.span).unwrap_or(tok2.span);
@@ -4071,11 +4075,48 @@ impl Parser {
         }
     }
 
+    /// A label is a single spelling (`.T`). In `%Vec . make 1` the space
+    /// ends the type and `make` starts the expression.
+    fn parse_type_label(&mut self) -> Option<TypeExpr> {
+        let dot = self.next()?.span;
+        if self.peek().is_some_and(|t| {
+            matches!(t.kind, TokenKind::Ident(_))
+                && t.span.file_id == dot.file_id
+                && t.span.start == dot.end
+        }) {
+            let (name, end) = self.expect_ident()?;
+            Some(TypeExpr::Label(Some(name)).with_span(dot.join(end).unwrap_or(dot)))
+        } else {
+            Some(TypeExpr::Label(None).with_span(dot))
+        }
+    }
+
+    /// A variable pattern can accept a value without introducing a name.
+    fn expect_binding_ident(&mut self) -> Option<(String, Span)> {
+        if matches!(self.peek_kind(), Some(TokenKind::Ident(name)) if name == "_") {
+            return Some((String::from("_"), self.next()?.span));
+        }
+        self.expect_ident()
+    }
+
+    fn require_named_ident(&mut self, name: &str, span: Span) -> Option<()> {
+        if name == "_" {
+            self.push_error_with_code(
+                DiagnosticCode::Parser(ParserDiagnosticCode::IdentifierReservedKeyword),
+                "`_` binds no name. Use a named variable to refer to a value, or `.` to infer a type",
+                span,
+            );
+            return None;
+        }
+        Some(())
+    }
+
     fn expect_ident(&mut self) -> Option<(String, Span)> {
         match self.peek_kind() {
             Some(TokenKind::Ident(_)) => {
                 let tok = self.next().unwrap();
                 if let TokenKind::Ident(n) = tok.kind {
+                    self.require_named_ident(&n, tok.span)?;
                     if Self::is_reserved_layout_word(&n) {
                         self.push_error_with_code(
                             DiagnosticCode::Parser(ParserDiagnosticCode::IdentifierReservedKeyword),

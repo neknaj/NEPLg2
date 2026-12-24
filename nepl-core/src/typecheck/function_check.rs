@@ -81,13 +81,13 @@ pub(super) fn check_function(
     let mut diags = Vec::new();
     let func_ty_snapshot = ctx.snapshot_type_var_bindings(func_ty);
     let type_param_snapshot = snapshot_function_type_param_bindings(ctx, func_ty);
-    let (params_ty, result_ty, effect) = match ctx.get(func_ty) {
+    let (type_params, params_ty, result_ty, effect) = match ctx.get(func_ty) {
         TypeKind::Function {
+            type_params,
             params,
             result,
             effect,
-            ..
-        } => (params, result, effect),
+        } => (type_params, params, result, effect),
         _ => {
             diags.push(type_error(
                 TypeDiagnosticCode::FunctionSignatureNotFunction,
@@ -136,6 +136,9 @@ pub(super) fn check_function(
         .iter()
         .zip(params_ty.iter().skip(captured_params.len()))
     {
+        if param.name == "_" {
+            continue;
+        }
         emit_shadow_warning(&mut diags, env, &param.name, param.span, "parameter");
         let _ = env.insert_local(Binding {
             name: param.name.clone(),
@@ -149,13 +152,14 @@ pub(super) fn check_function(
         });
     }
 
-    let (body, mut diag_out, pending_trait_checks) = {
+    let checked_body = ctx.with_rigid_parameters(&type_params, |ctx| {
         let mut checker = BlockChecker {
             ctx,
             env,
             labels,
             string_table: strings,
             diagnostics: Vec::new(),
+            failed_call_results: Vec::new(),
             pending_trait_bound_checks: Vec::new(),
             current_effect: effect,
             enums,
@@ -184,11 +188,23 @@ pub(super) fn check_function(
                     match checker.check_block(b, 0, true, Some(result_ty)) {
                         Some((blk, _val)) => {
                             if checker.ctx.unify(blk.ty, result_ty).is_err() {
-                                checker.diagnostics.push(type_error(
+                                let expected = crate::diagnostic::type_display::type_name(checker.ctx, result_ty);
+                                let actual = crate::diagnostic::type_display::type_name(checker.ctx, blk.ty);
+                                let span = blk.lines.iter().rev().find(|line| !line.drop_result)
+                                    .map_or(f.name.span, |line| line.expr.span);
+                                let mut error = type_error(
                                     TypeDiagnosticCode::ReturnTypeMismatch,
-                                    "return type does not match signature",
-                                    f.name.span,
-                                ));
+                                    format!("`{}` must return `{expected}`, found `{actual}`", f.name.name),
+                                    span,
+                                ).with_secondary_label(f.signature.span(), Some(format!(
+                                    "this signature requires `{expected}`"
+                                )));
+                                if checker.ctx.is_rigid_parameter(result_ty) {
+                                    error = error.with_note(format!(
+                                        "the caller chooses `{expected}`, so returning a fixed type cannot satisfy this signature"
+                                    ));
+                                }
+                                checker.diagnostics.push(error);
                             }
                             HirBody::Block(blk)
                         }
@@ -216,12 +232,14 @@ pub(super) fn check_function(
                 raw
             }
         };
-        (
+        Ok((
             body_res,
             checker.diagnostics,
             checker.pending_trait_bound_checks,
-        )
-    };
+        ))
+    });
+    env.pop_scope();
+    let (body, mut diag_out, pending_trait_checks) = checked_body?;
     for PendingTraitCheck {
         bound,
         target_ty,
@@ -256,7 +274,6 @@ pub(super) fn check_function(
             ));
         }
     }
-    env.pop_scope();
     let has_error = diag_out
         .iter()
         .any(|d| matches!(d.severity, crate::diagnostic::Severity::Error));
@@ -295,7 +312,7 @@ pub(super) fn check_function(
                 .zip(params_ty.iter().skip(captured_params.len()))
             {
                 out.push(HirParam {
-                    name: p.name.clone(),
+                    name: super::model::local_name(&p.name, p.span),
                     ty: *ty,
                     mutable: false,
                 });

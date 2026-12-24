@@ -167,19 +167,11 @@ impl<'a> BlockChecker<'a> {
         args: &[StackEntry],
     ) -> Option<TypeId> {
         let resolved_target = self.ctx.resolve_id(self_target);
-        let target_label = match self.ctx.get(resolved_target) {
-            TypeKind::Var(var) => var.label,
-            _ => None,
-        };
         let mut inferred = None;
         for (param, arg) in params.iter().zip(args.iter()) {
-            let Some(candidate) = infer_type_param_from_instantiated_pair(
-                self.ctx,
-                *param,
-                arg.ty,
-                resolved_target,
-                target_label.as_deref(),
-            ) else {
+            let Some(candidate) =
+                infer_type_param_from_instantiated_pair(self.ctx, *param, arg.ty, resolved_target)
+            else {
                 continue;
             };
             let candidate = self.ctx.resolve_id(candidate);

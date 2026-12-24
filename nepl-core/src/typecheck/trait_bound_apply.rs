@@ -7,6 +7,7 @@ use crate::span::Span;
 use crate::types::TypeId;
 
 use super::diagnostics::type_error;
+use super::overload_candidate::OverloadCandidateRejection;
 use super::traits::{
     infer_instantiated_type_arg, BoundEnv, PendingTraitCheck, TraitApplication, TraitBound,
 };
@@ -57,16 +58,14 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
-    pub(super) fn selected_function_trait_bounds_may_satisfy(
+    pub(super) fn check_candidate_trait_bounds(
         &mut self,
         binding_ty: TypeId,
         inst_ty: TypeId,
         type_param_bounds: &BoundEnv,
         type_arg_mapping: &BTreeMap<TypeId, TypeId>,
-    ) -> bool {
-        if type_param_bounds.is_empty() {
-            return true;
-        }
+    ) -> Result<(), OverloadCandidateRejection> {
+        let mut result = Ok(());
         for (tp, bounds) in type_param_bounds.iter() {
             let tp_type_id = tp.type_id();
             let Some(raw_arg) = type_arg_mapping.get(&tp_type_id).copied() else {
@@ -86,22 +85,29 @@ impl<'a> BlockChecker<'a> {
                     },
                     trait_self_ty: self.ctx.substitute(b.trait_self_ty, type_arg_mapping),
                 };
-                if !matches!(
-                    self.selected_function_trait_bound_resolution(
-                        binding_ty,
-                        inst_ty,
-                        type_arg_mapping,
-                        &substituted_bound,
-                        tp_type_id,
-                        raw_arg,
-                    ),
-                    SelectedFunctionTraitBoundResolution::Satisfied
+                match self.selected_function_trait_bound_resolution(
+                    binding_ty,
+                    inst_ty,
+                    type_arg_mapping,
+                    &substituted_bound,
+                    tp_type_id,
+                    raw_arg,
                 ) {
-                    return false;
+                    SelectedFunctionTraitBoundResolution::Satisfied => {}
+                    SelectedFunctionTraitBoundResolution::Pending { target_ty }
+                        if super::hir_finalize::type_contains_unbound_var_outside(
+                            self.ctx,
+                            target_ty,
+                            &[],
+                        ) =>
+                    {
+                        result = Err(OverloadCandidateRejection::TraitBoundUndetermined);
+                    }
+                    _ => return Err(OverloadCandidateRejection::TraitBoundUnsatisfied),
                 }
             }
         }
-        true
+        result
     }
 
     pub(super) fn check_selected_function_trait_bounds(

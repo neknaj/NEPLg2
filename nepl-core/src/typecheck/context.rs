@@ -24,6 +24,9 @@ pub(super) struct BlockChecker<'a> {
     pub(super) labels: &'a mut LabelEnv,
     pub(super) string_table: &'a mut StringTable,
     pub(super) diagnostics: Vec<Diagnostic>,
+    /// Each rejected call gets an independent type variable. Dependent calls can
+    /// then consume it without trying to resolve another overload on missing input.
+    pub(super) failed_call_results: Vec<TypeId>,
     pub(super) pending_trait_bound_checks: Vec<PendingTraitCheck>,
     pub(super) current_effect: Effect,
     pub(super) enums: &'a BTreeMap<String, EnumInfo>,

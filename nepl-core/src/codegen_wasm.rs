@@ -2639,7 +2639,9 @@ fn gen_expr(
                 None
             } else if name == "unreachable" {
                 insts.push(Instruction::Unreachable);
-                None
+                // Wasm's unreachable stack satisfies the result type imposed
+                // by the enclosing expression without a synthetic constant.
+                valtype(&ctx.get(ctx.resolve_id(expr.ty)))
             } else {
                 return Err(codegen_error(
                     format!("unknown intrinsic '{}' reached wasm codegen", name),

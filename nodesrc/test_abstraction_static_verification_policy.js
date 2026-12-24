@@ -246,11 +246,24 @@ for (const [name, text] of [
         !text.includes("insert(*p_id, bounds)"),
         `${name} must not insert raw TypeId into BoundEnv`,
     );
-    assert(
-        text.includes("TypeParamId::new(*p_id)"),
-        `${name} must wrap type parameter declarations as TypeParamId`,
-    );
 }
+assert(
+    traits.includes("bounds_map.insert(TypeParamId::new(id), bounds.clone())"),
+    "collect_type_params must key bounds by declaration identity",
+);
+assert(
+    driver.includes("signature_scopes.insert(span_key(f.name.span), (f_labels, bounds_map))")
+        && /signature_scopes\s*\.remove\(&span_key\(f\.name\.span\)\)/.test(driver),
+    "the function body must reuse the labels and bounds collected for its own declaration",
+);
+assert(
+    blockCheck.includes("TypeParamId::new(*p_id)"),
+    "nested parameter bounds must use TypeParamId",
+);
+assert(
+    !traits.includes("original_is_same_label") && !traits.includes("target_label"),
+    "type argument inference must distinguish equal spellings from equal declarations",
+);
 assert(
     !driver.includes("format_trait_ref_name"),
     "driver.rs must not carry rendered trait application names as impl lowering authority",

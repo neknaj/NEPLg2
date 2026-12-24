@@ -1,0 +1,230 @@
+mod harness;
+
+use harness::run_main_i32;
+use nepl_core::diagnostic::{Diagnostic, Severity};
+use nepl_core::diagnostic_codes::{DiagnosticCode, ParserDiagnosticCode, TypeDiagnosticCode};
+use nepl_core::lexer::lex;
+use nepl_core::parser::parse_tokens;
+use nepl_core::span::FileId;
+use nepl_core::typecheck::typecheck;
+use nepl_core::{BuildProfile, CompileTarget};
+
+fn program(declarations: &str, body: &str) -> String {
+    format!(
+        "#target core\n#entry main\n#no_prelude\n{declarations}\nfn main %fn void i32 \\void:\n    {body}\n"
+    )
+}
+
+fn errors(src: &str) -> Vec<Diagnostic> {
+    let parsed = parse_tokens(FileId(1), lex(FileId(1), src));
+    let mut diagnostics = parsed.diagnostics;
+    if !diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        let checked = typecheck(
+            &parsed.module.unwrap(),
+            CompileTarget::Wasm,
+            BuildProfile::Debug,
+            None,
+        );
+        diagnostics.extend(checked.diagnostics);
+    }
+    diagnostics
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect()
+}
+
+fn assert_type_error(src: &str, expected: TypeDiagnosticCode) {
+    let ds = errors(src);
+    assert!(
+        ds.iter().any(|d| d.code == DiagnosticCode::Type(expected)),
+        "{src}\n{ds:#?}"
+    );
+}
+
+const TYPES: &str = r"
+enum Maybe<.T>:
+    Some %.T
+    None
+struct Duo<.A, .B>:
+    first %.A
+    second %.B
+";
+
+#[test]
+fn whitespace_separates_a_hole_from_the_expression() {
+    for ty in ["%Maybe .", "%Maybe (.)", "%Maybe .Item"] {
+        let src = program(TYPES, &format!("let v {ty} Maybe::Some 9\n    match v:\n        Maybe::Some x: x\n        Maybe::None: 0"));
+        assert_eq!(run_main_i32(&src), 9, "{ty}");
+    }
+}
+
+#[test]
+fn holes_are_independent_even_in_the_same_application() {
+    let src = program(
+        TYPES,
+        "let pair %Duo . . Duo 4 true\n    let a %. 1\n    let b %. true\n    if b a 0",
+    );
+    assert_eq!(run_main_i32(&src), 1);
+    assert_type_error(
+        &src.replace(". . Duo", ".T .T Duo"),
+        TypeDiagnosticCode::GenericConstraintConflict,
+    );
+}
+
+#[test]
+fn unresolved_holes_point_to_the_annotation_and_do_not_wait_for_later_uses() {
+    for hole in [".", ".Item"] {
+        let src = program(
+            TYPES,
+            &format!("let v %Maybe {hole} Maybe::None\n    let w %Maybe i32 v\n    0"),
+        );
+        let ds = errors(&src);
+        assert_eq!(ds.len(), 1, "{ds:?}");
+        assert_eq!(
+            ds[0].code,
+            DiagnosticCode::Type(TypeDiagnosticCode::GenericTypeArgsUnresolved)
+        );
+        let span = ds[0].primary.span;
+        assert_eq!(&src[span.start as usize..span.end as usize], hole);
+        assert!(!ds[0].helps.is_empty());
+    }
+}
+
+#[test]
+fn local_labels_reuse_an_identity_only_in_their_scope() {
+    let other = r"fn other %fn void i32 \void:
+    let value %.T 4
+    value";
+    let body = "let b %.T true\n    if b other 0";
+    assert_eq!(run_main_i32(&program(other, body)), 4);
+    assert_eq!(run_main_i32(&format!("{}{other}\n", program("", body))), 4);
+    assert_eq!(
+        run_main_i32(&program(
+            "",
+            &format!("{}\n    {body}", other.replace('\n', "\n    "))
+        )),
+        4
+    );
+    assert_type_error(
+        &program("", "let a %.T 4\n    let b %.T true\n    a"),
+        TypeDiagnosticCode::AnnotationMismatch,
+    );
+}
+
+#[test]
+fn a_label_does_not_shadow_a_type_with_the_same_spelling() {
+    let src = program(
+        TYPES,
+        "let a %.Maybe 4\n    let v %Maybe . Maybe::Some true\n    a",
+    );
+    assert_eq!(run_main_i32(&src), 4);
+}
+
+#[test]
+fn duplicate_binders_are_rejected_at_the_second_parameter() {
+    let src = program(r"fn bad <.T, .T> %fn .T .T \x: x", "1");
+    let ds = errors(&src);
+    assert_eq!(ds.len(), 1, "{ds:#?}");
+    assert_eq!(
+        ds[0].code,
+        DiagnosticCode::Parser(ParserDiagnosticCode::TypeExprInvalid)
+    );
+    assert!(ds[0].secondary[0].span.start < ds[0].primary.span.start);
+}
+
+#[test]
+fn an_annotation_failure_does_not_change_the_type_of_later_uses() {
+    let src = program("", "let v %i32 true\n    v");
+    let ds = errors(&src);
+    assert_eq!(ds.len(), 1, "{ds:#?}");
+    assert_eq!(
+        ds[0].code,
+        DiagnosticCode::Type(TypeDiagnosticCode::AnnotationMismatch)
+    );
+    assert_eq!(ds[0].secondary.len(), 1);
+}
+
+#[test]
+fn sibling_arms_do_not_leak_labels_but_inherit_the_parent() {
+    let arms = r"match 0:
+        0:
+            let a %.T 4
+            a
+        _:
+            let b %.T true
+            if b 0 1";
+    assert_eq!(run_main_i32(&program("", arms)), 4);
+    assert_type_error(
+        &program("", &format!("let outer %.T 4\n    {arms}")),
+        TypeDiagnosticCode::AnnotationMismatch,
+    );
+}
+
+#[test]
+fn a_generic_parameter_cannot_be_chosen_by_the_body() {
+    let call = "if id true 1 0";
+    let sig = r"fn id <.T> %fn .T .T \x:";
+    let good = format!("{sig}\n    let copy %. x\n    let same %.T copy\n    same");
+    assert_eq!(run_main_i32(&program(&good, call)), 1);
+    assert_type_error(
+        &program(&format!("{sig} 42"), call),
+        TypeDiagnosticCode::ReturnTypeMismatch,
+    );
+    assert_type_error(
+        &program(&format!("{sig}\n    let a %.T 42\n    x"), call),
+        TypeDiagnosticCode::AnnotationMismatch,
+    );
+    assert_type_error(
+        &program(
+            r"fn choose <.T, .U> %fn .T fn .U .T \a\b: b",
+            "choose 1 true",
+        ),
+        TypeDiagnosticCode::ReturnTypeMismatch,
+    );
+}
+
+#[test]
+fn each_discard_has_its_own_type_and_never_shadows_a_binding() {
+    let src = program(
+        r"fn last %fn i32 fn bool fn i32 i32 \_\_\x: x",
+        "let _ 42\n    let _ true\n    let _name 8\n    last 1 false _name",
+    );
+    assert_eq!(run_main_i32(&src), 8);
+    assert_type_error(
+        &src.replace("let _ 42", "let _ %bool 42"),
+        TypeDiagnosticCode::AnnotationMismatch,
+    );
+}
+
+#[test]
+fn match_discards_a_payload_only_when_the_variant_has_one() {
+    let src = program(
+        TYPES,
+        "match Maybe::Some 12:\n        Maybe::Some _: 3\n        Maybe::None: 4",
+    );
+    assert_eq!(run_main_i32(&src), 3);
+    assert_type_error(
+        &src.replace("Maybe::None:", "Maybe::None _:"),
+        TypeDiagnosticCode::MatchPayloadBindingInvalid,
+    );
+}
+
+#[test]
+fn underscore_is_reserved_outside_binding_positions() {
+    for src in [
+        program("", "let _ 1\n    _"),
+        program("", "let mut _ 1\n    set _ 2\n    3"),
+        program(TYPES, "let v %Maybe _ Maybe::Some 1\n    0"),
+        program("", "let v %._ 2\n    v"),
+        program(r"fn _ %fn i32 i32 \x: x", "1"),
+        program(r"fn bad <._> %fn i32 i32 \x: x", "1"),
+    ] {
+        let ds = errors(&src);
+        assert!(
+            ds.iter().any(|d| d.code
+                == DiagnosticCode::Parser(ParserDiagnosticCode::IdentifierReservedKeyword)
+                && d.message.contains("`_`")),
+            "{src}\n{ds:#?}"
+        );
+    }
+}

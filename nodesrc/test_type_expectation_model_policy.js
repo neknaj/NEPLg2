@@ -151,17 +151,17 @@ assert.match(
 );
 assert.match(
     overloadCandidate,
-    /struct\s+OverloadAmbiguityReason\s*{[\s\S]*after_stage:\s*OverloadCandidateNarrowingStage[\s\S]*remaining_candidates:\s*usize[\s\S]*}/,
+    /struct\s+OverloadAmbiguityReason<'b>\s*{[\s\S]*after_stage:\s*OverloadCandidateNarrowingStage[\s\S]*remaining_candidates:\s*Vec<OverloadCandidate<'b>>[\s\S]*}/,
     'overload ambiguity must carry a typed reason payload',
 );
 assert.match(
     overloadNarrowing,
-    /OverloadAmbiguityReason::after_stage\(\s*last_narrowing_stage,\s*candidates\.len\(\),\s*\)/,
+    /OverloadAmbiguityReason::after_stage\(\s*last_narrowing_stage,\s*candidates,?\s*\)/,
     'overload narrowing must return typed ambiguity payloads from the narrowing module',
 );
 assert.match(
     overloadSelection,
-    /Err\(ambiguity\)[\s\S]*ambiguity\.diagnostic_message\(\)/,
+    /Err\(ambiguity\)[\s\S]*site\.ambiguous\(&ambiguity\)/,
     'overload selection diagnostics must be produced from the typed ambiguity payload',
 );
 assert.match(

@@ -331,9 +331,14 @@ pub(super) fn collect_type_params(
     let mut tps = Vec::new();
     let mut bounds_vec = Vec::new();
     let mut bounds_map = BoundEnv::new();
+    // Every bound can refer to every parameter of this declaration, including
+    // those that occur later in the parameter list.
     for p in params {
         let id = ctx.fresh_var(Some(p.name.name.clone()));
         labels.insert(p.name.name.clone(), id);
+        tps.push(id);
+    }
+    for (p, &id) in params.iter().zip(&tps) {
         let mut bounds = Vec::new();
         let mut copy_cap = false;
         let mut clone_cap = false;
@@ -385,7 +390,6 @@ pub(super) fn collect_type_params(
             bounds_map.insert(TypeParamId::new(id), bounds.clone());
         }
         bounds_vec.push(bounds);
-        tps.push(id);
     }
     (tps, bounds_vec, bounds_map)
 }
@@ -451,21 +455,10 @@ pub(super) fn infer_type_param_from_instantiated_pair(
     original: TypeId,
     instantiated: TypeId,
     target_tp: TypeId,
-    target_label: Option<&str>,
 ) -> Option<TypeId> {
     let original = ctx.resolve_id(original);
     let instantiated = ctx.resolve_id(instantiated);
     if original == ctx.resolve_id(target_tp) {
-        return Some(instantiated);
-    }
-
-    let original_is_same_label = match ctx.get(original) {
-        TypeKind::Var(v) => target_label
-            .map(|label| v.label.as_deref() == Some(label))
-            .unwrap_or(false),
-        _ => false,
-    };
-    if original_is_same_label {
         return Some(instantiated);
     }
 
@@ -487,19 +480,13 @@ pub(super) fn infer_type_param_from_instantiated_pair(
                 found = merge_inferred_instantiation(
                     ctx,
                     found,
-                    infer_type_param_from_instantiated_pair(ctx, *pa, *pb, target_tp, target_label),
+                    infer_type_param_from_instantiated_pair(ctx, *pa, *pb, target_tp),
                 );
             }
             merge_inferred_instantiation(
                 ctx,
                 found,
-                infer_type_param_from_instantiated_pair(
-                    ctx,
-                    result_a,
-                    result_b,
-                    target_tp,
-                    target_label,
-                ),
+                infer_type_param_from_instantiated_pair(ctx, result_a, result_b, target_tp),
             )
         }
         (
@@ -530,7 +517,7 @@ pub(super) fn infer_type_param_from_instantiated_pair(
                 found = merge_inferred_instantiation(
                     ctx,
                     found,
-                    infer_type_param_from_instantiated_pair(ctx, *aa, *ab, target_tp, target_label),
+                    infer_type_param_from_instantiated_pair(ctx, *aa, *ab, target_tp),
                 );
             }
             found
@@ -543,14 +530,14 @@ pub(super) fn infer_type_param_from_instantiated_pair(
                 found = merge_inferred_instantiation(
                     ctx,
                     found,
-                    infer_type_param_from_instantiated_pair(ctx, *ia, *ib, target_tp, target_label),
+                    infer_type_param_from_instantiated_pair(ctx, *ia, *ib, target_tp),
                 );
             }
             found
         }
         (TypeKind::Box(inner_a), TypeKind::Box(inner_b))
         | (TypeKind::Reference(inner_a, _), TypeKind::Reference(inner_b, _)) => {
-            infer_type_param_from_instantiated_pair(ctx, inner_a, inner_b, target_tp, target_label)
+            infer_type_param_from_instantiated_pair(ctx, inner_a, inner_b, target_tp)
         }
         _ => None,
     }
@@ -562,18 +549,8 @@ pub(super) fn infer_instantiated_type_arg(
     instantiated_fn_ty: TypeId,
     target_tp: TypeId,
 ) -> Option<TypeId> {
-    let target_label = match ctx.get(ctx.resolve_id(target_tp)) {
-        TypeKind::Var(v) => v.label.clone(),
-        _ => None,
-    };
-    infer_type_param_from_instantiated_pair(
-        ctx,
-        original_fn_ty,
-        instantiated_fn_ty,
-        target_tp,
-        target_label.as_deref(),
-    )
-    .map(|ty| ctx.resolve_id(ty))
+    infer_type_param_from_instantiated_pair(ctx, original_fn_ty, instantiated_fn_ty, target_tp)
+        .map(|ty| ctx.resolve_id(ty))
 }
 
 pub(super) fn insert_substitution_mapping(

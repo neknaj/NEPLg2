@@ -23,6 +23,8 @@ impl<'a> BlockChecker<'a> {
         let expected_scrut_ty = self.infer_expected_type_from_match_arms(&m.arms);
         let checkpoint = self.ctx.checkpoint();
         let diagnostics_len = self.diagnostics.len();
+        let failed_calls_len = self.failed_call_results.len();
+        let label_mark = self.labels.mark();
         let pending_trait_bound_checks_len = self.pending_trait_bound_checks.len();
         let mut tmp_stack = Vec::new();
         if let Some((scrut_expr, _)) = self.check_prefix(&m.scrutinee, 0, &mut tmp_stack, None) {
@@ -33,6 +35,8 @@ impl<'a> BlockChecker<'a> {
 
         if expected_scrut_ty.is_some() {
             self.diagnostics.truncate(diagnostics_len);
+            self.failed_call_results.truncate(failed_calls_len);
+            self.labels.restore(label_mark);
             self.pending_trait_bound_checks
                 .truncate(pending_trait_bound_checks_len);
             self.ctx.rollback(checkpoint);
@@ -221,23 +225,25 @@ impl<'a> BlockChecker<'a> {
             self.env.push_scope();
             if let Some(bind) = bind {
                 if let Some(pty) = bind_ty {
-                    emit_shadow_warning(
-                        &mut self.diagnostics,
-                        self.env,
-                        &bind.name,
-                        bind.span,
-                        "match binding",
-                    );
-                    let _ = self.env.insert_local(Binding {
-                        name: bind.name.clone(),
-                        ty: pty,
-                        visibility: Visibility::Private,
-                        mutable: false,
-                        no_shadow: false,
-                        defined: true,
-                        span: bind.span,
-                        kind: BindingKind::Var,
-                    });
+                    if bind.name != "_" {
+                        emit_shadow_warning(
+                            &mut self.diagnostics,
+                            self.env,
+                            &bind.name,
+                            bind.span,
+                            "match binding",
+                        );
+                        let _ = self.env.insert_local(Binding {
+                            name: bind.name.clone(),
+                            ty: pty,
+                            visibility: Visibility::Private,
+                            mutable: false,
+                            no_shadow: false,
+                            defined: true,
+                            span: bind.span,
+                            kind: BindingKind::Var,
+                        });
+                    }
                 } else {
                     self.diagnostics.push(type_error(
                         TypeDiagnosticCode::MatchPayloadBindingInvalid,
@@ -252,7 +258,9 @@ impl<'a> BlockChecker<'a> {
             self.check_match_arm_result_type(&mut result_ty, body_ty, arm.span);
             arms_hir.push(HirMatchArm {
                 pattern: HirMatchPattern::Variant(variant.name.clone()),
-                bind_local: bind.as_ref().map(|b| b.name.clone()),
+                bind_local: bind
+                    .as_ref()
+                    .map(|b| super::model::local_name(&b.name, b.span)),
                 bind_ty,
                 bind_mode,
                 body: HirExpr {
