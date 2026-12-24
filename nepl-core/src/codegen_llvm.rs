@@ -29,7 +29,7 @@ use crate::llvm_ir::{
     collect_defined_functions_from_llvmir_block, parse_declared_or_defined_function_name,
 };
 use crate::resource_primitives::{CollectionSlotBorrowPrimitive, CollectionSlotLifecyclePrimitive};
-use crate::runtime_helpers::{helper_base_name, helper_candidates, RuntimeHelperKind};
+use crate::runtime_helpers::allocator_symbol;
 use crate::scalar_primitives::I32ArithmeticPrimitive;
 use crate::source_map::SourceMap;
 use crate::span::Span;
@@ -823,7 +823,7 @@ struct LowerCtx<'a> {
     reachable: &'a BTreeSet<String>,
     strings: &'a [String],
     memory_global: &'a str,
-    fallback_alloc_symbol: Option<&'a str>,
+    alloc_symbol: &'a str,
     out: String,
     tmp_seq: usize,
     label_seq: usize,
@@ -837,7 +837,7 @@ impl<'a> LowerCtx<'a> {
         reachable: &'a BTreeSet<String>,
         strings: &'a [String],
         memory_global: &'a str,
-        fallback_alloc_symbol: Option<&'a str>,
+        alloc_symbol: &'a str,
     ) -> Self {
         let mut function_ids = BTreeMap::new();
         let mut next_id = 1i32;
@@ -852,7 +852,7 @@ impl<'a> LowerCtx<'a> {
             reachable,
             strings,
             memory_global,
-            fallback_alloc_symbol,
+            alloc_symbol,
             out: String::new(),
             tmp_seq: 0,
             label_seq: 0,
@@ -863,6 +863,40 @@ impl<'a> LowerCtx<'a> {
     fn push_line(&mut self, line: &str) {
         self.out.push_str(line);
         self.out.push('\n');
+    }
+
+    /// LLVM の unreachable は実行不能であることを表明する。
+    /// NEPL のトラップには実行を停止する命令も必要である。
+    fn emit_trap(&mut self) {
+        self.push_line("  call void @llvm.trap()");
+        self.push_line("  unreachable");
+    }
+
+    fn emit_alloc_call(&mut self, size: i64) -> String {
+        // 大きさが 0 の集成型にも、確保失敗と区別できるアドレスを与える。
+        let size = if size == 0 { 1 } else { size };
+        let ptr = self.next_tmp();
+        self.push_line(&format!(
+            "  {} = call i32 {}(i32 {})",
+            ptr, self.alloc_symbol, size
+        ));
+        let adjusted = self.next_tmp();
+        let valid = self.next_tmp();
+        let ok = self.next_label("alloc_ok");
+        let failed = self.next_label("alloc_failed");
+        // 1 <= ptr <= 64 MiB - size を、0 を含めて符号なし比較一回で検査する。
+        let limit = if (1..=67_108_864).contains(&size) {
+            67_108_864 - size
+        } else {
+            0
+        };
+        self.push_line(&format!("  {} = sub i32 {}, 1", adjusted, ptr));
+        self.push_line(&format!("  {} = icmp ult i32 {}, {}", valid, adjusted, limit));
+        self.push_line(&format!("  br i1 {}, label %{}, label %{}", valid, ok, failed));
+        self.push_line(&format!("{}:", failed));
+        self.emit_trap();
+        self.push_line(&format!("{}:", ok));
+        ptr
     }
 
     fn next_tmp(&mut self) -> String {
@@ -1004,29 +1038,26 @@ fn try_lower_entry_from_hir(
     };
 
     let mut sigs = collect_hir_signatures(types, hir);
-    let alloc_helper_symbol = resolve_runtime_helper_symbol(
-        &sigs,
-        helper_candidates(RuntimeHelperKind::Alloc),
-        &[LlTy::I32],
-        LlTy::I32,
-    )
-    .map(String::from);
-    let fallback_alloc_symbol = alloc_helper_symbol
-        .is_none()
-        .then_some("__nepl_fallback_alloc");
+    let alloc_helper_symbol = allocator_symbol(types, hir);
     let mut backend_reachable_set = prepared.reachable_set.clone();
-    if let Some(helper_name) = alloc_helper_symbol.as_ref() {
+    if let Some(helper_name) = alloc_helper_symbol {
         extend_hir_reachable_from(
             hir,
-            core::iter::once(helper_name.clone()),
+            core::iter::once(String::from(helper_name)),
             &mut backend_reachable_set,
         );
-    }
-    let memory_global = if fallback_alloc_symbol.is_some() {
-        emit_fallback_linear_memory_runtime(out);
-        "@__nepl_fallback_mem"
     } else {
+        emit_fallback_linear_memory_runtime(out);
+    }
+    let alloc_symbol = ll_symbol(alloc_helper_symbol.unwrap_or("__nepl_fallback_alloc"));
+    // 組み込みの load、store と core/mem/raw は同じ線形メモリを参照する。
+    let memory_global = if out.lines().any(|line| line.trim_start().starts_with("@__nepl_mem =")) {
         "@__nepl_mem"
+    } else if alloc_helper_symbol.is_some() {
+        out.push_str("@__nepl_mem = internal global [67108864 x i8] zeroinitializer, align 16\n");
+        "@__nepl_mem"
+    } else {
+        "@__nepl_fallback_mem"
     };
 
     let mut declared_extern_symbols: BTreeSet<String> = BTreeSet::new();
@@ -1201,7 +1232,7 @@ fn try_lower_entry_from_hir(
                     &sigs,
                     &backend_reachable_set,
                     memory_global,
-                    fallback_alloc_symbol,
+                    &alloc_symbol,
                     func,
                     block,
                 )?;
@@ -1388,7 +1419,9 @@ fn emit_fallback_linear_memory_runtime(out: &mut String) {
     out.push_str("@__nepl_fallback_heap = internal global i32 16, align 4\n");
     out.push_str("define internal i32 @__nepl_fallback_alloc(i32 %size) {\n");
     out.push_str("entry:\n");
-    out.push_str("  %ok = icmp sgt i32 %size, 0\n");
+    out.push_str("  %positive = icmp sgt i32 %size, 0\n");
+    out.push_str("  %bounded = icmp ule i32 %size, 67108864\n");
+    out.push_str("  %ok = and i1 %positive, %bounded\n");
     out.push_str("  br i1 %ok, label %alloc, label %ret_zero\n");
     out.push_str("alloc:\n");
     out.push_str("  %heap0 = load i32, i32* @__nepl_fallback_heap, align 4\n");
@@ -1396,6 +1429,9 @@ fn emit_fallback_linear_memory_runtime(out: &mut String) {
     out.push_str("  %q = sdiv i32 %add, 8\n");
     out.push_str("  %aligned = mul i32 %q, 8\n");
     out.push_str("  %next = add i32 %heap0, %aligned\n");
+    out.push_str("  %fits = icmp ule i32 %next, 67108864\n");
+    out.push_str("  br i1 %fits, label %commit, label %ret_zero\n");
+    out.push_str("commit:\n");
     out.push_str("  store i32 %next, i32* @__nepl_fallback_heap, align 4\n");
     out.push_str("  ret i32 %heap0\n");
     out.push_str("ret_zero:\n");
@@ -1583,7 +1619,7 @@ fn lower_hir_function(
     sigs: &BTreeMap<String, FnSig>,
     reachable: &BTreeSet<String>,
     memory_global: &str,
-    fallback_alloc_symbol: Option<&str>,
+    alloc_symbol: &str,
     func: &HirFunction,
     block: &HirBlock,
 ) -> Result<String, LlvmCodegenError> {
@@ -1600,7 +1636,7 @@ fn lower_hir_function(
         reachable,
         &module.string_literals,
         memory_global,
-        fallback_alloc_symbol,
+        alloc_symbol,
     );
     let mut params = Vec::new();
     for (idx, p) in func.params.iter().enumerate() {
@@ -2096,7 +2132,7 @@ fn lower_hir_expr(
                 ctx.push_line(&format!("  br label %{}", end_label));
             }
             ctx.push_line(&format!("{}:", default_label));
-            ctx.push_line("  unreachable");
+            ctx.emit_trap();
             ctx.push_line(&format!("{}:", end_label));
             if let Some(slot) = result_slot {
                 let out = ctx.next_tmp();
@@ -2251,26 +2287,7 @@ fn lower_hir_expr(
             let total_size =
                 ((storage_size_bytes(types, expr.ty) as i64).max(payload_storage_size)) as i32;
 
-            let Some(alloc_name) = resolve_alloc_symbol(ctx) else {
-                return Err(llvm_codegen_error(
-                    format!(
-                        "alloc function is required for enum construction in '{}'",
-                        ctx.function_name
-                    ),
-                    Span::dummy(),
-                    DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
-                        crate::diagnostic_codes::LlvmDiagnosticCode::FunctionUnknown,
-                    )),
-                ));
-            };
-
-            let ptr = ctx.next_tmp();
-            ctx.push_line(&format!(
-                "  {} = call i32 {}(i32 {})",
-                ptr,
-                ll_symbol(alloc_name.as_str()),
-                total_size
-            ));
+            let ptr = ctx.emit_alloc_call(i64::from(total_size));
 
             let base_ptr8 = ctx.linear_i8_ptr_from_i32(ptr.as_str());
             emit_zero_linear_bytes_llvm(ctx, base_ptr8.as_str(), total_size);
@@ -2366,25 +2383,7 @@ fn lower_hir_expr(
                 offsets.push(total_size as i64);
                 total_size += storage_size_bytes(types, f.ty) as i32;
             }
-            let Some(alloc_name) = resolve_alloc_symbol(ctx) else {
-                return Err(llvm_codegen_error(
-                    format!(
-                        "alloc function is required for struct construction in '{}'",
-                        ctx.function_name
-                    ),
-                    Span::dummy(),
-                    DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
-                        crate::diagnostic_codes::LlvmDiagnosticCode::FunctionUnknown,
-                    )),
-                ));
-            };
-            let ptr = ctx.next_tmp();
-            ctx.push_line(&format!(
-                "  {} = call i32 {}(i32 {})",
-                ptr,
-                ll_symbol(alloc_name.as_str()),
-                total_size
-            ));
+            let ptr = ctx.emit_alloc_call(i64::from(total_size));
             for (idx, f) in fields.iter().enumerate() {
                 let field_ty = f.ty;
                 let fty = llty_for_type(types, field_ty);
@@ -2481,25 +2480,7 @@ fn lower_hir_expr(
                 offsets.push(total_size as i64);
                 total_size += storage_size_bytes(types, item.ty) as i32;
             }
-            let Some(alloc_name) = resolve_alloc_symbol(ctx) else {
-                return Err(llvm_codegen_error(
-                    format!(
-                        "alloc function is required for tuple construction in '{}'",
-                        ctx.function_name
-                    ),
-                    Span::dummy(),
-                    DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
-                        crate::diagnostic_codes::LlvmDiagnosticCode::FunctionUnknown,
-                    )),
-                ));
-            };
-            let ptr = ctx.next_tmp();
-            ctx.push_line(&format!(
-                "  {} = call i32 {}(i32 {})",
-                ptr,
-                ll_symbol(alloc_name.as_str()),
-                total_size
-            ));
+            let ptr = ctx.emit_alloc_call(i64::from(total_size));
             for (idx, item) in items.iter().enumerate() {
                 let item_ty = item.ty;
                 let ity = llty_for_type(types, item_ty);
@@ -2706,24 +2687,8 @@ fn lower_hir_expr(
                                 let payload_offset = enum_payload_offset_bytes() as i64;
                                 let base_ptr8 = ctx.linear_i8_ptr_from_i32(scr_v.repr.as_str());
                                 if is_aggregate_storage_type(types, payload_ty) {
-                                    let Some(alloc_name) = resolve_alloc_symbol(ctx) else {
-                                        return Err(llvm_codegen_error(
-                                            format!(
-                                                "alloc function is required for enum payload binding in '{}'",
-                                                ctx.function_name
-                                            ),
-                                            Span::dummy(),
-                                            DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(crate::diagnostic_codes::LlvmDiagnosticCode::FunctionUnknown)),
-                                        ));
-                                    };
                                     let payload_size = storage_size_bytes(types, payload_ty) as i64;
-                                    let payload_obj = ctx.next_tmp();
-                                    ctx.push_line(&format!(
-                                        "  {} = call i32 {}(i32 {})",
-                                        payload_obj,
-                                        ll_symbol(alloc_name.as_str()),
-                                        payload_size
-                                    ));
+                                    let payload_obj = ctx.emit_alloc_call(payload_size);
                                     let dst_ptr8 = ctx.linear_i8_ptr_from_i32(payload_obj.as_str());
                                     emit_copy_linear_bytes_llvm(
                                         ctx,
@@ -2828,7 +2793,7 @@ fn lower_hir_expr(
 
             if wildcard_idx.is_none() {
                 ctx.push_line(&format!("{}:", default_label));
-                ctx.push_line("  unreachable");
+                ctx.emit_trap();
             }
 
             ctx.push_line(&format!("{}:", end_label));
@@ -2891,27 +2856,7 @@ fn lower_hir_expr(
                 let ty_kind = types.get(ty_id);
                 if is_aggregate_storage_type(types, ty_id) {
                     let size = storage_size_bytes(types, ty_id) as i64;
-                    let Some(alloc_name) = resolve_alloc_symbol(ctx) else {
-                        return Err(llvm_codegen_error(
-                            format!(
-                                "alloc function is required for intrinsic load in '{}'",
-                                ctx.function_name
-                            ),
-                            Span::dummy(),
-                            DiagnosticCode::Backend(
-                                crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
-                                    crate::diagnostic_codes::LlvmDiagnosticCode::FunctionUnknown,
-                                ),
-                            ),
-                        ));
-                    };
-                    let dst = ctx.next_tmp();
-                    ctx.push_line(&format!(
-                        "  {} = call i32 {}(i32 {})",
-                        dst,
-                        ll_symbol(alloc_name.as_str()),
-                        size
-                    ));
+                    let dst = ctx.emit_alloc_call(size);
                     let dst_ptr = ctx.linear_i8_ptr_from_i32(dst.as_str());
                     let src_ptr = ctx.linear_i8_ptr_from_i32(ptr_v.repr.as_str());
                     for off in 0..size {
@@ -3057,7 +3002,7 @@ fn lower_hir_expr(
                 return Ok(None);
             }
             if name == "unreachable" {
-                ctx.push_line("  unreachable");
+                ctx.emit_trap();
                 return Ok(None);
             }
             if name == "get_field" {
@@ -3090,27 +3035,7 @@ fn lower_hir_expr(
                 }
                 if is_aggregate_storage_type(types, field_ty) {
                     let size = storage_size_bytes(types, field_ty) as i64;
-                    let Some(alloc_name) = resolve_alloc_symbol(ctx) else {
-                        return Err(llvm_codegen_error(
-                            format!(
-                                "alloc function is required for aggregate get_field in '{}'",
-                                ctx.function_name
-                            ),
-                            Span::dummy(),
-                            DiagnosticCode::Backend(
-                                crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
-                                    crate::diagnostic_codes::LlvmDiagnosticCode::FunctionUnknown,
-                                ),
-                            ),
-                        ));
-                    };
-                    let dst = ctx.next_tmp();
-                    ctx.push_line(&format!(
-                        "  {} = call i32 {}(i32 {})",
-                        dst,
-                        ll_symbol(alloc_name.as_str()),
-                        size
-                    ));
+                    let dst = ctx.emit_alloc_call(size);
                     let dst_ptr8 = ctx.linear_i8_ptr_from_i32(dst.as_str());
                     let src_base8 = ctx.linear_i8_ptr_from_i32(base_v.repr.as_str());
                     let src_ptr8 = ctx.next_tmp();
@@ -3422,26 +3347,8 @@ fn lower_hir_expr(
                     repr: String::from("0"),
                 }));
             };
-            let Some(alloc_name) = resolve_alloc_symbol(ctx) else {
-                return Err(llvm_codegen_error(
-                    format!(
-                        "alloc function is required for address-of in '{}'",
-                        ctx.function_name
-                    ),
-                    Span::dummy(),
-                    DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
-                        crate::diagnostic_codes::LlvmDiagnosticCode::FunctionUnknown,
-                    )),
-                ));
-            };
-            let ptr = ctx.next_tmp();
             let size = storage_size_bytes(types, inner_ty) as i64;
-            ctx.push_line(&format!(
-                "  {} = call i32 {}(i32 {})",
-                ptr,
-                ll_symbol(alloc_name.as_str()),
-                size
-            ));
+            let ptr = ctx.emit_alloc_call(size);
             let ty_kind = types.get(inner_ty);
             if matches!(ty_kind, TypeKind::U8) {
                 if v.ty != LlTy::I32 {
@@ -3495,27 +3402,7 @@ fn lower_hir_expr(
             let ty = types.resolve_id(expr.ty);
             if is_aggregate_storage_type(types, ty) {
                 let size = storage_size_bytes(types, ty) as i64;
-                let Some(alloc_name) = resolve_alloc_symbol(ctx) else {
-                    return Err(llvm_codegen_error(
-                        format!(
-                            "alloc function is required for aggregate deref in '{}'",
-                            ctx.function_name
-                        ),
-                        Span::dummy(),
-                        DiagnosticCode::Backend(
-                            crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
-                                crate::diagnostic_codes::LlvmDiagnosticCode::FunctionUnknown,
-                            ),
-                        ),
-                    ));
-                };
-                let dst = ctx.next_tmp();
-                ctx.push_line(&format!(
-                    "  {} = call i32 {}(i32 {})",
-                    dst,
-                    ll_symbol(alloc_name.as_str()),
-                    size
-                ));
+                let dst = ctx.emit_alloc_call(size);
                 let dst_ptr = ctx.linear_i8_ptr_from_i32(dst.as_str());
                 let src_ptr = ctx.linear_i8_ptr_from_i32(ptr_v.repr.as_str());
                 emit_copy_linear_bytes_llvm(ctx, dst_ptr.as_str(), 0, src_ptr.as_str(), 0, size);
@@ -3572,26 +3459,8 @@ fn lower_hir_string_literal(
         );
     };
     let bytes = s.as_bytes();
-    let Some(alloc_name) = resolve_alloc_symbol(ctx) else {
-        return Err(llvm_codegen_error(
-            format!(
-                "alloc function is required to materialize string literals in '{}'",
-                ctx.function_name
-            ),
-            Span::dummy(),
-            DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
-                crate::diagnostic_codes::LlvmDiagnosticCode::FunctionUnknown,
-            )),
-        ));
-    };
-    let ptr_tmp = ctx.next_tmp();
     let total_len = (bytes.len() + 4) as i32;
-    ctx.push_line(&format!(
-        "  {} = call i32 {}(i32 {})",
-        ptr_tmp,
-        ll_symbol(alloc_name.as_str()),
-        total_len
-    ));
+    let ptr_tmp = ctx.emit_alloc_call(i64::from(total_len));
     let len_ptr = ctx.linear_typed_ptr_from_i32(ptr_tmp.as_str(), LlTy::I32);
     ctx.push_line(&format!(
         "  store i32 {}, i32* {}, align 1",
@@ -3616,76 +3485,8 @@ fn ll_symbol(name: &str) -> String {
 }
 
 fn llvm_f32_literal(v: f32) -> String {
-    if v.is_nan() {
-        return String::from("0x7FC00000");
-    }
-    if v == f32::INFINITY {
-        return String::from("0x7F800000");
-    }
-    if v == f32::NEG_INFINITY {
-        return String::from("0xFF800000");
-    }
-    format!("{:.9e}", v)
-}
-
-fn resolve_alloc_symbol(ctx: &LowerCtx<'_>) -> Option<String> {
-    resolve_runtime_helper_symbol(
-        ctx.sigs,
-        helper_candidates(RuntimeHelperKind::Alloc),
-        &[LlTy::I32],
-        LlTy::I32,
-    )
-    .map(String::from)
-    .or_else(|| ctx.fallback_alloc_symbol.map(String::from))
-}
-
-fn resolve_runtime_helper_symbol<'a>(
-    sigs: &'a BTreeMap<String, FnSig>,
-    preferred_names: &[&str],
-    params: &[LlTy],
-    ret: LlTy,
-) -> Option<&'a str> {
-    for preferred in preferred_names {
-        if let Some(name) = resolve_symbol_name(sigs, preferred, params, ret) {
-            return Some(name);
-        }
-    }
-    None
-}
-
-fn resolve_symbol_name<'a>(
-    sigs: &'a BTreeMap<String, FnSig>,
-    preferred: &str,
-    params: &[LlTy],
-    ret: LlTy,
-) -> Option<&'a str> {
-    let signature_matches = |sig: &FnSig| sig.ret == ret && sig.params.as_slice() == params;
-
-    if let Some((name, sig)) = sigs.get_key_value(preferred) {
-        if signature_matches(sig) {
-            return Some(name.as_str());
-        }
-    }
-
-    let mut candidates = sigs
-        .iter()
-        .filter_map(|(name, sig)| {
-            if !signature_matches(sig) {
-                return None;
-            }
-            if helper_base_name(name.as_str()) == preferred {
-                Some(name.as_str())
-            } else {
-                None
-            }
-        })
-        .collect::<Vec<_>>();
-
-    if candidates.is_empty() {
-        return None;
-    }
-    candidates.sort_unstable();
-    candidates.first().copied()
+    // 十進表記への再変換を避け、符号付きゼロと NaN のビット列も保持する。
+    format!("bitcast (i32 {} to float)", v.to_bits())
 }
 
 fn enum_variant_tag(ctx: &TypeCtx, enum_ty: TypeId, variant: &str) -> i32 {

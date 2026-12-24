@@ -1,14 +1,10 @@
-//: # math/convert/float/float_to_i64
-//: f32 / f64 から i64 への変換を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - f32 / f64 から i64 への signed / unsigned truncation と saturating truncation を、他の変換方向から分けて管理します。
-//: - `core/math/convert/float` facade から再 export されるため、通常利用では既存の import path を変えずに使えます。
-//:
-//: [注意/ちゅうい]:
-//: - 非飽和 truncation は NaN や範囲外値で基盤命令の trap / 失敗条件に従います。
+//: f32 と f64 を i64 に[変換/へんかん]する。
+//: [小数/しょうすう][部/ぶ]を[除/のぞ]いた[整数/せいすう]が[範囲/はんい][外/がい]のとき、[通常/つうじょう]の[変換/へんかん]はトラップを[生/しょう]じる。
+//: [飽和/ほうわ][変換/へんかん]は[範囲/はんい]の[端/はし]の[値/あたい]を[返/かえ]す。NaN に[対/たい]しては 0 を[返/かえ]す。
+//: [符号/ふごう]なしの[結果/けっか]も i64 のビット[列/れつ]で[表/あらわ]す。
 //:
 //: neplg2:test
+//: ret: 11
 //: ```neplg2
 //:| #entry main
 //:| #target core
@@ -20,19 +16,9 @@
 //: ```
 
 #indent 4
-//: trunc_s_f32_to_i64: f32 を i64(符号付き)へ切り捨て変換
-//:
-//: [目的/もくてき]:
-//: - f32 を 0 方向へ切り捨てて i64 に変換します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.trunc_f32_s`、llvm は `fptosi float to i64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN や範囲外値は trap（未定義変換）になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc_s_f32_to_i64 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が −2^63 から 2^63 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
+//: [計算/けいさん][量/りょう]は O(1) である。
 pub fn trunc_s_f32_to_i64 %fn f32 i64 \a:
     #if[target=wasm]
     #wasm:
@@ -42,23 +28,22 @@ pub fn trunc_s_f32_to_i64 %fn f32 i64 \a:
     #llvmir:
         define i64 @trunc_s_f32_to_i64(float %a) {
         entry:
+            %lower = fcmp oge float %a, -9223372036854775808.0
+            %upper = fcmp olt float %a, 9223372036854775808.0
+            %valid = and i1 %lower, %upper
+            br i1 %valid, label %convert, label %trap
+        trap:
+            call void @llvm.trap()
+            unreachable
+        convert:
             %0 = fptosi float %a to i64
             ret i64 %0
         }
 
-//: trunc_u_f32_to_i64: f32 を i64(符号なし)へ切り捨て変換
-//:
-//: [目的/もくてき]:
-//: - f32 を 0 方向へ切り捨てて i64 に変換します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.trunc_f32_u`、llvm は `fptoui float to i64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN や範囲外値は trap（未定義変換）になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc_u_f32_to_i64 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が 0 から 2^64 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
+//: −1 より[大/おお]きく 0 [未満/みまん]の[値/あたい]は 0 になる。
+//: [計算/けいさん][量/りょう]は O(1) である。
 pub fn trunc_u_f32_to_i64 %fn f32 i64 \a:
     #if[target=wasm]
     #wasm:
@@ -68,24 +53,21 @@ pub fn trunc_u_f32_to_i64 %fn f32 i64 \a:
     #llvmir:
         define i64 @trunc_u_f32_to_i64(float %a) {
         entry:
+            %lower = fcmp ogt float %a, -1.0
+            %upper = fcmp olt float %a, 18446744073709551616.0
+            %valid = and i1 %lower, %upper
+            br i1 %valid, label %convert, label %trap
+        trap:
+            call void @llvm.trap()
+            unreachable
+        convert:
             %0 = fptoui float %a to i64
             ret i64 %0
         }
 
-//: trunc_sat_s_f32_to_i64: f32 を i64(符号付き)へ飽和変換
-//:
-//: [目的/もくてき]:
-//: - f32 を i64 に変換し、範囲外は最小値/最大値へ丸めます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.trunc_sat_f32_s` を使います。
-//: - llvm は `llvm.fptosi.sat.i64.f32` intrinsic を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN は 0 になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc_sat_s_f32_to_i64 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると −2^63、[上限/じょうげん]を[上回/うわまわ]ると 2^63 − 1 を[返/かえ]す。
+//: [計算/けいさん][量/りょう]は O(1) である。
 pub fn trunc_sat_s_f32_to_i64 %fn f32 i64 \a:
     #if[target=wasm]
     #wasm:
@@ -99,20 +81,9 @@ pub fn trunc_sat_s_f32_to_i64 %fn f32 i64 \a:
             ret i64 %0
         }
 
-//: trunc_sat_u_f32_to_i64: f32 を i64(符号なし)へ飽和変換
-//:
-//: [目的/もくてき]:
-//: - f32 を i64 に変換し、範囲外は 0 か最大値へ丸めます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.trunc_sat_f32_u` を使います。
-//: - llvm は `llvm.fptoui.sat.i64.f32` intrinsic を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN は 0 になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc_sat_u_f32_to_i64 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると 0、[上限/じょうげん]を[上回/うわまわ]ると 2^64 − 1 を[返/かえ]す。
+//: [計算/けいさん][量/りょう]は O(1) である。
 pub fn trunc_sat_u_f32_to_i64 %fn f32 i64 \a:
     #if[target=wasm]
     #wasm:
@@ -126,19 +97,9 @@ pub fn trunc_sat_u_f32_to_i64 %fn f32 i64 \a:
             ret i64 %0
         }
 
-//: trunc_s_f64_to_i64: f64 を i64(符号付き)へ切り捨て変換
-//:
-//: [目的/もくてき]:
-//: - f64 を 0 方向へ切り捨てて i64 に変換します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.trunc_f64_s`、llvm は `fptosi double to i64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN や範囲外値は trap（未定義変換）になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc_s_f64_to_i64 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が −2^63 から 2^63 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
+//: [計算/けいさん][量/りょう]は O(1) である。
 pub fn trunc_s_f64_to_i64 %fn f64 i64 \a:
     #if[target=wasm]
     #wasm:
@@ -148,23 +109,22 @@ pub fn trunc_s_f64_to_i64 %fn f64 i64 \a:
     #llvmir:
         define i64 @trunc_s_f64_to_i64(double %a) {
         entry:
+            %lower = fcmp oge double %a, -9223372036854775808.0
+            %upper = fcmp olt double %a, 9223372036854775808.0
+            %valid = and i1 %lower, %upper
+            br i1 %valid, label %convert, label %trap
+        trap:
+            call void @llvm.trap()
+            unreachable
+        convert:
             %0 = fptosi double %a to i64
             ret i64 %0
         }
 
-//: trunc_u_f64_to_i64: f64 を i64(符号なし)へ切り捨て変換
-//:
-//: [目的/もくてき]:
-//: - f64 を 0 方向へ切り捨てて i64 に変換します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.trunc_f64_u`、llvm は `fptoui double to i64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN や範囲外値は trap（未定義変換）になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc_u_f64_to_i64 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が 0 から 2^64 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
+//: −1 より[大/おお]きく 0 [未満/みまん]の[値/あたい]は 0 になる。
+//: [計算/けいさん][量/りょう]は O(1) である。
 pub fn trunc_u_f64_to_i64 %fn f64 i64 \a:
     #if[target=wasm]
     #wasm:
@@ -174,24 +134,21 @@ pub fn trunc_u_f64_to_i64 %fn f64 i64 \a:
     #llvmir:
         define i64 @trunc_u_f64_to_i64(double %a) {
         entry:
+            %lower = fcmp ogt double %a, -1.0
+            %upper = fcmp olt double %a, 18446744073709551616.0
+            %valid = and i1 %lower, %upper
+            br i1 %valid, label %convert, label %trap
+        trap:
+            call void @llvm.trap()
+            unreachable
+        convert:
             %0 = fptoui double %a to i64
             ret i64 %0
         }
 
-//: trunc_sat_s_f64_to_i64: f64 を i64(符号付き)へ飽和変換
-//:
-//: [目的/もくてき]:
-//: - f64 を i64 に変換し、範囲外は最小値/最大値へ丸めます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.trunc_sat_f64_s` を使います。
-//: - llvm は `llvm.fptosi.sat.i64.f64` intrinsic を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN は 0 になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc_sat_s_f64_to_i64 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると −2^63、[上限/じょうげん]を[上回/うわまわ]ると 2^63 − 1 を[返/かえ]す。
+//: [計算/けいさん][量/りょう]は O(1) である。
 pub fn trunc_sat_s_f64_to_i64 %fn f64 i64 \a:
     #if[target=wasm]
     #wasm:
@@ -205,20 +162,9 @@ pub fn trunc_sat_s_f64_to_i64 %fn f64 i64 \a:
             ret i64 %0
         }
 
-//: trunc_sat_u_f64_to_i64: f64 を i64(符号なし)へ飽和変換
-//:
-//: [目的/もくてき]:
-//: - f64 を i64 に変換し、範囲外は 0 か最大値へ丸めます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.trunc_sat_f64_u` を使います。
-//: - llvm は `llvm.fptoui.sat.i64.f64` intrinsic を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN は 0 になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc_sat_u_f64_to_i64 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると 0、[上限/じょうげん]を[上回/うわまわ]ると 2^64 − 1 を[返/かえ]す。
+//: [計算/けいさん][量/りょう]は O(1) である。
 pub fn trunc_sat_u_f64_to_i64 %fn f64 i64 \a:
     #if[target=wasm]
     #wasm:

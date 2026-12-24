@@ -1,34 +1,10 @@
 #indent 4
 
-//: copy: [`Copy/Clone`][Copy/Clone] capability の facade
+//: copy: [基本型/きほんがた]と `MemPtr` の `Clone`、`Copy` を[利用/りよう]するためのモジュール
 //:
-//: [目的/もくてき]:
-//: - primitive [型/がた]の `Copy` / `Clone` 定義は `copy/primitive` へ分け、default prelude が heap allocator や memory wrapper を[読/よ]まないようにします。
-//: - `MemPtr .T` の impl は `core/mem/types` の公開型だけを必要とするため、allocator や pointer API へ依存を広げずに接続します。
-//:
-//: [注意/ちゅうい]:
-//: - default prelude からこの facade を import しても、raw allocator 実装や memory wrapper 全体は読み込まれません。
-//: - pointer wrapper の具体的な操作が必要な caller は、別途 `core/mem` facade を import します。
-//:
-//: [計算量/けいさんりょう]:
-//: - primitive capability の登録に加え、`MemPtr .T` の generic impl を 1 組追加するだけなので O(1) です。
+//: `copy/primitive` は[基本型/きほんがた]の[実装/じっそう]とトレイトの[定義/ていぎ]を[公開/こうかい]する。
+//: `core/mem/types` は `MemPtr` とその[実装/じっそう]を[定義/ていぎ]する。
+//: [標準/ひょうじゅん]の prelude はこのモジュールを[読/よ]み[込/こ]み、ヒープの[確保/かくほ]や[解放/かいほう]を[行/おこな]う[関数/かんすう]への[依存/いぞん]を[避/さ]ける。
 
 pub #import "./copy/primitive" as *
-
 #import "core/mem/types" as *
-
-//: MemPtr は `Clone` / `Copy` の[両方/りょうほう]を[持/も]つ
-//:
-//: [目的/もくてき]:
-//: - `MemPtr .T` は[所有権/しょゆうけん]を[持/も]たない[型付/かたづ]き[アドレス/あどれす]なので、move ではなく copy として[扱/あつか]えることを[明示/めいじ]します。
-//:
-//: [注意/ちゅうい]:
-//: - [複製/ふくせい]されるのは[領域/りょういき]そのものではなく、[参照先/さんしょうさき]を[指/さ]す[軽量/けいりょう]ハンドルです。
-//: - [所有権/しょゆうけん]と[解放責任/かいほうせきにん]は `RegionToken .T` [側/がわ]で[管理/かんり]します。
-impl<.T> Clone for MemPtr<.T>:
-    fn clone %fn &MemPtr .T MemPtr .T \x:
-        *x
-
-impl<.T> Copy for MemPtr<.T>:
-    fn copy_mark %fn MemPtr .T MemPtr .T \x:
-        x

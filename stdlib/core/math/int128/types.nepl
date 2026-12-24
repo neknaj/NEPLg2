@@ -21,6 +21,8 @@
 
 #indent 4
 
+#import "core/traits/copy/primitive" as *
+
 //: u128: u128 相当（上位/下位 64-bit）
 pub struct u128:
     hi %i64

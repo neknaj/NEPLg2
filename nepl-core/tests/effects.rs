@@ -329,7 +329,10 @@ fn raw_body_direct_callee_effects_are_typed_before_consumers() {
                 callee: String::from("llvm.sqrt.f32"),
                 intrinsic: RawBodyBackendIntrinsic::Llvm(LlvmRawBodyIntrinsic::Sqrt),
             },
-            RawBodyDirectCallee::Other(String::from("llvm.trap")),
+            RawBodyDirectCallee::BackendIntrinsic {
+                callee: String::from("llvm.trap"),
+                intrinsic: RawBodyBackendIntrinsic::Llvm(LlvmRawBodyIntrinsic::Trap),
+            },
             RawBodyDirectCallee::Other(String::from("fd_read")),
         ]
     );
@@ -1231,6 +1234,28 @@ fn main <()->f32> ():
 }
 
 #[test]
+fn pure_llvm_raw_trap_is_allowed() {
+    let src = r#"
+#entry main
+#indent 4
+#target llvm
+
+fn fail %fn void never \void:
+    #llvmir:
+        define void @fail() {
+        entry:
+            call void @llvm.trap()
+            unreachable
+        }
+
+fn main %fn void i32 \void:
+    fail
+"#;
+
+    check_source(src, CompileTarget::Llvm).expect("a trap has no external effects");
+}
+
+#[test]
 fn pure_llvm_raw_call_to_unknown_llvm_intrinsic_is_rejected() {
     let src = r#"
 #entry main
@@ -1241,7 +1266,7 @@ fn raw_unknown <()->i32> ():
     #llvmir:
         define i32 @raw_unknown() {
         entry:
-            call void @llvm.trap()
+            call void @llvm.trap.extra()
             ret i32 0
         }
 

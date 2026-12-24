@@ -52,6 +52,8 @@
 
 #indent 4
 
+#import "core/traits/copy/primitive" as *
+
 #import "core/cast" as *
 #import "core/math/i32" as *
 #import "core/math/bool" as *

@@ -1,0 +1,38 @@
+# 整数演算と浮動小数点数から整数への変換
+
+NEPL の標準ライブラリは、整数演算と数値変換の境界で [WebAssembly の数値演算規則](https://webassembly.github.io/spec/core/exec/numerics.html)に従う。同じ式を LLVM で実行した場合にも、正常時の値とトラップの発生条件を一致させる。ここでいうトラップは、その演算で実行を停止することを指す。
+
+## シフトするビット数を整数の幅で割った余りにそろえる
+
+`shl`、`shr_s`、`shr_u` は、`i32` のシフト幅に下位 5 ビット、`i64` のシフト幅に下位 6 ビットを用いる。`i32` で `shl 1 32` は 1、`shl 1 33` は 2 になる。負のシフト幅にも同じ規則を適用する。例えば `i32` の −1 は下位 5 ビットがすべて 1 なので、31 ビット移動する。
+
+[LLVM のシフト命令](https://releases.llvm.org/21.1.0/docs/LangRef.html#shl-instruction)は型の幅以上のシフト幅に対して poison を生成する。[i32](../../stdlib/core/math/i32/bitwise/shift.nepl) と [i64](../../stdlib/core/math/i64/bitwise/shift.nepl) の実装は、命令を実行する前にシフト幅と 31 または 63 のビット積を取る。
+
+## 符号付き最小値を −1 で割ると、商は表現範囲を超え、剰余は 0 になる
+
+`div_s` は商の小数部を切り捨てて 0 に近い整数を返す。`rem_s` で得た余りは、0 の場合を除き被除数と同符号になる。`div_u` と `rem_u` は両方のオペランドを符号なし整数として解釈する。
+
+| 入力 | 商 | 剰余 |
+|---|---|---|
+| 符号付きの −7 と 3 | −2 | −1 |
+| 符号付きの最小値と −1 | トラップ | 0 |
+| 除数が 0 | トラップ | トラップ |
+
+[LLVM の `srem`](https://releases.llvm.org/21.1.0/docs/LangRef.html#srem-instruction) は商が表現範囲を超える場合にも未定義動作を生じる。除数が −1 なら、すべての被除数で余りは 0 になる。このため [i32](../../stdlib/core/math/i32/arith.nepl) と [i64](../../stdlib/core/math/i64/arith.nepl) の `rem_s` は、この場合だけ除数を 1 に置き換えてから `srem` を実行する。ゼロ除算は [u8](../../stdlib/core/math/u8/arith.nepl) を含めて演算の前に検査する。
+
+## 整数の表現範囲に収まるかどうかは小数部を除いた値で決まる
+
+通常変換 `trunc_s_*` と `trunc_u_*` は、有限の入力を 0 方向に丸めた整数が変換先で表現できる場合にその整数を返す。NaN、無限大、表現範囲外の値ではトラップが発生する。対して飽和変換 `trunc_sat_*` は NaN を 0 に変換し、範囲を超える入力を最小値または最大値に制限する。
+
+| 変換先 | 通常変換が受理する実数 x の範囲 | 境界付近で受理する例 |
+|---|---|---|
+| n ビット符号付き整数 | −2<sup>n−1</sup> − 1 < x < 2<sup>n−1</sup> | `f64` の −2147483648.75 を `i32` の −2147483648 に変換する |
+| n ビット符号なし整数 | −1 < x < 2<sup>n</sup> | −0.75 を 0 に変換する |
+
+[LLVM の `fptosi`](https://releases.llvm.org/21.1.0/docs/LangRef.html#fptosi-to-instruction) が受け取れる入力に限って命令を実行するため、下限と上限を浮動小数点数のまま比較する。順序付き比較を用いると、NaN はこの条件を満たさない。`f32` から `i32` への変換では、−2147483649 と −2147483648 の間に表現可能な `f32` がない。この場合は下限を「−2147483648 以上」として比較できる。`f64` から `i32` への変換には「−2147483649 より大きい」という条件が必要になる。
+
+[32 ビットへの変換](../../stdlib/core/math/convert/float/float_to_i32.nepl)のうち `trunc_s_f32_to_i32` と [cast](../../stdlib/core/cast.nepl) は、組み込み命令 `f32_to_i32` の[同じ検査](../../nepl-core/src/codegen_llvm/scalar_intrinsic.rs)を通る。[64 ビットへの変換](../../stdlib/core/math/convert/float/float_to_i64.nepl)も入力の精度に応じて下限を比較する。
+
+## 正常終了とトラップを区別する
+
+[整数演算](../../tests/compiler/numeric_integer.n.md)と[数値変換](../../tests/compiler/numeric_conversion.n.md)の各例は、戻り値か `should_panic` のいずれかを指定する。例えば `main` が 1 を返す例は正常終了に分類する。[テスト実行器](../../nodesrc/tests.js)は、LLVM の実行ファイルが数値を返した場合と、[トラップ命令](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-trap-intrinsic)に対応するシグナルや [Windows の例外コード](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-erref/596a1078-e883-4972-9bbc-49e60bebca55)で停止した場合を区別する。コンパイル失敗やタイムアウトはトラップに含めない。

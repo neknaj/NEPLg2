@@ -103,6 +103,7 @@ fn monomorphize_internal(
         trait_lookup_cache: BTreeMap::new(),
     };
 
+    let allocator = crate::runtime_helpers::allocator_symbol(mono.ctx, &module).map(String::from);
     for f in module.functions {
         mono.funcs.insert(f.name.clone(), f);
     }
@@ -135,13 +136,13 @@ fn monomorphize_internal(
         }
     }
 
-    // Ensure runtime-required helpers are retained even if not explicitly referenced.
-    // Enum/struct/tuple codegen depends on allocator helper availability.
-    for kind in [
-        RuntimeHelperKind::Alloc,
-        RuntimeHelperKind::Dealloc,
-        RuntimeHelperKind::Realloc,
-    ] {
+    // コード生成時の暗黙の呼び出しに備え、到達可能性の解析まで確保関数を保持する。
+    if let Some(name) = allocator {
+        if !initial.contains(&name) {
+            initial.push(name);
+        }
+    }
+    for kind in [RuntimeHelperKind::Dealloc, RuntimeHelperKind::Realloc] {
         if let Some(name) = find_runtime_helper_key(&mono.funcs, kind) {
             if !initial.iter().any(|n| n == &name) {
                 initial.push(String::from(name));

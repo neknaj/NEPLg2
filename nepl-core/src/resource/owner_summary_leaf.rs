@@ -2,6 +2,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::backend_scalar_type::BackendScalarType;
 use crate::layout::{aggregate_fields_with_offsets, extend_type_mapping, mapped_type_id};
 use crate::resource_primitives::{type_is_owner_token, type_is_raw_pointer};
 use crate::types::{TypeCtx, TypeId, TypeKind};
@@ -111,6 +112,7 @@ pub(super) fn owner_leaf_projections_mapped(
         | TypeKind::Bool
         | TypeKind::Char
         | TypeKind::Function { .. } => Vec::new(),
+        TypeKind::Named(name) if BackendScalarType::from_name(name).is_some() => Vec::new(),
         TypeKind::Str | TypeKind::Named(_) | TypeKind::Box(_) => {
             vec![OwnerLeafProjection {
                 suffix: Vec::new(),
@@ -244,7 +246,27 @@ mod tests {
     use crate::types::{TypeCtx, TypeKind};
 
     use super::super::model::{Place, PlaceProjection};
-    use super::{cached_owner_leaf_places, owner_leaf_places};
+    use super::{cached_owner_leaf_places, owner_leaf_places, owner_leaf_projections};
+
+    #[test]
+    fn named_scalars_do_not_carry_ownership_without_copy_impls() {
+        let mut types = TypeCtx::new();
+        let mut fields = vec![types.i32(), types.f32()];
+        for name in ["u32", "i64", "u64", "f64"] {
+            let ty = types.register_named(name.to_string(), TypeKind::Named(name.to_string()));
+            assert!(owner_leaf_projections(&types, ty).is_empty(), "{name}");
+            fields.push(ty);
+        }
+        let opaque = types.register_named(
+            "Handle".to_string(),
+            TypeKind::Named("Handle".to_string()),
+        );
+        fields.push(opaque);
+        let tuple = types.tuple(fields);
+        let leaves = owner_leaf_projections(&types, tuple);
+        assert_eq!(leaves.len(), 1);
+        assert_eq!(leaves[0].ty, opaque);
+    }
 
     #[test]
     fn owner_leaf_places_seed_owner_token_raw_field() {

@@ -5,6 +5,11 @@ extern crate alloc;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 
+use crate::compiler::CompileTarget;
+use crate::hir::{HirExpr, HirExprKind, HirMatchBindMode, HirModule};
+use crate::layout::{intrinsic_storage_type, is_aggregate_storage_type};
+use crate::types::TypeCtx;
+
 pub const ALLOC_RUNTIME_ABI: &str = "__nepl_rt_alloc";
 pub const DEALLOC_RUNTIME_ABI: &str = "__nepl_rt_dealloc";
 pub const REALLOC_RUNTIME_ABI: &str = "__nepl_rt_realloc";
@@ -53,6 +58,86 @@ pub fn helper_base_name(name: &str) -> &str {
         &tail[..pos]
     } else {
         tail
+    }
+}
+
+/// アドレスと集成型の表現がともに i32 になる前に、確保関数の型を検査する。
+pub(crate) fn allocator_symbol<'a>(types: &TypeCtx, module: &'a HirModule) -> Option<&'a str> {
+    let functions = module.functions.iter().filter_map(|f| {
+        let [param] = f.params.as_slice() else {
+            return None;
+        };
+        Some((f.name.as_str(), param.ty, f.result))
+    });
+    let externs = module.externs.iter().filter_map(|f| {
+        let [param] = f.params.as_slice() else {
+            return None;
+        };
+        Some((f.local_name.as_str(), *param, f.result))
+    });
+    functions
+        .chain(externs)
+        .filter_map(|(name, param, result)| {
+            let base = helper_base_name(name);
+            let priority = ALLOC_CANDIDATES.iter().position(|candidate| *candidate == base)?;
+            if types.resolve_id(param) != types.i32() || types.resolve_id(result) != types.i32() {
+                return None;
+            }
+            Some((priority, name != base, name))
+        })
+        .min()
+        .map(|(_, _, name)| name)
+}
+
+/// コード生成時に挿入する確保関数の呼び出しを、最初の到達可能な確保式で記録する。
+pub(crate) struct ImplicitAllocation<'a> {
+    types: &'a TypeCtx,
+    target: CompileTarget,
+    symbol: Option<&'a str>,
+}
+
+impl<'a> ImplicitAllocation<'a> {
+    pub(crate) fn new(types: &'a TypeCtx, module: &'a HirModule, target: CompileTarget) -> Self {
+        Self {
+            types,
+            target,
+            symbol: allocator_symbol(types, module),
+        }
+    }
+
+    pub(crate) fn take_for(&mut self, expr: &HirExpr) -> Option<&'a str> {
+        self.symbol?;
+        let aggregate = |ty| is_aggregate_storage_type(self.types, ty);
+        let requires_alloc = match &expr.kind {
+            HirExprKind::StructConstruct { .. }
+            | HirExprKind::EnumConstruct { .. }
+            | HirExprKind::TupleConstruct { .. } => true,
+            // Wasm は文字列リテラルをデータセグメントに配置する。
+            HirExprKind::LiteralStr(_) => self.target == CompileTarget::Llvm,
+            HirExprKind::AddrOf(inner) => {
+                !aggregate(inner.ty) && self.types.resolve_id(inner.ty) != self.types.unit()
+            }
+            HirExprKind::Deref(_) => aggregate(expr.ty),
+            HirExprKind::Match { arms, .. } => arms.iter().any(|arm| {
+                arm.bind_local.is_some()
+                    && !matches!(arm.bind_mode, Some(HirMatchBindMode::Borrowed { .. }))
+                    && arm.bind_ty.is_some_and(aggregate)
+            }),
+            HirExprKind::Intrinsic { name, type_args, .. } => match name.as_str() {
+                "callsite_span" => self.target != CompileTarget::Llvm,
+                "get_field" => aggregate(expr.ty),
+                "load" => type_args.first().is_some_and(|ty| {
+                    aggregate(intrinsic_storage_type(self.types, *ty, expr.ty))
+                }),
+                _ => false,
+            },
+            _ => false,
+        };
+        if requires_alloc {
+            self.symbol.take()
+        } else {
+            None
+        }
     }
 }
 

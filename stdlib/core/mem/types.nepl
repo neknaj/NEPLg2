@@ -1,37 +1,51 @@
 #indent 4
 
-//: mem/types: MemPtr / RegionToken の公開型
+//: mem/types: メモリ[領域/りょういき]の[参照/さんしょう]と[所有権/しょゆうけん]
 //:
-//: 目的:
-//: - メモリ領域を参照する軽量な pointer view と、領域 owner token の形を定義します。
-//: - direct constructor は compiler の raw-memory-boundary capability 内に閉じ、通常利用者は checked wrapper を経由します。
-//: - raw address との相互変換は `mem/internal` に分離し、public facade からは再公開しません。
-//: - `MemPtr .T` は non-owning view であり、`RegionToken .T` は free obligation owner です。
-//:   token 内部では owner identity を raw address として保持し、`MemPtr .T` field を owner state として持ちません。
-//: - bounds check などの操作は `mem/pointer/region` に置き、この file は default prelude から読まれても軽い型境界に保ちます。
+//: `MemPtr .T` は[要素/ようそ]のアドレスを[保持/ほじ]する。[領域/りょういき]の[解放/かいほう]は[所有者/しょゆうしゃ]の `RegionToken .T` が[担/にな]う。
+//: [数値/すうち]のアドレスとの[変換/へんかん]は `core/mem/internal`、[範囲/はんい]の[検査/けんさ]は `core/mem/pointer/region` が[担当/たんとう]する。
+
+#import "core/traits/copy/primitive" as *
+
+//: MemPtr: [所有権/しょゆうけん]を[伴/ともな]わない[型付/かたづ]きポインタ
+//:
+//: ポインタを[複製/ふくせい]しても、[参照先/さんしょうさき]の[寿命/じゅみょう]は[延長/えんちょう]されない。
 //:
 //: neplg2:test
+//: ret: 4
 //: ```neplg2
 //:| #entry main
-//:| #target std
-//:| #import "core/mem" as *
-//:| #import "core/math" as *
-//: fn main %impure fn void i32 \void:
-//:     if ge size_of %MemPtr i32 4 1 0
+//:| #target core
+//:| #no_prelude
+//:| #import "core/mem/types" as *
+//:| #import "core/mem/layout" as *
+//: fn main %fn void i32 \void:
+//:     size_of %MemPtr i32
 //: ```
 pub struct MemPtr<.T>:
     raw %i32
 
+//: clone: アドレスだけを[複製/ふくせい]する。[計算量/けいさんりょう]は O(1) である。
+impl<.T> Clone for MemPtr<.T>:
+    fn clone %fn &MemPtr .T MemPtr .T \x:
+        *x
+
+//: copy_mark: [要素型/ようそがた]にかかわらずポインタの[複製/ふくせい]を[許可/きょか]する。
+impl<.T> Copy for MemPtr<.T>:
+    fn copy_mark %fn MemPtr .T MemPtr .T \x:
+        x
+
+//: RegionToken: [領域/りょういき]の[先頭/せんとう]アドレスとバイト[数/すう]を[保持/ほじ]する。
+//: [解放/かいほう]の[責任/せきにん]を[一意/いちい]にするため、`Copy` を[実装/じっそう]しない。
 pub struct RegionToken<.T>:
     raw %i32
     size %i32
 
-//: region_token_size_ref: RegionToken の size field を所有権を移動せずに借用する
-//:
-//: 目的:
-//: - bounds check と pointer projection が token owner を消費しないようにします。
+//: region_token_size_ref: [領域/りょういき]のバイト[数/すう]を[格納/かくのう]したフィールドを[借用/しゃくよう]する。
+//: [先頭/せんとう]アドレスにフィールドのオフセットを[加/くわ]える。[計算量/けいさんりょう]は O(1) である。
 pub fn region_token_size_ref <.T> %fn &RegionToken .T &i32 \token:
     #intrinsic "get_field_ref" <> (token,"size")
 
+//: region_size: [参照/さんしょう]から[領域/りょういき]のバイト[数/すう]を[読/よ]み[取/と]る。[計算量/けいさんりょう]は O(1) である。
 pub fn region_size <.T> %fn &RegionToken .T i32 \token:
     *region_token_size_ref token

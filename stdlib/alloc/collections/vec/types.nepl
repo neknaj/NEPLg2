@@ -97,18 +97,38 @@ pub struct OwnedBuffer<.T>:
 //: ### [計算量/けいさんりょう]
 //: - struct [自体/じたい]の[読/よ]み[書/か]きは O(1) です。
 //:
-//: neplg2:test[compile_fail]
-//: diag_codes: resource.cell.moved, resource.cell.uninit
+//: [移動後/いどうご]の `moved` が[解放/かいほう]の[責任/せきにん]を[持/も]つ。[元/もと]の `v` を[解放/かいほう]すると[所有権/しょゆうけん]の[検査/けんさ]でエラーになる。
+//:
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #indent 4
 //:| #import "alloc/collections/vec" as *
 //:| #import "core/result" as *
+//:
 //: fn main %impure fn void i32 \void:
-//:     let v %Vec i32 unwrap_ok new;
-//:     let moved %Vec i32 v;
-//:     free v;
-//:     free moved;
+//:     let v %Vec i32 unwrap_ok new
+//:     let moved v
+//:     free moved
+//:     0
+//: ```
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/result" as *
+//:
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32 unwrap_ok new
+//:     let moved v
+//:     free v
+//:     free moved
 //:     0
 //: ```
 pub struct Vec<.T>:

@@ -14,6 +14,7 @@ pub(super) struct LocalMap {
     next_idx: u32,
     decls: Vec<ValType>,
     alloc_helper_idx: Option<u32>,
+    pub(super) used_inline_allocator: bool,
 }
 
 impl LocalMap {
@@ -24,6 +25,7 @@ impl LocalMap {
             next_idx: 0,
             decls: Vec::new(),
             alloc_helper_idx: None,
+            used_inline_allocator: false,
         }
     }
 

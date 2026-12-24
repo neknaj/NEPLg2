@@ -880,9 +880,19 @@ function skipOnLlvmRunner(c) {
     return hasTag(c.tags, 'skip_llvm') || hasTag(c.tags, 'wasm_only') || hasTag(c.tags, 'wasi_only');
 }
 
+// LLVM の trap は対象環境に応じて停止命令または abort を実行する。
+// Windows の例外コードは Node.js と PowerShell で符号の解釈が異なる。
+function llvmProgramTrapped(runResult, platform = process.platform) {
+    if (!runResult || runResult.timeout) return false;
+    if (runResult.signal) return ['SIGILL', 'SIGTRAP', 'SIGABRT'].includes(runResult.signal);
+    if (platform !== 'win32' || !Number.isInteger(runResult.code)) return false;
+    const status = runResult.code >>> 0;
+    return status === 0xc000001d || status === 0x80000003;
+}
+
 function llvmProgramTerminatedAbnormally(runResult) {
     if (!runResult) return true;
-    if (runResult.signal) return true;
+    if (runResult.signal || llvmProgramTrapped(runResult)) return true;
     if (runResult.code === null || runResult.code === undefined) return true;
     return Number(runResult.code) < 0;
 }
@@ -1008,12 +1018,12 @@ function buildLlvmRunResult(c, workerId, llPath, exePath, runWithArgs, t0) {
         };
     }
     if (hasTag(c.tags, 'should_panic')) {
-        const ok = abnormal || (runWithArgs.code !== 0);
+        const ok = llvmProgramTrapped(runWithArgs);
         return {
             ...base,
             ok,
             status: ok ? 'pass' : 'fail',
-            error: ok ? null : 'expected should_panic, but llvm program finished successfully',
+            error: ok ? null : `expected an LLVM trap, got code=${runWithArgs.code} signal=${runWithArgs.signal}`,
         };
     }
     const ok = !abnormal;
@@ -1224,7 +1234,7 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
         } else {
             const link = await runCommand(
                 clangBin || 'clang',
-                ['-O0', llPath, '-o', exePath, '-lm'],
+                ['-O0', llPath, '-o', exePath, ...(process.platform === 'win32' ? [] : ['-lm'])],
                 {
                     env: {
                         ...process.env,
@@ -1905,6 +1915,7 @@ module.exports = {
     extractDiagSpansFromCompileError,
     hasOnlyTimeoutFailures,
     isTimeoutResult,
+    llvmProgramTrapped,
     llvmReturnValueFromProcessResult,
     summarize,
 };

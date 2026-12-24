@@ -1,7 +1,6 @@
 #indent 4
 
-#import "core/mem" as *
-#import "core/traits/copy" as *
+#import "core/traits/copy/primitive" as *
 
 //: # option
 //: [値/あたい]の[有無/うむ]を[表/あらわ]す[基本型/きほんがた]と helper

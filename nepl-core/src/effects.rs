@@ -256,6 +256,7 @@ impl RawBodyBackendIntrinsic {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum LlvmRawBodyIntrinsic {
     Assume,
+    Trap,
     Sqrt,
     Ceil,
     Floor,
@@ -283,6 +284,7 @@ impl LlvmRawBodyIntrinsic {
         let segments = callee.split('.').collect::<Vec<_>>();
         let operation = match segments.as_slice() {
             ["llvm", "assume"] => Self::Assume,
+            ["llvm", "trap"] => Self::Trap,
             ["llvm", "sqrt", ty] if llvm_raw_body_float_type(ty) => Self::Sqrt,
             ["llvm", "ceil", ty] if llvm_raw_body_float_type(ty) => Self::Ceil,
             ["llvm", "floor", ty] if llvm_raw_body_float_type(ty) => Self::Floor,
@@ -314,6 +316,7 @@ impl LlvmRawBodyIntrinsic {
     pub const fn surface_effect(self) -> Effect {
         match self {
             Self::Assume
+            | Self::Trap
             | Self::Sqrt
             | Self::Ceil
             | Self::Floor
@@ -337,6 +340,7 @@ impl LlvmRawBodyIntrinsic {
         match self {
             Self::Memory(operation) => Some(operation),
             Self::Assume
+            | Self::Trap
             | Self::Sqrt
             | Self::Ceil
             | Self::Floor

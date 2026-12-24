@@ -29,7 +29,7 @@ use crate::layout::{
     storage_align_bytes, storage_size_bytes, tuple_field_layouts_by_result,
 };
 use crate::resource_primitives::{CollectionSlotBorrowPrimitive, CollectionSlotLifecyclePrimitive};
-use crate::runtime_helpers::{self, RuntimeHelperKind};
+use crate::runtime_helpers::allocator_symbol;
 use crate::scalar_primitives::I32ArithmeticPrimitive;
 use crate::source_map::SourceMap;
 use crate::span::Span;
@@ -193,7 +193,7 @@ pub fn export_neplobj_direct_call_fragments_for_wasm(
         let (name_map, index_to_symbol) =
             neplobj_wasm_placeholder_name_map_for_relocations(&direct_call_targets);
         let Ok(stream) =
-            lower_user_instruction_stream(ctx, function, &name_map, &sig_map, &strings)
+            lower_user_instruction_stream(ctx, function, &name_map, &sig_map, &strings, None)
         else {
             continue;
         };
@@ -701,8 +701,11 @@ pub fn generate_wasm_with_neplobj_direct_call_fragments(
     }
 
     let mut code_section = CodeSection::new();
+    let allocator = allocator_symbol(ctx, module).and_then(|name| name_to_index.get(name).copied());
     for f in &functions {
-        let body = lower_body(ctx, f, &name_to_index, &sig_map, &strings).map_err(|d| vec![d])?;
+        let alloc_index = allocator.filter(|index| name_to_index.get(&f.name) != Some(index));
+        let body = lower_body(ctx, f, &name_to_index, &sig_map, &strings, alloc_index)
+            .map_err(|d| vec![d])?;
         code_section.function(&body);
     }
     for (fragment, token) in neplobj_direct_call_fragments
@@ -1155,61 +1158,95 @@ fn valtype(kind: &TypeKind) -> Option<ValType> {
     }
 }
 
-fn find_alloc_index(name_map: &BTreeMap<String, u32>, current_func: &str) -> Option<u32> {
-    runtime_helpers::find_runtime_helper_index(
-        name_map,
-        RuntimeHelperKind::Alloc,
-        Some(current_func),
-    )
-}
-
-fn emit_inline_alloc(locals: &mut LocalMap, insts: &mut Vec<Instruction<'static>>) {
-    let size_local = locals.alloc_temp(ValType::I32);
-    let base_local = locals.alloc_temp(ValType::I32);
-    let new_local = locals.alloc_temp(ValType::I32);
-
-    // stack: [size]
-    // size_local = size
-    insts.push(Instruction::LocalSet(size_local));
-
-    // base = load_i32(0)
-    insts.push(Instruction::I32Const(0));
-    insts.push(Instruction::I32Load(MemArg {
+/// ランタイムを含まないモジュールは、静的データの直後から順に領域を確保する。
+/// 戻り値とヒープの末尾はいずれも Wasm32 のアドレスに収まる必要がある。
+fn emit_inline_alloc(locals: &mut LocalMap, insts: &mut Vec<Instruction<'static>>, size: u32) {
+    use Instruction::*;
+    let base = locals.alloc_temp(ValType::I32);
+    let end = locals.alloc_temp(ValType::I32);
+    let pages = locals.alloc_temp(ValType::I32);
+    let aligned_size = (size + 3) & !3;
+    let heap = MemArg {
         offset: 0,
         align: 2,
         memory_index: 0,
-    }));
-    insts.push(Instruction::LocalSet(base_local));
-
-    // new = align4(base + size)
-    insts.push(Instruction::LocalGet(base_local));
-    insts.push(Instruction::LocalGet(size_local));
-    insts.push(Instruction::I32Add);
-    insts.push(Instruction::I32Const(3));
-    insts.push(Instruction::I32Add);
-    insts.push(Instruction::I32Const(-4));
-    insts.push(Instruction::I32And);
-    insts.push(Instruction::LocalSet(new_local));
-
-    // store_i32(0, new)
-    insts.push(Instruction::I32Const(0));
-    insts.push(Instruction::LocalGet(new_local));
-    insts.push(Instruction::I32Store(MemArg {
-        offset: 0,
-        align: 2,
-        memory_index: 0,
-    }));
-
-    // return base
-    insts.push(Instruction::LocalGet(base_local));
+    };
+    insts.extend([
+        I32Const(0),
+        I32Load(heap),
+        LocalTee(base),
+        I32Const(aligned_size as i32),
+        I32Add,
+        LocalTee(end),
+        LocalGet(base),
+        I32LtU,
+        If(wasm_encoder::BlockType::Empty),
+        Unreachable,
+        End,
+        // 必要なページ数は、最後のバイトを含むページの番号に 1 を加えた値である。
+        LocalGet(end),
+        I32Const(1),
+        I32Sub,
+        I32Const(16),
+        I32ShrU,
+        I32Const(1),
+        I32Add,
+        LocalTee(pages),
+        MemorySize(0),
+        I32GtU,
+        If(wasm_encoder::BlockType::Empty),
+        LocalGet(pages),
+        MemorySize(0),
+        I32Sub,
+        MemoryGrow(0),
+        I32Const(-1),
+        I32Eq,
+        If(wasm_encoder::BlockType::Empty),
+        Unreachable,
+        End,
+        End,
+        I32Const(0),
+        LocalGet(end),
+        I32Store(heap),
+        LocalGet(base),
+    ]);
 }
 
-fn emit_alloc_call(locals: &mut LocalMap, insts: &mut Vec<Instruction<'static>>) {
-    if let Some(idx) = locals.alloc_helper_idx() {
-        insts.push(Instruction::Call(idx));
-    } else {
-        emit_inline_alloc(locals, insts);
+fn emit_alloc_call(locals: &mut LocalMap, insts: &mut Vec<Instruction<'static>>, size: i32) {
+    use Instruction::*;
+    if size < 0 {
+        insts.push(Unreachable);
+        return;
     }
+    // 大きさが 0 の集成型にも、確保失敗と区別できるアドレスを与える。
+    let size = size.max(1);
+    let Some(idx) = locals.alloc_helper_idx() else {
+        locals.used_inline_allocator = true;
+        emit_inline_alloc(locals, insts, size as u32);
+        return;
+    };
+    let ptr = locals.alloc_temp(ValType::I32);
+    // 終端の計算には i64 を使い、アドレスの桁あふれによる範囲検査の通過を防ぐ。
+    insts.extend([
+        I32Const(size),
+        Call(idx),
+        LocalTee(ptr),
+        I32Eqz,
+        LocalGet(ptr),
+        I64ExtendI32U,
+        I64Const(i64::from(size)),
+        I64Add,
+        MemorySize(0),
+        I64ExtendI32U,
+        I64Const(16),
+        I64Shl,
+        I64GtU,
+        I32Or,
+        If(wasm_encoder::BlockType::Empty),
+        Unreachable,
+        End,
+        LocalGet(ptr),
+    ]);
 }
 
 fn emit_scalar_store(
@@ -1286,9 +1323,10 @@ fn lower_body<'a>(
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
     strings: &StringDataLayout,
+    alloc_index: Option<u32>,
 ) -> LowerResult<Function> {
     match func.body {
-        FuncBodyLower::User(f) => lower_user(ctx, f, name_map, sig_map, strings),
+        FuncBodyLower::User(f) => lower_user(ctx, f, name_map, sig_map, strings, alloc_index),
     }
 }
 
@@ -1297,6 +1335,7 @@ fn lower_body<'a>(
 // ---------------------------------------------------------------------
 
 struct LoweredUserWasmInstructionStream {
+    used_inline_allocator: bool,
     local_decls: Vec<(u32, ValType)>,
     instructions: Vec<Instruction<'static>>,
 }
@@ -1307,8 +1346,9 @@ fn lower_user(
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
     strings: &StringDataLayout,
+    alloc_index: Option<u32>,
 ) -> LowerResult<Function> {
-    let stream = lower_user_instruction_stream(ctx, func, name_map, sig_map, strings)?;
+    let stream = lower_user_instruction_stream(ctx, func, name_map, sig_map, strings, alloc_index)?;
     Ok(encode_wasm_function_body(stream))
 }
 
@@ -1318,12 +1358,13 @@ fn lower_user_instruction_stream(
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
     strings: &StringDataLayout,
+    alloc_index: Option<u32>,
 ) -> LowerResult<LoweredUserWasmInstructionStream> {
     let mut locals = LocalMap::new();
     for p in &func.params {
         locals.register_param(p.name.clone(), valtype(&ctx.get(ctx.resolve_id(p.ty))));
     }
-    locals.set_alloc_helper_idx(find_alloc_index(name_map, &func.name));
+    locals.set_alloc_helper_idx(alloc_index);
 
     let mut insts: Vec<Instruction<'static>> = Vec::new();
 
@@ -1388,6 +1429,7 @@ fn lower_user_instruction_stream(
     }
 
     Ok(LoweredUserWasmInstructionStream {
+        used_inline_allocator: locals.used_inline_allocator,
         local_decls: locals.local_decls(),
         instructions: insts,
     })
@@ -1409,6 +1451,10 @@ fn encode_neplobj_wasm_direct_call_body(
     Vec<u8>,
     Vec<crate::artifact::NeplObjWasmDirectCallRelocation>,
 )> {
+    // 確保関数の再配置情報を持たない断片は、リンク先の確保方式と一致する保証がない。
+    if stream.used_inline_allocator {
+        return None;
+    }
     let mut wasm_func = Function::new(stream.local_decls);
     let mut direct_call_relocations = Vec::new();
     for inst in stream.instructions {
@@ -2033,8 +2079,7 @@ fn gen_expr(
                     gen_expr(ctx, &args[0], name_map, sig_map, strings, locals, insts)?;
                     let src_local = locals.alloc_temp(ValType::I32);
                     insts.push(Instruction::LocalSet(src_local));
-                    insts.push(Instruction::I32Const(size));
-                    emit_alloc_call(locals, insts);
+                    emit_alloc_call(locals, insts, size);
                     let dst_local = locals.alloc_temp(ValType::I32);
                     insts.push(Instruction::LocalSet(dst_local));
                     for off in 0..size {
@@ -2223,8 +2268,7 @@ fn gen_expr(
                     let field_ty = expr.ty;
                     if is_aggregate_storage_type(ctx, field_ty) {
                         let size = storage_size_bytes(ctx, field_ty) as i32;
-                        insts.push(Instruction::I32Const(size));
-                        emit_alloc_call(locals, insts);
+                        emit_alloc_call(locals, insts, size);
                         let dst_local = locals.alloc_temp(ValType::I32);
                         insts.push(Instruction::LocalSet(dst_local));
                         for off in 0..size {
@@ -2317,8 +2361,7 @@ fn gen_expr(
                 insts.push(Instruction::LocalSet(idx_local));
                 if is_aggregate_storage_type(ctx, expr.ty) {
                     let size = storage_size_bytes(ctx, expr.ty) as i32;
-                    insts.push(Instruction::I32Const(size));
-                    emit_alloc_call(locals, insts);
+                    emit_alloc_call(locals, insts, size);
                     let dst_local = locals.alloc_temp(ValType::I32);
                     insts.push(Instruction::LocalSet(dst_local));
                     for layout in candidate_layouts {
@@ -2541,8 +2584,7 @@ fn gen_expr(
                 }
             } else if name == "callsite_span" {
                 let size = 12;
-                insts.push(Instruction::I32Const(size));
-                emit_alloc_call(locals, insts);
+                emit_alloc_call(locals, insts, size);
                 let ptr_local = locals.alloc_temp(ValType::I32);
                 insts.push(Instruction::LocalTee(ptr_local));
 
@@ -2664,8 +2706,7 @@ fn gen_expr(
                 .map(|p| payload_offset + storage_size_bytes(ctx, p.ty) as i32)
                 .unwrap_or(payload_offset);
             let total_size = (storage_size_bytes(ctx, expr.ty) as i32).max(payload_storage_size);
-            insts.push(Instruction::I32Const(total_size));
-            emit_alloc_call(locals, insts);
+            emit_alloc_call(locals, insts, total_size);
             let ptr_local = locals.alloc_temp(ValType::I32);
             insts.push(Instruction::LocalSet(ptr_local));
             emit_zero_linear_bytes(ptr_local, total_size, insts);
@@ -2749,8 +2790,7 @@ fn gen_expr(
                 offsets.push(size);
                 size += storage_size_bytes(ctx, f.ty) as u32;
             }
-            insts.push(Instruction::I32Const(size as i32));
-            emit_alloc_call(locals, insts);
+            emit_alloc_call(locals, insts, size as i32);
             let ptr_local = locals.alloc_temp(ValType::I32);
             insts.push(Instruction::LocalTee(ptr_local));
             for (i, f) in fields.iter().enumerate() {
@@ -2849,8 +2889,7 @@ fn gen_expr(
                 offsets.push(size);
                 size += storage_size_bytes(ctx, item.ty) as u32;
             }
-            insts.push(Instruction::I32Const(size as i32));
-            emit_alloc_call(locals, insts);
+            emit_alloc_call(locals, insts, size as i32);
             let ptr_local = locals.alloc_temp(ValType::I32);
             insts.push(Instruction::LocalTee(ptr_local));
             for (i, item) in items.iter().enumerate() {
@@ -3004,8 +3043,7 @@ fn gen_expr(
                                 insts.push(Instruction::LocalSet(lidx));
                             } else if is_aggregate_storage_type(ctx, payload_ty) {
                                 let payload_size = storage_size_bytes(ctx, payload_ty) as i32;
-                                insts.push(Instruction::I32Const(payload_size));
-                                emit_alloc_call(locals, insts);
+                                emit_alloc_call(locals, insts, payload_size);
                                 let dst_local = locals.alloc_temp(ValType::I32);
                                 insts.push(Instruction::LocalSet(dst_local));
                                 emit_copy_linear_bytes(
@@ -3160,10 +3198,7 @@ fn gen_expr(
 
             let value_local = locals.alloc_temp(vt);
             insts.push(Instruction::LocalSet(value_local));
-            insts.push(Instruction::I32Const(
-                storage_size_bytes(ctx, inner_ty) as i32
-            ));
-            emit_alloc_call(locals, insts);
+            emit_alloc_call(locals, insts, storage_size_bytes(ctx, inner_ty) as i32);
             let ptr_local = locals.alloc_temp(ValType::I32);
             insts.push(Instruction::LocalSet(ptr_local));
             insts.push(Instruction::LocalGet(ptr_local));
@@ -3179,8 +3214,7 @@ fn gen_expr(
                 gen_expr(ctx, inner, name_map, sig_map, strings, locals, insts)?;
                 let src_local = locals.alloc_temp(ValType::I32);
                 insts.push(Instruction::LocalSet(src_local));
-                insts.push(Instruction::I32Const(size));
-                emit_alloc_call(locals, insts);
+                emit_alloc_call(locals, insts, size);
                 let dst_local = locals.alloc_temp(ValType::I32);
                 insts.push(Instruction::LocalSet(dst_local));
                 for off in 0..size {
@@ -3656,6 +3690,43 @@ mod tests {
     }
 
     /// source fallback で完全な HIR と Resource IR を通った leaf function だけを
+    #[test]
+    fn neplobj_requires_a_relocation_for_implicit_allocation() {
+        let mut types = TypeCtx::new();
+        let (source_map, file) = source_map_for_math_module();
+        let span = Span::new(file, 0, 0);
+        let (mut module, i32_ty) = dep_i32_module_with_expr(
+            &mut types,
+            "dep_value",
+            span,
+            HirExprKind::LiteralI32(1),
+        );
+        let HirBody::Block(body) = &mut module.functions[0].body else {
+            unreachable!()
+        };
+        let value = body.lines[0].expr.clone();
+        body.lines.insert(0, HirLine {
+            expr: HirExpr {
+                ty: types.tuple(Vec::from([i32_ty, i32_ty])),
+                kind: HirExprKind::TupleConstruct {
+                    items: Vec::from([value.clone(), value]),
+                },
+                span,
+            },
+            drop_result: true,
+        });
+        let fragments = export_neplobj_direct_call_fragments_for_wasm(
+            &types,
+            &module,
+            &source_map,
+            CompileTarget::Wasm,
+            BuildProfile::Debug,
+            Some(0x5a),
+            &[direct_call_export_request(link_symbol("dep_value", 0x21))],
+        );
+        assert!(fragments.is_empty());
+    }
+
     /// direct-call `.neplobj` fragment として export する。key の selected body hash は
     /// Resource IR authority から作り、backend body は relocatable call を持たない形に限定する。
     #[test]

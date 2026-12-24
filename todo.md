@@ -104,3 +104,5 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - 関数値の呼び出し先が未確定でも、戻り値の構造が引数と異なる場合に借用元を追跡する。再帰する借用経路について、解析が収束しないときに過小な要約で受理する経路を除く。
 - セルフホスト版で `tests/compiler/function_value_arguments.n.md` の第 1〜3、6、7、12 例と `tests/compiler/iterator_pipeline.n.md` を受理し、前者の第 16、18 例を拒否する。候補の定義、効果、拒否理由、実行結果も照合する。
 - 遅延変換の試作で、ループ内で構築する `Step` と状態の参照先が次の反復に残る条件を調べる。途中終了と借用の検査を保ち、`nodesrc/bench_iterator.cts` で状態の格納に必要な確保を比較する。
+- 暗黙の確保を伴う `.neplobj` の関数断片について、確保関数の再配置情報とリンク先の ABI の一致を検査する。再生成した場合と同じ確保関数を選択することを確認する。
+- `tests/compiler/numeric_integer.n.md` と `numeric_conversion.n.md` をセルフホスト版と追加のバックエンドで共有し、正常終了とトラップの発生条件を照合する。

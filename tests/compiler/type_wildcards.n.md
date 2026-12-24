@@ -159,7 +159,7 @@ fn main %impure fn void unit \void:
 
 ## discard_moves_non_copy_value
 
-`let _` へ移した値をもう一度使うと、通常の変数への移動と同じエラーになる。
+`LocalToken` は `Copy` を実装していない。フィールドの `i32` は複製できるが、`let _ t` で `t` 全体を移動すると、2 回目の読み出しでエラーになる。
 
 neplg2:test[compile_fail]
 diag_code: resource.cell.moved
@@ -168,12 +168,10 @@ diag_code: resource.cell.moved
 #target core
 
 struct LocalToken:
-    raw %fn i32 i32
-
-fn token_id %fn i32 i32 \x: x
+    raw %i32
 
 fn main %fn void i32 \void:
-    let t LocalToken @token_id
+    let t LocalToken 1
     let _ t
     let _ t
     0

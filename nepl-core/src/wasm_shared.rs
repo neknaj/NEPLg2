@@ -181,9 +181,13 @@ fn collect_called_functions_from_expr(
     expr: &HirExpr,
     out: &mut BTreeSet<String>,
     has_indirect: &mut bool,
+    allocation: &mut crate::runtime_helpers::ImplicitAllocation<'_>,
 ) {
     let mut stack = vec![expr];
     while let Some(expr) = stack.pop() {
+        if let Some(name) = allocation.take_for(expr) {
+            out.insert(String::from(name));
+        }
         match &expr.kind {
             HirExprKind::Call { callee, args } => {
                 if let FuncRef::User(name, _, _) = callee {
@@ -266,7 +270,7 @@ fn collect_called_functions_from_expr(
     }
 }
 
-pub(crate) fn collect_reachable_wasm_functions(module: &HirModule) -> BTreeSet<String> {
+pub(crate) fn collect_reachable_wasm_functions(ctx: &TypeCtx, module: &HirModule) -> BTreeSet<String> {
     let all_names: BTreeSet<String> = module.functions.iter().map(|f| f.name.clone()).collect();
     if all_names.is_empty() {
         return all_names;
@@ -290,6 +294,11 @@ pub(crate) fn collect_reachable_wasm_functions(module: &HirModule) -> BTreeSet<S
     let mut reachable = BTreeSet::new();
     let mut stack: Vec<String> = roots.iter().cloned().collect();
     let mut has_indirect = false;
+    let mut allocation = crate::runtime_helpers::ImplicitAllocation::new(
+        ctx,
+        module,
+        crate::compiler::CompileTarget::Wasm,
+    );
     let resolve_name = |name: &str| -> String {
         if all_names.contains(name) {
             return name.to_string();
@@ -319,7 +328,12 @@ pub(crate) fn collect_reachable_wasm_functions(module: &HirModule) -> BTreeSet<S
         if let HirBody::Block(b) = &func.body {
             let mut called = BTreeSet::new();
             for line in &b.lines {
-                collect_called_functions_from_expr(&line.expr, &mut called, &mut has_indirect);
+                collect_called_functions_from_expr(
+                    &line.expr,
+                    &mut called,
+                    &mut has_indirect,
+                    &mut allocation,
+                );
             }
             for callee in called {
                 let resolved_callee = resolve_name(&callee);
@@ -341,7 +355,7 @@ pub(crate) fn collect_wasm_signature_set(
     module: &HirModule,
 ) -> BTreeSet<(Vec<ValType>, Vec<ValType>)> {
     let mut out = BTreeSet::new();
-    let reachable_functions = collect_reachable_wasm_functions(module);
+    let reachable_functions = collect_reachable_wasm_functions(ctx, module);
     for ext in &module.externs {
         if let Some((params, results)) = wasm_sig_ids(ctx, ext.result, &ext.params) {
             out.insert((params, results));

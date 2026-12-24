@@ -2088,6 +2088,49 @@ mod tests {
     }
 
     #[test]
+    fn allocation_reachability_depends_on_the_expression_and_target() {
+        use crate::hir::{HirBody, HirExprKind, HirParam};
+        let mut types = crate::types::TypeCtx::new();
+        let i32_ty = types.i32();
+        let str_ty = types.str();
+        let main_body = test_literal_body(&mut types, 7);
+        let main = test_hir_function(&mut types, "main", main_body);
+        let alloc_body = test_direct_call_body(&mut types, "reserve");
+        let mut alloc = test_hir_function(&mut types, "__nepl_rt_alloc", alloc_body);
+        alloc.params.push(HirParam {
+            name: String::from("size"),
+            ty: i32_ty,
+            mutable: false,
+        });
+        alloc.func_ty = types.function(Vec::new(), vec![i32_ty], i32_ty, ast::Effect::Pure);
+        let reserve_body = test_literal_body(&mut types, 128);
+        let reserve = test_hir_function(&mut types, "reserve", reserve_body);
+        let mut module = test_module(vec![main, alloc, reserve]);
+        let reachable = |module: &crate::hir::HirModule, target| {
+            collect_reachable_function_set(module, &[String::from("main")], &types, target).names
+        };
+        assert_eq!(reachable(&module, CompileTarget::Llvm).len(), 1);
+        assert_eq!(reachable(&module, CompileTarget::Wasm).len(), 1);
+
+        module.string_literals.push(String::from("example"));
+        let HirBody::Block(body) = &mut module.functions[0].body else {
+            unreachable!()
+        };
+        body.lines.insert(0, crate::hir::HirLine {
+            expr: crate::hir::HirExpr {
+                ty: str_ty,
+                kind: HirExprKind::LiteralStr(0),
+                span: Span::dummy(),
+            },
+            drop_result: true,
+        });
+        assert_eq!(reachable(&module, CompileTarget::Wasm).len(), 1);
+        let llvm = reachable(&module, CompileTarget::Llvm);
+        assert!(llvm.contains("__nepl_rt_alloc"));
+        assert!(llvm.contains("reserve"));
+    }
+
+    #[test]
     fn resource_reachability_keeps_only_entry_direct_graph() {
         let mut types = crate::types::TypeCtx::new();
         let main_body = test_direct_call_body(&mut types, "used");
@@ -2098,7 +2141,12 @@ mod tests {
         let unused = test_hir_function(&mut types, "unused", unused_body);
         let module = test_module(vec![main, used, unused]);
 
-        let reachable = collect_reachable_function_set(&module, &[String::from("main")]);
+        let reachable = collect_reachable_function_set(
+            &module,
+            &[String::from("main")],
+            &types,
+            CompileTarget::Wasm,
+        );
 
         assert!(!reachable.is_conservative_all);
         assert!(reachable.names.contains("main"));
@@ -2117,7 +2165,12 @@ mod tests {
         let helper_u8 = test_hir_function(&mut types, "helper__u8", helper_u8_body);
         let module = test_module(vec![main, helper_i32, helper_u8]);
 
-        let reachable = collect_reachable_function_set(&module, &[String::from("main")]);
+        let reachable = collect_reachable_function_set(
+            &module,
+            &[String::from("main")],
+            &types,
+            CompileTarget::Wasm,
+        );
 
         assert!(reachable.is_conservative_all);
         assert_eq!(reachable.names.len(), 3);
@@ -3094,7 +3147,12 @@ mod tests {
         let used = test_hir_function(&mut types, "used", used_body);
         let module = test_module(vec![main, used]);
 
-        let reachable = collect_reachable_function_set(&module, &[String::from("main")]);
+        let reachable = collect_reachable_function_set(
+            &module,
+            &[String::from("main")],
+            &types,
+            CompileTarget::Wasm,
+        );
 
         assert!(!reachable.is_conservative_all);
         assert!(reachable.names.contains("main"));
@@ -3133,7 +3191,12 @@ mod tests {
         let unused = test_hir_function(&mut types, "unused", unused_body);
         let module = test_module(vec![main, unused]);
 
-        let reachable = collect_reachable_function_set(&module, &[String::from("main")]);
+        let reachable = collect_reachable_function_set(
+            &module,
+            &[String::from("main")],
+            &types,
+            CompileTarget::Wasm,
+        );
 
         assert!(reachable.is_conservative_all);
         assert_eq!(reachable.names.len(), 2);
@@ -3216,7 +3279,12 @@ mod tests {
         let unused = test_hir_function(&mut types, "unused", unused_body);
         let module = test_module(vec![main, hof, used, unused]);
 
-        let reachable = collect_reachable_function_set(&module, &[String::from("main")]);
+        let reachable = collect_reachable_function_set(
+            &module,
+            &[String::from("main")],
+            &types,
+            CompileTarget::Wasm,
+        );
 
         assert!(!reachable.is_conservative_all);
         assert!(reachable.names.contains("main"));
@@ -3237,7 +3305,12 @@ mod tests {
         let unused = test_hir_function(&mut types, "unused", unused_body);
         let module = test_module(vec![main, unused]);
 
-        let reachable = collect_reachable_function_set(&module, &[String::from("main")]);
+        let reachable = collect_reachable_function_set(
+            &module,
+            &[String::from("main")],
+            &types,
+            CompileTarget::Wasm,
+        );
 
         assert!(reachable.is_conservative_all);
         assert_eq!(reachable.names.len(), 2);
@@ -4686,7 +4759,7 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let prune_result = prune_hir_module_to_entry_reachable(module, &mut hir_module, &types);
+    let prune_result = prune_hir_module_to_entry_reachable(module, &mut hir_module, &types, target);
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_reachable_prune", stage_start);
     stage_recorder.finish("resource_reachable_prune", stage_start_ms);
@@ -4820,7 +4893,12 @@ pub fn prepare_module_for_llvm_codegen_with_source_map_and_test_mode(
             Err(err) => return Err(err),
         };
         resolved_entries.insert(entry.clone(), resolved.clone());
-        for name in collect_reachable_functions(&program.hir_module, resolved.as_str()) {
+        for name in collect_reachable_function_set(
+            &program.hir_module,
+            core::slice::from_ref(&resolved),
+            &program.types,
+            target,
+        ).names {
             reachable_set.insert(name.clone());
             if let Some(sep) = find_mangled_signature_separator(name.as_str()) {
                 reachable_set.insert(String::from(&name[..sep]));
@@ -4888,7 +4966,8 @@ fn resolve_hir_entry_name(
 fn prune_hir_module_to_entry_reachable(
     ast_module: &ast::Module,
     hir_module: &mut crate::hir::HirModule,
-    _types: &crate::types::TypeCtx,
+    types: &crate::types::TypeCtx,
+    target: CompileTarget,
 ) -> Result<(), CoreError> {
     // 実行可能 program では、entry から到達できる関数だけが後段の安全性検査と codegen の対象になる。
     // 標準ライブラリの未使用関数を同じ固定点へ入れると、純粋な検査結果を毎回再計算することになるため、
@@ -4897,7 +4976,12 @@ fn prune_hir_module_to_entry_reachable(
         return Ok(());
     };
     let resolved_entry = resolve_hir_entry_name(ast_module, hir_module, entry.as_str())?;
-    let reachable = collect_reachable_function_set(hir_module, &[resolved_entry.clone()]);
+    let reachable = collect_reachable_function_set(
+        hir_module,
+        core::slice::from_ref(&resolved_entry),
+        types,
+        target,
+    );
     if reachable.is_conservative_all {
         // 呼び出しグラフが静的に閉じない場合は、安全性検査の取りこぼしを避けるため pruning しない。
         #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
@@ -5004,16 +5088,16 @@ struct ReachableFunctionContext {
     known_function_values: KnownFunctionValueBindings,
 }
 
-fn collect_reachable_functions(module: &crate::hir::HirModule, entry: &str) -> Vec<String> {
-    collect_reachable_function_set(module, &[String::from(entry)])
-        .names
-        .into_iter()
-        .collect()
+struct ReachabilityWorklist<'a> {
+    pending: Vec<ReachableFunctionContext>,
+    allocation: crate::runtime_helpers::ImplicitAllocation<'a>,
 }
 
 fn collect_reachable_function_set(
     module: &crate::hir::HirModule,
     roots: &[String],
+    types: &crate::types::TypeCtx,
+    target: CompileTarget,
 ) -> ReachableFunctionSet {
     let mut function_map: BTreeMap<String, &crate::hir::HirFunction> = BTreeMap::new();
     let mut all_names: BTreeSet<String> = BTreeSet::new();
@@ -5023,15 +5107,18 @@ fn collect_reachable_function_set(
     }
     let mut visited_contexts: BTreeSet<ReachableFunctionContext> = BTreeSet::new();
     let mut visited: BTreeSet<String> = BTreeSet::new();
-    let mut stack = Vec::new();
+    let mut stack = ReachabilityWorklist {
+        pending: Vec::new(),
+        allocation: crate::runtime_helpers::ImplicitAllocation::new(types, module, target),
+    };
     let mut requires_conservative_all = false;
     for root in roots {
-        stack.push(ReachableFunctionContext {
+        stack.pending.push(ReachableFunctionContext {
             name: root.clone(),
             known_function_values: KnownFunctionValueBindings::default(),
         });
     }
-    while let Some(context) = stack.pop() {
+    while let Some(context) = stack.pending.pop() {
         let resolved_name = match resolve_hir_function_ref_name(&all_names, context.name.as_str()) {
             HirFunctionRefResolution::Resolved(name) => name,
             HirFunctionRefResolution::Missing => continue,
@@ -5107,7 +5194,7 @@ fn collect_called_functions_from_body(
     function_map: &BTreeMap<String, &crate::hir::HirFunction>,
     all_names: &BTreeSet<String>,
     known_function_values: &mut KnownFunctionValueBindings,
-    stack: &mut Vec<ReachableFunctionContext>,
+    stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
 ) {
     match body {
@@ -5150,7 +5237,7 @@ fn collect_called_functions_from_block(
     function_map: &BTreeMap<String, &crate::hir::HirFunction>,
     all_names: &BTreeSet<String>,
     known_function_values: &mut KnownFunctionValueBindings,
-    stack: &mut Vec<ReachableFunctionContext>,
+    stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
 ) {
     for line in &block.lines {
@@ -5170,9 +5257,15 @@ fn collect_called_functions_from_expr(
     function_map: &BTreeMap<String, &crate::hir::HirFunction>,
     all_names: &BTreeSet<String>,
     known_function_values: &mut KnownFunctionValueBindings,
-    stack: &mut Vec<ReachableFunctionContext>,
+    stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
 ) {
+    if let Some(name) = stack.allocation.take_for(expr) {
+        stack.pending.push(ReachableFunctionContext {
+            name: String::from(name),
+            known_function_values: KnownFunctionValueBindings::default(),
+        });
+    }
     match &expr.kind {
         crate::hir::HirExprKind::Call { callee, args } => {
             if let crate::hir::FuncRef::User(name, _, _) = callee {
@@ -5411,7 +5504,7 @@ fn collect_child_expr_with_known_function_values(
     function_map: &BTreeMap<String, &crate::hir::HirFunction>,
     all_names: &BTreeSet<String>,
     known_function_values: &KnownFunctionValueBindings,
-    stack: &mut Vec<ReachableFunctionContext>,
+    stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
 ) {
     let mut child_function_values = known_function_values.clone();
@@ -5447,7 +5540,7 @@ fn push_reachable_function_context(
     function_map: &BTreeMap<String, &crate::hir::HirFunction>,
     all_names: &BTreeSet<String>,
     caller_known_function_values: &KnownFunctionValueBindings,
-    stack: &mut Vec<ReachableFunctionContext>,
+    stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
 ) {
     match resolve_hir_function_ref_name(all_names, name) {
@@ -5458,7 +5551,7 @@ fn push_reachable_function_context(
                     known_function_bindings_for_call(function, args, caller_known_function_values)
                 })
                 .unwrap_or_default();
-            stack.push(ReachableFunctionContext {
+            stack.pending.push(ReachableFunctionContext {
                 name: resolved_name,
                 known_function_values,
             });

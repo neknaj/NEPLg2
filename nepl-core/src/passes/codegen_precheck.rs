@@ -83,7 +83,7 @@ pub fn precheck_wasm_codegen(ctx: &TypeCtx, module: &HirModule) -> Vec<Diagnosti
         }
     }
 
-    let reachable_functions = wasm_shared::collect_reachable_wasm_functions(module);
+    let reachable_functions = wasm_shared::collect_reachable_wasm_functions(ctx, module);
     for f in &module.functions {
         if !reachable_functions.contains(&f.name) {
             continue;

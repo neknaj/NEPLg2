@@ -463,6 +463,93 @@ fn main <()->i32> ():
 }
 
 #[test]
+fn core_values_and_layout_do_not_load_the_allocator_without_prelude() {
+    for (module, body, expected) in [
+        ("core/field", "get (Pair 3 8) \"second\"", 8),
+        ("core/mem/layout", "align8 9", 16),
+        ("core/option", "unwrap_or (Option::Some 17) 23", 17),
+        ("core/result", "let r %Result i32 str Result::Ok 19\n    unwrap_ok r", 19),
+        ("core/cast", "cast 7.5", 7),
+        ("core/char", "char_to_i32 'a'", 97),
+    ] {
+        let src = format!(r#"
+#entry main
+#indent 4
+#target core
+#no_prelude
+#import "{module}" as *
+
+struct Pair:
+    first %i32
+    second %i32
+
+fn main %fn void i32 \void:
+    {body}
+"#);
+        let loaded = load_inline_with_stdlib(&src);
+        let paths = loaded.source_map.iter_paths()
+            .map(|(_, path)| path.as_str().replace('\\', "/"))
+            .collect::<Vec<_>>();
+        assert!(paths.iter().any(|p| p.ends_with(&format!("{module}.nepl"))), "{paths:?}");
+        for path in paths {
+            assert!(
+                !path.ends_with("core/mem/allocator.nepl") && !path.ends_with("core/mem/raw.nepl"),
+                "{module} loads {path}"
+            );
+        }
+        assert_eq!(run_main_i32(&src), expected, "{module}");
+    }
+}
+
+#[test]
+fn wasm_implicit_allocator_checks_the_pointer_before_storing_fields() {
+    use wasmi::{Engine, Linker, Module, Store};
+
+    for address in [4096, 0, -1] {
+        let src = format!(r#"
+#entry main
+#indent 4
+#target core
+#no_prelude
+
+struct Cell:
+    value %i32
+
+fn block_address %fn i32 i32 \size:
+    {address}
+
+fn __nepl_rt_alloc %fn i32 i32 \size:
+    block_address size
+
+fn main %fn void i32 \void:
+    let value %Cell Cell 37
+    5
+"#);
+        let wasm = harness::compile_src(&src);
+        let engine = Engine::default();
+        let module = Module::new(&engine, &*wasm).unwrap();
+        let mut store = Store::new(&engine, ());
+        let instance = Linker::new(&engine)
+            .instantiate(&mut store, &module)
+            .and_then(|pre| pre.start(&mut store))
+            .unwrap();
+        let memory = instance.get_memory(&store, "memory").unwrap();
+        let before = memory.data(&store)[..8].to_vec();
+        let main = instance.get_typed_func::<(), i32>(&store, "main").unwrap();
+        let result = main.call(&mut store, ());
+        let bytes = memory.data(&store);
+        assert_eq!(&bytes[..8], before, "heap metadata at address {address}");
+        if address == 4096 {
+            assert_eq!(result.unwrap(), 5);
+            assert_eq!(&bytes[4096..4100], &37_i32.to_le_bytes());
+        } else {
+            assert!(result.is_err(), "expected trap for address {address}");
+            assert_eq!(&bytes[4096..4100], &[0; 4]);
+        }
+    }
+}
+
+#[test]
 fn llvm_allocator_helper_is_emitted_for_codegen_inserted_alloc() {
     let src = r#"
 #entry main

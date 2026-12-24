@@ -1,5 +1,7 @@
 #indent 4
 
+#import "core/traits/copy/primitive" as *
+
 //: # result
 //: [成功/せいこう](Ok) と [失敗/しっぱい](Err) を[表/あらわ]す[基本型/きほんがた]と helper
 //:
@@ -156,43 +158,78 @@ pub enum Result<.T, .E>:
     Ok %.T
     Err %.E
 
-//: Result Copy Copy: payload がどちらも Copy なら Result も Copy として扱う
+//: Result: [成功値/せいこうち]と[失敗理由/しっぱいりゆう]の[両方/りょうほう]に `Copy` を[要求/ようきゅう]する
 //:
-//: 目的:
-//: - `Result unit str` や `Result i32 str` のような軽量値を、検査結果や一時 buffer から安全に読み取れるようにします。
-//:
-//: 注意:
-//: - `.T` または `.E` が Copy でない場合は shallow copy を避けるため、この impl は使えません。
+//: `Result .T .E` の[複製/ふくせい]の[可否/かひ]は、[型引数/かたひきすう] `.T` と `.E` から[決/き]まる。
+//: [一方/いっぽう]が[所有権/しょゆうけん]を[持/も]つ[場合/ばあい]、[他方/たほう]の[値/あたい]を[格納/かくのう]していても[代入/だいにゅう]で[所有権/しょゆうけん]が[移動/いどう]する。
 //:
 //: neplg2:test
+//: ret: 7
 //: ```neplg2
 //:| #entry main
 //:| #target core
+//:| #no_prelude
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     let r %Result unit str Result::Err "oops";
-//:     let a %Result unit str r;
-//:     let b %Result unit str r;
+//:     let r %Result i32 str Result::Ok 7
+//:     let a r
+//:     unwrap_ok r
+//: ```
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #indent 4
+//:| #import "core/result" as *
+//:
+//: struct LocalToken:
+//:     value %i32
+//:
+//: fn main %fn void i32 \void:
+//:     let r %Result LocalToken str Result::Ok (LocalToken 1)
+//:     let a r
+//:     let token unwrap_ok a
 //:     0
 //: ```
 //:
 //: neplg2:test[compile_fail]
-//: diag_codes: resource.cell.moved, resource.cell.uninit
+//: diag_code: resource.cell.moved
 //: ```neplg2
 //:| #entry main
 //:| #target core
+//:| #no_prelude
+//:| #indent 4
 //:| #import "core/result" as *
-//: struct LocalToken:
-//:     raw %fn i32 i32
 //:
-//: fn token_id %fn i32 i32 \x:
-//:     x
+//: struct LocalToken:
+//:     value %i32
 //:
 //: fn main %fn void i32 \void:
-//:     let token %LocalToken LocalToken @token_id;
-//:     let r %Result LocalToken str Result::Ok token;
-//:     let a %Result LocalToken str r;
-//:     let b %Result LocalToken str r;
+//:     let r %Result LocalToken str Result::Ok (LocalToken 1)
+//:     let a r
+//:     let b r
+//:     0
+//: ```
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #indent 4
+//:| #import "core/result" as *
+//:
+//: struct LocalToken:
+//:     value %i32
+//:
+//: fn main %fn void i32 \void:
+//:     let r %Result i32 LocalToken Result::Ok 1
+//:     let a r
+//:     let b r
 //:     0
 //: ```
 impl<.T: Copy, .E: Copy> Clone for Result<.T, .E>:

@@ -2,6 +2,7 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
+use crate::backend_scalar_type::BackendScalarType;
 use crate::resource_primitives::type_is_raw_pointer;
 use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
@@ -181,6 +182,7 @@ impl ResourceOwnerCheckEngine<'_> {
             | TypeKind::Never
             | TypeKind::Reference(_, _)
             | TypeKind::Function { .. } => false,
+            TypeKind::Named(name) if BackendScalarType::from_name(name).is_some() => false,
             TypeKind::Struct { .. } if type_is_raw_pointer(self.types, ty) => false,
             TypeKind::Apply { .. } => !type_is_raw_pointer(self.types, ty),
             TypeKind::Struct { .. }

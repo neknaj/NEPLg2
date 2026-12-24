@@ -88,6 +88,20 @@ pub(super) fn lower_scalar_intrinsic(
             }))
         }
         ScalarIntrinsicBackendOp::F32ToI32 => {
+            // f32 で -2^31 より小さい次の値は -2^31 - 256 である。
+            // 順序付き比較で下限を含め、上限と NaN を除外する。
+            let lower = ctx.next_tmp();
+            let upper = ctx.next_tmp();
+            let valid = ctx.next_tmp();
+            let convert = ctx.next_label("convert");
+            let trap = ctx.next_label("invalid_conversion");
+            ctx.push_line(&format!("  {lower} = fcmp oge float {}, -2147483648.0", v.repr));
+            ctx.push_line(&format!("  {upper} = fcmp olt float {}, 2147483648.0", v.repr));
+            ctx.push_line(&format!("  {valid} = and i1 {lower}, {upper}"));
+            ctx.push_line(&format!("  br i1 {valid}, label %{convert}, label %{trap}"));
+            ctx.push_line(&format!("{trap}:"));
+            ctx.emit_trap();
+            ctx.push_line(&format!("{convert}:"));
             let out = ctx.next_tmp();
             ctx.push_line(&format!("  {} = fptosi float {} to i32", out, v.repr));
             Ok(Some(LlValue {

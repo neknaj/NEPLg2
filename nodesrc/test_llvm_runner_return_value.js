@@ -5,6 +5,7 @@ const {
     applyDoctestExpectations,
     buildLlvmRunResult,
     extractDiagSpansFromCompileError,
+    llvmProgramTrapped,
     llvmReturnValueFromProcessResult,
 } = require('./tests');
 
@@ -20,6 +21,29 @@ const testCase = {
     tags: [],
     expected_ret: 123,
 };
+for (const code of [0, 1, 123, -1, null]) {
+    const ordinary = buildLlvmRunResult(
+        { ...testCase, tags: ['should_panic'] },
+        1, 'out.ll', 'out.exe', { code, signal: null }, Date.now(),
+    );
+    assert.equal(ordinary.ok, false, `exit code ${code} is not a trap`);
+}
+for (const signal of ['SIGILL', 'SIGTRAP', 'SIGABRT']) {
+    const result = buildLlvmRunResult(
+        { ...testCase, tags: ['should_panic'] },
+        1, 'out.ll', 'out.exe', { code: null, signal }, Date.now(),
+    );
+    assert.equal(result.ok, true, signal);
+}
+for (const code of [0xc000001d, -1073741795, 0x80000003]) {
+    assert.equal(llvmProgramTrapped({ code }, 'win32'), true);
+    assert.equal(llvmProgramTrapped({ code }, 'linux'), false);
+}
+assert.equal(llvmProgramTrapped({ code: 0xc0000005 }, 'win32'), false);
+assert.equal(llvmProgramTrapped({ signal: 'SIGKILL' }), false);
+assert.equal(llvmProgramTrapped({ signal: 'SIGSEGV' }), false);
+assert.equal(llvmProgramTrapped({ signal: 'SIGILL', timeout: {} }), false);
+
 const runResult = buildLlvmRunResult(
     testCase,
     1,
