@@ -7,8 +7,15 @@ const ROOT = path.resolve(__dirname, '..');
 const CORE_SRC_DIR = path.join(ROOT, 'nepl-core', 'src');
 const RESOURCE_DIR = path.join(ROOT, 'nepl-core', 'src', 'resource');
 
+const resourceFiles = fs.readdirSync(RESOURCE_DIR).filter((name) => name.endsWith('.rs'));
+const resourceSources = new Map();
+
 function readResource(name) {
-    return fs.readFileSync(path.join(RESOURCE_DIR, name), 'utf8').replace(/\r\n/g, '\n');
+    if (!resourceSources.has(name)) {
+        const text = fs.readFileSync(path.join(RESOURCE_DIR, name), 'utf8');
+        resourceSources.set(name, text.replace(/\r\n/g, '\n'));
+    }
+    return resourceSources.get(name);
 }
 
 function readCoreSrc(name) {
@@ -68,23 +75,18 @@ function escapeRegExp(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function moduleNameFromFile(name) {
-    return name.replace(/\.rs$/, '');
-}
-
-function assertModuleDeclared(modText, fileName) {
-    const moduleName = escapeRegExp(moduleNameFromFile(fileName));
-    const declaration = new RegExp(`(^|\\n)(#\\[cfg\\(test\\)\\]\\n)?mod ${moduleName};`);
-    const pathDeclaration = fs
-        .readdirSync(RESOURCE_DIR)
-        .filter((resourceFileName) => resourceFileName.endsWith('.rs'))
-        .some((resourceFileName) =>
-            readResource(resourceFileName).includes(`#[path = "${fileName}"]`),
-        );
-    assert(
-        declaration.test(modText) || pathDeclaration,
-        `resource/mod.rs or a resource test module must declare ${fileName}`,
-    );
+function declaredResourceFiles(modText) {
+    const files = new Set();
+    for (const match of modText.matchAll(/^[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/gm)) {
+        files.add(`${match[1]}.rs`);
+    }
+    for (const name of resourceFiles) {
+        const source = readResource(name);
+        for (const match of source.matchAll(/^[ \t]*#\[path\s*=\s*"([^"]+\.rs)"\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*;/gm)) {
+            files.add(match[1]);
+        }
+    }
+    return files;
 }
 
 function assertUsesResourceModuleSymbol(text, moduleName, symbolName, source) {
@@ -2116,8 +2118,8 @@ assertNotContains(
     'fn canonical_variant_name',
     'place_utils.rs',
 );
-for (const resourceFileName of fs.readdirSync(RESOURCE_DIR)) {
-    if (!resourceFileName.endsWith('.rs') || resourceFileName === 'variant_name.rs') {
+for (const resourceFileName of resourceFiles) {
+    if (resourceFileName === 'variant_name.rs') {
         continue;
     }
     assertNotContains(
@@ -2152,11 +2154,13 @@ assertNotContains(
     'initialized_summary_indirect_release.rs must not duplicate compiler memory field projections',
 );
 
-for (const resourceFileName of fs.readdirSync(RESOURCE_DIR)) {
-    if (!resourceFileName.endsWith('.rs') || resourceFileName === 'mod.rs') {
-        continue;
-    }
-    assertModuleDeclared(mod, resourceFileName);
+const declaredFiles = declaredResourceFiles(mod);
+for (const name of resourceFiles) {
+    if (name === 'mod.rs') continue;
+    assert(
+        declaredFiles.has(name),
+        `resource/mod.rs or a resource test module must declare ${name}`,
+    );
 }
 
 console.log('resource checker responsibility ok');
