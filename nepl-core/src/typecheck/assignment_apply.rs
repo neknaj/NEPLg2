@@ -2,6 +2,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec::Vec;
 
+use crate::diagnostic::type_display::type_name;
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirExpr, HirExprKind};
 use crate::types::TypeKind;
@@ -62,6 +63,25 @@ impl<'a> BlockChecker<'a> {
                     "apply_function: Reducing AddrOf, inner={:?}",
                     args[0].expr.kind
                 );
+            }
+            if mutable {
+                if let HirExprKind::Deref(reference) = &args[0].expr.kind {
+                    let ty = self.ctx.resolve_id(reference.ty);
+                    if matches!(self.ctx.get_ref(ty), TypeKind::Reference(_, false)) {
+                        self.diagnostics.push(
+                            type_error(
+                                TypeDiagnosticCode::MutationImmutable,
+                                "cannot borrow through a shared reference as mutable",
+                                func.expr.span,
+                            )
+                            .with_secondary_label(
+                                reference.span,
+                                Some(format!("this reference has type `{}`", type_name(self.ctx, ty))),
+                            )
+                            .with_help("use '&*' to share the value, or obtain a mutable reference from its owner"),
+                        );
+                    }
+                }
             }
             let inner_ty = args[0].ty;
             let res_ty = self.ctx.reference(inner_ty, mutable);

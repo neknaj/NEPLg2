@@ -1,7 +1,9 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use super::model::{BorrowKind, BorrowState, BorrowStateEntry, Place};
+use super::model::{
+    BorrowKind, BorrowState, BorrowStateEntry, Place, PlaceProjection, ResourceFunction,
+};
 use super::place_utils::{
     place_suffix_after_prefix, place_with_suffix, places_overlap, push_unique_place, should_track,
 };
@@ -11,6 +13,10 @@ pub(super) struct BorrowBinding {
     pub(super) token: Place,
     pub(super) source: Place,
     pub(super) kind: BorrowKind,
+    /// 呼び出し元から渡された参照の起点を示す。関数内で発生した借用と区別する。
+    pub(super) parameter: Option<usize>,
+    /// 再借用を経由した参照先。借用元の所有者に加えて親の参照からの操作も制限する。
+    parents: Vec<Place>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -20,6 +26,21 @@ pub(super) struct BorrowTable {
 }
 
 impl BorrowTable {
+    pub(super) fn for_parameters(function: &ResourceFunction) -> Self {
+        let mut table = Self::default();
+        for (index, param) in function.params.iter().enumerate() {
+            table.add_parameter(index, &param.place);
+        }
+        table
+    }
+
+    pub(super) fn has_new_bindings(&self, previous: &Self) -> bool {
+        self.bindings.iter().any(|binding| {
+            (binding.parameter.is_some() || should_track(&binding.source))
+                && !previous.bindings.contains(binding)
+        })
+    }
+
     pub(super) fn into_entries(self) -> Vec<BorrowStateEntry> {
         self.sources
     }
@@ -53,31 +74,95 @@ impl BorrowTable {
             .find(|state| matches!(state, BorrowState::Unique { .. }))
     }
 
-    pub(super) fn add_shared(&mut self, source: &Place, token: &Place) {
-        let next_count = match self.state(source) {
-            BorrowState::Shared { count } => count + 1,
-            _ => 1,
-        };
-        self.set_source(source, BorrowState::Shared { count: next_count });
-        self.bindings.push(BorrowBinding {
+    pub(super) fn borrow(&mut self, source: &Place, token: &Place, kind: BorrowKind) {
+        self.insert_binding(BorrowBinding {
             token: token.clone(),
             source: source.clone(),
-            kind: BorrowKind::Shared,
+            kind,
+            parameter: None,
+            parents: Vec::new(),
         });
     }
 
-    pub(super) fn add_unique(&mut self, source: &Place, token: &Place) {
-        self.set_source(
-            source,
-            BorrowState::Unique {
-                source: Box::new(source.clone()),
-            },
-        );
+    pub(super) fn active_reborrow(&self, place: &Place) -> Option<BorrowState> {
+        let mut count = 0;
+        for binding in &self.bindings {
+            if !binding
+                .parents
+                .iter()
+                .any(|parent| places_overlap(parent, place))
+            {
+                continue;
+            }
+            match binding.kind {
+                BorrowKind::Shared => count += 1,
+                BorrowKind::Unique => {
+                    return Some(BorrowState::Unique {
+                        source: Box::new(binding.source.clone()),
+                    })
+                }
+            }
+        }
+        (count > 0).then_some(BorrowState::Shared { count })
+    }
+
+    fn add_parameter(&mut self, index: usize, place: &Place) {
         self.bindings.push(BorrowBinding {
-            token: token.clone(),
-            source: source.clone(),
-            kind: BorrowKind::Unique,
+            token: place.clone(),
+            source: place.clone(),
+            kind: BorrowKind::Shared,
+            parameter: Some(index),
+            parents: Vec::new(),
         });
+    }
+
+    /// 参照を介してフィールドを借用すると、その参照の借用元に
+    /// フィールドの経路を連結する。参照変数の寿命と借用元の寿命を区別する。
+    pub(super) fn reborrow(&mut self, source: &Place, output: &Place, kind: BorrowKind) -> bool {
+        let Some(index) = source
+            .projections
+            .iter()
+            .position(|p| matches!(p, PlaceProjection::Deref))
+        else {
+            return false;
+        };
+        let fields = &source.projections[index + 1..];
+        if source
+            .projections
+            .iter()
+            .any(|p| matches!(p, PlaceProjection::StorageOffset(_)))
+        {
+            return false;
+        }
+        let mut propagated = false;
+        for pos in 0..self.bindings.len() {
+            let binding = &self.bindings[pos];
+            let token = &binding.token;
+            if token.root != source.root
+                || !source.projections[..index].starts_with(&token.projections)
+            {
+                continue;
+            }
+            let mut next = binding.clone();
+            if binding.parameter.is_some() {
+                next.source
+                    .projections
+                    .extend_from_slice(&source.projections[token.projections.len()..index]);
+                if !next.source.projections.contains(&PlaceProjection::Deref) {
+                    next.source.projections.push(PlaceProjection::Deref);
+                }
+            } else if token.projections.len() != index {
+                continue;
+            }
+            next.source.projections.extend_from_slice(fields);
+            next.source.ty = source.ty;
+            next.kind = kind;
+            push_unique_place(&mut next.parents, source);
+            next.token = output.clone();
+            self.insert_binding(next);
+            propagated = true;
+        }
+        propagated
     }
 
     pub(super) fn copy_or_move_token_tree(
@@ -85,43 +170,74 @@ impl BorrowTable {
         source: &Place,
         output: &Place,
         copy_shared: bool,
-    ) -> bool {
-        let bindings = self
-            .bindings
-            .iter()
-            .enumerate()
-            .filter_map(|(index, binding)| {
-                let suffix = place_suffix_after_prefix(&binding.token, source)?;
-                let target = place_with_suffix(output, &suffix, binding.token.ty);
-                Some((index, binding.clone(), target))
-            })
-            .collect::<Vec<_>>();
-        if bindings.is_empty() {
-            return false;
-        }
-        for (index, binding, target) in bindings {
-            if copy_shared && binding.kind == BorrowKind::Shared {
-                self.add_shared(&binding.source, &target);
-            } else if let Some(slot) = self.bindings.get_mut(index) {
-                slot.token = target;
+    ) {
+        for index in 0..self.bindings.len() {
+            let binding = &self.bindings[index];
+            if let Some(suffix) = place_suffix_after_prefix(&binding.token, source) {
+                let token = place_with_suffix(output, &suffix, binding.token.ty);
+                if copy_shared && binding.kind == BorrowKind::Shared {
+                    let mut next = binding.clone();
+                    next.token = token;
+                    self.insert_binding(next);
+                } else {
+                    self.bindings[index].token = token;
+                }
+            } else if binding.parameter.is_some() {
+                // 入力の一部を取り出した場合、その経路を仮引数側に記録する。
+                // 参照先の値や生のメモリは仮引数そのものの構成要素に含めない。
+                let Some(path) = place_suffix_after_prefix(source, &binding.token) else {
+                    continue;
+                };
+                if path.iter().any(|p| {
+                    matches!(
+                        p,
+                        PlaceProjection::Deref | PlaceProjection::StorageOffset(_)
+                    )
+                }) {
+                    continue;
+                }
+                let mut next = binding.clone();
+                next.source = place_with_suffix(&binding.source, &path, source.ty);
+                next.token = output.clone();
+                self.insert_binding(next);
             }
         }
-        true
     }
 
-    pub(super) fn release_token_tree(&mut self, token: &Place) -> bool {
-        let mut released = false;
+    fn insert_binding(&mut self, binding: BorrowBinding) {
+        if self.bindings.contains(&binding) {
+            return;
+        }
+        if binding.parameter.is_none() {
+            let source = &binding.source;
+            let state = match (binding.kind, self.state(source)) {
+                (BorrowKind::Unique, _) => BorrowState::Unique {
+                    source: Box::new(source.clone()),
+                },
+                (_, active @ BorrowState::Unique { .. }) => active,
+                (_, BorrowState::Shared { count }) => BorrowState::Shared { count: count + 1 },
+                _ => BorrowState::Shared { count: 1 },
+            };
+            self.set_source(source, state);
+        }
+        self.bindings.push(binding);
+    }
+
+    pub(super) fn release_token_tree(&mut self, token: &Place) {
         let mut index = 0;
         while index < self.bindings.len() {
             if place_suffix_after_prefix(&self.bindings[index].token, token).is_none() {
+                self.bindings[index]
+                    .parents
+                    .retain(|parent| place_suffix_after_prefix(parent, token).is_none());
                 index += 1;
                 continue;
             }
             let binding = self.bindings.remove(index);
-            self.release_source(&binding.source, binding.kind);
-            released = true;
+            if binding.parameter.is_none() {
+                self.release_source(&binding.source);
+            }
         }
-        released
     }
 
     pub(super) fn release_tokens_not_used_by<F>(&mut self, mut is_used: F)
@@ -135,7 +251,9 @@ impl BorrowTable {
                 continue;
             }
             let binding = self.bindings.remove(index);
-            self.release_source(&binding.source, binding.kind);
+            if binding.parameter.is_none() {
+                self.release_source(&binding.source);
+            }
         }
     }
 
@@ -146,13 +264,20 @@ impl BorrowTable {
             .position(|projection| matches!(projection, super::model::PlaceProjection::Deref))?;
         let mut token = place.clone();
         token.projections.truncate(deref_index);
-        let binding = self.binding_by_root_projection(&token)?;
-        let state = self.state(&binding.source);
-        matches!(
-            state,
-            BorrowState::Shared { .. } | BorrowState::Unique { .. }
-        )
-        .then_some(state)
+        self.bindings
+            .iter()
+            .filter(|binding| {
+                binding.parameter.is_none()
+                    && binding.token.root == token.root
+                    && binding.token.projections == token.projections
+            })
+            .map(|binding| self.state(&binding.source))
+            .find(|state| {
+                matches!(
+                    state,
+                    BorrowState::Shared { .. } | BorrowState::Unique { .. }
+                )
+            })
     }
 
     pub(super) fn bindings_overlapping_token(&self, place: &Place) -> Vec<BorrowBinding> {
@@ -188,13 +313,16 @@ impl BorrowTable {
         }
         for path in paths {
             for binding in &path.bindings {
-                if out.binding_index(&binding.token).is_none() {
+                if !out.bindings.contains(binding) {
                     out.bindings.push(binding.clone());
                 }
             }
         }
         let sources = out.sources.clone();
         out.bindings.retain(|binding| {
+            if binding.parameter.is_some() {
+                return true;
+            }
             let state = sources
                 .iter()
                 .find(|entry| entry.place == binding.source)
@@ -205,20 +333,42 @@ impl BorrowTable {
                 BorrowState::Shared { .. } | BorrowState::Unique { .. }
             )
         });
+        // 同じ参照を異なる位置に返す経路があると、合流後に追跡する位置の
+        // 総数は各経路の最大値を上回る。最後の位置まで借用を保持する。
+        for entry in &mut out.sources {
+            if let BorrowState::Shared { count } = &mut entry.state {
+                *count = out
+                    .bindings
+                    .iter()
+                    .filter(|binding| {
+                        binding.parameter.is_none()
+                            && binding.source == entry.place
+                            && binding.kind == BorrowKind::Shared
+                    })
+                    .count();
+            }
+        }
         out
     }
 
-    fn release_source(&mut self, source: &Place, kind: BorrowKind) {
-        match (kind, self.state(source)) {
-            (BorrowKind::Shared, BorrowState::Shared { count }) if count > 1 => {
-                self.set_source(source, BorrowState::Shared { count: count - 1 });
+    fn release_source(&mut self, source: &Place) {
+        // 可変参照から共有参照を得た場合、元の参照を解放しても再借用は存続する。
+        let mut count = 0;
+        for binding in &self.bindings {
+            if binding.parameter.is_some() || binding.source != *source {
+                continue;
             }
-            (BorrowKind::Shared, BorrowState::Shared { .. })
-            | (BorrowKind::Unique, BorrowState::Unique { .. }) => {
-                self.set_source(source, BorrowState::Released);
+            if binding.kind == BorrowKind::Unique {
+                return;
             }
-            _ => {}
+            count += 1;
         }
+        let state = if count == 0 {
+            BorrowState::Released
+        } else {
+            BorrowState::Shared { count }
+        };
+        self.set_source(source, state);
     }
 
     fn set_source(&mut self, place: &Place, state: BorrowState) {
@@ -233,18 +383,6 @@ impl BorrowTable {
                 state,
             });
         }
-    }
-
-    fn binding_index(&self, token: &Place) -> Option<usize> {
-        self.bindings
-            .iter()
-            .position(|binding| binding.token == *token)
-    }
-
-    fn binding_by_root_projection(&self, token: &Place) -> Option<&BorrowBinding> {
-        self.bindings.iter().find(|binding| {
-            binding.token.root == token.root && binding.token.projections == token.projections
-        })
     }
 }
 

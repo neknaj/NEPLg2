@@ -14,7 +14,17 @@ pub(super) use super::owner_summary::compute_owner_return_summaries_with_recompu
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct BorrowTokenReturnSummary {
     pub(super) function: String,
-    pub(super) parameter_indices: Vec<usize>,
+    pub(super) paths: Vec<BorrowReturnPath>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct BorrowReturnPath {
+    pub(super) parameter: usize,
+    pub(super) input: Vec<PlaceProjection>,
+    pub(super) input_ty: TypeId,
+    pub(super) output: Vec<PlaceProjection>,
+    pub(super) output_ty: TypeId,
+    pub(super) mutable: bool,
 }
 
 pub(super) type BorrowTokenReturnSummaryIndex<'a> = SummaryIndex<'a, BorrowTokenReturnSummary>;

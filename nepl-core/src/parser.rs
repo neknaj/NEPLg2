@@ -359,6 +359,13 @@ impl Parser {
             .push(self.error_with_code(code, message, span));
     }
 
+    fn parse_addr_of_symbol(&mut self) -> PrefixItem {
+        let start = self.next().unwrap().span;
+        let mutable = self.consume_if(&TokenKind::KwMut);
+        let span = self.previous_span().and_then(|end| start.join(end)).unwrap_or(start);
+        PrefixItem::Symbol(Symbol::AddrOf { span, mutable })
+    }
+
     fn parse_layout_marker_symbol(&mut self, name: &str) -> PrefixItem {
         let span = self.next().unwrap().span;
         PrefixItem::Symbol(Symbol::Ident(
@@ -2054,9 +2061,7 @@ impl Parser {
                     items.push(ident_item);
                 }
                 TokenKind::Ampersand => {
-                    let span = self.next().unwrap().span;
-                    let mutable = self.consume_if(&TokenKind::KwMut);
-                    items.push(PrefixItem::Symbol(Symbol::AddrOf { span, mutable }));
+                    items.push(self.parse_addr_of_symbol());
                 }
                 TokenKind::Star => {
                     let span = self.next().unwrap().span;
@@ -2461,9 +2466,7 @@ impl Parser {
                     items.push(ident_item);
                 }
                 TokenKind::Ampersand => {
-                    let span = self.next().unwrap().span;
-                    let mutable = self.consume_if(&TokenKind::KwMut);
-                    items.push(PrefixItem::Symbol(Symbol::AddrOf { span, mutable }));
+                    items.push(self.parse_addr_of_symbol());
                 }
                 TokenKind::Star => {
                     let span = self.next().unwrap().span;
@@ -2645,9 +2648,7 @@ impl Parser {
                     items.push(self.parse_layout_marker_symbol("do"));
                 }
                 TokenKind::Ampersand => {
-                    let span = self.next().unwrap().span;
-                    let mutable = self.consume_if(&TokenKind::KwMut);
-                    items.push(PrefixItem::Symbol(Symbol::AddrOf { span, mutable }));
+                    items.push(self.parse_addr_of_symbol());
                 }
                 TokenKind::Star => {
                     let span = self.next().unwrap().span;

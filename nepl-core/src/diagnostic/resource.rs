@@ -9,7 +9,7 @@ use super::Diagnostic;
 use crate::resource::{
     BorrowState, CellState, CollectionSlotLifecycleOp as SlotOp,
     CollectionSlotLifecycleRefutation as SlotFailure, CollectionSlotState as SlotState, OwnerState,
-    Place, PlaceRoot, ResourceBorrowDiagnostic, ResourceBorrowOperation as BorrowOp,
+    Place, PlaceProjection, PlaceRoot, ResourceBorrowDiagnostic, ResourceBorrowOperation as BorrowOp,
     ResourceCheckDiagnostic, ResourceCheckOperation as CellOp, ResourceOwnerDiagnostic,
     ResourceOwnerOperation as OwnerOp,
 };
@@ -253,10 +253,17 @@ pub(crate) fn borrow_error(error: &ResourceBorrowDiagnostic) -> Diagnostic {
         span,
         ..
     } = error;
-    let value = subject(place);
+    let value = match (&place.root, place.projections.as_slice()) {
+        (PlaceRoot::Local(name), [PlaceProjection::Deref])
+            if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') =>
+        {
+            format!("`*{name}`")
+        }
+        _ => subject(place),
+    };
     let action = match operation {
         BorrowOp::SharedBorrow => "borrow",
-        BorrowOp::UniqueBorrow => "borrow mutably",
+        BorrowOp::UniqueBorrow => "take a mutable reference to",
         BorrowOp::Read => "read",
         BorrowOp::Move => "move",
         BorrowOp::Assign => "assign to",

@@ -503,6 +503,15 @@ fn initialized_state_flows_to_by(
         .any(|projection| matches!(projection, PlaceProjection::Deref))
     {
         return types.is_some_and(|types| {
+            // 関数の戻り値や構造体のフィールドから得た共有参照でも、
+            // 初期化済みの参照から指示先の Copy 値を読み出せる。
+            if matches!(suffix.as_slice(), [PlaceProjection::Deref])
+                && place_suffix_after_prefix(place, prefix).is_some()
+                && projection_result_type(types, initialized_ty, &PlaceProjection::Deref)
+                    .is_some_and(|ty| types.same_type(ty, place.ty) && types.is_copy(ty))
+            {
+                return true;
+            }
             initialized_storage_view_flows_to(types, initialized_ty, place.ty, &suffix)
         });
     }

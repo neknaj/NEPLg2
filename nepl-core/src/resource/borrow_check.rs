@@ -72,41 +72,52 @@ pub(super) struct ResourceBorrowCheckEngine<'a> {
     pub(super) deferred: ResourceBorrowCheckDeferred,
 }
 
-struct BorrowContinuation<'a> {
-    op_segments: Vec<&'a [ResourceOp]>,
-    terminator: Option<&'a ResourceTerminator>,
+/// 分岐の末尾では、後続の文より先に分岐結果を読み出す。
+/// 外側の継続への参照を保持し、命令ごとのリストの複製を避ける。
+enum BorrowContinuation<'a> {
+    End(Option<&'a ResourceTerminator>),
+    Ops(&'a [ResourceOp], &'a BorrowContinuation<'a>),
+    Value(&'a Place, &'a BorrowContinuation<'a>),
+    Loop(
+        &'a [ResourceOp],
+        &'a [ResourceOp],
+        &'a BorrowContinuation<'a>,
+    ),
 }
 
-impl<'a> BorrowContinuation<'a> {
-    fn new(terminator: Option<&'a ResourceTerminator>) -> Self {
-        Self {
-            op_segments: Vec::new(),
-            terminator,
-        }
-    }
-
-    fn with_segment(&self, segment: &'a [ResourceOp]) -> Self {
-        let mut op_segments = Vec::with_capacity(self.op_segments.len() + 1);
-        if !segment.is_empty() {
-            op_segments.push(segment);
-        }
-        op_segments.extend(self.op_segments.iter().copied());
-        Self {
-            op_segments,
-            terminator: self.terminator,
-        }
-    }
-
+impl BorrowContinuation<'_> {
     fn keeps_borrow_binding(&self, binding: &super::borrow_state::BorrowBinding) -> bool {
-        for ops in &self.op_segments {
-            match scan_borrow_binding_future(ops, binding) {
-                BorrowBindingFuture::Keep => return true,
-                BorrowBindingFuture::Ended => return false,
-                BorrowBindingFuture::Unused => {}
-            }
+        let mut current = self;
+        loop {
+            current = match current {
+                Self::End(terminator) => {
+                    return terminator.is_some_and(|t| terminator_uses_place(t, &binding.token));
+                }
+                Self::Loop(condition, body, parent) => {
+                    if matches!(binding.token.root, PlaceRoot::Local(_)) {
+                        for ops in [condition, body] {
+                            match scan_borrow_binding_future(ops, binding) {
+                                BorrowBindingFuture::Keep => return true,
+                                BorrowBindingFuture::Ended => break,
+                                BorrowBindingFuture::Unused => {}
+                            }
+                        }
+                    }
+                    parent
+                }
+                Self::Value(value, parent) => {
+                    if super::place_utils::places_overlap(value, &binding.token) {
+                        return true;
+                    }
+                    parent
+                }
+                Self::Ops(ops, parent) => match scan_borrow_binding_future(ops, binding) {
+                    BorrowBindingFuture::Keep => return true,
+                    BorrowBindingFuture::Ended => return false,
+                    BorrowBindingFuture::Unused => parent,
+                },
+            };
         }
-        self.terminator
-            .is_some_and(|terminator| terminator_uses_place(terminator, &binding.token))
     }
 }
 
@@ -117,7 +128,7 @@ impl ResourceBorrowCheckEngine<'_> {
             .iter()
             .map(|param| param.name.clone())
             .collect();
-        let mut borrows = BorrowTable::default();
+        let mut borrows = BorrowTable::for_parameters(function);
         let mut function_aliases = FunctionAliasTable::default();
         for block in &function.blocks {
             self.check_block(&mut borrows, &mut function_aliases, block);
@@ -139,7 +150,7 @@ impl ResourceBorrowCheckEngine<'_> {
         );
         match &block.terminator {
             ResourceTerminator::Return { value, span } => {
-                let continuation = BorrowContinuation::new(Some(&block.terminator));
+                let continuation = BorrowContinuation::End(Some(&block.terminator));
                 self.release_dead_borrow_tokens(borrows, &[], &continuation);
                 if let Some(value) = value {
                     self.check_return_escape(borrows, value, *span);
@@ -156,7 +167,7 @@ impl ResourceBorrowCheckEngine<'_> {
         ops: &[ResourceOp],
         terminator: Option<&ResourceTerminator>,
     ) {
-        let continuation = BorrowContinuation::new(terminator);
+        let continuation = BorrowContinuation::End(terminator);
         self.check_ops_with_continuation(borrows, function_aliases, ops, &continuation);
     }
 
@@ -171,7 +182,7 @@ impl ResourceBorrowCheckEngine<'_> {
             if !matches!(op, ResourceOp::EndScope { .. }) {
                 self.release_dead_borrow_tokens(borrows, &ops[index..], continuation);
             }
-            let nested_continuation = continuation.with_segment(&ops[index + 1..]);
+            let nested_continuation = BorrowContinuation::Ops(&ops[index + 1..], continuation);
             self.check_op(borrows, function_aliases, op, &nested_continuation);
         }
     }
@@ -189,6 +200,25 @@ impl ResourceBorrowCheckEngine<'_> {
                 BorrowBindingFuture::Unused => continuation.keeps_borrow_binding(binding),
             }
         });
+    }
+
+    fn check_value_path(
+        &mut self,
+        borrows: &mut BorrowTable,
+        aliases: &mut FunctionAliasTable,
+        ops: &[ResourceOp],
+        value: &Place,
+        output: &Place,
+        continuation: &BorrowContinuation<'_>,
+    ) {
+        self.check_ops_with_continuation(
+            borrows,
+            aliases,
+            ops,
+            &BorrowContinuation::Value(value, continuation),
+        );
+        borrows.copy_or_move_token_tree(value, output, self.types.is_copy(value.ty));
+        aliases.copy_alias(value, output);
     }
 
     fn check_op(
@@ -213,11 +243,9 @@ impl ResourceBorrowCheckEngine<'_> {
                 span,
             } => {
                 let is_copy = self.types.is_copy(source.ty);
-                let propagated = borrows.copy_or_move_token_tree(source, output, is_copy);
+                borrows.copy_or_move_token_tree(source, output, is_copy);
                 if is_copy {
-                    if !propagated {
-                        self.check_source_read(borrows, source, *span);
-                    }
+                    self.check_source_read(borrows, source, *span);
                 } else {
                     self.check_source_exclusive(
                         borrows,
@@ -260,14 +288,8 @@ impl ResourceBorrowCheckEngine<'_> {
                 function_aliases.copy_alias(source, output);
             }
             ResourceOp::Drop { place, span } => {
-                if !borrows.release_token_tree(place) {
-                    self.check_source_exclusive(
-                        borrows,
-                        place,
-                        ResourceBorrowOperation::Drop,
-                        *span,
-                    );
-                }
+                borrows.release_token_tree(place);
+                self.check_source_exclusive(borrows, place, ResourceBorrowOperation::Drop, *span);
             }
             ResourceOp::EndScope {
                 locals,
@@ -275,22 +297,31 @@ impl ResourceBorrowCheckEngine<'_> {
                 span,
             } => self.end_scope(borrows, locals, result.as_ref(), *span),
             ResourceOp::Branch {
-                then_ops, else_ops, ..
+                output,
+                then_ops,
+                then_value,
+                else_ops,
+                else_value,
+                ..
             } => {
                 let mut then_borrows = borrows.clone();
                 let mut else_borrows = borrows.clone();
                 let mut then_function_aliases = function_aliases.clone();
                 let mut else_function_aliases = function_aliases.clone();
-                self.check_ops_with_continuation(
+                self.check_value_path(
                     &mut then_borrows,
                     &mut then_function_aliases,
                     then_ops,
+                    then_value,
+                    output,
                     continuation,
                 );
-                self.check_ops_with_continuation(
+                self.check_value_path(
                     &mut else_borrows,
                     &mut else_function_aliases,
                     else_ops,
+                    else_value,
+                    output,
                     continuation,
                 );
                 *borrows = BorrowTable::merge_paths(&[then_borrows, else_borrows]);
@@ -304,39 +335,27 @@ impl ResourceBorrowCheckEngine<'_> {
                 body_ops,
                 ..
             } => {
-                let mut condition_borrows = borrows.clone();
-                let mut condition_function_aliases = function_aliases.clone();
-                self.check_ops_with_continuation(
-                    &mut condition_borrows,
-                    &mut condition_function_aliases,
+                self.check_loop(
+                    borrows,
+                    function_aliases,
                     condition_ops,
-                    continuation,
-                );
-                let mut body_borrows = condition_borrows.clone();
-                let mut body_function_aliases = condition_function_aliases.clone();
-                self.check_ops_with_continuation(
-                    &mut body_borrows,
-                    &mut body_function_aliases,
                     body_ops,
                     continuation,
                 );
-                *borrows = BorrowTable::merge_paths(&[condition_borrows, body_borrows]);
-                *function_aliases = FunctionAliasTable::merge_paths(&[
-                    condition_function_aliases,
-                    body_function_aliases,
-                ]);
             }
-            ResourceOp::Match { arms, .. } => {
+            ResourceOp::Match { arms, output, .. } => {
                 let mut arm_paths = Vec::new();
                 let mut function_alias_paths = Vec::new();
                 for arm in arms {
                     let mut arm_borrows = borrows.clone();
                     let mut arm_function_aliases = function_aliases.clone();
                     propagate_match_bind_borrow_token(&mut arm_borrows, op, arm);
-                    self.check_ops_with_continuation(
+                    self.check_value_path(
                         &mut arm_borrows,
                         &mut arm_function_aliases,
                         &arm.ops,
+                        &arm.value,
+                        output,
                         continuation,
                     );
                     arm_paths.push(arm_borrows);
@@ -402,6 +421,44 @@ impl ResourceBorrowCheckEngine<'_> {
         }
     }
 
+    /// 条件の評価後には、ループを脱出する経路と本体を実行する経路がある。
+    /// 本体末尾の局所変数を先頭へ戻し、参照の起点と呼び出し先が確定するまで合流する。
+    fn check_loop(
+        &mut self,
+        borrows: &mut BorrowTable,
+        aliases: &mut FunctionAliasTable,
+        condition: &[ResourceOp],
+        body: &[ResourceOp],
+        continuation: &BorrowContinuation<'_>,
+    ) {
+        let repeat = BorrowContinuation::Loop(condition, body, continuation);
+        let first_diagnostic = self.diagnostics.len();
+        let deferred = self.deferred;
+        loop {
+            let mut exit = borrows.clone();
+            let mut exit_aliases = aliases.clone();
+            self.check_ops_with_continuation(&mut exit, &mut exit_aliases, condition, &repeat);
+            let mut next = exit.clone();
+            let mut next_aliases = exit_aliases.clone();
+            self.check_ops_with_continuation(&mut next, &mut next_aliases, body, &repeat);
+            next.release_tokens_not_used_by(|binding| {
+                matches!(binding.token.root, PlaceRoot::Local(_))
+                    && repeat.keeps_borrow_binding(binding)
+            });
+            next_aliases.retain_locals();
+            let merged_aliases = FunctionAliasTable::merge_path_refs(&[aliases, &next_aliases]);
+            if !next.has_new_bindings(borrows) && *aliases == merged_aliases {
+                *borrows = exit;
+                *aliases = exit_aliases;
+                break;
+            }
+            *borrows = BorrowTable::merge_paths(&[core::mem::take(borrows), next]);
+            *aliases = merged_aliases;
+            self.diagnostics.truncate(first_diagnostic);
+            self.deferred = deferred;
+        }
+    }
+
     fn start_borrow(
         &mut self,
         borrows: &mut BorrowTable,
@@ -410,7 +467,10 @@ impl ResourceBorrowCheckEngine<'_> {
         kind: BorrowKind,
         span: Span,
     ) {
-        let active = borrows.active_state_overlapping(source);
+        let active = borrows
+            .unique_state_overlapping(source)
+            .or_else(|| borrows.active_reborrow(source))
+            .or_else(|| borrows.active_state_overlapping(source));
         match (kind, active) {
             (BorrowKind::Shared, Some(active @ BorrowState::Unique { .. })) => {
                 self.push_conflict(ResourceBorrowOperation::SharedBorrow, source, active, span);
@@ -421,20 +481,27 @@ impl ResourceBorrowCheckEngine<'_> {
             ) => {
                 self.push_conflict(ResourceBorrowOperation::UniqueBorrow, source, active, span);
             }
-            (BorrowKind::Shared, _) => borrows.add_shared(source, output),
-            (BorrowKind::Unique, _) => borrows.add_unique(source, output),
+            _ => {
+                if !borrows.reborrow(source, output, kind) {
+                    borrows.borrow(source, output, kind);
+                }
+            }
         }
     }
 
     fn check_source_read(&mut self, borrows: &BorrowTable, place: &Place, span: Span) {
-        if let Some(active @ BorrowState::Unique { .. }) = borrows.unique_state_overlapping(place) {
+        if let Some(active @ BorrowState::Unique { .. }) = borrows
+            .unique_state_overlapping(place)
+            .or_else(|| borrows.active_reborrow(place))
+        {
             self.push_conflict(ResourceBorrowOperation::Read, place, active, span);
         }
     }
 
     fn check_return_escape(&mut self, borrows: &BorrowTable, place: &Place, span: Span) {
         for binding in borrows.bindings_overlapping_token(place) {
-            if self.borrow_source_can_escape_return(&binding.source) {
+            if binding.parameter.is_some() || self.borrow_source_can_escape_return(&binding.source)
+            {
                 continue;
             }
             let active = borrows.state(&binding.source);
@@ -483,7 +550,14 @@ impl ResourceBorrowCheckEngine<'_> {
             self.push_conflict(operation, place, active, span);
             return;
         }
-        match borrows.active_state_overlapping(place) {
+        let active = borrows.active_state_overlapping(place).or_else(|| {
+            if operation == ResourceBorrowOperation::Assign {
+                None
+            } else {
+                borrows.active_reborrow(place)
+            }
+        });
+        match active {
             Some(active @ (BorrowState::Shared { .. } | BorrowState::Unique { .. })) => {
                 self.push_conflict(operation, place, active, span);
             }

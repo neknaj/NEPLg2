@@ -1,7 +1,31 @@
 use super::borrow_state::BorrowTable;
 use super::function_alias::FunctionAliasTable;
-use super::model::{Place, PlaceRoot, ResourceCallTarget};
-use super::summary::BorrowTokenReturnSummaryIndex;
+use super::model::{BorrowKind, Place, PlaceRoot, ResourceCallTarget};
+use super::place_utils::place_with_suffix;
+use super::summary::{BorrowTokenReturnSummary, BorrowTokenReturnSummaryIndex};
+
+fn propagate_return_paths(
+    borrows: &mut BorrowTable,
+    summary: &BorrowTokenReturnSummary,
+    output: &Place,
+    args: &[Place],
+) {
+    for path in &summary.paths {
+        let Some(argument) = args.get(path.parameter) else {
+            continue;
+        };
+        let from = place_with_suffix(argument, &path.input, path.input_ty);
+        let to = place_with_suffix(output, &path.output, path.output_ty);
+        let kind = if path.mutable {
+            BorrowKind::Unique
+        } else {
+            BorrowKind::Shared
+        };
+        if !borrows.reborrow(&from, &to, kind) {
+            borrows.copy_or_move_token_tree(&from, &to, true);
+        }
+    }
+}
 
 pub(super) fn propagate_call_return_token(
     borrows: &mut BorrowTable,
@@ -16,15 +40,7 @@ pub(super) fn propagate_call_return_token(
     let Some(summary) = summaries.get(name) else {
         return;
     };
-    for arg in summary
-        .parameter_indices
-        .iter()
-        .filter_map(|index| args.get(*index))
-    {
-        if borrows.copy_or_move_token_tree(arg, output, true) {
-            return;
-        }
-    }
+    propagate_return_paths(borrows, summary, output, args);
 }
 
 pub(super) fn propagate_indirect_call_return_token(
@@ -42,15 +58,7 @@ pub(super) fn propagate_indirect_call_return_token(
     }
     for function in functions {
         if let Some(summary) = summaries.get(function) {
-            for arg in summary
-                .parameter_indices
-                .iter()
-                .filter_map(|index| args.get(*index))
-            {
-                if borrows.copy_or_move_token_tree(arg, output, true) {
-                    return;
-                }
-            }
+            propagate_return_paths(borrows, summary, output, args);
         }
     }
 }
@@ -74,8 +82,6 @@ fn propagate_unknown_indirect_call_return_token(
     args: &[Place],
 ) {
     for arg in args.iter().filter(|arg| arg.ty == output.ty) {
-        if borrows.copy_or_move_token_tree(arg, output, true) {
-            return;
-        }
+        borrows.copy_or_move_token_tree(arg, output, true);
     }
 }

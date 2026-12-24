@@ -20,6 +20,9 @@ pub(super) fn check_end_scope(
 ) {
     for local in locals {
         for binding in borrows.bindings_with_source_overlapping(local) {
+            if binding.parameter.is_some() {
+                continue;
+            }
             let token_is_same_scope_local = locals
                 .iter()
                 .any(|scope_local| places_overlap(&binding.token, scope_local));

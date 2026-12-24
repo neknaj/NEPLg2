@@ -14,10 +14,10 @@
 | C　標準ライブラリと利用例 | 12 | 1 | 3 | 7 | 1 | 8.3% |
 | D　Resource IR と所有権 | 6 | 5 | 1 | 0 | 0 | 83.3% |
 | E　コンパイルと実行 | 8 | 0 | 3 | 2 | 3 | 0.0% |
-| F　セルフホスト版 | 5 | 0 | 2 | 2 | 1 | 0.0% |
+| F　セルフホスト版 | 5 | 0 | 3 | 2 | 0 | 0.0% |
 | G　エディタと検査基盤 | 6 | 1 | 1 | 3 | 1 | 16.7% |
 | H　形式証明 | 5 | 0 | 0 | 5 | 0 | 0.0% |
-| 全体 | 56 | 16 | 12 | 21 | 7 | 28.6% |
+| 全体 | 56 | 16 | 13 | 21 | 6 | 28.6% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -60,7 +60,7 @@
 | B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[nepl-core/tests/overload/pipe_chain.rs](../../nepl-core/tests/overload/pipe_chain.rs) で Vec と Stack を識別した。両者の用例の冗長な型引数を削除した。 |
 | B06 | 検証済み | 同じブロックの再宣言と最初の使用を区別し、非 mut の初期化を一度だけ行う。 | `2e235d55f`。[tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例で出力順、循環、可変変数への依存を照合した。分岐内の参照はその文の直前に初期化する。 |
 | B07 | 一部対応 | 選択した定義、型引数、引数型、結果型、効果を一組で HIR に渡す。 | [nepl-core/src/typecheck](../../nepl-core/src/typecheck) で入れ子の呼び出しを修正した。候補の巻き戻しと全呼び出し形式での一致の検証が残る。 |
-| B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 |
+| B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 |
 | B09 | 未判定 | 戻り値から決まらない型だけを指定する方法を定める。 | [plan.md](../../plan.md) の式内推論ではサイズを返すだけの呼び出しの対象型を復元できない。通常の後置型引数の撤去条件を決める。 |
 
 ### C　標準ライブラリと利用例
@@ -89,7 +89,7 @@
 | D03 | 検証済み | 分岐の合流点で、全経路に共通するアドレスだけを初期化の根拠に使う。 | [cell_state_raw_range_merge_tests.rs](../../nepl-core/src/resource/cell_state_raw_range_merge_tests.rs) で経路の順序と範囲の長さを入れ替えた。[initialized_path_state_tests.rs](../../nepl-core/src/resource/initialized_path_state_tests.rs) で解放時に別名を介して到達する範囲だけを無効化することを確認した。 |
 | D04 | 検証済み | 呼び出し先が初期化する範囲を戻り値の分岐に対応させる。 | [variant_paths.rs](../../nepl-core/tests/resource_ir/variant_paths.rs) で `if` と `match` が同じバリアントを返す経路の共通部分を検査した。戻り値を捨てても、呼び出し後に書き込んでも、呼び出し先の未初期化の読み出しを拒否した。 |
 | D05 | 一部対応 | 再帰する戻り値の別名を有限回で要約し、上限超過を診断する。 | [initialized_alias_flow_tests.rs](../../nepl-core/src/resource/initialized_alias_flow_tests.rs) で再帰に伴うオフセットの増加を検査した。戻り値の別名解析は上限を超えると `resource.raw.alias_limit` を返す。他の要約の停止条件を調べる。 |
-| D06 | 検証済み | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で実際の非 Copy 要素の移動、再初期化、解放を照合した。[move_check.n.md](../../tests/compiler/move_check.n.md) で分岐後の診断を区別し、[region_release.n.md](../../tests/compiler/region_release.n.md) で最後の読み出し後の解放だけを受理した。 |
+| D06 | 検証済み | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で実際の非 Copy 要素の移動、再初期化、解放を照合した。[move_check.n.md](../../tests/compiler/move_check.n.md) で分岐後の診断を区別し、[region_release.n.md](../../tests/compiler/region_release.n.md) で最後の読み出し後の解放だけを受理した。 [戻り値](../../tests/compiler/borrow_return_paths.n.md)、[再借用](../../tests/compiler/borrow_reborrow.n.md)、[親の参照](../../tests/compiler/borrow_parent.n.md)、[ループ](../../tests/compiler/borrow_loop.n.md)の 44 例で参照を利用できる範囲を照合した。 |
 
 ### E　コンパイルと実行
 
@@ -112,7 +112,7 @@
 | F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | pipe_overload.n.md と type_wildcards.n.md の 18 例で 4 例を誤って拒否し 6 例を誤って受理した。受理した式の定義の照合が残る。 |
 | F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) の 14 例で 8 例の判定が異なる。正しい第 1 例と拒否すべき 7 例を調べる。 |
 | F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例中、循環、可変変数依存、移動後の再利用の 3 例を誤って受理した。 |
-| F05 | 未判定 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | [doc/neplg2/self_host_neplg21_compiler_design.md](../../doc/neplg2/self_host_neplg21_compiler_design.md) に沿い、内部 ID を定義に対応付けて検査する。 |
+| F05 | 一部対応 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | [借用の共通入力](../../tests/compiler/borrow_loop.n.md)など 4 ファイルの 44 例に対し、セルフホスト版の `compiler_check` は受理すべき 16 例を受理し、拒否すべき 28 例も受理した。診断位置と生成コードの比較が残る。 |
 
 ### G　エディタと検査基盤
 

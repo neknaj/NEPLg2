@@ -7,7 +7,7 @@ use super::model::{
     AggregateKind, Place, PlaceProjection, PlaceRoot, ResourceMatchArm, ResourceMatchBindMode,
     ResourceOp, ResourceTerminator,
 };
-use super::place_utils::places_overlap;
+use super::place_utils::{place_suffix_after_prefix, places_overlap};
 use super::variant_name::match_pattern_variant_name;
 
 pub(super) enum BorrowBindingFuture {
@@ -37,6 +37,9 @@ fn op_keeps_borrow_binding(op: &ResourceOp, binding: &BorrowBinding) -> bool {
 
 fn op_ends_borrow_binding(op: &ResourceOp, binding: &BorrowBinding) -> bool {
     match op {
+        ResourceOp::Assign { target, .. } | ResourceOp::DeclareLocal { place: target, .. } => {
+            place_suffix_after_prefix(&binding.token, target).is_some()
+        }
         ResourceOp::EndScope { locals, .. } => locals
             .iter()
             .any(|local| places_overlap(&binding.token, local)),
@@ -115,21 +118,16 @@ pub(super) fn propagate_match_bind_borrow_token(
 
 fn resource_op_uses_place(op: &ResourceOp, place: &Place) -> bool {
     match op {
-        ResourceOp::DeclareLocal {
-            place: target,
-            initializer,
-            ..
-        } => {
-            place_mentions_token(target, place)
-                || initializer
-                    .as_ref()
-                    .is_some_and(|initializer| place_mentions_token(initializer, place))
-        }
+        ResourceOp::DeclareLocal { initializer, .. } => initializer
+            .as_ref()
+            .is_some_and(|initializer| place_mentions_token(initializer, place)),
         ResourceOp::Read { source, output, .. } | ResourceOp::Move { source, output, .. } => {
             place_mentions_token(source, place) || place_mentions_token(output, place)
         }
         ResourceOp::Assign { target, value, .. } => {
-            place_mentions_token(target, place) || place_mentions_token(value, place)
+            place_mentions_token(value, place)
+                || (place_mentions_token(target, place)
+                    && place_suffix_after_prefix(place, target).is_none())
         }
         ResourceOp::Borrow { source, output, .. } => {
             place_mentions_token(source, place) || place_mentions_token(output, place)

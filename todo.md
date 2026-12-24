@@ -100,3 +100,5 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - セルフホスト版で `tests/compiler/shadowing.n.md` の `hoist_rejects_a_cycle`、`hoist_cannot_advance_a_mutable_initializer`、`hoist_cannot_copy_a_moved_value` を拒否する。受理例は初期化順と実行結果も Rust 版と照合する。
 - セルフホスト版で `tests/compiler/nested_generics.n.md` の正しい第1例を受理し、第3、4、8、10〜13例を拒否する。第2例の拒否理由と、受理例での型および値の参照先も調べる。
 - セルフホスト版で `tests/compiler/pipe_overload.n.md` の第5〜7例を受理し、第8例を拒否する際に診断の理由を照合する。`tests/compiler/type_wildcards.n.md` の第5例を受理し、第2、3、6、7、9例を拒否する。
+- セルフホスト版の関数本体から借用検査へ参照の起点を渡す。`tests/compiler/borrow_return_paths.n.md`、`borrow_reborrow.n.md`、`borrow_parent.n.md`、`borrow_loop.n.md` の 16 例を受理し、28 例を対応する位置で拒否する。
+- 関数値の呼び出し先が未確定でも、戻り値の構造が引数と異なる場合に借用元を追跡する。再帰する借用経路について、解析が収束しないときに過小な要約で受理する経路を除く。

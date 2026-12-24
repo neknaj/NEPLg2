@@ -55,6 +55,24 @@ fn assert_type_error(src: &str, expected: TypeDiagnosticCode) {
     );
 }
 
+#[test]
+fn mutable_reborrow_points_to_the_operator_and_the_shared_reference() {
+    let src = program(
+        r"fn invalid %fn &i32 &mut i32 \item: &mut *item",
+        "0",
+    );
+    let diagnostics = errors(&src);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    let diagnostic = &diagnostics[0];
+    assert_eq!(diagnostic.code, DiagnosticCode::Type(TypeDiagnosticCode::MutationImmutable));
+    let text = |span: nepl_core::span::Span| &src[span.start as usize..span.end as usize];
+    assert_eq!(text(diagnostic.primary.span), "&mut");
+    assert!(diagnostic.secondary.iter().any(|label| {
+        text(label.span) == "item" && label.message.as_ref().is_some_and(|s| s.contains("&i32"))
+    }));
+    assert!(diagnostic.helps.iter().any(|help| help.contains("&*")));
+}
+
 const TYPES: &str = r"
 enum Maybe<.T>:
     Some %.T

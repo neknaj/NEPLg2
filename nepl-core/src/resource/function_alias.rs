@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use crate::function_identity::FunctionValueIdentity;
 
-use super::model::{AggregateKind, Place, ResourceFunctionValueKind};
+use super::model::{AggregateKind, Place, PlaceRoot, ResourceFunctionValueKind};
 use super::place_utils::{construct_aggregate_field_place, place_suffix_after_prefix};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -107,6 +107,10 @@ impl FunctionAliasTable {
             place: place.clone(),
             functions: dedupe_functions(functions),
         });
+    }
+
+    pub(super) fn retain_locals(&mut self) {
+        self.entries.retain(|entry| matches!(entry.place.root, PlaceRoot::Local(_)));
     }
 
     pub(super) fn clear_alias(&mut self, place: &Place) {
