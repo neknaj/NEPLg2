@@ -5,19 +5,19 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 56 件のうち 15 件を検証済み（26.8%）。残り 41 件。**
+**全 56 件のうち 16 件を検証済み（28.6%）。残り 40 件。**
 
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 5 | 3 | 0 | 2 | 0 | 60.0% |
 | B　名前解決と型検査 | 9 | 6 | 2 | 0 | 1 | 66.7% |
-| C　標準ライブラリと利用例 | 12 | 0 | 3 | 8 | 1 | 0.0% |
+| C　標準ライブラリと利用例 | 12 | 1 | 3 | 7 | 1 | 8.3% |
 | D　Resource IR と所有権 | 6 | 5 | 1 | 0 | 0 | 83.3% |
 | E　コンパイルと実行 | 8 | 0 | 3 | 2 | 3 | 0.0% |
 | F　セルフホスト版 | 5 | 0 | 2 | 2 | 1 | 0.0% |
 | G　エディタと検査基盤 | 6 | 1 | 1 | 3 | 1 | 16.7% |
 | H　形式証明 | 5 | 0 | 0 | 5 | 0 | 0.0% |
-| 全体 | 56 | 15 | 12 | 22 | 7 | 26.8% |
+| 全体 | 56 | 16 | 12 | 21 | 7 | 28.6% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -78,7 +78,7 @@
 | C09 | 未着手 | JsonValue::Bool の値を bool に限定する。 | [stdlib/alloc/encoding/json/types.nepl](../../stdlib/alloc/encoding/json/types.nepl) の Bool 2 を拒否し、真偽両方の構築、コピー、読み出し、直列化を検査する。 |
 | C10 | 未着手 | JSON 配列とオブジェクトの連続追加で既存の本文を毎回コピーする処理を除く。 | builders.nepl で構築中の所有者と確定値を分ける。レビューの 512 要素では出力 1,025 バイト、線形メモリ 896 KiB。 |
 | C11 | 未着手 | JSON の確保失敗を呼び出し側へ返し、構築中の領域を回収する。 | builders.nepl の concat は空文字列に変換する。失敗時の返り値と解放回数を照合する。 |
-| C12 | 未着手 | 検査した文字列と読み出す文字列を一致させる。 | [stdlib/alloc/string/byte_index.nepl](../../stdlib/alloc/string/byte_index.nepl) で AZ の添字 1 を A と組み合わせる呼び出しを防ぎ、利用側も移行する。 |
+| C12 | 検証済み | 検査した文字列と読み出す文字列を一致させる。 | [stdlib/alloc/string/byte_index.nepl](../../stdlib/alloc/string/byte_index.nepl) で文字列と添字を一緒に保持する。[tests/stdlib/string_byte_index.n.md](../../tests/stdlib/string_byte_index.n.md) で再代入後の読み出しと、別の文字列を渡す呼び出しの拒否を確認した。 |
 
 ### D　Resource IR と所有権
 

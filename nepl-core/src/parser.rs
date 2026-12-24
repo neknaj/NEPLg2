@@ -1625,6 +1625,36 @@ impl Parser {
         Some(self.build_lambda_block(params, params_span, body))
     }
 
+    /// 式の終端が改行、閉じ括弧、コロンのいずれでも同じリテラルを構成する。
+    /// 数値の直前の負号は字句の一部として扱い、診断範囲にも含める。
+    fn take_literal_item(&mut self) -> Option<PrefixItem> {
+        let token = self.peek()?;
+        let mut span = token.span;
+        let mut count = 1;
+        let literal = match &token.kind {
+            TokenKind::Minus => {
+                let number = self.tokens.get(self.pos + 1)?;
+                let value = match &number.kind {
+                    TokenKind::IntLiteral(v) => Literal::Int(alloc::format!("-{v}")),
+                    TokenKind::FloatLiteral(v) => Literal::Float(alloc::format!("-{v}")),
+                    _ => return None,
+                };
+                span = span.join(number.span).unwrap_or(span);
+                count = 2;
+                value
+            }
+            TokenKind::IntLiteral(v) => Literal::Int(v.clone()),
+            TokenKind::FloatLiteral(v) => Literal::Float(v.clone()),
+            TokenKind::BoolLiteral(b) => Literal::Bool(*b),
+            TokenKind::CharLiteral(c) => Literal::Char(*c),
+            TokenKind::StringLiteral(s) => Literal::Str(s.clone()),
+            TokenKind::UnitLiteral => Literal::Unit,
+            _ => return None,
+        };
+        self.pos += count;
+        Some(PrefixItem::Literal(literal, span))
+    }
+
     fn parse_prefix_expr(&mut self) -> Option<PrefixExpr> {
         let start_span = self.peek_span().unwrap_or_else(Span::dummy);
         let mut items = Vec::new();
@@ -1659,6 +1689,10 @@ impl Parser {
 
             if self.is_pipe_continuation() && self.check(&TokenKind::Newline) {
                 self.next(); // skip newline to continue expression
+            }
+            if let Some(item) = self.take_literal_item() {
+                items.push(item);
+                continue;
             }
             match self.peek_kind()? {
                 TokenKind::Semicolon => {
@@ -1832,58 +1866,12 @@ impl Parser {
                     break;
                 }
                 TokenKind::Minus => {
-                    let minus_span = self.next().unwrap().span;
-                    match self.peek_kind() {
-                        Some(TokenKind::IntLiteral(_)) => {
-                            let tok = self.next().unwrap();
-                            let v = if let TokenKind::IntLiteral(v) = tok.kind {
-                                v
-                            } else {
-                                unreachable!()
-                            };
-                            let combined = alloc::format!("-{}", v);
-                            items.push(PrefixItem::Literal(
-                                Literal::Int(combined),
-                                minus_span.join(tok.span).unwrap_or(minus_span),
-                            ));
-                        }
-                        Some(TokenKind::FloatLiteral(v)) => {
-                            let tok = self.next().unwrap();
-                            let combined = alloc::format!("-{}", v);
-                            items.push(PrefixItem::Literal(
-                                Literal::Float(combined),
-                                minus_span.join(tok.span).unwrap_or(minus_span),
-                            ));
-                        }
-                        _ => {
-                            items.push(PrefixItem::Symbol(Symbol::Ident(
-                                Ident {
-                                    name: "-".to_string(),
-                                    span: minus_span,
-                                },
-                                Vec::new(),
-                                false,
-                            )));
-                        }
-                    }
-                }
-                TokenKind::IntLiteral(_)
-                | TokenKind::FloatLiteral(_)
-                | TokenKind::BoolLiteral(_)
-                | TokenKind::UnitLiteral
-                | TokenKind::CharLiteral(_)
-                | TokenKind::StringLiteral(_) => {
-                    let tok = self.next().unwrap();
-                    let lit = match tok.kind {
-                        TokenKind::IntLiteral(v) => Literal::Int(v),
-                        TokenKind::FloatLiteral(v) => Literal::Float(v),
-                        TokenKind::BoolLiteral(b) => Literal::Bool(b),
-                        TokenKind::CharLiteral(c) => Literal::Char(c),
-                        TokenKind::StringLiteral(s) => Literal::Str(s),
-                        TokenKind::UnitLiteral => Literal::Unit,
-                        _ => unreachable!(),
-                    };
-                    items.push(PrefixItem::Literal(lit, tok.span));
+                    let span = self.next()?.span;
+                    items.push(PrefixItem::Symbol(Symbol::Ident(
+                        Ident { name: "-".to_string(), span },
+                        Vec::new(),
+                        false,
+                    )));
                 }
                 TokenKind::LParen => {
                     let parsed = self.parse_parenthesized_expr_items(false)?;
@@ -2134,7 +2122,7 @@ impl Parser {
                 continue;
             }
             let rp = if self.consume_if(&TokenKind::RParen) {
-                self.peek_span().unwrap_or(lp_span)
+                self.previous_span().unwrap_or(lp_span)
             } else {
                 let sp = self.peek_span().unwrap_or_else(Span::dummy);
                 self.push_error_with_code(
@@ -2152,7 +2140,7 @@ impl Parser {
     fn parse_parenthesized_expr_items(&mut self, flatten_group: bool) -> Option<Vec<PrefixItem>> {
         let lp = self.next().unwrap().span;
         if self.consume_if(&TokenKind::RParen) {
-            let rp = self.peek_span().unwrap_or(lp);
+            let rp = self.previous_span().unwrap_or(lp);
             let span = lp.join(rp).unwrap_or(lp);
             return Some(vec![PrefixItem::Literal(Literal::Unit, span)]);
         }
@@ -2210,6 +2198,10 @@ impl Parser {
                 no_progress_steps = 0;
             }
 
+            if let Some(item) = self.take_literal_item() {
+                items.push(item);
+                continue;
+            }
             match self.peek_kind()? {
                 TokenKind::Semicolon => {
                     let sp = self.next().unwrap().span;
@@ -2382,24 +2374,6 @@ impl Parser {
                     let item = self.parse_lambda_expr_item(true)?;
                     items.push(item);
                     break;
-                }
-                TokenKind::IntLiteral(_)
-                | TokenKind::FloatLiteral(_)
-                | TokenKind::BoolLiteral(_)
-                | TokenKind::UnitLiteral
-                | TokenKind::CharLiteral(_)
-                | TokenKind::StringLiteral(_) => {
-                    let tok = self.next().unwrap();
-                    let lit = match tok.kind {
-                        TokenKind::IntLiteral(v) => Literal::Int(v),
-                        TokenKind::FloatLiteral(v) => Literal::Float(v),
-                        TokenKind::BoolLiteral(b) => Literal::Bool(b),
-                        TokenKind::CharLiteral(c) => Literal::Char(c),
-                        TokenKind::StringLiteral(s) => Literal::Str(s),
-                        TokenKind::UnitLiteral => Literal::Unit,
-                        _ => unreachable!(),
-                    };
-                    items.push(PrefixItem::Literal(lit, tok.span));
                 }
                 TokenKind::LParen => {
                     let parsed = self.parse_parenthesized_expr_items(true)?;
@@ -2584,8 +2558,9 @@ impl Parser {
                 no_progress_steps = 0;
             }
 
-            if matches!(self.peek_kind(), Some(TokenKind::Colon)) {
-                break;
+            if let Some(item) = self.take_literal_item() {
+                items.push(item);
+                continue;
             }
             match self.peek_kind()? {
                 TokenKind::Newline | TokenKind::Dedent | TokenKind::Eof => break,
@@ -2612,24 +2587,6 @@ impl Parser {
                 TokenKind::LAngle | TokenKind::Percent => {
                     let item = self.parse_type_annotation_item()?;
                     items.push(item);
-                }
-                TokenKind::IntLiteral(_)
-                | TokenKind::FloatLiteral(_)
-                | TokenKind::BoolLiteral(_)
-                | TokenKind::UnitLiteral
-                | TokenKind::CharLiteral(_)
-                | TokenKind::StringLiteral(_) => {
-                    let tok = self.next().unwrap();
-                    let lit = match tok.kind {
-                        TokenKind::IntLiteral(v) => Literal::Int(v),
-                        TokenKind::FloatLiteral(v) => Literal::Float(v),
-                        TokenKind::BoolLiteral(b) => Literal::Bool(b),
-                        TokenKind::CharLiteral(c) => Literal::Char(c),
-                        TokenKind::StringLiteral(s) => Literal::Str(s),
-                        TokenKind::UnitLiteral => Literal::Unit,
-                        _ => unreachable!(),
-                    };
-                    items.push(PrefixItem::Literal(lit, tok.span));
                 }
                 TokenKind::LParen => {
                     let parsed = self.parse_parenthesized_expr_items(true)?;

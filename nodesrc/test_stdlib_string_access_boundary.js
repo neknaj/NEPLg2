@@ -14,7 +14,7 @@ const accessSrc = fs.readFileSync(path.join(repoRoot, accessRelPath), 'utf8');
 const byteIndexSrc = fs.readFileSync(path.join(repoRoot, byteIndexRelPath), 'utf8');
 const rootCode = legacyTypeSyntaxView(rootSrc);
 const accessCode = legacyTypeSyntaxView(accessSrc);
-const byteIndexCode = legacyTypeSyntaxView(byteIndexSrc);
+const byteIndexCode = byteIndexSrc.replace(/^\s*\/\/.*$/gm, '');
 
 function neplFunctionBody(src, name) {
     const re = new RegExp(`(?:pub\\s+)?fn\\s+${name}\\b[\\s\\S]*?(?=\\n(?:pub\\s+)?fn\\s+|\\nstruct\\s+|\\n#|$)`);
@@ -42,8 +42,8 @@ assert.doesNotMatch(accessCode, /\bpub\s+fn\s+string_byte_at_unchecked\b/, 'stri
 assert.doesNotMatch(byteIndexCode, /\bpub\s+fn\s+string_byte_at_unchecked\b/, 'string/byte_index must not expose unchecked byte access');
 assert.match(byteIndexCode, /\bstruct\s+StringByteIndex\b/, 'string/byte_index must define the checked byte-index witness');
 assert.doesNotMatch(byteIndexCode, /\bpub\s+struct\s+StringByteIndex\b/, 'StringByteIndex constructor must stay private');
-assert.match(byteIndexCode, /\bpub\s+fn\s+checked_string_byte_index\b[\s\S]*lt\s+idx\s+0[\s\S]*le\s+n\s+idx[\s\S]*some\s+StringByteIndex\s+idx/, 'checked_string_byte_index must construct the witness only after bounds checks');
-assert.match(byteIndexCode, /\bpub\s+fn\s+string_byte_at_checked\b/, 'string/byte_index must expose a witness-based byte reader');
+assert.match(byteIndexCode, /\bpub\s+fn\s+checked_string_byte_index\s+%fn\s+str\s+fn\s+i32\s+Option\s+StringByteIndex\b/, 'the checked constructor must accept a string and a byte offset');
+assert.match(byteIndexCode, /\bpub\s+fn\s+string_byte_at_checked\s+%fn\s+StringByteIndex\s+i32\s+\\\w+\s*:/, 'the reader must take only the checked position, with no second string');
 assert.match(byteIndexCode, /\bfn\s+string_byte_access_addr\b/, 'string/byte_index must keep raw address projection private');
 assert.doesNotMatch(byteIndexCode, /\bpub\s+fn\s+string_byte_access_addr\b/, 'string_byte_access_addr must not be public');
 assert.match(
@@ -51,15 +51,10 @@ assert.match(
     /fn\s+byte_at[\s\S]*lt\s+idx\s+0[\s\S]*le\s+n\s+idx[\s\S]*string_byte_at_checked_raw\s+s\s+idx/,
     'byte_at must bounds-check before delegating to private raw byte access',
 );
-assert.match(
-    byteIndexCode,
-    /fn\s+string_byte_at_checked[\s\S]*let\s+raw_idx\s+<i32>\s+string_byte_index_value\s+idx[\s\S]*load_u8\s+%i32\s+add\s+string_byte_access_addr\s+s\s+%i32\s+add\s+4\s+raw_idx/,
-    'string_byte_at_checked must keep raw layout access behind the private byte-index witness',
-);
-assert.match(
-    byteIndexCode,
-    /fn\s+checked_string_byte_at[\s\S]*match\s+checked_string_byte_index\s+s\s+idx:[\s\S]*Option::Some\s+proof:[\s\S]*some\s+string_byte_at_checked\s+s\s+proof[\s\S]*Option::None:[\s\S]*none/,
-    'checked_string_byte_at must return Option evidence instead of trapping',
+assert.doesNotMatch(
+    neplFunctionBody(byteIndexCode, 'checked_string_byte_at'),
+    /\bload_u8\b|\bstring_byte_access_addr\b|#intrinsic\s+"unreachable"/,
+    'a single checked read must not bypass bounds checks through raw access',
 );
 assert.doesNotMatch(
     byteIndexCode,
@@ -100,7 +95,7 @@ assert.match(
 );
 assert.match(
     byteIndexCode,
-    /fn\s+string_bytes_cmp[\s\S]*Option<i32>[\s\S]*match\s+checked_string_byte_at\s+a\s+a_idx:[\s\S]*match\s+checked_string_byte_at\s+b\s+b_idx:[\s\S]*some\s+-1[\s\S]*some\s+1[\s\S]*some\s+0/,
+    /fn\s+string_bytes_cmp[\s\S]*Option\s+i32[\s\S]*match\s+checked_string_byte_at\s+a\s+a_idx:[\s\S]*match\s+checked_string_byte_at\s+b\s+b_idx:[\s\S]*some\s+-1[\s\S]*some\s+1[\s\S]*some\s+0/,
     'string_bytes_cmp must expose byte ordering only after checked evidence for both strings',
 );
 

@@ -1361,7 +1361,7 @@ fn main %impure fn void i32 \void:
     string_byte_at_unchecked "abc" 99
 ```
 
-## alloc/string/byte_index は任意の i32 を raw byte reader に渡せない
+## 検査済みのバイト位置を要求する関数には任意の整数を渡せない
 
 neplg2:test[compile_fail]
 diag_code: type.overload.no_match
@@ -1373,10 +1373,10 @@ diag_code: type.overload.no_match
 #import "alloc/string/byte_index" as *
 
 fn main %impure fn void i32 \void:
-    string_byte_at_checked "abc" 99
+    string_byte_at_checked 99
 ```
 
-## alloc/string/byte_index の witness constructor は公開されない
+## 検査済みのバイト位置を利用側で直接生成できない
 
 neplg2:test[compile_fail]
 diag_code: resolve.identifier.undefined
@@ -1388,8 +1388,8 @@ diag_code: resolve.identifier.undefined
 #import "alloc/string/byte_index" as *
 
 fn main %impure fn void i32 \void:
-    let idx StringByteIndex 0
-    string_byte_at_checked "abc" idx
+    let idx StringByteIndex "abc" 99
+    string_byte_at_checked idx
 ```
 
 ## alloc/string/access は unchecked byte reader を公開しない

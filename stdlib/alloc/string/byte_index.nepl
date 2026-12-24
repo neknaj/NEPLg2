@@ -1,14 +1,7 @@
-//: # string/byte_index
-//: checked byte index witness による string byte access 境界
+//: UTF-8 [文字列/もじれつ]のバイト[位置/いち]を[検査/けんさ]し、[指定/してい]したバイトを[読/よ]み[出/だ]す。
 //:
-//: [目的/もくてき]:
-//: - `str` の byte index が `0 <= idx < len(s)` を満たすことを、private `StringByteIndex` witness として表します。
-//: - raw string layout read は、この witness を受け取る関数だけに閉じます。
-//: - root `alloc/string` facade からは再公開せず、通常利用者は `byte_at` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - `StringByteIndex` の constructor は private です。caller は `checked_string_byte_index` の結果を match してだけ witness を得られます。
-//: - 任意の `i32` index から byte を読む入口は `Option` を返す checked API に閉じ、範囲外を trap で隠しません。
+//: [添字/そえじ]は 0 から[始/はじ]まるバイト[数/すう]である。UTF-8 の[継続/けいぞく]バイトも[指定/してい]できる。
+//: [各/かく][操作/そうさ]の[計算量/けいさんりょう]は O(1) である。
 
 #indent 4
 
@@ -19,23 +12,14 @@
 #import "core/mem/raw" as *
 #import "core/option" as *
 
-//: StringByteIndex: `str` の範囲内 byte index であることを表す private witness
-//:
-//: [目的/もくてき]:
-//: - raw layout read に渡す index が、checked factory を通った値であることを型で表します。
-//:
-//: [注意/ちゅうい]:
-//: - public にしません。外部 module は constructor も field も直接使えません。
+//: [検査/けんさ]に[用/もち]いた[文字列/もじれつ]と[添字/そえじ]を[対/つい]にして[保持/ほじ]する。
+//: [生成/せいせい]は checked_string_byte_index に[限定/げんてい]する。
 struct StringByteIndex:
+    source %str
     value %i32
 
-//: checked_string_byte_index: byte index の範囲証明を作る
-//:
-//: [目的/もくてき]:
-//: - `idx` が `0 <= idx < len(s)` を満たす場合だけ `StringByteIndex` witness を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: [添字/そえじ]が 0 [以上/いじょう]で[文字列/もじれつ]のバイト[数/すう][未満/みまん]なら[検査済/けんさず]みの[位置/いち]を[返/かえ]す。
+//: [負/ふ]の[添字/そえじ]と[末尾/まつび]を[越/こ]える[添字/そえじ]には None を[返/かえ]す。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -47,16 +31,16 @@ struct StringByteIndex:
 //: fn main %impure fn void i32 \void:
 //:     let ok0 %bool match checked_string_byte_index "AZ" 0:
 //:         Option::Some proof:
-//:             eq string_byte_at_checked "AZ" proof 'A'
+//:             eq string_byte_at_checked proof 'A'
 //:         Option::None:
 //:             false
 //:     let ok1 %bool match checked_string_byte_index "AZ" 1:
 //:         Option::Some proof:
-//:             eq string_byte_at_checked "AZ" proof 'Z'
+//:             eq string_byte_at_checked proof 'Z'
 //:         Option::None:
 //:             false
 //:     let rejected %bool match checked_string_byte_index "AZ" 2:
-//:         Option::Some proof:
+//:         Option::Some _:
 //:             false
 //:         Option::None:
 //:             true
@@ -74,41 +58,21 @@ pub fn checked_string_byte_index %fn str fn i32 Option StringByteIndex \s\idx:
                 then:
                     none
                 else:
-                    some StringByteIndex idx
+                    some StringByteIndex s idx
 
-//: string_byte_index_value: private witness から byte index を取り出す
-//:
-//: [目的/もくてき]:
-//: - raw read 実装だけが、証明済み index の数値表現を取り出せるようにします。
-fn string_byte_index_value %fn StringByteIndex i32 \idx:
-    field::get idx "value"
-
-//: string_byte_access_addr: `str` の内部アドレスを byte index module 内部で取り出す
-//:
-//: [目的/もくてき]:
-//: - witness を受け取った byte reader だけが、`str` の基底 raw address を使えるようにします。
+//: [文字列/もじれつ]のバイト[数/すう]を[格納/かくのう]する[先頭/せんとう]アドレスを[取得/しゅとく]する。
 fn string_byte_access_addr %fn str i32 \s:
     #intrinsic "str_addr" <> (s)
 
-//: string_byte_at_checked: witness で証明済みの byte index を読む
-//:
-//: [目的/もくてき]:
-//: - `checked_string_byte_index` が返した witness を要求し、任意の `i32` index から raw read できないようにします。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-pub fn string_byte_at_checked %fn str fn StringByteIndex i32 \s\idx:
-    let raw_idx %i32 string_byte_index_value idx
-    load_u8 %i32 add string_byte_access_addr s %i32 add 4 raw_idx
+//: [検査時/けんさじ]の[文字列/もじれつ]から 1 バイトを[読/よ]み、0〜255 の[整数/せいすう]を[返/かえ]す。
+//: [先頭/せんとう]の 4 バイトには[文字列/もじれつ]の[長/なが]さを[格納/かくのう]している。
+pub fn string_byte_at_checked %fn StringByteIndex i32 \index:
+    let source field::get index "source"
+    let offset field::get index "value"
+    load_u8 add string_byte_access_addr source add 4 offset
 
-//: checked_string_byte_at: 範囲確認済み byte を `Option` で読む
-//:
-//: [目的/もくてき]:
-//: - 任意の `i32` index から byte を読む caller に、範囲証明の成功/失敗を `Option` として扱わせます。
-//: - raw layout read は `StringByteIndex` witness を得られた場合だけ行います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: [添字/そえじ]が[範囲内/はんいない]なら[指定/してい]したバイトを Some に[格納/かくのう]し、[範囲外/はんいがい]なら None を[返/かえ]す。
+//: 1 [回/かい]の[読/よ]み[出/だ]しには byte_at を[使/つか]い、[検査済/けんさず]みの[位置/いち]を[別途/べっと][生成/せいせい]しない。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -125,24 +89,9 @@ pub fn string_byte_at_checked %fn str fn StringByteIndex i32 \s\idx:
 //:             1
 //: ```
 pub fn checked_string_byte_at %fn str fn i32 Option i32 \s\idx:
-    match checked_string_byte_index s idx:
-        Option::Some proof:
-            some string_byte_at_checked s proof
-        Option::None:
-            none
+    string_access::byte_at s idx
 
-//: string_byte_or_invalid: byte を読み、範囲外なら private sentinel を返す
-//:
-//: [目的/もくてき]:
-//: - byte_index module 内部で、範囲外を false に畳み込む小さな helper から使います。
-//: - `checked_string_byte_at` と同じ境界確認を行い、raw read は `StringByteIndex` witness を経由します。
-//:
-//: [注意/ちゅうい]:
-//: - 有効な byte は 0..255 なので、-1 は byte と衝突しない sentinel として扱えます。
-//: - sentinel は public API に出しません。範囲外を値として扱う caller は `checked_string_byte_at` を使います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: [範囲外/はんいがい]の[場合/ばあい]に[限/かぎ]り、バイトの[値域/ちいき]に[含/ふく]まれない -1 を[返/かえ]す。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -156,20 +105,14 @@ pub fn checked_string_byte_at %fn str fn i32 Option i32 \s\idx:
 //:     if and in_range out_of_range 0 1
 //: ```
 fn string_byte_or_invalid %fn str fn i32 i32 \s\idx:
-    match checked_string_byte_index s idx:
-        Option::Some proof:
-            string_byte_at_checked s proof
+    match checked_string_byte_at s idx:
+        Option::Some byte:
+            byte
         Option::None:
             -1
 
-//: string_byte_eq: byte index の値が期待 byte と一致するかを checked に判定する
-//:
-//: [目的/もくてき]:
-//: - scanner / parser が `idx` の byte と ASCII marker を比較するとき、範囲外を `false` として扱います。
-//: - caller が `StringByteIndex` を捨てて trap helper に戻らないよう、頻出の比較を汎用 checked helper に集約します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: [指定/してい]したバイトと expected が[等/ひと]しいかを[判定/はんてい]する。
+//: [範囲外/はんいがい]では expected が -1 でも false を[返/かえ]す。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -184,21 +127,7 @@ pub fn string_byte_eq %fn str fn i32 fn i32 bool \s\idx\expected:
     let actual %i32 string_byte_or_invalid s idx
     and ne actual -1 eq actual expected
 
-//: string_byte_is_ascii_space: byte index の値が ASCII 空白かを checked に判定する
-//:
-//: [目的/もくてき]:
-//: - 検索 predicate や scanner が `idx` の byte を ASCII space/tab/LF/CR と比較するとき、範囲外を `false` として扱います。
-//: - 範囲証明と raw read は byte_index module に閉じ、caller は sentinel 値を扱いません。
-//:
-//: [実装/じっそう]:
-//: - private helper で byte を 1 回だけ読み、ASCII 空白 4 種に対して比較します。
-//:
-//: [注意/ちゅうい]:
-//: - 高水準 module は `string/search` の `str_byte_is_ascii_space_at` を使います。
-//: - 判定対象は ASCII の space/tab/LF/CR のみです。Unicode 空白は扱いません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: [指定/してい]したバイトが ASCII の[空白/くうはく]、タブ、LF、CR のいずれかなら true を[返/かえ]す。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -228,13 +157,7 @@ pub fn string_byte_is_ascii_space %fn str fn i32 bool \s\idx:
                         then true
                         else eq actual '\r'
 
-//: string_bytes_eq: 2 つの文字列 byte が同じかを checked に判定する
-//:
-//: [目的/もくてき]:
-//: - byte 列比較 loop で両側の範囲証明を個別に扱い、どちらかが範囲外なら一致しないものとして返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: [両方/りょうほう]の[添字/そえじ]が[範囲内/はんいない]で、[対応/たいおう]するバイトが[等/ひと]しいときに true を[返/かえ]す。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -256,14 +179,8 @@ pub fn string_bytes_eq %fn str fn i32 fn str fn i32 bool \a\a_idx\b\b_idx:
         Option::None:
             false
 
-//: string_bytes_cmp: 2 つの文字列 byte を checked に比較する
-//:
-//: [目的/もくてき]:
-//: - sort や辞書順比較で、両側の byte が存在することを確認した場合だけ `-1` / `0` / `1` を返します。
-//: - どちらかが範囲外なら `Option::None` を返し、caller に不変条件違反の処理を明示させます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: [二/ふた]つのバイトを[比較/ひかく]し、[大小/だいしょう][関係/かんけい]に[応/おう]じて -1、0、1 を Some に[格納/かくのう]する。
+//: どちらかの[添字/そえじ]が[範囲外/はんいがい]なら None を[返/かえ]す。
 //:
 //: neplg2:test
 //: ```neplg2
