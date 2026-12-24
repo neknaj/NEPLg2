@@ -12,8 +12,8 @@ use super::model::{
     ResourceTerminator,
 };
 use super::place_utils::{
-    construct_aggregate_field_place, match_bind_payload_place, place_suffix_after_prefix,
-    projected_place_with_concrete_type, replace_place_prefix,
+    construct_aggregate_field_place, match_bind_payload_place, place_is_never,
+    place_suffix_after_prefix, projected_place_with_concrete_type, replace_place_prefix,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,31 +223,24 @@ fn propagate_value_projection_op(
             else_value,
             ..
         } => {
-            let mut then_aliases = value_aliases.clone();
-            let mut else_aliases = value_aliases.clone();
-            let mut then_function_aliases = function_aliases.clone();
-            let mut else_function_aliases = function_aliases.clone();
-            propagate_value_projection_ops(
-                &mut then_aliases,
-                &mut then_function_aliases,
-                then_ops,
-                summaries,
-                types,
-            );
-            propagate_value_projection_ops(
-                &mut else_aliases,
-                &mut else_function_aliases,
-                else_ops,
-                summaries,
-                types,
-            );
-            copy_value_projection_aliases(&mut then_aliases, then_value, output);
-            copy_value_projection_aliases(&mut else_aliases, else_value, output);
-            then_function_aliases.copy_alias(then_value, output);
-            else_function_aliases.copy_alias(else_value, output);
-            *value_aliases = merge_value_projection_alias_paths(&[then_aliases, else_aliases]);
-            *function_aliases =
-                FunctionAliasTable::merge_paths(&[then_function_aliases, else_function_aliases]);
+            let mut alias_paths = Vec::new();
+            let mut function_paths = Vec::new();
+            for (ops, value) in [(then_ops, then_value), (else_ops, else_value)] {
+                if place_is_never(types, value) {
+                    continue;
+                }
+                let mut aliases = value_aliases.clone();
+                let mut functions = function_aliases.clone();
+                propagate_value_projection_ops(&mut aliases, &mut functions, ops, summaries, types);
+                copy_value_projection_aliases(&mut aliases, value, output);
+                functions.copy_alias(value, output);
+                alias_paths.push(aliases);
+                function_paths.push(functions);
+            }
+            if !alias_paths.is_empty() {
+                *value_aliases = merge_value_projection_alias_paths(&alias_paths);
+                *function_aliases = FunctionAliasTable::merge_paths(&function_paths);
+            }
         }
         ResourceOp::Loop {
             condition_ops,
@@ -287,6 +280,9 @@ fn propagate_value_projection_op(
             let mut alias_paths = Vec::new();
             let mut function_alias_paths = Vec::new();
             for arm in arms {
+                if place_is_never(types, &arm.value) {
+                    continue;
+                }
                 let mut arm_aliases = value_aliases.clone();
                 let mut arm_function_aliases = function_aliases.clone();
                 if let Some(bind_local) = &arm.bind_local {

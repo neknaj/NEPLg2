@@ -28,10 +28,6 @@ pub(super) struct ResourceSummaryDependencyGraph {
     raw_alias_dependencies: Vec<Vec<usize>>,
     raw_alias_dependents: Vec<Vec<usize>>,
     raw_alias_initial_order: Vec<usize>,
-    raw_init_dependencies: Vec<Vec<usize>>,
-    raw_init_dependents: Vec<Vec<usize>>,
-    raw_init_initial_order: Vec<usize>,
-    #[cfg(test)]
     owner_dependencies: Vec<Vec<usize>>,
     owner_dependents: Vec<Vec<usize>>,
     owner_initial_order: Vec<usize>,
@@ -76,21 +72,15 @@ impl ResourceSummaryDependencyGraph {
             invert_function_summary_dependencies(module.functions.len(), &direct_call_dependencies);
         let direct_call_initial_order =
             summary_order_from_dependencies(module.functions.len(), &direct_call_dependencies);
-        let function_value_call_dependencies = function_value_call_dependency_names_to_indices(
+        let raw_alias_dependencies = function_value_call_dependency_names_to_indices(
             module.functions.len(),
             &function_indices,
             &inventories,
         );
-        let raw_alias_dependencies = function_value_call_dependencies.clone();
         let raw_alias_dependents =
             invert_function_summary_dependencies(module.functions.len(), &raw_alias_dependencies);
         let raw_alias_initial_order =
             summary_order_from_dependencies(module.functions.len(), &raw_alias_dependencies);
-        let raw_init_dependencies = function_value_call_dependencies;
-        let raw_init_dependents =
-            invert_function_summary_dependencies(module.functions.len(), &raw_init_dependencies);
-        let raw_init_initial_order =
-            summary_order_from_dependencies(module.functions.len(), &raw_init_dependencies);
         let owner_dependencies = owner_call_dependency_names_to_indices(
             module.functions.len(),
             &function_indices,
@@ -118,10 +108,6 @@ impl ResourceSummaryDependencyGraph {
             raw_alias_dependencies,
             raw_alias_dependents,
             raw_alias_initial_order,
-            raw_init_dependencies,
-            raw_init_dependents,
-            raw_init_initial_order,
-            #[cfg(test)]
             owner_dependencies,
             owner_dependents,
             owner_initial_order,
@@ -187,14 +173,11 @@ impl ResourceSummaryDependencyGraph {
         &self.raw_alias_initial_order
     }
 
-    /// raw initialization summary が実際に読む callee summary 用の依存辺を返す。
-    ///
-    /// raw initialization summary は direct call と、同じ関数内で indirect call へ流れ得る
-    /// function value だけから callee summary を読む。単に関数値を作るだけの helper は
-    /// raw-init facts を消費しないため、shared graph から分離した view で固定点探索と
-    /// dependency closure hash の両方を小さく保つ。
+    /// 初期化と所有権の検査は、MemPtr を受け取る関数の呼び出し先を共有する。
+    /// 例えば load_i32 は Some を返す経路で読み出し元の初期化を要求する。
+    /// 整数の値を追跡する解析が省く UnsafeMemory の辺も、ここでは保持する。
     pub(super) fn raw_init_dependencies(&self) -> &[Vec<usize>] {
-        &self.raw_init_dependencies
+        &self.owner_dependencies
     }
 
     /// owner return summary が読む caller から callee への依存辺を返す。
@@ -203,14 +186,14 @@ impl ResourceSummaryDependencyGraph {
         &self.owner_dependencies
     }
 
-    /// raw initialization summary 専用依存辺の逆辺を返す。
+    /// 初期化の解析結果を参照する呼び出し元を返す。
     pub(super) fn raw_init_dependents(&self) -> &[Vec<usize>] {
-        &self.raw_init_dependents
+        &self.owner_dependents
     }
 
-    /// raw initialization summary 専用依存辺から作った初期評価順序を返す。
+    /// 初期化の解析で呼び出し先を優先する順序を返す。
     pub(super) fn raw_init_initial_order(&self) -> &[usize] {
-        &self.raw_init_initial_order
+        &self.owner_initial_order
     }
 
     /// owner return summary 専用依存辺の逆辺を返す。
@@ -636,7 +619,7 @@ mod tests {
     }
 
     #[test]
-    fn owner_dependency_graph_keeps_unsafe_memory_wrapper_candidates() {
+    fn initialization_and_owner_checks_depend_on_checked_memory_wrappers() {
         let module = ResourceModule {
             functions: vec![
                 function_with_ops(
@@ -657,6 +640,9 @@ mod tests {
         let graph = ResourceSummaryDependencyGraph::build(&module);
 
         assert_eq!(graph.direct_call_dependencies(), &[vec![], vec![]]);
+        assert_eq!(graph.raw_alias_dependencies(), &[vec![], vec![]]);
+        assert_eq!(graph.raw_init_dependencies(), &[vec![1], vec![]]);
+        assert_eq!(graph.raw_init_dependents(), &[vec![], vec![0]]);
         assert_eq!(graph.owner_dependencies(), &[vec![1], vec![]]);
         assert_eq!(graph.owner_dependents(), &[vec![], vec![0]]);
     }

@@ -33,6 +33,7 @@ impl ResourceCheckEngine<'_> {
         );
         let cells_released = self.ensure_no_live_non_copy_raw_cells(
             cells,
+            raw_aliases,
             &address,
             ResourceCheckOperation::RawMemoryFillCell,
             span,
@@ -83,6 +84,7 @@ impl ResourceCheckEngine<'_> {
         );
         let cells_released = self.ensure_no_live_non_copy_raw_cells(
             cells,
+            raw_aliases,
             &address,
             ResourceCheckOperation::RawMemoryFillCell,
             span,

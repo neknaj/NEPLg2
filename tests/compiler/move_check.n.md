@@ -67,9 +67,66 @@ fn token_id %fn i32 i32 \x:
 fn consume %fn LocalToken i32 \_t:
     1
 
+fn run %fn bool i32 \flag:
+    let t %LocalToken LocalToken @token_id
+    if flag:
+        then:
+            consume t
+        else:
+            0
+    consume t
+
+fn main %fn void i32 \void:
+    run true
+```
+
+## move_in_true_branch
+
+neplg2:test[compile_fail]
+diag_code: resource.cell.moved
+```neplg2
+#entry main
+#indent 4
+#target core
+struct LocalToken:
+    raw %fn i32 i32
+
+fn token_id %fn i32 i32 \x:
+    x
+
+fn consume %fn LocalToken i32 \_t:
+    1
+
 fn main %fn void i32 \void:
     let t %LocalToken LocalToken @token_id
     if true:
+        then:
+            consume t
+        else:
+            0
+    consume t
+```
+
+## move_in_false_branch
+
+neplg2:test
+ret: 1
+```neplg2
+#entry main
+#indent 4
+#target core
+struct LocalToken:
+    raw %fn i32 i32
+
+fn token_id %fn i32 i32 \x:
+    x
+
+fn consume %fn LocalToken i32 \_t:
+    1
+
+fn main %fn void i32 \void:
+    let t %LocalToken LocalToken @token_id
+    if false:
         then:
             consume t
         else:
@@ -902,15 +959,18 @@ struct LocalToken:
 fn token_id %fn i32 i32 \x:
     x
 
-fn main %fn void unit \void:
+fn run %fn bool unit \flag:
     let mut x %LocalToken LocalToken @token_id
-    let cnd %bool true
+    let cnd %bool flag
     if cnd:
         then:
             let y %LocalToken x
         else:
             set x LocalToken @token_id
     let z %LocalToken x
+
+fn main %fn void unit \void:
+    run true
 ```
 
 ## move_nested_match_potentially_moved
@@ -930,12 +990,11 @@ enum BoolWrap:
     True
     False
 
-fn main %fn void unit \void:
+fn run %fn BoolWrap fn BoolWrap unit \a\b:
     let x %LocalToken LocalToken @token_id
-    let a %BoolWrap BoolWrap::True
     match a:
         BoolWrap::True:
-            match a:
+            match b:
                 BoolWrap::True:
                     let y %LocalToken x
                     unit
@@ -944,6 +1003,9 @@ fn main %fn void unit \void:
         BoolWrap::False:
             unit
     let z %LocalToken x
+
+fn main %fn void unit \void:
+    run BoolWrap::True BoolWrap::False
 ```
 
 ## move_in_match_arms
@@ -963,9 +1025,8 @@ enum BoolWrap:
     True
     False
 
-fn main %fn void unit \void:
+fn run %fn BoolWrap unit \v:
     let x %LocalToken LocalToken @token_id
-    let v %BoolWrap BoolWrap::True
     match v:
         BoolWrap::True:
             let y %LocalToken x
@@ -973,6 +1034,9 @@ fn main %fn void unit \void:
         BoolWrap::False:
             unit
     let z %LocalToken x
+
+fn main %fn void unit \void:
+    run BoolWrap::True
 ```
 
 ## move_match_reference_payload_blocks_owner_move_while_live

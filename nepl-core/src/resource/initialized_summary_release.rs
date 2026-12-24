@@ -34,6 +34,7 @@ impl ResourceCheckEngine<'_> {
             let address = raw_aliases.canonicalize(&address);
             ok &= self.ensure_no_live_non_copy_raw_cells(
                 cells,
+                raw_aliases,
                 &address,
                 release_requirement_operation(requirement.kind),
                 span,

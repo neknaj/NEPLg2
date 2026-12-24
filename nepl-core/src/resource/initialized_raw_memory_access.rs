@@ -109,6 +109,7 @@ impl ResourceCheckEngine<'_> {
         );
         let cell_available = self.ensure_no_live_non_copy_raw_cells(
             cells,
+            raw_aliases,
             &address,
             ResourceCheckOperation::RawMemoryStoreCell,
             span,

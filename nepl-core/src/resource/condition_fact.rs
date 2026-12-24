@@ -23,7 +23,8 @@ pub(super) fn record_condition_fact_value_constraints(
                 record_condition_fact_value_constraints(raw_aliases, fact, truthy_path);
             }
         }
-        (ResourceConditionFact::All(_), false)
+        (ResourceConditionFact::Constant(_) | ResourceConditionFact::Unknown, _)
+        | (ResourceConditionFact::All(_), false)
         | (ResourceConditionFact::Any(_), true)
         | (ResourceConditionFact::EqZero { .. }, _)
         | (ResourceConditionFact::NeZero { .. }, _)
@@ -42,6 +43,8 @@ pub(super) fn condition_fact_truth(
         return raw_aliases.i32_condition_truth(place, condition);
     }
     match fact {
+        ResourceConditionFact::Constant(value) => Some(*value),
+        ResourceConditionFact::Unknown => None,
         ResourceConditionFact::I32Relation { left, op, right } => {
             raw_aliases.i32_relation_truth(left, *op, right)
         }
@@ -135,6 +138,7 @@ pub(super) fn simple_condition_value_constraint(
             Some((place, I32ValueCondition::NonNegative))
         }
         (ResourceConditionFact::I32Relation { .. }, _)
+        | (ResourceConditionFact::Constant(_) | ResourceConditionFact::Unknown, _)
         | (ResourceConditionFact::Any(_), _)
         | (ResourceConditionFact::All(_), _) => None,
     }

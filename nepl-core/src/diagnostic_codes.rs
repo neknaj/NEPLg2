@@ -260,6 +260,7 @@ pub enum ResourceOwnerDiagnosticCode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ResourceRawDiagnosticCode {
+    AliasLimit,
     IdentityEscape,
     MemoryOutsideBoundary,
 }
@@ -583,6 +584,9 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     )),
     DiagnosticCode::Resource(ResourceDiagnosticCode::Owner(
         ResourceOwnerDiagnosticCode::MaybeLeak,
+    )),
+    DiagnosticCode::Resource(ResourceDiagnosticCode::Raw(
+        ResourceRawDiagnosticCode::AliasLimit,
     )),
     DiagnosticCode::Resource(ResourceDiagnosticCode::Raw(
         ResourceRawDiagnosticCode::IdentityEscape,
@@ -1560,6 +1564,7 @@ impl ResourceOwnerDiagnosticCode {
 impl ResourceRawDiagnosticCode {
     const fn as_str(self) -> &'static str {
         match self {
+            ResourceRawDiagnosticCode::AliasLimit => "resource.raw.alias_limit",
             ResourceRawDiagnosticCode::IdentityEscape => "resource.raw.identity_escape",
             ResourceRawDiagnosticCode::MemoryOutsideBoundary => {
                 "resource.raw.memory_outside_boundary"
@@ -1569,6 +1574,7 @@ impl ResourceRawDiagnosticCode {
 
     const fn message(self) -> &'static str {
         match self {
+            ResourceRawDiagnosticCode::AliasLimit => "raw address alias analysis did not converge",
             ResourceRawDiagnosticCode::IdentityEscape => {
                 "raw address identity escapes the pure surface"
             }

@@ -39,6 +39,9 @@ use nepl_core::{BuildProfile, CompileOptions, CompileTarget};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+#[path = "resource_ir/condition_paths.rs"]
+mod condition_paths;
+
 fn stdlib_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -3060,6 +3063,7 @@ fn main <()->i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
+            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CellUnavailable { function, .. } => {
                 function.starts_with("id")
                     || function.starts_with("get_op")
@@ -3236,7 +3240,9 @@ fn condition_fact_contains_i32_relation(
                 condition_fact_contains_i32_relation(fact, left_name, expected_op, right_name)
             })
         }
-        ResourceConditionFact::EqZero { .. }
+        ResourceConditionFact::Constant(_)
+        | ResourceConditionFact::Unknown
+        | ResourceConditionFact::EqZero { .. }
         | ResourceConditionFact::NeZero { .. }
         | ResourceConditionFact::Positive { .. }
         | ResourceConditionFact::NonPositive { .. }
@@ -3369,7 +3375,7 @@ fn main <(i32)->i32> (idx):
 }
 
 #[test]
-fn resource_ir_lowering_marks_mem_ptr_addr_as_non_owning_projection() {
+fn resource_ir_lowering_marks_mem_ptr_addr_as_internal_non_owning_view() {
     let source = r#"
 #entry main
 #indent 4
@@ -3381,11 +3387,11 @@ fn resource_ir_lowering_marks_mem_ptr_addr_as_non_owning_projection() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn ptr_addr <(MemPtr<u8>)->i32> (p):
+fn ptr_addr %fn MemPtr u8 i32 \p:
     mem_ptr_addr p
 
-fn main <()->i32> ():
-    ptr_addr mem_ptr_wrap<u8> 32
+fn main %fn void i32 \void:
+    ptr_addr mem_ptr_wrap 32
 "#;
     let (hir, types) = typecheck_resource_source(source);
     let resource = lower_hir_module(&hir, &types);
@@ -3402,7 +3408,7 @@ fn main <()->i32> ():
             matches!(
                 op,
                 ResourceOp::RawAddressView {
-                    kind: RawAddressViewKind::NonOwningProjection,
+                    kind: RawAddressViewKind::InternalHelper,
                     source,
                     ..
                 } if source.projections.iter().any(|projection| {
@@ -3426,9 +3432,15 @@ fn main <()->i32> ():
 
     assert!(
         has_non_owning_view,
-        "mem_ptr_addr must lower MemPtr.raw extraction as a non-owning projection view:\n{}",
+        "mem_ptr_addr must lower MemPtr.raw extraction as an internal non-owning view:\n{}",
         resource.dump_text()
     );
+    let report = check_resource_effect_boundaries_typed(&resource, &types);
+    assert!(report.diagnostics.iter().any(|d| matches!(d,
+        ResourceEffectBoundaryDiagnostic::RawAddressViewOutsideBoundary {
+            function, kind: RawAddressViewKind::InternalHelper, ..
+        } if function == &ptr_addr.name
+    )), "taking a raw address must preserve the internal boundary: {report:#?}");
     assert!(
         !has_plain_alias,
         "mem_ptr_addr must not lower MemPtr.raw extraction as a transferable raw alias:\n{}",
@@ -13032,6 +13044,7 @@ fn main %impure fn void i32 \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
+            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CollectionSlotRefuted { function, .. } => {
                 function.starts_with("main__")
                     || function.starts_with("push_or_recover__")
@@ -16230,6 +16243,7 @@ fn main %impure fn void i32 \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
+            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CellUnavailable { function, .. } => {
                 function.starts_with("main__")
             }
@@ -25623,25 +25637,25 @@ fn resource_ir_cell_check_returned_growing_scanner_header_preserves_capacity_byt
 #import "core/mem/allocator" as *
 #import "core/mem/raw" as *
 #import "core/math" as *
-#import "std/stdio" as *
+#import "std/stdio/raw" as io
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn scanner_read_all <()*>i32> ():
-    let mut cap <i32> 4
-    let mut buf <i32> alloc_raw cap
+fn scanner_read_all %impure fn void i32 \void:
+    let mut cap %i32 4
+    let mut buf %i32 alloc_raw cap
     memset_u8 buf cap 0
-    let iov <i32> alloc_raw 8
-    let nread_ptr <i32> alloc_raw 4
-    let mut len <i32> 0
-    let mut done <bool> false
+    let iov %i32 alloc_raw 8
+    let nread_ptr %i32 alloc_raw 4
+    let mut len %i32 0
+    let mut done %bool false
     while not done:
         do:
             if le cap len:
                 then:
-                    let next_cap <i32> mul cap 2
-                    let grown <i32> realloc_raw buf cap next_cap
+                    let next_cap %i32 mul cap 2
+                    let grown %i32 realloc_raw buf cap next_cap
                     if eq grown 0:
                         then:
                             set done true
@@ -25650,37 +25664,37 @@ fn scanner_read_all <()*>i32> ():
                             memset_u8 add buf cap sub next_cap cap 0
                             set cap next_cap
                 else:
-                    ()
+                    unit
             if not done:
                 then:
                     store_i32 iov add buf len
                     store_i32 add iov 4 sub cap len
                     store_i32 nread_ptr 0
-                    let errno <i32> fd_read 0 iov 1 nread_ptr
-                    let got <i32> load_i32 nread_ptr
+                    let errno %i32 io::stdio_fd_read_raw 0 iov 1 nread_ptr
+                    let got %i32 load_i32 nread_ptr
                     if or ne errno 0 eq got 0:
                         then:
                             set done true
                         else:
                             set len add len got
                 else:
-                    ()
+                    unit
     dealloc_raw iov 8
     dealloc_raw nread_ptr 4
-    let sc <i32> alloc_raw 16
+    let sc %i32 alloc_raw 16
     store_i32 sc buf
     store_i32 add sc 4 len
     store_i32 add sc 8 0
     store_i32 add sc 12 cap
     sc
 
-fn main <()*>i32> ():
-    let sc <i32> scanner_read_all
-    let data <i32> load_i32 sc
-    let len <i32> load_i32 add sc 4
-    let cap <i32> load_i32 add sc 12
-    let i <i32> id 2
-    let value <i32> if and and ge i 0 lt i len lt i cap:
+fn main %impure fn void i32 \void:
+    let sc %i32 scanner_read_all
+    let data %i32 load_i32 sc
+    let len %i32 load_i32 add sc 4
+    let cap %i32 load_i32 add sc 12
+    let i %i32 id 2
+    let value %i32 if and and ge i 0 lt i len lt i cap:
         then:
             load_u8 add data i
         else:
@@ -25765,9 +25779,13 @@ fn main <()*>()> ():
     );
 }
 
-#[test]
-fn resource_ir_cell_check_returned_aggregate_preserves_guarded_byte_range() {
-    let source = r#"
+fn check_returned_aggregate_read(index: &str, guarded: bool) -> Vec<ResourceCheckDiagnostic> {
+    let read = if guarded {
+        "if:\n        and ge i 0 lt i len\n        then:\n            load_u8 add data i\n        else:\n            0"
+    } else {
+        "load_u8 add data i"
+    };
+    let source = format!(r#"
 #entry main
 #indent 4
 #target core
@@ -25779,106 +25797,76 @@ fn resource_ir_cell_check_returned_aggregate_preserves_guarded_byte_range() {
 #import "core/math" as *
 
 struct Scanner:
-    buf <i32>
-    len <i32>
+    buf %i32
+    len %i32
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn make_scanner <(i32)->Scanner> (len):
-    let data <i32> alloc_raw len
+fn make_scanner %fn i32 Scanner \len:
+    let data alloc_raw len
     fill_u8 data len 65
     Scanner data len
 
-fn main <()->i32> ():
-    let sc <Scanner> make_scanner 4
-    let data <i32> field::get sc "buf"
-    let len <i32> field::get sc "len"
-    let i <i32> id 2
-    let value <i32> if:
-        and ge i 0 lt i len
-        then:
-            load_u8 add data i
-        else:
-            0
+fn read_at %fn i32 i32 \index:
+    let sc make_scanner 4
+    let data %i32 field::get sc "buf"
+    let len %i32 field::get sc "len"
+    let i id {index}
+    let value %i32 {read}
     dealloc_raw data len
     value
-"#;
 
-    let (module, types) = typecheck_resource_source(source);
+fn main %fn void i32 \void:
+    read_at 2
+"#);
+    let (module, types) = typecheck_resource_source(&source);
     let resource = lower_hir_module(&module, &types);
-    let report = check_resource_initialized_moves(&resource, &types);
-    let main_diagnostics = report
+    check_resource_initialized_moves(&resource, &types)
         .diagnostics
-        .iter()
-        .filter(|diagnostic| {
-            matches!(
-                diagnostic,
-                ResourceCheckDiagnostic::CellUnavailable { function, .. }
-                    if function.starts_with("main__")
-            )
+        .into_iter()
+        .filter(|diagnostic| match diagnostic {
+            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
+            ResourceCheckDiagnostic::CellUnavailable { function, .. }
+            | ResourceCheckDiagnostic::CollectionSlotRefuted { function, .. } => {
+                function.starts_with("read_at__") || function.starts_with("make_scanner__")
+            }
         })
-        .collect::<Vec<_>>();
-    assert!(
-        main_diagnostics.is_empty(),
-        "returned aggregate fields must carry guarded byte range summaries: {:#?}\nresource:\n{}",
-        main_diagnostics,
-        resource.dump_text()
-    );
+        .collect()
+}
+
+#[test]
+fn resource_ir_cell_check_returned_aggregate_preserves_guarded_byte_range() {
+    assert_eq!(check_returned_aggregate_read("index", true), vec![]);
+}
+
+#[test]
+fn resource_ir_cell_check_returned_aggregate_proves_constant_inside_byte_range() {
+    assert_eq!(check_returned_aggregate_read("2", false), vec![]);
 }
 
 #[test]
 fn resource_ir_cell_check_returned_aggregate_rejects_unguarded_byte_range() {
-    let source = r#"
-#entry main
-#indent 4
-#target core
-#import "core/field" as field
-#import "core/mem" as *
-#import "core/mem/internal" as *
-#import "core/mem/allocator" as *
-#import "core/mem/raw" as *
-#import "core/math" as *
+    let diagnostics = check_returned_aggregate_read("index", false);
+    assert!(diagnostics.iter().any(is_unproven_aggregate_load), "{diagnostics:#?}");
+}
 
-struct Scanner:
-    buf <i32>
-    len <i32>
+#[test]
+fn resource_ir_cell_check_returned_aggregate_rejects_end_of_byte_range() {
+    let diagnostics = check_returned_aggregate_read("4", false);
+    assert!(diagnostics.iter().any(is_unproven_aggregate_load), "{diagnostics:#?}");
+}
 
-fn id <(i32)->i32> (x):
-    x
-
-fn make_scanner <(i32)->Scanner> (len):
-    let data <i32> alloc_raw len
-    fill_u8 data len 65
-    Scanner data len
-
-fn main <()->i32> ():
-    let sc <Scanner> make_scanner 4
-    let data <i32> field::get sc "buf"
-    let len <i32> field::get sc "len"
-    let i <i32> id 2
-    let value <i32> load_u8 add data i
-    dealloc_raw data len
-    value
-"#;
-
-    let (module, types) = typecheck_resource_source(source);
-    let resource = lower_hir_module(&module, &types);
-    let report = check_resource_initialized_moves(&resource, &types);
-    assert!(
-        report.diagnostics.iter().any(|diagnostic| matches!(
-            diagnostic,
-            ResourceCheckDiagnostic::CellUnavailable {
-                function,
-                operation: ResourceCheckOperation::RawMemoryLoadCell,
-                state: CellState::Uninit,
-                ..
-            } if function.starts_with("main__")
-        )),
-        "returned aggregate byte range must still reject unguarded symbolic loads: {:#?}\nresource:\n{}",
-        report.diagnostics,
-        resource.dump_text()
-    );
+fn is_unproven_aggregate_load(diagnostic: &ResourceCheckDiagnostic) -> bool {
+    matches!(
+        diagnostic,
+        ResourceCheckDiagnostic::CellUnavailable {
+            function,
+            operation: ResourceCheckOperation::RawMemoryLoadCell,
+            state: CellState::Uninit,
+            ..
+        } if function.starts_with("read_at__")
+    )
 }
 
 #[test]
@@ -27140,6 +27128,7 @@ fn main <()->i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
+            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CellUnavailable { function, .. } => {
                 function.starts_with("main__")
             }
@@ -27222,6 +27211,7 @@ fn main <()->i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
+            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CellUnavailable { function, .. } => {
                 function.starts_with("main__")
             }
@@ -27399,22 +27389,25 @@ fn main <()->i32> ():
 
 #[test]
 fn resource_ir_collection_slot_rejects_double_move() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (types, owned_ty) = types_with_non_copy_owned();
     let span = Span::dummy();
     let storage = Place::local("buffer".to_string(), owned_ty);
-    let slot = storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let slot = first_slot(&storage, owned_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &storage, owned_ty, span);
     let resource = manual_resource_module(
         types.unit(),
         span,
         vec![
-            ResourceOp::CollectionSlotLifecycle {
-                target: slot.clone(),
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
+            ResourceOp::Expr {
+                kind: ResourceExprKind::Literal,
+                output: storage.clone(),
+                ty: storage.ty,
                 span,
             },
+            item,
+            store,
+            initialize,
+            load_first_slot(&types, &storage, owned_ty, span),
             ResourceOp::CollectionSlotLifecycle {
                 target: slot.clone(),
                 event: CollectionSlotLifecycleEvent::MoveOut {
@@ -27455,25 +27448,22 @@ fn resource_ir_collection_slot_source_intrinsic_rejects_double_move() {
 #target wasm
 #no_prelude
 
+#import "core/mem" as *
+#import "core/mem/internal" as *
+#import "core/mem/raw" as *
 #import "core/mem/types" as *
-#import "core/traits/copy" as *
 
 struct LocalToken:
-    token_id <i32>
+    token_id %i32
 
-impl Clone for LocalToken:
-    fn clone <(&LocalToken)->LocalToken> (self):
-        *self
-
-impl Copy for LocalToken:
-    fn copy_mark <(LocalToken)->LocalToken> (self):
-        self
-
-fn helper <(&RegionToken<LocalToken>)->i32> (storage):
+fn helper %fn &RegionToken LocalToken fn LocalToken LocalToken \storage\payload:
+    let addr mem_ptr_addr region_ptr storage
+    store addr payload
     #intrinsic "collection_slot_initialize_empty" <LocalToken> (storage, 0)
+    let loaded %LocalToken load addr
     #intrinsic "collection_slot_move_out" <LocalToken> (storage, 0)
     #intrinsic "collection_slot_move_out" <LocalToken> (storage, 0)
-    0
+    loaded
 "#;
 
     let (module, types) = typecheck_resource_stdlib_source(
@@ -27482,6 +27472,7 @@ fn helper <(&RegionToken<LocalToken>)->i32> (storage):
         CompileTarget::Wasm,
     );
     let owned_ty = types.lookup_named("LocalToken").expect("LocalToken type");
+    assert!(!types.is_copy(owned_ty));
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_initialized_moves(&resource, &types);
 
@@ -27517,22 +27508,20 @@ fn resource_ir_collection_slot_source_summary_rejects_double_move_across_calls()
 #import "core/mem/types" as *
 
 struct LocalOwner:
-    token_id <i32>
+    token_id %i32
 
-fn move_slot <(&RegionToken<LocalOwner>)->LocalOwner> (storage):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let raw <i32> mem_ptr_addr data
-    let loaded <LocalOwner> load<LocalOwner> raw
+fn move_slot %fn &RegionToken LocalOwner LocalOwner \storage:
+    let raw mem_ptr_addr region_ptr storage
+    let loaded %LocalOwner load raw
     #intrinsic "collection_slot_move_out" <LocalOwner> (storage, 0)
     loaded
 
-fn caller <(&RegionToken<LocalOwner>,LocalOwner)->i32> (storage, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let raw <i32> mem_ptr_addr data
-    store<LocalOwner> raw payload
+fn caller %fn &RegionToken LocalOwner fn LocalOwner i32 \storage\payload:
+    let raw mem_ptr_addr region_ptr storage
+    store raw payload
     #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let first <LocalOwner> move_slot storage
-    let second <LocalOwner> move_slot storage
+    let _ move_slot storage
+    let _ move_slot storage
     0
 "#;
 
@@ -28097,14 +28086,13 @@ fn resource_ir_collection_slot_source_borrow_read_rejects_moved_slot() {
 #import "core/mem/types" as *
 
 struct LocalOwner:
-    value <i32>
+    value %i32
 
-fn borrow_after_move <(&RegionToken<LocalOwner>,LocalOwner)->LocalOwner> (storage, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
-    store<LocalOwner> addr payload
+fn borrow_after_move %fn &RegionToken LocalOwner fn LocalOwner LocalOwner \storage\payload:
+    let addr mem_ptr_addr region_ptr storage
+    store addr payload
     #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let loaded <LocalOwner> load<LocalOwner> addr
+    let loaded %LocalOwner load addr
     #intrinsic "collection_slot_move_out" <LocalOwner> (storage, 0)
     #intrinsic "collection_slot_borrow_read" <LocalOwner> (storage, 0)
     loaded
@@ -30147,15 +30135,13 @@ fn resource_ir_collection_slot_drop_traversal_rejects_raw_load_without_drop() {
 
 #[test]
 fn resource_ir_collection_slot_drop_traversal_keeps_partial_branch_maybe_live() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (types, owned_ty) = types_with_non_copy_owned();
     let i32_ty = types.i32();
     let unit_ty = types.unit();
     let span = Span::dummy();
     let storage = Place::local("buffer".to_string(), i32_ty);
-    let slot = storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(8)),
-        owned_ty,
-    );
+    let slot = first_slot(&storage, owned_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &storage, owned_ty, span);
     let condition = Place::temporary(ResourceId(775), i32_ty);
     let branch_output = Place::temporary(ResourceId(776), unit_ty);
     let then_value = Place::temporary(ResourceId(777), unit_ty);
@@ -30171,21 +30157,20 @@ fn resource_ir_collection_slot_drop_traversal_keeps_partial_branch_maybe_live() 
                 span,
             },
             ResourceOp::Expr {
-                kind: ResourceExprKind::LiteralI32(1),
+                kind: ResourceExprKind::Literal,
                 output: condition.clone(),
                 ty: i32_ty,
                 span,
             },
+            item,
+            store,
+            initialize,
             ResourceOp::Branch {
                 output: branch_output,
                 condition,
                 condition_fact: None,
                 then_ops: vec![
-                    ResourceOp::CollectionSlotLifecycle {
-                        target: slot.clone(),
-                        event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                        span,
-                    },
+                    load_first_slot(&types, &storage, owned_ty, span),
                     ResourceOp::CollectionSlotLifecycle {
                         target: slot.clone(),
                         event: CollectionSlotLifecycleEvent::MoveOut {
@@ -30195,7 +30180,7 @@ fn resource_ir_collection_slot_drop_traversal_keeps_partial_branch_maybe_live() 
                     },
                     ResourceOp::CollectionSlotDropTraversal {
                         storage: storage.clone(),
-                        initialized_count: Place::i32_constant(16, i32_ty),
+                        initialized_count: Place::i32_constant(1, i32_ty),
                         expected_ty: owned_ty,
                         span,
                     },
@@ -30208,11 +30193,6 @@ fn resource_ir_collection_slot_drop_traversal_keeps_partial_branch_maybe_live() 
                 ],
                 then_value,
                 else_ops: vec![
-                    ResourceOp::CollectionSlotLifecycle {
-                        target: slot.clone(),
-                        event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                        span,
-                    },
                     ResourceOp::Expr {
                         kind: ResourceExprKind::Literal,
                         output: else_value.clone(),
@@ -30760,20 +30740,14 @@ fn resource_ir_collection_slot_call_summary_does_not_certify_unproven_non_copy_o
 
 #[test]
 fn resource_ir_collection_slot_move_transfers_slot_state_to_output() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let span = Span::dummy();
     let storage = Place::local("buffer".to_string(), storage_ty);
     let moved_storage = Place::temporary(ResourceId(604), storage_ty);
-    let source_slot = storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
-    let moved_slot = moved_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &storage, owned_ty, span);
+    let moved_slot = first_slot(&moved_storage, owned_ty);
     let resource = manual_resource_module(
         unit_ty,
         span,
@@ -30784,11 +30758,9 @@ fn resource_ir_collection_slot_move_transfers_slot_state_to_output() {
                 ty: storage_ty,
                 span,
             },
-            ResourceOp::CollectionSlotLifecycle {
-                target: source_slot,
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                span,
-            },
+            item,
+            store,
+            initialize,
             ResourceOp::Move {
                 source: storage,
                 output: moved_storage.clone(),
@@ -30821,9 +30793,9 @@ fn resource_ir_collection_slot_move_transfers_slot_state_to_output() {
 
 #[test]
 fn resource_ir_collection_slot_construct_transfers_slot_state_to_field() {
-    let (mut types, owned_ty) = types_with_copy_owned();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
     let unit_ty = types.unit();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let wrapper_ty = types.register_named(
         "OwnerWrapper".to_string(),
         TypeKind::Struct {
@@ -30836,10 +30808,7 @@ fn resource_ir_collection_slot_construct_transfers_slot_state_to_field() {
     let span = Span::dummy();
     let storage = Place::local("buffer".to_string(), storage_ty);
     let wrapper = Place::temporary(ResourceId(605), wrapper_ty);
-    let source_slot = storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &storage, owned_ty, span);
     let field_storage = wrapper.clone().with_projection(
         PlaceProjection::Field {
             index: 0,
@@ -30847,10 +30816,7 @@ fn resource_ir_collection_slot_construct_transfers_slot_state_to_field() {
         },
         storage_ty,
     );
-    let field_slot = field_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let field_slot = first_slot(&field_storage, owned_ty);
     let resource = manual_resource_module(
         unit_ty,
         span,
@@ -30861,11 +30827,9 @@ fn resource_ir_collection_slot_construct_transfers_slot_state_to_field() {
                 ty: storage_ty,
                 span,
             },
-            ResourceOp::CollectionSlotLifecycle {
-                target: source_slot,
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                span,
-            },
+            item,
+            store,
+            initialize,
             ResourceOp::Construct {
                 output: wrapper,
                 kind: AggregateKind::Struct {
@@ -30902,25 +30866,29 @@ fn resource_ir_collection_slot_construct_transfers_slot_state_to_field() {
 
 #[test]
 fn resource_ir_collection_slot_merges_branch_liveness_before_storage_dealloc() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (types, owned_ty) = types_with_non_copy_owned();
     let i32_ty = types.i32();
     let unit_ty = types.unit();
     let span = Span::dummy();
     let storage = Place::local("buffer".to_string(), owned_ty);
-    let slot = storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let slot = first_slot(&storage, owned_ty);
     let condition = Place::temporary(ResourceId(600), i32_ty);
     let output = Place::temporary(ResourceId(601), unit_ty);
     let then_value = Place::temporary(ResourceId(602), unit_ty);
     let else_value = Place::temporary(ResourceId(603), unit_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &storage, owned_ty, span);
     let resource = manual_resource_module(
         unit_ty,
         span,
         vec![
             ResourceOp::Expr {
-                kind: ResourceExprKind::LiteralI32(1),
+                kind: ResourceExprKind::Literal,
+                output: storage.clone(),
+                ty: storage.ty,
+                span,
+            },
+            ResourceOp::Expr {
+                kind: ResourceExprKind::Literal,
                 output: condition.clone(),
                 ty: i32_ty,
                 span,
@@ -30930,11 +30898,10 @@ fn resource_ir_collection_slot_merges_branch_liveness_before_storage_dealloc() {
                 condition,
                 condition_fact: None,
                 then_ops: vec![
-                    ResourceOp::CollectionSlotLifecycle {
-                        target: slot.clone(),
-                        event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                        span,
-                    },
+                    item.clone(),
+                    store.clone(),
+                    initialize.clone(),
+                    load_first_slot(&types, &storage, owned_ty, span),
                     ResourceOp::CollectionSlotLifecycle {
                         target: slot.clone(),
                         event: CollectionSlotLifecycleEvent::MoveOut {
@@ -30951,11 +30918,9 @@ fn resource_ir_collection_slot_merges_branch_liveness_before_storage_dealloc() {
                 ],
                 then_value,
                 else_ops: vec![
-                    ResourceOp::CollectionSlotLifecycle {
-                        target: slot.clone(),
-                        event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                        span,
-                    },
+                    item,
+                    store,
+                    initialize,
                     ResourceOp::Expr {
                         kind: ResourceExprKind::Literal,
                         output: else_value.clone(),
@@ -30966,6 +30931,7 @@ fn resource_ir_collection_slot_merges_branch_liveness_before_storage_dealloc() {
                 else_value,
                 span,
             },
+            deallocate_storage(&types, &storage, span),
             ResourceOp::CollectionSlotLifecycle {
                 target: storage,
                 event: CollectionSlotLifecycleEvent::StorageDealloc { value_ty: owned_ty },
@@ -30976,43 +30942,54 @@ fn resource_ir_collection_slot_merges_branch_liveness_before_storage_dealloc() {
 
     let report = check_resource_initialized_moves(&resource, &types);
 
-    assert!(matches!(
-        report.diagnostics.as_slice(),
-        [ResourceCheckDiagnostic::CollectionSlotRefuted {
-            target,
-            reason:
-                CollectionSlotLifecycleRefutation::MaybeLiveSlotDuringStorageDealloc {
-                    slot_ty: Some(found_ty),
+    // 合流前の経路が残る間は、要素を移動しなかった側で生存を確定できる。
+    assert_eq!(
+        report.diagnostics,
+        vec![
+            ResourceCheckDiagnostic::CellUnavailable {
+                function: "main".to_string(),
+                operation: ResourceCheckOperation::RawMemoryDeallocCell,
+                place: slot.clone(),
+                state: CellState::Initialized(owned_ty),
+                span,
+            },
+            ResourceCheckDiagnostic::CollectionSlotRefuted {
+                function: "main".to_string(),
+                target: slot.clone(),
+                reason: CollectionSlotLifecycleRefutation::LiveSlotDuringStorageDealloc {
+                    slot_ty: owned_ty,
                 },
-            ..
-        }] if *target == slot && *found_ty == owned_ty
-    ));
+                span,
+            },
+        ]
+    );
     assert!(report.functions[0]
         .final_collection_slots
         .iter()
-        .any(|entry| entry.slot == slot
-            && entry.state == CollectionSlotState::MaybeInitialized(Some(owned_ty))));
+        .any(|entry| entry.slot == slot && entry.state == CollectionSlotState::MaybeReleased));
 }
 
 #[test]
 fn resource_ir_collection_slot_call_summary_moves_slot_before_storage_dealloc() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    types.register_copy_impl_target(types.i32());
     let unit_ty = types.unit();
     let span = Span::dummy();
-    let storage = Place::local("buffer".to_string(), owned_ty);
-    let resource = collection_slot_summary_resource(
+    let storage = Place::local("buffer".to_string(), types.i32());
+    let param = Place::local("slot_address".into(), types.i32());
+    let [item, store, initialize] = initialize_first_slot(&types, &param, owned_ty, span);
+    let resource = raw_address_collection_slot_summary_resource(
         unit_ty,
-        owned_ty,
+        types.i32(),
         span,
         "drain_slot",
         vec![
+            item,
+            store,
+            initialize,
+            load_first_slot(&types, &param, owned_ty, span),
             ResourceOp::CollectionSlotLifecycle {
-                target: slot_for_param(owned_ty),
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                span,
-            },
-            ResourceOp::CollectionSlotLifecycle {
-                target: slot_for_param(owned_ty),
+                target: first_slot(&param, owned_ty),
                 event: CollectionSlotLifecycleEvent::MoveOut {
                     expected_ty: owned_ty,
                 },
@@ -31023,7 +31000,7 @@ fn resource_ir_collection_slot_call_summary_moves_slot_before_storage_dealloc() 
             ResourceOp::Expr {
                 kind: ResourceExprKind::Literal,
                 output: storage.clone(),
-                ty: owned_ty,
+                ty: types.i32(),
                 span,
             },
             ResourceOp::Call {
@@ -31061,19 +31038,14 @@ fn resource_ir_collection_slot_call_summary_moves_slot_before_storage_dealloc() 
 
 #[test]
 fn resource_ir_collection_slot_call_summary_returns_live_slot_state() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let span = Span::dummy();
-    let returned_storage = Place::temporary(ResourceId(706), owned_ty);
-    let local_storage = Place::local("local_storage".to_string(), owned_ty);
-    let local_slot = local_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
-    let returned_slot = returned_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let returned_storage = Place::temporary(ResourceId(706), storage_ty);
+    let local_storage = Place::local("local_storage".to_string(), storage_ty);
+    let returned_slot = first_slot(&returned_storage, owned_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &local_storage, owned_ty, span);
     let resource = ResourceModule {
         functions: vec![
             ResourceFunction {
@@ -31081,7 +31053,7 @@ fn resource_ir_collection_slot_call_summary_returns_live_slot_state() {
                 origin_name: "make_live_storage".to_string(),
                 type_params: Vec::new(),
                 params: vec![],
-                result: owned_ty,
+                result: storage_ty,
                 effect: Effect::Pure,
                 entry_block: ResourceBlockId(0),
                 blocks: vec![ResourceBlock {
@@ -31090,16 +31062,12 @@ fn resource_ir_collection_slot_call_summary_returns_live_slot_state() {
                         ResourceOp::Expr {
                             kind: ResourceExprKind::Literal,
                             output: local_storage.clone(),
-                            ty: owned_ty,
+                            ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: local_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                     ],
                     terminator: ResourceTerminator::Return {
                         value: Some(local_storage),
@@ -31165,21 +31133,15 @@ fn resource_ir_collection_slot_call_summary_returns_live_slot_state() {
 
 #[test]
 fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_returned_parameter() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let span = Span::dummy();
     let param_storage = Place::local("storage".to_string(), storage_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let returned_storage = Place::temporary(ResourceId(710), storage_ty);
-    let returned_slot = returned_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let returned_slot = first_slot(&returned_storage, owned_ty);
     let resource = ResourceModule {
         functions: vec![
             ResourceFunction {
@@ -31223,13 +31185,9 @@ fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_return
                             ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: caller_slot.clone(),
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Call {
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
@@ -31276,22 +31234,16 @@ fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_return
 #[test]
 fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_returned_raw_owner_alias()
 {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let span = Span::dummy();
     let param_storage = Place::local("storage".to_string(), storage_ty);
     let alias_storage = Place::temporary(ResourceId(725), storage_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let returned_storage = Place::temporary(ResourceId(726), storage_ty);
-    let returned_slot = returned_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let returned_slot = first_slot(&returned_storage, owned_ty);
     let resource = ResourceModule {
         functions: vec![
             ResourceFunction {
@@ -31348,13 +31300,9 @@ fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_return
                             ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: caller_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Call {
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
@@ -31400,8 +31348,8 @@ fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_return
 
 #[test]
 fn resource_ir_collection_slot_call_summary_uses_callsite_raw_alias_for_nested_return_transfer() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let result_ty = register_storage_result(&mut types, i32_ty, storage_ty);
@@ -31413,16 +31361,10 @@ fn resource_ir_collection_slot_call_summary_uses_callsite_raw_alias_for_nested_r
     let fresh_storage = Place::temporary(ResourceId(729), storage_ty);
     let forwarded_result = Place::temporary(ResourceId(730), result_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let returned_result = Place::temporary(ResourceId(731), result_ty);
     let recovered_storage = Place::local("recovered".to_string(), storage_ty);
-    let recovered_slot = recovered_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let recovered_slot = first_slot(&recovered_storage, owned_ty);
     let match_output = Place::temporary(ResourceId(732), unit_ty);
     let err_arm_value = Place::temporary(ResourceId(733), unit_ty);
     let ok_payload = Place::local("ok_value".to_string(), i32_ty);
@@ -31537,13 +31479,9 @@ fn resource_ir_collection_slot_call_summary_uses_callsite_raw_alias_for_nested_r
                             ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: caller_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Call {
                             output: returned_result.clone(),
                             target: ResourceCallTarget::User {
@@ -31627,8 +31565,8 @@ fn resource_ir_collection_slot_call_summary_uses_callsite_raw_alias_for_nested_r
 
 #[test]
 fn resource_ir_collection_slot_call_summary_transfers_match_bound_returned_payload() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let result_ty = register_storage_result(&mut types, i32_ty, storage_ty);
@@ -31639,16 +31577,10 @@ fn resource_ir_collection_slot_call_summary_transfers_match_bound_returned_paylo
     let callee_ok_payload = Place::local("ok_value".to_string(), i32_ty);
     let callee_fallback_storage = Place::temporary(ResourceId(736), storage_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let caller_result = Place::temporary(ResourceId(737), result_ty);
     let returned_storage = Place::temporary(ResourceId(738), storage_ty);
-    let returned_slot = returned_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let returned_slot = first_slot(&returned_storage, owned_ty);
     let resource = ResourceModule {
         functions: vec![
             ResourceFunction {
@@ -31722,13 +31654,9 @@ fn resource_ir_collection_slot_call_summary_transfers_match_bound_returned_paylo
                             ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: caller_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Construct {
                             output: caller_result.clone(),
                             kind: AggregateKind::Enum {
@@ -31783,8 +31711,8 @@ fn resource_ir_collection_slot_call_summary_transfers_match_bound_returned_paylo
 
 #[test]
 fn resource_ir_collection_slot_call_summary_collects_match_bound_lifecycle_event() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let result_ty = register_storage_result(&mut types, i32_ty, storage_ty);
@@ -31796,10 +31724,8 @@ fn resource_ir_collection_slot_call_summary_collects_match_bound_lifecycle_event
     let err_arm_value = Place::temporary(ResourceId(752), unit_ty);
     let ok_arm_value = Place::temporary(ResourceId(753), unit_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let stored_cell = first_slot(&caller_storage, owned_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let caller_result = Place::temporary(ResourceId(754), result_ty);
     let expected_dealloc_slot = caller_result
         .clone()
@@ -31812,7 +31738,8 @@ fn resource_ir_collection_slot_call_summary_collects_match_bound_lifecycle_event
         .with_projection(
             PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
             owned_ty,
-        );
+        )
+        .with_projection(PlaceProjection::Deref, owned_ty);
     let call_output = Place::temporary(ResourceId(755), unit_ty);
     let resource = ResourceModule {
         functions: vec![
@@ -31904,13 +31831,9 @@ fn resource_ir_collection_slot_call_summary_collects_match_bound_lifecycle_event
                             ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: caller_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Construct {
                             output: caller_result.clone(),
                             kind: AggregateKind::Enum {
@@ -31945,14 +31868,23 @@ fn resource_ir_collection_slot_call_summary_collects_match_bound_lifecycle_event
 
     assert_eq!(
         report.diagnostics,
-        vec![ResourceCheckDiagnostic::CollectionSlotRefuted {
-            function: "main".to_string(),
-            target: expected_dealloc_slot,
-            reason: CollectionSlotLifecycleRefutation::LiveSlotDuringStorageDealloc {
-                slot_ty: owned_ty,
+        vec![
+            ResourceCheckDiagnostic::CellUnavailable {
+                function: "main".to_string(),
+                operation: ResourceCheckOperation::RawMemoryDeallocCell,
+                place: stored_cell,
+                state: CellState::Initialized(owned_ty),
+                span,
             },
-            span,
-        }],
+            ResourceCheckDiagnostic::CollectionSlotRefuted {
+                function: "main".to_string(),
+                target: expected_dealloc_slot,
+                reason: CollectionSlotLifecycleRefutation::LiveSlotDuringStorageDealloc {
+                    slot_ty: owned_ty,
+                },
+                span,
+            },
+        ],
         "callee summary must collect lifecycle events emitted after an owned enum payload match bind; final slots: {:#?}",
         report.functions[0].final_collection_slots
     );
@@ -31960,8 +31892,8 @@ fn resource_ir_collection_slot_call_summary_collects_match_bound_lifecycle_event
 
 #[test]
 fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_returned_enum_payload() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let result_ty = register_storage_result(&mut types, i32_ty, storage_ty);
@@ -31969,16 +31901,10 @@ fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_return
     let param_storage = Place::local("storage".to_string(), storage_ty);
     let helper_result = Place::temporary(ResourceId(712), result_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let returned_result = Place::temporary(ResourceId(713), result_ty);
     let recovered_storage = Place::local("recovered".to_string(), storage_ty);
-    let recovered_slot = recovered_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let recovered_slot = first_slot(&recovered_storage, owned_ty);
     let match_output = Place::temporary(ResourceId(714), unit_ty);
     let err_arm_value = Place::temporary(ResourceId(715), unit_ty);
     let ok_payload = Place::local("ok_value".to_string(), i32_ty);
@@ -32034,13 +31960,9 @@ fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_return
                             ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: caller_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Call {
                             output: returned_result.clone(),
                             target: ResourceCallTarget::User {
@@ -32145,8 +32067,8 @@ fn assert_collection_slot_nested_returned_enum_payload_transfer(
     use_indirect_call: bool,
     overwrite_indirect_callee_after_call: bool,
 ) {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let function_ty = types.function(vec![], vec![storage_ty], storage_ty, Effect::Pure);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
@@ -32158,16 +32080,10 @@ fn assert_collection_slot_nested_returned_enum_payload_transfer(
     let helper_result = Place::temporary(ResourceId(718), result_ty);
     let callee_fn = Place::temporary(ResourceId(723), function_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let returned_result = Place::temporary(ResourceId(719), result_ty);
     let recovered_storage = Place::local("recovered".to_string(), storage_ty);
-    let recovered_slot = recovered_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let recovered_slot = first_slot(&recovered_storage, owned_ty);
     let match_output = Place::temporary(ResourceId(720), unit_ty);
     let err_arm_value = Place::temporary(ResourceId(721), unit_ty);
     let ok_payload = Place::local("ok_value".to_string(), i32_ty);
@@ -32318,13 +32234,9 @@ fn assert_collection_slot_nested_returned_enum_payload_transfer(
                             ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: caller_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Call {
                             output: returned_result.clone(),
                             target: ResourceCallTarget::User {
@@ -32518,8 +32430,8 @@ fn resource_ir_collection_slot_call_summary_returns_released_storage_marker() {
 
 #[test]
 fn resource_ir_collection_slot_return_summary_does_not_cross_join_indirect_callee_and_slot_path() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let function_ty = types.function(vec![], vec![storage_ty], storage_ty, Effect::Pure);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
@@ -32536,6 +32448,7 @@ fn resource_ir_collection_slot_return_summary_does_not_cross_join_indirect_calle
     let call_output = Place::temporary(ResourceId(785), storage_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
     let returned_storage = Place::temporary(ResourceId(786), storage_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &wrapper_param_storage, owned_ty, span);
     let resource = ResourceModule {
         functions: vec![
             ResourceFunction {
@@ -32608,7 +32521,7 @@ fn resource_ir_collection_slot_return_summary_does_not_cross_join_indirect_calle
                     id: ResourceBlockId(0),
                     ops: vec![
                         ResourceOp::Expr {
-                            kind: ResourceExprKind::LiteralI32(1),
+                            kind: ResourceExprKind::Literal,
                             output: condition.clone(),
                             ty: i32_ty,
                             span,
@@ -32618,16 +32531,9 @@ fn resource_ir_collection_slot_return_summary_does_not_cross_join_indirect_calle
                             condition,
                             condition_fact: None,
                             then_ops: vec![
-                                ResourceOp::CollectionSlotLifecycle {
-                                    target: wrapper_param_storage.clone().with_projection(
-                                        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-                                        owned_ty,
-                                    ),
-                                    event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                        value_ty: owned_ty,
-                                    },
-                                    span,
-                                },
+                                item,
+                                store,
+                                initialize,
                                 ResourceOp::FunctionValue {
                                     output: callee_fn.clone(),
                                     name: "fresh_storage".to_string(),
@@ -32751,8 +32657,8 @@ fn resource_ir_collection_slot_return_summary_does_not_cross_join_indirect_calle
 
 #[test]
 fn resource_ir_collection_slot_return_summary_skips_never_branch_path_effects() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let function_ty = types.function(vec![], vec![storage_ty], storage_ty, Effect::Pure);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
@@ -32770,6 +32676,7 @@ fn resource_ir_collection_slot_return_summary_skips_never_branch_path_effects() 
     let call_output = Place::temporary(ResourceId(795), storage_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
     let returned_storage = Place::temporary(ResourceId(796), storage_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &wrapper_param_storage, owned_ty, span);
     let resource = ResourceModule {
         functions: vec![
             ResourceFunction {
@@ -32842,7 +32749,7 @@ fn resource_ir_collection_slot_return_summary_skips_never_branch_path_effects() 
                     id: ResourceBlockId(0),
                     ops: vec![
                         ResourceOp::Expr {
-                            kind: ResourceExprKind::LiteralI32(1),
+                            kind: ResourceExprKind::Literal,
                             output: condition.clone(),
                             ty: i32_ty,
                             span,
@@ -32852,16 +32759,9 @@ fn resource_ir_collection_slot_return_summary_skips_never_branch_path_effects() 
                             condition,
                             condition_fact: None,
                             then_ops: vec![
-                                ResourceOp::CollectionSlotLifecycle {
-                                    target: wrapper_param_storage.clone().with_projection(
-                                        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-                                        owned_ty,
-                                    ),
-                                    event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                        value_ty: owned_ty,
-                                    },
-                                    span,
-                                },
+                                item,
+                                store,
+                                initialize,
                                 ResourceOp::FunctionValue {
                                     output: callee_fn.clone(),
                                     name: "fresh_storage".to_string(),
@@ -32979,8 +32879,8 @@ fn resource_ir_collection_slot_return_summary_skips_never_branch_path_effects() 
 
 #[test]
 fn resource_ir_collection_slot_return_summary_skips_never_match_arm_path_effects() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let function_ty = types.function(vec![], vec![storage_ty], storage_ty, Effect::Pure);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
@@ -32998,6 +32898,7 @@ fn resource_ir_collection_slot_return_summary_skips_never_match_arm_path_effects
     let call_output = Place::temporary(ResourceId(805), storage_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
     let returned_storage = Place::temporary(ResourceId(806), storage_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &wrapper_param_storage, owned_ty, span);
     let resource = ResourceModule {
         functions: vec![
             ResourceFunction {
@@ -33070,7 +32971,7 @@ fn resource_ir_collection_slot_return_summary_skips_never_match_arm_path_effects
                     id: ResourceBlockId(0),
                     ops: vec![
                         ResourceOp::Expr {
-                            kind: ResourceExprKind::LiteralI32(1),
+                            kind: ResourceExprKind::Literal,
                             output: scrutinee.clone(),
                             ty: i32_ty,
                             span,
@@ -33086,18 +32987,9 @@ fn resource_ir_collection_slot_return_summary_skips_never_match_arm_path_effects
                                     bind_source_name: None,
                                     bind_mode: None,
                                     ops: vec![
-                                        ResourceOp::CollectionSlotLifecycle {
-                                            target: wrapper_param_storage.clone().with_projection(
-                                                PlaceProjection::StorageOffset(
-                                                    ResourceOffset::Known(0),
-                                                ),
-                                                owned_ty,
-                                            ),
-                                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                                value_ty: owned_ty,
-                                            },
-                                            span,
-                                        },
+                                        item,
+                                        store,
+                                        initialize,
                                         ResourceOp::FunctionValue {
                                             output: callee_fn.clone(),
                                             name: "fresh_storage".to_string(),
@@ -33225,8 +33117,8 @@ fn resource_ir_collection_slot_return_summary_skips_never_match_arm_path_effects
 
 #[test]
 fn resource_ir_collection_slot_return_value_producer_skips_never_branch_value() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let never_ty = types.never();
@@ -33241,10 +33133,7 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_branch_value() 
     let condition = Place::temporary(ResourceId(821), i32_ty);
     let branch_output = Place::temporary(ResourceId(822), storage_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let returned_storage = Place::temporary(ResourceId(823), storage_ty);
     let resource = ResourceModule {
         functions: vec![
@@ -33265,7 +33154,7 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_branch_value() 
                     id: ResourceBlockId(0),
                     ops: vec![
                         ResourceOp::Expr {
-                            kind: ResourceExprKind::LiteralI32(1),
+                            kind: ResourceExprKind::Literal,
                             output: condition.clone(),
                             ty: i32_ty,
                             span,
@@ -33311,13 +33200,9 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_branch_value() 
                             ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: caller_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Call {
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
@@ -33328,6 +33213,7 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_branch_value() 
                             effect: EffectOp::Pure,
                             span,
                         },
+                        deallocate_storage(&types, &returned_storage, span),
                         ResourceOp::CollectionSlotLifecycle {
                             target: returned_storage,
                             event: CollectionSlotLifecycleEvent::StorageDealloc {
@@ -33357,8 +33243,8 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_branch_value() 
 
 #[test]
 fn resource_ir_collection_slot_return_value_producer_skips_never_match_value() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let never_ty = types.never();
@@ -33373,10 +33259,7 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_match_value() {
     let scrutinee = Place::temporary(ResourceId(825), i32_ty);
     let match_output = Place::temporary(ResourceId(826), storage_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let returned_storage = Place::temporary(ResourceId(827), storage_ty);
     let resource = ResourceModule {
         functions: vec![
@@ -33397,7 +33280,7 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_match_value() {
                     id: ResourceBlockId(0),
                     ops: vec![
                         ResourceOp::Expr {
-                            kind: ResourceExprKind::LiteralI32(1),
+                            kind: ResourceExprKind::Literal,
                             output: scrutinee.clone(),
                             ty: i32_ty,
                             span,
@@ -33459,13 +33342,9 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_match_value() {
                             ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: caller_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Call {
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
@@ -33476,6 +33355,7 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_match_value() {
                             effect: EffectOp::Pure,
                             span,
                         },
+                        deallocate_storage(&types, &returned_storage, span),
                         ResourceOp::CollectionSlotLifecycle {
                             target: returned_storage,
                             event: CollectionSlotLifecycleEvent::StorageDealloc {
@@ -33506,7 +33386,7 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_match_value() {
 #[test]
 fn resource_ir_collection_slot_return_path_state_only_replay_does_not_duplicate_diagnostics() {
     let (mut types, owned_ty) = types_with_non_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let span = Span::dummy();
     let helper_storage = Place::local("storage".to_string(), storage_ty);
@@ -33645,25 +33525,29 @@ fn resource_ir_collection_slot_return_path_state_only_replay_does_not_duplicate_
         "return output state replay must not duplicate callee side-effect diagnostics: {:#?}",
         report.diagnostics
     );
-    assert_eq!(
-        report.diagnostics.len(),
-        1,
-        "unexpected diagnostics around state-only return path replay: {:#?}",
-        report.diagnostics
-    );
+    assert!(matches!(
+        report.diagnostics.as_slice(),
+        [
+            ResourceCheckDiagnostic::CellUnavailable {
+                operation: ResourceCheckOperation::RawMemoryDeallocCell,
+                place,
+                state: CellState::Initialized(ty),
+                ..
+            },
+            ResourceCheckDiagnostic::CollectionSlotRefuted { .. },
+        ] if *place == caller_slot && *ty == owned_ty
+    ), "{:#?}", report.diagnostics);
 }
 
 #[test]
 fn resource_ir_collection_slot_call_summary_replaces_stale_output_slot_state() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let unit_ty = types.unit();
     let span = Span::dummy();
-    let returned_storage = Place::temporary(ResourceId(708), owned_ty);
-    let returned_slot = returned_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
-    let helper_storage = Place::local("fresh_storage".to_string(), owned_ty);
+    let returned_storage = Place::temporary(ResourceId(708), storage_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &returned_storage, owned_ty, span);
+    let helper_storage = Place::local("fresh_storage".to_string(), storage_ty);
     let resource = ResourceModule {
         functions: vec![
             ResourceFunction {
@@ -33671,7 +33555,7 @@ fn resource_ir_collection_slot_call_summary_replaces_stale_output_slot_state() {
                 origin_name: "make_empty_storage".to_string(),
                 type_params: Vec::new(),
                 params: vec![],
-                result: owned_ty,
+                result: storage_ty,
                 effect: Effect::Pure,
                 entry_block: ResourceBlockId(0),
                 blocks: vec![ResourceBlock {
@@ -33679,7 +33563,7 @@ fn resource_ir_collection_slot_call_summary_replaces_stale_output_slot_state() {
                     ops: vec![ResourceOp::Expr {
                         kind: ResourceExprKind::Literal,
                         output: helper_storage.clone(),
-                        ty: owned_ty,
+                        ty: storage_ty,
                         span,
                     }],
                     terminator: ResourceTerminator::Return {
@@ -33704,16 +33588,12 @@ fn resource_ir_collection_slot_call_summary_replaces_stale_output_slot_state() {
                         ResourceOp::Expr {
                             kind: ResourceExprKind::Literal,
                             output: returned_storage.clone(),
-                            ty: owned_ty,
+                            ty: storage_ty,
                             span,
                         },
-                        ResourceOp::CollectionSlotLifecycle {
-                            target: returned_slot,
-                            event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                value_ty: owned_ty,
-                            },
-                            span,
-                        },
+                        item,
+                        store,
+                        initialize,
                         ResourceOp::Call {
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
@@ -33759,24 +33639,26 @@ fn resource_ir_collection_slot_call_summary_replaces_stale_output_slot_state() {
 
 #[test]
 fn resource_ir_collection_storage_relocate_requires_raw_storage_proof() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (types, owned_ty) = types_with_non_copy_owned();
     let unit_ty = types.unit();
     let span = Span::dummy();
     let old_storage = Place::local("old_buffer".to_string(), owned_ty);
     let new_storage = Place::local("new_buffer".to_string(), owned_ty);
-    let old_slot = old_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let old_slot = first_slot(&old_storage, owned_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &old_storage, owned_ty, span);
     let resource = manual_resource_module(
         unit_ty,
         span,
         vec![
-            ResourceOp::CollectionSlotLifecycle {
-                target: old_slot.clone(),
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
+            ResourceOp::Expr {
+                kind: ResourceExprKind::Literal,
+                output: old_storage.clone(),
+                ty: old_storage.ty,
                 span,
             },
+            item,
+            store,
+            initialize,
             ResourceOp::CollectionStorageRelocate {
                 old_storage: old_storage.clone(),
                 new_storage,
@@ -33805,24 +33687,18 @@ fn resource_ir_collection_storage_relocate_requires_raw_storage_proof() {
 
 #[test]
 fn resource_ir_collection_storage_relocate_transfers_after_realloc_success_proof() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (types, owned_ty) = types_with_non_copy_owned();
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let span = Span::dummy();
     let old_storage = Place::local("old_buffer".to_string(), i32_ty);
     let new_storage = Place::local("new_buffer".to_string(), i32_ty);
-    let old_slot = old_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
-    let new_slot = new_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let new_slot = first_slot(&new_storage, owned_ty);
     let realloc_out = new_storage.clone();
     let then_value = Place::temporary(ResourceId(700), unit_ty);
     let else_value = Place::temporary(ResourceId(701), unit_ty);
     let branch_output = Place::temporary(ResourceId(702), unit_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &old_storage, owned_ty, span);
     let resource = manual_resource_module(
         unit_ty,
         span,
@@ -33833,11 +33709,9 @@ fn resource_ir_collection_storage_relocate_transfers_after_realloc_success_proof
                 ty: i32_ty,
                 span,
             },
-            ResourceOp::CollectionSlotLifecycle {
-                target: old_slot,
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                span,
-            },
+            item,
+            store,
+            initialize,
             ResourceOp::RawMemory {
                 operation: RawMemoryOp::Realloc,
                 output: realloc_out.clone(),
@@ -34122,20 +33996,17 @@ fn resource_ir_realloc_rekeys_collection_managed_non_copy_raw_cell() {
 
 #[test]
 fn resource_ir_collection_storage_relocate_consumes_realloc_success_proof_once() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (types, owned_ty) = types_with_non_copy_owned();
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let span = Span::dummy();
     let old_storage = Place::local("old_buffer".to_string(), i32_ty);
     let new_storage = Place::local("new_buffer".to_string(), i32_ty);
     let other_storage = Place::local("other_buffer".to_string(), i32_ty);
-    let old_slot = old_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
     let then_value = Place::temporary(ResourceId(710), unit_ty);
     let else_value = Place::temporary(ResourceId(711), unit_ty);
     let branch_output = Place::temporary(ResourceId(712), unit_ty);
+    let [item, store, initialize] = initialize_first_slot(&types, &old_storage, owned_ty, span);
     let resource = manual_resource_module(
         unit_ty,
         span,
@@ -34146,11 +34017,9 @@ fn resource_ir_collection_storage_relocate_consumes_realloc_success_proof_once()
                 ty: i32_ty,
                 span,
             },
-            ResourceOp::CollectionSlotLifecycle {
-                target: old_slot,
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                span,
-            },
+            item,
+            store,
+            initialize,
             ResourceOp::RawMemory {
                 operation: RawMemoryOp::Realloc,
                 output: new_storage.clone(),
@@ -34209,46 +34078,40 @@ fn resource_ir_collection_storage_relocate_consumes_realloc_success_proof_once()
 
 #[test]
 fn resource_ir_collection_storage_relocate_call_summary_does_not_replay_without_proof() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let address_ty = types.i32();
+    types.register_copy_impl_target(address_ty);
     let unit_ty = types.unit();
     let span = Span::dummy();
-    let old_storage = Place::local("old_buffer".to_string(), owned_ty);
-    let new_storage = Place::local("new_buffer".to_string(), owned_ty);
-    let old_slot = old_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
-    let new_slot = new_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let old_storage = Place::local("old_buffer".to_string(), address_ty);
+    let new_storage = Place::local("new_buffer".to_string(), address_ty);
+    let [old_item, old_store, old_init] = initialize_first_slot(&types, &old_storage, owned_ty, span);
+    let [new_item, new_store, new_init] = initialize_first_slot(&types, &new_storage, owned_ty, span);
     let resource = collection_slot_relocate_summary_resource(
         unit_ty,
-        owned_ty,
+        address_ty,
         span,
         vec![ResourceOp::CollectionStorageRelocate {
-            old_storage: Place::local("old_storage".to_string(), owned_ty),
-            new_storage: Place::local("new_storage".to_string(), owned_ty),
+            old_storage: Place::local("old_storage".to_string(), address_ty),
+            new_storage: Place::local("new_storage".to_string(), address_ty),
             span,
         }],
         vec![
             ResourceOp::Expr {
                 kind: ResourceExprKind::Literal,
                 output: old_storage.clone(),
-                ty: owned_ty,
+                ty: address_ty,
                 span,
             },
             ResourceOp::Expr {
                 kind: ResourceExprKind::Literal,
                 output: new_storage.clone(),
-                ty: owned_ty,
+                ty: address_ty,
                 span,
             },
-            ResourceOp::CollectionSlotLifecycle {
-                target: old_slot,
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                span,
-            },
+            old_item,
+            old_store,
+            old_init,
             ResourceOp::Call {
                 output: Place::temporary(ResourceId(709), unit_ty),
                 target: ResourceCallTarget::User {
@@ -34259,11 +34122,9 @@ fn resource_ir_collection_storage_relocate_call_summary_does_not_replay_without_
                 effect: EffectOp::Pure,
                 span,
             },
-            ResourceOp::CollectionSlotLifecycle {
-                target: new_slot,
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                span,
-            },
+            new_item,
+            new_store,
+            new_init,
         ],
     );
 
@@ -34273,7 +34134,7 @@ fn resource_ir_collection_storage_relocate_call_summary_does_not_replay_without_
         report.diagnostics,
         vec![ResourceCheckDiagnostic::CollectionSlotRefuted {
             function: "relocate_storage".to_string(),
-            target: Place::local("old_storage".to_string(), owned_ty),
+            target: Place::local("old_storage".to_string(), address_ty),
             reason: CollectionSlotLifecycleRefutation::StorageRelocateRequiresRawMoveProof,
             span,
         }]
@@ -34568,21 +34429,19 @@ fn resource_ir_collection_storage_dealloc_consumes_raw_release_proof_once() {
 
 #[test]
 fn resource_ir_collection_storage_dealloc_call_summary_does_not_replay_without_proof() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    types.register_copy_impl_target(types.i32());
     let unit_ty = types.unit();
     let span = Span::dummy();
-    let storage = Place::local("buffer".to_string(), owned_ty);
-    let slot = storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
-    let resource = collection_slot_summary_resource(
+    let storage = Place::local("buffer".to_string(), types.i32());
+    let [item, store, initialize] = initialize_first_slot(&types, &storage, owned_ty, span);
+    let resource = raw_address_collection_slot_summary_resource(
         unit_ty,
-        owned_ty,
+        types.i32(),
         span,
         "release_without_raw_dealloc",
         vec![ResourceOp::CollectionSlotLifecycle {
-            target: Place::local("slot_storage".to_string(), owned_ty),
+            target: Place::local("slot_address".to_string(), types.i32()),
             event: CollectionSlotLifecycleEvent::StorageDealloc { value_ty: owned_ty },
             span,
         }],
@@ -34590,7 +34449,7 @@ fn resource_ir_collection_storage_dealloc_call_summary_does_not_replay_without_p
             ResourceOp::Expr {
                 kind: ResourceExprKind::Literal,
                 output: storage.clone(),
-                ty: owned_ty,
+                ty: types.i32(),
                 span,
             },
             ResourceOp::Call {
@@ -34599,15 +34458,13 @@ fn resource_ir_collection_storage_dealloc_call_summary_does_not_replay_without_p
                     name: "release_without_raw_dealloc".to_string(),
                     type_args: vec![],
                 },
-                args: vec![storage],
+                args: vec![storage.clone()],
                 effect: EffectOp::Pure,
                 span,
             },
-            ResourceOp::CollectionSlotLifecycle {
-                target: slot,
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                span,
-            },
+            item,
+            store,
+            initialize,
         ],
     );
 
@@ -34625,7 +34482,7 @@ fn resource_ir_collection_storage_dealloc_call_summary_does_not_replay_without_p
                     },
                 ..
             } if function == "release_without_raw_dealloc"
-                && *target == Place::local("slot_storage".to_string(), owned_ty)
+                && *target == Place::local("slot_address".to_string(), types.i32())
         )),
         "callee-local storage dealloc without raw release proof must be rejected: {:#?}",
         report.diagnostics
@@ -34642,29 +34499,29 @@ fn resource_ir_collection_storage_dealloc_call_summary_does_not_replay_without_p
 
 #[test]
 fn resource_ir_collection_slot_call_summary_rejects_live_slot_during_storage_dealloc() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    types.register_copy_impl_target(types.i32());
     let unit_ty = types.unit();
     let span = Span::dummy();
-    let storage = Place::local("buffer".to_string(), owned_ty);
-    let slot = storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
-    let resource = collection_slot_summary_resource(
+    let storage = Place::local("buffer".to_string(), types.i32());
+    let slot = first_slot(&storage, owned_ty);
+    let param = Place::local("slot_address".into(), types.i32());
+    let [item, store, initialize] = initialize_first_slot(&types, &param, owned_ty, span);
+    let resource = raw_address_collection_slot_summary_resource(
         unit_ty,
-        owned_ty,
+        types.i32(),
         span,
         "init_slot",
-        vec![ResourceOp::CollectionSlotLifecycle {
-            target: slot_for_param(owned_ty),
-            event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-            span,
-        }],
+        vec![
+            item,
+            store,
+            initialize,
+        ],
         vec![
             ResourceOp::Expr {
                 kind: ResourceExprKind::Literal,
                 output: storage.clone(),
-                ty: owned_ty,
+                ty: types.i32(),
                 span,
             },
             ResourceOp::Call {
@@ -34702,27 +34559,27 @@ fn resource_ir_collection_slot_call_summary_rejects_live_slot_during_storage_dea
 
 #[test]
 fn resource_ir_collection_slot_call_summary_merges_callee_branch_effects() {
-    let (types, owned_ty) = types_with_copy_owned();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    types.register_copy_impl_target(types.i32());
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let span = Span::dummy();
-    let storage = Place::local("buffer".to_string(), owned_ty);
-    let slot = storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let storage = Place::local("buffer".to_string(), types.i32());
+    let slot = first_slot(&storage, owned_ty);
     let condition = Place::temporary(ResourceId(715), i32_ty);
     let output = Place::temporary(ResourceId(716), unit_ty);
     let then_value = Place::temporary(ResourceId(717), unit_ty);
     let else_value = Place::temporary(ResourceId(718), unit_ty);
-    let resource = collection_slot_summary_resource(
+    let param = Place::local("slot_address".into(), types.i32());
+    let [item, store, initialize] = initialize_first_slot(&types, &param, owned_ty, span);
+    let resource = raw_address_collection_slot_summary_resource(
         unit_ty,
-        owned_ty,
+        types.i32(),
         span,
         "maybe_init_slot",
         vec![
             ResourceOp::Expr {
-                kind: ResourceExprKind::LiteralI32(1),
+                kind: ResourceExprKind::Literal,
                 output: condition.clone(),
                 ty: i32_ty,
                 span,
@@ -34732,11 +34589,9 @@ fn resource_ir_collection_slot_call_summary_merges_callee_branch_effects() {
                 condition,
                 condition_fact: None,
                 then_ops: vec![
-                    ResourceOp::CollectionSlotLifecycle {
-                        target: slot_for_param(owned_ty),
-                        event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                        span,
-                    },
+                    item,
+                    store,
+                    initialize,
                     ResourceOp::Expr {
                         kind: ResourceExprKind::Literal,
                         output: then_value.clone(),
@@ -34759,7 +34614,7 @@ fn resource_ir_collection_slot_call_summary_merges_callee_branch_effects() {
             ResourceOp::Expr {
                 kind: ResourceExprKind::Literal,
                 output: storage.clone(),
-                ty: owned_ty,
+                ty: types.i32(),
                 span,
             },
             ResourceOp::Call {
@@ -34797,25 +34652,27 @@ fn resource_ir_collection_slot_call_summary_merges_callee_branch_effects() {
 
 #[test]
 fn resource_ir_collection_slot_indirect_call_summary_applies_function_alias() {
-    let (mut types, owned_ty) = types_with_copy_owned();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    types.register_copy_impl_target(types.i32());
     let unit_ty = types.unit();
-    let function_ty = types.function(vec![], vec![owned_ty], unit_ty, Effect::Pure);
+    let function_ty = types.function(vec![], vec![types.i32()], unit_ty, Effect::Pure);
     let span = Span::dummy();
-    let storage = Place::local("buffer".to_string(), owned_ty);
+    let storage = Place::local("buffer".to_string(), types.i32());
     let callee = Place::temporary(ResourceId(720), function_ty);
-    let resource = collection_slot_summary_resource(
+    let param = Place::local("slot_address".into(), types.i32());
+    let [item, store, initialize] = initialize_first_slot(&types, &param, owned_ty, span);
+    let resource = raw_address_collection_slot_summary_resource(
         unit_ty,
-        owned_ty,
+        types.i32(),
         span,
         "drain_slot",
         vec![
+            item,
+            store,
+            initialize,
+            load_first_slot(&types, &param, owned_ty, span),
             ResourceOp::CollectionSlotLifecycle {
-                target: slot_for_param(owned_ty),
-                event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: owned_ty },
-                span,
-            },
-            ResourceOp::CollectionSlotLifecycle {
-                target: slot_for_param(owned_ty),
+                target: first_slot(&param, owned_ty),
                 event: CollectionSlotLifecycleEvent::MoveOut {
                     expected_ty: owned_ty,
                 },
@@ -34826,7 +34683,7 @@ fn resource_ir_collection_slot_indirect_call_summary_applies_function_alias() {
             ResourceOp::Expr {
                 kind: ResourceExprKind::Literal,
                 output: storage.clone(),
-                ty: owned_ty,
+                ty: types.i32(),
                 span,
             },
             ResourceOp::FunctionValue {
@@ -34840,12 +34697,13 @@ fn resource_ir_collection_slot_indirect_call_summary_applies_function_alias() {
             ResourceOp::IndirectCall {
                 output: Place::temporary(ResourceId(721), unit_ty),
                 callee,
-                params: vec![owned_ty],
+                params: vec![types.i32()],
                 result: unit_ty,
                 args: vec![storage.clone()],
                 effect: EffectOp::Pure,
                 span,
             },
+            deallocate_storage(&types, &storage, span),
             ResourceOp::CollectionSlotLifecycle {
                 target: storage,
                 event: CollectionSlotLifecycleEvent::StorageDealloc { value_ty: owned_ty },
@@ -34865,8 +34723,8 @@ fn resource_ir_collection_slot_indirect_call_summary_applies_function_alias() {
 
 #[test]
 fn resource_ir_collection_slot_indirect_return_summary_preserves_path_correlation() {
-    let (mut types, owned_ty) = types_with_copy_owned();
-    let storage_ty = register_non_copy_collection_storage(&mut types);
+    let (mut types, owned_ty) = types_with_non_copy_owned();
+    let storage_ty = register_owned_slot_region(&mut types, owned_ty);
     let function_ty = types.function(vec![], vec![storage_ty], storage_ty, Effect::Pure);
     let unit_ty = types.unit();
     let i32_ty = types.i32();
@@ -34875,20 +34733,14 @@ fn resource_ir_collection_slot_indirect_return_summary_preserves_path_correlatio
     let fresh_param_storage = Place::local("storage".to_string(), storage_ty);
     let fresh_return_storage = Place::temporary(ResourceId(740), storage_ty);
     let caller_storage = Place::local("caller_storage".to_string(), storage_ty);
-    let caller_slot = caller_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let [item, store, initialize] = initialize_first_slot(&types, &caller_storage, owned_ty, span);
     let callee_fn = Place::local("callee".to_string(), function_ty);
     let condition = Place::temporary(ResourceId(741), i32_ty);
     let branch_output = Place::temporary(ResourceId(742), unit_ty);
     let then_value = Place::temporary(ResourceId(743), unit_ty);
     let else_value = Place::temporary(ResourceId(744), unit_ty);
     let returned_storage = Place::temporary(ResourceId(745), storage_ty);
-    let returned_slot = returned_storage.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    );
+    let returned_slot = first_slot(&returned_storage, owned_ty);
     let call_output = Place::temporary(ResourceId(746), unit_ty);
     let resource = ResourceModule {
         functions: vec![
@@ -34963,7 +34815,7 @@ fn resource_ir_collection_slot_indirect_return_summary_preserves_path_correlatio
                             span,
                         },
                         ResourceOp::Expr {
-                            kind: ResourceExprKind::LiteralI32(1),
+                            kind: ResourceExprKind::Literal,
                             output: condition.clone(),
                             ty: i32_ty,
                             span,
@@ -34973,13 +34825,9 @@ fn resource_ir_collection_slot_indirect_return_summary_preserves_path_correlatio
                             condition,
                             condition_fact: None,
                             then_ops: vec![
-                                ResourceOp::CollectionSlotLifecycle {
-                                    target: caller_slot,
-                                    event: CollectionSlotLifecycleEvent::InitializeEmpty {
-                                        value_ty: owned_ty,
-                                    },
-                                    span,
-                                },
+                                item,
+                                store,
+                                initialize,
                                 ResourceOp::FunctionValue {
                                     output: callee_fn.clone(),
                                     name: "fresh_storage".to_string(),
@@ -35032,6 +34880,7 @@ fn resource_ir_collection_slot_indirect_return_summary_preserves_path_correlatio
                             effect: EffectOp::Pure,
                             span,
                         },
+                        deallocate_storage(&types, &returned_storage, span),
                         ResourceOp::CollectionSlotLifecycle {
                             target: returned_storage,
                             event: CollectionSlotLifecycleEvent::StorageDealloc {
@@ -35221,12 +35070,6 @@ fn types_with_non_copy_owned() -> (TypeCtx, TypeId) {
     (types, owned_ty)
 }
 
-fn types_with_copy_owned() -> (TypeCtx, TypeId) {
-    let (mut types, owned_ty) = types_with_non_copy_owned();
-    types.register_copy_impl_target(owned_ty);
-    (types, owned_ty)
-}
-
 fn types_with_droppable_owned() -> (TypeCtx, TypeId) {
     let (mut types, owned_ty) = types_with_non_copy_owned();
     types.register_drop_impl_target(owned_ty);
@@ -35386,16 +35229,81 @@ fn symbolic_collection_slot_drop_traversal_resource(
     )
 }
 
-fn register_non_copy_collection_storage(types: &mut TypeCtx) -> TypeId {
-    types.register_named(
-        "CollectionStorage".to_string(),
+fn register_owned_slot_region(types: &mut TypeCtx, element: TypeId) -> TypeId {
+    let word = types.i32();
+    let param = types.fresh_var(Some("T".into()));
+    let region = types.register_named(
+        "RegionToken".into(),
         TypeKind::Struct {
-            name: "CollectionStorage".to_string(),
-            type_params: vec![],
-            fields: vec![],
-            field_names: vec![],
+            name: "RegionToken".into(),
+            type_params: vec![param],
+            fields: vec![word, word],
+            field_names: vec!["raw".into(), "size".into()],
         },
-    )
+    );
+    types.mark_compiler_memory_type(region, CompilerMemoryType::OwnerToken);
+    types.apply(region, vec![element])
+}
+
+fn first_slot(storage: &Place, element: TypeId) -> Place {
+    storage
+        .clone()
+        .with_projection(PlaceProjection::StorageOffset(ResourceOffset::Known(0)), element)
+        .with_projection(PlaceProjection::Deref, element)
+}
+
+/// 実際の書き込みに続いて領域の先頭要素を初期化済みとする。
+fn initialize_first_slot(
+    types: &TypeCtx,
+    storage: &Place,
+    element: TypeId,
+    span: Span,
+) -> [ResourceOp; 3] {
+    let value = Place::local("item".into(), element);
+    let address = storage.clone().with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
+        types.i32(),
+    );
+    [
+        ResourceOp::Expr {
+            kind: ResourceExprKind::Literal,
+            output: value.clone(),
+            ty: element,
+            span,
+        },
+        ResourceOp::RawMemory {
+            operation: RawMemoryOp::Store,
+            output: Place::local("store_result".into(), types.unit()),
+            args: vec![address, value],
+            span,
+        },
+        ResourceOp::CollectionSlotLifecycle {
+            target: first_slot(storage, element),
+            event: CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: element },
+            span,
+        },
+    ]
+}
+
+fn load_first_slot(types: &TypeCtx, storage: &Place, element: TypeId, span: Span) -> ResourceOp {
+    ResourceOp::RawMemory {
+        operation: RawMemoryOp::Load,
+        output: Place::local("loaded".into(), element),
+        args: vec![storage.clone().with_projection(
+            PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
+            types.i32(),
+        )],
+        span,
+    }
+}
+
+fn deallocate_storage(types: &TypeCtx, storage: &Place, span: Span) -> ResourceOp {
+    ResourceOp::RawMemory {
+        operation: RawMemoryOp::Dealloc,
+        output: Place::local("dealloc_result".into(), types.unit()),
+        args: vec![storage.clone()],
+        span,
+    }
 }
 
 fn register_storage_result(types: &mut TypeCtx, ok_ty: TypeId, err_ty: TypeId) -> TypeId {
@@ -35416,67 +35324,6 @@ fn register_storage_result(types: &mut TypeCtx, ok_ty: TypeId, err_ty: TypeId) -
             ],
         },
     )
-}
-
-fn slot_for_param(owned_ty: TypeId) -> Place {
-    Place::local("slot_storage".to_string(), owned_ty).with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        owned_ty,
-    )
-}
-
-fn collection_slot_summary_resource(
-    unit_ty: TypeId,
-    owned_ty: TypeId,
-    span: Span,
-    helper_name: &str,
-    helper_ops: Vec<ResourceOp>,
-    main_ops: Vec<ResourceOp>,
-) -> ResourceModule {
-    let param_place = Place::local("slot_storage".to_string(), owned_ty);
-    ResourceModule {
-        functions: vec![
-            ResourceFunction {
-                name: helper_name.to_string(),
-                origin_name: helper_name.to_string(),
-                type_params: Vec::new(),
-                params: vec![ResourceLocal {
-                    name: "slot_storage".to_string(),
-                    ty: owned_ty,
-                    mutable: true,
-                    place: param_place,
-                }],
-                result: unit_ty,
-                effect: Effect::Pure,
-                entry_block: ResourceBlockId(0),
-                blocks: vec![ResourceBlock {
-                    id: ResourceBlockId(0),
-                    ops: helper_ops,
-                    terminator: ResourceTerminator::Return { value: None, span },
-                    span,
-                }],
-                span,
-            },
-            ResourceFunction {
-                name: "main".to_string(),
-                origin_name: "main".to_string(),
-                type_params: Vec::new(),
-                params: vec![],
-                result: unit_ty,
-                effect: Effect::Pure,
-                entry_block: ResourceBlockId(0),
-                blocks: vec![ResourceBlock {
-                    id: ResourceBlockId(0),
-                    ops: main_ops,
-                    terminator: ResourceTerminator::Return { value: None, span },
-                    span,
-                }],
-                span,
-            },
-        ],
-        entry: Some("main".to_string()),
-        string_literals: vec![],
-    }
 }
 
 fn raw_address_collection_slot_summary_resource(

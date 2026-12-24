@@ -34,6 +34,16 @@ fn subject(place: &Place) -> String {
 pub(crate) fn cell_error(error: &ResourceCheckDiagnostic, types: &TypeCtx) -> Diagnostic {
     let code = error.diagnostic_code();
     match error {
+        ResourceCheckDiagnostic::RawAliasLimit { function, recomputations, span } => {
+            Diagnostic::error_with_code(
+                code,
+                format!("cannot verify the addresses returned by `{function}`"),
+                *span,
+            )
+            .with_help(format!(
+                "alias analysis reached its limit after {recomputations} function checks. The compiler could not determine which arguments the return value may refer to. Please report this example as a compiler limitation."
+            ))
+        }
         ResourceCheckDiagnostic::CellUnavailable {
             operation,
             place,
@@ -275,6 +285,23 @@ mod tests {
     use super::*;
     use crate::resource::ResourceId;
     use crate::span::{FileId, Span};
+
+    #[test]
+    fn alias_limit_identifies_the_affected_function_without_asserting_a_program_error() {
+        let span = Span::new(FileId(3), 7, 20);
+        let d = cell_error(
+            &ResourceCheckDiagnostic::RawAliasLimit {
+                function: "select_buffer".into(),
+                recomputations: 12,
+                span,
+            },
+            &TypeCtx::new(),
+        );
+        assert_eq!(d.code.as_str(), "resource.raw.alias_limit");
+        assert_eq!(d.primary.span, span);
+        assert!(d.message.contains("select_buffer"));
+        assert!(d.helps.iter().any(|help| help.contains("12 function checks")));
+    }
 
     #[test]
     fn range_proof_reports_missing_evidence_without_claiming_an_out_of_bounds_access() {

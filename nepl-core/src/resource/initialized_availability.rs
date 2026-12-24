@@ -4,6 +4,7 @@ use crate::span::Span;
 
 use super::cell_state::CellTable;
 use super::initialized::ResourceCheckEngine;
+use super::initialized_alias::RawCellAddressAliases;
 use super::model::{CellState, Place};
 use super::place_utils::should_track;
 use super::report::ResourceCheckOperation;
@@ -12,11 +13,19 @@ impl ResourceCheckEngine<'_> {
     pub(super) fn ensure_no_live_non_copy_raw_cells(
         &mut self,
         cells: &CellTable,
+        raw_aliases: &RawCellAddressAliases,
         address: &Place,
         operation: ResourceCheckOperation,
         span: Span,
     ) -> bool {
-        let conflicts = cells.live_non_copy_raw_cells_under(address, self.types);
+        let mut conflicts = cells.live_non_copy_raw_cells_under(address, self.types);
+        for candidate in raw_aliases.conditional_aliases_for(address) {
+            for entry in cells.live_non_copy_raw_cells_under(&candidate, self.types) {
+                if !conflicts.contains(&entry) {
+                    conflicts.push(entry);
+                }
+            }
+        }
         for conflict in &conflicts {
             self.push_unavailable(operation, &conflict.place, conflict.state.clone(), span);
         }

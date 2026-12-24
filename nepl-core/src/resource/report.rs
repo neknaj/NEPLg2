@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use crate::diagnostic_codes::{
     DiagnosticCode, ResourceBorrowDiagnosticCode, ResourceCellDiagnosticCode,
-    ResourceDiagnosticCode, ResourceOwnerDiagnosticCode,
+    ResourceDiagnosticCode, ResourceOwnerDiagnosticCode, ResourceRawDiagnosticCode,
 };
 use crate::span::Span;
 
@@ -76,6 +76,11 @@ pub struct ResourceCheckDeferred {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResourceCheckDiagnostic {
+    RawAliasLimit {
+        function: String,
+        recomputations: usize,
+        span: Span,
+    },
     CellUnavailable {
         function: String,
         operation: ResourceCheckOperation,
@@ -130,6 +135,9 @@ pub enum ResourceCheckOperation {
 impl ResourceCheckDiagnostic {
     pub fn diagnostic_code(&self) -> DiagnosticCode {
         match self {
+            ResourceCheckDiagnostic::RawAliasLimit { .. } => {
+                DiagnosticCode::Resource(ResourceDiagnosticCode::Raw(ResourceRawDiagnosticCode::AliasLimit))
+            }
             ResourceCheckDiagnostic::CellUnavailable { state, .. } => {
                 resource_cell_state_diagnostic_code(state)
             }

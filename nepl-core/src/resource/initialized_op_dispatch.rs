@@ -304,6 +304,7 @@ impl ResourceCheckEngine<'_> {
                 output,
                 callee,
                 args,
+                effect,
                 span,
                 ..
             } => self.check_indirect_call(
@@ -316,6 +317,7 @@ impl ResourceCheckEngine<'_> {
                 output,
                 callee,
                 args,
+                effect,
                 *span,
             ),
             ResourceOp::RawMemory {

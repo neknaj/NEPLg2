@@ -7,7 +7,6 @@ use super::collection_slot_state_table::CollectionSlotStateTable;
 use super::collection_slot_storage_carrier::type_can_carry_collection_slot_storage;
 use super::collection_slot_summary_apply_return_path::CollectionSlotReturnPathState;
 use super::collection_slot_summary_model::CollectionSlotLifecycleFunctionSummary;
-use super::function_alias::FunctionAliasTable;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_variant::PendingVariantRawCellInitializations;
@@ -46,53 +45,6 @@ impl ResourceCheckEngine<'_> {
             summary,
             span,
         )
-    }
-
-    pub(super) fn apply_indirect_call_collection_slot_lifecycle_summary(
-        &mut self,
-        cells: &mut CellTable,
-        collection_slots: &mut CollectionSlotStateTable,
-        raw_aliases: &RawCellAddressAliases,
-        function_aliases: &FunctionAliasTable,
-        output: &Place,
-        callee: &Place,
-        args: &[Place],
-        span: crate::span::Span,
-    ) {
-        let functions = function_aliases.function_symbols(callee);
-        if functions.is_empty() {
-            collection_slots.clear_storage_prefix(output);
-            self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args);
-            return;
-        }
-        let mut slot_paths = Vec::new();
-        let mut cell_paths = Vec::new();
-        for function in functions {
-            let mut path_slots = collection_slots.clone();
-            let mut path_cells = cells.clone();
-            if let Some(summary) = self.collection_slot_summaries.get(function) {
-                let mut path_aliases = raw_aliases.clone();
-                let mut path_variants = PendingVariantRawCellInitializations::default();
-                self.apply_collection_slot_lifecycle_function_summary(
-                    &mut path_cells,
-                    &mut path_slots,
-                    &mut path_aliases,
-                    &mut path_variants,
-                    output,
-                    args,
-                    &[],
-                    summary,
-                    span,
-                );
-            } else {
-                path_slots.clear_storage_prefix(output);
-                self.clear_consumed_collection_slot_args(&mut path_slots, raw_aliases, args);
-            }
-            slot_paths.push(path_slots);
-            cell_paths.push(path_cells);
-        }
-        *collection_slots = CollectionSlotStateTable::merge_paths(&slot_paths);
-        *cells = CellTable::merge_paths(&cell_paths);
     }
 
     fn apply_collection_slot_lifecycle_function_summary(

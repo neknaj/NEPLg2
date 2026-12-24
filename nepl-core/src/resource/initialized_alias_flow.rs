@@ -25,8 +25,7 @@ use super::summary_index::{FunctionSummary, SummaryIndex, SummaryNameIndex};
 use super::summary_worklist::SummaryWorklist;
 
 pub(super) use super::initialized_alias_flow_apply::{
-    apply_direct_call_raw_alias_summary, apply_indirect_call_raw_alias_summary,
-    construct_raw_cell_address_alias_fields,
+    apply_direct_call_raw_alias_summary, construct_raw_cell_address_alias_fields,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +84,7 @@ pub(super) fn compute_raw_cell_address_return_summaries(
         None,
         None,
     )
+    .expect("the alias analysis should converge")
     .0
 }
 
@@ -94,7 +94,7 @@ pub(super) fn compute_raw_cell_address_return_summaries_with_recomputations(
     dependency_graph: &ResourceSummaryDependencyGraph,
     mut summary_value_cache: Option<&mut ResourceSummaryValueCache>,
     summary_value_cache_context: Option<&ResourceSummaryValueCacheContext>,
-) -> (Vec<RawCellAddressReturnSummary>, usize) {
+) -> Result<(Vec<RawCellAddressReturnSummary>, usize), super::summary_worklist::SummaryLimit> {
     let relevant_functions = raw_alias_summary_relevant_functions(module, types);
     let mut initially_skipped_functions = vec![false; module.functions.len()];
     let mut preseeded_functions = vec![false; module.functions.len()];
@@ -143,8 +143,12 @@ pub(super) fn compute_raw_cell_address_return_summaries_with_recomputations(
         dependency_graph.raw_alias_dependents(),
         dependency_graph.raw_alias_initial_order(),
     );
+    // 引数ごとに別名の発見、引数側のオフセットの一般化、戻り値側の
+    // オフセットの一般化が別の反復で起こり得る。これは反復の停止条件とは
+    // 独立した計算量の上限であり、収束には再検査の完了を要求する。
+    worklist.reserve_propagation(|index| module.functions[index].params.len().saturating_mul(3));
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop() {
+    while let Some(function_index) = worklist.try_pop()? {
         let function = &module.functions[function_index];
         let summary = {
             let summary_index = summary_name_index.as_summary_index(&summaries);
@@ -196,7 +200,7 @@ pub(super) fn compute_raw_cell_address_return_summaries_with_recomputations(
         );
     }
     let recomputations = worklist.recomputations();
-    (summaries, recomputations)
+    Ok((summaries, recomputations))
 }
 
 fn raw_alias_summary_relevant_functions(module: &ResourceModule, types: &TypeCtx) -> Vec<bool> {

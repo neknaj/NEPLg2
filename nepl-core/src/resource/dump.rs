@@ -616,6 +616,8 @@ fn dump_condition_fact_value(fact: &ResourceConditionFact) -> String {
                 dump_place(right)
             )
         }
+        ResourceConditionFact::Constant(value) => format!("{value}"),
+        ResourceConditionFact::Unknown => String::from("unknown"),
         ResourceConditionFact::Any(facts) => dump_condition_fact_list("any", facts),
         ResourceConditionFact::All(facts) => dump_condition_fact_list("all", facts),
     }

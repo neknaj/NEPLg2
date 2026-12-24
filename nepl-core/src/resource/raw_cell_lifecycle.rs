@@ -75,6 +75,21 @@ impl CellTable {
         raw_aliases: &mut RawCellAddressAliases,
         types: &TypeCtx,
     ) {
+        let invalidated = match &event {
+            RawCellLifecycleEvent::DiscardCellsUnderAddress { address }
+            | RawCellLifecycleEvent::ReleaseStorage { address }
+            | RawCellLifecycleEvent::ReallocSuccessTransfer { source: address, .. }
+            | RawCellLifecycleEvent::BulkCopyInitializedRawState { destination: address, .. }
+            | RawCellLifecycleEvent::FillBytes { address, .. }
+            | RawCellLifecycleEvent::FillCopyElements { address, .. } => Some(*address),
+            RawCellLifecycleEvent::MoveOutLoadedCell { .. }
+            | RawCellLifecycleEvent::StoreValue { .. } => None,
+        };
+        if let Some(address) = invalidated {
+            for candidate in raw_aliases.conditional_aliases_for(address) {
+                self.invalidate_possible_raw_cells_under(&candidate);
+            }
+        }
         match event {
             RawCellLifecycleEvent::MoveOutLoadedCell { address, cell_ty } => {
                 if !types.is_copy(cell_ty) {

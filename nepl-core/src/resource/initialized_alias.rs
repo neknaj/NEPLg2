@@ -5,18 +5,17 @@ use alloc::vec::Vec;
 use crate::types::TypeId;
 
 use super::initialized_alias_difference::I32DifferenceFacts;
+use super::initialized_alias_groups as address_groups;
 use super::initialized_alias_host_size::HostSizeFacts;
 use super::initialized_alias_offset::I32OffsetFacts;
 use super::initialized_alias_origin::RawValueOrigins;
-use super::initialized_alias_rank::{
-    owner_alias_place_has_raw_projection, owner_cell_alias_rank, prefer_stable_canonical,
-};
+use super::initialized_alias_rank::{owner_alias_place_has_raw_projection, owner_cell_alias_rank};
 use super::initialized_alias_relation::I32RelationFacts;
 use super::initialized_alias_scalar::I32AliasFacts;
 use super::initialized_alias_scalar_copy::ScalarFactCopies;
 use super::initialized_alias_scale::I32ScaleFacts;
 use super::initialized_alias_type_size::I32TypeSizeFacts;
-use super::initialized_alias_utils::{groups_overlap, push_unique_projected_alias};
+use super::initialized_alias_utils::push_unique_projected_alias;
 use super::model::Place;
 use super::place_utils::{
     place_suffix_after_prefix, place_with_suffix, push_unique_place, replace_place_prefix,
@@ -33,6 +32,8 @@ pub(super) struct ProjectedRawCellAddressAlias {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct RawCellAddressAliases {
     groups: Vec<Vec<Place>>,
+    // 分岐によって参照先が異なる場合に、解放や無効化の対象を保持する。
+    possible_groups: Option<Vec<Vec<Place>>>,
     marked: Vec<Place>,
     raw_view_origins: RawValueOrigins,
     scalar_origins: RawValueOrigins,
@@ -135,12 +136,21 @@ impl RawCellAddressAliases {
         }
         let source_origin = self.canonicalize_scalar(source);
         let fact_copies = self.scalar_fact_copies_for_aliases(source, target);
-        let groups = self.groups_with_replaced_prefix(source, target);
+        let groups = address_groups::groups_with_replaced_prefix(&self.groups, source, target);
+        let possible = self
+            .possible_groups
+            .as_ref()
+            .map(|aliases| address_groups::groups_with_replaced_prefix(aliases, source, target));
         if clear_target {
             self.clear(target);
         }
         for group in groups {
             self.union_group(&group);
+        }
+        if let (Some(aliases), Some(groups)) = (&mut self.possible_groups, possible) {
+            for group in groups {
+                address_groups::union_group(aliases, &group);
+            }
         }
         fact_copies.apply_to(self);
         self.raw_view_origins.copy_stable_origin(source, target);
@@ -236,18 +246,26 @@ impl RawCellAddressAliases {
         let moved_host_sizes = self
             .host_size_facts
             .facts_with_replaced_prefix(source, target);
-        let groups = self
-            .groups_with_replaced_prefix(source, target)
-            .into_iter()
-            .filter(|group| {
-                group
-                    .iter()
-                    .any(|place| owner_alias_place_has_raw_projection(place, target))
-            })
-            .collect::<Vec<_>>();
+        let projected = |groups: &[Vec<Place>]| {
+            address_groups::groups_with_replaced_prefix(groups, source, target)
+                .into_iter()
+                .filter(|group| {
+                    group
+                        .iter()
+                        .any(|place| owner_alias_place_has_raw_projection(place, target))
+                })
+                .collect::<Vec<_>>()
+        };
+        let groups = projected(&self.groups);
+        let possible = self.possible_groups.as_deref().map(projected);
         self.clear(target);
         for group in groups {
             self.union_group(&group);
+        }
+        if let (Some(aliases), Some(groups)) = (&mut self.possible_groups, possible) {
+            for group in groups {
+                address_groups::union_group(aliases, &group);
+            }
         }
         self.clear(source);
         push_unique_place(&mut self.marked, target);
@@ -320,16 +338,39 @@ impl RawCellAddressAliases {
     }
 
     pub(super) fn aliases_for(&self, place: &Place) -> Vec<Place> {
-        let mut out = Vec::new();
-        for group in self.alias_groups_for(place) {
-            for alias in group {
-                push_unique_place(&mut out, &alias);
-            }
+        address_groups::aliases_for(&self.groups, place)
+    }
+
+    /// 格納場所の別名は、最後の間接参照に使うアドレスから求める。
+    /// 読み出した値が元の値と同じアドレスを表しても、移動元の初期化は保証されない。
+    pub(super) fn cell_aliases_for(&self, cell: &Place) -> Vec<Place> {
+        let Some(index) = cell.projections.iter().rposition(|p| {
+            matches!(p, super::model::PlaceProjection::Deref)
+        }) else {
+            return Vec::new();
+        };
+        let mut address = cell.clone();
+        address.projections.truncate(index);
+        let mut aliases = self.aliases_for(&address);
+        for alias in &mut aliases {
+            alias.projections.extend_from_slice(&cell.projections[index..]);
         }
-        if out.is_empty() {
-            push_unique_place(&mut out, place);
-        }
-        out
+        aliases
+    }
+
+    pub(super) fn possible_aliases_for(&self, place: &Place) -> Vec<Place> {
+        address_groups::aliases_for(self.possible_groups.as_ref().unwrap_or(&self.groups), place)
+    }
+
+    /// 一部の経路だけで同じ格納先を指し得るアドレスを返す。
+    pub(super) fn conditional_aliases_for(&self, place: &Place) -> Vec<Place> {
+        let Some(groups) = &self.possible_groups else {
+            return Vec::new();
+        };
+        let mut possible = address_groups::aliases_for(groups, place);
+        let certain = self.aliases_for(place);
+        possible.retain(|candidate| !certain.contains(candidate));
+        possible
     }
 
     pub(super) fn raw_address_aliases_for_value(&self, place: &Place) -> Vec<Place> {
@@ -508,10 +549,10 @@ impl RawCellAddressAliases {
     }
 
     fn clear_raw_address_metadata(&mut self, place: &Place) {
-        for group in &mut self.groups {
-            group.retain(|existing| place_suffix_after_prefix(existing, place).is_none());
+        address_groups::clear(&mut self.groups, place);
+        if let Some(possible) = &mut self.possible_groups {
+            address_groups::clear(possible, place);
         }
-        self.groups.retain(|group| !group.is_empty());
         self.marked
             .retain(|existing| place_suffix_after_prefix(existing, place).is_none());
         self.raw_view_origins.clear_prefix(place);
@@ -532,6 +573,16 @@ impl RawCellAddressAliases {
                 push_unique_place(&mut out.marked, marked);
             }
         }
+        for path in paths {
+            if let Some(groups) = &path.possible_groups {
+                let possible = out
+                    .possible_groups
+                    .get_or_insert_with(|| out.groups.clone());
+                for group in groups {
+                    address_groups::union_group(possible, group);
+                }
+            }
+        }
         out.raw_view_origins =
             RawValueOrigins::merge_paths(paths.iter().map(|path| &path.raw_view_origins));
         out.scalar_origins =
@@ -550,44 +601,43 @@ impl RawCellAddressAliases {
         out
     }
 
-    /// release requirement summary 用に raw-address source を may-union する。
-    ///
-    /// 通常の initialized-state merge では raw view origin を共通部分だけに落とす。
-    /// それは全 path で成立する must fact だけを後続診断へ渡すために必要である。
-    /// 一方、release requirement summary は「どこかの path で parameter-backed raw cell が
-    /// release され得る」ことを集める may-summary なので、各 path の raw view origin を
-    /// alias group として materialize し、後続 release operation が可能な source を失わない。
-    pub(super) fn merge_release_may_path_refs(paths: &[&RawCellAddressAliases]) -> Self {
+    /// 初期化の証明には全経路に共通する別名を使う。解放され得る引数の列挙には、
+    /// 一つの経路だけで成立する別名や、生のアドレスから作った参照の由来も必要になる。
+    pub(super) fn merge_initialized_path_refs(paths: &[&Self]) -> Self {
         let mut out = Self::merge_path_refs(paths);
+        if paths.len() < 2 {
+            return out;
+        }
+        let common = address_groups::common_groups(&out.groups, paths);
+        if common != out.groups {
+            if out.possible_groups.is_none() {
+                out.possible_groups = Some(core::mem::take(&mut out.groups));
+            }
+            out.groups = common;
+        }
         for path in paths {
             for (place, origin) in path.raw_view_origins.origin_pairs() {
-                out.copy_explicit_raw_address_alias_preserving_target(&origin, &place);
+                if out.raw_view_origins.origin_for(&place) != origin {
+                    let possible = out
+                        .possible_groups
+                        .get_or_insert_with(|| out.groups.clone());
+                    address_groups::union_group(possible, &[origin, place]);
+                }
             }
         }
         out
     }
 
-    /// raw address として観測される identity proof が一致しているかを判定する。
-    ///
-    /// i32 の値・差分・大小関係などの scalar facts は、経路合流時に共通部分だけを
-    /// 保持すれば後続検査へ保守的に渡せる。一方で raw address alias group と
-    /// marked raw cell は経路合流で union されるため、片側の経路だけで成立した
-    /// raw identity を全経路の事実として扱わないよう、path replay の必要性を
-    /// 判定する側ではこの identity 部分を scalar facts から分けて比較する。
+    /// 通常の分岐では、参照元も含めて各経路のアドレス情報を比較する。
     pub(super) fn raw_address_identity_equal(&self, other: &Self) -> bool {
-        self.groups == other.groups
-            && self.marked == other.marked
-            && self.raw_view_origins == other.raw_view_origins
+        self.raw_address_groups_equal(other) && self.raw_view_origins == other.raw_view_origins
     }
 
-    /// 経路合流で union される raw-address proof が一致しているかを判定する。
-    ///
-    /// `raw_view_origins` は合流時に共通部分だけが残るため、loop の post-state では
-    /// 安全側へ精度を落とせる。一方で alias group と marked raw cell は union され、
-    /// 片側の経路だけで成立した raw-address proof が合流後の must fact に見えてしまう。
-    /// loop replay を省くかどうかの判定では、この union される部分だけを厳密に見る。
-    pub(super) fn raw_address_union_facts_equal(&self, other: &Self) -> bool {
-        self.groups == other.groups && self.marked == other.marked
+    /// ループの出口では、別名の組と追跡対象が一致すれば参照元の共通部分を使える。
+    pub(super) fn raw_address_groups_equal(&self, other: &Self) -> bool {
+        self.groups == other.groups
+            && self.marked == other.marked
+            && self.possible_groups == other.possible_groups
     }
 
     fn canonicalize_group_member(&self, place: &Place) -> Option<Place> {
@@ -599,76 +649,6 @@ impl RawCellAddressAliases {
             }
         }
         None
-    }
-
-    fn alias_groups_for(&self, place: &Place) -> Vec<Vec<Place>> {
-        let mut out = Vec::new();
-        for group in &self.groups {
-            let mut mapped = Vec::new();
-            for alias in group {
-                if let Some(suffix) = place_suffix_after_prefix(place, alias) {
-                    for group_alias in group {
-                        push_unique_place(
-                            &mut mapped,
-                            &place_with_suffix(group_alias, &suffix, place.ty),
-                        );
-                    }
-                    break;
-                }
-            }
-            if !mapped.is_empty() {
-                out.push(mapped);
-            }
-        }
-        out
-    }
-
-    fn groups_with_replaced_prefix(&self, source: &Place, target: &Place) -> Vec<Vec<Place>> {
-        let mut out = Vec::new();
-        for group in &self.groups {
-            let mut mapped = Vec::new();
-            let mut replaces_group_member = false;
-            for place in group {
-                if let Some(replacement) = replace_place_prefix(place, source, target) {
-                    push_unique_place(&mut mapped, &replacement);
-                    replaces_group_member = true;
-                }
-            }
-            if mapped.is_empty() {
-                for alias in group {
-                    if let Some(suffix) = place_suffix_after_prefix(source, alias) {
-                        for group_alias in group {
-                            push_unique_place(
-                                &mut mapped,
-                                &place_with_suffix(group_alias, &suffix, source.ty),
-                            );
-                        }
-                        push_unique_place(&mut mapped, target);
-                        break;
-                    }
-                }
-            }
-            if mapped.is_empty() {
-                continue;
-            }
-
-            if !replaces_group_member {
-                out.push(mapped);
-                continue;
-            }
-
-            let mut merged: Vec<Place> = group
-                .iter()
-                .filter(|place| place_suffix_after_prefix(place, target).is_none())
-                .cloned()
-                .collect();
-            for place in &mapped {
-                push_unique_place(&mut merged, place);
-            }
-            out.push(merged);
-        }
-
-        out
     }
 
     pub(super) fn scalar_aliases_for(&self, place: &Place) -> Vec<Place> {
@@ -698,25 +678,10 @@ impl RawCellAddressAliases {
     }
 
     fn union_group(&mut self, group: &[Place]) {
-        let mut merged = Vec::new();
-        let mut retained = Vec::new();
-        for existing in self.groups.drain(..) {
-            if groups_overlap(&existing, group) {
-                for place in &existing {
-                    push_unique_place(&mut merged, place);
-                }
-            } else {
-                retained.push(existing);
-            }
+        address_groups::union_group(&mut self.groups, group);
+        if let Some(possible) = &mut self.possible_groups {
+            address_groups::union_group(possible, group);
         }
-        for place in group {
-            push_unique_place(&mut merged, place);
-        }
-        if !merged.is_empty() {
-            prefer_stable_canonical(&mut merged);
-            retained.push(merged);
-        }
-        self.groups = retained;
     }
 }
 

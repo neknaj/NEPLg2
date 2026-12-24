@@ -2,7 +2,6 @@ use alloc::vec::Vec;
 
 use crate::layout::storage_size_bytes;
 use crate::span::Span;
-use crate::types::TypeKind;
 
 use super::cell_state::CellTable;
 use super::collection_slot_lifecycle::CollectionSlotLifecycleEvent;
@@ -639,10 +638,7 @@ impl ResourceCheckEngine<'_> {
     }
 
     pub(super) fn place_is_never(&self, place: &Place) -> bool {
-        matches!(
-            self.types.get_ref(self.types.resolve_id(place.ty)),
-            TypeKind::Never
-        )
+        super::place_utils::place_is_never(self.types, place)
     }
 }
 

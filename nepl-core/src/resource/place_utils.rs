@@ -15,6 +15,11 @@ use super::variant_name::{
     match_pattern_variant_name, normalize_variant_name, variant_family_name, variant_names_match,
 };
 
+/// 通常の制御に復帰しない経路の値は、合流後の別名や所有者の根拠に使えない。
+pub(super) fn place_is_never(types: &TypeCtx, place: &Place) -> bool {
+    matches!(types.get_ref(types.resolve_id(place.ty)), TypeKind::Never)
+}
+
 pub(super) fn should_track(place: &Place) -> bool {
     !matches!(place.root, PlaceRoot::Unknown)
 }

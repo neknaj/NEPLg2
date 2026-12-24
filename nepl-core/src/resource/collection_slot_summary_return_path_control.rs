@@ -18,7 +18,6 @@ use super::initialized_summary_engine::summary_check_engine;
 use super::model::{Place, ResourceConditionFact, ResourceLocal, ResourceMatchArm, ResourceOp};
 use super::report::ResourceCheckOperation;
 use crate::span::Span;
-use crate::types::TypeKind;
 
 type ReturnPathCertificates = (
     Vec<CollectionSlotDropTraversalRangeCertificateCandidate>,
@@ -211,8 +210,5 @@ fn summary_state_from_resource_state(
 }
 
 pub(super) fn return_value_is_never(engine: &ResourceCheckEngine<'_>, place: &Place) -> bool {
-    matches!(
-        engine.types.get(engine.types.resolve_id(place.ty)),
-        TypeKind::Never
-    )
+    engine.place_is_never(place)
 }

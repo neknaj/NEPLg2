@@ -800,6 +800,10 @@ fn hash_condition_fact(
             hash_i32_relation_op(hash, *op);
             hash_place(hash, ctx, right)?;
         }
+        ResourceConditionFact::Constant(value) => {
+            hash.write_str(if *value { "true" } else { "false" });
+        }
+        ResourceConditionFact::Unknown => hash.write_str("unknown"),
         ResourceConditionFact::Any(facts) => {
             hash.write_str("any");
             hash_condition_facts(hash, ctx, facts)?;

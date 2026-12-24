@@ -41,7 +41,8 @@ fn collect_initialized_range_loop_bound(
                 collect_initialized_range_loop_bound(raw_aliases, fact, out);
             }
         }
-        ResourceConditionFact::Any(_)
+        ResourceConditionFact::Constant(_) | ResourceConditionFact::Unknown
+        | ResourceConditionFact::Any(_)
         | ResourceConditionFact::EqZero { .. }
         | ResourceConditionFact::NeZero { .. }
         | ResourceConditionFact::Positive { .. }

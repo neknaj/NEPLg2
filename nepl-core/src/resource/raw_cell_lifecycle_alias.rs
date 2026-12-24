@@ -17,6 +17,9 @@ impl CellTable {
         address: &Place,
         ty: TypeId,
     ) {
+        for candidate in raw_aliases.conditional_aliases_for(address) {
+            self.invalidate_possible_raw_cells_under(&candidate);
+        }
         let cell = raw_memory_cell_place(address, ty);
         let mut addresses = Vec::new();
         push_unique_place(&mut addresses, address);

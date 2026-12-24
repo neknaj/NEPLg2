@@ -1,5 +1,6 @@
 extern crate alloc;
 
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
 use super::cell_state::CellTable;
@@ -7,6 +8,8 @@ use super::cell_state_raw_range::{merge_initialized_raw_byte_range_refs, Initial
 use super::initialized_alias::RawCellAddressAliases;
 use super::model::Place;
 
+/// 各経路で初期化を確認できる範囲だけを残す。経路ごとに長さやアドレスの
+/// 別名が異なるため、どの経路の範囲も共通部分の候補になり得る。
 pub(super) fn merge_initialized_raw_byte_range_refs_with_raw_aliases(
     paths: &[&CellTable],
     raw_alias_paths: &[&RawCellAddressAliases],
@@ -15,97 +18,113 @@ pub(super) fn merge_initialized_raw_byte_range_refs_with_raw_aliases(
     if paths.len() != raw_alias_paths.len() {
         return merge_initialized_raw_byte_range_refs(paths);
     }
-    let Some((first, rest_paths)) = paths.split_first() else {
+    if paths.is_empty()
+        || paths
+            .iter()
+            .any(|path| path.initialized_raw_byte_ranges.is_empty())
+    {
         return Vec::new();
-    };
-    let Some((first_aliases, rest_aliases)) = raw_alias_paths.split_first() else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for range in &first.initialized_raw_byte_ranges {
-        for candidate in
-            initialized_raw_byte_range_merge_candidates(range, first_aliases, merged_raw_aliases)
-        {
-            if rest_paths
-                .iter()
-                .zip(rest_aliases.iter())
-                .all(|(path, aliases)| {
-                    path_has_initialized_raw_byte_range(path, &candidate, aliases)
-                })
-            {
-                push_unique_initialized_raw_byte_range(&mut out, candidate);
+    }
+
+    let mut indexes = Vec::with_capacity(paths.len());
+    let mut merged = RangeAliases::new(merged_raw_aliases);
+    let mut candidates = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (path, aliases) in paths.iter().zip(raw_alias_paths) {
+        let mut index = RangeIndex::new(aliases);
+        for range in path.initialized_raw_byte_ranges() {
+            let normalized = index.insert(range);
+            // 統合後の別名は候補の列挙に使う。各候補の根拠は統合前の経路で検査する。
+            for candidate in [range.clone(), normalized, merged.normalize(range)] {
+                if seen.insert(candidate.clone()) {
+                    candidates.push(candidate);
+                }
             }
         }
+        indexes.push(index);
     }
-    out
+    candidates.retain(|range| indexes.iter_mut().all(|index| index.covers(range)));
+    candidates
 }
 
-fn initialized_raw_byte_range_merge_candidates(
-    range: &InitializedRawByteRange,
-    first_aliases: &RawCellAddressAliases,
-    merged_aliases: &RawCellAddressAliases,
-) -> Vec<InitializedRawByteRange> {
-    let mut out = Vec::new();
-    push_unique_initialized_raw_byte_range(&mut out, range.clone());
-    push_unique_initialized_raw_byte_range(
-        &mut out,
+/// アドレスと長さでは別名の解決規則が異なる。正規化の結果は同じ経路内で共有する。
+struct RangeAliases<'a> {
+    aliases: &'a RawCellAddressAliases,
+    addresses: BTreeMap<Place, Place>,
+    counts: BTreeMap<Place, Place>,
+}
+
+impl<'a> RangeAliases<'a> {
+    fn new(aliases: &'a RawCellAddressAliases) -> Self {
+        Self {
+            aliases,
+            addresses: BTreeMap::new(),
+            counts: BTreeMap::new(),
+        }
+    }
+
+    fn normalize(&mut self, range: &InitializedRawByteRange) -> InitializedRawByteRange {
+        let address = self
+            .addresses
+            .entry(range.address.clone())
+            .or_insert_with(|| self.aliases.canonicalize(range.address()));
+        let count = self
+            .counts
+            .entry(range.count.clone())
+            .or_insert_with(|| self.aliases.canonicalize_scalar(range.count()));
         InitializedRawByteRange {
-            address: first_aliases.canonicalize(&range.address),
-            count: first_aliases.canonicalize_scalar(&range.count),
+            address: address.clone(),
+            count: count.clone(),
             unit: range.unit,
             ty: range.ty,
-        },
-    );
-    push_unique_initialized_raw_byte_range(
-        &mut out,
-        InitializedRawByteRange {
-            address: merged_aliases.canonicalize(&range.address),
-            count: merged_aliases.canonicalize_scalar(&range.count),
-            unit: range.unit,
-            ty: range.ty,
-        },
-    );
-    out
-}
-
-fn push_unique_initialized_raw_byte_range(
-    ranges: &mut Vec<InitializedRawByteRange>,
-    range: InitializedRawByteRange,
-) {
-    if !ranges.contains(&range) {
-        ranges.push(range);
+        }
     }
 }
 
-fn path_has_initialized_raw_byte_range(
-    path: &CellTable,
-    expected: &InitializedRawByteRange,
-    raw_aliases: &RawCellAddressAliases,
-) -> bool {
-    let expected_address = raw_aliases.canonicalize(expected.address());
-    let expected_count = raw_aliases.canonicalize_scalar(expected.count());
-    path.initialized_raw_byte_ranges.iter().any(|range| {
-        range.ty == expected.ty
-            && range.unit == expected.unit
-            && raw_aliases.canonicalize(range.address()) == expected_address
-            && initialized_raw_range_count_covers_same_unit(range, &expected_count, raw_aliases)
-    })
+struct RangeIndex<'a> {
+    normalization: RangeAliases<'a>,
+    ranges: BTreeMap<Place, Vec<InitializedRawByteRange>>,
+    lengths: BTreeMap<Place, Option<i32>>,
 }
 
-fn initialized_raw_range_count_covers_same_unit(
-    range: &InitializedRawByteRange,
-    requested: &Place,
-    raw_aliases: &RawCellAddressAliases,
-) -> bool {
-    let available = raw_aliases.canonicalize_scalar(range.count());
-    if available == *requested {
-        return true;
+impl<'a> RangeIndex<'a> {
+    fn new(aliases: &'a RawCellAddressAliases) -> Self {
+        Self {
+            normalization: RangeAliases::new(aliases),
+            ranges: BTreeMap::new(),
+            lengths: BTreeMap::new(),
+        }
     }
-    let (Some(available), Some(requested)) = (
-        raw_aliases.i32_value(&available),
-        raw_aliases.i32_value(requested),
-    ) else {
-        return false;
-    };
-    requested <= available
+
+    fn insert(&mut self, range: &InitializedRawByteRange) -> InitializedRawByteRange {
+        let normalized = self.normalization.normalize(range);
+        self.ranges
+            .entry(normalized.address.clone())
+            .or_default()
+            .push(normalized.clone());
+        normalized
+    }
+
+    fn covers(&mut self, expected: &InitializedRawByteRange) -> bool {
+        let expected = self.normalization.normalize(expected);
+        let Some(ranges) = self.ranges.get(&expected.address) else {
+            return false;
+        };
+        let mut length = |place: &Place| {
+            *self
+                .lengths
+                .entry(place.clone())
+                .or_insert_with(|| self.normalization.aliases.i32_value(place))
+        };
+        ranges.iter().any(|range| {
+            if range.ty != expected.ty || range.unit != expected.unit {
+                return false;
+            }
+            if range.count == expected.count {
+                return true;
+            }
+            matches!((length(&range.count), length(&expected.count)),
+                (Some(available), Some(requested)) if 0 <= requested && requested <= available)
+        })
+    }
 }

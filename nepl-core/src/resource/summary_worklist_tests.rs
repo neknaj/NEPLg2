@@ -120,6 +120,27 @@ fn summary_worklist_does_not_treat_a_pending_convergence_limit_as_success() {
 }
 
 #[test]
+fn pending_function_and_completed_visits_are_reported_at_the_limit() {
+    let module = ResourceModule {
+        functions: vec![function_with_ops("recur", vec![call("recur")])],
+        entry: None,
+        string_literals: vec![],
+    };
+    let mut worklist = SummaryWorklist::new_filtered(&module, vec![true]);
+    worklist.reserve_propagation(|_| 3);
+    for _ in 0..4 {
+        assert_eq!(worklist.try_pop(), Ok(Some(0)));
+        worklist.notify_changed(0);
+    }
+    let expected = SummaryLimit {
+        function_index: 0,
+        recomputations: 4,
+    };
+    assert_eq!(worklist.try_pop(), Err(expected));
+    assert_eq!(worklist.try_pop(), Err(expected));
+}
+
+#[test]
 fn summary_worklist_accepts_an_exact_limit_after_the_queue_drains() {
     let module = ResourceModule {
         functions: vec![function_with_ops("leaf", vec![])],

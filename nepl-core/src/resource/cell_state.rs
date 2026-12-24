@@ -185,6 +185,19 @@ impl CellTable {
             || self.external_raw_storage_overlaps(address)
     }
 
+    /// 一部の経路で失われた値は、読み出しにも解放済みの証明にも使えない。
+    pub(super) fn invalidate_possible_raw_cells_under(&mut self, address: &Place) {
+        for entry in &mut self.cells {
+            if matches!(entry.state, CellState::Initialized(_))
+                && raw_cell_suffix_after_address(&entry.place, address).is_some()
+            {
+                entry.state = CellState::MaybeMoved;
+            }
+        }
+        self.raw_cell_value_flows.clear_under_address(address);
+        self.clear_initialized_raw_byte_ranges_under(address);
+    }
+
     pub(super) fn clear_raw_cells_under(&mut self, address: &Place) {
         self.cells
             .retain(|entry| raw_cell_suffix_after_address(&entry.place, address).is_none());
@@ -303,6 +316,12 @@ impl CellTable {
     }
 
     pub(super) fn merge_path_refs(paths: &[&CellTable]) -> Self {
+        let mut out = Self::merge_cells(paths);
+        out.initialized_raw_byte_ranges = merge_initialized_raw_byte_range_refs(paths);
+        out
+    }
+
+    fn merge_cells(paths: &[&CellTable]) -> Self {
         let mut out = CellTable::default();
         let mut places = Vec::new();
         let mut seen_places = BTreeSet::new();
@@ -319,7 +338,6 @@ impl CellTable {
                 push_unique_place(&mut out.external_raw_storage_roots, root);
             }
         }
-        out.initialized_raw_byte_ranges = merge_initialized_raw_byte_range_refs(paths);
         out.raw_cell_value_flows = RawCellValueFlowFacts::merge_path_refs(paths);
         let availability_indexes = paths
             .iter()
@@ -347,7 +365,7 @@ impl CellTable {
         raw_alias_paths: &[&RawCellAddressAliases],
         merged_raw_aliases: &RawCellAddressAliases,
     ) -> Self {
-        let mut out = Self::merge_path_refs(paths);
+        let mut out = Self::merge_cells(paths);
         out.initialized_raw_byte_ranges = merge_initialized_raw_byte_range_refs_with_raw_aliases(
             paths,
             raw_alias_paths,

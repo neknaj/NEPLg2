@@ -56,12 +56,14 @@ impl ResourceCheckEngine<'_> {
         });
         let destination_cells_released = self.ensure_no_live_non_copy_raw_cells(
             cells,
+            raw_aliases,
             &destination,
             ResourceCheckOperation::RawMemoryBulkDestinationCell,
             span,
         );
         let source_cells_copyable = self.ensure_no_live_non_copy_raw_cells(
             cells,
+            raw_aliases,
             &source,
             ResourceCheckOperation::RawMemoryBulkSourceCell,
             span,

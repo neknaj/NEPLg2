@@ -1027,6 +1027,8 @@ impl ResourceOwnerCheckEngine<'_> {
             | ResourceConditionFact::Negative { .. }
             | ResourceConditionFact::NonNegative { .. }
             | ResourceConditionFact::I32Relation { .. }
+            | ResourceConditionFact::Constant(_)
+            | ResourceConditionFact::Unknown
             | ResourceConditionFact::Any(_)
             | ResourceConditionFact::All(_) => {}
         }

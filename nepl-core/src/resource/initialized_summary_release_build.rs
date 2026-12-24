@@ -87,12 +87,8 @@ fn collect_param_release_requirements_from_ops_with_engine(
                 step_engine.path_alternatives = ResourcePathAlternatives::from_states(alternatives);
                 continue;
             }
-            // Release requirement summaries are may-summaries over raw-cell release
-            // operations. Once a branch or match has merged its feasible states into the
-            // straight-line tables, carrying the exact alternatives into every later op only
-            // multiplies the traversal. The merged raw-address alias table conservatively
-            // contains aliases from every feasible path, so collecting from the merged state can
-            // over-approximate requirements but does not miss a parameter-backed release.
+            // 解放の対象になり得る引数は、一つでも経路があれば要約に含める。
+            // 初期化の根拠に使う共通の別名とは別に、possible_aliases_for で列挙する。
             merge_path_alternatives_into(
                 &alternatives,
                 cells,
@@ -332,15 +328,10 @@ fn collect_loop_release_requirements_and_step(
     ));
     loop_paths.extend(body_states);
 
-    let loop_alias_paths = loop_paths
-        .iter()
-        .map(|state| &state.raw_aliases)
-        .collect::<Vec<_>>();
-    let release_raw_aliases = RawCellAddressAliases::merge_release_may_path_refs(&loop_alias_paths);
     let merged_state = merge_resource_check_states(&loop_paths);
     *cells = merged_state.cells;
     *collection_slots = merged_state.collection_slots;
-    *raw_aliases = release_raw_aliases;
+    *raw_aliases = merged_state.raw_aliases;
     *function_aliases = merged_state.function_aliases;
     *pending_reallocs = merged_state.pending_reallocs;
     *variant_initializations = merged_state.variant_initializations;
@@ -353,9 +344,6 @@ fn collect_loop_release_requirements_and_step(
             raw_aliases,
         );
     }
-    // Release requirement summary は may-summary である。loop の exit / body state を
-    // merge した raw-address table は後続の release operation に必要な feasible source を
-    // 保守的に含むため、path alternatives を保持して残りの summary scan を繰り返さない。
 }
 
 fn collect_match_release_requirements_and_step(
@@ -487,10 +475,6 @@ fn collect_match_release_requirements_and_step(
             pending_reallocs,
             variant_initializations,
         );
-        // Release requirement summaries are may-summaries. The merged raw-address table already
-        // contains every feasible release source, and the outer loop merges alternatives before
-        // scanning the next op anyway. Keeping branch-specific alternatives here only replays the
-        // remaining release scan without adding facts.
     }
     if scrutinee_available && arms_available {
         cells.set_state(output, CellState::Initialized(output.ty));
@@ -647,9 +631,6 @@ fn collect_branch_release_requirements_and_step(
             pending_reallocs,
             variant_initializations,
         );
-        // Release summaries collect possible parameter-backed raw-cell releases. A merged branch
-        // state is therefore sufficient and conservative: it may retain more aliases, but it does
-        // not miss a release requirement from any feasible branch.
     }
     if paths_available && has_branch_paths {
         cells.set_state(output, CellState::Initialized(output.ty));
@@ -1012,7 +993,7 @@ fn collect_address_release_requirements_with_param_alias_index(
     param_alias_index: &RawCellReleaseParamAliasIndex,
 ) {
     let address = raw_aliases.canonicalize(address);
-    for address_alias in raw_aliases.aliases_for(&address) {
+    for address_alias in raw_aliases.possible_aliases_for(&address) {
         for param_alias in &param_alias_index.entries {
             let Some(suffix) = raw_address_suffix_after_address(&address_alias, &param_alias.alias)
             else {
@@ -1051,7 +1032,7 @@ impl RawCellReleaseParamAliasIndex {
             if !summary_input_type_may_seed_raw_address_alias(types, param.place.ty) {
                 continue;
             }
-            for alias in raw_aliases.aliases_for(&param.place) {
+            for alias in raw_aliases.possible_aliases_for(&param.place) {
                 entries.push(RawCellReleaseParamAliasEntry { param_index, alias });
             }
         }

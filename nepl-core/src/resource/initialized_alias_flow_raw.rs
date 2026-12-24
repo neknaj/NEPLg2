@@ -16,7 +16,8 @@ use super::model::{
     EffectOp, Place, RawMemoryOp, ResourceFunction, ResourceOp, ResourceTerminator,
 };
 use super::place_utils::{
-    match_bind_payload_place, reference_target_place, type_can_seed_raw_address_alias,
+    match_bind_payload_place, place_is_never, reference_target_place,
+    type_can_seed_raw_address_alias,
 };
 
 pub(super) fn function_raw_cell_address_return_aliases(
@@ -185,31 +186,30 @@ fn propagate_raw_address_alias_op(
             else_value,
             ..
         } => {
-            let mut then_aliases = raw_aliases.clone();
-            let mut else_aliases = raw_aliases.clone();
-            let mut then_function_aliases = function_aliases.clone();
-            let mut else_function_aliases = function_aliases.clone();
-            propagate_raw_address_alias_ops(
-                &mut then_aliases,
-                &mut then_function_aliases,
-                then_ops,
-                summaries,
-                types,
-            );
-            propagate_raw_address_alias_ops(
-                &mut else_aliases,
-                &mut else_function_aliases,
-                else_ops,
-                summaries,
-                types,
-            );
-            then_aliases.copy_alias_if_tracked(then_value, output);
-            else_aliases.copy_alias_if_tracked(else_value, output);
-            then_function_aliases.copy_alias(then_value, output);
-            else_function_aliases.copy_alias(else_value, output);
-            *raw_aliases = RawCellAddressAliases::merge_paths(&[then_aliases, else_aliases]);
-            *function_aliases =
-                FunctionAliasTable::merge_paths(&[then_function_aliases, else_function_aliases]);
+            let mut alias_paths = Vec::new();
+            let mut function_paths = Vec::new();
+            for (ops, value) in [(then_ops, then_value), (else_ops, else_value)] {
+                if place_is_never(types, value) {
+                    continue;
+                }
+                let mut aliases = raw_aliases.clone();
+                let mut functions = function_aliases.clone();
+                propagate_raw_address_alias_ops(
+                    &mut aliases,
+                    &mut functions,
+                    ops,
+                    summaries,
+                    types,
+                );
+                aliases.copy_alias_if_tracked(value, output);
+                functions.copy_alias(value, output);
+                alias_paths.push(aliases);
+                function_paths.push(functions);
+            }
+            if !alias_paths.is_empty() {
+                *raw_aliases = RawCellAddressAliases::merge_paths(&alias_paths);
+                *function_aliases = FunctionAliasTable::merge_paths(&function_paths);
+            }
         }
         ResourceOp::Loop {
             condition_ops,
@@ -249,6 +249,9 @@ fn propagate_raw_address_alias_op(
             let mut alias_paths = Vec::new();
             let mut function_alias_paths = Vec::new();
             for arm in arms {
+                if place_is_never(types, &arm.value) {
+                    continue;
+                }
                 let mut arm_aliases = raw_aliases.clone();
                 let mut arm_function_aliases = function_aliases.clone();
                 if let Some(bind_local) = &arm.bind_local {

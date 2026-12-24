@@ -1,5 +1,4 @@
 use super::cell_state::CellTable;
-use super::function_alias::FunctionAliasTable;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_summary::RawCellInitializationFunctionSummary;
@@ -35,36 +34,6 @@ impl ResourceCheckEngine<'_> {
             summary,
             span,
         )
-    }
-
-    pub(super) fn apply_indirect_call_raw_cell_initialization_summary(
-        &mut self,
-        cells: &mut CellTable,
-        raw_aliases: &mut RawCellAddressAliases,
-        variant_initializations: &mut PendingVariantRawCellInitializations,
-        output: &Place,
-        function_aliases: &FunctionAliasTable,
-        callee: &Place,
-        args: &[Place],
-        span: crate::span::Span,
-    ) -> bool {
-        let mut ok = true;
-        for function in function_aliases.function_symbols(callee) {
-            let Some(summary) = self.raw_init_summaries.get(function) else {
-                continue;
-            };
-            ok &= self.apply_raw_cell_initialization_function_summary(
-                cells,
-                raw_aliases,
-                variant_initializations,
-                output,
-                args,
-                &[],
-                summary,
-                span,
-            );
-        }
-        ok
     }
 
     fn apply_raw_cell_initialization_function_summary(

@@ -60,7 +60,8 @@ pub(super) fn collect_return_path_preconditions(
                 collect_return_path_preconditions(out, engine, params, state, fact, truthy_path);
             }
         }
-        (ResourceConditionFact::All(_), false)
+        (ResourceConditionFact::Constant(_) | ResourceConditionFact::Unknown, _)
+        | (ResourceConditionFact::All(_), false)
         | (ResourceConditionFact::Any(_), true)
         | (ResourceConditionFact::EqZero { .. }, _)
         | (ResourceConditionFact::NeZero { .. }, _)

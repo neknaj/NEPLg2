@@ -366,6 +366,9 @@ pub enum ResourceMatchPattern {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResourceConditionFact {
+    Constant(bool),
+    /// 複合条件のうち、真偽を推定できない項を表す。
+    Unknown,
     EqZero {
         place: Place,
     },

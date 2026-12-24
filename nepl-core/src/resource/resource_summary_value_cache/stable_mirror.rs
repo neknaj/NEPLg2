@@ -418,6 +418,7 @@ impl ResourceFunctionPlaceOrdinalMap {
                 self.record_place(left);
                 self.record_place(right);
             }
+            ResourceConditionFact::Constant(_) | ResourceConditionFact::Unknown => {}
             ResourceConditionFact::Any(facts) | ResourceConditionFact::All(facts) => {
                 for fact in facts {
                     self.record_condition_fact(fact);

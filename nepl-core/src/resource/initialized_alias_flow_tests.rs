@@ -76,7 +76,7 @@ fn raw_alias_return_summary_relevance_skips_scalar_only_functions() {
         &dependency_graph,
         None,
         None,
-    );
+    ).expect("the alias analysis should converge");
 
     assert_eq!(relevant, vec![true, true, false]);
     assert_eq!(recomputations, 2);
@@ -111,7 +111,7 @@ fn raw_alias_return_summary_value_cache_preseeds_non_empty_and_empty_functions()
             &dependency_graph,
             Some(&mut cache),
             Some(&context),
-        );
+        ).expect("the alias analysis should converge");
     let (second_summaries, second_recomputations) =
         compute_raw_cell_address_return_summaries_with_recomputations(
             &module,
@@ -119,7 +119,7 @@ fn raw_alias_return_summary_value_cache_preseeds_non_empty_and_empty_functions()
             &dependency_graph,
             Some(&mut cache),
             Some(&context),
-        );
+        ).expect("the alias analysis should converge");
 
     assert_eq!(first_recomputations, 2);
     assert_eq!(second_recomputations, 0);

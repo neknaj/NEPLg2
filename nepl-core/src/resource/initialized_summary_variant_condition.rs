@@ -89,6 +89,7 @@ fn variant_value_condition(
             Some((place, RawCellValueCondition::NonNegative))
         }
         (ResourceConditionFact::I32Relation { .. }, _)
+        | (ResourceConditionFact::Constant(_) | ResourceConditionFact::Unknown, _)
         | (ResourceConditionFact::Any(_), _)
         | (ResourceConditionFact::All(_), _) => None,
     }

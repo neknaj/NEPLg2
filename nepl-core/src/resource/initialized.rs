@@ -23,10 +23,11 @@ use super::drop_point_path::{ResourceDropPointPath, ResourceDropPointStep};
 use super::function_alias::FunctionAliasTable;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_alias_flow::{
-    apply_direct_call_raw_alias_summary, apply_indirect_call_raw_alias_summary,
+    apply_direct_call_raw_alias_summary,
     compute_raw_cell_address_return_summaries_with_recomputations, expr_kind_preserves_raw_alias,
     expr_kind_preserves_read_scalar_facts, RawCellAddressReturnSummaryIndex,
 };
+use super::initialized_availability_diagnostic::retain_primary_cell_diagnostics;
 use super::initialized_function_check_value_cache::{
     initialized_function_check_cache_input,
     record_initialized_function_check_value_cache_candidate,
@@ -107,13 +108,24 @@ fn check_resource_initialized_moves_inner(
         cache.record_resource_static_input_shape(module.functions.len(), op_count);
     }
     let (raw_alias_summaries, raw_alias_recomputations) =
-        compute_raw_cell_address_return_summaries_with_recomputations(
+        match compute_raw_cell_address_return_summaries_with_recomputations(
             module,
             types,
             &dependency_graph,
             summary_value_cache.as_deref_mut(),
             summary_value_cache_context,
-        );
+        ) {
+            Ok(result) => result,
+            Err(limit) => {
+                let function = &module.functions[limit.function_index];
+                diagnostics.push(ResourceCheckDiagnostic::RawAliasLimit {
+                    function: function.origin_name.clone(),
+                    recomputations: limit.recomputations,
+                    span: function.span,
+                });
+                return ResourceCheckReport { functions, diagnostics, deferred };
+            }
+        };
     if let Some(cache) = summary_value_cache.as_deref_mut() {
         cache.record_initialized_summary_stage(
             ResourceSummaryComputationStage::RawAlias,
@@ -292,6 +304,7 @@ fn check_resource_initialized_moves_inner(
         let (final_cells, final_collection_slots) = engine.check_function(function);
         merge_deferred(&mut deferred, engine.deferred);
         dedup_resource_check_diagnostics(&mut engine.diagnostics);
+        retain_primary_cell_diagnostics(function, &mut engine.diagnostics);
         let function_has_diagnostics = !engine.diagnostics.is_empty();
         diagnostics.extend(engine.diagnostics);
         let function_check = ResourceFunctionCheck {
@@ -941,7 +954,7 @@ impl ResourceCheckEngine<'_> {
                         );
                     } else {
                         let advanced =
-                            self.advance_path_alternatives_after_op(alternatives, op, op_path);
+                            self.advance_path_alternatives_after_op(cells, alternatives, op, op_path);
                         merge_path_alternatives_into(
                             &advanced,
                             cells,
@@ -1043,25 +1056,6 @@ impl ResourceCheckEngine<'_> {
             raw_aliases,
             output,
             target,
-            args,
-            self.raw_alias_summaries,
-            self.types,
-        )
-    }
-
-    pub(super) fn apply_indirect_call_return_raw_alias(
-        &self,
-        raw_aliases: &mut RawCellAddressAliases,
-        function_aliases: &FunctionAliasTable,
-        output: &Place,
-        callee: &Place,
-        args: &[Place],
-    ) -> bool {
-        apply_indirect_call_raw_alias_summary(
-            raw_aliases,
-            function_aliases,
-            output,
-            callee,
             args,
             self.raw_alias_summaries,
             self.types,

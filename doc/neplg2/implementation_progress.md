@@ -5,19 +5,19 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 56 件のうち 12 件を検証済み（21.4%）。残り 44 件。**
+**全 56 件のうち 14 件を検証済み（25.0%）。残り 42 件。**
 
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 5 | 3 | 0 | 2 | 0 | 60.0% |
 | B　名前解決と型検査 | 9 | 6 | 2 | 0 | 1 | 66.7% |
 | C　標準ライブラリと利用例 | 12 | 0 | 3 | 8 | 1 | 0.0% |
-| D　Resource IR と所有権 | 6 | 2 | 4 | 0 | 0 | 33.3% |
+| D　Resource IR と所有権 | 6 | 4 | 2 | 0 | 0 | 66.7% |
 | E　コンパイルと実行 | 8 | 0 | 3 | 2 | 3 | 0.0% |
 | F　セルフホスト版 | 5 | 0 | 2 | 2 | 1 | 0.0% |
 | G　エディタと検査基盤 | 6 | 1 | 1 | 3 | 1 | 16.7% |
 | H　形式証明 | 5 | 0 | 0 | 5 | 0 | 0.0% |
-| 全体 | 56 | 12 | 15 | 22 | 7 | 21.4% |
+| 全体 | 56 | 14 | 13 | 22 | 7 | 25.0% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -86,16 +86,16 @@
 |---|---|---|---|
 | D01 | 検証済み | Vec の拡張に成功した経路だけで要素を移し、失敗時に元の所有者を回収する。 | `4935fb1fa`。[nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) と vec/mutation/push.nepl で再確保と失敗時の回収を照合し、後置の型指定を削除した。 |
 | D02 | 検証済み | タプルの一要素を移動してもほかの要素を利用できる。 | `d522df091`。[nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で別要素の利用を確認し、resource_ir_rejects_a_second_move_from_the_same_tuple_field で同一要素の再利用を拒否した。 |
-| D03 | 一部対応 | 分岐の合流点で、全経路に共通するアドレスだけを初期化の根拠に使う。 | cell_state_raw_range_merge_tests.rs で経路順序を変えて検証した。解放時に別名の可能性がある範囲を無効化する条件を調べる。 |
+| D03 | 検証済み | 分岐の合流点で、全経路に共通するアドレスだけを初期化の根拠に使う。 | [cell_state_raw_range_merge_tests.rs](../../nepl-core/src/resource/cell_state_raw_range_merge_tests.rs) で経路の順序と範囲の長さを入れ替えた。[initialized_path_state_tests.rs](../../nepl-core/src/resource/initialized_path_state_tests.rs) で解放時に別名を介して到達する範囲だけを無効化することを確認した。 |
 | D04 | 一部対応 | 呼び出し先が初期化する範囲を戻り値の分岐に対応させる。 | resource_ir_cell_check_does_not_apply_result_err_param_raw_cell_initialization で Err を検査した。同じバリアントを返す複数の経路を照合する。 |
-| D05 | 一部対応 | 再帰する戻り値の別名を有限回で要約し、上限超過を診断する。 | initialized_alias_flow_tests.rs でオフセットが増す再帰を検査した。ほかの要約の停止条件も調べる。 |
-| D06 | 一部対応 | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で Copy 要素や空の構造体を使っていたテストを実際の所有者に置換中。解放と再初期化が残る。 |
+| D05 | 一部対応 | 再帰する戻り値の別名を有限回で要約し、上限超過を診断する。 | [initialized_alias_flow_tests.rs](../../nepl-core/src/resource/initialized_alias_flow_tests.rs) で再帰に伴うオフセットの増加を検査した。戻り値の別名解析は上限を超えると `resource.raw.alias_limit` を返す。他の要約の停止条件を調べる。 |
+| D06 | 検証済み | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で実際の非 Copy 要素の移動、再初期化、解放を照合した。[move_check.n.md](../../tests/compiler/move_check.n.md) で分岐後の診断を区別し、[region_release.n.md](../../tests/compiler/region_release.n.md) で最後の読み出し後の解放だけを受理した。 |
 
 ### E　コンパイルと実行
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| E01 | 一部対応 | 通常のプログラムの初回コンパイルを 500 ms 未満にする。 | レビューの JSON は 3,991 ms。str_slice の別名探索を短縮した。release 版 Wasm の同一入力で再測定する。 |
+| E01 | 一部対応 | 通常のプログラムの初回コンパイルを 500 ms 未満にする。 | Web 版の新規セッションで各 3 回コンパイルした。中央値は `str_slice` が 1,738 ms から 1,223 ms、`json_escape` が 2,576 ms から 2,367 ms に変化した。JSON の測定範囲は重なる。初期化の要約に要する時間をさらに調べる。 |
 | E02 | 一部対応 | 同一セッションの最小編集を 10 ms 未満にする。 | レビューでは演算単体で 5.22 ms、core/math で 72.14 ms。同じ本文の再取得を除き、読み込みと型検査を減らす。 |
 | E03 | 未判定 | 公開オーバーロードの追加時に .neplmeta の候補を再計算する。 | [doc/neplg2/compiler_performance_cache_design.md](../../doc/neplg2/compiler_performance_cache_design.md) に沿い、非公開関数の編集と区別して、キャッシュなしの選択と比較する。 |
 | E04 | 未判定 | 本体、依存する要約、検査規則の変更で .neplproof を無効化する。 | ResourceSummaryProofArtifactHeader とキャッシュを使わない診断の一致を調べる。 |

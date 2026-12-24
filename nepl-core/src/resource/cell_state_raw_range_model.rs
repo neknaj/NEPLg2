@@ -2,7 +2,7 @@ use crate::types::TypeId;
 
 use super::model::Place;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct InitializedRawByteRange {
     pub(super) address: Place,
     pub(super) count: Place,
@@ -10,7 +10,9 @@ pub(super) struct InitializedRawByteRange {
     pub(super) ty: TypeId,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub(super) enum InitializedRawRangeUnit {
     Bytes,
     Elements { stride: usize },

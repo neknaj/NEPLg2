@@ -22,6 +22,8 @@ mod cell_state_raw_range_cover;
 #[cfg(test)]
 mod cell_state_raw_range_cover_tests;
 mod cell_state_raw_range_merge;
+#[cfg(test)]
+mod cell_state_raw_range_merge_tests;
 mod cell_state_raw_range_model;
 mod cell_state_raw_range_offset;
 mod cell_state_raw_range_value;
@@ -239,6 +241,7 @@ mod initialized_alias_flow_projection;
 mod initialized_alias_flow_raw;
 mod initialized_alias_flow_value_cache;
 mod initialized_alias_flow_value_projection;
+mod initialized_alias_groups;
 mod initialized_alias_host_size;
 mod initialized_alias_i32;
 mod initialized_alias_i32_bounds;

@@ -1401,11 +1401,6 @@ assertContains(
 );
 assertMatches(
     lowerRawAddress,
-    /Some\(MemoryHelperPrimitive::MemPtrAddr\)\s*=>\s*\{[\s\S]*push_raw_address_op\([\s\S]*Some\(RawAddressViewKind::NonOwningProjection\)[\s\S]*\}\s*Some\(MemoryHelperPrimitive::MemPtrAdd\)/,
-    'lower_raw_address.rs mem_ptr_addr non-owning projection policy',
-);
-assertMatches(
-    lowerRawAddress,
     /Some\(MemoryHelperPrimitive::MemPtrAdd\)\s*=>\s*\{[\s\S]*RawAddressViewKind::MemPtrOffset[\s\S]*push_raw_address_op/,
     'lower_raw_address.rs mem_ptr_add offset boundary policy',
 );

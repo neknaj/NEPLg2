@@ -1,4 +1,4 @@
-use alloc::vec::Vec;
+use alloc::vec;
 
 use crate::hir::{HirExpr, HirExprKind};
 
@@ -12,6 +12,9 @@ pub(super) fn resource_condition_fact(
     ctx: &LoweringContext,
 ) -> Option<ResourceConditionFact> {
     let cond = condition_value_expr(cond)?;
+    if let HirExprKind::LiteralBool(value) = &cond.kind {
+        return Some(ResourceConditionFact::Constant(*value));
+    }
     let HirExprKind::Call { callee, args } = &cond.kind else {
         return None;
     };
@@ -20,31 +23,23 @@ pub(super) fn resource_condition_fact(
         return None;
     };
     if let Some(boolean) = BooleanPrimitive::from_base_name(comparison) {
-        let fact = match boolean {
-            BooleanPrimitive::Or => ResourceConditionFact::Any,
-            BooleanPrimitive::And => ResourceConditionFact::All,
-        };
-        return binary_condition_fact(left, right, ctx, fact);
+        let left = resource_condition_fact(left, ctx);
+        let right = resource_condition_fact(right, ctx);
+        if left.is_none() && right.is_none() {
+            return None;
+        }
+        let facts = vec![
+            left.unwrap_or(ResourceConditionFact::Unknown),
+            right.unwrap_or(ResourceConditionFact::Unknown),
+        ];
+        return Some(match boolean {
+            BooleanPrimitive::Or => ResourceConditionFact::Any(facts),
+            BooleanPrimitive::And => ResourceConditionFact::All(facts),
+        });
     }
     let comparison = I32ComparisonPrimitive::from_base_name(comparison)?;
     comparison_value_condition_fact(comparison, left, right, ctx)
         .or_else(|| relation_condition_fact(left, right, ctx, comparison.relation_op()))
-}
-
-fn binary_condition_fact(
-    left: &HirExpr,
-    right: &HirExpr,
-    ctx: &LoweringContext,
-    fact: fn(Vec<ResourceConditionFact>) -> ResourceConditionFact,
-) -> Option<ResourceConditionFact> {
-    let mut facts = Vec::new();
-    if let Some(left) = resource_condition_fact(left, ctx) {
-        facts.push(left);
-    }
-    if let Some(right) = resource_condition_fact(right, ctx) {
-        facts.push(right);
-    }
-    (!facts.is_empty()).then(|| fact(facts))
 }
 
 fn zero_comparison_fact(

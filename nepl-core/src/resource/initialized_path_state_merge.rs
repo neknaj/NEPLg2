@@ -37,7 +37,7 @@ pub(super) fn merge_resource_check_states(
         .iter()
         .map(|state| &state.variant_initializations)
         .collect::<Vec<_>>();
-    let merged_raw_aliases = RawCellAddressAliases::merge_path_refs(&alias_paths);
+    let merged_raw_aliases = RawCellAddressAliases::merge_initialized_path_refs(&alias_paths);
     ResourceCheckState {
         cells: CellTable::merge_path_refs_with_raw_aliases(
             &cell_paths,

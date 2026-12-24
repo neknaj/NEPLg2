@@ -347,6 +347,7 @@ fn i32_scalar_condition_fact_may_affect_parameter_summary(fact: &ResourceConditi
         | ResourceConditionFact::Negative { .. }
         | ResourceConditionFact::NonNegative { .. }
         | ResourceConditionFact::I32Relation { .. } => true,
+        ResourceConditionFact::Constant(_) | ResourceConditionFact::Unknown => false,
         ResourceConditionFact::Any(facts) | ResourceConditionFact::All(facts) => facts
             .iter()
             .any(i32_scalar_condition_fact_may_affect_parameter_summary),

@@ -11,7 +11,13 @@ use super::summary_dependency::{
 };
 use super::summary_worklist_order::initial_summary_order;
 
-/// Resource summary 固定点計算で、変更された callee から caller を再投入する worklist。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SummaryLimit {
+    pub(super) function_index: usize,
+    pub(super) recomputations: usize,
+}
+
+/// 呼び出し先の解析結果が変化したときに、呼び出し元を再計算する。
 ///
 /// 共有 `ResourceSummaryDependencyGraph` から作る経路では `dependents` を借用し、旧 API
 /// から作る経路では同じ型で owned dependents を保持する。これにより、summary kind ごとに
@@ -134,19 +140,39 @@ impl<'a> SummaryWorklist<'a> {
         }
     }
 
-    pub(super) fn pop(&mut self) -> Option<usize> {
-        if self.recomputations >= self.max_recomputations {
-            assert!(
-                self.pending.is_empty(),
-                "resource summary fixed-point convergence limit reached with pending functions"
-            );
-            return None;
+    /// 関数ごとに複数の情報を段階的に更新する解析では、更新のたびに
+    /// 依存する関数を再検査する余地を確保する。実際の再投入は変更時に限る。
+    pub(super) fn reserve_propagation(&mut self, updates: impl Fn(usize) -> usize) {
+        let mut visits = self.pending.len();
+        for (index, dependents) in self.dependents.iter().enumerate() {
+            if self.relevant[index] {
+                let count = dependents.iter().filter(|&&caller| self.relevant[caller]).count();
+                visits = visits.saturating_add(count.saturating_mul(updates(index)));
+            }
         }
-        let index = self.pending.pop_front()?;
+        self.max_recomputations = self.max_recomputations.max(visits);
+    }
+
+    pub(super) fn pop(&mut self) -> Option<usize> {
+        self.try_pop()
+            .expect("resource summary fixed-point convergence limit reached with pending functions")
+    }
+
+    pub(super) fn try_pop(&mut self) -> Result<Option<usize>, SummaryLimit> {
+        let Some(&index) = self.pending.front() else {
+            return Ok(None);
+        };
+        if self.recomputations >= self.max_recomputations {
+            return Err(SummaryLimit {
+                function_index: index,
+                recomputations: self.recomputations,
+            });
+        }
+        self.pending.pop_front();
         self.queued[index] = false;
         self.recomputed[index] = true;
         self.recomputations += 1;
-        Some(index)
+        Ok(Some(index))
     }
 
     pub(super) fn notify_changed(&mut self, function_index: usize) {

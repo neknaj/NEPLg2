@@ -53,6 +53,98 @@ fn resource_check_state_with_result_variant(index: usize, result: &Place) -> Res
 }
 
 #[test]
+fn path_merge_proves_only_common_addresses_but_keeps_possible_release_sources() {
+    let types = TypeCtx::new();
+    let ty = types.i32();
+    let left = Place::local(String::from("left"), ty);
+    let right = Place::local(String::from("right"), ty);
+    let output = Place::temporary(super::super::model::ResourceId(3), ty);
+    let copy = Place::temporary(super::super::model::ResourceId(4), ty);
+    let mut states = vec![empty_resource_check_state(), empty_resource_check_state()];
+    for (state, source) in states.iter_mut().zip([&left, &right]) {
+        state
+            .raw_aliases
+            .copy_explicit_raw_address_alias(source, &output);
+        state
+            .raw_aliases
+            .copy_explicit_raw_address_alias(&output, &copy);
+        state.cells.mark_initialized_raw_byte_range(
+            &left,
+            &Place::i32_constant(4, ty),
+            super::super::cell_state_raw_range::InitializedRawRangeUnit::Bytes,
+            ty,
+        );
+    }
+    for _ in 0..2 {
+        let merged = merge_resource_check_states(&states);
+        let mut aliases = merged.raw_aliases;
+        let address = aliases.canonicalize(&output);
+        assert!(!merged
+            .cells
+            .raw_cell_initialized_by_byte_range(&address, ty, &aliases, &types));
+        assert!(merged
+            .cells
+            .raw_cell_initialized_by_byte_range(&left, ty, &aliases, &types));
+        assert_eq!(address, aliases.canonicalize(&copy));
+        assert!(!aliases.aliases_for(&left).contains(&right));
+        assert!(!aliases.aliases_for(&copy).contains(&left));
+        let saved = Place::local(String::from("saved"), ty);
+        aliases.copy_alias_if_tracked(&copy, &saved);
+        aliases.clear(&output);
+        let sources = aliases.possible_aliases_for(&saved);
+        assert!(sources.contains(&left));
+        assert!(sources.contains(&right));
+        assert!(!sources.contains(&output));
+        assert!(!aliases.aliases_for(&saved).contains(&right));
+        aliases.clear(&saved);
+        assert_eq!(aliases.possible_aliases_for(&saved), vec![saved]);
+        states.reverse();
+    }
+}
+
+#[test]
+fn release_invalidates_only_the_ranges_reachable_through_a_possible_alias() {
+    use super::super::cell_state_raw_range::InitializedRawRangeUnit::Bytes;
+    use super::super::place_utils::raw_memory_cell_place;
+    use super::super::raw_cell_lifecycle::RawCellLifecycleEvent;
+    let types = TypeCtx::new();
+    let ty = types.i32();
+    let left = Place::local(String::from("left"), ty);
+    let right = Place::local(String::from("right"), ty);
+    let unrelated = Place::local(String::from("unrelated"), ty);
+    let choice = Place::local(String::from("choice"), ty);
+    let mut states = vec![empty_resource_check_state(), empty_resource_check_state()];
+    for (state, source) in states.iter_mut().zip([&left, &right]) {
+        state.raw_aliases.copy_explicit_raw_address_alias(source, &choice);
+        for address in [&left, &right, &unrelated] {
+            state.cells.mark_owned_raw_storage_root(address);
+            state.cells.mark_initialized(&raw_memory_cell_place(address, ty));
+            state.cells.mark_initialized_raw_byte_range(address, &Place::i32_constant(4, ty), Bytes, ty);
+        }
+    }
+
+    for event in [
+        RawCellLifecycleEvent::ReleaseStorage { address: &choice },
+        RawCellLifecycleEvent::DiscardCellsUnderAddress { address: &choice },
+        RawCellLifecycleEvent::ReallocSuccessTransfer {
+            source: &choice,
+            result: &Place::local(String::from("replacement"), ty),
+            collection_managed_non_copy_cells: &[],
+        },
+    ] {
+        let mut state = merge_resource_check_states(&states);
+        state.cells.apply_raw_cell_lifecycle_event(event, &mut state.raw_aliases, &types);
+        for address in [&left, &right] {
+            assert!(!state.cells.raw_cell_initialized_by_byte_range(address, ty, &state.raw_aliases, &types));
+            assert_eq!(state.cells.availability_state(&raw_memory_cell_place(address, ty)), CellState::MaybeMoved);
+            assert!(state.cells.owns_raw_storage_under(address));
+        }
+        assert!(state.cells.raw_cell_initialized_by_byte_range(&unrelated, ty, &state.raw_aliases, &types));
+        assert_eq!(state.cells.availability_state(&raw_memory_cell_place(&unrelated, ty)), CellState::Initialized(ty));
+    }
+}
+
+#[test]
 fn path_alternatives_merge_to_single_state_after_precision_budget() {
     let alternatives = (0..=MAX_PATH_SENSITIVE_ALTERNATIVES)
         .map(resource_check_state_with_function_alias)

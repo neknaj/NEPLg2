@@ -21,7 +21,7 @@ pub(super) fn collect_param_initialized_raw_cells(
                 continue;
             }
             let holds_raw_address = raw_aliases.value_is_known_raw_address(&entry.place);
-            for cell_alias in raw_aliases.aliases_for(&entry.place) {
+            for cell_alias in raw_aliases.cell_aliases_for(&entry.place) {
                 for param_alias in &param_aliases {
                     let Some(suffix) = raw_cell_suffix_after_address(&cell_alias, param_alias)
                     else {

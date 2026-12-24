@@ -130,7 +130,8 @@ fn owner_value_condition(
             }
             Some(OwnerValueCondition::Any(conditions))
         }
-        (ResourceConditionFact::EqZero { .. }, _)
+        (ResourceConditionFact::Constant(_) | ResourceConditionFact::Unknown, _)
+        | (ResourceConditionFact::EqZero { .. }, _)
         | (ResourceConditionFact::NeZero { .. }, _)
         | (ResourceConditionFact::Positive { .. }, _)
         | (ResourceConditionFact::NonPositive { .. }, _)

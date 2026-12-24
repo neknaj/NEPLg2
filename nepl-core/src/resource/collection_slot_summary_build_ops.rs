@@ -3,7 +3,6 @@ extern crate alloc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::types::TypeKind;
 
 use super::collection_slot_payload_tracking::{
     collection_slot_lifecycle_event_needs_tracking, collection_slot_payload_type_needs_tracking,
@@ -696,10 +695,7 @@ fn summary_state_to_resource_state(state: CollectionSlotSummaryBuildState) -> Re
 }
 
 fn summary_place_is_never(engine: &ResourceCheckEngine<'_>, place: &super::model::Place) -> bool {
-    matches!(
-        engine.types.get_ref(engine.types.resolve_id(place.ty)),
-        TypeKind::Never
-    )
+    engine.place_is_never(place)
 }
 
 fn op_contains_transform_range_marker(op: &ResourceOp) -> bool {

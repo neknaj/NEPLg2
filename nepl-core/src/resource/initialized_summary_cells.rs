@@ -29,7 +29,7 @@ pub(super) fn collect_return_initialized_raw_cells(
                 },
             );
         }
-        for cell_alias in raw_aliases.aliases_for(&entry.place) {
+        for cell_alias in raw_aliases.cell_aliases_for(&entry.place) {
             for return_alias in &return_aliases {
                 let Some(suffix) = raw_cell_suffix_after_address(&cell_alias, return_alias) else {
                     continue;

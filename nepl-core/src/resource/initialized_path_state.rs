@@ -13,7 +13,8 @@ use super::initialized_path_state_merge::{
     dedup_resource_check_states, merge_resource_check_states,
 };
 use super::initialized_summary_engine::summary_check_engine;
-use super::model::{Place, ResourceOp};
+use super::model::{CellState, Place, ResourceOp};
+use super::report::ResourceCheckDiagnostic;
 use super::raw_realloc::PendingRawReallocs;
 use super::{
     drop_point_path::ResourceDropPointPath,
@@ -64,14 +65,8 @@ pub(super) fn path_states_need_replay(states: &[ResourceCheckState]) -> bool {
     let Some(first) = states.first() else {
         return false;
     };
-    // Path replay は、各 feasible path に閉じた proof state を後続 operation に渡す
-    // ための精密化である。CellTable と RawCellAddressAliases も単なる診断補助では
-    // なく、branch/match が作った戻り値の initialized fact、raw-cell の到達性、
-    // i32 の値・比較関係を保持する。merged state は安全側へ畳めるが、そのまま
-    // 後続の cleanup、return、collection slot proof を実行すると、path ごとには
-    // 初期化済み・範囲証明済みだった値を MaybeMoved/Uninit 扱いしてしまう。
-    // そのため、表のどれかに差分が残る場合は、上限付き alternatives として
-    // 後続 operation を再実行する。
+    // 分岐の結果と初期化範囲の対応は、状態を統合すると失われることがある。
+    // 状態が異なる経路では、要素の移動と解放を経路ごとに検査する。
     states.iter().skip(1).any(|state| {
         state.cells != first.cells
             || state.collection_slots != first.collection_slots
@@ -172,7 +167,7 @@ fn loop_states_have_resource_replay_relevant_difference(states: &[ResourceCheckS
         state.collection_slots != first.collection_slots
             || !state
                 .raw_aliases
-                .raw_address_union_facts_equal(&first.raw_aliases)
+                .raw_address_groups_equal(&first.raw_aliases)
             || state.function_aliases != first.function_aliases
             || state.pending_reallocs != first.pending_reallocs
             || !state
@@ -231,14 +226,10 @@ impl ResourcePathAlternatives {
         if states.len() > MAX_PATH_SENSITIVE_ALTERNATIVES {
             dedup_resource_check_states(&mut states);
         }
-        // 空の候補集合は、既存の path-sensitive replay が全候補を棄却した
-        // 結果として使われる。単に path-sensitive refinement が存在しない
-        // 場合は、呼び出し元で `None` のままにして直線状態を保持する。
+        // 空集合はすべての経路が到達不能であることを表す。
+        // 経路を分ける必要がない場合は None に保つ。
         if states.len() > MAX_PATH_SENSITIVE_ALTERNATIVES {
-            // 分岐ごとの replay は診断位置を細かく保つための精密化であり、
-            // 安全性そのものは merge lattice で保守的に表現できる。上限を
-            // 超えた場合は全候補を一つの merged state に畳み、探索空間が
-            // 後続 operation ごとに指数的に増え続けることを防ぐ。
+            // 経路数が上限を超えた場合は、全経路で保証できる初期化状態を使う。
             states = vec![merge_resource_check_states(&states)];
         }
         Self::Feasible(states)
@@ -318,6 +309,7 @@ impl ResourcePathAlternatives {
 impl ResourceCheckEngine<'_> {
     pub(super) fn advance_path_alternatives_after_op(
         &mut self,
+        entry_cells: &CellTable,
         alternatives: Vec<ResourceCheckState>,
         op: &ResourceOp,
         path: ResourceDropPointPath,
@@ -338,6 +330,26 @@ impl ResourceCheckEngine<'_> {
             match core::mem::take(&mut path_engine.path_alternatives).into_feasible_states() {
                 Some(path_alternatives) => out.extend(path_alternatives),
                 None => out.push(state),
+            }
+            // 失敗した経路だけでは、全経路で値が移動済みかを判定できない。
+            // この操作が直接参照する値には、操作前の合流点での状態を用いる。
+            for diagnostic in &mut path_engine.diagnostics {
+                let ResourceCheckDiagnostic::CellUnavailable { place, state, .. } = diagnostic else {
+                    continue;
+                };
+                let operand = match op {
+                    ResourceOp::Read { source, .. }
+                    | ResourceOp::Borrow { source, .. }
+                    | ResourceOp::Move { source, .. } => source,
+                    _ => continue,
+                };
+                if *state == CellState::Moved
+                    && place == operand
+                    && entry_cells.availability_state_with_types(self.types, place)
+                        == CellState::MaybeMoved
+                {
+                    *state = CellState::MaybeMoved;
+                }
             }
             self.absorb_path_engine_output(path_engine);
         }
