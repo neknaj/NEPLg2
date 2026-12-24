@@ -72,7 +72,7 @@
 | C03 | 未着手 | Vec の内部から公開モジュールを読み戻す循環を解く。 | vec/sort/common が vec を参照する。12 モジュールの相互依存と単独 import 後の動作を再検査する。 |
 | C04 | 未着手 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | 実装方針の調査では alloc/gui の通常モジュールから std への参照が 125 件。フレームの要求を std/gui に分離する。 |
 | C05 | 未着手 | 診断文の生成を alloc で完結させ、出力先を std が選ぶ。 | 実装方針の調査で見つかった条件付き import を確認し、ホストのない構成で診断文を比較する。 |
-| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 |
+| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 |
 | C07 | 一部対応 | JSON と HTML で日本語、結合文字、補助平面の文字を保持する。 | `stdlib/alloc/string/escape.nepl` の試作で AあB の 5 バイトを確認した。ライブラリの回帰テストへ組み込む。 |
 | C08 | 一部対応 | JSON の全出力経路で U+0000〜U+001F をエスケープする。 | 引用後に JSON.parse で 32 文字を復元した。[stdlib/nm/json_escape.nepl](../../stdlib/nm/json_escape.nepl) と通常の JSON 出力の統一が残る。 |
 | C09 | 未着手 | JsonValue::Bool の値を bool に限定する。 | [stdlib/alloc/encoding/json/types.nepl](../../stdlib/alloc/encoding/json/types.nepl) の Bool 2 を拒否し、真偽両方の構築、コピー、読み出し、直列化を検査する。 |
@@ -108,7 +108,7 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| F01 | 一部対応 | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | [nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で 3 例 80 トークンが一致した。無効なエスケープに対する診断を照合する。 |
+| F01 | 一部対応 | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | `ffafb68eb`。[nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で 3 例 80 トークンが一致した。無効なエスケープに対する診断を照合する。 |
 | F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | pipe_overload.n.md と type_wildcards.n.md の 18 例で 4 例を誤って拒否し 6 例を誤って受理した。[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例では 7 例を誤って拒否し 2 例を誤って受理した。選んだ定義と実行結果は未照合である。 |
 | F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) の 14 例で 8 例の判定が異なる。正しい第 1 例と拒否すべき 7 例を調べる。 |
 | F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例中、循環、可変変数依存、移動後の再利用の 3 例を誤って受理した。 |
@@ -149,3 +149,9 @@ node nodesrc/implementation_progress.cts --json
 ```
 
 HTML は一つのファイルで閲覧できる。左欄の行は分野、列は項目番号を示す。マスを選択すると該当する行と判定の根拠を表示する。状態や分野で絞り込んでも全体の分母は一定に保つ。再生成時に [Issue 台帳](../../issues/README.md)の各ファイルから従来の集計も更新する。根拠のファイルへのリンクには、HTML の出力先からの相対パスを用いる。
+
+`node nodesrc/implementation_progress.cts --serve` は HTML を生成し、[この PC の進捗ページ](http://127.0.0.1:4173/)を配信する。配信対象は進捗ページと、生成時に根拠として指定したリポジトリ内のファイルに限る。配信中に `--html tmp/implementation_progress.html` で再生成すると、ページの再読み込みで更新内容を確認できる。
+
+左欄に HTML の生成日時、生成時の HEAD のコミット日時とハッシュ、未コミットの変更の有無を表示する。日時はすべて日本時間（JST）である。各項目の「実装」は根拠に明記したコミット、「判定」は判定表の状態や根拠を変更したコミット、「登録」は項目を追加したコミットを示す。いずれも Git のコミット日時を用いる。テストを実行した時刻は推定しない。
+
+「更新順」は未コミットの項目に続き、実装と判定のうち直近のコミットが新しい順に項目を表示する。登録の記録しかない項目の日時欄は「—」とし、詳細欄に登録日時を表示する。短縮ハッシュを選択すると、コミットの件名と完全なハッシュを確認できる。

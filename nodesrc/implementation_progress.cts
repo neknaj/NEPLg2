@@ -3,6 +3,7 @@ const fs: typeof import("node:fs") = require("node:fs");
 const path: typeof import("node:path") = require("node:path");
 const { parseArgs }: typeof import("node:util") = require("node:util");
 const { buildIndex, checkIssues } = require("./issues.js");
+const { progressHistory } = require("./implementation_history.cts");
 const root = path.resolve(__dirname, "..");
 const documentPath = path.join(root, "doc/neplg2/implementation_progress.md");
 const start = "<!-- progress:start -->";
@@ -108,7 +109,7 @@ function refresh(source: string, report: Report) {
     return source.slice(0, source.indexOf(start)) + summary(report) + source.slice(source.indexOf(end) + end.length);
 }
 
-function renderHtml(template: string, report: Report, target?: string) {
+function renderHtml(template: string, report: Report, target?: string, history = progressHistory(report.items)) {
     const marker = "<!-- REPORT -->";
     if (template.split(marker).length !== 2) throw Error("HTML の挿入位置が不明である。");
     // 文書に HTML の終了タグや置換文字列が含まれる場合も、本文をデータとして扱う。
@@ -121,21 +122,24 @@ function renderHtml(template: string, report: Report, target?: string) {
     const items = report.items.map(item => {
         const files: Record<string, string> = {};
         if (target) {
-            for (const [, file] of item.evidence.matchAll(/\]\(\.\.\/\.\.\/([\w./-]+)\)/g)) {
-                const url = href(file);
+            for (const [, file] of item.evidence.matchAll(/\]\((\.\.?\/[\w./-]+)\)/g)) {
+                const url = href(path.resolve(path.dirname(documentPath), file));
                 if (url) files[file] = url;
             }
         }
-        return { ...item, files };
+        return { ...item, files, ...history.records[item.id] };
     });
     const unresolved = report.legacy.unresolved.map(item =>
         ({ ...item, href: href("issues/items/" + item.id + ".md") }));
     const legacy = { ...report.legacy, unresolved };
-    return template.replace(marker, () => JSON.stringify({ ...report, items, legacy }).replaceAll("<", "\\u003c"));
+    const { generated, head, dirty } = history;
+    return template.replace(marker, () =>
+        JSON.stringify({ ...report, items, legacy, generated, head, dirty }).replaceAll("<", "\\u003c"));
 }
 
 function main() {
     const { values } = parseArgs({ options: {
+        serve: { type: "boolean" },
         write: { type: "boolean" }, check: { type: "boolean" }, json: { type: "boolean" }, html: { type: "string" },
     } });
     if (Object.keys(values).length > 1) throw Error("出力方法を一つ指定する。");
@@ -150,20 +154,24 @@ function main() {
         if (updated !== source) fs.writeFileSync(documentPath, raw.includes("\r\n") ? updated.replaceAll("\n", "\r\n") : updated);
     } else if (values.check) {
         if (updated !== source) throw Error("集計が古い。--write で更新する。");
-        for (const [, link] of source.matchAll(/\]\((\.\.\/[^)]+)\)/g)) {
+        for (const [, link] of source.matchAll(/\]\((\.\.?\/[^)]+)\)/g)) {
             if (!fs.existsSync(path.resolve(path.dirname(documentPath), link))) throw Error("参照先がない。 " + link);
         }
     } else if (values.json) {
         console.log(JSON.stringify(report, null, 2));
         return;
-    } else if (values.html !== undefined) {
-        const target = path.resolve(values.html);
+    } else if (values.html !== undefined || values.serve) {
+        const target = values.serve ? path.join(root, "tmp", "implementation_progress.html") : path.resolve(values.html!);
         if (!target.endsWith(".html") || target === path.join(__dirname, "implementation_progress.html")) {
             throw Error("出力先には別の .html ファイルを指定する。");
         }
         const template = fs.readFileSync(path.join(__dirname, "implementation_progress.html"), "utf8");
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, renderHtml(template, report, target));
+        if (values.serve) {
+            require("./implementation_progress_server.cts").serveProgress();
+            return;
+        }
     }
     console.log(summary(report));
 }

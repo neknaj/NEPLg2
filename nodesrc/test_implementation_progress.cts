@@ -48,3 +48,88 @@ test("Issue の件名を HTML や置換パターンとして解釈しない", ()
     assert.ok(!data.includes("<"));
     assert.equal(JSON.parse(data).legacy.unresolved[0].title, title);
 });
+
+const { progressHistory, timestamp } = require("./implementation_history.cts");
+
+test("コミット時刻と HTML の生成時刻を独立に JST で表示する", () => {
+    assert.equal(timestamp(new Date("2026-12-24T14:59:59Z")), "2026-12-24T23:59:59+09:00");
+    assert.equal(timestamp(new Date("2026-12-24T15:00:00Z")), "2026-12-25T00:00:00+09:00");
+    const before = "1".repeat(40), initial = "2".repeat(40), last = "3".repeat(40);
+    const read = (args: string[]) => {
+        if (args[0] === "show" && args.includes("HEAD")) return last + " 3600 update";
+        if (args[0] === "show") return before + " 0 original";
+        if (args[0] === "status") return " M doc/neplg2/implementation_progress.md";
+        if (args[0] === "diff") return "-| A02 | old\n+| A02 | new";
+        if (args[0] === "log") return [
+            last + " 3600 update", "-| A02 | old", "+| A02 | new",
+            initial + " 60 first", "+| A01 | new", "+| A02 | old",
+        ].join("\n");
+        throw Error(args.join(" "));
+    };
+    const rows = [{ id: "A01", evidence: "`111111111`" }, { id: "A02", evidence: "未確認" }];
+    const history = progressHistory(rows, read, new Date("2026-12-25T15:20:13Z"));
+    assert.equal(history.generated, "2026-12-26T00:20:13+09:00");
+    assert.equal(history.head.hash, last);
+    assert.equal(history.head.at, "1970-01-01T10:00:00+09:00");
+    assert.equal(history.dirty, true);
+    assert.equal(history.records.A01.pending, false);
+    assert.equal(history.records.A01.entries[0].kind, "実装");
+    assert.equal(history.records.A01.entries[0].hash, before);
+    assert.equal(history.records.A01.entries[1].kind, "登録");
+    assert.equal(history.records.A02.pending, true);
+    assert.equal(history.records.A02.entries[0].kind, "判定");
+    assert.equal(history.records.A02.entries[0].hash, last);
+});
+
+test("Git の履歴がないときは生成日時だけを表示し、コミットを推定しない", () => {
+    const report = reportFor(source, issues);
+    const history = progressHistory(report.items, () => null, new Date(0));
+    const data = JSON.parse(renderHtml("<!-- REPORT -->", report, undefined, history));
+    assert.equal(data.head, null);
+    assert.equal(data.dirty, null);
+    assert.equal(data.generated, "1970-01-01T09:00:00+09:00");
+    assert.deepEqual(data.items[0].entries, []);
+});
+
+test("コミット件名に含まれる HTML をデータとして保持する", () => {
+    const report = reportFor(source, issues);
+    const title = "</script><img src=x>$&";
+    const line = "a".repeat(40) + " 0 " + title;
+    const read = (args: string[]) => args[0] === "show" ? line : "";
+    const history = progressHistory(report.items, read);
+    const data = renderHtml("<!-- REPORT -->", report, undefined, history);
+    assert.ok(!data.includes("<"));
+    assert.equal(JSON.parse(data).head.subject, title);
+});
+
+test("HTTP は進捗表と参照先だけを配信し、再生成した内容を返す", async () => {
+    const { createProgressServer } = require("./implementation_progress_server.cts");
+    const render = (label: string) => '<script type="application/json" id="data">' + JSON.stringify({
+        label, items: [{ files: { test: "../nepl-core/tests/lexer.rs" } }],
+        legacy: { unresolved: [] },
+    }) + '</script>';
+    let html = render("1");
+    const server: import("node:http").Server = createProgressServer(() => html);
+    await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    try {
+        const socket = server.address();
+        assert.ok(socket && typeof socket !== "string");
+        const url = "http://127.0.0.1:" + socket.port;
+        const response = await fetch(url);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        assert.equal(await response.text(), html);
+        html = render("2");
+        assert.equal(await (await fetch(url + "/tmp/implementation_progress.html")).text(), html);
+        const code = await fetch(url + "/nepl-core/tests/lexer.rs");
+        assert.equal(code.status, 200);
+        assert.match(code.headers.get("content-type") || "", /^text\/plain/);
+        assert.equal((await fetch(url + "/Cargo.toml")).status, 404);
+        assert.equal((await fetch(url + "/", { method: "POST" })).status, 405);
+    } finally {
+        server.close();
+    }
+});
