@@ -375,6 +375,7 @@ pub struct EnumVariant {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnumDef {
+    pub is_linear: bool,
     pub doc: Option<String>,
     pub vis: Visibility,
     pub name: Ident,

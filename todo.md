@@ -109,3 +109,5 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - セルフホスト版で `field_update.n.md`、`field_layout.n.md`、`field_escape.n.md` の 70 例を共有する。誤受理 37 例と組み込み命令の誤拒否を解消し、拒否理由と実行時の境界検査を確認する。
 - `@get`、`@get_ref`、`@put` の型を式の使用位置で検査し、実行時のフィールド選択が成立しない場合に型診断を提示する。
 - フォントの解析テストを小さな入力に分割し、`alloc/gui` だけで輪郭から画素を生成する経路を検証する。同じ字形の反復と新しい字形の追加を分け、キャッシュの上限と出力の一致を調べる。
+- セルフホスト版で `linear enum` の型情報と所有権の移動を検査する。`tests/compiler/linear.n.md` の誤受理 30 例と誤拒否 5 例を解消し、診断位置と実行結果を照合する。
+- `StreamWriter` で部分書き込み後のエラー時に未出力分だけを保持し、未処理のエラーと出力先を検出する。利用例をパイプと型から選択する関数に移行する。

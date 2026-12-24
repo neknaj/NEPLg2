@@ -35311,6 +35311,7 @@ fn register_storage_result(types: &mut TypeCtx, ok_ty: TypeId, err_ty: TypeId) -
     types.register_named(
         "StorageResult".to_string(),
         TypeKind::Enum {
+            is_linear: false,
             name: "StorageResult".to_string(),
             type_params: vec![],
             variants: vec![

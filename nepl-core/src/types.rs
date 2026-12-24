@@ -124,6 +124,7 @@ pub enum TypeKind {
     Never,
     Named(String),
     Enum {
+        is_linear: bool,
         name: String,
         type_params: Vec<TypeId>, // TypeId(Var)
         variants: Vec<EnumVariantInfo>,
@@ -644,11 +645,12 @@ impl TypeCtx {
         let mut hash = NominalDefinitionHasher::new("neplg2-nominal-definition-surface-v1");
         match kind {
             TypeKind::Enum {
+                is_linear,
                 type_params,
                 variants,
                 ..
             } => {
-                hash.write_str("enum");
+                hash.write_str(if *is_linear { "linear enum" } else { "enum" });
                 self.hash_nominal_type_list(&mut hash, type_params)?;
                 hash.write_usize(variants.len());
                 for variant in variants {
@@ -1197,12 +1199,14 @@ impl TypeCtx {
             }
             (
                 TypeKind::Enum {
+                    is_linear: a_linear,
                     name: a_name,
                     type_params: a_tps,
                     variants: a_vs,
                     ..
                 },
                 TypeKind::Enum {
+                    is_linear: b_linear,
                     name: b_name,
                     type_params: b_tps,
                     variants: b_vs,
@@ -1210,6 +1214,7 @@ impl TypeCtx {
                 },
             ) => {
                 a_name == b_name
+                    && a_linear == b_linear
                     && a_tps.len() == b_tps.len()
                     && a_vs.len() == b_vs.len()
                     && a_tps
@@ -1244,6 +1249,12 @@ impl TypeCtx {
 
     pub fn set_copy_trait_enabled(&mut self, enabled: bool) {
         self.copy_trait_enabled = enabled;
+    }
+
+    pub fn has_linear_declarations(&self) -> bool {
+        self.named.values().any(|id| {
+            matches!(self.get_ref(*id), TypeKind::Enum { is_linear: true, .. })
+        })
     }
 
     pub fn is_copy_eligible(&self, id: TypeId) -> bool {
@@ -1422,6 +1433,7 @@ impl TypeCtx {
             | TypeKind::Never => true,
             TypeKind::Reference(_, is_mut) => !*is_mut,
             TypeKind::Box(_) => false,
+            TypeKind::Enum { is_linear: true, .. } => false,
             TypeKind::Enum { variants, .. } => variants.iter().all(|v| {
                 v.payload
                     .map(|p| self.is_copy_eligible_inner(p, visiting, mapping, allow_opaque_named))
@@ -1465,6 +1477,7 @@ impl TypeCtx {
                             })
                         }
                     }
+                    TypeKind::Enum { is_linear: true, .. } => false,
                     TypeKind::Enum {
                         type_params,
                         variants,
@@ -1612,12 +1625,14 @@ impl TypeCtx {
             }
             (
                 TypeKind::Enum {
+                    is_linear: la,
                     name: na,
                     type_params: tpa,
                     variants: va,
                     ..
                 },
                 TypeKind::Enum {
+                    is_linear: lb,
                     name: nb,
                     type_params: tpb,
                     variants: vb,
@@ -1625,6 +1640,7 @@ impl TypeCtx {
                 },
             ) => {
                 na == nb
+                    && la == lb
                     && tpa.len() == tpb.len()
                     && va.len() == vb.len()
                     && tpa
@@ -1801,17 +1817,19 @@ impl TypeCtx {
             }
             (
                 TypeKind::Enum {
+                    is_linear: la,
                     name: na,
                     type_params: _,
                     variants: va,
                 },
                 TypeKind::Enum {
+                    is_linear: lb,
                     name: nb,
                     type_params: _,
                     variants: vb,
                 },
             ) => {
-                if na != nb || va.len() != vb.len() {
+                if la != lb || na != nb || va.len() != vb.len() {
                     return Err(UnifyError::Mismatch);
                 }
                 for (a_var, b_var) in va.iter().zip(vb.iter()) {
@@ -2152,6 +2170,7 @@ impl TypeCtx {
             TypeKind::Named(_) => ty,
             TypeKind::Var(_) => ty,
             TypeKind::Enum {
+                is_linear,
                 name,
                 type_params,
                 variants,
@@ -2181,6 +2200,7 @@ impl TypeCtx {
                 }
                 if changed {
                     self.store(TypeKind::Enum {
+                        is_linear,
                         name: name.clone(),
                         type_params: new_tps,
                         variants: new_vars,

@@ -849,6 +849,7 @@ fn i32_return_facts_projection_filter_prunes_impossible_enum_payload_children() 
     let result_ty = types.register_named(
         String::from("Result"),
         TypeKind::Enum {
+            is_linear: false,
             name: String::from("Result"),
             type_params: Vec::new(),
             variants: vec![
@@ -1023,6 +1024,7 @@ fn i32_return_facts_projection_filter_keeps_possible_offset_relation() {
     let result_ty = types.register_named(
         String::from("Result"),
         TypeKind::Enum {
+            is_linear: false,
             name: String::from("Result"),
             type_params: Vec::new(),
             variants: vec![
@@ -1116,6 +1118,7 @@ fn result_i32_i32_type(types: &mut TypeCtx, i32_ty: crate::types::TypeId) -> cra
     types.register_named(
         String::from("Result"),
         TypeKind::Enum {
+            is_linear: false,
             name: String::from("Result"),
             type_params: Vec::new(),
             variants: vec![

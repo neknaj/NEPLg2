@@ -9,14 +9,7 @@ use crate::types::{EnumVariantInfo, TypeId};
 
 use super::struct_shape::StructConstructorShape;
 
-/// Discards have separate storage and ownership, but no source-level name.
-pub(super) fn local_name(name: &str, span: Span) -> String {
-    if name == "_" {
-        alloc::format!("#discard_{}_{}", span.file_id.0, span.start)
-    } else {
-        String::from(name)
-    }
-}
+pub(super) use crate::hir::local_name;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum StructConstructorPolicy {

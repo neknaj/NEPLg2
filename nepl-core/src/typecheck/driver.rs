@@ -551,6 +551,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     });
                 }
                 let enum_kind = TypeKind::Enum {
+                    is_linear: e.is_linear,
                     name: e.name.name.clone(),
                     type_params: tps.clone(),
                     variants: vars.clone(),
@@ -863,8 +864,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     let trait_semantics = TraitSemantics::detect(&traits);
     ctx.set_copy_trait_enabled(trait_semantics.has_any_copy_capability());
 
-    // Process Impls separately or in the same loop?
-    // Doing it here simplifies pending_if logic.
+    let has_linear_declarations = ctx.has_linear_declarations();
     pending_if = None;
     let mut seen_impl_collection_spans = BTreeSet::new();
     for item in &module.root.items {
@@ -953,6 +953,27 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 args: trait_args,
             };
             f_labels.insert(String::from("Self"), target_ty);
+            if has_linear_declarations
+                && (trait_semantics.has_copy_capability(Some(trait_self_ty))
+                    || trait_semantics.has_clone_capability(Some(trait_self_ty))
+                    || trait_semantics.has_drop_capability(Some(trait_self_ty)))
+                && crate::linear::LinearShape::of(&ctx, target_ty).is_some()
+            {
+                diagnostics.push(
+                    type_error(
+                        TypeDiagnosticCode::LinearImplConflict,
+                        format!(
+                            "cannot implement `{}` for linear type `{}`",
+                            trait_name,
+                            crate::diagnostic::type_display::type_name(&ctx, target_ty)
+                        ),
+                        i.target_ty.span(),
+                    )
+                    .with_help("Pass ownership to an explicit operation or return the value. A linear value cannot be copied or dropped implicitly."),
+                );
+                rejected_impl_spans.insert(span_key(i.span));
+                continue;
+            }
             let generic_impl_target = type_contains_unbound_var(&ctx, target_ty);
             if generic_impl_target
                 && !trait_semantics.has_copy_capability(Some(trait_self_ty))

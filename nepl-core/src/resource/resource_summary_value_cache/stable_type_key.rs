@@ -349,6 +349,7 @@ mod tests {
         let result = types.register_named_with_stable_identity(
             "ResultI32".to_string(),
             TypeKind::Enum {
+                is_linear: false,
                 name: "ResultI32".to_string(),
                 type_params: Vec::new(),
                 variants: vec![

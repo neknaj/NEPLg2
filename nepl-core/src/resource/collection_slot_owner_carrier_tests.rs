@@ -60,6 +60,7 @@ fn register_generic_vec(types: &mut TypeCtx) -> TypeId {
     let storage_ty = types.register_named(
         "GenericVecStorage".to_string(),
         TypeKind::Enum {
+            is_linear: false,
             name: "GenericVecStorage".to_string(),
             type_params: vec![value_ty],
             variants: vec![
@@ -119,6 +120,7 @@ fn structural_storage_carrier_owns_collection_slots() {
     let storage_ty = types.register_named(
         "VecStorage".to_string(),
         TypeKind::Enum {
+            is_linear: false,
             name: "VecStorage".to_string(),
             type_params: vec![],
             variants: vec![

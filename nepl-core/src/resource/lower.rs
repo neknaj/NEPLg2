@@ -82,7 +82,7 @@ pub(super) struct LoweringEnvironment<'a> {
 }
 
 impl<'a> LoweringEnvironment<'a> {
-    fn new(module: &'a HirModule, types: &'a TypeCtx) -> Self {
+    pub(super) fn new(module: &'a HirModule, types: &'a TypeCtx) -> Self {
         let drop_calls = DropCallIdentityIndex::new(module);
         let mut function_effects = BTreeMap::new();
         let mut function_effect_ops = BTreeMap::new();
@@ -291,7 +291,7 @@ impl LoweringContext {
     }
 }
 
-fn lower_hir_function_skeleton(
+pub(super) fn lower_hir_function_skeleton(
     function: &HirFunction,
     env: &LoweringEnvironment,
 ) -> ResourceFunction {

@@ -33,6 +33,7 @@ mod function_ref;
 mod generic_call_constraints;
 mod hir_finalize;
 mod hir_visit;
+pub(crate) use hir_visit::visit as visit_function_exprs;
 mod initializers;
 mod indirect_apply;
 mod match_check;

@@ -11,6 +11,22 @@ use crate::resolve::DefId;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId};
 
+/// Discards have separate storage and ownership, but no source-level name.
+pub(crate) fn local_name(name: &str, span: Span) -> String {
+    if name == "_" {
+        alloc::format!("#discard_{}_{}", span.file_id.0, span.start)
+    } else {
+        String::from(name)
+    }
+}
+
+/// Recover the source token for diagnostics without exposing a storage name.
+pub(crate) fn discard_span(local: &str) -> Option<Span> {
+    let (file, offset) = local.strip_prefix("#discard_")?.split_once('_')?;
+    let start = offset.parse::<u32>().ok()?;
+    Some(Span::new(crate::span::FileId(file.parse().ok()?), start, start.checked_add(1)?))
+}
+
 #[derive(Debug, Clone)]
 pub struct HirModule {
     pub functions: Vec<HirFunction>,

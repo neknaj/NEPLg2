@@ -53,6 +53,7 @@ pub mod source_map;
 pub mod target_gate;
 pub mod target_precheck;
 pub mod typecheck;
+mod linear;
 pub mod types;
 pub mod wasm_shared;
 

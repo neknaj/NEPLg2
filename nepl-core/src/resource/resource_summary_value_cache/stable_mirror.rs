@@ -4849,6 +4849,7 @@ mod tests {
         let option = types.register_named_with_stable_identity(
             "Option".to_string(),
             TypeKind::Enum {
+                is_linear: false,
                 name: "Option".to_string(),
                 type_params: vec![option_param],
                 variants: vec![
@@ -4898,6 +4899,7 @@ mod tests {
         let option = types.register_named_with_stable_identity(
             "Option".to_string(),
             TypeKind::Enum {
+                is_linear: false,
                 name: "Option".to_string(),
                 type_params: vec![option_param],
                 variants: vec![

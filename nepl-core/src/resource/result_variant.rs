@@ -55,6 +55,7 @@ mod tests {
         let result_ty = types.register_named(
             "Result".to_string(),
             TypeKind::Enum {
+                is_linear: false,
                 name: "Result".to_string(),
                 type_params: Vec::new(),
                 variants: vec![crate::types::EnumVariantInfo {

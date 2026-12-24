@@ -1549,6 +1549,15 @@ fn run_resource_static_check(
     log_compile_stage_timing("resource_initialized_moves", stage_start);
     stage_recorder.finish("resource_static_initialized_moves", stage_start_ms);
     run_resource_cell_gate(&initialized_moves, types, diagnostics)?;
+    if types.has_linear_declarations() {
+        let stage_start_ms = stage_recorder.start();
+        let errors = crate::resource::check_linear_uses(&resource, types);
+        stage_recorder.finish("resource_static_linear_uses", stage_start_ms);
+        if !errors.is_empty() {
+            diagnostics.extend(errors);
+            return Err(CoreError::from_diagnostics(diagnostics.clone()));
+        }
+    }
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
@@ -4746,7 +4755,15 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let resource_monomorphize = monomorphize::monomorphize(&mut types, resource_tc.module);
+    let mut typed_module = resource_tc.module;
+    if types.has_linear_declarations() {
+        let errors = crate::resource::check_linear_definitions(&mut typed_module, &types);
+        if !errors.is_empty() {
+            diagnostics.extend(errors);
+            return Err(CoreError::from_diagnostics(diagnostics));
+        }
+    }
+    let resource_monomorphize = monomorphize::monomorphize(&mut types, typed_module);
     let mut hir_module = resource_monomorphize.module;
     let resource_unresolved_trait_calls = resource_monomorphize.unresolved_trait_calls;
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]

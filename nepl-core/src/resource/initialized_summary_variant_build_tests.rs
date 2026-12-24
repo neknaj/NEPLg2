@@ -11,6 +11,7 @@ fn variant_summary_gate_accepts_enum_and_enum_apply_returns() {
     let enum_ty = types.register_named(
         String::from("MaybeRaw"),
         TypeKind::Enum {
+            is_linear: false,
             name: String::from("MaybeRaw"),
             type_params: vec![],
             variants: vec![EnumVariantInfo {
@@ -23,6 +24,7 @@ fn variant_summary_gate_accepts_enum_and_enum_apply_returns() {
     let generic_enum = types.register_named(
         String::from("BoxedChoice"),
         TypeKind::Enum {
+            is_linear: false,
             name: String::from("BoxedChoice"),
             type_params: vec![param],
             variants: vec![EnumVariantInfo {

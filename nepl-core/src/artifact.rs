@@ -2861,6 +2861,7 @@ mod tests {
             name: name.into(),
             exported: true,
             surface: PublicSurfaceShape::Enum(PublicEnumSurface {
+                is_linear: false,
                 identity: Some(PublicNominalTypeIdentity {
                     kind: PublicNominalTypeKind::Enum,
                     source_path: "/stdlib/core/data.nepl".into(),

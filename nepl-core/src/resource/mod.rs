@@ -359,6 +359,7 @@ mod initialized_summary_variant_requirement;
 mod initialized_summary_variant_type;
 mod initialized_variant;
 mod initialized_variant_count;
+mod linear;
 mod lower;
 mod lower_aggregate;
 mod lower_aggregate_projection;
@@ -581,6 +582,7 @@ pub use effect_diagnostic::{ResourceEffectBoundaryDiagnostic, ResourceEffectCall
 pub use initialized::{
     check_resource_initialized_moves, check_resource_initialized_moves_with_summary_cache,
 };
+pub(crate) use linear::{check_linear_definitions, check_linear_uses};
 pub use lower::{lower_hir_module, lower_hir_module_skeleton};
 pub use model::{
     AggregateKind, BorrowKind, BorrowState, BorrowStateEntry, CellState, CellStateEntry, EffectOp,

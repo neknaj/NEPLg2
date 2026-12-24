@@ -17,6 +17,7 @@ fn identity_summary_filter_rejects_impossible_recursive_return_projection() {
     let result_ty = types.register_named(
         "Result".to_string(),
         TypeKind::Enum {
+            is_linear: false,
             name: "Result".to_string(),
             type_params: vec![],
             variants: vec![EnumVariantInfo {

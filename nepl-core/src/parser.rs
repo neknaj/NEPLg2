@@ -932,7 +932,12 @@ impl Parser {
             }
             TokenKind::KwPub => match self.peek_kind_at(1) {
                 Some(TokenKind::KwStruct) => self.parse_struct(),
-                Some(TokenKind::KwEnum) => self.parse_enum(),
+                Some(TokenKind::KwEnum) => self.parse_enum(false),
+                Some(TokenKind::Ident(name))
+                    if name == "linear" && matches!(self.peek_kind_at(2), Some(TokenKind::KwEnum)) =>
+                {
+                    self.parse_enum(true)
+                }
                 Some(TokenKind::KwFn) => self.parse_fn(),
                 Some(TokenKind::KwTrait) => self.parse_trait(),
                 Some(TokenKind::KwImpl) => {
@@ -959,7 +964,12 @@ impl Parser {
                 }
             },
             TokenKind::KwStruct => self.parse_struct(),
-            TokenKind::KwEnum => self.parse_enum(),
+            TokenKind::KwEnum => self.parse_enum(false),
+            TokenKind::Ident(name)
+                if name == "linear" && matches!(self.peek_kind_at(1), Some(TokenKind::KwEnum)) =>
+            {
+                self.parse_enum(true)
+            }
             TokenKind::KwFn => self.parse_fn(),
             TokenKind::KwTrait => self.parse_trait(),
             TokenKind::KwImpl => self.parse_impl(),
@@ -1226,8 +1236,11 @@ impl Parser {
         }))
     }
 
-    fn parse_enum(&mut self) -> Option<Stmt> {
+    fn parse_enum(&mut self, is_linear: bool) -> Option<Stmt> {
         let vis = self.parse_visibility();
+        if is_linear {
+            self.next();
+        }
         let _ = self.expect_with_span(&TokenKind::KwEnum)?;
         let (name, nspan) = self.expect_ident()?;
         let type_params = self.parse_generic_params();
@@ -1277,6 +1290,7 @@ impl Parser {
             }
         }
         Some(Stmt::EnumDef(EnumDef {
+            is_linear,
             doc: None,
             vis,
             name: Ident { name, span: nspan },

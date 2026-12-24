@@ -209,6 +209,7 @@ pub struct PublicFieldSurface {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PublicEnumSurface {
+    pub is_linear: bool,
     pub identity: Option<PublicNominalTypeIdentity>,
     pub type_params: Vec<PublicTypeParam>,
     pub variants: Vec<PublicEnumVariantSurface>,
@@ -425,7 +426,7 @@ fn hash_public_surface_shape(hash: &mut u64, shape: &PublicSurfaceShape) {
             );
         }
         PublicSurfaceShape::Enum(surface) => {
-            hash_str(hash, "enum");
+            hash_str(hash, if surface.is_linear { "linear enum" } else { "enum" });
             hash_optional_public_nominal_identity(hash, surface.identity.as_ref());
             hash_public_type_params(hash, &surface.type_params);
             hash_u32(hash, surface.variants.len() as u32);
@@ -1340,11 +1341,12 @@ pub(super) fn public_struct_definition_hash<'a>(
 }
 
 pub(super) fn public_enum_definition_hash<'a>(
+    is_linear: bool,
     type_params: &'a [PublicTypeParam],
     variants: &'a [PublicEnumVariantSurface],
 ) -> Option<u64> {
     let mut hash = PublicNominalDefinitionHasher::new("neplg2-nominal-definition-surface-v1");
-    hash.write_str("enum");
+    hash.write_str(if is_linear { "linear enum" } else { "enum" });
     hash_public_nominal_type_params(&mut hash, type_params)?;
     hash.write_usize(variants.len());
     let mut binders = Vec::from([type_params]);
@@ -1382,6 +1384,7 @@ fn public_struct_surface(ctx: &TypeCtx, info: &StructInfo) -> PublicStructSurfac
 fn public_enum_surface(ctx: &TypeCtx, info: &EnumInfo) -> PublicEnumSurface {
     let (type_params, generics) = public_type_params(ctx, &info.type_params);
     PublicEnumSurface {
+        is_linear: matches!(ctx.get_ref(info.ty), TypeKind::Enum { is_linear: true, .. }),
         identity: public_nominal_type_identity(ctx, info.ty),
         type_params,
         variants: info

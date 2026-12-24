@@ -114,6 +114,7 @@ fn summary_filter_keeps_owner_token_payload_internal_provenance() {
     let result_ty = types.register_named(
         "RegionResult".to_string(),
         TypeKind::Enum {
+            is_linear: false,
             name: "RegionResult".to_string(),
             type_params: vec![],
             variants: vec![

@@ -53,6 +53,7 @@ fn summary_carrier_excludes_enum_backed_owner_storage_carriers() {
     let storage_ty = types.register_named(
         "ByteBuilderStorage".to_string(),
         TypeKind::Enum {
+            is_linear: false,
             name: "ByteBuilderStorage".to_string(),
             type_params: vec![],
             variants: vec![

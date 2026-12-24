@@ -44,6 +44,7 @@ fn owner_carrier_types() -> (TypeCtx, OwnerCarrierTypes) {
     let result_base = types.register_named(
         "Result".to_string(),
         TypeKind::Enum {
+            is_linear: false,
             name: "Result".to_string(),
             type_params: vec![result_ok_param, result_err_param],
             variants: vec![

@@ -111,6 +111,7 @@ pub enum TypeDiagnosticCode {
     CopyImplTargetNotCopy,
     CopyImplRequiresClone,
     DropImplTargetCopy,
+    LinearImplConflict,
     TraitMethodTypeArgsUnsupported,
     TraitMethodNotFound,
     ArgumentArityMismatch,
@@ -206,6 +207,10 @@ pub enum ResourceMoveDiagnosticCode {
     DropMoved,
     DropPossiblyMoved,
     LoopPossiblyMoved,
+    LinearUnconsumed,
+    LinearOverwrite,
+    LinearPattern,
+    LinearStorage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -683,6 +688,19 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     DiagnosticCode::Backend(BackendDiagnosticCode::TraitCallUnresolved),
     DiagnosticCode::Backend(BackendDiagnosticCode::TargetRequiresCli),
     DiagnosticCode::Backend(BackendDiagnosticCode::MaterializedFunctionBodyMissing),
+    DiagnosticCode::Type(TypeDiagnosticCode::LinearImplConflict),
+    DiagnosticCode::Resource(ResourceDiagnosticCode::Move(
+        ResourceMoveDiagnosticCode::LinearUnconsumed,
+    )),
+    DiagnosticCode::Resource(ResourceDiagnosticCode::Move(
+        ResourceMoveDiagnosticCode::LinearOverwrite,
+    )),
+    DiagnosticCode::Resource(ResourceDiagnosticCode::Move(
+        ResourceMoveDiagnosticCode::LinearPattern,
+    )),
+    DiagnosticCode::Resource(ResourceDiagnosticCode::Move(
+        ResourceMoveDiagnosticCode::LinearStorage,
+    )),
 ];
 
 impl DiagnosticCode {
@@ -907,6 +925,7 @@ impl TypeDiagnosticCode {
             TypeDiagnosticCode::CopyImplTargetNotCopy => "type.copy_impl.target_not_copy",
             TypeDiagnosticCode::CopyImplRequiresClone => "type.copy_impl.requires_clone",
             TypeDiagnosticCode::DropImplTargetCopy => "type.drop_impl.target_copy",
+            TypeDiagnosticCode::LinearImplConflict => "type.linear.impl_conflict",
             TypeDiagnosticCode::TraitMethodTypeArgsUnsupported => {
                 "type.trait_method.type_args_unsupported"
             }
@@ -1129,6 +1148,7 @@ impl TypeDiagnosticCode {
                 "copy impl requires clone impl for the same target type"
             }
             TypeDiagnosticCode::DropImplTargetCopy => "drop impl target type is copyable",
+            TypeDiagnosticCode::LinearImplConflict => "a linear value requires explicit consumption",
             TypeDiagnosticCode::TraitMethodTypeArgsUnsupported => {
                 "type arguments are not supported for trait methods yet"
             }
@@ -1363,6 +1383,10 @@ impl ResourceMoveDiagnosticCode {
             ResourceMoveDiagnosticCode::DropMoved => "resource.move.drop_moved",
             ResourceMoveDiagnosticCode::DropPossiblyMoved => "resource.move.drop_possibly_moved",
             ResourceMoveDiagnosticCode::LoopPossiblyMoved => "resource.move.loop_possibly_moved",
+            ResourceMoveDiagnosticCode::LinearUnconsumed => "resource.move.linear_unconsumed",
+            ResourceMoveDiagnosticCode::LinearOverwrite => "resource.move.linear_overwrite",
+            ResourceMoveDiagnosticCode::LinearPattern => "resource.move.linear_pattern",
+            ResourceMoveDiagnosticCode::LinearStorage => "resource.move.linear_storage",
         }
     }
 
@@ -1373,6 +1397,10 @@ impl ResourceMoveDiagnosticCode {
             ResourceMoveDiagnosticCode::DropMoved => "drop of moved value",
             ResourceMoveDiagnosticCode::DropPossiblyMoved => "drop of potentially moved value",
             ResourceMoveDiagnosticCode::LoopPossiblyMoved => "potentially moved value in loop",
+            ResourceMoveDiagnosticCode::LinearUnconsumed => "linear value reaches the end of its scope",
+            ResourceMoveDiagnosticCode::LinearOverwrite => "assignment discards a linear value",
+            ResourceMoveDiagnosticCode::LinearPattern => "pattern discards a linear value",
+            ResourceMoveDiagnosticCode::LinearStorage => "cannot transfer a linear value through unchecked storage",
         }
     }
 }

@@ -3,7 +3,7 @@
 use crate::hir::{HirBody, HirExpr, HirExprKind, HirFunction};
 use alloc::vec::Vec;
 
-pub(super) fn visit(function: &mut HirFunction, f: impl FnMut(&mut HirExpr)) {
+pub(crate) fn visit(function: &mut HirFunction, f: impl FnMut(&mut HirExpr)) {
     let HirBody::Block(block) = &mut function.body else {
         return;
     };

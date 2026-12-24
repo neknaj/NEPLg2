@@ -1735,6 +1735,7 @@ mod tests {
         let result_ty = types.register_named(
             "ProjectionReturnResult".to_string(),
             TypeKind::Enum {
+                is_linear: false,
                 name: "ProjectionReturnResult".to_string(),
                 type_params: Vec::new(),
                 variants: vec![
@@ -1825,6 +1826,7 @@ mod tests {
         let result_ty = types.register_named(
             "CombinedVariantSummaryResult".to_string(),
             TypeKind::Enum {
+                is_linear: false,
                 name: "CombinedVariantSummaryResult".to_string(),
                 type_params: Vec::new(),
                 variants: vec![EnumVariantInfo {

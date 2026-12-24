@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::ast::Visibility;
-use crate::types::{TypeCtx, TypeId};
+use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::env::Env;
 use super::model::{EnumInfo, RestrictedStructConstructor, StructConstructorPolicy, StructInfo};
@@ -254,6 +254,9 @@ fn enum_public_signature(ctx: &TypeCtx, info: &EnumInfo) -> String {
     let generics = signature_generic_names(ctx, &info.type_params);
     let mut out = String::new();
     push_type_params(&mut out, ctx, &info.type_params, &generics);
+    if matches!(ctx.get_ref(info.ty), TypeKind::Enum { is_linear: true, .. }) {
+        out.push_str(";linear");
+    }
     out.push_str(";variants=");
     for (index, variant) in info.variants.iter().enumerate() {
         if index > 0 {
@@ -430,6 +433,14 @@ mod tests {
             checked.diagnostics
         );
         checked
+    }
+
+    #[test]
+    fn linearity_changes_the_signature_and_public_surface() {
+        let ordinary = typecheck_source("pub enum Ticket:\n    Open %i32\n");
+        let linear = typecheck_source("pub linear enum Ticket:\n    Open %i32\n");
+        assert_ne!(ordinary.public_signatures.stable_hash, linear.public_signatures.stable_hash);
+        assert_ne!(ordinary.public_surface.stable_hash, linear.public_surface.stable_hash);
     }
 
     /// public signature table は関数本体ではなく、公開 callable の型境界を

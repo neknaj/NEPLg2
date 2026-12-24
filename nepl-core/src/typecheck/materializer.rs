@@ -684,7 +684,7 @@ fn validate_enum_surface_definition(
             ));
         }
     }
-    let Some(actual) = public_enum_definition_hash(&surface.type_params, &surface.variants) else {
+    let Some(actual) = public_enum_definition_hash(surface.is_linear, &surface.type_params, &surface.variants) else {
         return Err(reject(
             entry,
             PublicSurfaceMaterializeRejectReason::NominalDefinitionHashUnavailable,
@@ -895,6 +895,7 @@ fn stage_enum_surface(
     }
     materializer.pop_binder();
     let kind = TypeKind::Enum {
+        is_linear: surface.is_linear,
         name: entry.name.clone(),
         type_params: type_params.clone(),
         variants: variants.clone(),
@@ -2109,7 +2110,7 @@ mod tests {
             PublicNominalTypeKind::Enum,
             name,
             type_params.len() as u32,
-            public_enum_definition_hash(type_params, variants).expect("enum hash"),
+            public_enum_definition_hash(false, type_params, variants).expect("enum hash"),
         )
     }
 
@@ -2137,11 +2138,48 @@ mod tests {
             name: String::from(name),
             exported: true,
             surface: PublicSurfaceShape::Enum(PublicEnumSurface {
+                is_linear: false,
                 identity: Some(identity),
                 type_params,
                 variants,
             }),
         }
+    }
+
+    #[test]
+    fn materialization_preserves_linear_ownership_and_rejects_a_stale_identity() {
+        let mut entry = enum_entry(
+            "Ticket",
+            Vec::from([PublicEnumVariantSurface {
+                name: String::from("Open"),
+                payload: Some(PublicTypeTerm::I32),
+            }]),
+        );
+        let PublicSurfaceShape::Enum(surface) = &mut entry.surface else { unreachable!() };
+        surface.is_linear = true;
+        let mut ctx = TypeCtx::new();
+        let mut materialize = |entry: TypedPublicSurfaceEntry| {
+            materialize_public_surface_with_semantics_mvp(
+                &mut ctx,
+                &mut Env::new(),
+                &mut BTreeMap::new(),
+                &mut BTreeMap::new(),
+                &mut BTreeMap::new(),
+                &mut Vec::new(),
+                &TypedPublicSurfaceTable::new(Vec::from([entry])),
+                Span::dummy(),
+            )
+        };
+        let rejected = materialize(entry.clone()).unwrap_err();
+        assert!(matches!(rejected.reason, PublicSurfaceMaterializeRejectReason::NominalDefinitionHashMismatch { .. }));
+
+        let PublicSurfaceShape::Enum(surface) = &mut entry.surface else { unreachable!() };
+        surface.identity.as_mut().unwrap().definition_hash =
+            public_enum_definition_hash(true, &[], &surface.variants).unwrap();
+        materialize(entry).unwrap();
+        let ty = ctx.lookup_named("Ticket").unwrap();
+        assert!(crate::linear::LinearShape::of(&ctx, ty).is_some());
+        assert!(!ctx.is_copy_impl_eligible(ty));
     }
 
     fn trait_entry(name: &str, methods: Vec<PublicTraitMethodSurface>) -> TypedPublicSurfaceEntry {
