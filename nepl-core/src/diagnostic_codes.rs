@@ -53,6 +53,8 @@ pub enum ParserDiagnosticCode {
 pub enum ResolveDiagnosticCode {
     ImportAmbiguous,
     IdentifierUndefined,
+    InitializerCycle,
+    InitializerMutableDependency,
     ShadowNoShadowViolation,
     ShadowNoShadowConflict,
     ShadowOuterDefinition,
@@ -336,6 +338,8 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     DiagnosticCode::Parser(ParserDiagnosticCode::ExternSignatureInvalid),
     DiagnosticCode::Parser(ParserDiagnosticCode::ImplVisibilityInvalid),
     DiagnosticCode::Resolve(ResolveDiagnosticCode::IdentifierUndefined),
+    DiagnosticCode::Resolve(ResolveDiagnosticCode::InitializerCycle),
+    DiagnosticCode::Resolve(ResolveDiagnosticCode::InitializerMutableDependency),
     DiagnosticCode::Type(TypeDiagnosticCode::VariableUndefined),
     DiagnosticCode::Type(TypeDiagnosticCode::ReturnTypeMismatch),
     DiagnosticCode::Type(TypeDiagnosticCode::AnnotationMismatch),
@@ -798,6 +802,8 @@ impl ResolveDiagnosticCode {
         match self {
             ResolveDiagnosticCode::ImportAmbiguous => "resolve.import.ambiguous",
             ResolveDiagnosticCode::IdentifierUndefined => "resolve.identifier.undefined",
+            ResolveDiagnosticCode::InitializerCycle => "resolve.initializer.cycle",
+            ResolveDiagnosticCode::InitializerMutableDependency => "resolve.initializer.mutable_dependency",
             ResolveDiagnosticCode::ShadowNoShadowViolation => "resolve.shadow.no_shadow_violation",
             ResolveDiagnosticCode::ShadowNoShadowConflict => "resolve.shadow.no_shadow_conflict",
             ResolveDiagnosticCode::ShadowOuterDefinition => "resolve.shadow.outer_definition",
@@ -816,6 +822,8 @@ impl ResolveDiagnosticCode {
         match self {
             ResolveDiagnosticCode::ImportAmbiguous => "ambiguous import",
             ResolveDiagnosticCode::IdentifierUndefined => "undefined identifier",
+            ResolveDiagnosticCode::InitializerCycle => "cycle in binding initializers",
+            ResolveDiagnosticCode::InitializerMutableDependency => "initializer requires a later mutable binding",
             ResolveDiagnosticCode::ShadowNoShadowViolation => "cannot shadow non-shadowable symbol",
             ResolveDiagnosticCode::ShadowNoShadowConflict => "noshadow declaration conflicts",
             ResolveDiagnosticCode::ShadowOuterDefinition => "definition shadows outer symbol",

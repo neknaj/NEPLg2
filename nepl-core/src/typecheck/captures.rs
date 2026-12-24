@@ -11,16 +11,19 @@ use alloc::vec::Vec;
 
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::TypeDiagnosticCode;
-use crate::hir::{FuncRef, HirBody, HirExpr, HirExprKind, HirFunction, HirParam};
+use crate::hir::{FuncRef, HirExpr, HirExprKind, HirFunction, HirParam};
 use crate::resolve::DefId;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::diagnostics::type_error;
 use super::env::Env;
+use super::hir_visit::visit;
+use super::initializers::order_initializers;
 
 #[derive(Default)]
 pub(super) struct NestedFunctions {
+    pub(super) reads_forward_binding: bool,
     functions: Vec<HirFunction>,
     scopes: BTreeMap<DefId, CaptureScope>,
 }
@@ -52,6 +55,9 @@ impl NestedFunctions {
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Vec<HirFunction> {
         if self.functions.is_empty() {
+            if self.reads_forward_binding {
+                order_initializers(parent, diagnostics);
+            }
             return self.functions;
         }
         let mut pending = Vec::new();
@@ -125,6 +131,8 @@ impl NestedFunctions {
                 }
                 _ => {}
             });
+            // A call can read a local via the newly inserted capture arguments.
+            order_initializers(function, diagnostics);
         }
         self.functions
     }
@@ -169,59 +177,4 @@ fn add_parameters(ctx: &mut TypeCtx, function: &mut HirFunction, scope: &Capture
     );
     let params = function.params.iter().map(|param| param.ty).collect();
     function.func_ty = ctx.function(type_params, params, result, effect);
-}
-
-fn visit(function: &mut HirFunction, mut f: impl FnMut(&mut HirExpr)) {
-    let HirBody::Block(block) = &mut function.body else {
-        return;
-    };
-    let mut pending: Vec<_> = block.lines.iter_mut().map(|line| &mut line.expr).collect();
-    while let Some(expr) = pending.pop() {
-        f(expr);
-        match &mut expr.kind {
-            HirExprKind::Call { args, .. } | HirExprKind::Intrinsic { args, .. } => {
-                pending.extend(args)
-            }
-            HirExprKind::CallIndirect { callee, args, .. } => {
-                pending.push(callee);
-                pending.extend(args);
-            }
-            HirExprKind::If {
-                cond,
-                then_branch,
-                else_branch,
-            } => {
-                pending.push(cond);
-                pending.push(then_branch);
-                pending.push(else_branch);
-            }
-            HirExprKind::While { cond, body } => {
-                pending.push(cond);
-                pending.push(body);
-            }
-            HirExprKind::Match { scrutinee, arms } => {
-                pending.push(scrutinee);
-                pending.extend(arms.iter_mut().map(|arm| &mut arm.body));
-            }
-            HirExprKind::EnumConstruct { payload, .. } => pending.extend(payload.as_deref_mut()),
-            HirExprKind::StructConstruct { fields, .. } => pending.extend(fields),
-            HirExprKind::TupleConstruct { items } => pending.extend(items),
-            HirExprKind::Block(block) => {
-                pending.extend(block.lines.iter_mut().map(|line| &mut line.expr))
-            }
-            HirExprKind::Let { value, .. }
-            | HirExprKind::Set { value, .. }
-            | HirExprKind::AddrOf(value)
-            | HirExprKind::Deref(value) => pending.push(value),
-            HirExprKind::LiteralI32(_)
-            | HirExprKind::LiteralF32(_)
-            | HirExprKind::LiteralBool(_)
-            | HirExprKind::LiteralStr(_)
-            | HirExprKind::Unit
-            | HirExprKind::Var(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::MemoizedFunctionValue(_)
-            | HirExprKind::Drop { .. } => {}
-        }
-    }
 }

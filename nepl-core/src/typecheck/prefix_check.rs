@@ -757,6 +757,7 @@ impl<'a> BlockChecker<'a> {
                             last_expr = Some(stack.last().unwrap().expr.clone());
                         } else {
                             let selected_from_qualified = qualified_bindings.is_some();
+                            let mut deferred_callables = None;
                             let selected_binding = if let Some((_, qualified)) = &qualified_bindings
                             {
                                 if qualified.len() == 1 {
@@ -826,10 +827,16 @@ impl<'a> BlockChecker<'a> {
                                         matches!(self.ctx.get(rty), TypeKind::Function { .. })
                                     })
                                     .unwrap_or(false);
+                                let call_position = pipe_pending.is_some() || (
+                                    (stack.len() == base_depth || matches!(
+                                        stack.last().and_then(|entry| entry.assign.as_ref()),
+                                        Some(AssignKind::Let | AssignKind::Set)
+                                    )) && expr.items.get(idx + 1)
+                                        .is_some_and(|item| !matches!(item, PrefixItem::Pipe(_)))
+                                );
                                 let preferred_callable = if !*forced_value
-                                    && stack.is_empty()
-                                    && expr.items.get(idx + 1).is_some()
-                                    && (!has_any_value || !value_is_function)
+                                    && call_position
+                                    && !value_is_function
                                 {
                                     self.lookup_unqualified_callable_any(id)
                                 } else {
@@ -851,13 +858,15 @@ impl<'a> BlockChecker<'a> {
                                             && !expected_function_from_outer
                                             && matches!(binding.kind, BindingKind::Func { .. })
                                             && type_args.is_empty()
-                                            && self.lookup_all_unqualified_callables(id).len() > 1
-                                            && expr.items.get(idx + 1).is_some();
+                                            && (expr.items.get(idx + 1).is_some() || pipe_pending.is_some());
                                         if should_delay_overload_resolution {
-                                            None
-                                        } else {
-                                            Some(binding)
+                                            let candidates = self.lookup_all_unqualified_callables(id);
+                                            if candidates.len() > 1 {
+                                                deferred_callables = Some(candidates.into_iter().cloned().collect());
+                                                return None;
+                                            }
                                         }
+                                        Some(binding)
                                     });
                                 selected
                                     .cloned()
@@ -865,6 +874,9 @@ impl<'a> BlockChecker<'a> {
                             };
                             if let Some((binding, expected_function_from_outer)) = selected_binding
                             {
+                                if !binding.defined {
+                                    self.generated_functions.reads_forward_binding = true;
+                                }
                                 if *forced_value && !binding.kind.is_callable() {
                                     self.diagnostics.push(type_error(
                                         TypeDiagnosticCode::FunctionRefRequiresCallable,
@@ -956,6 +968,8 @@ impl<'a> BlockChecker<'a> {
                                     if let Some((member, qualified)) = &qualified_bindings {
                                         lookup_name = member.clone();
                                         qualified.clone()
+                                    } else if let Some(callables) = deferred_callables {
+                                        callables
                                     } else {
                                         self.lookup_all_unqualified_any_defined(id)
                                             .into_iter()
@@ -1419,23 +1433,9 @@ impl<'a> BlockChecker<'a> {
                         // (shadowing outer bindings) rather than reusing an outer binding.
                         let ty = if name.name == "_" {
                             self.ctx.fresh_var(None)
-                        } else if let Some(b) = self.env.lookup_current_value(&name.name) {
-                            if b.no_shadow && b.span != name.span {
-                                self.diagnostics.push(resolve_error(
-                                    ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                    format!("cannot shadow non-shadowable symbol '{}'", name.name),
-                                    name.span,
-                                ));
-                                self.diagnostics.push(
-                                    resolve_error(
-                                        ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                        "non-shadowable declaration is here",
-                                        b.span,
-                                    )
-                                    .with_secondary_label(name.span, Some("shadow attempt".into())),
-                                );
-                                return None;
-                            }
+                        } else if let Some(b) = self.env.lookup_current_value(&name.name)
+                            .filter(|b| b.span == name.span)
+                        {
                             b.ty
                         } else {
                             if let Some(blocked) = shadow_blocked_by_nonshadow(self.env, &name.name)

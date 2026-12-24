@@ -190,7 +190,7 @@ impl<'a> BlockChecker<'a> {
                     if b.name != *name || !self.binding_is_visible_unqualified(id, b) {
                         return false;
                     }
-                    b.defined || (allow_undefined_nonmut && !b.mutable)
+                    b.defined || (allow_undefined_nonmut && !b.mutable && scope.initializing != Some(b.span))
                 }) {
                     if self.binding_is_local_to_lookup_file(id, binding) {
                         return Some(binding);

@@ -1,4 +1,4 @@
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::vec::Vec;
 
@@ -67,19 +67,40 @@ impl<'a> BlockChecker<'a> {
             self.env.push_scope();
         }
 
-        // Hoist let (non-mut) and nested fn signatures
+        // Use the same active declarations for hoisting and checking. A
+        // disabled declaration cannot change lookup or the block result.
+        let mut active = Vec::new();
+        let mut pending_if = None;
+        for stmt in &block.items {
+            if let Stmt::Directive(d) = stmt {
+                if let Some(allowed) = gate_allows(d, self.target, self.profile, self.test_mode) {
+                    pending_if = Some(allowed);
+                    continue;
+                }
+            }
+            if pending_if.take().unwrap_or(true) {
+                active.push(stmt);
+            }
+        }
+        let last_expr_idx = active.iter().rposition(|s| matches!(s, Stmt::Expr(_) | Stmt::ExprSemi(_, _)));
         let mut nested_signatures = BTreeMap::new();
-        for (idx, stmt) in block.items.iter().enumerate() {
+        let mut function_values = Vec::new();
+        let mut declarations = BTreeSet::new();
+        for (idx, &stmt) in active.iter().enumerate() {
             if let Stmt::Expr(PrefixExpr { items, .. })
             | Stmt::ExprSemi(PrefixExpr { items, .. }, _) = stmt
             {
                 if let Some(PrefixItem::Symbol(Symbol::Let {
                     name,
-                    mutable: false,
+                    mutable,
                     no_shadow,
                 })) = items.first()
                 {
-                    if name.name == "_" {
+                    // Subsequent bindings take effect at their own declaration.
+                    // In particular an earlier mutable binding remains mutable.
+                    if name.name == "_" || !declarations.insert(&name.name) || *mutable
+                        || self.env.lookup_current_value(&name.name).is_some()
+                    {
                         continue;
                     }
                     if let Some(blocked) = shadow_blocked_by_nonshadow(self.env, &name.name) {
@@ -109,7 +130,27 @@ impl<'a> BlockChecker<'a> {
                         ));
                         continue;
                     }
-                    let ty = self.ctx.fresh_var(None);
+                    // A complete annotation can describe a forward call.
+                    // Labels introduced here remain local to the initializer.
+                    let ty = match items.get(1) {
+                        Some(PrefixItem::TypeAnnotation(annotation, _)) => {
+                            let mark = self.labels.mark();
+                            let ty = super::type_expr::type_from_expr(self.ctx, self.labels, annotation);
+                            self.labels.restore(mark);
+                            if super::hir_finalize::type_contains_unbound_var_outside(self.ctx, ty, &[]) {
+                                self.ctx.fresh_var(None)
+                            } else {
+                                ty
+                            }
+                        }
+                        Some(PrefixItem::Symbol(Symbol::Ident(id, args, true)))
+                            if items.len() == 2 && args.is_empty() =>
+                        {
+                            function_values.push((name, id));
+                            self.ctx.fresh_var(None)
+                        }
+                        _ => self.ctx.fresh_var(None),
+                    };
                     emit_shadow_warning(
                         &mut self.diagnostics,
                         self.env,
@@ -261,6 +302,23 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
+        // All nested signatures are visible now. A reference to a single
+        // monomorphic function already has a complete type, even before
+        // its initializer is evaluated. Overloads and generics need context
+        // in the initializer itself.
+        for (name, id) in function_values {
+            let candidates = self.lookup_callable_apply_bindings(&id.name, false, id.span);
+            if let [binding] = candidates.bindings.as_slice() {
+                if matches!(self.ctx.get(binding.ty), TypeKind::Function { type_params, .. } if type_params.is_empty())
+                    && !super::hir_finalize::type_contains_unbound_var_outside(self.ctx, binding.ty, &[])
+                {
+                    if let Some(local) = self.env.lookup_mut(&name.name) {
+                        local.ty = binding.ty;
+                    }
+                }
+            }
+        }
+
         let mut lines = Vec::new();
         let mut stack: Vec<StackEntry> = Vec::new();
         for _ in 0..base_depth {
@@ -278,26 +336,7 @@ impl<'a> BlockChecker<'a> {
             });
         }
 
-        // Find the last expression statement index (it determines the block result)
-        let last_expr_idx = block
-            .items
-            .iter()
-            .rposition(|s| matches!(s, Stmt::Expr(_) | Stmt::ExprSemi(_, _)));
-
-        let mut pending_if: Option<bool> = None;
-        for (idx, stmt) in block.items.iter().enumerate() {
-            if let Stmt::Directive(d) = stmt {
-                if let Some(allowed) = gate_allows(d, self.target, self.profile, self.test_mode) {
-                    pending_if = Some(allowed);
-                    continue;
-                }
-            }
-            let allowed = pending_if.unwrap_or(true);
-            pending_if = None;
-            if !allowed {
-                continue;
-            }
-
+        for (idx, stmt) in active.into_iter().enumerate() {
             // Drop stray unit between lines: [X, ()] -> [X]
             if stack.len() == base_depth + 1 {
                 if matches!(self.ctx.get(stack.last().unwrap().ty), TypeKind::Unit) {
@@ -315,7 +354,14 @@ impl<'a> BlockChecker<'a> {
                         None
                     };
                     let diagnostics_start = self.diagnostics.len();
-                    match self.check_prefix(expr, base_depth, &mut stack, expected_stmt_ty) {
+                    let initializing = match expr.items.first() {
+                        Some(PrefixItem::Symbol(Symbol::Let { name, .. })) => Some(name.span),
+                        _ => None,
+                    };
+                    self.env.scopes.last_mut().unwrap().initializing = initializing;
+                    let checked = self.check_prefix(expr, base_depth, &mut stack, expected_stmt_ty);
+                    self.env.scopes.last_mut().unwrap().initializing = None;
+                    match checked {
                         Some((typed, dropped_from_prefix)) => {
                             // A later use of the binding cannot specialize a
                             // generic call or function value in its initializer.

@@ -326,7 +326,8 @@ impl<'a> BlockChecker<'a> {
 
         let mut parts = id.name.split('.');
         let base_name = parts.next()?;
-        let base_binding = self.env.lookup_value(base_name)?;
+        let base = Ident { name: base_name.into(), span: id.span };
+        let base_binding = self.lookup_unqualified_value_for_read(&base, true)?;
         if !base_binding.kind.is_var() {
             return None;
         }
@@ -337,6 +338,9 @@ impl<'a> BlockChecker<'a> {
             span: id.span,
         };
         let mut current_ty = base_binding.ty;
+        if !base_binding.defined {
+            self.generated_functions.reads_forward_binding = true;
+        }
 
         for field_name in parts {
             let (field_ty, offset) = self.resolve_field_access(

@@ -112,6 +112,8 @@ pub(super) fn resolved_function_value_identity(
 
 #[derive(Debug, Default)]
 pub(super) struct Scope {
+    /// An initializer can read the preceding binding of its own name.
+    pub(super) initializing: Option<Span>,
     pub(super) values: Vec<Binding>,
     pub(super) callables: Vec<Binding>,
 }
@@ -201,7 +203,7 @@ impl Env {
 
     pub(super) fn insert_local(&mut self, mut binding: Binding) -> Result<(), ()> {
         if let BindingKind::Var(local) = &mut binding.kind {
-            if self.scopes.iter().rev().skip(1).any(|scope| {
+            if self.scopes.iter().rev().any(|scope| {
                 scope.values.iter().any(|outer| outer.name == binding.name)
             }) {
                 *local = Some(alloc::format!(
@@ -212,7 +214,7 @@ impl Env {
         if let Some(scope) = self.scopes.last_mut() {
             let has_value = scope.values.iter().any(|b| b.name == binding.name);
             if binding.kind.is_var() {
-                if has_value {
+                if has_value && binding.defined {
                     return Err(());
                 }
                 scope.values.push(binding);

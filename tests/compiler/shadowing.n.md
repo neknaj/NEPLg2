@@ -73,9 +73,9 @@ fn main %fn void i32 \void:
 
 ## local_let_over_parameter_name
 
-非mutの`let`ホイスティングにより`add x 10`の`x`が新しいバインディングを参照して循環し、期待値12ではなく7を返すため、スキップ
+`add x 10` は仮引数の `x` を読む。次の `sub x 3` は初期化した局所変数を読む。
 
-neplg2:test[skip]
+neplg2:test
 ret: 12
 ```neplg2
 #entry main
@@ -190,9 +190,9 @@ fn main %fn void i32 \void:
 
 ## shadowing_inside_match_arm
 
-matchアームのバインディングが外側スコープに漏れるスコーピングバグにより期待値11ではなく2を返すため、スキップ
+`Option::Some x` の `x` はその腕の中だけで有効であり、外側の `x` は `10` を保つ。
 
-neplg2:test[skip]
+neplg2:test
 ret: 11
 ```neplg2
 #entry main
@@ -213,9 +213,9 @@ fn main %fn void i32 \void:
 
 ## imported_function_name_shadowed_by_parameter
 
-パラメータ`add`がインポートされた`add`関数を完全にシャドーし`add add 1`がtype.stack.extra_valuesを起こすため、スキップ
+`add add 1` の先頭は二引数関数、続く `add` は仮引数の値を指す。
 
-neplg2:test[skip]
+neplg2:test
 ret: 8
 ```neplg2
 #entry main
@@ -232,9 +232,9 @@ fn main %fn void i32 \void:
 
 ## hoist_nonmut_let_allows_forward_reference
 
-非mutの`let`ホイスティングによる前方参照で`x`が0として評価され、期待値9ではなく4を返すため、スキップ
+`y` を計算する前に `x` を一度初期化する。
 
-neplg2:test[skip]
+neplg2:test
 ret: 9
 ```neplg2
 #entry main
@@ -499,4 +499,119 @@ fn main %fn void i32 \void:
         let result %i32 5;
         result
     add base v
+```
+
+## hoist_initializes_the_owner_once
+
+`first` と `second` が参照する `value` の初期化は、`first` の直前に一度だけ実行する。
+
+neplg2:test[normalize_newlines]
+stdout: "before\nvalue\nbetween\nafter\n"
+```neplg2
+#entry main
+#target std
+#import "std/stdio" as *
+
+fn observe %impure fn void i32 \void:
+    println "value"
+    7
+
+fn main %impure fn void unit \void:
+    println "before"
+    let first value
+    println "between"
+    let second value
+    let value observe
+    println "after"
+    unit
+```
+
+## hoist_through_nested_function
+
+`read` が外側の `x` を取り込むため、`read` の呼び出しより先に `x` を初期化する。
+
+neplg2:test
+ret: 5
+```neplg2
+#entry main
+#target core
+#no_prelude
+
+fn main %fn void i32 \void:
+    let y read
+    fn read %fn void i32 \void: x
+    let x 5
+    y
+```
+
+## hoist_rejects_a_cycle
+
+`a` と `b` は互いの初期化を必要とする。
+
+neplg2:test[compile_fail]
+diag_code: resolve.initializer.cycle
+```neplg2
+#entry main
+#target core
+#no_prelude
+
+fn main %fn void i32 \void:
+    let a %i32 b
+    let b %i32 a
+    a
+```
+
+## hoist_cannot_advance_a_mutable_initializer
+
+`a` は `later` を必要とする。この時点で `n` はまだ読めない。
+
+neplg2:test[compile_fail]
+diag_code: resolve.initializer.mutable_dependency
+```neplg2
+#entry main
+#target core
+#no_prelude
+
+fn main %fn void i32 \void:
+    let a %i32 later
+    let mut n 5
+    let later %i32 n
+    a
+```
+
+## shadowing_same_block_keeps_old_value_in_the_initializer
+
+新しい `x` は別の型を持てる。初期化式の `x` は一つ前の束縛を参照する。
+
+neplg2:test
+ret: 7
+```neplg2
+#entry main
+#target core
+#no_prelude
+
+fn main %fn void i32 \void:
+    let x true
+    let x if x 7 0
+    x
+```
+
+## hoist_cannot_copy_a_moved_value
+
+前方参照が所有権を移した値を宣言後に再利用すると、二度目の参照を拒否する。
+
+neplg2:test[compile_fail]
+diag_code: resource.cell.moved
+```neplg2
+#entry main
+#target core
+#no_prelude
+struct Item:
+    value %i32
+
+fn main %fn void i32 \void:
+    let first later
+    let later Item 5
+    let _ later
+    0
 ```

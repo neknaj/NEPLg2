@@ -31,6 +31,8 @@ mod function_apply;
 mod function_check;
 mod generic_call_constraints;
 mod hir_finalize;
+mod hir_visit;
+mod initializers;
 mod indirect_apply;
 mod match_check;
 mod materializer;

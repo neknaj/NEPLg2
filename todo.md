@@ -97,6 +97,6 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 
 - セルフホスト版のモジュール検査に関数本体の型検査を接続する。`tests/compiler/pipe_overload.n.md` の先頭3例で選択した定義と型を確認し、4例目の曖昧な呼び出しを拒否する。
 - 処理系を直すたびに、標準ライブラリ、セルフホスト版、用例に残る回避策を同じ変更の範囲で調べる。対象のバグを再現する例を残し、選択した定義、型、実行結果、所有権検査を照合して、不要になった迂回だけを取り除く。型を確定するための情報や公開契約を示す注釈は残す。
-- `plan.md` の「処理」に従い、非 `mut` の `let` の前方参照で初期化が一度だけ行われることを確かめる。`tests/compiler/shadowing.n.md` の停止中の例を復帰させ、循環参照や `let mut` は診断する。
+- セルフホスト版で `tests/compiler/shadowing.n.md` の `hoist_rejects_a_cycle`、`hoist_cannot_advance_a_mutable_initializer`、`hoist_cannot_copy_a_moved_value` を拒否する。受理例は初期化順と実行結果も Rust 版と照合する。
 - セルフホスト版で `tests/compiler/nested_generics.n.md` の正しい第1例を受理し、第3、4、8、10〜13例を拒否する。第2例の拒否理由と、受理例での型および値の参照先も調べる。
 - セルフホスト版で `tests/compiler/pipe_overload.n.md` の第5〜7例を受理し、第8例を拒否する際に診断の理由を照合する。`tests/compiler/type_wildcards.n.md` の第5例を受理し、第2、3、6、7、9例を拒否する。
