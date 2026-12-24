@@ -12,6 +12,7 @@
 //: [制約/せいやく]: expected retryとgeneric payload Owned bindに加え、selected armのexactly one NamedValue bodyをchild scope/evidence lookupまで検査します。body reducer、reference deref/Borrowed bind、exhaustiveness、arm body型統一は後続sliceです。
 //:
 //: neplg2:test
+//: ret: 0
 //: ```neplg2
 //:| #entry main
 //:| #target core
@@ -187,9 +188,10 @@ fn selfhost_match_actual_single_named_body_lookup %impure fn &Vec SelfhostToken 
                                                 Option::None: Result::Ok SelfhostCheckedMatchArmBodyLookup::Unsupported
                                                 Option::Some token:
                                                     match token.kind:
-                                                        TokenKind::Ident: match selfhost_match_bind_name_copy_result source token.span:
-                                                            Result::Err e: Result::Err e
-                                                            Result::Ok bytes: Result::Ok SelfhostCheckedMatchArmBodyLookup::SingleNamedValue bytes
+                                                        TokenKind::Ident:
+                                                            match selfhost_match_bind_name_copy_result source token.span:
+                                                                Result::Err e: Result::Err e
+                                                                Result::Ok bytes: Result::Ok SelfhostCheckedMatchArmBodyLookup::SingleNamedValue bytes
                                                         _: Result::Ok SelfhostCheckedMatchArmBodyLookup::Unsupported
             selfhost_body_segment_list_free segments
             lookup
@@ -536,7 +538,7 @@ fn selfhost_checked_match_name_builder_loop %impure fn &Vec i32 impure fn i32 im
                     Result::Ok next: selfhost_checked_match_name_builder_loop bytes add idx 1 count next
 
 fn selfhost_checked_match_name_from_bytes %impure fn &Vec i32 Result str str \bytes:
-    match string_builder_new_result void:
+    match string_builder_new_result:
         Result::Err e: Result::Err e
         Result::Ok builder: selfhost_checked_match_name_builder_loop bytes 0 v::len bytes builder
 
@@ -565,7 +567,9 @@ pub fn selfhost_checked_match_owned_arm_lookup_result %impure fn &SelfhostMatchC
                                                 selfhost_name_scope_free scope0
                                                 Result::Err SelfhostCheckedMatchOwnedArmLookupError::EvidenceFork e
                                             Result::Ok values0:
-                                                let pending %SelfhostNameBinding selfhost_name_binding_pending name SelfhostDefKind::Local bind.span
+                                                let bind_span %SelfhostSourceSpan *field::get_ref bind "span"
+                                                let bind_type %SelfhostTypeId *field::get_ref bind "type_id"
+                                                let pending %SelfhostNameBinding selfhost_name_binding_pending name SelfhostDefKind::Local bind_span
                                                 match selfhost_name_scope_add_binding scope0 pending:
                                                     Result::Err e:
                                                         selfhost_value_type_evidence_table_free values0
@@ -573,26 +577,27 @@ pub fn selfhost_checked_match_owned_arm_lookup_result %impure fn &SelfhostMatchC
                                                     Result::Ok added:
                                                         let def_id %SelfhostDefId selfhost_name_scope_add_result_def_id &added
                                                         let scope %SelfhostNameScope selfhost_name_scope_add_result_into_scope added
-                                                        let evidence %SelfhostValueTypeEvidence selfhost_value_type_evidence_new def_id bind.type_id bind.span
+                                                        let evidence %SelfhostValueTypeEvidence selfhost_value_type_evidence_new def_id bind_type bind_span
                                                         match selfhost_value_type_evidence_table_add values0 evidence:
                                                             Result::Err e:
                                                                 selfhost_name_scope_free scope
                                                                 Result::Err SelfhostCheckedMatchOwnedArmLookupError::EvidenceAdd e
-                                                            Result::Ok value_types: Result::Ok SelfhostCheckedMatchOwnedArmLookup name scope value_types def_id bind.type_id
+                                                            Result::Ok value_types: Result::Ok SelfhostCheckedMatchOwnedArmLookup name scope value_types def_id bind_type
 
 pub fn selfhost_checked_match_owned_arm_lookup_free %impure fn SelfhostCheckedMatchOwnedArmLookup unit \lookup:
     selfhost_name_scope_free field::get lookup "scope"
     selfhost_value_type_evidence_table_free field::get lookup "value_types"
 
 pub fn selfhost_checked_match_owned_arm_lookup_resolves %fn &SelfhostCheckedMatchOwnedArmLookup bool \lookup:
-    match selfhost_name_scope_find field::get_ref lookup "scope" lookup.name:
+    let def_id %SelfhostDefId *field::get_ref lookup "def_id"
+    match selfhost_name_scope_find field::get_ref lookup "scope" *field::get_ref lookup "name":
         Option::None: false
         Option::Some binding:
-            if not selfhost_name_binding_def_id_eq binding lookup.def_id:
+            if not selfhost_name_binding_def_id_eq binding def_id:
                 then: false
-                else match selfhost_value_type_evidence_table_find field::get_ref lookup "value_types" lookup.def_id:
+                else match selfhost_value_type_evidence_table_find field::get_ref lookup "value_types" def_id:
                     Option::None: false
-                    Option::Some evidence: selfhost_type_id_eq evidence.value_type lookup.value_type
+                    Option::Some evidence: selfhost_type_id_eq evidence.value_type *field::get_ref lookup "value_type"
 
 pub fn selfhost_checked_match_payload_bind_name_eq %fn &SelfhostCheckedMatchPayloadBind fn str bool \bind\expected:
     if not eq v::len field::get_ref bind "name_bytes" string_access::len expected:

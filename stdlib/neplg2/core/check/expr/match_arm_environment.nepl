@@ -11,12 +11,13 @@
 //: - scope追加またはevidence追加に失敗した場合、到達済みchild ownerを全て閉じます。
 //:
 //: neplg2:test
+//: ret: 0
 //: ```neplg2
 //:| #entry main
 //:| #target std
 //:| #import "neplg2/core/check/expr/match_arm_environment" as *
 //: fn main %impure fn void i32 \void:
-//:     selfhost_match_arm_environment_stage0 void
+//:     selfhost_match_arm_environment_stage0
 //: ```
 
 #import "core/field" as field
@@ -102,10 +103,10 @@ fn selfhost_match_arm_environment_owned_mode_fixture_result %impure fn &Selfhost
                                         Result::Ok SelfhostMatchArmEnvironment scope values (SelfhostMatchArmLocalId arm_ordinal def_id)
 
 pub fn selfhost_match_arm_environment_stage0 %impure fn void i32 \void:
-    match selfhost_name_scope_new void:
+    match selfhost_name_scope_new:
         Result::Err _e: 1
         Result::Ok parent_scope:
-            match selfhost_value_type_evidence_table_new void:
+            match selfhost_value_type_evidence_table_new:
                 Result::Err _e:
                     selfhost_name_scope_free parent_scope
                     1
@@ -131,4 +132,4 @@ pub fn selfhost_match_arm_environment_stage0 %impure fn void i32 \void:
                             selfhost_match_arm_environment_free environment
                             selfhost_value_type_evidence_table_free parent_values
                             selfhost_name_scope_free parent_scope
-                            if and and scope_ok type_ok parent_ok identity_ok 0 1
+                            if and and scope_ok type_ok and parent_ok identity_ok 0 1

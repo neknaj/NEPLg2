@@ -79,7 +79,9 @@ for (const needle of [
   "selfhost_name_scope_fork parent_scope",
   "selfhost_value_type_evidence_table_fork parent_values",
   "selfhost_name_scope_add_result_def_id &added",
-  "selfhost_value_type_evidence_new def_id bind.type_id bind.span",
+  'let bind_span %SelfhostSourceSpan *field::get_ref bind "span"',
+  'let bind_type %SelfhostTypeId *field::get_ref bind "type_id"',
+  "selfhost_value_type_evidence_new def_id bind_type bind_span",
 ]) {
   if (!composite.includes(needle)) throw new Error(`Owned Match arm body lookup authority missing: ${needle}`);
 }
