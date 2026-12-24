@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use js_sys::{Function, Reflect, Uint8Array};
 use nepl_core::ast::{
-    Block, Directive, FnBody, FnDef, MatchArm, MatchPattern, PrefixExpr, PrefixItem, Stmt,
-    Symbol, TraitRef, TypeExpr, TypeParam,
+    Block, Directive, FnBody, FnDef, PrefixExpr, PrefixItem, Stmt,
+    TraitRef, TypeExpr, TypeParam,
 };
 use nepl_core::compiler::{
     compile_nepl_meta_artifact_with_source_identity,
@@ -17,7 +17,6 @@ use nepl_core::compiler::{
 use nepl_core::diagnostic::{render_diagnostic, Diagnostic, DiagnosticStyle, Severity};
 use nepl_core::diagnostic_codes::{BackendDiagnosticCode, DiagnosticCode, LoaderDiagnosticCode};
 use nepl_core::error::CoreError;
-use nepl_core::hir::{FuncRef, HirBlock, HirExpr, HirExprKind, HirLine};
 use nepl_core::artifact::{
     nepl_meta_artifact_pre_typecheck_envelope_for_module_surface,
     nepl_meta_artifact_pre_typecheck_envelope_for_module_surface_with_source_identity,
@@ -31,7 +30,11 @@ use nepl_core::loader::{
 };
 use nepl_core::parser::parse_tokens;
 use nepl_core::resource::{ResourceSummaryProofArtifact, ResourceSummaryValueCache};
-use nepl_core::resolve::DefId;
+use nepl_core::name_trace::{NameDefTrace, NameRefTrace, NameResolutionTrace, NameShadowTrace};
+use nepl_core::semantic_trace::{
+    build_token_semantics, collect_semantic_expr_from_line, token_is_path_namespace_segment,
+    SemanticExprTrace, SemanticTokenTrace,
+};
 use nepl_core::source_cache_key::compiled_source_cache_key_part;
 use nepl_core::span::{FileId, Span};
 use nepl_core::typecheck::{typecheck, MaterializedPublicSurfaceInput, PublicSurfaceShape};
@@ -853,61 +856,6 @@ fn prefix_item_to_js(source: &str, item: &PrefixItem) -> JsValue {
 }
 
 #[derive(Clone)]
-struct NameDefTrace {
-    id: usize,
-    name: String,
-    kind: &'static str,
-    span: Span,
-    def_id: Option<DefId>,
-    scope_depth: usize,
-    doc: Option<String>,
-}
-
-#[derive(Clone)]
-struct NameRefTrace {
-    name: String,
-    span: Span,
-    scope_depth: usize,
-    resolved_def_id: Option<usize>,
-    candidate_def_ids: Vec<usize>,
-}
-
-#[derive(Clone)]
-struct NameShadowTrace {
-    name: String,
-    event_kind: &'static str,
-    span: Span,
-    scope_depth: usize,
-    selected_def_id: Option<usize>,
-    shadowed_def_ids: Vec<usize>,
-    severity: &'static str,
-    message: String,
-}
-
-#[derive(Clone)]
-struct SemanticExprTrace {
-    id: usize,
-    function_name: String,
-    kind: &'static str,
-    span: Span,
-    ty: String,
-    parent_id: Option<usize>,
-    arg_spans: Vec<Span>,
-    callee_def_id: Option<DefId>,
-}
-
-#[derive(Clone)]
-struct SemanticTokenTrace {
-    token_index: usize,
-    inferred_expr_id: Option<usize>,
-    inferred_type: Option<String>,
-    expr_span: Option<Span>,
-    arg_index: Option<usize>,
-    arg_span: Option<Span>,
-    selected_resolved_def_id: Option<usize>,
-}
-
-#[derive(Clone)]
 struct SyntaxRangeTrace {
     kind: &'static str,
     role: &'static str,
@@ -922,262 +870,6 @@ struct TokenClassificationTrace {
     role: &'static str,
     span: Span,
     enclosing_span: Span,
-}
-
-#[derive(Default)]
-struct NameResolutionTrace {
-    defs: Vec<NameDefTrace>,
-    refs: Vec<NameRefTrace>,
-    shadows: Vec<NameShadowTrace>,
-    scopes: Vec<BTreeMap<String, Vec<usize>>>,
-    warn_shadow: bool,
-}
-
-impl NameResolutionTrace {
-    fn new() -> Self {
-        Self::new_with_options(true)
-    }
-
-    fn new_with_options(warn_shadow: bool) -> Self {
-        Self {
-            defs: Vec::new(),
-            refs: Vec::new(),
-            shadows: Vec::new(),
-            scopes: vec![BTreeMap::new()],
-            warn_shadow,
-        }
-    }
-
-    fn current_depth(&self) -> usize {
-        self.scopes.len().saturating_sub(1)
-    }
-
-    fn push_scope(&mut self) {
-        self.scopes.push(BTreeMap::new());
-    }
-
-    fn pop_scope(&mut self) {
-        if self.scopes.len() > 1 {
-            self.scopes.pop();
-        }
-    }
-
-    fn define(&mut self, name: String, kind: &'static str, span: Span, doc: Option<String>) -> usize {
-        let existing_candidates = self.lookup_candidates(&name);
-        let id = self.defs.len();
-        let depth = self.current_depth();
-        self.defs.push(NameDefTrace {
-            id,
-            name: name.clone(),
-            kind,
-            span,
-            def_id: DefId::from_span(span),
-            scope_depth: depth,
-            doc,
-        });
-
-        if !existing_candidates.is_empty() {
-            let has_outer_definition = existing_candidates.iter().copied().any(|candidate_id| {
-                self.defs
-                    .get(candidate_id)
-                    .map_or(false, |definition| definition.scope_depth < depth)
-            });
-            let severity = if self.warn_shadow && has_outer_definition && is_variable_def_kind(kind)
-            {
-                "warning"
-            } else {
-                "info"
-            };
-            let message = if severity == "warning" {
-                format!("symbol '{}' shadows an outer {} definition", name, kind)
-            } else if has_outer_definition {
-                format!("'{}' shadows an outer definition", name)
-            } else {
-                format!("'{}' redefines an existing definition in the same scope", name)
-            };
-            self.shadows.push(NameShadowTrace {
-                name: name.clone(),
-                event_kind: "definition_shadow",
-                span,
-                scope_depth: depth,
-                selected_def_id: Some(id),
-                shadowed_def_ids: existing_candidates,
-                severity,
-                message,
-            });
-        }
-
-        if let Some(scope) = self.scopes.last_mut() {
-            scope.entry(name).or_default().push(id);
-        }
-        id
-    }
-
-    fn lookup_candidates(&self, name: &str) -> Vec<usize> {
-        let mut out = Vec::new();
-        for scope in self.scopes.iter().rev() {
-            if let Some(ids) = scope.get(name) {
-                out.extend(ids.iter().rev().copied());
-            }
-        }
-        out
-    }
-
-    fn reference(&mut self, name: String, span: Span) {
-        let candidates = self.lookup_candidates(&name);
-        let resolved = candidates.first().copied();
-        if candidates.len() > 1 {
-            self.shadows.push(NameShadowTrace {
-                name: name.clone(),
-                event_kind: "reference_shadow",
-                span,
-                scope_depth: self.current_depth(),
-                selected_def_id: resolved,
-                shadowed_def_ids: candidates[1..].to_vec(),
-                severity: "info",
-                message: format!(
-                    "'{}' resolved to nearest definition with {} shadowed candidate(s)",
-                    name,
-                    candidates.len().saturating_sub(1)
-                ),
-            });
-        }
-        self.refs.push(NameRefTrace {
-            name,
-            span,
-            scope_depth: self.current_depth(),
-            resolved_def_id: resolved,
-            candidate_def_ids: candidates,
-        });
-    }
-}
-
-fn is_layout_marker(name: &str) -> bool {
-    matches!(name, "cond" | "then" | "else" | "do" | "block")
-}
-
-fn is_variable_def_kind(kind: &str) -> bool {
-    matches!(kind, "let_hoisted" | "let_mut" | "param" | "match_bind")
-}
-
-fn hoist_block_defs(trace: &mut NameResolutionTrace, block: &Block) {
-    for stmt in &block.items {
-        match stmt {
-            Stmt::FnDef(def) => {
-                trace.define(def.name.name.clone(), "fn", def.name.span, def.doc.clone());
-            }
-            Stmt::Expr(expr) | Stmt::ExprSemi(expr, _) => {
-                if let Some(PrefixItem::Symbol(Symbol::Let { name, mutable, .. })) = expr.items.first() {
-                    if !*mutable {
-                        trace.define(name.name.clone(), "let_hoisted", name.span, None);
-                    }
-                }
-            }
-            Stmt::StructDef(def) => {
-                trace.define(def.name.name.clone(), "struct", def.name.span, def.doc.clone());
-            }
-            Stmt::EnumDef(def) => {
-                trace.define(def.name.name.clone(), "enum", def.name.span, def.doc.clone());
-            }
-            Stmt::Trait(def) => {
-                trace.define(def.name.name.clone(), "trait", def.name.span, def.doc.clone());
-            }
-            _ => {}
-        }
-    }
-}
-
-fn trace_match_arm(trace: &mut NameResolutionTrace, arm: &MatchArm) {
-    trace.push_scope();
-    if let MatchPattern::Variant { bind: Some(bind), .. } = &arm.pattern {
-        trace.define(bind.name.clone(), "match_bind", bind.span, None);
-    }
-    trace_block(trace, &arm.body);
-    trace.pop_scope();
-}
-
-fn trace_prefix_expr(trace: &mut NameResolutionTrace, expr: &PrefixExpr) {
-    for (idx, item) in expr.items.iter().enumerate() {
-        match item {
-            PrefixItem::Symbol(Symbol::Let { name, mutable, .. }) => {
-                if *mutable {
-                    trace.define(name.name.clone(), "let_mut", name.span, None);
-                }
-                if idx != 0 {
-                    trace.reference(name.name.clone(), name.span);
-                }
-            }
-            PrefixItem::Symbol(Symbol::Set { name }) => {
-                trace.reference(name.name.clone(), name.span);
-            }
-            PrefixItem::Symbol(Symbol::Ident(id, _, _)) => {
-                if !is_layout_marker(&id.name) {
-                    trace.reference(id.name.clone(), id.span);
-                }
-            }
-            PrefixItem::Block(block, _) => {
-                trace.push_scope();
-                trace_block(trace, block);
-                trace.pop_scope();
-            }
-            PrefixItem::Match(m, _) => {
-                trace_prefix_expr(trace, &m.scrutinee);
-                for arm in &m.arms {
-                    trace_match_arm(trace, arm);
-                }
-            }
-            PrefixItem::Tuple(items, _) => {
-                for item_expr in items {
-                    trace_prefix_expr(trace, item_expr);
-                }
-            }
-            PrefixItem::Group(inner, _) => {
-                trace_prefix_expr(trace, inner);
-            }
-            PrefixItem::Intrinsic(intr, _) => {
-                for arg in &intr.args {
-                    trace_prefix_expr(trace, arg);
-                }
-            }
-            PrefixItem::Literal(_, _) | PrefixItem::TypeAnnotation(_, _) | PrefixItem::Pipe(_) => {}
-            PrefixItem::Symbol(Symbol::If(_))
-            | PrefixItem::Symbol(Symbol::While(_))
-            | PrefixItem::Symbol(Symbol::AddrOf { .. })
-            | PrefixItem::Symbol(Symbol::Deref(_)) => {}
-        }
-    }
-}
-
-fn trace_stmt(trace: &mut NameResolutionTrace, stmt: &Stmt) {
-    match stmt {
-        Stmt::FnDef(def) => match &def.body {
-            FnBody::Parsed(body) => {
-                trace.push_scope();
-                for param in &def.params {
-                    trace.define(param.name.clone(), "param", param.span, None);
-                }
-                trace_block(trace, body);
-                trace.pop_scope();
-            }
-            FnBody::Wasm(_) => {}
-            FnBody::LlvmIr(_) => {}
-        },
-        Stmt::FnAlias(alias) => {
-            trace.reference(alias.target.name.clone(), alias.target.span);
-            trace.define(alias.name.name.clone(), "fn_alias", alias.name.span, alias.doc.clone());
-        }
-        Stmt::Expr(expr) | Stmt::ExprSemi(expr, _) => {
-            trace_prefix_expr(trace, expr);
-        }
-        _ => {}
-    }
-}
-
-fn trace_block(trace: &mut NameResolutionTrace, block: &Block) {
-    hoist_block_defs(trace, block);
-    for stmt in &block.items {
-        trace_stmt(trace, stmt);
-    }
 }
 
 fn def_trace_to_js(source: &str, source_map: Option<&SourceMap>, def: &NameDefTrace) -> JsValue {
@@ -1617,238 +1309,91 @@ fn token_classifications_to_js(
     arr
 }
 
-fn build_token_hints_to_js(
+fn build_token_metadata_to_js(
     source: &str,
     source_map: Option<&SourceMap>,
-    tokens: &[Token],
-    token_semantics: &[SemanticTokenTrace],
+    semantics: &[SemanticTokenTrace],
     resolve_trace: &NameResolutionTrace,
-) -> js_sys::Array {
+) -> (js_sys::Array, js_sys::Array) {
+    let resolutions = js_sys::Array::new();
     let hints = js_sys::Array::new();
-    for (tok_idx, token) in tokens.iter().enumerate() {
+    for ts in semantics {
+        let resolution = js_sys::Object::new();
         let item = js_sys::Object::new();
+        let set_shared = |key: &str, value: &JsValue| {
+            let key = JsValue::from_str(key);
+            let _ = Reflect::set(&resolution, &key, value);
+            let _ = Reflect::set(&item, &key, value);
+        };
+        let reference = ts.reference(resolve_trace);
+        let selected = ts.selected_resolved_def_id.or_else(|| reference?.resolved_def_id);
+        let definition = |id: usize| resolve_trace.defs.get(id)
+            .map(|def| def_trace_to_js(source, source_map, def));
+        let ids = js_sys::Array::new();
+        let candidates = js_sys::Array::new();
+        if let Some(reference) = reference {
+            for &id in &reference.candidate_def_ids {
+                ids.push(&JsValue::from_f64(id as f64));
+                if let Some(def) = definition(id) {
+                    candidates.push(&def);
+                }
+            }
+        }
+        set_shared("token_index", &JsValue::from_f64(ts.token_index as f64));
+        set_shared("name", &reference.map(|r| JsValue::from_str(&r.name)).unwrap_or(JsValue::NULL));
+        set_shared("ref_span", &reference.map(|r| span_to_js_with_map(source, r.span, source_map))
+            .unwrap_or(JsValue::NULL));
+        set_shared("resolved_def_id", &selected.map(|id| JsValue::from_f64(id as f64)).unwrap_or(JsValue::NULL));
+        set_shared("resolved_definition", &selected.and_then(definition).unwrap_or(JsValue::NULL));
+        set_shared("candidate_def_ids", &ids);
+        set_shared("candidate_definitions", &candidates);
         let _ = Reflect::set(
             &item,
-            &JsValue::from_str("token_index"),
-            &JsValue::from_f64(tok_idx as f64),
+            &JsValue::from_str("inferred_expr_id"),
+            &ts.inferred_expr_id
+                .map(|v| JsValue::from_f64(v as f64))
+                .unwrap_or(JsValue::NULL),
         );
-
-        if let Some(ts) = token_semantics.get(tok_idx) {
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("inferred_expr_id"),
-                &ts.inferred_expr_id
-                    .map(|v| JsValue::from_f64(v as f64))
-                    .unwrap_or(JsValue::NULL),
-            );
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("inferred_type"),
-                &ts.inferred_type
-                    .as_ref()
-                    .map(|s| JsValue::from_str(s))
-                    .unwrap_or(JsValue::NULL),
-            );
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("expression_range"),
-                &ts.expr_span
-                    .map(|s| span_to_js_with_map(source, s, source_map))
-                    .unwrap_or(JsValue::NULL),
-            );
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("arg_index"),
-                &ts.arg_index
-                    .map(|v| JsValue::from_f64(v as f64))
-                    .unwrap_or(JsValue::NULL),
-            );
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("arg_range"),
-                &ts.arg_span
-                    .map(|s| span_to_js_with_map(source, s, source_map))
-                    .unwrap_or(JsValue::NULL),
-            );
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("selected_resolved_def_id"),
-                &ts.selected_resolved_def_id
-                    .map(|v| JsValue::from_f64(v as f64))
-                    .unwrap_or(JsValue::NULL),
-            );
-        } else {
-            let _ = Reflect::set(&item, &JsValue::from_str("inferred_expr_id"), &JsValue::NULL);
-            let _ = Reflect::set(&item, &JsValue::from_str("inferred_type"), &JsValue::NULL);
-            let _ = Reflect::set(&item, &JsValue::from_str("expression_range"), &JsValue::NULL);
-            let _ = Reflect::set(&item, &JsValue::from_str("arg_index"), &JsValue::NULL);
-            let _ = Reflect::set(&item, &JsValue::from_str("arg_range"), &JsValue::NULL);
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("selected_resolved_def_id"),
-                &JsValue::NULL,
-            );
-        }
-
-        let mut best_ref: Option<&NameRefTrace> = None;
-        for rf in &resolve_trace.refs {
-            if span_contains(rf.span, token.span) {
-                if let Some(prev) = best_ref {
-                    if span_width(rf.span) < span_width(prev.span) {
-                        best_ref = Some(rf);
-                    }
-                } else {
-                    best_ref = Some(rf);
-                }
-            }
-        }
-
-        if let Some(rf) = best_ref {
-            let resolved_def_id = token_semantics
-                .get(tok_idx)
-                .and_then(|ts| ts.selected_resolved_def_id)
-                .or(rf.resolved_def_id);
-            let _ = Reflect::set(&item, &JsValue::from_str("name"), &JsValue::from_str(&rf.name));
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("ref_span"),
-                &span_to_js_with_map(source, rf.span, source_map),
-            );
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("resolved_def_id"),
-                &resolved_def_id
-                    .map(|v| JsValue::from_f64(v as f64))
-                    .unwrap_or(JsValue::NULL),
-            );
-            let cand = js_sys::Array::new();
-            for id in &rf.candidate_def_ids {
-                cand.push(&JsValue::from_f64(*id as f64));
-            }
-            let _ = Reflect::set(&item, &JsValue::from_str("candidate_def_ids"), &cand);
-            if let Some(id) = resolved_def_id {
-                if let Some(def) = resolve_trace.defs.get(id) {
-                    let resolved = js_sys::Object::new();
-                    let _ = Reflect::set(
-                        &resolved,
-                        &JsValue::from_str("id"),
-                        &JsValue::from_f64(def.id as f64),
-                    );
-                    let _ = Reflect::set(
-                        &resolved,
-                        &JsValue::from_str("name"),
-                        &JsValue::from_str(&def.name),
-                    );
-                    let _ = Reflect::set(
-                        &resolved,
-                        &JsValue::from_str("kind"),
-                        &JsValue::from_str(def.kind),
-                    );
-                    let _ = Reflect::set(
-                        &resolved,
-                        &JsValue::from_str("scope_depth"),
-                        &JsValue::from_f64(def.scope_depth as f64),
-                    );
-                    let _ = Reflect::set(
-                        &resolved,
-                        &JsValue::from_str("span"),
-                        &span_to_js_with_map(source, def.span, source_map),
-                    );
-                    if let Some(doc) = &def.doc {
-                        let _ = Reflect::set(
-                            &resolved,
-                            &JsValue::from_str("doc"),
-                            &JsValue::from_str(doc),
-                        );
-                    }
-                    let _ = Reflect::set(
-                        &item,
-                        &JsValue::from_str("resolved_definition"),
-                        &resolved,
-                    );
-                } else {
-                    let _ = Reflect::set(
-                        &item,
-                        &JsValue::from_str("resolved_definition"),
-                        &JsValue::NULL,
-                    );
-                }
-            } else {
-                let _ = Reflect::set(
-                    &item,
-                    &JsValue::from_str("resolved_definition"),
-                    &JsValue::NULL,
-                );
-            }
-
-            let cand_defs = js_sys::Array::new();
-            for id in &rf.candidate_def_ids {
-                if let Some(def) = resolve_trace.defs.get(*id) {
-                    let cand_def = js_sys::Object::new();
-                    let _ = Reflect::set(
-                        &cand_def,
-                        &JsValue::from_str("id"),
-                        &JsValue::from_f64(def.id as f64),
-                    );
-                    let _ = Reflect::set(
-                        &cand_def,
-                        &JsValue::from_str("name"),
-                        &JsValue::from_str(&def.name),
-                    );
-                    let _ = Reflect::set(
-                        &cand_def,
-                        &JsValue::from_str("kind"),
-                        &JsValue::from_str(def.kind),
-                    );
-                    let _ = Reflect::set(
-                        &cand_def,
-                        &JsValue::from_str("scope_depth"),
-                        &JsValue::from_f64(def.scope_depth as f64),
-                    );
-                    let _ = Reflect::set(
-                        &cand_def,
-                        &JsValue::from_str("span"),
-                        &span_to_js_with_map(source, def.span, source_map),
-                    );
-                    if let Some(doc) = &def.doc {
-                        let _ = Reflect::set(
-                            &cand_def,
-                            &JsValue::from_str("doc"),
-                            &JsValue::from_str(doc),
-                        );
-                    }
-                    cand_defs.push(&cand_def);
-                }
-            }
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("candidate_definitions"),
-                &cand_defs,
-            );
-        } else {
-            let _ = Reflect::set(&item, &JsValue::from_str("name"), &JsValue::NULL);
-            let _ = Reflect::set(&item, &JsValue::from_str("ref_span"), &JsValue::NULL);
-            let _ = Reflect::set(&item, &JsValue::from_str("resolved_def_id"), &JsValue::NULL);
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("candidate_def_ids"),
-                &js_sys::Array::new(),
-            );
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("resolved_definition"),
-                &JsValue::NULL,
-            );
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("candidate_definitions"),
-                &js_sys::Array::new(),
-            );
-        }
-
+        let _ = Reflect::set(
+            &item,
+            &JsValue::from_str("inferred_type"),
+            &ts.inferred_type
+                .as_ref()
+                .map(|s| JsValue::from_str(s))
+                .unwrap_or(JsValue::NULL),
+        );
+        let _ = Reflect::set(
+            &item,
+            &JsValue::from_str("expression_range"),
+            &ts.expr_span
+                .map(|s| span_to_js_with_map(source, s, source_map))
+                .unwrap_or(JsValue::NULL),
+        );
+        let _ = Reflect::set(
+            &item,
+            &JsValue::from_str("arg_index"),
+            &ts.arg_index
+                .map(|v| JsValue::from_f64(v as f64))
+                .unwrap_or(JsValue::NULL),
+        );
+        let _ = Reflect::set(
+            &item,
+            &JsValue::from_str("arg_range"),
+            &ts.arg_span
+                .map(|s| span_to_js_with_map(source, s, source_map))
+                .unwrap_or(JsValue::NULL),
+        );
+        let _ = Reflect::set(
+            &item,
+            &JsValue::from_str("selected_resolved_def_id"),
+            &ts.selected_resolved_def_id
+                .map(|v| JsValue::from_f64(v as f64))
+                .unwrap_or(JsValue::NULL),
+        );
+        resolutions.push(&resolution);
         hints.push(&item);
     }
-    hints
+    (resolutions, hints)
 }
 
 fn span_contains(outer: Span, inner: Span) -> bool {
@@ -2216,15 +1761,6 @@ fn significant_token_before(tokens: &[Token], index: usize) -> Option<&Token> {
     })
 }
 
-fn significant_token_after(tokens: &[Token], index: usize) -> Option<&Token> {
-    tokens[index.saturating_add(1)..].iter().find(|token| {
-        !matches!(
-            token.kind,
-            TokenKind::Indent | TokenKind::Dedent | TokenKind::Newline | TokenKind::Eof
-        )
-    })
-}
-
 fn is_uppercase_identifier(value: &str) -> bool {
     value
         .chars()
@@ -2244,10 +1780,7 @@ fn inferred_path_category_for_token(
     let prev_is_path_sep = significant_token_before(tokens, token_index)
         .map(|prev| matches!(prev.kind, TokenKind::PathSep))
         .unwrap_or(false);
-    let next_is_path_sep = significant_token_after(tokens, token_index)
-        .map(|next| matches!(next.kind, TokenKind::PathSep))
-        .unwrap_or(false);
-    if next_is_path_sep {
+    if token_is_path_namespace_segment(tokens, token_index) {
         return Some(("namespace", "path_namespace_name"));
     }
     if prev_is_path_sep {
@@ -2381,6 +1914,9 @@ fn build_token_classifications(
                 }
             }
         }
+        if token_is_path_namespace_segment(tokens, token_index) {
+            continue;
+        }
         if let Some(reference) = best_ref_for_token(resolve_trace, token.span) {
             if let Some(definition) = reference
                 .resolved_def_id
@@ -2406,79 +1942,8 @@ fn build_token_classifications(
 }
 
 fn build_lexical_token_classifications(tokens: &[Token]) -> Vec<TokenClassificationTrace> {
-    let resolve_trace = NameResolutionTrace::new_with_options(false);
+    let resolve_trace = NameResolutionTrace::default();
     build_token_classifications(tokens, &[], &resolve_trace)
-}
-
-fn callee_def_id(callee: &FuncRef) -> Option<DefId> {
-    match callee {
-        FuncRef::User(_, _, def_id) => *def_id,
-        FuncRef::Builtin(_) | FuncRef::Trait { .. } => None,
-    }
-}
-
-fn trace_def_id(resolve_trace: &NameResolutionTrace, def_id: DefId) -> Option<usize> {
-    resolve_trace
-        .defs
-        .iter()
-        .find(|def| def.def_id == Some(def_id))
-        .map(|def| def.id)
-}
-
-fn token_is_path_namespace_segment(tokens: &[Token], token_index: usize) -> bool {
-    significant_token_after(tokens, token_index)
-        .map(|next| matches!(next.kind, TokenKind::PathSep))
-        .unwrap_or(false)
-}
-
-fn token_is_inside_call_argument(expr: &SemanticExprTrace, token: &Token) -> bool {
-    expr.arg_spans
-        .iter()
-        .any(|arg_span| span_contains(*arg_span, token.span))
-}
-
-fn best_callee_expr_for_token<'a>(
-    exprs: &'a [SemanticExprTrace],
-    tokens: &[Token],
-    token_index: usize,
-    token: &Token,
-) -> Option<&'a SemanticExprTrace> {
-    if token_is_path_namespace_segment(tokens, token_index) {
-        return None;
-    }
-
-    let mut best_expr: Option<&SemanticExprTrace> = None;
-    for expr in exprs {
-        if expr.callee_def_id.is_none() {
-            continue;
-        }
-        if !span_contains(expr.span, token.span) {
-            continue;
-        }
-        if token_is_inside_call_argument(expr, token) {
-            continue;
-        }
-        if let Some(prev) = best_expr {
-            if span_width(expr.span) < span_width(prev.span) {
-                best_expr = Some(expr);
-            }
-        } else {
-            best_expr = Some(expr);
-        }
-    }
-    best_expr
-}
-
-fn selected_resolved_def_id_for_token(
-    tokens: &[Token],
-    token_index: usize,
-    token: &Token,
-    exprs: &[SemanticExprTrace],
-    resolve_trace: &NameResolutionTrace,
-) -> Option<usize> {
-    best_callee_expr_for_token(exprs, tokens, token_index, token)
-        .and_then(|expr| expr.callee_def_id)
-        .and_then(|def_id| trace_def_id(resolve_trace, def_id))
 }
 
 fn upsert_token_classification(
@@ -2501,7 +1966,7 @@ fn upsert_token_classification(
 
 fn add_typed_callee_token_classifications(
     tokens: &[Token],
-    exprs: &[SemanticExprTrace],
+    semantics: &[SemanticTokenTrace],
     resolve_trace: &NameResolutionTrace,
     out: &mut Vec<TokenClassificationTrace>,
 ) {
@@ -2510,7 +1975,7 @@ fn add_typed_callee_token_classifications(
             continue;
         }
         let Some(definition) =
-            selected_resolved_def_id_for_token(tokens, token_index, token, exprs, resolve_trace)
+            semantics[token_index].selected_resolved_def_id
                 .and_then(|id| resolve_trace.defs.get(id))
         else {
             continue;
@@ -2529,168 +1994,6 @@ fn add_typed_callee_token_classifications(
             },
         );
     }
-}
-
-fn hir_kind_name(kind: &HirExprKind) -> &'static str {
-    match kind {
-        HirExprKind::LiteralI32(_) => "LiteralI32",
-        HirExprKind::LiteralF32(_) => "LiteralF32",
-        HirExprKind::LiteralBool(_) => "LiteralBool",
-        HirExprKind::LiteralStr(_) => "LiteralStr",
-        HirExprKind::Unit => "Unit",
-        HirExprKind::Var(_) => "Var",
-        HirExprKind::FnValue(_) => "FnValue",
-        HirExprKind::MemoizedFunctionValue(_) => "MemoizedFunctionValue",
-        HirExprKind::Call { .. } => "Call",
-        HirExprKind::CallIndirect { .. } => "CallIndirect",
-        HirExprKind::If { .. } => "If",
-        HirExprKind::While { .. } => "While",
-        HirExprKind::Match { .. } => "Match",
-        HirExprKind::EnumConstruct { .. } => "EnumConstruct",
-        HirExprKind::StructConstruct { .. } => "StructConstruct",
-        HirExprKind::TupleConstruct { .. } => "TupleConstruct",
-        HirExprKind::Block(_) => "Block",
-        HirExprKind::Let { .. } => "Let",
-        HirExprKind::Set { .. } => "Set",
-        HirExprKind::Intrinsic { .. } => "Intrinsic",
-        HirExprKind::AddrOf(_) => "AddrOf",
-        HirExprKind::Deref(_) => "Deref",
-        HirExprKind::Drop { .. } => "Drop",
-    }
-}
-
-fn collect_semantic_expr_from_line(
-    line: &HirLine,
-    function_name: &str,
-    types: &nepl_core::types::TypeCtx,
-    out: &mut Vec<SemanticExprTrace>,
-) {
-    collect_semantic_expr(&line.expr, function_name, types, None, out);
-}
-
-fn collect_semantic_expr_from_block(
-    block: &HirBlock,
-    function_name: &str,
-    types: &nepl_core::types::TypeCtx,
-    parent_id: Option<usize>,
-    out: &mut Vec<SemanticExprTrace>,
-) {
-    for line in &block.lines {
-        collect_semantic_expr(&line.expr, function_name, types, parent_id, out);
-    }
-}
-
-fn collect_semantic_expr(
-    expr: &HirExpr,
-    function_name: &str,
-    types: &nepl_core::types::TypeCtx,
-    parent_id: Option<usize>,
-    out: &mut Vec<SemanticExprTrace>,
-) -> usize {
-    let id = out.len();
-    let expr_callee_def_id = match &expr.kind {
-        HirExprKind::Call { callee, .. } => callee_def_id(callee),
-        _ => None,
-    };
-    out.push(SemanticExprTrace {
-        id,
-        function_name: function_name.to_string(),
-        kind: hir_kind_name(&expr.kind),
-        span: expr.span,
-        ty: types.type_to_string(expr.ty),
-        parent_id,
-        arg_spans: Vec::new(),
-        callee_def_id: expr_callee_def_id,
-    });
-
-    let mut arg_spans = Vec::new();
-    match &expr.kind {
-        HirExprKind::Call { args, .. } => {
-            for a in args {
-                arg_spans.push(a.span);
-                collect_semantic_expr(a, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::FnValue(_) | HirExprKind::MemoizedFunctionValue(_) => {}
-        HirExprKind::CallIndirect { callee, args, .. } => {
-            collect_semantic_expr(callee, function_name, types, Some(id), out);
-            for a in args {
-                arg_spans.push(a.span);
-                collect_semantic_expr(a, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::If {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            arg_spans.push(cond.span);
-            arg_spans.push(then_branch.span);
-            arg_spans.push(else_branch.span);
-            collect_semantic_expr(cond, function_name, types, Some(id), out);
-            collect_semantic_expr(then_branch, function_name, types, Some(id), out);
-            collect_semantic_expr(else_branch, function_name, types, Some(id), out);
-        }
-        HirExprKind::While { cond, body } => {
-            arg_spans.push(cond.span);
-            arg_spans.push(body.span);
-            collect_semantic_expr(cond, function_name, types, Some(id), out);
-            collect_semantic_expr(body, function_name, types, Some(id), out);
-        }
-        HirExprKind::Match { scrutinee, arms } => {
-            arg_spans.push(scrutinee.span);
-            collect_semantic_expr(scrutinee, function_name, types, Some(id), out);
-            for arm in arms {
-                arg_spans.push(arm.body.span);
-                collect_semantic_expr(&arm.body, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::EnumConstruct { payload, .. } => {
-            if let Some(p) = payload {
-                arg_spans.push(p.span);
-                collect_semantic_expr(p, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::StructConstruct { fields, .. } => {
-            for f in fields {
-                arg_spans.push(f.span);
-                collect_semantic_expr(f, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::TupleConstruct { items } => {
-            for e in items {
-                arg_spans.push(e.span);
-                collect_semantic_expr(e, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::Block(b) => {
-            collect_semantic_expr_from_block(b, function_name, types, Some(id), out);
-        }
-        HirExprKind::Let { value, .. } | HirExprKind::Set { value, .. } => {
-            arg_spans.push(value.span);
-            collect_semantic_expr(value, function_name, types, Some(id), out);
-        }
-        HirExprKind::Intrinsic { args, .. } => {
-            for a in args {
-                arg_spans.push(a.span);
-                collect_semantic_expr(a, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::AddrOf(inner) | HirExprKind::Deref(inner) => {
-            arg_spans.push(inner.span);
-            collect_semantic_expr(inner, function_name, types, Some(id), out);
-        }
-        HirExprKind::LiteralI32(_)
-        | HirExprKind::LiteralF32(_)
-        | HirExprKind::LiteralBool(_)
-        | HirExprKind::LiteralStr(_)
-        | HirExprKind::Unit
-        | HirExprKind::Var(_)
-        | HirExprKind::Drop { .. } => {}
-    }
-
-    out[id].arg_spans = arg_spans;
-    id
 }
 
 fn resolve_target_for_analysis(module: &nepl_core::ast::Module) -> (CompileTarget, Vec<Diagnostic>) {
@@ -2893,8 +2196,7 @@ pub fn analyze_name_resolution_with_options(source: &str, options: JsValue) -> J
     let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
 
     if let Some(module) = parse_result.module {
-        let mut trace = NameResolutionTrace::new_with_options(warn_shadow);
-        trace_block(&mut trace, &module.root);
+        let trace = NameResolutionTrace::analyze(&module, None, warn_shadow);
         let payload = name_resolution_payload_to_js(source, None, &trace);
         let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(true));
         let _ = Reflect::set(&out, &JsValue::from_str("definitions"), &Reflect::get(&payload, &JsValue::from_str("definitions")).unwrap_or(JsValue::NULL));
@@ -2969,8 +2271,7 @@ pub fn analyze_name_resolution_with_vfs(
 
     match loaded {
         Ok(loaded) => {
-            let mut trace = NameResolutionTrace::new_with_options(warn_shadow);
-            trace_block(&mut trace, &loaded.module.root);
+            let trace = NameResolutionTrace::analyze(&loaded.module, Some(&loaded.source_map), warn_shadow);
             let payload = name_resolution_payload_to_js(source, Some(&loaded.source_map), &trace);
             let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(true));
             let _ = Reflect::set(
@@ -3076,8 +2377,7 @@ pub fn analyze_semantics(source: &str) -> JsValue {
         .any(|d| matches!(d.severity, Severity::Error));
 
     if let Some(module) = &parse_result.module {
-        let mut resolve_trace = NameResolutionTrace::new();
-        trace_block(&mut resolve_trace, &module.root);
+        let resolve_trace = NameResolutionTrace::analyze(module, None, true);
         let resolve_payload = name_resolution_payload_to_js(source, None, &resolve_trace);
         let syntax_ranges = collect_syntax_ranges(module);
         let mut token_classifications =
@@ -3134,217 +2434,14 @@ pub fn analyze_semantics(source: &str) -> JsValue {
                 expr_arr.push(&semantic_expr_to_js(source, None, ex));
             }
 
-            let token_res_arr = js_sys::Array::new();
-            for (tok_idx, token) in tokens.iter().enumerate() {
-                let mut best_ref: Option<&NameRefTrace> = None;
-                for rf in &resolve_trace.refs {
-                    if span_contains(rf.span, token.span) {
-                        if let Some(prev) = best_ref {
-                            if span_width(rf.span) < span_width(prev.span) {
-                                best_ref = Some(rf);
-                            }
-                        } else {
-                            best_ref = Some(rf);
-                        }
-                    }
-                }
-                let item = js_sys::Object::new();
-                let _ = Reflect::set(
-                    &item,
-                    &JsValue::from_str("token_index"),
-                    &JsValue::from_f64(tok_idx as f64),
-                );
-                if let Some(rf) = best_ref {
-                    let resolved_def_id = selected_resolved_def_id_for_token(
-                        &tokens,
-                        tok_idx,
-                        token,
-                        &exprs,
-                        &resolve_trace,
-                    )
-                    .or(rf.resolved_def_id);
-                    let _ = Reflect::set(&item, &JsValue::from_str("name"), &JsValue::from_str(&rf.name));
-                    let _ = Reflect::set(&item, &JsValue::from_str("ref_span"), &span_to_js(source, rf.span));
-                    let _ = Reflect::set(
-                        &item,
-                        &JsValue::from_str("resolved_def_id"),
-                        &resolved_def_id
-                            .map(|v| JsValue::from_f64(v as f64))
-                            .unwrap_or(JsValue::NULL),
-                    );
-                    let cand = js_sys::Array::new();
-                    for id in &rf.candidate_def_ids {
-                        cand.push(&JsValue::from_f64(*id as f64));
-                    }
-                    let _ = Reflect::set(&item, &JsValue::from_str("candidate_def_ids"), &cand);
-                    if let Some(id) = resolved_def_id {
-                        if let Some(def) = resolve_trace.defs.get(id) {
-                            let resolved = js_sys::Object::new();
-                            let _ = Reflect::set(
-                                &resolved,
-                                &JsValue::from_str("id"),
-                                &JsValue::from_f64(def.id as f64),
-                            );
-                            let _ = Reflect::set(
-                                &resolved,
-                                &JsValue::from_str("name"),
-                                &JsValue::from_str(&def.name),
-                            );
-                            let _ = Reflect::set(
-                                &resolved,
-                                &JsValue::from_str("kind"),
-                                &JsValue::from_str(def.kind),
-                            );
-                            let _ = Reflect::set(
-                                &resolved,
-                                &JsValue::from_str("scope_depth"),
-                                &JsValue::from_f64(def.scope_depth as f64),
-                            );
-                        let _ = Reflect::set(
-                            &resolved,
-                            &JsValue::from_str("span"),
-                            &span_to_js(source, def.span),
-                        );
-                        if let Some(doc) = &def.doc {
-                            let _ = Reflect::set(
-                                &resolved,
-                                &JsValue::from_str("doc"),
-                                &JsValue::from_str(doc),
-                            );
-                        }
-                        let _ = Reflect::set(
-                            &item,
-                            &JsValue::from_str("resolved_definition"),
-                            &resolved,
-                        );
-                        } else {
-                            let _ = Reflect::set(
-                                &item,
-                                &JsValue::from_str("resolved_definition"),
-                                &JsValue::NULL,
-                            );
-                        }
-                    } else {
-                        let _ = Reflect::set(
-                            &item,
-                            &JsValue::from_str("resolved_definition"),
-                            &JsValue::NULL,
-                        );
-                    }
-                    let cand_defs = js_sys::Array::new();
-                    for id in &rf.candidate_def_ids {
-                        if let Some(def) = resolve_trace.defs.get(*id) {
-                            let cand_def = js_sys::Object::new();
-                            let _ = Reflect::set(
-                                &cand_def,
-                                &JsValue::from_str("id"),
-                                &JsValue::from_f64(def.id as f64),
-                            );
-                            let _ = Reflect::set(
-                                &cand_def,
-                                &JsValue::from_str("name"),
-                                &JsValue::from_str(&def.name),
-                            );
-                            let _ = Reflect::set(
-                                &cand_def,
-                                &JsValue::from_str("kind"),
-                                &JsValue::from_str(def.kind),
-                            );
-                            let _ = Reflect::set(
-                                &cand_def,
-                                &JsValue::from_str("scope_depth"),
-                                &JsValue::from_f64(def.scope_depth as f64),
-                            );
-                        let _ = Reflect::set(
-                            &cand_def,
-                            &JsValue::from_str("span"),
-                            &span_to_js(source, def.span),
-                        );
-                        if let Some(doc) = &def.doc {
-                            let _ = Reflect::set(
-                                &cand_def,
-                                &JsValue::from_str("doc"),
-                                &JsValue::from_str(doc),
-                            );
-                        }
-                        cand_defs.push(&cand_def);
-                    }
-                }
-                    let _ = Reflect::set(
-                        &item,
-                        &JsValue::from_str("candidate_definitions"),
-                        &cand_defs,
-                    );
-                } else {
-                    let _ = Reflect::set(&item, &JsValue::from_str("name"), &JsValue::NULL);
-                    let _ = Reflect::set(&item, &JsValue::from_str("ref_span"), &JsValue::NULL);
-                    let _ = Reflect::set(&item, &JsValue::from_str("resolved_def_id"), &JsValue::NULL);
-                    let _ = Reflect::set(
-                        &item,
-                        &JsValue::from_str("candidate_def_ids"),
-                        &js_sys::Array::new(),
-                    );
-                    let _ = Reflect::set(
-                        &item,
-                        &JsValue::from_str("resolved_definition"),
-                        &JsValue::NULL,
-                    );
-                    let _ = Reflect::set(
-                        &item,
-                        &JsValue::from_str("candidate_definitions"),
-                        &js_sys::Array::new(),
-                    );
-                }
-                token_res_arr.push(&item);
-            }
-
-            let mut token_semantics = Vec::<SemanticTokenTrace>::new();
-            for (tok_idx, token) in tokens.iter().enumerate() {
-                let mut best_expr: Option<&SemanticExprTrace> = None;
-                for ex in &exprs {
-                    if span_contains(ex.span, token.span) {
-                        if let Some(prev) = best_expr {
-                            if span_width(ex.span) < span_width(prev.span) {
-                                best_expr = Some(ex);
-                            }
-                        } else {
-                            best_expr = Some(ex);
-                        }
-                    }
-                }
-                let mut arg_hit: Option<(usize, Span)> = None;
-                for ex in &exprs {
-                    for (a_idx, a_sp) in ex.arg_spans.iter().enumerate() {
-                        if span_contains(*a_sp, token.span) {
-                            if let Some((_, prev_sp)) = arg_hit {
-                                if span_width(*a_sp) < span_width(prev_sp) {
-                                    arg_hit = Some((a_idx, *a_sp));
-                                }
-                            } else {
-                                arg_hit = Some((a_idx, *a_sp));
-                            }
-                        }
-                    }
-                }
-                token_semantics.push(SemanticTokenTrace {
-                    token_index: tok_idx,
-                    inferred_expr_id: best_expr.map(|x| x.id),
-                    inferred_type: best_expr.map(|x| x.ty.clone()),
-                    expr_span: best_expr.map(|x| x.span),
-                    arg_index: arg_hit.map(|(idx, _)| idx),
-                    arg_span: arg_hit.map(|(_, sp)| sp),
-                    selected_resolved_def_id: best_expr
-                        .and_then(|x| x.callee_def_id)
-                        .and_then(|def_id| trace_def_id(&resolve_trace, def_id)),
-                });
-            }
+            let token_semantics = build_token_semantics(&tokens, &exprs, &resolve_trace);
             let token_sem_arr = js_sys::Array::new();
             for ts in &token_semantics {
                 token_sem_arr.push(&semantic_token_to_js(source, None, ts));
             }
             add_typed_callee_token_classifications(
                 &tokens,
-                &exprs,
+                &token_semantics,
                 &resolve_trace,
                 &mut token_classifications,
             );
@@ -3353,8 +2450,8 @@ pub fn analyze_semantics(source: &str) -> JsValue {
                 &JsValue::from_str("token_classifications"),
                 &token_classifications_to_js(source, None, &token_classifications),
             );
-            let token_hint_arr =
-                build_token_hints_to_js(source, None, &tokens, &token_semantics, &resolve_trace);
+            let (token_res_arr, token_hint_arr) =
+                build_token_metadata_to_js(source, None, &token_semantics, &resolve_trace);
 
             let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(!has_error));
             let _ = Reflect::set(&out, &JsValue::from_str("expressions"), &expr_arr);
@@ -3481,8 +2578,7 @@ pub fn analyze_semantics_with_vfs(entry_path: &str, source: &str, vfs: JsValue) 
     let module = loaded.module;
     let source_map = loaded.source_map;
 
-    let mut resolve_trace = NameResolutionTrace::new();
-    trace_block(&mut resolve_trace, &module.root);
+    let resolve_trace = NameResolutionTrace::analyze(&module, Some(&source_map), true);
     let resolve_payload = name_resolution_payload_to_js(source, Some(&source_map), &resolve_trace);
     let syntax_ranges = collect_syntax_ranges(&module);
     let mut token_classifications =
@@ -3543,221 +2639,14 @@ pub fn analyze_semantics_with_vfs(entry_path: &str, source: &str, vfs: JsValue) 
             expr_arr.push(&semantic_expr_to_js(source, Some(&source_map), ex));
         }
 
-        let token_res_arr = js_sys::Array::new();
-        for (tok_idx, token) in tokens.iter().enumerate() {
-            let mut best_ref: Option<&NameRefTrace> = None;
-            for rf in &resolve_trace.refs {
-                if span_contains(rf.span, token.span) {
-                    if let Some(prev) = best_ref {
-                        if span_width(rf.span) < span_width(prev.span) {
-                            best_ref = Some(rf);
-                        }
-                    } else {
-                        best_ref = Some(rf);
-                    }
-                }
-            }
-            let item = js_sys::Object::new();
-            let _ = Reflect::set(
-                &item,
-                &JsValue::from_str("token_index"),
-                &JsValue::from_f64(tok_idx as f64),
-            );
-            if let Some(rf) = best_ref {
-                let resolved_def_id = selected_resolved_def_id_for_token(
-                    &tokens,
-                    tok_idx,
-                    token,
-                    &exprs,
-                    &resolve_trace,
-                )
-                .or(rf.resolved_def_id);
-                let _ = Reflect::set(&item, &JsValue::from_str("name"), &JsValue::from_str(&rf.name));
-                let _ = Reflect::set(
-                    &item,
-                    &JsValue::from_str("ref_span"),
-                    &span_to_js_with_map(source, rf.span, Some(&source_map)),
-                );
-                let _ = Reflect::set(
-                    &item,
-                    &JsValue::from_str("resolved_def_id"),
-                    &resolved_def_id
-                        .map(|v| JsValue::from_f64(v as f64))
-                        .unwrap_or(JsValue::NULL),
-                );
-                let cand = js_sys::Array::new();
-                for id in &rf.candidate_def_ids {
-                    cand.push(&JsValue::from_f64(*id as f64));
-                }
-                let _ = Reflect::set(&item, &JsValue::from_str("candidate_def_ids"), &cand);
-                if let Some(id) = resolved_def_id {
-                    if let Some(def) = resolve_trace.defs.get(id) {
-                        let resolved = js_sys::Object::new();
-                        let _ = Reflect::set(
-                            &resolved,
-                            &JsValue::from_str("id"),
-                            &JsValue::from_f64(def.id as f64),
-                        );
-                        let _ = Reflect::set(
-                            &resolved,
-                            &JsValue::from_str("name"),
-                            &JsValue::from_str(&def.name),
-                        );
-                        let _ = Reflect::set(
-                            &resolved,
-                            &JsValue::from_str("kind"),
-                            &JsValue::from_str(def.kind),
-                        );
-                        let _ = Reflect::set(
-                            &resolved,
-                            &JsValue::from_str("scope_depth"),
-                            &JsValue::from_f64(def.scope_depth as f64),
-                        );
-                        let _ = Reflect::set(
-                            &resolved,
-                            &JsValue::from_str("span"),
-                            &span_to_js_with_map(source, def.span, Some(&source_map)),
-                        );
-                        if let Some(doc) = &def.doc {
-                            let _ = Reflect::set(
-                                &resolved,
-                                &JsValue::from_str("doc"),
-                                &JsValue::from_str(doc),
-                            );
-                        }
-                        let _ = Reflect::set(
-                            &item,
-                            &JsValue::from_str("resolved_definition"),
-                            &resolved,
-                        );
-                    } else {
-                        let _ = Reflect::set(
-                            &item,
-                            &JsValue::from_str("resolved_definition"),
-                            &JsValue::NULL,
-                        );
-                    }
-                } else {
-                    let _ = Reflect::set(
-                        &item,
-                        &JsValue::from_str("resolved_definition"),
-                        &JsValue::NULL,
-                    );
-                }
-                let cand_defs = js_sys::Array::new();
-                for id in &rf.candidate_def_ids {
-                    if let Some(def) = resolve_trace.defs.get(*id) {
-                        let cand_def = js_sys::Object::new();
-                        let _ = Reflect::set(
-                            &cand_def,
-                            &JsValue::from_str("id"),
-                            &JsValue::from_f64(def.id as f64),
-                        );
-                        let _ = Reflect::set(
-                            &cand_def,
-                            &JsValue::from_str("name"),
-                            &JsValue::from_str(&def.name),
-                        );
-                        let _ = Reflect::set(
-                            &cand_def,
-                            &JsValue::from_str("kind"),
-                            &JsValue::from_str(def.kind),
-                        );
-                        let _ = Reflect::set(
-                            &cand_def,
-                            &JsValue::from_str("scope_depth"),
-                            &JsValue::from_f64(def.scope_depth as f64),
-                        );
-                        let _ = Reflect::set(
-                            &cand_def,
-                            &JsValue::from_str("span"),
-                            &span_to_js_with_map(source, def.span, Some(&source_map)),
-                        );
-                        if let Some(doc) = &def.doc {
-                            let _ = Reflect::set(
-                                &cand_def,
-                                &JsValue::from_str("doc"),
-                                &JsValue::from_str(doc),
-                            );
-                        }
-                        cand_defs.push(&cand_def);
-                    }
-                }
-                let _ = Reflect::set(
-                    &item,
-                    &JsValue::from_str("candidate_definitions"),
-                    &cand_defs,
-                );
-            } else {
-                let _ = Reflect::set(&item, &JsValue::from_str("name"), &JsValue::NULL);
-                let _ = Reflect::set(&item, &JsValue::from_str("ref_span"), &JsValue::NULL);
-                let _ = Reflect::set(&item, &JsValue::from_str("resolved_def_id"), &JsValue::NULL);
-                let _ = Reflect::set(
-                    &item,
-                    &JsValue::from_str("candidate_def_ids"),
-                    &js_sys::Array::new(),
-                );
-                let _ = Reflect::set(
-                    &item,
-                    &JsValue::from_str("resolved_definition"),
-                    &JsValue::NULL,
-                );
-                let _ = Reflect::set(
-                    &item,
-                    &JsValue::from_str("candidate_definitions"),
-                    &js_sys::Array::new(),
-                );
-            }
-            token_res_arr.push(&item);
-        }
-
-        let mut token_semantics = Vec::<SemanticTokenTrace>::new();
-        for (tok_idx, token) in tokens.iter().enumerate() {
-            let mut best_expr: Option<&SemanticExprTrace> = None;
-            for ex in &exprs {
-                if span_contains(ex.span, token.span) {
-                    if let Some(prev) = best_expr {
-                        if span_width(ex.span) < span_width(prev.span) {
-                            best_expr = Some(ex);
-                        }
-                    } else {
-                        best_expr = Some(ex);
-                    }
-                }
-            }
-            let mut arg_hit: Option<(usize, Span)> = None;
-            for ex in &exprs {
-                for (a_idx, a_sp) in ex.arg_spans.iter().enumerate() {
-                    if span_contains(*a_sp, token.span) {
-                        if let Some((_, prev_sp)) = arg_hit {
-                            if span_width(*a_sp) < span_width(prev_sp) {
-                                arg_hit = Some((a_idx, *a_sp));
-                            }
-                        } else {
-                            arg_hit = Some((a_idx, *a_sp));
-                        }
-                    }
-                }
-            }
-            token_semantics.push(SemanticTokenTrace {
-                token_index: tok_idx,
-                inferred_expr_id: best_expr.map(|x| x.id),
-                inferred_type: best_expr.map(|x| x.ty.clone()),
-                expr_span: best_expr.map(|x| x.span),
-                arg_index: arg_hit.map(|(idx, _)| idx),
-                arg_span: arg_hit.map(|(_, sp)| sp),
-                selected_resolved_def_id: best_expr
-                    .and_then(|x| x.callee_def_id)
-                    .and_then(|def_id| trace_def_id(&resolve_trace, def_id)),
-            });
-        }
+        let token_semantics = build_token_semantics(&tokens, &exprs, &resolve_trace);
         let token_sem_arr = js_sys::Array::new();
         for ts in &token_semantics {
             token_sem_arr.push(&semantic_token_to_js(source, Some(&source_map), ts));
         }
         add_typed_callee_token_classifications(
             &tokens,
-            &exprs,
+            &token_semantics,
             &resolve_trace,
             &mut token_classifications,
         );
@@ -3766,13 +2655,8 @@ pub fn analyze_semantics_with_vfs(entry_path: &str, source: &str, vfs: JsValue) 
             &JsValue::from_str("token_classifications"),
             &token_classifications_to_js(source, Some(&source_map), &token_classifications),
         );
-        let token_hint_arr = build_token_hints_to_js(
-            source,
-            Some(&source_map),
-            &tokens,
-            &token_semantics,
-            &resolve_trace,
-        );
+        let (token_res_arr, token_hint_arr) =
+            build_token_metadata_to_js(source, Some(&source_map), &token_semantics, &resolve_trace);
 
         let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(!has_error));
         let _ = Reflect::set(&out, &JsValue::from_str("expressions"), &expr_arr);

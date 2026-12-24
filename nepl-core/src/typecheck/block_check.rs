@@ -3,16 +3,13 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use crate::ast::{Block, PrefixExpr, PrefixItem, Stmt, Symbol, Visibility};
-use crate::diagnostic_codes::{ResolveDiagnosticCode, TypeDiagnosticCode};
+use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirBlock, HirExpr, HirExprKind, HirLine};
 use crate::resolve::DefId;
 use crate::types::{TypeId, TypeKind};
 
-use super::binding_rules::{
-    detect_field_accessor_fn, emit_shadow_warning, find_visible_nonshadow_same_signature_func,
-    find_visible_same_signature_func, is_callable_binding, shadow_blocked_by_nonshadow,
-};
-use super::diagnostics::{resolve_error, type_error};
+use super::binding_rules::{check_shadow, detect_field_accessor_fn, Declaration};
+use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
 use super::signature::{declare_signature, mangle_function_symbol_for_def};
 use super::syntax_helpers::gate_allows;
@@ -103,33 +100,14 @@ impl<'a> BlockChecker<'a> {
                     {
                         continue;
                     }
-                    if let Some(blocked) = shadow_blocked_by_nonshadow(self.env, &name.name) {
-                        self.diagnostics.push(resolve_error(
-                            ResolveDiagnosticCode::ShadowNoShadowViolation,
-                            format!("cannot shadow non-shadowable symbol '{}'", name.name),
-                            name.span,
-                        ));
-                        self.diagnostics.push(
-                            resolve_error(
-                                ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                "non-shadowable declaration is here",
-                                blocked.span,
-                            )
-                            .with_secondary_label(name.span, Some("shadow attempt".into())),
-                        );
-                        continue;
-                    }
-                    if *no_shadow && self.env.lookup_any(&name.name).is_some() {
-                        self.diagnostics.push(resolve_error(
-                            ResolveDiagnosticCode::ShadowNoShadowConflict,
-                            format!(
-                                "noshadow declaration '{}' conflicts with existing symbol",
-                                name.name
-                            ),
-                            name.span,
-                        ));
-                        continue;
-                    }
+                    check_shadow(
+                        &mut self.diagnostics,
+                        self.env,
+                        self.import_resolution,
+                        name,
+                        Declaration::Value("binding"),
+                        *no_shadow,
+                    );
                     // A complete annotation can describe a forward call.
                     // Labels introduced here remain local to the initializer.
                     let ty = match items.get(1) {
@@ -151,13 +129,6 @@ impl<'a> BlockChecker<'a> {
                         }
                         _ => self.ctx.fresh_var(None),
                     };
-                    emit_shadow_warning(
-                        &mut self.diagnostics,
-                        self.env,
-                        &name.name,
-                        name.span,
-                        "let",
-                    );
                     let _ = self.env.insert_local(Binding {
                         name: name.name.clone(),
                         ty,
@@ -178,100 +149,17 @@ impl<'a> BlockChecker<'a> {
                     self.ctx, &mut labels, f, self.traits, &mut self.diagnostics,
                 );
                 if let TypeKind::Function { effect, .. } = self.ctx.get(ty) {
-                    if let Some(blocked) = shadow_blocked_by_nonshadow(self.env, &f.name.name) {
-                        if is_callable_binding(blocked) {
-                            if let Some(conflict) = find_visible_nonshadow_same_signature_func(
-                                self.env,
-                                self.import_resolution,
-                                &f.name.name,
-                                ty,
-                                &bounds,
-                                f.name.span,
-                                self.ctx,
-                            ) {
-                                self.diagnostics.push(
-                                    resolve_error(
-                                        ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                        format!(
-                                            "cannot shadow non-shadowable function '{}' with same signature",
-                                            f.name.name
-                                        ),
-                                        f.name.span,
-                                    ),
-                                );
-                                self.diagnostics.push(
-                                    resolve_error(
-                                        ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                        "non-shadowable function declaration is here",
-                                        conflict.span,
-                                    )
-                                    .with_secondary_label(
-                                        f.name.span,
-                                        Some("shadow attempt".into()),
-                                    ),
-                                );
-                                continue;
-                            }
-                            // 関数同名はオーバーロードとして扱う（異なるシグネチャは許可）。
-                        } else {
-                            self.diagnostics.push(resolve_error(
-                                ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                format!("cannot shadow non-shadowable symbol '{}'", f.name.name),
-                                f.name.span,
-                            ));
-                            self.diagnostics.push(
-                                resolve_error(
-                                    ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                    "non-shadowable declaration is here",
-                                    blocked.span,
-                                )
-                                .with_secondary_label(f.name.span, Some("shadow attempt".into())),
-                            );
-                            continue;
-                        }
-                    }
-                    if f.no_shadow
-                        && (self
-                            .env
-                            .lookup_all_any_defined(&f.name.name)
-                            .iter()
-                            .any(|b| !is_callable_binding(b))
-                            || find_visible_same_signature_func(
-                                self.env,
-                                self.import_resolution,
-                                &f.name.name,
-                                ty,
-                                &bounds,
-                                f.name.span,
-                                self.ctx,
-                            )
-                            .is_some())
-                    {
-                        self.diagnostics.push(resolve_error(
-                            ResolveDiagnosticCode::ShadowNoShadowConflict,
-                            format!(
-                                "noshadow declaration '{}' conflicts with existing symbol",
-                                f.name.name
-                            ),
-                            f.name.span,
-                        ));
+                    if !check_shadow(
+                        &mut self.diagnostics,
+                        self.env,
+                        self.import_resolution,
+                        &f.name,
+                        Declaration::Function { ty, bounds: &bounds, types: self.ctx },
+                        f.no_shadow,
+                    ) {
                         continue;
                     }
                     let symbol = mangle_function_symbol_for_def(&f.name.name, ty, self.ctx, f.name.span);
-                    let has_non_callable_conflict = self
-                        .env
-                        .lookup_all_any_defined(&f.name.name)
-                        .iter()
-                        .any(|b| !is_callable_binding(b));
-                    if has_non_callable_conflict {
-                        emit_shadow_warning(
-                            &mut self.diagnostics,
-                            self.env,
-                            &f.name.name,
-                            f.name.span,
-                            "fn",
-                        );
-                    }
                     let _ = self.env.insert_local(Binding {
                         name: f.name.name.clone(),
                         ty,

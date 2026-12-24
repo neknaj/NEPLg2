@@ -134,45 +134,58 @@ impl ImportResolution {
     }
 }
 
-fn normalized_import_suffix(module: &str, ext: &str) -> String {
-    let normalized = module.replace('\\', "/");
-    let mut parts = Vec::new();
-    for part in normalized.split('/') {
+fn normalized_label(label: &str) -> String {
+    let label = label.replace('\\', "/");
+    let mut parts: Vec<&str> = Vec::new();
+    for part in label.split('/') {
         match part {
             "" | "." => {}
-            ".." => {
+            ".." if parts.last().is_some_and(|&p| p != ".." && !p.ends_with(':')) => {
                 parts.pop();
             }
+            ".." if label.starts_with('/') || parts.first().is_some_and(|p| p.ends_with(':')) => {}
             other => parts.push(other),
         }
     }
-    let mut s = parts.join("/");
-    if !s.starts_with('/') {
-        s.insert(0, '/');
+    let mut result = parts.join("/");
+    if label.starts_with('/') {
+        result.insert(0, '/');
     }
-    s.push_str(ext);
-    s
+    result
 }
 
-fn import_target_files(source_map: &SourceMap, path: &str) -> BTreeSet<u32> {
-    let suffixes = [
-        normalized_import_suffix(path, ".nepl"),
-        normalized_import_suffix(path, ".n.md"),
-    ];
-    source_map
-        .iter_paths()
-        .filter_map(|(file_id, path)| {
-            let mut normalized = path.to_string_lossy().replace('\\', "/");
-            if !normalized.starts_with('/') {
-                normalized.insert(0, '/');
-            }
-            if suffixes.iter().any(|suffix| normalized.ends_with(suffix)) {
-                Some(file_id.0)
-            } else {
-                None
-            }
-        })
-        .collect::<BTreeSet<_>>()
+fn import_target_files(source_map: &SourceMap, source: u32, path: &str) -> BTreeSet<u32> {
+    let source = crate::span::FileId(source);
+    if let Some(targets) = source_map.resolved_import(source, path) {
+        return targets.iter().map(|id| id.0).collect();
+    }
+    // ローダーを介さずに構築した SourceMap でも、相対パスは参照元の親から解決する。
+    // 標準ライブラリのルートが不明な場合だけ、一意な末尾の一致を認める。
+    let mut path = path.replace('\\', "/");
+    let standard = !path.starts_with(['.', '/']);
+    if path.starts_with('.') {
+        let Some(base) = source_map.path(source) else {
+            return BTreeSet::new();
+        };
+        let base = base.as_str().replace('\\', "/");
+        if let Some((dir, _)) = base.rsplit_once('/') {
+            path = alloc::format!("{dir}/{path}");
+        }
+    }
+    let path = normalized_label(&path);
+    let matches = |label: &str| {
+        label == path
+            || (standard && label.strip_suffix(&path).is_some_and(|dir| dir.ends_with('/')))
+    };
+    let mut candidates = source_map.iter_paths().filter_map(|(id, label)| {
+        let normalized = normalized_label(label.as_str());
+        let stem = normalized.strip_suffix(".nepl").or_else(|| normalized.strip_suffix(".n.md"));
+        (matches(&normalized) || stem.is_some_and(matches)).then_some(id.0)
+    });
+    match (candidates.next(), candidates.next()) {
+        (Some(id), None) => BTreeSet::from([id]),
+        _ => BTreeSet::new(),
+    }
 }
 
 fn import_clause_unqualified_visibility(clause: &ImportClause) -> UnqualifiedImportVisibility {
@@ -408,7 +421,7 @@ pub fn build_unqualified_import_visibility(
                     &mut out,
                     span.file_id.0,
                     expand_files_through_merge_imports(
-                        import_target_files(source_map, path),
+                        import_target_files(source_map, span.file_id.0, path),
                         &merge_import_targets,
                     ),
                     import_clause_unqualified_visibility(clause),
@@ -419,7 +432,7 @@ pub fn build_unqualified_import_visibility(
                     &mut out,
                     span.file_id.0,
                     expand_files_through_merge_imports(
-                        import_target_files(source_map, path),
+                        import_target_files(source_map, span.file_id.0, path),
                         &merge_import_targets,
                     ),
                     UnqualifiedImportVisibility::All,
@@ -433,7 +446,7 @@ pub fn build_unqualified_import_visibility(
                     &mut out,
                     span.file_id.0,
                     expand_files_through_merge_imports(
-                        import_target_files(source_map, path),
+                        import_target_files(source_map, span.file_id.0, path),
                         &merge_import_targets,
                     ),
                     UnqualifiedImportVisibility::All,
@@ -453,7 +466,7 @@ pub fn build_unqualified_import_visibility(
                 &mut out,
                 root_file,
                 expand_files_through_merge_imports(
-                    import_target_files(source_map, "std/prelude_base"),
+                    import_target_files(source_map, root_file, "std/prelude_base"),
                     &merge_import_targets,
                 ),
                 UnqualifiedImportVisibility::All,
@@ -499,7 +512,7 @@ pub fn build_qualified_import_targets(
             continue;
         }
         let target_files = expand_files_through_merge_imports(
-            import_target_files(source_map, path),
+            import_target_files(source_map, span.file_id.0, path),
             &merge_import_targets,
         );
         if target_files.is_empty() {
@@ -569,7 +582,7 @@ fn build_public_reexport_visibility(
             &mut out,
             span.file_id.0,
             expand_files_through_merge_imports(
-                import_target_files(source_map, path),
+                import_target_files(source_map, span.file_id.0, path),
                 merge_import_targets,
             ),
             import_clause_unqualified_visibility(clause),
@@ -594,7 +607,7 @@ fn build_merge_import_targets(
         if !matches!(clause, ImportClause::Merge) {
             continue;
         }
-        let target_files = import_target_files(source_map, path);
+        let target_files = import_target_files(source_map, span.file_id.0, path);
         if target_files.is_empty() {
             continue;
         }

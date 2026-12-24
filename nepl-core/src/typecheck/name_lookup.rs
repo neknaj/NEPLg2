@@ -10,6 +10,22 @@ use super::signature::same_function_signature;
 use super::syntax_helpers::split_qualified_name;
 use super::BlockChecker;
 
+pub(super) fn visible_unqualified(
+    imports: &crate::resolve::ImportResolution,
+    id: &Ident,
+    binding: &Binding,
+) -> bool {
+    if binding.span.file_id != id.span.file_id && binding.visibility != Visibility::Pub {
+        return false;
+    }
+    imports.binding_is_visible_unqualified(
+        id.span.file_id.0,
+        &id.name,
+        binding.span.file_id.0,
+        &binding.name,
+    )
+}
+
 impl<'a> BlockChecker<'a> {
     pub(super) fn lookup_qualified_bindings(&self, id: &Ident) -> Option<(String, Vec<Binding>)> {
         let (ns, member) = split_qualified_name(&id.name)?;
@@ -22,7 +38,10 @@ impl<'a> BlockChecker<'a> {
         let mut seen = BTreeSet::new();
         let mut bindings = Vec::new();
         for (target_file, target_name) in lookup_targets {
-            for binding in self.env.lookup_all_any_defined(&target_name) {
+            let global = self.env.scopes.first()?;
+            for binding in global.values.iter().chain(&global.callables)
+                .filter(|binding| binding.defined && binding.name == target_name)
+            {
                 if binding.span.file_id.0 != target_file {
                     continue;
                 }
@@ -49,15 +68,7 @@ impl<'a> BlockChecker<'a> {
     }
 
     pub(super) fn binding_is_visible_unqualified(&self, id: &Ident, binding: &Binding) -> bool {
-        if binding.span.file_id != id.span.file_id && binding.visibility != Visibility::Pub {
-            return false;
-        }
-        self.import_resolution.binding_is_visible_unqualified(
-            id.span.file_id.0,
-            &id.name,
-            binding.span.file_id.0,
-            &binding.name,
-        )
+        visible_unqualified(self.import_resolution, id, binding)
     }
 
     fn binding_is_local_to_lookup_file(&self, id: &Ident, binding: &Binding) -> bool {

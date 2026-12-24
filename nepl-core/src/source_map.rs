@@ -4,7 +4,7 @@
 //! filesystem paths are converted to strings by the loader layer so this module
 //! can stay `no_std` + `alloc`.
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -397,17 +397,32 @@ struct SourceFile {
     path: SourcePath,
     src: String,
     capabilities: SourceCapabilities,
+    imports: BTreeMap<String, SourcePath>,
 }
 
 /// Holds all loaded sources and their assigned FileId.
 #[derive(Debug, Clone, Default)]
 pub struct SourceMap {
     files: Vec<SourceFile>,
+    file_ids_by_path: BTreeMap<SourcePath, Vec<FileId>>,
 }
 
 impl SourceMap {
     pub fn new() -> Self {
-        Self { files: Vec::new() }
+        Self::default()
+    }
+
+    /// 同じ相対パスでも、インポート元によって参照先は異なる。
+    /// 参照先の登録はファイルの読み込みに先行するため、ここでは解決済みのパスを記録する。
+    pub(crate) fn record_import(&mut self, source: FileId, spec: &str, path: String) {
+        self.files[source.0 as usize]
+            .imports
+            .insert(String::from(spec), SourcePath::new(path));
+    }
+
+    pub(crate) fn resolved_import(&self, source: FileId, spec: &str) -> Option<&[FileId]> {
+        let path = self.files.get(source.0 as usize)?.imports.get(spec)?;
+        Some(self.file_ids_by_path.get(path).map_or(&[], Vec::as_slice))
     }
 
     pub fn path(&self, id: FileId) -> Option<&SourcePath> {
@@ -609,13 +624,16 @@ impl SourceMap {
         src: String,
         capabilities: SourceCapabilities,
     ) -> FileId {
-        let id = self.files.len() as u32;
+        let id = FileId(self.files.len() as u32);
+        let path = path.into();
+        self.file_ids_by_path.entry(path.clone()).or_default().push(id);
         self.files.push(SourceFile {
-            path: path.into(),
+            path,
             src,
             capabilities,
+            imports: BTreeMap::new(),
         });
-        FileId(id)
+        id
     }
 }
 

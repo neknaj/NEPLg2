@@ -12,7 +12,7 @@ use crate::resolve::ImportResolution;
 use crate::source_map::SourceMap;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
-use super::binding_rules::emit_shadow_warning;
+use super::binding_rules::{check_shadow, Declaration};
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind, Env};
 use super::hir_finalize::{
@@ -121,7 +121,14 @@ pub(super) fn check_function(
         if param.name == "_" {
             continue;
         }
-        emit_shadow_warning(&mut diags, env, &param.name, param.span, "parameter");
+        check_shadow(
+            &mut diags,
+            env,
+            import_resolution,
+            param,
+            Declaration::Value("parameter"),
+            false,
+        );
         let _ = env.insert_local(Binding {
             name: param.name.clone(),
             ty: *ty,
@@ -140,7 +147,7 @@ pub(super) fn check_function(
             env,
             labels,
             string_table: strings,
-            diagnostics: Vec::new(),
+            diagnostics: diags,
             failed_call_results: Vec::new(),
             pending_trait_bound_checks: Vec::new(),
             current_effect: effect,

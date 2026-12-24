@@ -177,21 +177,17 @@ pub fn byte_builder_bytebuf_error_free %fn ByteBuilderByteBufError unit \e:
     byte_builder_free builder
     io_bytebuf_free bytes
 
-//: byte_builder_next_capacity: 必要 byte 数を満たす次 capacity を計算する
-//:
-//: [目的/もくてき]:
-//: - 現在 capacity を 2 倍しながら `needed` 以上の値を探します。
-//:
-//: [注意/ちゅうい]:
-//: - overflow または増加しない値になった場合は `CapacityExceeded` を返します。
-pub fn byte_builder_next_capacity %fn i32 fn i32 Result i32 StdErrorKind \cap\needed:
+//: byte_builder_next_capacity: [必要/ひつよう]な[容量/ようりょう]を[満/み]たすまで[現在/げんざい]の[容量/ようりょう]を 2 [倍/ばい]する。
+//: [初期値/しょきち]が 0 [以下/いか]なら 8 バイトから[開始/かいし]し、[増加/ぞうか]できない[場合/ばあい]は `CapacityExceeded` を[返/かえ]す。
+//: [倍増/ばいぞう]の[回数/かいすう]は[必要/ひつよう]なバイト[数/すう] n に[対/たい]して O(log n) である。
+pub fn byte_builder_next_capacity %fn i32 fn i32 Result i32 StdErrorKind \current\needed:
     let mut next %i32:
         if:
-            le cap 0
+            le current 0
             then:
                 8
             else:
-                cap
+                current
     let mut failed %i32 0
     while and lt next needed eq failed 0:
         do:

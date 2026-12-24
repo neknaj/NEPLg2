@@ -384,45 +384,6 @@ impl Env {
         None
     }
 
-    pub(super) fn lookup_outer_defined(&self, name: &str) -> Option<&Binding> {
-        if self.scopes.len() <= 1 {
-            return None;
-        }
-        for scope in self.scopes[..self.scopes.len() - 1].iter().rev() {
-            if let Some(binding) = scope
-                .values
-                .iter()
-                .rev()
-                .find(|b| b.name == name && b.defined)
-                .or_else(|| {
-                    scope
-                        .callables
-                        .iter()
-                        .rev()
-                        .find(|b| b.name == name && b.defined)
-                })
-            {
-                return Some(binding);
-            }
-        }
-        None
-    }
-
-    pub(super) fn lookup_any(&self, name: &str) -> Option<&Binding> {
-        for scope in self.scopes.iter().rev() {
-            if let Some(b) = scope
-                .values
-                .iter()
-                .rev()
-                .find(|b| b.name == name)
-                .or_else(|| scope.callables.iter().rev().find(|b| b.name == name))
-            {
-                return Some(b);
-            }
-        }
-        None
-    }
-
     pub(super) fn lookup_mut(&mut self, name: &str) -> Option<&mut Binding> {
         for scope in self.scopes.iter_mut().rev() {
             if let Some(pos) = scope.values.iter().rposition(|b| b.name == name) {

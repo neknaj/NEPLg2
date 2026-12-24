@@ -1169,8 +1169,8 @@ for (const { source, label } of [
 }
 assertContains(
     typecheckBindingRules,
-    'env.lookup_outer_defined(name)',
-    'typecheck shadow warnings must be based on actual outer binding evidence',
+    'name_lookup::visible_unqualified(',
+    'shadow checks must use the same visibility rule as unqualified references',
 );
 assertContains(
     diagnosticCodes,

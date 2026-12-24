@@ -47,15 +47,10 @@ pub fn string_builder_error %fn StdErrorKind str \kind:
         StdErrorKind::Other:
             "string.builder error"
 
-//: string_builder_next_capacity: append に必要な次 capacity を計算する
-//:
-//: [目的/もくてき]:
-//: - 現在 capacity と必要 byte 数から、growth 後の capacity を求めます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(log needed)
-pub fn string_builder_next_capacity %fn i32 fn i32 Result i32 str \cap\needed:
-    match byte_builder_next_capacity cap needed:
+//: string_builder_next_capacity: [必要/ひつよう]な[容量/ようりょう]を `byte_builder_next_capacity` で[計算/けいさん]する。
+//: [失敗時/しっぱいじ]は `StdErrorKind` を[文字列/もじれつ]に[変換/へんかん]して[返/かえ]す。[時間計算量/じかんけいさんりょう]は O(log n) である。
+pub fn string_builder_next_capacity %fn i32 fn i32 Result i32 str \current\needed:
+    match byte_builder_next_capacity current needed:
         Result::Ok next:
             Result::Ok next
         Result::Err e:

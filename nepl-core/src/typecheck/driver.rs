@@ -16,9 +16,8 @@ use crate::types::{
 };
 
 use super::binding_rules::{
-    detect_field_accessor_fn, find_invalid_same_file_overload, find_same_signature_func_in_file,
-    find_visible_nonshadow_same_signature_func, find_visible_same_signature_func,
-    is_callable_binding, shadow_blocked_by_nonshadow,
+    check_shadow, detect_field_accessor_fn, find_invalid_same_file_overload,
+    find_same_signature_func_in_file, Declaration,
 };
 use super::check_function;
 use super::compiler_memory_type::compiler_memory_type_definition_allowed;
@@ -1221,79 +1220,14 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     );
                     continue;
                 }
-                if let Some(blocked) = shadow_blocked_by_nonshadow(&env, &f.name.name) {
-                    if is_callable_binding(blocked) {
-                        if let Some(conflict) = find_visible_nonshadow_same_signature_func(
-                            &env,
-                            &import_resolution,
-                            &f.name.name,
-                            ty,
-                            &bounds_map,
-                            f.name.span,
-                            &ctx,
-                        ) {
-                            diagnostics.push(
-                                resolve_error(
-                                    ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                    format!(
-                                        "cannot shadow non-shadowable function '{}' with same signature",
-                                        f.name.name
-                                    ),
-                                    f.name.span,
-                                ),
-                            );
-                            diagnostics.push(
-                                resolve_error(
-                                    ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                    "non-shadowable function declaration is here",
-                                    conflict.span,
-                                )
-                                .with_secondary_label(f.name.span, Some("shadow attempt".into())),
-                            );
-                            continue;
-                        }
-                        // 関数同名はオーバーロードとして扱う（異なるシグネチャは許可）。
-                    } else {
-                        diagnostics.push(resolve_error(
-                            ResolveDiagnosticCode::ShadowNoShadowViolation,
-                            format!("cannot shadow non-shadowable symbol '{}'", f.name.name),
-                            f.name.span,
-                        ));
-                        diagnostics.push(
-                            resolve_error(
-                                ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                "non-shadowable declaration is here",
-                                blocked.span,
-                            )
-                            .with_secondary_label(f.name.span, Some("shadow attempt".into())),
-                        );
-                        continue;
-                    }
-                }
-                if f.no_shadow
-                    && (env
-                        .lookup_all_any_defined(&f.name.name)
-                        .iter()
-                        .any(|b| !is_callable_binding(b))
-                        || find_visible_same_signature_func(
-                            &env,
-                            &import_resolution,
-                            &f.name.name,
-                            ty,
-                            &bounds_map,
-                            f.name.span,
-                            &ctx,
-                        )
-                        .is_some())
-                {
-                    diagnostics.push(resolve_error(
-                        ResolveDiagnosticCode::ShadowNoShadowConflict,
-                        format!(
-                            "noshadow declaration '{}' conflicts with existing symbol",
-                            f.name.name
-                        ),
-                        f.name.span,
-                    ));
+                if !check_shadow(
+                    &mut diagnostics,
+                    &env,
+                    &import_resolution,
+                    &f.name,
+                    Declaration::Function { ty, bounds: &bounds_map, types: &ctx },
+                    f.no_shadow,
+                ) {
                     continue;
                 }
                 env.remove_duplicate_func_in_file(&f.name.name, ty, &bounds_map, f.name.span, &ctx);
@@ -1425,79 +1359,14 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 ));
                 break;
             }
-            if let Some(blocked) = shadow_blocked_by_nonshadow(&env, &alias.name.name) {
-                if is_callable_binding(blocked) {
-                    if let Some(conflict) = find_visible_nonshadow_same_signature_func(
-                        &env,
-                        &import_resolution,
-                        &alias.name.name,
-                        ty,
-                        &bounds,
-                        alias.name.span,
-                        &ctx,
-                    ) {
-                        diagnostics.push(
-                            resolve_error(
-                                ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                format!(
-                                    "cannot shadow non-shadowable function alias '{}' with same signature",
-                                    alias.name.name
-                                ),
-                                alias.name.span,
-                            ),
-                        );
-                        diagnostics.push(
-                            resolve_error(
-                                ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                "non-shadowable function declaration is here",
-                                conflict.span,
-                            )
-                            .with_secondary_label(alias.name.span, Some("shadow attempt".into())),
-                        );
-                        break;
-                    }
-                    // 関数同名はオーバーロードとして扱う（異なるシグネチャは許可）。
-                } else {
-                    diagnostics.push(resolve_error(
-                        ResolveDiagnosticCode::ShadowNoShadowViolation,
-                        format!("cannot shadow non-shadowable symbol '{}'", alias.name.name),
-                        alias.name.span,
-                    ));
-                    diagnostics.push(
-                        resolve_error(
-                            ResolveDiagnosticCode::ShadowNoShadowViolation,
-                            "non-shadowable declaration is here",
-                            blocked.span,
-                        )
-                        .with_secondary_label(alias.name.span, Some("shadow attempt".into())),
-                    );
-                    break;
-                }
-            }
-            if alias.no_shadow
-                && (env
-                    .lookup_all_any_defined(&alias.name.name)
-                    .iter()
-                    .any(|b| !is_callable_binding(b))
-                    || find_visible_same_signature_func(
-                        &env,
-                        &import_resolution,
-                        &alias.name.name,
-                        ty,
-                        &bounds,
-                        alias.name.span,
-                        &ctx,
-                    )
-                    .is_some())
-            {
-                diagnostics.push(resolve_error(
-                    ResolveDiagnosticCode::ShadowNoShadowConflict,
-                    format!(
-                        "noshadow declaration '{}' conflicts with existing symbol",
-                        alias.name.name
-                    ),
-                    alias.name.span,
-                ));
+            if !check_shadow(
+                &mut diagnostics,
+                &env,
+                &import_resolution,
+                &alias.name,
+                Declaration::Function { ty, bounds: &bounds, types: &ctx },
+                alias.no_shadow,
+            ) {
                 break;
             }
             env.remove_duplicate_func_in_file(&alias.name.name, ty, &bounds, alias.name.span, &ctx);

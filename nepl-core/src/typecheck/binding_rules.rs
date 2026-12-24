@@ -1,48 +1,124 @@
 use alloc::format;
-use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::ast::{FnBody, FnDef, PrefixExpr, PrefixItem, Stmt, Symbol};
+use crate::ast::{FnBody, FnDef, Ident, PrefixExpr, PrefixItem, Stmt, Symbol};
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::ResolveDiagnosticCode;
 use crate::resolve::ImportResolution;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
-use super::diagnostics::resolve_warning;
+use super::diagnostics::{resolve_error, resolve_warning};
 use super::env::{same_callable_signature_and_bounds, Binding, BindingKind, Env};
 use super::{BoundEnv, FieldAccessorKind};
 
-pub(super) fn emit_shadow_warning(
+pub(super) enum Declaration<'a> {
+    Value(&'static str),
+    Function {
+        ty: TypeId,
+        bounds: &'a BoundEnv,
+        types: &'a TypeCtx,
+    },
+}
+
+/// 名前解決時と同じ可視範囲で、宣言が隠す定義を検索する。
+/// 関数同士ではシグネチャと型制約が一致する候補だけを検査する。
+pub(super) fn check_shadow(
     diagnostics: &mut Vec<Diagnostic>,
     env: &Env,
-    name: &str,
-    span: Span,
-    kind: &str,
-) {
-    if let Some(shadowed) = env.lookup_outer_defined(name) {
-        let message = format!("symbol '{}' shadows an outer {}", name, kind);
-        let mut diag = resolve_warning(ResolveDiagnosticCode::ShadowOuterDefinition, message, span);
-        diag = diag.with_secondary_label(
-            shadowed.span,
-            Some(String::from("shadowed definition is here")),
-        );
-        diagnostics.push(diag);
-    }
-}
-
-pub(super) fn shadow_blocked_by_nonshadow<'a>(env: &'a Env, name: &str) -> Option<&'a Binding> {
-    env.lookup_any(name).and_then(|b| {
-        if b.no_shadow && b.defined {
-            Some(b)
-        } else {
-            None
+    imports: &ImportResolution,
+    id: &Ident,
+    declaration: Declaration<'_>,
+    no_shadow: bool,
+) -> bool {
+    let names = imports.unqualified_lookup_names(id.span.file_id.0, &id.name);
+    let mut outer = None;
+    for (depth, scope) in env.scopes.iter().rev().enumerate() {
+        for binding in scope
+            .values
+            .iter()
+            .rev()
+            .chain(scope.callables.iter().rev())
+        {
+            if !binding.defined
+                || binding.span == id.span
+                || !names.contains(&binding.name)
+                || !super::name_lookup::visible_unqualified(imports, id, binding)
+            {
+                continue;
+            }
+            let same_signature = match (&declaration, &binding.kind) {
+                (Declaration::Function { ty, bounds, types }, BindingKind::Func { .. }) => {
+                    if !same_callable_signature_and_bounds(types, binding, *ty, bounds) {
+                        continue;
+                    }
+                    true
+                }
+                _ => false,
+            };
+            if binding.no_shadow || no_shadow {
+                let (code, message) = if binding.no_shadow {
+                    (
+                        ResolveDiagnosticCode::ShadowNoShadowViolation,
+                        format!(
+                            "cannot hide `{}` because its declaration uses `noshadow`",
+                            id.name
+                        ),
+                    )
+                } else {
+                    (
+                        ResolveDiagnosticCode::ShadowNoShadowConflict,
+                        format!(
+                            "`noshadow` requires a new name, but `{}` is already visible",
+                            id.name
+                        ),
+                    )
+                };
+                diagnostics.push(
+                    resolve_error(code, message, id.span)
+                        .with_secondary_label(
+                            binding.span,
+                            Some("previous declaration is here".into()),
+                        )
+                        .with_help(
+                            "choose another name or import the previous declaration under an alias",
+                        ),
+                );
+                return false;
+            }
+            // 同一ファイル内の関数の再定義は、シグネチャの登録時に診断する。
+            if depth > 0 && !same_signature && outer.is_none() {
+                outer = Some(binding);
+            }
         }
-    })
-}
-
-pub(super) fn is_callable_binding(binding: &Binding) -> bool {
-    matches!(binding.kind, BindingKind::Func { .. })
+    }
+    if let Some(binding) = outer {
+        let kind = match declaration {
+            Declaration::Value(kind) => kind,
+            Declaration::Function { .. } => "function",
+        };
+        let hidden = match binding.kind {
+            BindingKind::Var(_) => "binding",
+            BindingKind::Func { .. } => "function",
+        };
+        let origin = if binding.span.file_id == id.span.file_id {
+            "an outer"
+        } else {
+            "an imported"
+        };
+        diagnostics.push(
+            resolve_warning(
+                ResolveDiagnosticCode::ShadowOuterDefinition,
+                format!("this {kind} `{}` shadows {origin} {hidden}", id.name),
+                id.span,
+            )
+            .with_secondary_label(
+                binding.span,
+                Some(format!("`{}` is defined here", binding.name)),
+            ),
+        );
+    }
+    true
 }
 
 pub(super) fn find_same_signature_func_in_file<'a>(
@@ -59,49 +135,6 @@ pub(super) fn find_same_signature_func_in_file<'a>(
             && matches!(b.kind, BindingKind::Func { .. })
             && same_callable_signature_and_bounds(ctx, b, ty, type_param_bounds)
     })
-}
-
-pub(super) fn find_visible_same_signature_func<'a>(
-    env: &'a Env,
-    import_resolution: &ImportResolution,
-    name: &str,
-    ty: TypeId,
-    type_param_bounds: &BoundEnv,
-    span: Span,
-    ctx: &TypeCtx,
-) -> Option<&'a Binding> {
-    env.lookup_all_callables(name).into_iter().find(|b| {
-        b.span != span
-            && import_resolution.binding_is_visible_unqualified(
-                span.file_id.0,
-                name,
-                b.span.file_id.0,
-                &b.name,
-            )
-            && matches!(b.kind, BindingKind::Func { .. })
-            && same_callable_signature_and_bounds(ctx, b, ty, type_param_bounds)
-    })
-}
-
-pub(super) fn find_visible_nonshadow_same_signature_func<'a>(
-    env: &'a Env,
-    import_resolution: &ImportResolution,
-    name: &str,
-    ty: TypeId,
-    type_param_bounds: &BoundEnv,
-    span: Span,
-    ctx: &TypeCtx,
-) -> Option<&'a Binding> {
-    find_visible_same_signature_func(
-        env,
-        import_resolution,
-        name,
-        ty,
-        type_param_bounds,
-        span,
-        ctx,
-    )
-    .filter(|b| b.no_shadow && b.defined)
 }
 
 pub(super) fn find_invalid_same_file_overload<'a>(

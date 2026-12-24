@@ -28,6 +28,7 @@ fn main %fn void i32 \\void:
         const addRef = refs.find(
             (r) =>
                 r?.name === 'add' &&
+                r.span?.file_path === '/virtual/main.nepl' &&
                 r?.resolved_def &&
                 r.resolved_def?.span &&
                 typeof r.resolved_def.span?.file_path === 'string'

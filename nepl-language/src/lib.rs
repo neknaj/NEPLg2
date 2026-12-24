@@ -7,18 +7,22 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use nepl_core::ast::{
-    Block, Directive, FnBody, FnDef, MatchArm, MatchPattern, Module, PrefixExpr, PrefixItem, Stmt,
-    Symbol, TraitRef, TypeExpr, TypeParam,
+    Block, Directive, FnBody, FnDef, Module, PrefixExpr, PrefixItem, Stmt,
+    TraitRef, TypeExpr, TypeParam,
 };
 use nepl_core::compiler::BuildProfile;
 use nepl_core::diagnostic::{Diagnostic, Severity};
 use nepl_core::diagnostic_codes::{DiagnosticCode, LoaderDiagnosticCode};
-use nepl_core::hir::{FuncRef, HirBlock, HirExpr, HirExprKind, HirLine, HirModule};
+use nepl_core::hir::HirModule;
 use nepl_core::lexer::{lex, Token, TokenKind};
 use nepl_core::loader::{LoadResult, Loader, LoaderError, SourceMap};
 use nepl_core::nm::Document as NmDocument;
 use nepl_core::parser::parse_tokens;
-use nepl_core::resolve::DefId;
+use nepl_core::name_trace::{NameDefTrace, NameRefTrace, NameResolutionTrace, NameShadowTrace};
+use nepl_core::semantic_trace::{
+    build_token_semantics, collect_semantic_expr_from_line, token_is_path_namespace_segment,
+    SemanticExprTrace, SemanticTokenTrace,
+};
 use nepl_core::span::{FileId, Span};
 use nepl_core::typecheck::typecheck;
 use nepl_core::types::TypeCtx;
@@ -216,60 +220,6 @@ pub struct SemanticsAnalysis {
 }
 
 #[derive(Clone)]
-struct NameDefTrace {
-    id: usize,
-    name: String,
-    kind: &'static str,
-    span: Span,
-    def_id: Option<DefId>,
-    scope_depth: usize,
-    doc: Option<String>,
-}
-
-#[derive(Clone)]
-struct NameRefTrace {
-    name: String,
-    span: Span,
-    scope_depth: usize,
-    resolved_def_id: Option<usize>,
-    candidate_def_ids: Vec<usize>,
-}
-
-#[derive(Clone)]
-struct NameShadowTrace {
-    name: String,
-    event_kind: &'static str,
-    span: Span,
-    scope_depth: usize,
-    selected_def_id: Option<usize>,
-    shadowed_def_ids: Vec<usize>,
-    severity: &'static str,
-    message: String,
-}
-
-#[derive(Clone)]
-struct SemanticExprTrace {
-    id: usize,
-    function_name: String,
-    kind: &'static str,
-    span: Span,
-    ty: String,
-    parent_id: Option<usize>,
-    arg_spans: Vec<Span>,
-    callee_def_id: Option<DefId>,
-}
-
-#[derive(Clone)]
-struct SemanticTokenTrace {
-    token_index: usize,
-    inferred_expr_id: Option<usize>,
-    inferred_type: Option<String>,
-    expr_span: Option<Span>,
-    arg_index: Option<usize>,
-    arg_span: Option<Span>,
-}
-
-#[derive(Clone)]
 struct SyntaxRangeTrace {
     kind: &'static str,
     role: &'static str,
@@ -284,139 +234,6 @@ struct TokenClassificationTrace {
     role: &'static str,
     span: Span,
     enclosing_span: Span,
-}
-
-#[derive(Default)]
-struct NameResolutionTrace {
-    defs: Vec<NameDefTrace>,
-    refs: Vec<NameRefTrace>,
-    shadows: Vec<NameShadowTrace>,
-    scopes: Vec<BTreeMap<String, Vec<usize>>>,
-    warn_shadow: bool,
-}
-
-impl NameResolutionTrace {
-    fn new_with_options(warn_shadow: bool) -> Self {
-        Self {
-            defs: Vec::new(),
-            refs: Vec::new(),
-            shadows: Vec::new(),
-            scopes: vec![BTreeMap::new()],
-            warn_shadow,
-        }
-    }
-
-    fn current_depth(&self) -> usize {
-        self.scopes.len().saturating_sub(1)
-    }
-
-    fn push_scope(&mut self) {
-        self.scopes.push(BTreeMap::new());
-    }
-
-    fn pop_scope(&mut self) {
-        if self.scopes.len() > 1 {
-            self.scopes.pop();
-        }
-    }
-
-    fn define(
-        &mut self,
-        name: String,
-        kind: &'static str,
-        span: Span,
-        doc: Option<String>,
-    ) -> usize {
-        let existing_candidates = self.lookup_candidates(&name);
-        let id = self.defs.len();
-        let depth = self.current_depth();
-        self.defs.push(NameDefTrace {
-            id,
-            name: name.clone(),
-            kind,
-            span,
-            def_id: DefId::from_span(span),
-            scope_depth: depth,
-            doc,
-        });
-
-        if !existing_candidates.is_empty() {
-            let has_outer_definition = existing_candidates.iter().copied().any(|candidate_id| {
-                self.defs
-                    .get(candidate_id)
-                    .map_or(false, |definition| definition.scope_depth < depth)
-            });
-            let severity = if self.warn_shadow && has_outer_definition && is_variable_def_kind(kind)
-            {
-                "warning"
-            } else {
-                "info"
-            };
-            let message = if severity == "warning" {
-                format!("symbol '{}' shadows an outer {} definition", name, kind)
-            } else if has_outer_definition {
-                format!("'{}' shadows an outer definition", name)
-            } else {
-                format!(
-                    "'{}' redefines an existing definition in the same scope",
-                    name
-                )
-            };
-            self.shadows.push(NameShadowTrace {
-                name: name.clone(),
-                event_kind: "definition_shadow",
-                span,
-                scope_depth: depth,
-                selected_def_id: Some(id),
-                shadowed_def_ids: existing_candidates,
-                severity,
-                message,
-            });
-        }
-
-        if let Some(scope) = self.scopes.last_mut() {
-            scope.entry(name).or_default().push(id);
-        }
-        id
-    }
-
-    fn lookup_candidates(&self, name: &str) -> Vec<usize> {
-        let mut out = Vec::new();
-        for scope in self.scopes.iter().rev() {
-            if let Some(ids) = scope.get(name) {
-                out.extend(ids.iter().rev().copied());
-            }
-        }
-        out
-    }
-
-    fn reference(&mut self, name: String, span: Span) {
-        let candidates = self.lookup_candidates(&name);
-        let resolved = candidates.first().copied();
-        if candidates.len() > 1 {
-            self.shadows.push(NameShadowTrace {
-                name: name.clone(),
-                event_kind: "reference_shadow",
-                span,
-                scope_depth: self.current_depth(),
-                selected_def_id: resolved,
-                shadowed_def_ids: candidates[1..].to_vec(),
-                severity: "info",
-                message: format!(
-                    "'{}' resolved to nearest definition with {} shadowed candidate(s)",
-                    name,
-                    candidates.len().saturating_sub(1)
-                ),
-            });
-        }
-        self.refs.push(NameRefTrace {
-            name,
-            span,
-            scope_depth: self.current_depth(),
-            resolved_def_id: resolved,
-            candidate_def_ids: candidates,
-        });
-    }
 }
 
 pub fn load_module_from_fs(
@@ -471,8 +288,7 @@ pub fn analyze_name_resolution(
     let parse_result = parse_tokens(file_id, lex_result);
     match parse_result.module {
         Some(module) => {
-            let mut trace = NameResolutionTrace::new_with_options(options.warn_shadow);
-            trace_block(&mut trace, &module.root);
+            let trace = NameResolutionTrace::analyze(&module, None, options.warn_shadow);
             name_resolution_to_editor(
                 source,
                 None,
@@ -499,8 +315,7 @@ pub fn analyze_loaded_name_resolution(
     loaded: &LoadResult,
     options: NameResolutionOptions,
 ) -> NameResolutionAnalysis {
-    let mut trace = NameResolutionTrace::new_with_options(options.warn_shadow);
-    trace_block(&mut trace, &loaded.module.root);
+    let trace = NameResolutionTrace::analyze(&loaded.module, Some(&loaded.source_map), options.warn_shadow);
     name_resolution_to_editor(source, Some(&loaded.source_map), true, &[], &trace)
 }
 
@@ -570,8 +385,7 @@ fn analyze_semantics_from_parts(
         };
     };
 
-    let mut resolve_trace = NameResolutionTrace::new_with_options(true);
-    trace_block(&mut resolve_trace, &module.root);
+    let resolve_trace = NameResolutionTrace::analyze(&module, source_map, true);
     let name_resolution = name_resolution_to_editor(source, source_map, true, &[], &resolve_trace);
     let syntax_ranges = collect_syntax_ranges(&module);
     let token_classifications =
@@ -619,8 +433,7 @@ fn analyze_semantics_from_loaded(
         .iter()
         .any(|d| matches!(d.severity, Severity::Error));
 
-    let mut resolve_trace = NameResolutionTrace::new_with_options(true);
-    trace_block(&mut resolve_trace, &module.root);
+    let resolve_trace = NameResolutionTrace::analyze(module, source_map, true);
     let name_resolution = name_resolution_to_editor(source, source_map, true, &[], &resolve_trace);
     let syntax_ranges = collect_syntax_ranges(module);
     let token_classifications =
@@ -728,12 +541,11 @@ fn build_semantics_output(
         })
         .collect::<Vec<_>>();
 
-    let token_resolution = build_token_resolution(source, source_map, tokens, resolve_trace);
-    let token_semantics_trace = build_token_semantics(tokens, &exprs);
+    let token_semantics_trace = build_token_semantics(tokens, &exprs, resolve_trace);
     add_typed_callee_token_classifications(
         tokens,
         resolve_trace,
-        &exprs,
+        &token_semantics_trace,
         &mut token_classifications,
     );
     let token_classification_infos = token_classifications
@@ -744,10 +556,9 @@ fn build_semantics_output(
         .iter()
         .map(|item| semantic_token_to_editor(source, source_map, item))
         .collect::<Vec<_>>();
-    let token_hints = build_token_hints(
+    let (token_resolution, token_hints) = build_token_metadata(
         source,
         source_map,
-        tokens,
         &token_semantics_trace,
         resolve_trace,
     );
@@ -767,131 +578,43 @@ fn build_semantics_output(
     }
 }
 
-fn build_token_resolution(
+fn build_token_metadata(
     source: &str,
     source_map: Option<&SourceMap>,
-    tokens: &[Token],
-    resolve_trace: &NameResolutionTrace,
-) -> Vec<NameReferenceInfo> {
-    let mut out = Vec::new();
+    tokens: &[SemanticTokenTrace],
+    trace: &NameResolutionTrace,
+) -> (Vec<NameReferenceInfo>, Vec<TokenHintInfo>) {
+    let mut references = Vec::new();
+    let mut hints = Vec::with_capacity(tokens.len());
     for token in tokens {
-        if let Some(reference) = best_ref_for_token(resolve_trace, token.span) {
-            out.push(ref_trace_to_editor(
+        let reference = token.reference(trace).map(|name| {
+            ref_trace_to_editor(
                 source,
                 source_map,
-                reference,
-                &resolve_trace.defs,
-            ));
-        }
-    }
-    out
-}
-
-fn build_token_semantics(tokens: &[Token], exprs: &[SemanticExprTrace]) -> Vec<SemanticTokenTrace> {
-    let mut out = Vec::with_capacity(tokens.len());
-    for (token_index, token) in tokens.iter().enumerate() {
-        let mut best_expr: Option<&SemanticExprTrace> = None;
-        for expr in exprs {
-            if span_contains(expr.span, token.span) {
-                if let Some(prev) = best_expr {
-                    if span_width(expr.span) < span_width(prev.span) {
-                        best_expr = Some(expr);
-                    }
-                } else {
-                    best_expr = Some(expr);
-                }
-            }
-        }
-
-        let mut arg_hit: Option<(usize, Span)> = None;
-        for expr in exprs {
-            for (arg_index, arg_span) in expr.arg_spans.iter().enumerate() {
-                if span_contains(*arg_span, token.span) {
-                    if let Some((_, prev_span)) = arg_hit {
-                        if span_width(*arg_span) < span_width(prev_span) {
-                            arg_hit = Some((arg_index, *arg_span));
-                        }
-                    } else {
-                        arg_hit = Some((arg_index, *arg_span));
-                    }
-                }
-            }
-        }
-
-        out.push(SemanticTokenTrace {
-            token_index,
-            inferred_expr_id: best_expr.map(|expr| expr.id),
-            inferred_type: best_expr.map(|expr| expr.ty.clone()),
-            expr_span: best_expr.map(|expr| expr.span),
-            arg_index: arg_hit.map(|(index, _)| index),
-            arg_span: arg_hit.map(|(_, span)| span),
-        });
-    }
-    out
-}
-
-fn build_token_hints(
-    source: &str,
-    source_map: Option<&SourceMap>,
-    tokens: &[Token],
-    token_semantics: &[SemanticTokenTrace],
-    resolve_trace: &NameResolutionTrace,
-) -> Vec<TokenHintInfo> {
-    let mut out = Vec::with_capacity(tokens.len());
-    for (token_index, token) in tokens.iter().enumerate() {
-        let semantics = token_semantics.get(token_index);
-        let reference = best_ref_for_token(resolve_trace, token.span);
-
-        let (
-            resolved_definition,
-            candidate_definitions,
-            candidate_def_ids,
-            resolved_def_id,
-            name,
-            ref_range,
-        ) = if let Some(reference) = reference {
-            let resolved_definition = reference
-                .resolved_def_id
-                .and_then(|id| resolve_trace.defs.get(id))
-                .map(|def| def_trace_to_editor(source, source_map, def));
-            let candidate_definitions = reference
-                .candidate_def_ids
-                .iter()
-                .filter_map(|id| resolve_trace.defs.get(*id))
-                .map(|def| def_trace_to_editor(source, source_map, def))
-                .collect::<Vec<_>>();
-            (
-                resolved_definition,
-                candidate_definitions,
-                reference.candidate_def_ids.clone(),
-                reference.resolved_def_id,
-                Some(reference.name.clone()),
-                Some(range_from_span(source, source_map, reference.span)),
+                name,
+                &trace.defs,
+                token.selected_resolved_def_id,
             )
-        } else {
-            (None, Vec::new(), Vec::new(), None, None, None)
-        };
-
-        out.push(TokenHintInfo {
-            token_index,
-            inferred_expr_id: semantics.and_then(|item| item.inferred_expr_id),
-            inferred_type: semantics.and_then(|item| item.inferred_type.clone()),
-            expression_range: semantics
-                .and_then(|item| item.expr_span)
-                .map(|span| range_from_span(source, source_map, span)),
-            arg_index: semantics.and_then(|item| item.arg_index),
-            arg_range: semantics
-                .and_then(|item| item.arg_span)
-                .map(|span| range_from_span(source, source_map, span)),
-            name,
-            ref_range,
-            resolved_def_id,
-            candidate_def_ids,
-            resolved_definition,
-            candidate_definitions,
         });
+        hints.push(TokenHintInfo {
+            token_index: token.token_index,
+            inferred_expr_id: token.inferred_expr_id,
+            inferred_type: token.inferred_type.clone(),
+            expression_range: token.expr_span.map(|span| range_from_span(source, source_map, span)),
+            arg_index: token.arg_index,
+            arg_range: token.arg_span.map(|span| range_from_span(source, source_map, span)),
+            name: reference.as_ref().map(|r| r.name.clone()),
+            ref_range: reference.as_ref().map(|r| r.range.clone()),
+            resolved_def_id: reference.as_ref().and_then(|r| r.resolved_def_id),
+            candidate_def_ids: reference.as_ref().map(|r| r.candidate_def_ids.clone()).unwrap_or_default(),
+            resolved_definition: reference.as_ref().and_then(|r| r.resolved_definition.clone()),
+            candidate_definitions: reference.as_ref().map(|r| r.candidate_definitions.clone()).unwrap_or_default(),
+        });
+        if let Some(reference) = reference {
+            references.push(reference);
+        }
     }
-    out
+    (references, hints)
 }
 
 fn tokens_to_editor(
@@ -967,7 +690,7 @@ fn name_resolution_to_editor(
     let references = trace
         .refs
         .iter()
-        .map(|reference| ref_trace_to_editor(source, source_map, reference, &trace.defs))
+        .map(|reference| ref_trace_to_editor(source, source_map, reference, &trace.defs, None))
         .collect::<Vec<_>>();
     let shadows = trace
         .shadows
@@ -1043,15 +766,16 @@ fn ref_trace_to_editor(
     source_map: Option<&SourceMap>,
     reference: &NameRefTrace,
     definitions: &[NameDefTrace],
+    selected: Option<usize>,
 ) -> NameReferenceInfo {
+    let resolved_def_id = selected.or(reference.resolved_def_id);
     NameReferenceInfo {
         name: reference.name.clone(),
         range: range_from_span(source, source_map, reference.span),
         scope_depth: reference.scope_depth,
-        resolved_def_id: reference.resolved_def_id,
+        resolved_def_id,
         candidate_def_ids: reference.candidate_def_ids.clone(),
-        resolved_definition: reference
-            .resolved_def_id
+        resolved_definition: resolved_def_id
             .and_then(|id| definitions.get(id))
             .map(|definition| def_trace_to_editor(source, source_map, definition)),
         candidate_definitions: reference
@@ -1291,165 +1015,6 @@ fn token_value(kind: &TokenKind) -> Option<String> {
             "vis={vis:?}, module={module}, name={name}, func={func}, signature={signature}"
         )),
         _ => None,
-    }
-}
-
-fn is_layout_marker(name: &str) -> bool {
-    matches!(name, "cond" | "then" | "else" | "do" | "block")
-}
-
-fn is_variable_def_kind(kind: &str) -> bool {
-    matches!(kind, "let_hoisted" | "let_mut" | "param" | "match_bind")
-}
-
-fn hoist_block_defs(trace: &mut NameResolutionTrace, block: &Block) {
-    for stmt in &block.items {
-        match stmt {
-            Stmt::FnDef(definition) => {
-                trace.define(
-                    definition.name.name.clone(),
-                    "fn",
-                    definition.name.span,
-                    definition.doc.clone(),
-                );
-            }
-            Stmt::Expr(expr) | Stmt::ExprSemi(expr, _) => {
-                if let Some(PrefixItem::Symbol(Symbol::Let { name, mutable, .. })) =
-                    expr.items.first()
-                {
-                    if !*mutable {
-                        trace.define(name.name.clone(), "let_hoisted", name.span, None);
-                    }
-                }
-            }
-            Stmt::StructDef(definition) => {
-                trace.define(
-                    definition.name.name.clone(),
-                    "struct",
-                    definition.name.span,
-                    definition.doc.clone(),
-                );
-            }
-            Stmt::EnumDef(definition) => {
-                trace.define(
-                    definition.name.name.clone(),
-                    "enum",
-                    definition.name.span,
-                    definition.doc.clone(),
-                );
-            }
-            Stmt::Trait(definition) => {
-                trace.define(
-                    definition.name.name.clone(),
-                    "trait",
-                    definition.name.span,
-                    definition.doc.clone(),
-                );
-            }
-            _ => {}
-        }
-    }
-}
-
-fn trace_match_arm(trace: &mut NameResolutionTrace, arm: &MatchArm) {
-    trace.push_scope();
-    if let MatchPattern::Variant {
-        bind: Some(bind), ..
-    } = &arm.pattern
-    {
-        trace.define(bind.name.clone(), "match_bind", bind.span, None);
-    }
-    trace_block(trace, &arm.body);
-    trace.pop_scope();
-}
-
-fn trace_prefix_expr(trace: &mut NameResolutionTrace, expr: &PrefixExpr) {
-    for (index, item) in expr.items.iter().enumerate() {
-        match item {
-            PrefixItem::Symbol(Symbol::Let { name, mutable, .. }) => {
-                if *mutable {
-                    trace.define(name.name.clone(), "let_mut", name.span, None);
-                }
-                if index != 0 {
-                    trace.reference(name.name.clone(), name.span);
-                }
-            }
-            PrefixItem::Symbol(Symbol::Set { name }) => {
-                trace.reference(name.name.clone(), name.span);
-            }
-            PrefixItem::Symbol(Symbol::Ident(identifier, _, _)) => {
-                if !is_layout_marker(&identifier.name) {
-                    trace.reference(identifier.name.clone(), identifier.span);
-                }
-            }
-            PrefixItem::Block(block, _) => {
-                trace.push_scope();
-                trace_block(trace, block);
-                trace.pop_scope();
-            }
-            PrefixItem::Match(match_expr, _) => {
-                trace_prefix_expr(trace, &match_expr.scrutinee);
-                for arm in &match_expr.arms {
-                    trace_match_arm(trace, arm);
-                }
-            }
-            PrefixItem::Tuple(items, _) => {
-                for item in items {
-                    trace_prefix_expr(trace, item);
-                }
-            }
-            PrefixItem::Group(inner, _) => {
-                trace_prefix_expr(trace, inner);
-            }
-            PrefixItem::Intrinsic(intrinsic, _) => {
-                for arg in &intrinsic.args {
-                    trace_prefix_expr(trace, arg);
-                }
-            }
-            PrefixItem::Literal(_, _)
-            | PrefixItem::TypeAnnotation(_, _)
-            | PrefixItem::Pipe(_)
-            | PrefixItem::Symbol(Symbol::If(_))
-            | PrefixItem::Symbol(Symbol::While(_))
-            | PrefixItem::Symbol(Symbol::AddrOf { .. })
-            | PrefixItem::Symbol(Symbol::Deref(_)) => {}
-        }
-    }
-}
-
-fn trace_stmt(trace: &mut NameResolutionTrace, stmt: &Stmt) {
-    match stmt {
-        Stmt::FnDef(definition) => match &definition.body {
-            FnBody::Parsed(body) => {
-                trace.push_scope();
-                for param in &definition.params {
-                    trace.define(param.name.clone(), "param", param.span, None);
-                }
-                trace_block(trace, body);
-                trace.pop_scope();
-            }
-            FnBody::Wasm(_) | FnBody::LlvmIr(_) => {}
-        },
-        Stmt::FnAlias(alias) => {
-            trace.reference(alias.target.name.clone(), alias.target.span);
-            trace.define(
-                alias.name.name.clone(),
-                "fn_alias",
-                alias.name.span,
-                alias.doc.clone(),
-            );
-        }
-        Stmt::Expr(expr) | Stmt::ExprSemi(expr, _) => {
-            trace_prefix_expr(trace, expr);
-        }
-        _ => {}
-    }
-}
-
-fn trace_block(trace: &mut NameResolutionTrace, block: &Block) {
-    hoist_block_defs(trace, block);
-    for stmt in &block.items {
-        trace_stmt(trace, stmt);
     }
 }
 
@@ -1814,15 +1379,6 @@ fn significant_token_before(tokens: &[Token], index: usize) -> Option<&Token> {
     })
 }
 
-fn significant_token_after(tokens: &[Token], index: usize) -> Option<&Token> {
-    tokens[index.saturating_add(1)..].iter().find(|token| {
-        !matches!(
-            token.kind,
-            TokenKind::Indent | TokenKind::Dedent | TokenKind::Newline | TokenKind::Eof
-        )
-    })
-}
-
 fn is_uppercase_identifier(value: &str) -> bool {
     value
         .chars()
@@ -1842,10 +1398,7 @@ fn inferred_path_category_for_token(
     let prev_is_path_sep = significant_token_before(tokens, token_index)
         .map(|prev| matches!(prev.kind, TokenKind::PathSep))
         .unwrap_or(false);
-    let next_is_path_sep = significant_token_after(tokens, token_index)
-        .map(|next| matches!(next.kind, TokenKind::PathSep))
-        .unwrap_or(false);
-    if next_is_path_sep {
+    if token_is_path_namespace_segment(tokens, token_index) {
         return Some(("namespace", "path_namespace_name"));
     }
     if prev_is_path_sep {
@@ -1982,6 +1535,9 @@ fn build_token_classifications(
                 }
             }
         }
+        if token_is_path_namespace_segment(tokens, token_index) {
+            continue;
+        }
         if let Some(reference) = best_ref_for_token(resolve_trace, token.span) {
             if let Some(definition) = reference
                 .resolved_def_id
@@ -2007,79 +1563,8 @@ fn build_token_classifications(
 }
 
 fn build_lexical_token_classifications(tokens: &[Token]) -> Vec<TokenClassificationTrace> {
-    let resolve_trace = NameResolutionTrace::new_with_options(false);
+    let resolve_trace = NameResolutionTrace::default();
     build_token_classifications(tokens, &[], &resolve_trace)
-}
-
-fn callee_def_id(callee: &FuncRef) -> Option<DefId> {
-    match callee {
-        FuncRef::User(_, _, def_id) => *def_id,
-        FuncRef::Builtin(_) | FuncRef::Trait { .. } => None,
-    }
-}
-
-fn trace_def_id(resolve_trace: &NameResolutionTrace, def_id: DefId) -> Option<usize> {
-    resolve_trace
-        .defs
-        .iter()
-        .find(|definition| definition.def_id == Some(def_id))
-        .map(|definition| definition.id)
-}
-
-fn token_is_path_namespace_segment(tokens: &[Token], token_index: usize) -> bool {
-    significant_token_after(tokens, token_index)
-        .map(|next| matches!(next.kind, TokenKind::PathSep))
-        .unwrap_or(false)
-}
-
-fn token_is_inside_call_argument(expr: &SemanticExprTrace, token: &Token) -> bool {
-    expr.arg_spans
-        .iter()
-        .any(|arg_span| span_contains(*arg_span, token.span))
-}
-
-fn best_callee_expr_for_token<'a>(
-    exprs: &'a [SemanticExprTrace],
-    tokens: &[Token],
-    token_index: usize,
-    token: &Token,
-) -> Option<&'a SemanticExprTrace> {
-    if token_is_path_namespace_segment(tokens, token_index) {
-        return None;
-    }
-
-    let mut best_expr: Option<&SemanticExprTrace> = None;
-    for expr in exprs {
-        if expr.callee_def_id.is_none() {
-            continue;
-        }
-        if !span_contains(expr.span, token.span) {
-            continue;
-        }
-        if token_is_inside_call_argument(expr, token) {
-            continue;
-        }
-        if let Some(prev) = best_expr {
-            if span_width(expr.span) < span_width(prev.span) {
-                best_expr = Some(expr);
-            }
-        } else {
-            best_expr = Some(expr);
-        }
-    }
-    best_expr
-}
-
-fn selected_resolved_def_id_for_token(
-    tokens: &[Token],
-    token_index: usize,
-    token: &Token,
-    exprs: &[SemanticExprTrace],
-    resolve_trace: &NameResolutionTrace,
-) -> Option<usize> {
-    best_callee_expr_for_token(exprs, tokens, token_index, token)
-        .and_then(|expr| expr.callee_def_id)
-        .and_then(|def_id| trace_def_id(resolve_trace, def_id))
 }
 
 fn upsert_token_classification(
@@ -2103,7 +1588,7 @@ fn upsert_token_classification(
 fn add_typed_callee_token_classifications(
     tokens: &[Token],
     resolve_trace: &NameResolutionTrace,
-    exprs: &[SemanticExprTrace],
+    semantics: &[SemanticTokenTrace],
     output: &mut Vec<TokenClassificationTrace>,
 ) {
     for (token_index, token) in tokens.iter().enumerate() {
@@ -2111,7 +1596,7 @@ fn add_typed_callee_token_classifications(
             continue;
         }
         let Some(definition) =
-            selected_resolved_def_id_for_token(tokens, token_index, token, exprs, resolve_trace)
+            semantics[token_index].selected_resolved_def_id
                 .and_then(|id| resolve_trace.defs.get(id))
         else {
             continue;
@@ -2130,168 +1615,6 @@ fn add_typed_callee_token_classifications(
             },
         );
     }
-}
-
-fn hir_kind_name(kind: &HirExprKind) -> &'static str {
-    match kind {
-        HirExprKind::LiteralI32(_) => "LiteralI32",
-        HirExprKind::LiteralF32(_) => "LiteralF32",
-        HirExprKind::LiteralBool(_) => "LiteralBool",
-        HirExprKind::LiteralStr(_) => "LiteralStr",
-        HirExprKind::Unit => "Unit",
-        HirExprKind::Var(_) => "Var",
-        HirExprKind::FnValue(_) => "FnValue",
-        HirExprKind::MemoizedFunctionValue(_) => "MemoizedFunctionValue",
-        HirExprKind::Call { .. } => "Call",
-        HirExprKind::CallIndirect { .. } => "CallIndirect",
-        HirExprKind::If { .. } => "If",
-        HirExprKind::While { .. } => "While",
-        HirExprKind::Match { .. } => "Match",
-        HirExprKind::EnumConstruct { .. } => "EnumConstruct",
-        HirExprKind::StructConstruct { .. } => "StructConstruct",
-        HirExprKind::TupleConstruct { .. } => "TupleConstruct",
-        HirExprKind::Block(_) => "Block",
-        HirExprKind::Let { .. } => "Let",
-        HirExprKind::Set { .. } => "Set",
-        HirExprKind::Intrinsic { .. } => "Intrinsic",
-        HirExprKind::AddrOf(_) => "AddrOf",
-        HirExprKind::Deref(_) => "Deref",
-        HirExprKind::Drop { .. } => "Drop",
-    }
-}
-
-fn collect_semantic_expr_from_line(
-    line: &HirLine,
-    function_name: &str,
-    types: &TypeCtx,
-    out: &mut Vec<SemanticExprTrace>,
-) {
-    collect_semantic_expr(&line.expr, function_name, types, None, out);
-}
-
-fn collect_semantic_expr_from_block(
-    block: &HirBlock,
-    function_name: &str,
-    types: &TypeCtx,
-    parent_id: Option<usize>,
-    out: &mut Vec<SemanticExprTrace>,
-) {
-    for line in &block.lines {
-        collect_semantic_expr(&line.expr, function_name, types, parent_id, out);
-    }
-}
-
-fn collect_semantic_expr(
-    expr: &HirExpr,
-    function_name: &str,
-    types: &TypeCtx,
-    parent_id: Option<usize>,
-    out: &mut Vec<SemanticExprTrace>,
-) -> usize {
-    let id = out.len();
-    let expr_callee_def_id = match &expr.kind {
-        HirExprKind::Call { callee, .. } => callee_def_id(callee),
-        _ => None,
-    };
-    out.push(SemanticExprTrace {
-        id,
-        function_name: function_name.to_string(),
-        kind: hir_kind_name(&expr.kind),
-        span: expr.span,
-        ty: types.type_to_string(expr.ty),
-        parent_id,
-        arg_spans: Vec::new(),
-        callee_def_id: expr_callee_def_id,
-    });
-
-    let mut arg_spans = Vec::new();
-    match &expr.kind {
-        HirExprKind::Call { args, .. } => {
-            for arg in args {
-                arg_spans.push(arg.span);
-                collect_semantic_expr(arg, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::FnValue(_) | HirExprKind::MemoizedFunctionValue(_) => {}
-        HirExprKind::CallIndirect { callee, args, .. } => {
-            collect_semantic_expr(callee, function_name, types, Some(id), out);
-            for arg in args {
-                arg_spans.push(arg.span);
-                collect_semantic_expr(arg, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::If {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            arg_spans.push(cond.span);
-            arg_spans.push(then_branch.span);
-            arg_spans.push(else_branch.span);
-            collect_semantic_expr(cond, function_name, types, Some(id), out);
-            collect_semantic_expr(then_branch, function_name, types, Some(id), out);
-            collect_semantic_expr(else_branch, function_name, types, Some(id), out);
-        }
-        HirExprKind::While { cond, body } => {
-            arg_spans.push(cond.span);
-            arg_spans.push(body.span);
-            collect_semantic_expr(cond, function_name, types, Some(id), out);
-            collect_semantic_expr(body, function_name, types, Some(id), out);
-        }
-        HirExprKind::Match { scrutinee, arms } => {
-            arg_spans.push(scrutinee.span);
-            collect_semantic_expr(scrutinee, function_name, types, Some(id), out);
-            for arm in arms {
-                arg_spans.push(arm.body.span);
-                collect_semantic_expr(&arm.body, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::EnumConstruct { payload, .. } => {
-            if let Some(payload) = payload {
-                arg_spans.push(payload.span);
-                collect_semantic_expr(payload, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::StructConstruct { fields, .. } => {
-            for field in fields {
-                arg_spans.push(field.span);
-                collect_semantic_expr(field, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::TupleConstruct { items } => {
-            for item in items {
-                arg_spans.push(item.span);
-                collect_semantic_expr(item, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::Block(block) => {
-            collect_semantic_expr_from_block(block, function_name, types, Some(id), out);
-        }
-        HirExprKind::Let { value, .. } | HirExprKind::Set { value, .. } => {
-            arg_spans.push(value.span);
-            collect_semantic_expr(value, function_name, types, Some(id), out);
-        }
-        HirExprKind::Intrinsic { args, .. } => {
-            for arg in args {
-                arg_spans.push(arg.span);
-                collect_semantic_expr(arg, function_name, types, Some(id), out);
-            }
-        }
-        HirExprKind::AddrOf(inner) | HirExprKind::Deref(inner) => {
-            arg_spans.push(inner.span);
-            collect_semantic_expr(inner, function_name, types, Some(id), out);
-        }
-        HirExprKind::LiteralI32(_)
-        | HirExprKind::LiteralF32(_)
-        | HirExprKind::LiteralBool(_)
-        | HirExprKind::LiteralStr(_)
-        | HirExprKind::Unit
-        | HirExprKind::Var(_)
-        | HirExprKind::Drop { .. } => {}
-    }
-
-    out[id].arg_spans = arg_spans;
-    id
 }
 
 fn resolve_target_for_analysis(module: &Module) -> (CompileTarget, Vec<Diagnostic>) {
@@ -2421,6 +1744,40 @@ fn main <()->i32> ():
     }
 
     #[test]
+    fn token_hints_and_definition_jump_follow_the_typechecked_overload() {
+        let source = r#"#no_prelude
+//: integer
+fn pick %fn i32 i32 \x:
+    x
+//: boolean
+fn pick %fn bool bool \x:
+    x
+fn run %fn fn i32 i32 i32 \f:
+    f 7
+fn main %fn void i32 \void:
+    let _ pick true
+    let _ pick 1
+    let _ 2 |> pick
+    run @pick
+"#;
+        let analysis = analyze_semantics(source);
+        assert!(analysis.ok, "{:?}", analysis.diagnostics);
+        let expected = ["boolean", "integer", "integer", "integer"];
+        let refs: Vec<_> = analysis.token_resolution.iter().filter(|r| r.name == "pick").collect();
+        let hints: Vec<_> = analysis.token_hints.iter().filter(|h| h.name.as_deref() == Some("pick")).collect();
+        assert_eq!(refs.len(), expected.len());
+        assert_eq!(hints.len(), expected.len());
+        for ((reference, hint), doc) in refs.iter().zip(&hints).zip(expected) {
+            let def = reference.resolved_definition.as_ref().unwrap();
+            assert_eq!(def.doc.as_deref(), Some(doc));
+            assert_eq!(reference.resolved_def_id, hint.resolved_def_id);
+            assert_eq!(hint.resolved_definition.as_ref(), Some(def));
+            assert_eq!(reference.candidate_definitions.len(), 2);
+            assert_eq!(reference.candidate_def_ids, hint.candidate_def_ids);
+        }
+    }
+
+    #[test]
     fn loaded_name_resolution_keeps_cross_file_path() {
         let entry_path = PathBuf::from("/workspace/main.nepl");
         let source = r#"#no_prelude
@@ -2431,7 +1788,7 @@ fn main <()->i32> ():
 "#;
         let mut provider = |path: &PathBuf| -> Result<String, LoaderError> {
             if path.ends_with("dep.nepl") {
-                Ok("#no_prelude\n//: from dep\nfn dep_value <()->i32> ():\n    7\n".to_string())
+                Ok("#no_prelude\n//: from dep\npub fn dep_value %fn void i32 \\void:\n    7\n".to_string())
             } else {
                 Err(LoaderError::Io(format!(
                     "missing source: {}",

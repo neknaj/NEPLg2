@@ -2215,7 +2215,7 @@ impl Loader {
             prelude_paths.push(String::from("std/prelude_base"));
         }
         for path in prelude_paths {
-            let target = self.resolve_path(&base, &path);
+            let target = self.resolve_dependency(sm, root_span.file_id, &base, &path);
             if import_not_seen(imported_once, &target) {
                 let imp_mod = self.load_file(
                     &target,
@@ -2232,7 +2232,7 @@ impl Loader {
         for stmt in module_items {
             match stmt {
                 Stmt::Directive(Directive::Import { path, .. }) => {
-                    let target = self.resolve_path(&base, &path);
+                    let target = self.resolve_dependency(sm, root_span.file_id, &base, &path);
                     if import_not_seen(imported_once, &target) {
                         let imp_mod = self.load_file(
                             &target,
@@ -2251,7 +2251,7 @@ impl Loader {
                     }
                 }
                 Stmt::Directive(Directive::Include { path, .. }) => {
-                    let target = self.resolve_path(&base, &path);
+                    let target = self.resolve_dependency(sm, root_span.file_id, &base, &path);
                     let inc_mod = self.load_file(
                         &target,
                         sm,
@@ -2318,7 +2318,7 @@ impl Loader {
             prelude_paths.push(String::from("std/prelude_base"));
         }
         for path in prelude_paths {
-            let target = self.resolve_path(&base, &path);
+            let target = self.resolve_dependency(sm, root_span.file_id, &base, &path);
             if import_not_seen(imported_once, &target) {
                 let mut staged_nepl_meta_edge_probes = Vec::new();
                 let mut staged_materialized_public_surfaces = Vec::new();
@@ -2397,7 +2397,7 @@ impl Loader {
                     test_dependency,
                     ..
                 }) => {
-                    let target = self.resolve_path(&base, &path);
+                    let target = self.resolve_dependency(sm, root_span.file_id, &base, &path);
                     if import_not_seen(imported_once, &target) {
                         let mut staged_nepl_meta_edge_probes = Vec::new();
                         let mut staged_materialized_public_surfaces = Vec::new();
@@ -2531,7 +2531,7 @@ impl Loader {
                     }
                 }
                 Stmt::Directive(Directive::Include { path, .. }) => {
-                    let target = self.resolve_path(&base, &path);
+                    let target = self.resolve_dependency(sm, root_span.file_id, &base, &path);
                     let inc_mod = self.load_file_with(
                         &target,
                         sm,
@@ -2720,6 +2720,19 @@ impl Loader {
         } else {
             Err(CoreError::from_diagnostics(parse.diagnostics))
         }
+    }
+
+    // 読み込み済みのモジュールにも、インポート元ごとの可視範囲がある。
+    fn resolve_dependency(
+        &self,
+        sm: &mut SourceMap,
+        source: crate::span::FileId,
+        base: &PathBuf,
+        spec: &str,
+    ) -> PathBuf {
+        let target = self.resolve_path(base, spec);
+        sm.record_import(source, spec, path_to_source_label(&target));
+        target
     }
 
     fn resolve_path(&self, base: &PathBuf, spec: &str) -> PathBuf {

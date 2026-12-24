@@ -15,6 +15,11 @@ use std::fs;
 use std::path::PathBuf;
 use tempfile::tempdir;
 
+#[path = "resolve/import_boundaries.rs"]
+mod import_boundaries;
+#[path = "resolve/shadow.rs"]
+mod shadow;
+
 fn canonicalize_path(path: &PathBuf) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.clone())
 }
@@ -24,21 +29,11 @@ fn load_virtual_sources(
     sources: &[(&str, &str)],
 ) -> (nepl_core::ast::Module, SourceMap) {
     let mut loader = Loader::new(PathBuf::from("virtual_std"));
-    let mut provider = |path: &PathBuf| match path.file_name().and_then(|name| name.to_str()) {
-        Some(file_name) => sources
-            .iter()
-            .find_map(|(name, source)| {
-                if *name == file_name {
-                    Some((*source).to_string())
-                } else {
-                    None
-                }
-            })
-            .ok_or_else(|| LoaderError::Io(format!("missing virtual source: {:?}", path))),
-        _ => Err(LoaderError::Io(format!(
-            "missing virtual source: {:?}",
-            path
-        ))),
+    let mut provider = |path: &PathBuf| {
+        sources.iter()
+            .find(|(name, _)| path.ends_with(name))
+            .map(|(_, source)| (*source).to_string())
+            .ok_or_else(|| LoaderError::Io(format!("missing virtual source: {:?}", path)))
     };
     let loaded = loader
         .load_inline_with_provider(PathBuf::from("main.nepl"), main.to_string(), &mut provider)
@@ -89,6 +84,10 @@ fn typecheck_virtual(main: &str, sources: &[(&str, &str)]) -> (HirModule, Source
 }
 
 fn entry_call_def_id(hir: &HirModule) -> Option<DefId> {
+    entry_call_def_id_at(hir, 0)
+}
+
+fn entry_call_def_id_at(hir: &HirModule, line: usize) -> Option<DefId> {
     let entry = hir.entry.as_deref().expect("resolved entry");
     let function = hir
         .functions
@@ -98,7 +97,7 @@ fn entry_call_def_id(hir: &HirModule) -> Option<DefId> {
     let HirBody::Block(block) = &function.body else {
         panic!("entry body is not a block")
     };
-    let HirExprKind::Call { callee, .. } = &block.lines[0].expr.kind else {
+    let HirExprKind::Call { callee, .. } = &block.lines[line].expr.kind else {
         panic!("entry expression is not a call")
     };
     let FuncRef::User(_, _, def_id) = callee else {

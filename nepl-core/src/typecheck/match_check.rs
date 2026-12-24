@@ -8,7 +8,7 @@ use crate::hir::{HirExpr, HirExprKind, HirMatchArm, HirMatchBindMode, HirMatchPa
 use crate::span::Span;
 use crate::types::{EnumVariantInfo, TypeId, TypeKind};
 
-use super::binding_rules::emit_shadow_warning;
+use super::binding_rules::{check_shadow, Declaration};
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
 use super::syntax_helpers::{parse_i32_literal, variant_member_tail};
@@ -226,12 +226,13 @@ impl<'a> BlockChecker<'a> {
             if let Some(bind) = bind {
                 if let Some(pty) = bind_ty {
                     if bind.name != "_" {
-                        emit_shadow_warning(
+                        check_shadow(
                             &mut self.diagnostics,
                             self.env,
-                            &bind.name,
-                            bind.span,
-                            "match binding",
+                            self.import_resolution,
+                            bind,
+                            Declaration::Value("match binding"),
+                            false,
                         );
                         let _ = self.env.insert_local(Binding {
                             name: bind.name.clone(),

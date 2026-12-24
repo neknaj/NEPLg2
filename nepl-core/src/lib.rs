@@ -38,6 +38,7 @@ pub mod log;
 #[cfg(not(target_os = "none"))]
 pub mod module_graph;
 pub mod monomorphize;
+pub mod name_trace;
 pub mod nm;
 pub mod parser;
 pub mod passes;
@@ -47,6 +48,7 @@ pub mod resource;
 mod resource_primitives;
 pub mod runtime_helpers;
 mod scalar_primitives;
+pub mod semantic_trace;
 pub mod source_cache_key;
 mod source_capability;
 pub mod source_map;

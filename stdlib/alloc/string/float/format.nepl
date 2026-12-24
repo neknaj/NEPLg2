@@ -251,8 +251,8 @@ pub fn from_f64_write_fraction_digits_result %fn i32 fn i32 fn i32 fn i32 fn i32
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_f64_build_fixed_result %fn bool fn str fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result str str \neg\int_s\trim\d0\d1\d2\d3\d4\d5:
-    let sign_len %i32 if neg:
+pub fn from_f64_build_fixed_result %fn bool fn str fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result str str \negative\int_s\trim\d0\d1\d2\d3\d4\d5:
+    let sign_len %i32 if negative:
         then 1
         else 0
     let frac_len %i32 if:
@@ -270,7 +270,7 @@ pub fn from_f64_build_fixed_result %fn bool fn str fn i32 fn i32 fn i32 fn i32 f
             let out_raw %i32 mem_ptr_addr out_data
             let mut pos %i32 0
             if:
-                neg
+                negative
                 then:
                     store_u8 out_raw '-'
                     set pos 1

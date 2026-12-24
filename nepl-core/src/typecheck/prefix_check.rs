@@ -17,7 +17,7 @@ use crate::source_map::CompilerMemoryType;
 use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
-use super::binding_rules::{emit_shadow_warning, shadow_blocked_by_nonshadow};
+use super::binding_rules::{check_shadow, Declaration};
 use super::control_special::ControlSpecialFunction;
 use super::diagnostics::{effect_error, resolve_error, type_error};
 use super::env::{Binding, BindingKind};
@@ -1303,42 +1303,15 @@ impl<'a> BlockChecker<'a> {
                         {
                             b.ty
                         } else {
-                            if let Some(blocked) = shadow_blocked_by_nonshadow(self.env, &name.name)
-                            {
-                                self.diagnostics.push(resolve_error(
-                                    ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                    format!("cannot shadow non-shadowable symbol '{}'", name.name),
-                                    name.span,
-                                ));
-                                self.diagnostics.push(
-                                    resolve_error(
-                                        ResolveDiagnosticCode::ShadowNoShadowViolation,
-                                        "non-shadowable declaration is here",
-                                        blocked.span,
-                                    )
-                                    .with_secondary_label(name.span, Some("shadow attempt".into())),
-                                );
-                                return None;
-                            }
-                            if *no_shadow && self.env.lookup_any(&name.name).is_some() {
-                                self.diagnostics.push(resolve_error(
-                                    ResolveDiagnosticCode::ShadowNoShadowConflict,
-                                    format!(
-                                        "noshadow declaration '{}' conflicts with existing symbol",
-                                        name.name
-                                    ),
-                                    name.span,
-                                ));
-                                return None;
-                            }
-                            let t = self.ctx.fresh_var(None);
-                            emit_shadow_warning(
+                            check_shadow(
                                 &mut self.diagnostics,
                                 self.env,
-                                &name.name,
-                                name.span,
-                                if *mutable { "let mut" } else { "let" },
+                                self.import_resolution,
+                                name,
+                                Declaration::Value(if *mutable { "mutable binding" } else { "binding" }),
+                                *no_shadow,
                             );
+                            let t = self.ctx.fresh_var(None);
                             let _ = self.env.insert_local(Binding {
                                 name: name.name.clone(),
                                 ty: t,
