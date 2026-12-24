@@ -275,8 +275,10 @@ function exerciseVideoMemoryCanvasPresenter(videoMemory, presenter) {
     const originalImageData = globalThis.ImageData;
     let imageDataConstructed = 0;
     globalThis.ImageData = class FakeImageData {
-        constructor(data, width, height) {
-            this.data = data;
+        constructor(width, height) {
+            assert.ok(Number.isInteger(width) && width > 0);
+            assert.ok(Number.isInteger(height) && height > 0);
+            this.data = new Uint8ClampedArray(width * height * 4);
             this.width = width;
             this.height = height;
             imageDataConstructed += 1;

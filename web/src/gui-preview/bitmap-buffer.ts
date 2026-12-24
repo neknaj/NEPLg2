@@ -6,6 +6,31 @@ export type GuiPreviewBitmapBuffer = {
     pixels: Uint8ClampedArray;
 };
 
+// RGBA の並びを保持したまま、整列した画素を一度に 32 ビットずつ書き込む。
+const pixelViews = new WeakMap<Uint8ClampedArray, Uint32Array>();
+const packedBytes = new Uint8ClampedArray(4);
+const packedWord = new Uint32Array(packedBytes.buffer);
+
+export function opaquePixelValue(color: GuiPreviewColor): number {
+    packedBytes[0] = color.red;
+    packedBytes[1] = color.green;
+    packedBytes[2] = color.blue;
+    packedBytes[3] = 255;
+    return packedWord[0];
+}
+
+export function guiPreviewPixelWords(pixels: Uint8ClampedArray): Uint32Array | undefined {
+    if ((pixels.byteOffset & 3) !== 0 || (pixels.length & 3) !== 0) {
+        return undefined;
+    }
+    let view = pixelViews.get(pixels);
+    if (!view || view.length !== pixels.length / 4) {
+        view = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4);
+        pixelViews.set(pixels, view);
+    }
+    return view;
+}
+
 export function createGuiPreviewBitmapBuffer(
     width: number,
     height: number,
@@ -34,8 +59,23 @@ export function fillGuiPreviewBitmapRect(
     const top = Math.max(0, Math.floor(y));
     const right = Math.min(buffer.width, Math.ceil(x + width));
     const bottom = Math.min(buffer.height, Math.ceil(y + height));
-    if (right <= left || bottom <= top) {
+    if (!(left < right && top < bottom) || color.alpha <= 0) {
         return;
+    }
+    if (color.alpha >= 255) {
+        const words = guiPreviewPixelWords(buffer.pixels);
+        if (words) {
+            const pixel = opaquePixelValue(color);
+            if (left === 0 && right === buffer.width) {
+                words.fill(pixel, top * buffer.width, bottom * buffer.width);
+            } else {
+                for (let row = top; row < bottom; row += 1) {
+                    const offset = row * buffer.width;
+                    words.fill(pixel, offset + left, offset + right);
+                }
+            }
+            return;
+        }
     }
     for (let row = top; row < bottom; row += 1) {
         let offset = (row * buffer.width + left) * 4;

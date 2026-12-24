@@ -1,5 +1,7 @@
 import {
     fillGuiPreviewBitmapRect,
+    guiPreviewPixelWords,
+    opaquePixelValue,
     type GuiPreviewBitmapBuffer,
 } from './bitmap-buffer.js';
 import type {
@@ -22,8 +24,15 @@ export type GuiPreviewRasterizeResult =
     | { kind: 'ok' }
     | { kind: 'err'; error: GuiPreviewRasterizeError };
 
+type BitmapGlyph = {
+    spans: Uint8Array;
+    cells: Uint8Array;
+    offsets: (Uint32Array | undefined)[];
+    stride: number;
+};
+
 type GuiPreviewBitmapGlyphsResult =
-    | { kind: 'ok'; value: readonly (readonly string[])[] }
+    | { kind: 'ok'; value: readonly BitmapGlyph[] }
     | { kind: 'err'; error: GuiPreviewRasterizeError };
 
 export function rasterizeGuiPreviewCommand(
@@ -110,9 +119,36 @@ function rasterizeGuiPreviewTextRun(
         command.align,
     );
     const startY = viewport.top + command.origin.y * viewport.scale;
+    const color = command.color;
+    if (color.alpha <= 0 || startY >= buffer.height || startY + 7 * glyphScale <= 0) {
+        return guiPreviewRasterizeOk();
+    }
+    const words = color.alpha >= 255 ? guiPreviewPixelWords(buffer.pixels) : undefined;
+    const pixel = words ? opaquePixelValue(color) : 0;
+    const blend = words ? undefined : guiPreviewCoverageTable(color);
+    // 半透明色で座標が整数でない場合、隣り合う点が同一画素に重なる。
+    // 個々の点を元の順序で合成し、拡大時の丸めと重なりを保持する。
+    const individual = !words && (!Number.isInteger(startX) || !Number.isInteger(startY));
+    const contiguous = Number.isInteger(startX) && Number.isInteger(startY)
+        && glyphScale <= 4 && startY >= 0 && startY + 7 * glyphScale <= buffer.height;
     let cursorX = startX;
     for (const glyph of glyphs.value) {
-        drawGuiPreviewBitmapGlyph(buffer, glyph, cursorX, startY, glyphScale, command.color);
+        if (cursorX >= buffer.width) break;
+        const endX = cursorX + GUI_PREVIEW_BITMAP_GLYPH_WIDTH * glyphScale;
+        if (contiguous && cursorX >= 0 && endX <= buffer.width) {
+            const offsets = glyphOffsets(glyph, glyphScale, buffer.width);
+            const base = startY * buffer.width + cursorX;
+            if (words) {
+                for (let j = 0; j < offsets.length; j++) words[base + offsets[j]] = pixel;
+            } else if (blend) {
+                for (let j = 0; j < offsets.length; j++) {
+                    blendPixel(buffer.pixels, (base + offsets[j]) * 4, blend);
+                }
+            }
+        } else if (endX > 0) {
+            drawGuiPreviewBitmapGlyph(buffer, individual ? glyph.cells : glyph.spans,
+                cursorX, startY, glyphScale, words, pixel, blend);
+        }
         cursorX += (GUI_PREVIEW_BITMAP_GLYPH_WIDTH + 1) * glyphScale;
     }
     return guiPreviewRasterizeOk();
@@ -139,43 +175,129 @@ function alignGuiPreviewBitmapText(x: number, width: number, align: GuiPreviewTe
     return neverAlign;
 }
 
+// 画面内に収まる整数倍の文字では、行幅と倍率から各画素の相対位置を一度だけ求める。
+// 行幅を変更したときは位置を再計算する。大きな倍率は区間のまま描画する。
+function glyphOffsets(glyph: BitmapGlyph, scale: number, stride: number): Uint32Array {
+    if (glyph.stride !== stride) {
+        glyph.offsets.length = 0;
+        glyph.stride = stride;
+    }
+    const cached = glyph.offsets[scale];
+    if (cached) return cached;
+    const offsets = new Uint32Array(glyph.cells.length / 3 * scale * scale);
+    let pos = 0;
+    const spans = glyph.spans;
+    for (let i = 0; i < spans.length; i += 3) {
+        const start = (spans[i + 1] * stride + spans[i]) * scale;
+        const length = spans[i + 2] * scale;
+        for (let row = 0; row < scale; row++) {
+            const index = start + row * stride;
+            for (let dx = 0; dx < length; dx++) offsets[pos++] = index + dx;
+        }
+    }
+    glyph.offsets[scale] = offsets;
+    return offsets;
+}
+
+function blendPixel(pixels: Uint8ClampedArray, index: number, blend: Uint8ClampedArray) {
+    pixels[index] = blend[pixels[index]];
+    pixels[index + 1] = blend[256 + pixels[index + 1]];
+    pixels[index + 2] = blend[512 + pixels[index + 2]];
+    pixels[index + 3] = blend[768 + pixels[index + 3]];
+}
+
 function drawGuiPreviewBitmapGlyph(
     buffer: GuiPreviewBitmapBuffer,
-    glyph: readonly string[],
+    spans: Uint8Array,
     x: number,
     y: number,
-    glyphScale: number,
-    color: GuiPreviewColor,
+    scale: number,
+    words: Uint32Array | undefined,
+    pixel: number,
+    blend: Uint8ClampedArray | undefined,
 ) {
-    for (let row = 0; row < glyph.length; row += 1) {
-        const line = glyph[row];
-        for (let column = 0; column < line.length; column += 1) {
-            if (line[column] !== '1') {
-                continue;
+    const { pixels, width, height } = buffer;
+    for (let i = 0; i < spans.length; i += 3) {
+        const start = x + spans[i] * scale;
+        const line = y + spans[i + 1] * scale;
+        const left = Math.max(0, Math.floor(start));
+        const right = Math.min(width, Math.ceil(start + spans[i + 2] * scale));
+        const top = Math.max(0, Math.floor(line));
+        const bottom = Math.min(height, Math.ceil(line + scale));
+        for (let row = top; row < bottom; row++) {
+            const offset = row * width;
+            if (words) {
+                for (let index = offset + left; index < offset + right; index++) words[index] = pixel;
+            } else if (blend) {
+                const limit = (offset + right) * 4;
+                for (let index = (offset + left) * 4; index < limit; index += 4) {
+                    blendPixel(pixels, index, blend);
+                }
             }
-            fillGuiPreviewBitmapRect(
-                buffer,
-                x + column * glyphScale,
-                y + row * glyphScale,
-                glyphScale,
-                glyphScale,
-                color,
-            );
         }
     }
 }
 
+// 同じ色の画素を連続して合成するため、各成分の変換結果を一度だけ計算する。
+const blendTable = new Uint8ClampedArray(4 * 256);
+let blendColor: GuiPreviewColor | undefined;
+
+function guiPreviewCoverageTable(color: GuiPreviewColor): Uint8ClampedArray {
+    if (blendColor && guiPreviewColorEquals(color, blendColor)) return blendTable;
+    const alpha = Math.min(1, color.alpha / 255);
+    for (let channel = 0; channel < 256; channel++) {
+        const existing = channel * (1 - alpha);
+        blendTable[channel] = Math.round(color.red * alpha + existing);
+        blendTable[256 + channel] = Math.round(color.green * alpha + existing);
+        blendTable[512 + channel] = Math.round(color.blue * alpha + existing);
+        blendTable[768 + channel] = Math.round(255 * alpha + existing);
+    }
+    blendColor = { ...color };
+    return blendTable;
+}
+
+function prepareBitmapGlyph(rows: readonly string[]): BitmapGlyph {
+    const spans: number[] = [];
+    const cells: number[] = [];
+    for (const [row, line] of rows.entries()) {
+        for (let x = 0; x < line.length;) {
+            if (line[x] !== '1') {
+                x++;
+                continue;
+            }
+            const left = x;
+            while (x < line.length && line[x] === '1') {
+                cells.push(x++, row, 1);
+            }
+            spans.push(left, row, x - left);
+        }
+    }
+    return { spans: Uint8Array.from(spans), cells: Uint8Array.from(cells), offsets: [], stride: 0 };
+}
+
+// 文字列全体の検証後に描画を開始する。未対応の文字が末尾にあっても部分描画を避ける。
+const glyphRuns = new Map<string, GuiPreviewBitmapGlyphsResult>();
+
 function guiPreviewBitmapGlyphs(text: string): GuiPreviewBitmapGlyphsResult {
-    const glyphs: (readonly string[])[] = [];
+    const cached = glyphRuns.get(text);
+    if (cached) return cached;
+    const glyphs: BitmapGlyph[] = [];
     for (const character of text) {
-        const normalized = character.toUpperCase();
-        const glyph = GUI_PREVIEW_BITMAP_FONT[normalized];
-        if (typeof glyph === 'undefined') {
+        const glyph = preparedGlyphs.get(character.toUpperCase());
+        if (!glyph) {
             return { kind: 'err', error: { kind: 'unsupported-scalar', scalar: character.codePointAt(0) ?? 0 } };
         }
         glyphs.push(glyph);
     }
-    return { kind: 'ok', value: glyphs };
+    const result = { kind: 'ok', value: glyphs } as const;
+    if (text.length <= 256) {
+        if (glyphRuns.size >= 128) {
+            const first = glyphRuns.keys().next();
+            if (!first.done) glyphRuns.delete(first.value);
+        }
+        glyphRuns.set(text, result);
+    }
+    return result;
 }
 
 function guiPreviewColorEquals(left: GuiPreviewColor, right: GuiPreviewColor): boolean {
@@ -781,3 +903,6 @@ const GUI_PREVIEW_BITMAP_FONT: Record<string, readonly string[]> = {
         '00100',
     ],
 };
+
+const preparedGlyphs = new Map(Object.entries(GUI_PREVIEW_BITMAP_FONT)
+    .map(([key, rows]) => [key, prepareBitmapGlyph(rows)]));
