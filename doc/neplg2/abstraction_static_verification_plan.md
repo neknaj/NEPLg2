@@ -209,7 +209,7 @@ struct MonoTraitLookupKey {
 検証:
 
 - same label but different scope の bound 混線が起きないこと。
-- nested generic function unsupported diagnostic。
+- 入れ子の関数が外側の型と値を引き継ぎ、独自に宣言した型パラメータとトレイト境界を区別すること。`tests/compiler/nested_generics.n.md` で直接呼び出しと関数値の両方を検査する。
 - generic function calls generic。
 
 進捗:

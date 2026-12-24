@@ -86,10 +86,6 @@ impl<'a> BlockChecker<'a> {
                     function_signature_string(self.ctx, binding.ty)
                 );
             }
-            let capture_len = match &binding.kind {
-                BindingKind::Func { captures, .. } => captures.len(),
-                _ => 0,
-            };
             let func_data = match self.ctx.get(binding.ty) {
                 TypeKind::Function {
                     type_params,
@@ -114,20 +110,7 @@ impl<'a> BlockChecker<'a> {
                 stats.record_rejection(OverloadCandidateRejection::TypeArgumentCount);
                 continue;
             }
-            if params.len() < capture_len {
-                if crate::log::is_verbose() {
-                    overload_selection_log!(
-                        "overload debug: skip '{}' candidate {} reason=capture_len params={} capture={}",
-                        name,
-                        function_signature_string(self.ctx, binding.ty),
-                        params.len(),
-                        capture_len
-                    );
-                }
-                stats.record_rejection(OverloadCandidateRejection::CaptureArity);
-                continue;
-            }
-            let declared_user_param_count = params.len() - capture_len;
+            let declared_user_param_count = params.len();
             if declared_user_param_count != args.len() {
                 if crate::log::is_verbose() {
                     overload_selection_log!(
@@ -204,7 +187,7 @@ impl<'a> BlockChecker<'a> {
                     continue;
                 }
             };
-            let user_params = &c_params[capture_len..];
+            let user_params = &c_params;
             let mut ok = true;
             let mut generic_constraints = Vec::new();
             if use_expected {
@@ -247,7 +230,7 @@ impl<'a> BlockChecker<'a> {
                         }
                         None => arg.ty,
                     };
-                    let declared_param_ty = params[capture_len + idx];
+                    let declared_param_ty = params[idx];
                     let constraint = GenericCallConstraint::argument(
                         idx,
                         declared_param_ty,

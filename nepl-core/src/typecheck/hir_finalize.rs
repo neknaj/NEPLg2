@@ -126,9 +126,13 @@ pub(super) fn resolve_type_ids_in_expr(ctx: &TypeCtx, expr: &mut HirExpr) {
                     pending.push(field);
                 }
             }
-            HirExprKind::FnValue(_)
-            | HirExprKind::MemoizedFunctionValue(_)
-            | HirExprKind::Var(_)
+            HirExprKind::FnValue(identity) | HirExprKind::MemoizedFunctionValue(identity) => {
+                identity.function_ty = ctx.resolve_id(identity.function_ty);
+                for ty in &mut identity.type_args {
+                    *ty = ctx.resolve_id(*ty);
+                }
+            }
+            HirExprKind::Var(_)
             | HirExprKind::Unit
             | HirExprKind::LiteralI32(_)
             | HirExprKind::LiteralF32(_)
@@ -306,9 +310,16 @@ fn unresolved_generic_call_type_arg_diagnostics_in_expr(
                 );
             }
         }
-        HirExprKind::FnValue(_)
-        | HirExprKind::MemoizedFunctionValue(_)
-        | HirExprKind::Var(_)
+        HirExprKind::FnValue(identity) | HirExprKind::MemoizedFunctionValue(identity) => {
+            if identity.type_args.iter().any(|ty| type_contains_unbound_var_outside(ctx, *ty, allowed)) {
+                diagnostics.push(type_error(
+                    TypeDiagnosticCode::GenericTypeArgsUnresolved,
+                    "cannot infer all type arguments of this function value",
+                    expr.span,
+                ).with_help("annotate the binding with the expected function type, for example `%fn i32 i32`"));
+            }
+        }
+        HirExprKind::Var(_)
         | HirExprKind::Unit
         | HirExprKind::LiteralI32(_)
         | HirExprKind::LiteralF32(_)

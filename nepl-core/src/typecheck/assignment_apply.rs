@@ -154,7 +154,7 @@ impl<'a> BlockChecker<'a> {
                         expr: HirExpr {
                             ty: self.ctx.unit(),
                             kind: HirExprKind::Let {
-                                name: name.clone(),
+                                name: b.hir_name().into(),
                                 mutable: b_mut,
                                 value: Box::new(args[0].expr.clone()),
                             },
@@ -186,7 +186,7 @@ impl<'a> BlockChecker<'a> {
                         expr: HirExpr {
                             ty: self.ctx.unit(),
                             kind: HirExprKind::Set {
-                                name: name.clone(),
+                                name: b.hir_name().into(),
                                 value: Box::new(args[0].expr.clone()),
                             },
                             span: func.expr.span,

@@ -454,6 +454,10 @@ impl TypeCtx {
         result
     }
 
+    pub(crate) fn rigid_parameters(&self) -> &[TypeId] {
+        &self.rigid_parameters
+    }
+
     pub(crate) fn is_rigid_parameter(&self, ty: TypeId) -> bool {
         self.rigid_parameters.contains(&self.resolve_id(ty))
     }

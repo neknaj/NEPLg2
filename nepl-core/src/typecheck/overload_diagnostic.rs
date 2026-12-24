@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::diagnostic::type_display::{signature, type_name};
+use crate::diagnostic::type_display::type_name;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::span::Span;
@@ -160,7 +160,6 @@ impl CallSite<'_> {
 
     fn label_candidate(&self, mut diagnostic: Diagnostic, binding: &Binding) -> Diagnostic {
         let BindingKind::Func {
-            captures,
             type_param_bounds,
             ..
         } = &binding.kind
@@ -170,7 +169,7 @@ impl CallSite<'_> {
         let mut label = format!(
             "candidate `{} %{}`",
             self.name,
-            signature(self.ctx, binding.ty, captures.len())
+            type_name(self.ctx, binding.ty)
         );
         let mut bounds = Vec::new();
         for (param, traits) in type_param_bounds.iter() {

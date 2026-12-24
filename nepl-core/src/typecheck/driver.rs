@@ -396,7 +396,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         builtin: None,
                         field_accessor: None,
                         type_param_bounds: BoundEnv::new(),
-                        captures: Vec::new(),
+                        inherited_type_args: Vec::new(),
                     },
                 });
                 externs.push(HirExtern {
@@ -612,7 +612,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                             builtin: None,
                             field_accessor: None,
                             type_param_bounds: BoundEnv::new(),
-                            captures: Vec::new(),
+                            inherited_type_args: Vec::new(),
                         },
                     });
 
@@ -633,7 +633,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                             builtin: None,
                             field_accessor: None,
                             type_param_bounds: BoundEnv::new(),
-                            captures: Vec::new(),
+                            inherited_type_args: Vec::new(),
                         },
                     });
                 }
@@ -726,7 +726,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         builtin: None,
                         field_accessor: None,
                         type_param_bounds: BoundEnv::new(),
-                        captures: Vec::new(),
+                        inherited_type_args: Vec::new(),
                     },
                 });
 
@@ -853,7 +853,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         builtin: None,
                         field_accessor: None,
                         type_param_bounds: BoundEnv::new(),
-                        captures: Vec::new(),
+                        inherited_type_args: Vec::new(),
                     },
                 });
             }
@@ -1090,7 +1090,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     builtin: None,
                     field_accessor: None,
                     type_param_bounds: BoundEnv::new(),
-                    captures: Vec::new(),
+                    inherited_type_args: Vec::new(),
                 },
             });
         }
@@ -1127,27 +1127,13 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
         if let Stmt::FnDef(f) = item {
             let mut f_labels = LabelEnv::new();
-            let (tps, _bounds_vec, bounds_map) = collect_type_params(
+            let (ty, bounds_map) = super::signature::declare_signature(
                 &mut ctx,
                 &mut f_labels,
-                &f.type_params,
+                f,
                 &traits,
                 &mut diagnostics,
             );
-
-            let mut ty = type_from_expr(&mut ctx, &mut f_labels, &f.signature);
-            // If it's a function type, we need to inject the type parameters
-            if !tps.is_empty() {
-                if let TypeKind::Function {
-                    params,
-                    result,
-                    effect,
-                    ..
-                } = ctx.get(ty)
-                {
-                    ty = ctx.function(tps, params, result, effect);
-                }
-            }
 
             if let TypeKind::Function {
                 type_params: _,
@@ -1320,7 +1306,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         builtin: None,
                         field_accessor: detect_field_accessor_fn(f),
                         type_param_bounds: bounds_map.clone(),
-                        captures: Vec::new(),
+                        inherited_type_args: Vec::new(),
                     },
                 });
                 if f_labels.mark() != 0 {
@@ -1356,7 +1342,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
         let mut target_infos = Vec::new();
         for target in targets {
-            let (symbol, effect, arity, builtin, field_accessor, bounds, captures) =
+            let (symbol, effect, arity, builtin, field_accessor, bounds) =
                 match &target.kind {
                     BindingKind::Func {
                         symbol,
@@ -1365,7 +1351,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         builtin,
                         field_accessor,
                         type_param_bounds,
-                        captures,
                         ..
                     } => (
                         symbol.clone(),
@@ -1374,7 +1359,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         *builtin,
                         *field_accessor,
                         type_param_bounds.clone(),
-                        captures.clone(),
                     ),
                     _ => continue,
                 };
@@ -1386,10 +1370,9 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 builtin,
                 field_accessor,
                 bounds,
-                captures,
             ));
         }
-        for (ty, symbol, effect, arity, builtin, field_accessor, bounds, captures) in target_infos {
+        for (ty, symbol, effect, arity, builtin, field_accessor, bounds) in target_infos {
             if let Some(prev) = find_same_signature_func_in_file(
                 &env,
                 &alias.name.name,
@@ -1513,7 +1496,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     builtin,
                     field_accessor,
                     type_param_bounds: bounds,
-                    captures,
+                    inherited_type_args: Vec::new(),
                 },
             });
         }
@@ -1602,7 +1585,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             let (mut body_labels, type_param_bounds) = signature_scopes
                 .remove(&span_key(f.name.span))
                 .unwrap_or_default();
-            let mut nested_functions = Vec::new();
+            let mut nested_functions = super::captures::NestedFunctions::default();
             match check_function(
                 f,
                 f_ty,
@@ -1613,7 +1596,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 target,
                 profile,
                 test_mode,
-                &[],
                 &mut ctx,
                 &mut env,
                 &mut body_labels,
@@ -1628,10 +1610,11 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 &import_resolution,
                 source_map,
             ) {
-                Ok(checked) => {
+                Ok(mut checked) => {
                     diagnostics.extend(checked.diagnostics);
+                    let nested = nested_functions.lift(&mut ctx, &mut checked.function, &mut diagnostics);
                     functions.push(checked.function);
-                    functions.extend(nested_functions);
+                    functions.extend(nested);
                 }
                 Err(mut diags) => diagnostics.append(&mut diags),
             }
@@ -1824,7 +1807,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     } => ctx.function(tps.clone(), params.clone(), result, effect),
                     _ => expected_sig,
                 };
-                let mut nested_functions = Vec::new();
+                let mut nested_functions = super::captures::NestedFunctions::default();
                 let checked = match check_function(
                     m,
                     checked_sig,
@@ -1832,7 +1815,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     target,
                     profile,
                     test_mode,
-                    &[],
                     &mut ctx,
                     &mut env,
                     &mut method_labels,
@@ -1855,12 +1837,13 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 };
                 diagnostics.extend(checked.diagnostics);
                 let mut func = checked.function;
+                let nested = nested_functions.lift(&mut ctx, &mut func, &mut diagnostics);
                 let trait_display_name = trait_application.display_name(&ctx);
                 let mangled =
                     mangle_impl_method(&trait_display_name, &m.name.name, target_ty, &ctx);
                 func.name = mangled.clone();
                 functions.push(func.clone());
-                functions.extend(nested_functions);
+                functions.extend(nested);
                 impl_methods.push(HirImplMethod {
                     name: m.name.name.clone(),
                     func,

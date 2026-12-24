@@ -1,3 +1,4 @@
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec::Vec;
 
@@ -13,9 +14,8 @@ use super::binding_rules::{
 };
 use super::diagnostics::{resolve_error, type_error};
 use super::env::{Binding, BindingKind};
+use super::signature::{declare_signature, mangle_function_symbol_for_def};
 use super::syntax_helpers::gate_allows;
-use super::traits::{BoundEnv, TraitApplication, TraitBound, TraitId, TypeParamId};
-use super::type_expr::type_from_expr;
 use super::{check_function, BlockChecker, StackEntry};
 
 fn block_check_dump_enabled() -> bool {
@@ -68,7 +68,8 @@ impl<'a> BlockChecker<'a> {
         }
 
         // Hoist let (non-mut) and nested fn signatures
-        for stmt in block.items.iter() {
+        let mut nested_signatures = BTreeMap::new();
+        for (idx, stmt) in block.items.iter().enumerate() {
             if let Stmt::Expr(PrefixExpr { items, .. })
             | Stmt::ExprSemi(PrefixExpr { items, .. }, _) = stmt
             {
@@ -124,31 +125,18 @@ impl<'a> BlockChecker<'a> {
                         no_shadow: *no_shadow,
                         defined: false,
                         span: name.span,
-                        kind: BindingKind::Var,
+                        kind: BindingKind::Var(None),
                     });
                     block_check_dump!("typecheck: hoisted binding {}", name.name);
                 }
             } else if let Stmt::FnAlias(_) = stmt {
                 // function alias is handled at top-level
             } else if let Stmt::FnDef(f) = stmt {
-                if !f.type_params.is_empty() {
-                    self.diagnostics.push(type_error(
-                        TypeDiagnosticCode::NestedGenericFunctionUnsupported,
-                        "nested generic functions are not supported yet",
-                        f.name.span,
-                    ));
-                    continue;
-                }
-                let base_ty = type_from_expr(self.ctx, self.labels, &f.signature);
-                let captures = self.collect_nested_fn_captures(f);
-                let mut ty = base_ty;
-                if let TypeKind::Function {
-                    type_params,
-                    params,
-                    result,
-                    effect,
-                } = self.ctx.get(base_ty)
-                {
+                let mut labels = self.labels.clone();
+                let (ty, bounds) = declare_signature(
+                    self.ctx, &mut labels, f, self.traits, &mut self.diagnostics,
+                );
+                if let TypeKind::Function { effect, .. } = self.ctx.get(ty) {
                     if let Some(blocked) = shadow_blocked_by_nonshadow(self.env, &f.name.name) {
                         if is_callable_binding(blocked) {
                             if let Some(conflict) = find_visible_nonshadow_same_signature_func(
@@ -156,7 +144,7 @@ impl<'a> BlockChecker<'a> {
                                 self.import_resolution,
                                 &f.name.name,
                                 ty,
-                                &BoundEnv::new(),
+                                &bounds,
                                 f.name.span,
                                 self.ctx,
                             ) {
@@ -212,7 +200,7 @@ impl<'a> BlockChecker<'a> {
                                 self.import_resolution,
                                 &f.name.name,
                                 ty,
-                                &BoundEnv::new(),
+                                &bounds,
                                 f.name.span,
                                 self.ctx,
                             )
@@ -228,14 +216,7 @@ impl<'a> BlockChecker<'a> {
                         ));
                         continue;
                     }
-                    if !captures.is_empty() {
-                        let mut lifted_params =
-                            captures.iter().map(|(_, t)| *t).collect::<Vec<_>>();
-                        lifted_params.extend(params.iter().copied());
-                        ty = self
-                            .ctx
-                            .function(type_params.clone(), lifted_params, result, effect);
-                    }
+                    let symbol = mangle_function_symbol_for_def(&f.name.name, ty, self.ctx, f.name.span);
                     let has_non_callable_conflict = self
                         .env
                         .lookup_all_any_defined(&f.name.name)
@@ -260,15 +241,22 @@ impl<'a> BlockChecker<'a> {
                         span: f.name.span,
                         kind: BindingKind::Func {
                             def_id: DefId::from_span(f.name.span),
-                            symbol: f.name.name.clone(),
+                            symbol,
                             effect,
                             arity: f.params.len(),
                             builtin: None,
                             field_accessor: detect_field_accessor_fn(f),
-                            type_param_bounds: BoundEnv::new(),
-                            captures,
+                            type_param_bounds: bounds.clone(),
+                            inherited_type_args: self.ctx.rigid_parameters().to_vec(),
                         },
                     });
+                    nested_signatures.insert(idx, (ty, labels, bounds));
+                } else {
+                    self.diagnostics.push(type_error(
+                        TypeDiagnosticCode::FunctionSignatureNotFunction,
+                        "function signature must be a function type",
+                        f.name.span,
+                    ));
                 }
             }
         }
@@ -382,102 +370,37 @@ impl<'a> BlockChecker<'a> {
                 Stmt::Directive(_) => {}
                 Stmt::FnAlias(_) => {}
                 Stmt::FnDef(f) => {
-                    // capture 型はホイスト時点では未確定になり得るため、
-                    // 実チェック時に現在の環境から再計算する。
-                    let captures = self.collect_nested_fn_captures(f);
-                    let mut f_ty = type_from_expr(self.ctx, self.labels, &f.signature);
-                    if let TypeKind::Function {
-                        type_params,
-                        params,
-                        result,
-                        effect,
-                    } = self.ctx.get(f_ty)
-                    {
-                        if !captures.is_empty() {
-                            let mut lifted_params =
-                                captures.iter().map(|(_, t)| *t).collect::<Vec<_>>();
-                            lifted_params.extend(params.iter().copied());
-                            f_ty = self.ctx.function(
-                                type_params.clone(),
-                                lifted_params,
-                                result,
-                                effect,
-                            );
-                        }
-                    } else {
+                    let Some((ty, mut labels, mut bounds)) = nested_signatures.remove(&idx) else {
+                        continue;
+                    };
+                    if let Err((name, local, inferred)) = labels.inherit_locals(self.labels, label_mark, self.ctx) {
+                        let expected = crate::diagnostic::type_display::type_name(self.ctx, local);
+                        let actual = crate::diagnostic::type_display::type_name(self.ctx, inferred);
                         self.diagnostics.push(type_error(
-                            TypeDiagnosticCode::FunctionSignatureNotFunction,
-                            "function signature must be a function type",
-                            f.name.span,
+                            TypeDiagnosticCode::AnnotationMismatch,
+                            format!("`.{name}` is `{expected}` in this scope, but a previous call requires `{actual}`"),
+                            f.signature.span(),
                         ));
                         continue;
                     }
-                    let mut nested_bounds = BoundEnv::new();
-                    if let TypeKind::Function { type_params, .. } = self.ctx.get(f_ty) {
-                        for (p_node, p_id) in f.type_params.iter().zip(type_params.iter()) {
-                            self.labels.insert(p_node.name.name.clone(), *p_id);
-                            if !p_node.bounds.is_empty() {
-                                let mut bounds = Vec::new();
-                                for b in &p_node.bounds {
-                                    if let Some(info) = self.traits.get(&b.name.name) {
-                                        if info.type_params.len() != b.args.len() {
-                                            self.diagnostics.push(type_error(
-                                                TypeDiagnosticCode::TraitTypeParamsUnsupported,
-                                                format!(
-                                                    "trait bound '{}' expects {} type arguments, found {}",
-                                                    b.name.name,
-                                                    info.type_params.len(),
-                                                    b.args.len()
-                                                ),
-                                                b.name.span,
-                                            ));
-                                            continue;
-                                        }
-                                        let arg_tys: Vec<TypeId> = b
-                                            .args
-                                            .iter()
-                                            .map(|arg| {
-                                                type_from_expr(self.ctx, &mut self.labels, arg)
-                                            })
-                                            .collect();
-                                        bounds.push(TraitBound {
-                                            application: TraitApplication {
-                                                trait_id: TraitId::from_name(&b.name.name),
-                                                args: arg_tys,
-                                            },
-                                            trait_self_ty: info.self_ty,
-                                        });
-                                    }
-                                }
-                                if !bounds.is_empty() {
-                                    nested_bounds.insert(TypeParamId::new(*p_id), bounds);
-                                }
-                            }
-                        }
+                    for (parameter, outer_bounds) in self.type_param_bounds.iter() {
+                        bounds.insert(parameter, outer_bounds.to_vec());
                     }
-                    let _ = self.env.update_local_function_binding(
-                        self.ctx,
-                        &f.name.name,
-                        f.name.span,
-                        f_ty,
-                        captures.clone(),
-                    );
                     match check_function(
                         f,
-                        f_ty,
+                        ty,
                         false,
                         self.target,
                         self.profile,
                         self.test_mode,
-                        captures.as_slice(),
                         self.ctx,
                         self.env,
-                        self.labels,
+                        &mut labels,
                         self.string_table,
                         self.enums,
                         self.structs,
                         self.instantiations,
-                        nested_bounds,
+                        bounds,
                         self.traits,
                         self.impls,
                         self.generated_functions,
@@ -486,7 +409,7 @@ impl<'a> BlockChecker<'a> {
                     ) {
                         Ok(checked) => {
                             self.diagnostics.extend(checked.diagnostics);
-                            self.generated_functions.push(checked.function);
+                            self.generated_functions.push(checked.function, self.env);
                         }
                         Err(mut diags) => self.diagnostics.append(&mut diags),
                     }

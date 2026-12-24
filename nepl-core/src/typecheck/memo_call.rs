@@ -40,15 +40,11 @@ pub(super) fn compiler_known_primitive_for_callable(
     let BindingKind::Func {
         def_id: Some(def_id),
         builtin: None,
-        captures,
         ..
     } = &binding.kind
     else {
         return None;
     };
-    if !captures.is_empty() {
-        return None;
-    }
     let source_map = source_map?;
     let path = source_map.path(FileId(def_id.file_id))?.as_str();
     let normalized = path.replace('\\', "/");

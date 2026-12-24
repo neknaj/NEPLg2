@@ -29,7 +29,8 @@ pub(super) struct Binding {
 
 #[derive(Debug, Clone)]
 pub(super) enum BindingKind {
-    Var,
+    /// Shadowed variables need distinct names after nested functions are lifted.
+    Var(Option<String>),
     Func {
         def_id: Option<DefId>,
         symbol: String,
@@ -38,13 +39,24 @@ pub(super) enum BindingKind {
         builtin: Option<BuiltinKind>,
         field_accessor: Option<FieldAccessorKind>,
         type_param_bounds: BoundEnv,
-        captures: Vec<(String, TypeId)>,
+        /// Parameters fixed by enclosing functions, in lexical order. These
+        /// are appended to the specialization key, never supplied by the user.
+        inherited_type_args: Vec<TypeId>,
     },
+}
+
+impl Binding {
+    pub(super) fn hir_name(&self) -> &str {
+        match &self.kind {
+            BindingKind::Var(Some(local)) => local,
+            _ => &self.name,
+        }
+    }
 }
 
 impl BindingKind {
     pub(super) fn is_var(&self) -> bool {
-        matches!(self, BindingKind::Var)
+        matches!(self, BindingKind::Var(_))
     }
 
     pub(super) fn is_callable(&self) -> bool {
@@ -61,7 +73,6 @@ impl BindingKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FunctionValueIdentityReject {
     NotCallable,
-    CapturingUnsupported,
     UnresolvedIdentity,
 }
 
@@ -74,24 +85,22 @@ pub(super) enum FunctionValueIdentityReject {
 pub(super) fn resolved_function_value_identity(
     binding: &Binding,
     function_ty: TypeId,
-    type_args: Vec<TypeId>,
+    mut type_args: Vec<TypeId>,
 ) -> Result<FunctionValueIdentity, FunctionValueIdentityReject> {
     let BindingKind::Func {
         symbol,
         def_id,
         effect,
-        captures,
+        inherited_type_args,
         ..
     } = &binding.kind
     else {
         return Err(FunctionValueIdentityReject::NotCallable);
     };
-    if !captures.is_empty() {
-        return Err(FunctionValueIdentityReject::CapturingUnsupported);
-    }
     let Some(def_id) = *def_id else {
         return Err(FunctionValueIdentityReject::UnresolvedIdentity);
     };
+    type_args.extend_from_slice(inherited_type_args);
     Ok(FunctionValueIdentity::new(
         symbol.clone(),
         Some(def_id),
@@ -190,7 +199,16 @@ impl Env {
         found
     }
 
-    pub(super) fn insert_local(&mut self, binding: Binding) -> Result<(), ()> {
+    pub(super) fn insert_local(&mut self, mut binding: Binding) -> Result<(), ()> {
+        if let BindingKind::Var(local) = &mut binding.kind {
+            if self.scopes.iter().rev().skip(1).any(|scope| {
+                scope.values.iter().any(|outer| outer.name == binding.name)
+            }) {
+                *local = Some(alloc::format!(
+                    "{}#{}_{}", binding.name, binding.span.file_id.0, binding.span.start
+                ));
+            }
+        }
         if let Some(scope) = self.scopes.last_mut() {
             let has_value = scope.values.iter().any(|b| b.name == binding.name);
             if binding.kind.is_var() {
@@ -261,7 +279,7 @@ impl Env {
     pub(super) fn lookup_value(&self, name: &str) -> Option<&Binding> {
         self.lookup_all_any_defined(name)
             .into_iter()
-            .find(|b| matches!(b.kind, BindingKind::Var))
+            .find(|b| b.kind.is_var())
     }
 
     pub(super) fn lookup_value_with_scope(&self, name: &str) -> Option<(&Binding, usize)> {
@@ -323,33 +341,12 @@ impl Env {
         None
     }
 
-    pub(super) fn update_local_function_binding(
-        &mut self,
-        _ctx: &TypeCtx,
-        name: &str,
-        span: Span,
-        ty: TypeId,
-        captures_new: Vec<(String, TypeId)>,
-    ) -> bool {
-        for scope in self.scopes.iter_mut().rev() {
-            for binding in scope.callables.iter_mut().rev() {
-                if binding.name != name || binding.span != span {
-                    continue;
-                }
-                binding.ty = ty;
-                if let BindingKind::Func { captures, .. } = &mut binding.kind {
-                    *captures = captures_new.clone();
-                }
-                return true;
-            }
-        }
-        false
+    pub(super) fn local_name(&self, name: &str, span: Span) -> String {
+        self.lookup_current_value(name)
+            .map(|binding| String::from(binding.hir_name()))
+            .unwrap_or_else(|| super::model::local_name(name, span))
     }
 
-    /// 同名候補から型シグネチャ一致の関数シンボルを返す。
-    ///
-    /// typecheck 本体と HIR 生成で関数名決定ロジックを共有し、
-    /// hoist した symbol と最終的な HIR 名の不整合を防ぐ。
     pub(super) fn lookup_func_symbol(
         &self,
         name: &str,

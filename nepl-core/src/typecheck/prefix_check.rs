@@ -9,7 +9,6 @@ use crate::ast::{Effect, Ident, Literal, PrefixExpr, PrefixItem, Symbol, Visibil
 use crate::backend_scalar_type::BackendScalarType;
 use crate::diagnostic_codes::{EffectDiagnosticCode, ResolveDiagnosticCode, TypeDiagnosticCode};
 use crate::effects::intrinsic_effect;
-use crate::function_identity::FunctionValueIdentity;
 use crate::hir::{HirExpr, HirExprKind};
 use crate::resource_primitives::{
     compiler_memory_value_type, CollectionSlotBorrowPrimitive, CollectionSlotLifecyclePrimitive,
@@ -22,9 +21,7 @@ use crate::types::{TypeId, TypeKind};
 use super::binding_rules::{emit_shadow_warning, shadow_blocked_by_nonshadow};
 use super::control_special::ControlSpecialFunction;
 use super::diagnostics::{effect_error, resolve_error, type_error};
-use super::env::{
-    resolved_function_value_identity, Binding, BindingKind, FunctionValueIdentityReject,
-};
+use super::env::{Binding, BindingKind};
 use super::syntax_helpers::{parse_i32_literal, split_qualified_name};
 use super::trait_check::TraitSelfTypeInference;
 use super::traits::TraitId;
@@ -43,40 +40,6 @@ fn prefix_check_dump_enabled() -> bool {
     #[cfg(not(target_os = "none"))]
     {
         std::env::var("NEPL_DUMP_HIR").is_ok()
-    }
-}
-
-fn function_value_identity_from_binding(
-    binding: &Binding,
-    ty: TypeId,
-    type_args: Vec<TypeId>,
-) -> Result<FunctionValueIdentity, FunctionValueIdentityReject> {
-    resolved_function_value_identity(binding, ty, type_args)
-}
-
-fn function_value_identity_reject_message(reason: FunctionValueIdentityReject) -> &'static str {
-    match reason {
-        FunctionValueIdentityReject::NotCallable => {
-            "only callable symbols can be referenced with '@'"
-        }
-        FunctionValueIdentityReject::CapturingUnsupported => {
-            "capturing function cannot be used as a function value yet"
-        }
-        FunctionValueIdentityReject::UnresolvedIdentity => {
-            "function value requires a resolved named function identity"
-        }
-    }
-}
-
-fn function_value_identity_reject_code(reason: FunctionValueIdentityReject) -> TypeDiagnosticCode {
-    match reason {
-        FunctionValueIdentityReject::NotCallable => TypeDiagnosticCode::FunctionRefRequiresCallable,
-        FunctionValueIdentityReject::CapturingUnsupported => {
-            TypeDiagnosticCode::FunctionValueCapturingUnsupported
-        }
-        FunctionValueIdentityReject::UnresolvedIdentity => {
-            TypeDiagnosticCode::FunctionValueUnresolvedIdentity
-        }
     }
 }
 
@@ -686,8 +649,11 @@ impl<'a> BlockChecker<'a> {
             // above the expectation's base depth.
             if expectation.applies_at_stack_len(stack.len()) {
                 let top = stack.last().unwrap();
-                // Do not apply to functions
-                if !matches!(this.ctx.get(top.ty), TypeKind::Function { .. }) {
+                // A function reference is already a value. Only an unapplied
+                // callable or an assignment still needs operands.
+                if top.assign.is_none()
+                    && (!top.auto_call || !matches!(this.ctx.get(top.ty), TypeKind::Function { .. }))
+                {
                     this.apply_ascription(stack.as_mut_slice(), expectation);
                     *pending = None;
                 }
@@ -898,29 +864,14 @@ impl<'a> BlockChecker<'a> {
                             };
                             if let Some((binding, expected_function_from_outer)) = selected_binding
                             {
-                                if *forced_value {
-                                    match &binding.kind {
-                                        BindingKind::Func { captures, .. } => {
-                                            if !captures.is_empty() {
-                                                self.diagnostics.push(type_error(
-                                                    TypeDiagnosticCode::FunctionValueCapturingUnsupported,
-                                                    "capturing function cannot be used as a function value yet",
-                                                    id.span,
-                                                ));
-                                                return None;
-                                            }
-                                        }
-                                        _ => {
-                                            self.diagnostics.push(type_error(
-                                                TypeDiagnosticCode::FunctionRefRequiresCallable,
-                                                "only callable symbols can be referenced with '@'",
-                                                id.span,
-                                            ));
-                                            return None;
-                                        }
-                                    }
+                                if *forced_value && !binding.kind.is_callable() {
+                                    self.diagnostics.push(type_error(
+                                        TypeDiagnosticCode::FunctionRefRequiresCallable,
+                                        "only callable symbols can be referenced with '@'",
+                                        id.span,
+                                    ));
+                                    return None;
                                 }
-                                let ty = binding.ty;
                                 let auto_call = match &binding.kind {
                                     BindingKind::Func { .. } => {
                                         !*forced_value && !expected_function_from_outer
@@ -950,30 +901,15 @@ impl<'a> BlockChecker<'a> {
                                         Vec::new()
                                     }
                                 };
-                                let hir_kind = match &binding.kind {
-                                    BindingKind::Func { .. }
-                                        if *forced_value
-                                            || expected_function_from_outer
-                                            || selected_from_qualified
-                                            || binding.name != id.name =>
-                                    {
-                                        match function_value_identity_from_binding(
-                                            &binding,
-                                            ty,
-                                            explicit_args.clone(),
-                                        ) {
-                                            Ok(identity) => HirExprKind::FnValue(identity),
-                                            Err(reason) => {
-                                                self.diagnostics.push(type_error(
-                                                    function_value_identity_reject_code(reason),
-                                                    function_value_identity_reject_message(reason),
-                                                    id.span,
-                                                ));
-                                                return None;
-                                            }
-                                        }
-                                    }
-                                    _ => HirExprKind::Var(binding.name.clone()),
+                                let (ty, hir_kind) = if binding.kind.is_callable()
+                                    && (!auto_call || selected_from_qualified || binding.name != id.name)
+                                {
+                                    let identity = self.function_reference(
+                                        &binding, &explicit_args, id.span, auto_call,
+                                    )?;
+                                    (identity.function_ty, HirExprKind::FnValue(identity))
+                                } else {
+                                    (binding.ty, HirExprKind::Var(binding.hir_name().into()))
                                 };
                                 stack.push(StackEntry {
                                     ty,
@@ -1078,24 +1014,13 @@ impl<'a> BlockChecker<'a> {
                                             id.span,
                                         ));
                                     }
-                                    let ty = binding.ty;
-                                    let hir_kind = match function_value_identity_from_binding(
-                                        &binding,
-                                        ty,
-                                        explicit_args.clone(),
-                                    ) {
-                                        Ok(identity) => HirExprKind::FnValue(identity),
-                                        Err(FunctionValueIdentityReject::NotCallable) => {
-                                            HirExprKind::Var(lookup_name.clone())
-                                        }
-                                        Err(reason) => {
-                                            self.diagnostics.push(type_error(
-                                                function_value_identity_reject_code(reason),
-                                                function_value_identity_reject_message(reason),
-                                                id.span,
-                                            ));
-                                            return None;
-                                        }
+                                    let (ty, hir_kind) = if binding.kind.is_callable() {
+                                        let identity = self.function_reference(
+                                            &binding, &explicit_args, id.span, !*forced_value,
+                                        )?;
+                                        (identity.function_ty, HirExprKind::FnValue(identity))
+                                    } else {
+                                        (binding.ty, HirExprKind::Var(binding.hir_name().into()))
                                     };
                                     stack.push(StackEntry {
                                         ty,
@@ -1186,7 +1111,7 @@ impl<'a> BlockChecker<'a> {
                                     } else if let Some(binding) = bindings
                                         .iter()
                                         .cloned()
-                                        .find(|b| matches!(b.kind, BindingKind::Var))
+                                        .find(|b| b.kind.is_var())
                                     {
                                         if *forced_value {
                                             self.diagnostics.push(type_error(
@@ -1208,7 +1133,7 @@ impl<'a> BlockChecker<'a> {
                                             ty,
                                             expr: HirExpr {
                                                 ty,
-                                                kind: HirExprKind::Var(lookup_name.clone()),
+                                                kind: HirExprKind::Var(binding.hir_name().into()),
                                                 span: id.span,
                                             },
                                             type_args: Vec::new(),
@@ -1269,21 +1194,6 @@ impl<'a> BlockChecker<'a> {
                                             .collect();
                                                 if arity_candidates.len() == 1 {
                                                     let binding = arity_candidates.remove(0);
-                                                    if *forced_value {
-                                                        if let BindingKind::Func {
-                                                            captures, ..
-                                                        } = &binding.kind
-                                                        {
-                                                            if !captures.is_empty() {
-                                                                self.diagnostics.push(type_error(
-                                                                    TypeDiagnosticCode::FunctionValueCapturingUnsupported,
-                                                                    "capturing function cannot be used as a function value yet",
-                                                                    id.span,
-                                                                ));
-                                                                return None;
-                                                            }
-                                                        }
-                                                    }
                                                     let mut explicit_args = Vec::new();
                                                     if !type_args.is_empty() {
                                                         for arg_expr in type_args {
@@ -1294,23 +1204,10 @@ impl<'a> BlockChecker<'a> {
                                                             ));
                                                         }
                                                     }
-                                                    let ty = binding.ty;
-                                                    let identity =
-                                                        match function_value_identity_from_binding(
-                                                            binding,
-                                                            ty,
-                                                            explicit_args.clone(),
-                                                        ) {
-                                                            Ok(identity) => identity,
-                                                            Err(reason) => {
-                                                                self.diagnostics.push(type_error(
-                                                                    function_value_identity_reject_code(reason),
-                                                                    function_value_identity_reject_message(reason),
-                                                                    id.span,
-                                                                ));
-                                                                return None;
-                                                            }
-                                                        };
+                                                    let identity = self.function_reference(
+                                                        binding, &explicit_args, id.span, false,
+                                                    )?;
+                                                    let ty = identity.function_ty;
                                                     stack.push(StackEntry {
                                                         ty,
                                                         expr: HirExpr {
@@ -1363,20 +1260,6 @@ impl<'a> BlockChecker<'a> {
                                         } else {
                                             Effect::Impure
                                         };
-                                        let has_captures = bindings.iter().any(|b| {
-                                        matches!(
-                                            &b.kind,
-                                            BindingKind::Func { captures, .. } if !captures.is_empty()
-                                        )
-                                    });
-                                        if *forced_value && has_captures {
-                                            self.diagnostics.push(type_error(
-                                                TypeDiagnosticCode::FunctionValueCapturingUnsupported,
-                                                "capturing function cannot be used as a function value yet",
-                                                id.span,
-                                            ));
-                                            return None;
-                                        }
                                         let mut explicit_args = Vec::new();
                                         if !type_args.is_empty() {
                                             for arg_expr in type_args {
@@ -1600,7 +1483,7 @@ impl<'a> BlockChecker<'a> {
                                 no_shadow: *no_shadow,
                                 defined: false,
                                 span: name.span,
-                                kind: BindingKind::Var,
+                                kind: BindingKind::Var(None),
                             });
                             prefix_check_dump!("typecheck: inserted local binding {}", name.name);
                             t
@@ -2492,7 +2375,7 @@ impl<'a> BlockChecker<'a> {
                 let let_expr = HirExpr {
                     ty: self.ctx.unit(),
                     kind: HirExprKind::Let {
-                        name: super::model::local_name(&name.name, name.span),
+                        name: self.env.local_name(&name.name, name.span),
                         mutable: *mutable,
                         value: Box::new(value_expr),
                     },

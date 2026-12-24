@@ -241,7 +241,7 @@ impl<'a> BlockChecker<'a> {
                             no_shadow: false,
                             defined: true,
                             span: bind.span,
-                            kind: BindingKind::Var,
+                            kind: BindingKind::Var(None),
                         });
                     }
                 } else {
@@ -252,15 +252,15 @@ impl<'a> BlockChecker<'a> {
                     ));
                 }
             }
-            let (blk, val_ty) = self.check_block(&arm.body, 0, false, None)?;
+            let bind_local = bind.as_ref().map(|b| self.env.local_name(&b.name, b.span));
+            let checked = self.check_block(&arm.body, 0, false, None);
             self.env.pop_scope();
+            let (blk, val_ty) = checked?;
             let body_ty = val_ty.unwrap_or(self.ctx.unit());
             self.check_match_arm_result_type(&mut result_ty, body_ty, arm.span);
             arms_hir.push(HirMatchArm {
                 pattern: HirMatchPattern::Variant(variant.name.clone()),
-                bind_local: bind
-                    .as_ref()
-                    .map(|b| super::model::local_name(&b.name, b.span)),
+                bind_local,
                 bind_ty,
                 bind_mode,
                 body: HirExpr {

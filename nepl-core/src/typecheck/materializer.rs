@@ -1536,7 +1536,7 @@ fn constructor_binding(name: String, ty: TypeId, arity: usize, origin_span: Span
             builtin: None,
             field_accessor: None,
             type_param_bounds: BoundEnv::new(),
-            captures: Vec::new(),
+            inherited_type_args: Vec::new(),
         },
     }
 }
@@ -1733,7 +1733,7 @@ fn stage_callable_surface(
             builtin: None,
             field_accessor,
             type_param_bounds: bounds,
-            captures: Vec::new(),
+            inherited_type_args: Vec::new(),
         },
     }))
 }
@@ -3317,7 +3317,7 @@ mod tests {
             no_shadow: false,
             defined: true,
             span: Span::dummy(),
-            kind: BindingKind::Var,
+            kind: BindingKind::Var(None),
         });
 
         let reject =

@@ -1,9 +1,9 @@
 # block_diagnostics
 
-## nested_generic_function_reports_diag_code
+## nested_generic_function_infers_its_type_argument
 
-neplg2:test[compile_fail]
-diag_code: type.nested_function.generic_unsupported
+neplg2:test
+ret: 1
 ```neplg2
 #entry main
 #indent 4
@@ -12,7 +12,7 @@ diag_code: type.nested_function.generic_unsupported
 fn main %fn void i32 \void:
     fn id <.T> %fn .T .T \x:
         x
-    id<i32> 1
+    id 1
 ```
 
 ## nested_raw_block_reports_diag_code

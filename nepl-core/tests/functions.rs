@@ -1313,7 +1313,7 @@ fn main <()->i32> ():
     let f @add_y;
     f 5
 "#;
-    compile_err_has_type_code(src, TypeDiagnosticCode::FunctionValueCapturingUnsupported);
+    compile_with_loader_err_has_type_code(src, TypeDiagnosticCode::FunctionValueCapturingUnsupported);
 }
 
 #[test]

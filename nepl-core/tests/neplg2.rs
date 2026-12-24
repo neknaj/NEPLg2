@@ -954,7 +954,7 @@ fn invalid_ast_char_literal_has_type_code() {
 }
 
 #[test]
-fn nested_generic_function_has_type_code() {
+fn nested_generic_function_accepts_explicit_type_arguments() {
     let src = r#"
 #entry main
 #indent 4
@@ -965,7 +965,7 @@ fn main <()->i32> ():
         x
     id<i32> 1
 "#;
-    compile_err_has_type_code(src, TypeDiagnosticCode::NestedGenericFunctionUnsupported);
+    assert_eq!(run_main_i32(src), 1);
 }
 
 #[test]

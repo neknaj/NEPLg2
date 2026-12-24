@@ -63,7 +63,6 @@ pub(super) fn check_function(
     target: CompileTarget,
     profile: BuildProfile,
     test_mode: bool,
-    captured_params: &[(String, TypeId)],
     ctx: &mut TypeCtx,
     env: &mut Env,
     labels: &mut LabelEnv,
@@ -74,7 +73,7 @@ pub(super) fn check_function(
     type_param_bounds: BoundEnv,
     traits: &BTreeMap<String, TraitInfo>,
     impls: &Vec<ImplInfo>,
-    generated_functions: &mut Vec<HirFunction>,
+    generated_functions: &mut super::captures::NestedFunctions,
     import_resolution: &ImportResolution,
     source_map: Option<&SourceMap>,
 ) -> Result<CheckedFunction, Vec<Diagnostic>> {
@@ -97,7 +96,7 @@ pub(super) fn check_function(
             return Err(diags);
         }
     };
-    if params_ty.len() != captured_params.len() + f.params.len() {
+    if params_ty.len() != f.params.len() {
         diags.push(type_error(
             TypeDiagnosticCode::ArgumentArityMismatch,
             "parameter count mismatch with signature",
@@ -118,24 +117,7 @@ pub(super) fn check_function(
     }
 
     env.push_scope();
-    for (name, ty) in captured_params.iter() {
-        emit_shadow_warning(&mut diags, env, name, f.name.span, "captured parameter");
-        let _ = env.insert_local(Binding {
-            name: name.clone(),
-            ty: *ty,
-            visibility: Visibility::Private,
-            mutable: false,
-            no_shadow: false,
-            defined: true,
-            span: f.name.span,
-            kind: BindingKind::Var,
-        });
-    }
-    for (param, ty) in f
-        .params
-        .iter()
-        .zip(params_ty.iter().skip(captured_params.len()))
-    {
+    for (param, ty) in f.params.iter().zip(&params_ty) {
         if param.name == "_" {
             continue;
         }
@@ -148,7 +130,7 @@ pub(super) fn check_function(
             no_shadow: false,
             defined: true,
             span: param.span,
-            kind: BindingKind::Var,
+            kind: BindingKind::Var(None),
         });
     }
 
@@ -192,14 +174,26 @@ pub(super) fn check_function(
                                 let actual = crate::diagnostic::type_display::type_name(checker.ctx, blk.ty);
                                 let span = blk.lines.iter().rev().find(|line| !line.drop_result)
                                     .map_or(f.name.span, |line| line.expr.span);
+                                let expected_param = checker.labels.parameter_span(checker.ctx.resolve_id(result_ty));
+                                let actual_param = checker.labels.parameter_span(checker.ctx.resolve_id(blk.ty));
                                 let mut error = type_error(
                                     TypeDiagnosticCode::ReturnTypeMismatch,
-                                    format!("`{}` must return `{expected}`, found `{actual}`", f.name.name),
+                                    if expected_param.is_some() && actual_param.is_some() && expected == actual {
+                                        format!("`{}` returns a different type parameter also named `{actual}`", f.name.name)
+                                    } else {
+                                        format!("`{}` must return `{expected}`, found `{actual}`", f.name.name)
+                                    },
                                     span,
                                 ).with_secondary_label(f.signature.span(), Some(format!(
                                     "this signature requires `{expected}`"
                                 )));
-                                if checker.ctx.is_rigid_parameter(result_ty) {
+                                if let (Some(required), Some(given)) = (expected_param, actual_param) {
+                                    error = error.with_secondary_label(required, Some(format!(
+                                        "the result must use `{expected}` declared here"
+                                    ))).with_secondary_label(given, Some(format!(
+                                        "the returned value uses `{actual}` declared here"
+                                    ))).with_note("each declaration lets its caller choose the type independently");
+                                } else if checker.ctx.is_rigid_parameter(result_ty) {
                                     error = error.with_note(format!(
                                         "the caller chooses `{expected}`, so returning a fixed type cannot satisfy this signature"
                                     ));
@@ -238,6 +232,11 @@ pub(super) fn check_function(
             checker.pending_trait_bound_checks,
         ))
     });
+    let params = f.params.iter().zip(&params_ty).map(|(p, ty)| HirParam {
+        name: env.local_name(&p.name, p.span),
+        ty: *ty,
+        mutable: false,
+    }).collect();
     env.pop_scope();
     let (body, mut diag_out, pending_trait_checks) = checked_body?;
     for PendingTraitCheck {
@@ -292,33 +291,21 @@ pub(super) fn check_function(
                 mangle_function_symbol(&f.name.name, func_ty, ctx)
             }
         });
+    // The source signature has only explicit parameters. A lifted function
+    // must also specialize its captures, local types and nested calls.
+    let lifted_ty = if ctx.rigid_parameters().is_empty() {
+        func_ty
+    } else {
+        let mut parameters = type_params;
+        parameters.extend_from_slice(ctx.rigid_parameters());
+        ctx.function(parameters, params_ty.clone(), result_ty, effect)
+    };
     let mut function = HirFunction {
         doc: f.doc.clone(),
         name: out_name,
         origin_name: f.name.name.clone(),
-        func_ty, // assigned here
-        params: {
-            let mut out = Vec::new();
-            for (name, ty) in captured_params.iter() {
-                out.push(HirParam {
-                    name: name.clone(),
-                    ty: *ty,
-                    mutable: false,
-                });
-            }
-            for (p, ty) in f
-                .params
-                .iter()
-                .zip(params_ty.iter().skip(captured_params.len()))
-            {
-                out.push(HirParam {
-                    name: super::model::local_name(&p.name, p.span),
-                    ty: *ty,
-                    mutable: false,
-                });
-            }
-            out
-        },
+        func_ty: lifted_ty,
+        params,
         result: result_ty,
         effect,
         body,

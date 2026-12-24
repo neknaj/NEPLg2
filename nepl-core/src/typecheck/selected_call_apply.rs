@@ -27,6 +27,66 @@ use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
 
 impl<'a> BlockChecker<'a> {
+    /// A reference used as a value gets its own inference variables. A
+    /// qualified direct call instantiates its signature during call selection.
+    pub(super) fn function_reference(
+        &mut self,
+        binding: &Binding,
+        explicit: &[TypeId],
+        span: Span,
+        auto_call: bool,
+    ) -> Option<FunctionValueIdentity> {
+        let (ty, args) = if auto_call {
+            (binding.ty, explicit.to_vec())
+        } else {
+            let (ty, args, mapping) = self.ctx.instantiate(binding.ty);
+            if !explicit.is_empty() && explicit.len() != args.len() {
+                self.diagnostics.push(type_error(
+                    TypeDiagnosticCode::OverloadTypeArgsMismatch,
+                    format!(
+                        "`{}` expects {} type arguments, found {}",
+                        binding.name, args.len(), explicit.len()
+                    ),
+                    span,
+                ));
+                return None;
+            }
+            for (fresh, supplied) in args.iter().zip(explicit) {
+                if self.ctx.unify(*fresh, *supplied).is_err() {
+                    self.diagnostics.push(type_error(
+                        TypeDiagnosticCode::OverloadTypeArgsMismatch,
+                        format!("the supplied type argument does not match `{}`", binding.name),
+                        span,
+                    ));
+                    return None;
+                }
+            }
+            if let BindingKind::Func { type_param_bounds, .. } = &binding.kind {
+                self.check_selected_function_trait_bounds(
+                    &binding.name, binding.ty, ty, type_param_bounds, &mapping, span,
+                );
+            }
+            (ty, args)
+        };
+        match resolved_function_value_identity(binding, ty, args) {
+            Ok(identity) => Some(identity),
+            Err(reason) => {
+                let (code, message) = match reason {
+                    FunctionValueIdentityReject::NotCallable => (
+                        TypeDiagnosticCode::FunctionRefRequiresCallable,
+                        "only callable symbols can be referenced with '@'",
+                    ),
+                    FunctionValueIdentityReject::UnresolvedIdentity => (
+                        TypeDiagnosticCode::FunctionValueUnresolvedIdentity,
+                        "function value requires a resolved named function identity",
+                    ),
+                };
+                self.diagnostics.push(type_error(code, message, span));
+                None
+            }
+        }
+    }
+
     pub(super) fn apply_selected_callable_function(
         &mut self,
         name: &str,
@@ -111,19 +171,7 @@ impl<'a> BlockChecker<'a> {
             } => (params, result, effect),
             _ => return None,
         };
-        let captures = match &binding.kind {
-            BindingKind::Func { captures, .. } => captures.clone(),
-            _ => Vec::new(),
-        };
-        if c_params.len() < captures.len() {
-            self.diagnostics.push(type_error(
-                TypeDiagnosticCode::CallCaptureArityMismatch,
-                "internal error: capture arity mismatch",
-                span,
-            ));
-            return None;
-        }
-        let user_params = &c_params[captures.len()..];
+        let user_params = &c_params;
         if user_params.len() != args.len() {
             self.diagnostics.push(type_error(
                 TypeDiagnosticCode::ArgumentArityMismatch,
@@ -173,7 +221,7 @@ impl<'a> BlockChecker<'a> {
             }
             let declared_param_ty = declared_func_data
                 .as_ref()
-                .and_then(|(_, params, _, _)| params.get(captures.len() + idx).copied())
+                .and_then(|(_, params, _, _)| params.get(idx).copied())
                 .unwrap_or(*param_ty);
             let constraint = GenericCallConstraint::argument(
                 idx,
@@ -307,6 +355,9 @@ impl<'a> BlockChecker<'a> {
                 | TraitMethodResolution::ConstraintConflict { .. }
                 | TraitMethodResolution::SelfTypeAmbiguous { .. }
                 | TraitMethodResolution::PureCallsImpure => {
+                    if let BindingKind::Func { inherited_type_args, .. } = &binding.kind {
+                        resolved_args.extend_from_slice(inherited_type_args);
+                    }
                     if !resolved_args.is_empty()
                         && resolved_args
                             .iter()
@@ -326,61 +377,30 @@ impl<'a> BlockChecker<'a> {
             }
         };
         let mut final_args: Vec<HirExpr> = Vec::new();
-        for (cap_name, cap_ty) in captures.iter() {
-            let resolved_cap_ty = self
-                .env
-                .lookup_value(cap_name)
-                .map(|b| self.ctx.resolve_id(b.ty))
-                .unwrap_or(*cap_ty);
-            final_args.push(HirExpr {
-                ty: resolved_cap_ty,
-                kind: HirExprKind::Var(cap_name.clone()),
-                span,
-            });
-        }
         for (arg, param_ty) in args.into_iter().zip(user_params.iter()) {
-            let arg_ty = arg.ty;
             let mut arg_expr = arg.expr;
             if let HirExprKind::Var(var_name) = &arg_expr.kind {
                 if self.env.lookup_value(var_name).is_none() {
                     let callables = self.env.lookup_all_callables(var_name);
                     if !callables.is_empty() {
-                        let mut matched_identity: Option<FunctionValueIdentity> = None;
+                        let mut matched_binding: Option<&Binding> = None;
                         let mut unresolved_identity = false;
                         let mut ambiguous = false;
                         for cb in callables {
-                            let captures_len = match &cb.kind {
-                                BindingKind::Func { captures, .. } => captures.len(),
-                                _ => continue,
-                            };
-                            if captures_len != 0 {
-                                continue;
-                            }
                             let checkpoint = self.ctx.checkpoint();
                             let (cand_ty, _fresh, _mapping) = self.ctx.instantiate(cb.ty);
                             let matched = self.ctx.unify(cand_ty, *param_ty).is_ok();
                             self.ctx.rollback(checkpoint);
                             if matched {
-                                let identity = match resolved_function_value_identity(
-                                    cb,
-                                    arg_ty,
-                                    Vec::new(),
-                                ) {
-                                    Ok(identity) => identity,
-                                    Err(FunctionValueIdentityReject::UnresolvedIdentity) => {
-                                        unresolved_identity = true;
-                                        continue;
-                                    }
-                                    Err(FunctionValueIdentityReject::CapturingUnsupported) => {
-                                        continue;
-                                    }
-                                    Err(FunctionValueIdentityReject::NotCallable) => continue,
-                                };
-                                if matched_identity.is_some() {
+                                if matches!(cb.kind, BindingKind::Func { def_id: None, .. }) {
+                                    unresolved_identity = true;
+                                    continue;
+                                }
+                                if matched_binding.is_some() {
                                     ambiguous = true;
                                     break;
                                 }
-                                matched_identity = Some(identity);
+                                matched_binding = Some(cb);
                             }
                         }
                         if ambiguous {
@@ -391,7 +411,7 @@ impl<'a> BlockChecker<'a> {
                             ));
                             return None;
                         }
-                        if unresolved_identity && matched_identity.is_none() {
+                        if unresolved_identity && matched_binding.is_none() {
                             self.diagnostics.push(type_error(
                                 TypeDiagnosticCode::FunctionValueUnresolvedIdentity,
                                 "function value requires a resolved named function identity",
@@ -399,9 +419,18 @@ impl<'a> BlockChecker<'a> {
                             ));
                             return None;
                         }
-                        if let Some(identity) = matched_identity {
+                        if let Some(selected) = matched_binding.cloned() {
+                            let identity = self.function_reference(&selected, &[], arg_expr.span, false)?;
+                            if self.ctx.unify(identity.function_ty, *param_ty).is_err() {
+                                self.diagnostics.push(type_error(
+                                    TypeDiagnosticCode::OverloadNoMatch,
+                                    format!("the function `{}` does not match this parameter", selected.name),
+                                    arg_expr.span,
+                                ));
+                                return None;
+                            }
                             arg_expr = HirExpr {
-                                ty: arg_ty,
+                                ty: identity.function_ty,
                                 kind: HirExprKind::FnValue(identity),
                                 span: arg_expr.span,
                             };

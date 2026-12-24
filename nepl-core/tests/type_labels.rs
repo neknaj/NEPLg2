@@ -228,3 +228,6 @@ fn underscore_is_reserved_outside_binding_positions() {
         );
     }
 }
+
+#[path = "type_labels/nested_functions.rs"]
+mod nested_functions;

@@ -3,13 +3,21 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::ast::TypeExpr;
+use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
+
+#[derive(Clone)]
+struct LabelBinding {
+    name: String,
+    ty: TypeId,
+    parameter: Option<Span>,
+}
 
 /// A label is visible from its declaration (or its first use) to the end of
 /// the enclosing scope. A scope inherits the identity of each outer variable.
 #[derive(Clone, Default)]
 pub(super) struct LabelEnv {
-    bindings: Vec<(String, TypeId)>,
+    bindings: Vec<LabelBinding>,
 }
 
 impl LabelEnv {
@@ -17,16 +25,46 @@ impl LabelEnv {
         Self::default()
     }
 
-    pub(super) fn get(&self, name: &str) -> Option<&TypeId> {
-        self.bindings
-            .iter()
-            .rev()
-            .find(|(label, _)| label == name)
-            .map(|(_, ty)| ty)
+    fn binding(&self, name: &str) -> Option<&LabelBinding> {
+        self.bindings.iter().rev().find(|b| b.name == name)
     }
 
-    pub(super) fn insert(&mut self, name: String, id: TypeId) {
-        self.bindings.push((name, id));
+    pub(super) fn get(&self, name: &str) -> Option<&TypeId> {
+        self.binding(name).map(|b| &b.ty)
+    }
+
+    pub(super) fn insert(&mut self, name: String, ty: TypeId) {
+        self.bindings.push(LabelBinding { name, ty, parameter: None });
+    }
+
+    pub(super) fn insert_parameter(&mut self, name: String, ty: TypeId, span: Span) {
+        self.bindings.push(LabelBinding { name, ty, parameter: Some(span) });
+    }
+
+    pub(super) fn parameter_span(&self, ty: TypeId) -> Option<Span> {
+        self.bindings.iter().rev().find(|b| b.ty == ty)?.parameter
+    }
+
+    /// Hoisted signatures can already be constrained by a forward call.
+    /// Join their implicit labels with those in scope at the definition.
+    /// An explicit parameter always introduces its own binding.
+    pub(super) fn inherit_locals<'a>(
+        &mut self,
+        parent: &'a Self,
+        mark: usize,
+        ctx: &mut TypeCtx,
+    ) -> Result<(), (&'a str, TypeId, TypeId)> {
+        for local in &parent.bindings[mark..] {
+            match self.binding(&local.name) {
+                None => self.bindings.push(local.clone()),
+                Some(b) if b.parameter.is_some() => {}
+                Some(b) => {
+                    ctx.unify(local.ty, b.ty)
+                        .map_err(|_| (local.name.as_str(), local.ty, b.ty))?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn mark(&self) -> usize {

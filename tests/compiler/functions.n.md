@@ -408,7 +408,7 @@ fn main %fn void i32 \void:
 ## function_value_capture_not_supported_without_at
 
 neplg2:test[compile_fail]
-diag_codes: type.overload.no_match, type.return.mismatch
+diag_code: type.function_value.capturing_unsupported
 ```neplg2
 
 #entry main

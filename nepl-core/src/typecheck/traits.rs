@@ -335,7 +335,7 @@ pub(super) fn collect_type_params(
     // those that occur later in the parameter list.
     for p in params {
         let id = ctx.fresh_var(Some(p.name.name.clone()));
-        labels.insert(p.name.name.clone(), id);
+        labels.insert_parameter(p.name.name.clone(), id, p.name.span);
         tps.push(id);
     }
     for (p, &id) in params.iter().zip(&tps) {

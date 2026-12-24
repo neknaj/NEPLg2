@@ -185,6 +185,6 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
-        apply_indirect_function_call(self, func, args, result, expected_ret)
+        apply_indirect_function_call(self, func, args, expected_ret)
     }
 }

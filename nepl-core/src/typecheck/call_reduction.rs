@@ -12,7 +12,6 @@ use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
 use super::diagnostics::type_error;
-use super::env::BindingKind;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, CoreIntrinsicKind, FieldIdx, StackEntry};
 
@@ -328,7 +327,7 @@ impl<'a> BlockChecker<'a> {
         let mut parts = id.name.split('.');
         let base_name = parts.next()?;
         let base_binding = self.env.lookup_value(base_name)?;
-        if !matches!(base_binding.kind, BindingKind::Var) {
+        if !base_binding.kind.is_var() {
             return None;
         }
 

@@ -18,7 +18,6 @@ pub(super) struct OverloadCandidate<'b> {
 pub(super) enum OverloadCandidateRejection {
     NotFunction,
     TypeArgumentCount,
-    CaptureArity,
     UserArity,
     DeclaredExpectedResult,
     InstantiatedNotFunction,
@@ -40,7 +39,6 @@ impl OverloadCandidateRejection {
         match self {
             OverloadCandidateRejection::NotFunction
             | OverloadCandidateRejection::TypeArgumentCount
-            | OverloadCandidateRejection::CaptureArity
             | OverloadCandidateRejection::UserArity
             | OverloadCandidateRejection::DeclaredExpectedResult => {
                 OverloadCandidateMaterializationPhase::BeforeInstantiation
@@ -66,7 +64,6 @@ pub(super) struct OverloadCandidateStats {
     rejected_after_materialization: usize,
     not_function: usize,
     type_argument_count: usize,
-    capture_arity: usize,
     user_arity: usize,
     declared_expected_result: usize,
     instantiated_not_function: usize,
@@ -102,7 +99,6 @@ impl OverloadCandidateStats {
         match reason {
             OverloadCandidateRejection::NotFunction => self.not_function += 1,
             OverloadCandidateRejection::TypeArgumentCount => self.type_argument_count += 1,
-            OverloadCandidateRejection::CaptureArity => self.capture_arity += 1,
             OverloadCandidateRejection::UserArity => self.user_arity += 1,
             OverloadCandidateRejection::DeclaredExpectedResult => {
                 self.declared_expected_result += 1

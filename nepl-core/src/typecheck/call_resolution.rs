@@ -1,10 +1,7 @@
-use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::string::String;
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use crate::ast::{
-    Block, Effect, FnBody, FnDef, MatchPattern, PrefixExpr, PrefixItem, Stmt, Symbol,
-};
+use crate::ast::Effect;
 use crate::hir::{HirExpr, HirExprKind};
 use crate::types::{TypeId, TypeKind};
 
@@ -35,107 +32,6 @@ impl<'a> BlockChecker<'a> {
             }
         }
         total_param_len
-    }
-
-    pub(super) fn collect_bound_names_from_prefix(expr: &PrefixExpr, out: &mut BTreeSet<String>) {
-        for item in &expr.items {
-            match item {
-                PrefixItem::Symbol(Symbol::Let { name, .. }) => {
-                    out.insert(name.name.clone());
-                }
-                PrefixItem::Block(b, _) => {
-                    Self::collect_bound_names_from_block(b, out);
-                }
-                PrefixItem::Match(m, _) => {
-                    for arm in &m.arms {
-                        if let MatchPattern::Variant { bind: Some(b), .. } = &arm.pattern {
-                            out.insert(b.name.clone());
-                        }
-                        Self::collect_bound_names_from_block(&arm.body, out);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    pub(super) fn collect_bound_names_from_block(block: &Block, out: &mut BTreeSet<String>) {
-        for stmt in &block.items {
-            match stmt {
-                Stmt::Expr(e) | Stmt::ExprSemi(e, _) => {
-                    Self::collect_bound_names_from_prefix(e, out);
-                }
-                Stmt::FnDef(f) => {
-                    out.insert(f.name.name.clone());
-                }
-                _ => {}
-            }
-        }
-    }
-
-    pub(super) fn collect_ref_names_from_prefix(expr: &PrefixExpr, out: &mut BTreeSet<String>) {
-        for item in &expr.items {
-            match item {
-                PrefixItem::Symbol(Symbol::Ident(id, _, _)) => {
-                    out.insert(id.name.clone());
-                }
-                PrefixItem::Block(b, _) => {
-                    Self::collect_ref_names_from_block(b, out);
-                }
-                PrefixItem::Match(m, _) => {
-                    Self::collect_ref_names_from_prefix(&m.scrutinee, out);
-                    for arm in &m.arms {
-                        Self::collect_ref_names_from_block(&arm.body, out);
-                    }
-                }
-                PrefixItem::Tuple(items, _) => {
-                    for it in items {
-                        Self::collect_ref_names_from_prefix(it, out);
-                    }
-                }
-                PrefixItem::Group(inner, _) => {
-                    Self::collect_ref_names_from_prefix(inner, out);
-                }
-                _ => {}
-            }
-        }
-    }
-
-    pub(super) fn collect_ref_names_from_block(block: &Block, out: &mut BTreeSet<String>) {
-        for stmt in &block.items {
-            match stmt {
-                Stmt::Expr(e) | Stmt::ExprSemi(e, _) => {
-                    Self::collect_ref_names_from_prefix(e, out);
-                }
-                Stmt::FnDef(_) => {}
-                _ => {}
-            }
-        }
-    }
-
-    pub(super) fn collect_nested_fn_captures(&self, f: &FnDef) -> Vec<(String, TypeId)> {
-        let FnBody::Parsed(body) = &f.body else {
-            return Vec::new();
-        };
-        let mut refs = BTreeSet::new();
-        let mut bounds = BTreeSet::new();
-        for p in &f.params {
-            bounds.insert(p.name.clone());
-        }
-        Self::collect_bound_names_from_block(body, &mut bounds);
-        Self::collect_ref_names_from_block(body, &mut refs);
-        let mut captures = Vec::new();
-        for name in refs {
-            if bounds.contains(&name) || name == f.name.name {
-                continue;
-            }
-            if let Some(b) = self.env.lookup_any(&name) {
-                if matches!(b.kind, BindingKind::Var) {
-                    captures.push((name, b.ty));
-                }
-            }
-        }
-        captures
     }
 
     pub(super) fn find_outer_function_consumer(
@@ -645,9 +541,7 @@ impl<'a> BlockChecker<'a> {
             HirExprKind::Var(name) => self.env.lookup_all_callables(name).iter().any(|b| match &b
                 .kind
             {
-                BindingKind::Func {
-                    arity, captures, ..
-                } => arity.saturating_sub(captures.len()) > available_args,
+                BindingKind::Func { arity, .. } => *arity > available_args,
                 _ => false,
             }),
             _ => false,
@@ -670,9 +564,7 @@ impl<'a> BlockChecker<'a> {
             HirExprKind::Var(name) => self.env.lookup_all_callables(name).iter().any(|b| match &b
                 .kind
             {
-                BindingKind::Func {
-                    arity, captures, ..
-                } => arity.saturating_sub(captures.len()) == 0,
+                BindingKind::Func { arity, .. } => *arity == 0,
                 _ => false,
             }),
             _ => false,

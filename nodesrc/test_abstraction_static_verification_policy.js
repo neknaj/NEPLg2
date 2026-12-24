@@ -257,8 +257,9 @@ assert(
     "the function body must reuse the labels and bounds collected for its own declaration",
 );
 assert(
-    blockCheck.includes("TypeParamId::new(*p_id)"),
-    "nested parameter bounds must use TypeParamId",
+    blockCheck.includes("declare_signature(") && driver.includes("declare_signature(")
+        && blockCheck.includes("nested_signatures.remove(&idx)"),
+    "nested functions must reuse the parameter identities and bounds from their hoisted signatures",
 );
 assert(
     !traits.includes("original_is_same_label") && !traits.includes("target_label"),

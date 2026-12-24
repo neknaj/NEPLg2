@@ -3,9 +3,34 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::ast::Effect;
+use crate::ast::{Effect, FnDef};
+use crate::diagnostic::Diagnostic;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
+
+use super::traits::{collect_type_params, BoundEnv, TraitInfo};
+use super::type_expr::{type_from_expr, LabelEnv};
+
+/// Allocate the declaration's parameters once. Hoisting and body checking
+/// must agree on the identity of every occurrence, including trait bounds.
+pub(super) fn declare_signature(
+    ctx: &mut TypeCtx,
+    labels: &mut LabelEnv,
+    function: &FnDef,
+    traits: &BTreeMap<String, TraitInfo>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> (TypeId, BoundEnv) {
+    let (parameters, _, bounds) = collect_type_params(
+        ctx, labels, &function.type_params, traits, diagnostics,
+    );
+    let mut ty = type_from_expr(ctx, labels, &function.signature);
+    if !parameters.is_empty() {
+        if let TypeKind::Function { params, result, effect, .. } = ctx.get(ty) {
+            ty = ctx.function(parameters, params, result, effect);
+        }
+    }
+    (ty, bounds)
+}
 
 fn append_function_signature_suffix(s: &mut String, func_ty: TypeId, ctx: &TypeCtx) {
     if let TypeKind::Function {

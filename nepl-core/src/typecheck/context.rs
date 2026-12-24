@@ -5,7 +5,6 @@ use alloc::vec::Vec;
 use crate::ast::Effect;
 use crate::compiler::{BuildProfile, CompileTarget};
 use crate::diagnostic::Diagnostic;
-use crate::hir::HirFunction;
 use crate::resolve::ImportResolution;
 use crate::source_map::SourceMap;
 use crate::types::{TypeCtx, TypeId};
@@ -36,7 +35,7 @@ pub(super) struct BlockChecker<'a> {
     pub(super) import_resolution: &'a ImportResolution,
     pub(super) traits: &'a BTreeMap<String, TraitInfo>,
     pub(super) impls: &'a Vec<ImplInfo>,
-    pub(super) generated_functions: &'a mut Vec<HirFunction>,
+    pub(super) generated_functions: &'a mut super::captures::NestedFunctions,
     pub(super) target: CompileTarget,
     pub(super) profile: BuildProfile,
     pub(super) test_mode: bool,
