@@ -760,9 +760,31 @@ impl ResourceCheckEngine<'_> {
                     }
                 }
                 CollectionSlotLifecycleSummaryOp::Loop {
+                    borrowed_prefix,
                     condition_ops,
                     body_ops,
                 } => {
+                    if let Some(prefix) = borrowed_prefix {
+                        let resolve = |place| {
+                            instantiate_summary_target_with_aliases(self, args, raw_aliases, place)
+                        };
+                        if let (Some(storage), Some(count)) =
+                            (resolve(&prefix.storage), resolve(&prefix.initialized_count))
+                        {
+                            let stride =
+                                crate::layout::storage_size_bytes(self.types, prefix.value_ty);
+                            for table in [&mut *collection_slots, &mut *simulated_slots] {
+                                table.mark_initialized_range_with_aliases(
+                                    &storage,
+                                    &count,
+                                    prefix.value_ty,
+                                    stride,
+                                    raw_aliases,
+                                );
+                            }
+                            continue;
+                        }
+                    }
                     let mut condition_slots = simulated_slots.clone();
                     self.seed_collection_slot_summary_op_preconditions(
                         collection_slots,

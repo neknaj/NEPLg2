@@ -13,6 +13,7 @@ mod borrow_state;
 mod borrow_summary;
 mod borrow_usage;
 mod cell_state;
+mod cell_state_raw_access;
 mod cell_state_raw_copy;
 mod cell_state_raw_range;
 mod cell_state_raw_range_append;
@@ -542,8 +543,8 @@ pub use collection_slot_state_table::{
     CollectionSlotStateEntry, CollectionSlotStateTable, CollectionSlotTableRefutation,
 };
 pub use coverage::{
-    compare_hir_resource_lowering, compare_hir_resource_lowering_typed, ResourceCoverageCounts,
-    ResourceCoverageDiagnostic, ResourceFunctionCoverage, ResourceLoweringCoverage,
+    compare_hir_resource_lowering_typed, ResourceCoverageCounts, ResourceCoverageDiagnostic,
+    ResourceFunctionCoverage, ResourceLoweringCoverage,
 };
 pub use coverage_kind::ResourceCoverageKind;
 pub use coverage_operation::ResourceCoveragePlaceOperation;
@@ -584,7 +585,7 @@ pub use initialized::{
     check_resource_initialized_moves, check_resource_initialized_moves_with_summary_cache,
 };
 pub(crate) use linear::{check_linear_definitions, check_linear_uses};
-pub use lower::{lower_hir_module, lower_hir_module_skeleton};
+pub use lower::lower_hir_module;
 pub use model::{
     AggregateKind, BorrowKind, BorrowState, BorrowStateEntry, CellState, CellStateEntry, EffectOp,
     ExternalIoOp, NondetOp, OwnerState, OwnerStateEntry, OwnerStorageExtent, Place,

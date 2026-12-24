@@ -18,8 +18,8 @@ use super::collection_slot_summary_build_nested::{
 use super::collection_slot_summary_build_range_certificate::loop_drop_traversal_range_certificates;
 use super::collection_slot_summary_build_state::CollectionSlotSummaryBuildState;
 use super::collection_slot_summary_build_transform_range::{
-    collect_summary_transform_range_op, loop_transform_range_certificates,
-    transform_range_certificate_candidate_for_op,
+    borrowed_transform_prefix, collect_summary_transform_range_op,
+    loop_transform_range_certificates, transform_range_certificate_candidate_for_op,
 };
 use super::collection_slot_summary_match_state::collection_slot_summary_match_arm_entry_state;
 use super::collection_slot_summary_model::{
@@ -195,6 +195,14 @@ fn collect_summary_control_ops_and_apply_state(
             );
             if !condition_summary_ops.is_empty() || !body_summary_ops.is_empty() {
                 out.push(CollectionSlotLifecycleSummaryOp::Loop {
+                    borrowed_prefix: borrowed_transform_prefix(
+                        engine,
+                        state,
+                        params,
+                        op,
+                        &condition_summary_ops,
+                        &body_summary_ops,
+                    ),
                     condition_ops: condition_summary_ops,
                     body_ops: body_summary_ops,
                 });
@@ -908,6 +916,14 @@ pub(super) fn collect_summary_ops_from_op(
             );
             if !condition_ops.is_empty() || !body_ops.is_empty() {
                 out.push(CollectionSlotLifecycleSummaryOp::Loop {
+                    borrowed_prefix: borrowed_transform_prefix(
+                        engine,
+                        state,
+                        params,
+                        op,
+                        &condition_ops,
+                        &body_ops,
+                    ),
                     condition_ops,
                     body_ops,
                 });

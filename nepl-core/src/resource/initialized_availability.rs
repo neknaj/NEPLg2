@@ -18,9 +18,28 @@ impl ResourceCheckEngine<'_> {
         operation: ResourceCheckOperation,
         span: Span,
     ) -> bool {
-        let mut conflicts = cells.live_non_copy_raw_cells_under(address, self.types);
+        self.ensure_no_live_non_copy_raw_cells_at(
+            cells,
+            raw_aliases,
+            address,
+            None,
+            operation,
+            span,
+        )
+    }
+
+    pub(super) fn ensure_no_live_non_copy_raw_cells_at(
+        &mut self,
+        cells: &CellTable,
+        raw_aliases: &RawCellAddressAliases,
+        address: &Place,
+        access_ty: Option<crate::types::TypeId>,
+        operation: ResourceCheckOperation,
+        span: Span,
+    ) -> bool {
+        let mut conflicts = cells.live_non_copy_raw_cells_at(address, access_ty, self.types);
         for candidate in raw_aliases.conditional_aliases_for(address) {
-            for entry in cells.live_non_copy_raw_cells_under(&candidate, self.types) {
+            for entry in cells.live_non_copy_raw_cells_at(&candidate, access_ty, self.types) {
                 if !conflicts.contains(&entry) {
                     conflicts.push(entry);
                 }

@@ -22,6 +22,32 @@ fn copy_stable_origin_follows_temporary_source_origin() {
 }
 
 #[test]
+fn aggregate_retains_scalar_fields_without_copying_pointee_origins() {
+    let ty = TypeId(1);
+    let index = Place::local(String::from("count"), ty);
+    let buffer = Place::temporary(ResourceId(1), ty);
+    let wrapper = Place::temporary(ResourceId(2), ty);
+    let field = PlaceProjection::Field {
+        index: 0,
+        offset_bytes: 0,
+    };
+    let count = buffer.clone().with_projection(field.clone(), ty);
+    let pointer = buffer.clone().with_projection(PlaceProjection::Deref, ty);
+    let nested_count = wrapper.clone().with_projection(field, ty);
+    let nested_pointer = wrapper.clone().with_projection(PlaceProjection::Deref, ty);
+    let mut origins = RawValueOrigins::default();
+    origins.copy_stable_origin(&index, &count);
+    origins.copy_stable_origin(&index, &pointer);
+    origins.copy_field_origins(&buffer, &wrapper);
+    origins.clear_prefix(&buffer);
+
+    assert_eq!(origins.origin_for(&nested_count), index);
+    assert_eq!(origins.origin_for(&nested_pointer), nested_pointer);
+    origins.clear_prefix(&index);
+    assert_eq!(origins.origin_for(&nested_count), nested_count);
+}
+
+#[test]
 fn origins_for_keeps_intermediate_stable_local_source_before_raw_cell_origin() {
     let ty = TypeId(1);
     let raw_cell =

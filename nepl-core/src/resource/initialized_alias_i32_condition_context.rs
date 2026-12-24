@@ -1,16 +1,20 @@
 use alloc::collections::BTreeMap;
+use alloc::rc::Rc;
 use alloc::vec::Vec;
 
 use super::initialized_alias_i32_condition_memo::{
     I32OffsetReachableMemo, I32OffsetSourceMemo, I32OffsetTargetMemo, ScalarAliasMemo,
 };
-use super::model::{I32ValueCondition, Place};
+use super::model::{I32ValueCondition, Place, ResourceI32RelationOp};
+
+pub(super) type I32RelationNeighbors = Rc<[(ResourceI32RelationOp, Place)]>;
 
 #[derive(Default)]
 pub(super) struct I32ConditionQueryContext {
     active: Vec<I32ConditionQuery>,
     memo: BTreeMap<I32ConditionMemoKey, Option<bool>>,
     value_memo: BTreeMap<Place, Option<i32>>,
+    pub(super) relations: BTreeMap<Place, I32RelationNeighbors>,
     pub(super) scalar_alias_memo: ScalarAliasMemo,
     pub(super) offset_source_memo: I32OffsetSourceMemo,
     pub(super) offset_target_memo: I32OffsetTargetMemo,

@@ -429,6 +429,11 @@ fn function_raw_cell_initialization_summary(
     out.return_byte_ranges = guaranteed_return_byte_ranges.unwrap_or_default();
     out.param_cells = guaranteed_param_cells.unwrap_or_default();
     out.param_byte_ranges = guaranteed_param_byte_ranges.unwrap_or_default();
+    // 親を初期化すると以前の子の状態が消えるため、短い射影から順に復元する。
+    out.return_cells.sort_by_key(|cell| cell.suffix.len());
+    out.param_cells.sort_by_key(|cell| cell.suffix.len());
+    out.variant_param_cells
+        .sort_by_key(|cell| cell.suffix.len());
     out
 }
 

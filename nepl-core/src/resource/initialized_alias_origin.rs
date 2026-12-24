@@ -42,6 +42,36 @@ impl RawValueOrigins {
         }
     }
 
+    /// 一時値を構造体に格納したとき、内部の各フィールドと値の供給元との対応を保つ。
+    /// ポインタの参照先は構造体に含まれないため、射影の対象から除く。
+    pub(super) fn copy_field_origins(&mut self, source: &Place, target: &Place) {
+        use super::model::PlaceProjection;
+        let fields = self
+            .origins
+            .iter()
+            .filter_map(|entry| {
+                let suffix = place_suffix_after_prefix(&entry.place, source)?;
+                if suffix.is_empty()
+                    || !suffix.iter().all(|step| {
+                        matches!(
+                            step,
+                            PlaceProjection::Field { .. }
+                                | PlaceProjection::TupleField { .. }
+                                | PlaceProjection::EnumPayload { .. }
+                        )
+                    })
+                {
+                    return None;
+                }
+                let place = place_with_suffix(target, &suffix, entry.place.ty);
+                Some((place, entry.origin.clone()))
+            })
+            .collect::<Vec<_>>();
+        for (place, origin) in fields {
+            self.record_stable_origin(&place, &origin);
+        }
+    }
+
     pub(super) fn origin_for(&self, place: &Place) -> Place {
         let mut current = place.clone();
         for _ in 0..=self.origins.len() {

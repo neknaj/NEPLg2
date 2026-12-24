@@ -1097,12 +1097,12 @@ impl ResourceSummaryCacheNamespaceKey {
 }
 
 const RESOURCE_SUMMARY_CACHE_NAMESPACE_KEY_VERSION: &str =
-    "neplg2-resource-summary-cache-namespace-v2";
+    "neplg2-resource-summary-cache-namespace-v3";
 const RESOURCE_SUMMARY_PROOF_HEADER_HASH_VERSION: &str = "neplg2-resource-summary-proof-header-v1";
 const RESOURCE_SUMMARY_PROOF_COMPILER_IDENTITY_INPUT: &str = concat!(
     "neplg2-compiler:",
     env!("CARGO_PKG_VERSION"),
-    ":resource-summary-proof-v3"
+    ":resource-summary-proof-v4"
 );
 const RESOURCE_SUMMARY_PRIVATE_EFFECT_POLICY_VERSION: &str = "neplg2-private-effect-policy-v2";
 
@@ -1802,7 +1802,7 @@ fn resource_coverage_diagnostic_to_error(
         } => Diagnostic::error_with_code(
             diagnostic.diagnostic_code(),
             format!(
-                "resource ir lowering lost {:?} coverage in function '{}' (HIR={}, ResourceIR={})",
+                "the number of {:?} operations in '{}' changed during lowering (HIR={}, Resource IR={})",
                 kind, function, hir, resource
             ),
             *span,

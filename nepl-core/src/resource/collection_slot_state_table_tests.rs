@@ -198,7 +198,7 @@ fn maybe_initialized_range_weakens_concrete_initialized_payload_slot() {
         .maybe_initialized_ranges
         .push(CollectionSlotInitializedRangeStateEntry {
             storage: buffer,
-            initialized_count,
+            initialized_counts: alloc::vec![initialized_count],
             value_ty: owned,
             element_stride: 4,
         });
@@ -218,6 +218,42 @@ fn maybe_initialized_range_weakens_concrete_initialized_payload_slot() {
 /// transform 後の正常系では同じ `write_i` から来る等値の scalar fact を持つ。
 /// DropTraversal が `initialized_len` 側を消費した後に `len` 側の range を残すと、
 /// storage release が処理済み payload を live range と誤判定する。
+#[test]
+fn cleanup_by_one_count_projection_does_not_clear_an_independent_range() {
+    let (types, ty, _) = test_types();
+    let aliases = RawCellAddressAliases::default();
+    let buffer = storage(ty);
+    let len = Place::local(String::from("len"), ty);
+    let initialized = Place::local(String::from("initialized"), ty);
+    let other = Place::local(String::from("other"), ty);
+    let mut kept = CollectionSlotStateTable::new();
+    kept.mark_initialized_range_counts_with_aliases(
+        &buffer,
+        [len, initialized.clone()],
+        ty,
+        4,
+        &aliases,
+    );
+    let mut alternate = CollectionSlotStateTable::new();
+    alternate.mark_initialized_range_with_aliases(&buffer, &other, ty, 4, &aliases);
+    let mut merged = CollectionSlotStateTable::merge_paths(&[kept, alternate]);
+
+    assert_eq!(merged.maybe_initialized_ranges().len(), 2);
+    merged.clear_initialized_range_with_aliases(&types, &buffer, &initialized, ty, 4, &aliases);
+    assert_eq!(merged.maybe_initialized_ranges().len(), 1);
+    assert!(matches!(
+        merged.release_storage_with_aliases(&buffer, &aliases),
+        Err(CollectionSlotTableRefutation {
+            reason: CollectionSlotLifecycleRefutation::MaybeLiveSlotDuringStorageDealloc { .. },
+            ..
+        })
+    ));
+    merged.clear_initialized_range_with_aliases(&types, &buffer, &other, ty, 4, &aliases);
+    assert!(merged
+        .release_storage_with_aliases(&buffer, &aliases)
+        .is_ok());
+}
+
 #[test]
 fn clearing_initialized_range_uses_i32_relation_for_count_equivalence() {
     let (types, owned, _) = test_types();

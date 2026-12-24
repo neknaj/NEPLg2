@@ -191,6 +191,7 @@ impl ResourceCheckEngine<'_> {
                     *cells = CellTable::merge_paths(&merged_cell_paths);
                 }
                 CollectionSlotLifecycleSummaryOp::Loop {
+                    borrowed_prefix,
                     condition_ops,
                     body_ops,
                 } => {
@@ -204,6 +205,32 @@ impl ResourceCheckEngine<'_> {
                         condition_ops,
                         span,
                     );
+                    let mut body_aliases = None;
+                    if let Some(count) = borrowed_prefix.as_ref().and_then(|prefix| {
+                        instantiate_summary_target_with_aliases(
+                            self,
+                            args,
+                            raw_aliases,
+                            &prefix.initialized_count,
+                        )
+                    }) {
+                        let zero = Place::i32_constant(0, count.ty);
+                        let lt = super::model::ResourceI32RelationOp::Lt;
+                        match raw_aliases.i32_relation_truth(&zero, lt, &count) {
+                            Some(false) => {
+                                *collection_slots = condition_path;
+                                *cells = condition_cells;
+                                continue;
+                            }
+                            None => {
+                                // 先頭要素が存在する条件はループ本体だけで成立する。
+                                let mut aliases = raw_aliases.clone();
+                                aliases.add_i32_relation(&zero, lt, &count);
+                                body_aliases = Some(aliases);
+                            }
+                            Some(true) => {}
+                        }
+                    }
                     let exit_path = condition_path.clone();
                     let exit_cells = condition_cells.clone();
                     let mut body_path = condition_path;
@@ -211,7 +238,7 @@ impl ResourceCheckEngine<'_> {
                     self.apply_collection_slot_lifecycle_summary_ops(
                         &mut body_cells,
                         &mut body_path,
-                        raw_aliases,
+                        body_aliases.as_ref().unwrap_or(raw_aliases),
                         args,
                         body_ops,
                         span,

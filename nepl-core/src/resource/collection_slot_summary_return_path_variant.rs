@@ -112,6 +112,7 @@ fn summary_op_matches_callsite_variants(
         CollectionSlotLifecycleSummaryOp::Loop {
             condition_ops,
             body_ops,
+            ..
         } => {
             summary_ops_match_callsite_variants(engine, args, variants, condition_ops)
                 && summary_ops_match_callsite_variants(engine, args, variants, body_ops)

@@ -39,7 +39,8 @@ pub(super) struct CollectionSlotLifecycleReturnSlot {
 pub(super) struct CollectionSlotLifecycleReturnRange {
     pub(super) storage_suffix: Vec<CollectionSlotLifecycleSummaryProjection>,
     pub(super) storage_ty: TypeId,
-    pub(super) initialized_count: CollectionSlotLifecycleReturnRangeCount,
+    /// 同一の経路で一つの要素数を表す戻り値の射影をまとめる。
+    pub(super) initialized_counts: Vec<CollectionSlotLifecycleReturnRangeCount>,
     pub(super) value_ty: TypeId,
     pub(super) element_stride: usize,
 }

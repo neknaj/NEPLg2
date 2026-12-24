@@ -27,6 +27,24 @@ use super::model::{
 use super::report::ResourceCheckDeferred;
 
 #[test]
+fn transform_borrow_bound_requires_the_first_element_of_the_source() {
+    for (offset, from_input, bounded) in [(0, true, true), (4, true, false), (0, false, false)] {
+        let ops =
+            collect_transform_range_summary(TransformRangeLoopShape::Borrow { offset, from_input });
+        let prefix = ops
+            .iter()
+            .find_map(|op| match op {
+                CollectionSlotLifecycleSummaryOp::Loop {
+                    borrowed_prefix, ..
+                } => Some(borrowed_prefix),
+                _ => None,
+            })
+            .expect("the loop must keep the borrow");
+        assert_eq!(prefix.is_some(), bounded, "{ops:#?}");
+    }
+}
+
+#[test]
 fn collection_slot_summary_loop_induction_certifies_transform_range() {
     let out = collect_transform_range_summary(TransformRangeLoopShape::ValidStoreAndDiscard);
 
@@ -218,6 +236,7 @@ fn collection_slot_summary_loop_induction_rejects_incomplete_rollback_cleanup() 
 #[derive(Clone, Copy)]
 enum TransformRangeLoopShape {
     ValidStoreAndDiscard,
+    Borrow { offset: usize, from_input: bool },
     MissingDiscardDrop,
     MissingOutputStore,
     UnknownOutputStart,
@@ -348,6 +367,7 @@ fn collect_transform_range_summary_and_state(
     ]);
     let else_ops = match shape {
         TransformRangeLoopShape::ValidStoreAndDiscard
+        | TransformRangeLoopShape::Borrow { .. }
         | TransformRangeLoopShape::ValidRollbackCleanup
         | TransformRangeLoopShape::RollbackCleanupNonZeroStart
         | TransformRangeLoopShape::BranchWrappedMarker
@@ -438,6 +458,33 @@ fn collect_transform_range_summary_and_state(
         ],
         span,
     }]);
+    if let TransformRangeLoopShape::Borrow { offset, from_input } = shape {
+        let storage = if from_input {
+            &source_storage
+        } else {
+            &output_storage
+        };
+        let target = storage
+            .clone()
+            .with_projection(
+                PlaceProjection::StorageOffset(ResourceOffset::Known(offset)),
+                i32_ty,
+            )
+            .with_projection(PlaceProjection::Deref, owned_ty);
+        let Some(ResourceOp::Loop { body_ops, .. }) = ops.last_mut() else {
+            panic!("expected transform loop");
+        };
+        body_ops.insert(
+            0,
+            ResourceOp::CollectionSlotLifecycle {
+                target,
+                event: super::collection_slot_lifecycle::CollectionSlotLifecycleEvent::BorrowRead {
+                    expected_ty: owned_ty,
+                },
+                span,
+            },
+        );
+    }
     let transform_marker = ResourceOp::CollectionSlotTransformRange {
         source_storage: source_storage.clone(),
         source_initialized_count: source_count.clone(),
@@ -658,6 +705,7 @@ fn count_transform_range_summaries(out: &[CollectionSlotLifecycleSummaryOp]) -> 
             CollectionSlotLifecycleSummaryOp::Loop {
                 condition_ops,
                 body_ops,
+                ..
             } => {
                 count_transform_range_summaries(condition_ops)
                     + count_transform_range_summaries(body_ops)

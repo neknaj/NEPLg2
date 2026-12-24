@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use crate::layout::aggregate_fields_with_offsets;
 use crate::types::{TypeCtx, TypeId};
 
+use super::cell_state_raw_access::cell_overlaps_access;
 use super::cell_state_raw_range::{
     merge_initialized_raw_byte_range_refs, rekey_initialized_raw_byte_ranges,
     InitializedRawByteRange,
@@ -88,7 +89,9 @@ impl CellTable {
                 {
                     descendant_state = Some(entry.state.clone());
                 }
-                if raw_cell_state.is_none() && raw_cell_state_flows_to_query(&entry.place, place) {
+                if raw_cell_state.is_none()
+                    && raw_cell_state_flows_to_query(&entry.place, place, types)
+                {
                     raw_cell_state = Some(entry.state.clone());
                 }
             }
@@ -123,9 +126,9 @@ impl CellTable {
         self.clear_descendants(place);
     }
 
-    pub(super) fn mark_raw_cell_moved(&mut self, address: &Place, ty: TypeId) {
+    pub(super) fn mark_raw_cell_moved(&mut self, address: &Place, ty: TypeId, types: &TypeCtx) {
         self.cells
-            .retain(|entry| !raw_cell_entry_invalidated_by_raw_move(entry, address));
+            .retain(|entry| !raw_cell_entry_invalidated_by_raw_move(entry, address, ty, types));
         self.clear_initialized_raw_byte_ranges_under(address);
         let cell = raw_memory_cell_place(address, ty);
         self.set_state(&cell, CellState::Moved);
@@ -212,7 +215,8 @@ impl CellTable {
         types: &TypeCtx,
     ) {
         self.cells.retain(|entry| {
-            raw_cell_suffix_after_address(&entry.place, address).is_none()
+            !cell_overlaps_access(&entry.place, address, value_ty, types)
+                .unwrap_or_else(|| raw_cell_suffix_after_address(&entry.place, address).is_some())
                 || initialized_copy_cell_survives_store(entry, value_ty, types)
         });
     }
@@ -251,10 +255,23 @@ impl CellTable {
         address: &Place,
         types: &TypeCtx,
     ) -> Vec<CellStateEntry> {
+        self.live_non_copy_raw_cells_at(address, None, types)
+    }
+
+    pub(super) fn live_non_copy_raw_cells_at(
+        &self,
+        address: &Place,
+        access_ty: Option<TypeId>,
+        types: &TypeCtx,
+    ) -> Vec<CellStateEntry> {
         self.cells
             .iter()
             .filter(|entry| {
-                raw_cell_suffix_after_address(&entry.place, address).is_some()
+                access_ty
+                    .and_then(|ty| cell_overlaps_access(&entry.place, address, ty, types))
+                    .unwrap_or_else(|| {
+                        raw_cell_suffix_after_address(&entry.place, address).is_some()
+                    })
                     && raw_cell_state_has_live_non_copy_obligation(entry, types)
             })
             .cloned()
@@ -453,7 +470,8 @@ impl<'a> CellMergeAvailabilityIndex<'a> {
             {
                 descendant_state = Some(entry.state.clone());
             }
-            if raw_cell_state.is_none() && raw_cell_state_flows_to_query(&entry.place, place) {
+            if raw_cell_state.is_none() && raw_cell_state_flows_to_query(&entry.place, place, None)
+            {
                 raw_cell_state = Some(entry.state.clone());
             }
         }
@@ -574,10 +592,17 @@ fn cell_descendant_state_flows(prefix: &Place, place: &Place) -> bool {
         .unwrap_or(false)
 }
 
-fn raw_cell_state_flows_to_query(entry: &Place, query: &Place) -> bool {
+fn raw_cell_state_flows_to_query(entry: &Place, query: &Place, types: Option<&TypeCtx>) -> bool {
     let Some(query_address) = raw_cell_address_prefix(query) else {
         return false;
     };
+    if query.projections.len() == query_address.projections.len() + 1 {
+        if let Some(overlap) =
+            types.and_then(|ctx| cell_overlaps_access(entry, &query_address, query.ty, ctx))
+        {
+            return overlap;
+        }
+    }
     raw_cell_suffix_after_address(entry, &query_address).is_some()
 }
 
@@ -648,7 +673,15 @@ fn raw_cell_belongs_to_address_cell(cell: &Place, address: &Place) -> bool {
         .is_some_and(|projection| matches!(projection, PlaceProjection::Deref))
 }
 
-fn raw_cell_entry_invalidated_by_raw_move(entry: &CellStateEntry, address: &Place) -> bool {
+fn raw_cell_entry_invalidated_by_raw_move(
+    entry: &CellStateEntry,
+    address: &Place,
+    ty: TypeId,
+    types: &TypeCtx,
+) -> bool {
+    if let Some(overlap) = cell_overlaps_access(&entry.place, address, ty, types) {
+        return overlap;
+    }
     raw_cell_belongs_to_address_cell(&entry.place, address)
         || (matches!(entry.state, CellState::Initialized(_))
             && raw_cell_address_prefix(&entry.place)

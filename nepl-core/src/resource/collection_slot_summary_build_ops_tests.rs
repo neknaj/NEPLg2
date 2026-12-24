@@ -331,6 +331,7 @@ fn summary_contains_drop_traversal(op: &CollectionSlotLifecycleSummaryOp) -> boo
         CollectionSlotLifecycleSummaryOp::Loop {
             condition_ops,
             body_ops,
+            ..
         } => condition_ops
             .iter()
             .chain(body_ops)

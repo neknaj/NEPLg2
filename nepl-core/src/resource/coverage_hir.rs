@@ -241,6 +241,8 @@ impl HirCoverageContext<'_> {
                 {
                     if primitive.requires_storage_pair() {
                         counts.collection_storage_relocates += 1;
+                    } else if primitive.requires_storage_transform_range() {
+                        counts.collection_slot_transforms += 1;
                     } else {
                         counts.collection_slot_lifecycle_ops += 1;
                     }

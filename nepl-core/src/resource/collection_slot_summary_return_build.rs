@@ -13,7 +13,7 @@ use super::collection_slot_summary_return_model::{
 };
 use super::collection_slot_summary_return_path::collect_return_paths_from_ops;
 use super::collection_slot_summary_return_range::collect_return_ranges_for_value;
-use super::collection_slot_summary_return_unique::push_return_slot;
+use super::collection_slot_summary_return_unique::{push_return_slot, push_return_transfer};
 use super::initialized::ResourceCheckEngine;
 use super::model::{ResourceLocal, ResourceTerminator};
 use super::place_utils::place_suffix_after_prefix;
@@ -36,8 +36,25 @@ pub(super) fn collect_return_facts_from_terminator(
     else {
         return;
     };
-    collect_return_transfers_from_ops(out_transfers, engine, params, block_entry_state, ops, value);
+    let start = out_paths.len();
     collect_return_paths_from_ops(out_paths, engine, params, block_entry_state, ops, value);
+    // 個々の経路から移動元と移動先を集める。呼び出し側での適用時には経路を区別する。
+    if out_paths.len() == start {
+        collect_return_transfers_from_ops(
+            out_transfers,
+            engine,
+            params,
+            block_entry_state,
+            ops,
+            value,
+        );
+    } else {
+        for path in &out_paths[start..] {
+            for transfer in &path.return_transfers {
+                push_return_transfer(out_transfers, transfer.clone());
+            }
+        }
+    }
     collect_return_ranges_for_value(out_ranges, params, state_at_return, value, &[]);
     for entry in state_at_return
         .collection_slots

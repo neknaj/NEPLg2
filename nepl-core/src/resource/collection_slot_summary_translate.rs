@@ -277,6 +277,7 @@ pub(super) fn translate_summary_ops_through_args(
                 push_merge_summary(out, translated_paths);
             }
             CollectionSlotLifecycleSummaryOp::Loop {
+                borrowed_prefix,
                 condition_ops,
                 body_ops,
             } => {
@@ -299,7 +300,26 @@ pub(super) fn translate_summary_ops_through_args(
                     body_ops,
                 );
                 if !translated_condition.is_empty() || !translated_body.is_empty() {
+                    let borrowed_prefix = borrowed_prefix.as_ref().and_then(|prefix| {
+                        let translate = |place| {
+                            translate_summary_place_through_args(
+                                engine,
+                                args,
+                                params,
+                                raw_aliases,
+                                place,
+                            )
+                        };
+                        Some(
+                            super::collection_slot_summary_model::CollectionSlotBorrowedPrefix {
+                                storage: translate(&prefix.storage)?,
+                                initialized_count: translate(&prefix.initialized_count)?,
+                                value_ty: prefix.value_ty,
+                            },
+                        )
+                    });
                     out.push(CollectionSlotLifecycleSummaryOp::Loop {
+                        borrowed_prefix,
                         condition_ops: translated_condition,
                         body_ops: translated_body,
                     });

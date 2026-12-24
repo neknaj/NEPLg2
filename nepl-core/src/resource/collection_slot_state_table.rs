@@ -27,7 +27,8 @@ pub struct CollectionSlotStateEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CollectionSlotInitializedRangeStateEntry {
     pub(super) storage: Place,
-    pub(super) initialized_count: Place,
+    /// 同じ経路で等しいと判定した要素数の参照先。異なる経路の範囲は別の項目に保持する。
+    pub(super) initialized_counts: Vec<Place>,
     pub(super) value_ty: TypeId,
     pub(super) element_stride: usize,
 }
@@ -133,11 +134,37 @@ impl CollectionSlotStateTable {
         element_stride: usize,
         raw_aliases: &RawCellAddressAliases,
     ) {
+        self.mark_initialized_range_counts_with_aliases(
+            storage,
+            core::iter::once(initialized_count.clone()),
+            value_ty,
+            element_stride,
+            raw_aliases,
+        );
+    }
+
+    pub(super) fn mark_initialized_range_counts_with_aliases(
+        &mut self,
+        storage: &Place,
+        counts: impl IntoIterator<Item = Place>,
+        value_ty: TypeId,
+        element_stride: usize,
+        raw_aliases: &RawCellAddressAliases,
+    ) {
         let storage = raw_aliases.canonicalize_owner_cell_address(storage);
-        let initialized_count = raw_aliases.canonicalize_scalar(initialized_count);
+        let mut initialized_counts = Vec::new();
+        for count in counts {
+            let count = raw_aliases.canonicalize_scalar(&count);
+            if !initialized_counts.contains(&count) {
+                initialized_counts.push(count);
+            }
+        }
+        if initialized_counts.is_empty() {
+            return;
+        }
         let entry = CollectionSlotInitializedRangeStateEntry {
             storage,
-            initialized_count,
+            initialized_counts,
             value_ty,
             element_stride,
         };
@@ -370,51 +397,32 @@ impl CollectionSlotStateTable {
         slot: &Place,
         raw_aliases: &RawCellAddressAliases,
     ) -> Option<CollectionSlotState> {
-        self.initialized_ranges
-            .iter()
-            .find_map(|entry| {
-                if entry.element_stride != crate::layout::storage_size_bytes(types, entry.value_ty)
-                {
-                    return None;
-                }
-                let initialized_count = raw_aliases.canonicalize_scalar(&entry.initialized_count);
-                storage_aliases_for_place(&entry.storage, raw_aliases)
-                    .into_iter()
+        let covers = |entry: &&CollectionSlotInitializedRangeStateEntry| {
+            entry.element_stride == crate::layout::storage_size_bytes(types, entry.value_ty)
+                && storage_aliases_for_place(&entry.storage, raw_aliases)
+                    .iter()
                     .any(|storage| {
-                        collection_slot_offset_is_inside_initialized_count(
-                            types,
-                            raw_aliases,
-                            slot,
-                            &storage,
-                            &initialized_count,
-                            entry.value_ty,
-                        )
-                    })
-                    .then_some(CollectionSlotState::Initialized(entry.value_ty))
-            })
-            .or_else(|| {
-                self.maybe_initialized_ranges.iter().find_map(|entry| {
-                    if entry.element_stride
-                        != crate::layout::storage_size_bytes(types, entry.value_ty)
-                    {
-                        return None;
-                    }
-                    let initialized_count =
-                        raw_aliases.canonicalize_scalar(&entry.initialized_count);
-                    storage_aliases_for_place(&entry.storage, raw_aliases)
-                        .into_iter()
-                        .any(|storage| {
+                        entry.initialized_counts.iter().any(|count| {
                             collection_slot_offset_is_inside_initialized_count(
                                 types,
                                 raw_aliases,
                                 slot,
-                                &storage,
-                                &initialized_count,
+                                storage,
+                                &raw_aliases.canonicalize_scalar(count),
                                 entry.value_ty,
                             )
                         })
-                        .then_some(CollectionSlotState::MaybeInitialized(Some(entry.value_ty)))
-                })
+                    })
+        };
+        self.initialized_ranges
+            .iter()
+            .find(covers)
+            .map(|entry| CollectionSlotState::Initialized(entry.value_ty))
+            .or_else(|| {
+                self.maybe_initialized_ranges
+                    .iter()
+                    .find(covers)
+                    .map(|entry| CollectionSlotState::MaybeInitialized(Some(entry.value_ty)))
             })
     }
 }
@@ -468,7 +476,10 @@ fn same_initialized_range_with_aliases(
             &raw_aliases.canonicalize_owner_cell_address(&entry.storage),
             storage,
         )
-        && same_scalar_place_with_aliases(&entry.initialized_count, initialized_count, raw_aliases)
+        && entry
+            .initialized_counts
+            .iter()
+            .any(|count| same_scalar_place_with_aliases(count, initialized_count, raw_aliases))
 }
 
 fn same_scalar_place_with_aliases(

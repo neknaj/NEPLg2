@@ -85,10 +85,10 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| D01 | 検証済み | Vec の拡張に成功した経路だけで要素を移し、失敗時に元の所有者を回収する。 | `4935fb1fa`。[nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) と vec/mutation/push.nepl で再確保と失敗時の回収を照合し、後置の型指定を削除した。 |
+| D01 | 検証済み | Vec の拡張に成功した経路だけで要素を移し、失敗時に元の所有者を回収する。 | [再確保と所有者の回収](../../nepl-core/tests/resource_ir.rs)を成功・失敗の経路別に検査した。[初期化済みの範囲](resource_return_aliases.md)を追跡し、[選別時と解放時の破棄順序](../../tests/stdlib/vec_filter_drop.n.md)を空の入力、全件除外、一部選択、全件選択で照合した。 |
 | D02 | 検証済み | タプルの一要素を移動してもほかの要素を利用できる。 | `d522df091`。[nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で別要素の利用を確認し、resource_ir_rejects_a_second_move_from_the_same_tuple_field で同一要素の再利用を拒否した。 |
 | D03 | 検証済み | 分岐の合流点で、全経路に共通するアドレスだけを初期化の根拠に使う。 | [分岐と呼び出しの検査](resource_return_aliases.md)で、二つの引数からの選択、引数と新規領域からの選択、列挙型のペイロードを区別した。[解放の検査](../../nepl-core/src/resource/initialized_path_state_tests.rs)では、別名を介して到達する範囲を無効化する。 |
-| D04 | 検証済み | 呼び出し先が初期化する範囲を戻り値の分岐に対応させる。 | [variant_paths.rs](../../nepl-core/tests/resource_ir/variant_paths.rs) で `if` と `match` が同じバリアントを返す経路の共通部分を検査した。戻り値を捨てても、呼び出し後に書き込んでも、呼び出し先の未初期化の読み出しを拒否した。 [アドレスの投影後の初期化範囲](../../nepl-core/src/resource/initialized_summary_apply_param_tests.rs)では長さ 0、隣接領域、別領域を区別した。 |
+| D04 | 検証済み | 呼び出し先が初期化する範囲を戻り値の分岐に対応させる。 | [バリアント別の検査](../../nepl-core/tests/resource_ir/variant_paths.rs)で、同じバリアントを返す経路に共通する初期化を検査した。[参照先の復元](resource_return_aliases.md)では、親と子を初期化する順序、領域の部分的な重なり、実際の読み込み量と読み出す型の幅を区別した。 |
 | D05 | 一部対応 | 再帰する戻り値の別名を有限回で要約し、上限超過を診断する。 | [別名の要約](resource_return_aliases.md)で引数と戻り値に共通する経路をまとめ、呼び出し先の一時変数を除いた。`StreamWriter` の整数出力で再計算が収束した。上限超過時は `resource.raw.alias_limit` を返す。他の要約の停止条件を調べる。 |
 | D06 | 検証済み | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で実際の非 Copy 要素の移動、再初期化、解放を照合した。[move_check.n.md](../../tests/compiler/move_check.n.md) で分岐後の診断を区別し、[region_release.n.md](../../tests/compiler/region_release.n.md) で最後の読み出し後の解放だけを受理した。 [戻り値](../../tests/compiler/borrow_return_paths.n.md)、[再借用](../../tests/compiler/borrow_reborrow.n.md)、[親の参照](../../tests/compiler/borrow_parent.n.md)、[ループ](../../tests/compiler/borrow_loop.n.md)の 44 例で参照を利用できる範囲を照合した。 [フィールドに保存した参照](../../tests/compiler/field_escape.n.md)の 22 例は、再借用、関数の引数への書き込み、交換後の参照先を含む。 |
 | D07 | 検証済み | Rust 版が線型値の未処理、上書き、二重使用を検出し、関数や複合型を介した引き渡しを受理する。 | [線型型](linear_types.md)の[共通入力](../../tests/compiler/linear.n.md)のうち正常終了 21 例と拒否 32 例を両バックエンドに適用した。正常終了時の戻り値の比較を含む 127 件が通過した。 |

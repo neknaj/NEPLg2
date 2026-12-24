@@ -32,6 +32,34 @@ fn i32_scaled_relation_condition_derives_checked_size_non_negative() {
 }
 
 #[test]
+fn reversed_relations_share_a_proof_without_crossing_states() {
+    use super::initialized_alias_i32_condition_context::I32ConditionQueryContext;
+    let left = local("a");
+    let right = local("b");
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.add_i32_relation(&left, Lt, &right);
+    aliases.add_i32_relation(&right, ResourceI32RelationOp::Gt, &left);
+    aliases.add_i32_condition(&left, I32ValueCondition::NonNegative);
+
+    let mut context = I32ConditionQueryContext::default();
+    assert!(aliases.i32_condition_is_known_true_with_context(
+        &right,
+        I32ValueCondition::Positive,
+        &mut context,
+    ));
+    assert_eq!(context.relations[&right].len(), 1);
+    assert_eq!(
+        aliases.i32_condition_truth(&left, I32ValueCondition::Positive),
+        None
+    );
+    aliases.clear(&left);
+    assert_eq!(
+        aliases.i32_condition_truth(&right, I32ValueCondition::Positive),
+        None
+    );
+}
+
+#[test]
 fn i32_relation_condition_cycle_terminates_without_losing_real_proofs() {
     let a = local("a");
     let b = local("b");

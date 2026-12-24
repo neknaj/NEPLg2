@@ -25,3 +25,25 @@
 [オフセットの変換](../../nepl-core/src/resource/summary_projection.rs)は、呼び出し先の局所変数を引数と定数で表せる式に置き換える。表現できない場合は `Unknown` とする。呼び出し先の一時変数の番号は呼び出し元でも使われ得る。番号の一致から二つの値を同一視すると、無関係な定数で読み出し位置が確定する。
 
 [回帰テスト](../../nepl-core/src/resource/initialized_alias_flow_tests.rs)は経路の順序、異なる引数、新たな確保、バリアント、再帰的なオフセット、一時変数の番号の衝突を扱う。解析が上限を超えた場合は `resource.raw.alias_limit` で処理を中断する。
+
+## ポインタを格納した領域とその参照先
+
+[呼び出し先の要約](../../nepl-core/src/resource/initialized_summary_build.rs)は、親に当たる領域から順に初期化の事実を適用する。例えば `*header = data` と `*data = 31` を実行する関数では、`header` を返すと呼び出し元で `**header` を読める。親への書き込みは古い参照先の情報を消去するため、`**header` を先に復元すると、初期化済みの値を失う。書き込みの順序が逆でも、両方の書き込みが成立した経路では同じ結果を得る。内側の書き込みを省いた場合は読み出しを拒否する。
+
+[セルの重なりの判定](../../nepl-core/src/resource/cell_state_raw_access.rs)は、同じ基点からのバイト位置と型の幅を使う。先頭から 4 バイトを移動したとき、位置 2 からの 4 バイトは一部を失う。位置 4 からの 4 バイトは維持される。位置か幅を確定できない場合は射影の包含関係で判定する。領域全体を解放する際には、その領域内の全要素を失効させる。
+
+[読み出しの検査](../../nepl-core/tests/resource_ir.rs)では、`fd_read` の成功時にも、初期化済みの範囲を実際の読み込み量に制限する。例えば `nread > 0` を確認した経路では先頭の 1 バイトを読める。先頭の 4 バイトを読むには、少なくとも 4 バイトを受け取ったことを示す必要がある。バッファの容量から読み込み量は決まらない。
+
+## 選別する前後の Vec で初期化済みの範囲を区別する
+
+`Vec` の `filter` は入力の全要素を参照し、条件を満たした要素を出力に移す。選別後の要素数は入力の要素数と異なり得る。[ループの解析](../../nepl-core/src/resource/collection_slot_summary_build_transform_range.rs)は、添字が先頭から初期化済みの範囲を順にたどり、要素に対する操作が同じ記憶領域からの借用だけである場合に、その範囲を呼び出し先の要約に記録する。[呼び出し元の検査](../../nepl-core/src/resource/collection_slot_summary_replay.rs)は長さが 0 の場合に本体を適用しない。長さが未確定の場合、先頭要素の存在を仮定できるのは本体に入った経路に限る。
+
+[戻り値の解析](../../nepl-core/src/resource/collection_slot_summary_return_range.rs)は、同じ要素数を保持する複数のフィールドを記録する。これにより、返された `Vec` の長さと内部のバッファの初期化済み要素数を対応付ける。再確保によって保存先が変わった場合は、移動後の所有者を基準に[戻り値の経路](../../nepl-core/src/resource/collection_slot_summary_return_path_value.rs)を決定する。
+
+[破棄順序のテスト](../../tests/stdlib/vec_filter_drop.n.md)では各要素の `drop` が自身の値を出力する。入力 `[1, 2, 3]` から偶数を選び、選別後に `|` を出力してから結果を解放すると、出力は `13|2` となる。空の入力には容量を確保しておき、確保済みの領域と初期化済みの要素を区別する。
+
+## 型情報を共有して HIR と Resource IR の操作を照合する
+
+`TypeId` は各 `TypeCtx` の内部で型を識別する。Rust から [lower_hir_module](../../nepl-core/src/resource/lower.rs) と [compare_hir_resource_lowering_typed](../../nepl-core/src/resource/coverage.rs) を呼び出す際には、対象の HIR を生成した `TypeCtx` を両方に渡す。新しい `TypeCtx` を内部で生成していた `lower_hir_module_skeleton` と `compare_hir_resource_lowering` は廃止した。
+
+`CollectionSlotTransformRange` は入力と出力を合わせて 1 回の操作として数える。入力の保存先と初期化済み要素数、出力の保存先と初期化済み要素数は個別に照合する。[resource_ir_transform_coverage_counts_one_operation_and_checks_both_ranges](../../nepl-core/tests/resource_ir.rs) は、操作の欠落と重複に加え、四つの参照先をそれぞれ失った場合を検査する。

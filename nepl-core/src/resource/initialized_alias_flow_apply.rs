@@ -19,8 +19,7 @@ pub(super) fn construct_raw_cell_address_alias_fields(
     for (index, input) in inputs.iter().enumerate() {
         let field = construct_aggregate_field_place(output, kind, index, input);
         // 集約値の各フィールドに、長さやバイト位置に関する整数の制約も引き継ぐ。
-        raw_aliases.copy_scalar_facts_if_tracked(input, &field);
-        raw_aliases.copy_alias_if_tracked(input, &field);
+        raw_aliases.copy_aggregate_field_aliases(input, &field);
     }
 }
 

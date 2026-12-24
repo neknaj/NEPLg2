@@ -16,6 +16,7 @@ impl CellTable {
         raw_aliases: &RawCellAddressAliases,
         address: &Place,
         ty: TypeId,
+        types: &crate::types::TypeCtx,
     ) {
         for candidate in raw_aliases.conditional_aliases_for(address) {
             self.invalidate_possible_raw_cells_under(&candidate);
@@ -29,7 +30,7 @@ impl CellTable {
             }
         }
         for address in addresses {
-            self.mark_raw_cell_moved(&address, ty);
+            self.mark_raw_cell_moved(&address, ty, types);
         }
     }
 }

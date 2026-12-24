@@ -25,6 +25,37 @@ use super::model::{AggregateKind, Place, PlaceProjection, ResourceLocal, Resourc
 use super::place_utils::{construct_aggregate_field_place, place_suffix_after_prefix};
 use super::variant_name::normalize_variant_name;
 
+/// 同一の入口状態から同一の命令列をたどる場合に限り、直前の計算結果を再利用する。
+/// 分岐の各節は異なる入口状態を持つため、それぞれ独立に解析する。
+struct ReturnPathPrefix<'a> {
+    ops: &'a [ResourceOp],
+    start: ReturnPathBuildState,
+    cursor: usize,
+    states: Vec<ReturnPathBuildState>,
+}
+
+impl ReturnPathPrefix<'_> {
+    fn before(
+        &mut self,
+        engine: &ResourceCheckEngine<'_>,
+        params: &[ResourceLocal],
+        end: usize,
+    ) -> Vec<ReturnPathBuildState> {
+        if end < self.cursor || self.cursor == 0 {
+            self.states =
+                return_path_states_after_ops(engine, params, self.start.clone(), &self.ops[..end]);
+        } else if end > self.cursor {
+            let suffix = &self.ops[self.cursor..end];
+            self.states = core::mem::take(&mut self.states)
+                .into_iter()
+                .flat_map(|path| return_path_states_after_ops(engine, params, path, suffix))
+                .collect();
+        }
+        self.cursor = end;
+        self.states.clone()
+    }
+}
+
 pub(super) fn collect_return_paths_from_value_to_suffix(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
@@ -35,18 +66,47 @@ pub(super) fn collect_return_paths_from_value_to_suffix(
     target_suffix: &[PlaceProjection],
     target_ty: crate::types::TypeId,
 ) {
+    let mut prefix = ReturnPathPrefix {
+        ops,
+        start,
+        cursor: 0,
+        states: Vec::new(),
+    };
+    collect_prefix_value(
+        out,
+        engine,
+        params,
+        &mut prefix,
+        ops.len(),
+        value,
+        target_suffix,
+        target_ty,
+    );
+}
+
+fn collect_prefix_value(
+    out: &mut Vec<CollectionSlotLifecycleReturnPath>,
+    engine: &ResourceCheckEngine<'_>,
+    params: &[ResourceLocal],
+    prefix: &mut ReturnPathPrefix<'_>,
+    end: usize,
+    value: &Place,
+    target_suffix: &[PlaceProjection],
+    target_ty: crate::types::TypeId,
+) {
     if collect_return_paths_from_value_producer(
         out,
         engine,
         params,
-        start.clone(),
-        ops,
+        prefix,
+        end,
         value,
         target_suffix,
     ) {
         return;
     }
-    for path in return_path_states_after_ops(engine, params, start, ops) {
+    let ops = &prefix.ops[..end];
+    for path in prefix.before(engine, params, end) {
         collect_direct_return_path(
             out,
             engine,
@@ -191,14 +251,13 @@ fn collect_return_paths_from_value_producer(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
     params: &[ResourceLocal],
-    start: ReturnPathBuildState,
-    ops: &[ResourceOp],
+    prefix: &mut ReturnPathPrefix<'_>,
+    end: usize,
     value: &Place,
     target_suffix: &[PlaceProjection],
 ) -> bool {
-    for index in (0..ops.len()).rev() {
-        let prior_ops = &ops[..index];
-        match &ops[index] {
+    for index in (0..end).rev() {
+        match &prefix.ops[index] {
             ResourceOp::Construct {
                 output,
                 kind,
@@ -213,12 +272,12 @@ fn collect_return_paths_from_value_producer(
                     };
                     let mut nested_target_suffix = target_suffix.to_vec();
                     nested_target_suffix.extend(field_suffix);
-                    collect_return_paths_from_value_to_suffix(
+                    collect_prefix_value(
                         &mut construct_paths,
                         engine,
                         params,
-                        start.clone(),
-                        prior_ops,
+                        prefix,
+                        index,
                         input,
                         &nested_target_suffix,
                         input.ty,
@@ -234,8 +293,7 @@ fn collect_return_paths_from_value_producer(
                     &mut construct_paths,
                     engine,
                     params,
-                    start,
-                    &ops[..=index],
+                    prefix.before(engine, params, index + 1),
                     output,
                     target_suffix,
                     returned_variant.is_some(),
@@ -257,7 +315,7 @@ fn collect_return_paths_from_value_producer(
                 else_value,
                 ..
             } if output == value => {
-                for branch_start in return_path_states_after_ops(engine, params, start, prior_ops) {
+                for branch_start in prefix.before(engine, params, index) {
                     if !return_value_is_never(engine, then_value) {
                         collect_return_paths_from_value_to_suffix(
                             out,
@@ -301,7 +359,7 @@ fn collect_return_paths_from_value_producer(
                 arms,
                 ..
             } if output == value => {
-                for match_start in return_path_states_after_ops(engine, params, start, prior_ops) {
+                for match_start in prefix.before(engine, params, index) {
                     for arm in arms {
                         if return_value_is_never(engine, &arm.value) {
                             continue;
@@ -339,12 +397,12 @@ fn collect_return_paths_from_value_producer(
                 initializer: Some(initializer),
                 ..
             } if place == value => {
-                collect_return_paths_from_value_to_suffix(
+                collect_prefix_value(
                     out,
                     engine,
                     params,
-                    start,
-                    prior_ops,
+                    prefix,
+                    index,
                     initializer,
                     target_suffix,
                     value.ty,
@@ -354,12 +412,12 @@ fn collect_return_paths_from_value_producer(
             ResourceOp::Read { source, output, .. } | ResourceOp::Move { source, output, .. }
                 if output == value =>
             {
-                collect_return_paths_from_value_to_suffix(
+                collect_prefix_value(
                     out,
                     engine,
                     params,
-                    start,
-                    prior_ops,
+                    prefix,
+                    index,
                     source,
                     target_suffix,
                     value.ty,
@@ -371,12 +429,12 @@ fn collect_return_paths_from_value_producer(
                 value: assigned,
                 ..
             } if target == value => {
-                collect_return_paths_from_value_to_suffix(
+                collect_prefix_value(
                     out,
                     engine,
                     params,
-                    start,
-                    prior_ops,
+                    prefix,
+                    index,
                     assigned,
                     target_suffix,
                     value.ty,
@@ -389,7 +447,7 @@ fn collect_return_paths_from_value_producer(
                 args,
                 ..
             } if output == value => {
-                for callsite in return_path_states_after_ops(engine, params, start, prior_ops) {
+                for callsite in prefix.before(engine, params, index) {
                     collect_return_paths_from_call_summary(
                         out,
                         engine,
@@ -408,7 +466,7 @@ fn collect_return_paths_from_value_producer(
                 args,
                 ..
             } if output == value => {
-                for callsite in return_path_states_after_ops(engine, params, start, prior_ops) {
+                for callsite in prefix.before(engine, params, index) {
                     collect_return_paths_from_indirect_call_summary(
                         out,
                         engine,
@@ -429,12 +487,18 @@ fn collect_return_paths_from_value_producer(
             {
                 return true;
             }
+            // 返す値の保存先が変わった時点で遡及を止め、変更後の所有者を参照する。
+            ResourceOp::CollectionStorageRelocate { new_storage, .. }
+                if place_suffix_after_prefix(new_storage, value).is_some() =>
+            {
+                return false;
+            }
             ResourceOp::RawAddressAlias { target, .. }
             | ResourceOp::RawAddressView { target, .. }
             | ResourceOp::StorageOrigin { target, .. }
                 if target == value =>
             {
-                return true;
+                return false;
             }
             ResourceOp::DeclareLocal {
                 place,
@@ -474,13 +538,12 @@ fn collect_construct_output_return_ranges(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
     params: &[ResourceLocal],
-    start: ReturnPathBuildState,
-    ops_through_construct: &[ResourceOp],
+    paths: Vec<ReturnPathBuildState>,
     output: &Place,
     target_suffix: &[PlaceProjection],
     returned_variant: bool,
 ) {
-    for path in return_path_states_after_ops(engine, params, start, ops_through_construct) {
+    for path in paths {
         let mut return_ranges = Vec::new();
         collect_return_ranges_for_value(
             &mut return_ranges,

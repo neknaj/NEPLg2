@@ -64,6 +64,11 @@ impl RawCellAddressAliases {
         self.copy_alias_if_tracked_with_mode(source, target, true);
     }
 
+    pub(super) fn copy_aggregate_field_aliases(&mut self, input: &Place, field: &Place) {
+        self.copy_alias_if_tracked(input, field);
+        self.scalar_origins.copy_field_origins(input, field);
+    }
+
     pub(super) fn copy_alias_if_tracked_preserving_target(
         &mut self,
         source: &Place,
@@ -328,7 +333,21 @@ impl RawCellAddressAliases {
     }
 
     pub(super) fn value_is_known_raw_address(&self, place: &Place) -> bool {
-        self.contains_exact(place) || self.aliases_for(place).len() > 1
+        if self.contains_exact(place) {
+            return true;
+        }
+        if place
+            .projections
+            .contains(&super::model::PlaceProjection::Deref)
+        {
+            // 同じ格納先を指すポインタが複数あっても、そこに格納した値が
+            // ポインタかどうかは、値自体の別名から判定する。
+            return self
+                .cell_aliases_for(place)
+                .iter()
+                .any(|alias| self.contains_exact(alias));
+        }
+        self.aliases_for(place).len() > 1
     }
 
     pub(super) fn contains_marked_alias(&self, place: &Place) -> bool {

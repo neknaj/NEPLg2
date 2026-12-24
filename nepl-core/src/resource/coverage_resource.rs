@@ -521,22 +521,31 @@ fn resource_ops_coverage(
                 span,
                 ..
             } => {
-                collection_slot_drop_traversal_coverage(
-                    function,
-                    source_storage,
-                    source_initialized_count,
-                    *span,
-                    counts,
-                    diagnostics,
-                );
-                collection_slot_drop_traversal_coverage(
-                    function,
-                    output_storage,
-                    output_initialized_count,
-                    *span,
-                    counts,
-                    diagnostics,
-                );
+                counts.collection_slot_transforms += 1;
+                for (storage, count, storage_op, count_op) in [
+                    (
+                        source_storage,
+                        source_initialized_count,
+                        CoveragePlaceOp::TransformSourceStorage,
+                        CoveragePlaceOp::TransformSourceCount,
+                    ),
+                    (
+                        output_storage,
+                        output_initialized_count,
+                        CoveragePlaceOp::TransformOutputStorage,
+                        CoveragePlaceOp::TransformOutputCount,
+                    ),
+                ] {
+                    resource_alias_place_coverage(
+                        function,
+                        storage_op,
+                        storage,
+                        *span,
+                        counts,
+                        diagnostics,
+                    );
+                    resource_place_coverage(function, count_op, count, *span, counts, diagnostics);
+                }
             }
             ResourceOp::CallEffect { .. } | ResourceOp::EndScope { .. } => {}
         }

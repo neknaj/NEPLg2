@@ -47,19 +47,19 @@ impl ResourceCheckEngine<'_> {
             ) else {
                 continue;
             };
-            let Some(initialized_count) = instantiate_return_range_initialized_count(
-                self,
-                args,
-                output,
-                summary_type_params,
-                type_args,
-                range,
-            ) else {
-                continue;
-            };
-            collection_slots.mark_initialized_range_with_aliases(
+            let counts = range.initialized_counts.iter().filter_map(|count| {
+                instantiate_return_range_initialized_count(
+                    self,
+                    args,
+                    output,
+                    summary_type_params,
+                    type_args,
+                    count,
+                )
+            });
+            collection_slots.mark_initialized_range_counts_with_aliases(
                 &storage,
-                &initialized_count,
+                counts,
                 value_ty,
                 range.element_stride,
                 raw_aliases,
@@ -74,9 +74,9 @@ fn instantiate_return_range_initialized_count(
     output: &Place,
     summary_type_params: &[crate::types::TypeId],
     type_args: &[crate::types::TypeId],
-    range: &CollectionSlotLifecycleReturnRange,
+    count: &CollectionSlotLifecycleReturnRangeCount,
 ) -> Option<Place> {
-    match &range.initialized_count {
+    match count {
         CollectionSlotLifecycleReturnRangeCount::ReturnValueProjection { suffix, ty } => {
             let ty = instantiate_summary_type(summary_type_params, type_args, *ty);
             instantiate_summary_suffix_on_base(engine, args, output, suffix, ty)
@@ -110,23 +110,30 @@ pub(super) fn translate_return_ranges(
         };
         let storage_ty = instantiate_summary_type(summary_type_params, type_args, range.storage_ty);
         let value_ty = instantiate_summary_type(summary_type_params, type_args, range.value_ty);
-        let Some(initialized_count) = translate_return_range_initialized_count(
-            engine,
-            args,
-            params,
-            summary_type_params,
-            type_args,
-            target_suffix,
-            &range.initialized_count,
-        ) else {
+        let initialized_counts = range
+            .initialized_counts
+            .iter()
+            .filter_map(|count| {
+                translate_return_range_initialized_count(
+                    engine,
+                    args,
+                    params,
+                    summary_type_params,
+                    type_args,
+                    target_suffix,
+                    count,
+                )
+            })
+            .collect::<Vec<_>>();
+        if initialized_counts.is_empty() {
             continue;
-        };
+        }
         push_return_range(
             &mut out,
             CollectionSlotLifecycleReturnRange {
                 storage_suffix,
                 storage_ty,
-                initialized_count,
+                initialized_counts,
                 value_ty,
                 element_stride: range.element_stride,
             },
@@ -184,26 +191,27 @@ pub(super) fn collect_return_ranges_for_value(
         if storage_suffixes.is_empty() {
             continue;
         }
-        let count_sources = collect_return_range_count_sources(
+        let counts = collect_return_range_count_sources(
             params,
             state,
-            &range.initialized_count,
+            &range.initialized_counts,
             value,
             target_suffix,
         );
-        for (storage_suffix, storage_ty) in &storage_suffixes {
-            for initialized_count in &count_sources {
-                push_return_range(
-                    out,
-                    CollectionSlotLifecycleReturnRange {
-                        storage_suffix: storage_suffix.clone(),
-                        storage_ty: *storage_ty,
-                        initialized_count: initialized_count.clone(),
-                        value_ty: range.value_ty,
-                        element_stride: range.element_stride,
-                    },
-                );
-            }
+        if counts.is_empty() {
+            continue;
+        }
+        for (storage_suffix, storage_ty) in storage_suffixes {
+            push_return_range(
+                out,
+                CollectionSlotLifecycleReturnRange {
+                    storage_suffix,
+                    storage_ty,
+                    initialized_counts: counts.clone(),
+                    value_ty: range.value_ty,
+                    element_stride: range.element_stride,
+                },
+            );
         }
     }
 }
@@ -237,37 +245,42 @@ fn collect_return_range_storage_suffixes(
 fn collect_return_range_count_sources(
     params: &[ResourceLocal],
     state: &CollectionSlotSummaryBuildState,
-    count: &Place,
+    counts: &[Place],
     value: &Place,
     target_suffix: &[PlaceProjection],
 ) -> Vec<CollectionSlotLifecycleReturnRangeCount> {
-    let count = state.raw_aliases.canonicalize_scalar(count);
     let mut out = Vec::new();
-    if let Some(value) = state.raw_aliases.i32_value(&count) {
-        push_unique_count(
-            &mut out,
-            CollectionSlotLifecycleReturnRangeCount::KnownI32 {
-                value,
-                ty: count.ty,
-            },
-        );
-    }
     let return_aliases = state.raw_aliases.aliases_for(value);
-    for count_alias in state.raw_aliases.scalar_aliases_for(&count) {
-        for return_alias in &return_aliases {
-            let Some(suffix) = place_suffix_after_prefix(&count_alias, return_alias) else {
-                continue;
-            };
-            let Some(suffix) = composed_summary_suffix(params, target_suffix, &suffix) else {
-                continue;
-            };
-            push_unique_count(
-                &mut out,
-                CollectionSlotLifecycleReturnRangeCount::ReturnValueProjection {
-                    suffix,
-                    ty: count_alias.ty,
-                },
-            );
+    for count in counts {
+        let count = state.raw_aliases.canonicalize_scalar(count);
+        for count_alias in state.raw_aliases.scalar_aliases_for(&count) {
+            for return_alias in &return_aliases {
+                let Some(suffix) = place_suffix_after_prefix(&count_alias, return_alias) else {
+                    continue;
+                };
+                let Some(suffix) = composed_summary_suffix(params, target_suffix, &suffix) else {
+                    continue;
+                };
+                push_unique_count(
+                    &mut out,
+                    CollectionSlotLifecycleReturnRangeCount::ReturnValueProjection {
+                        suffix,
+                        ty: count_alias.ty,
+                    },
+                );
+            }
+        }
+    }
+    // 部分値では要素数を保持する兄弟フィールドを参照できない。
+    // 定数への置換は戻り値全体を調べても射影が得られなかった場合に限る。
+    if out.is_empty() && target_suffix.is_empty() {
+        if let Some((value, ty)) = counts.iter().find_map(|count| {
+            state
+                .raw_aliases
+                .i32_value(count)
+                .map(|value| (value, count.ty))
+        }) {
+            out.push(CollectionSlotLifecycleReturnRangeCount::KnownI32 { value, ty });
         }
     }
     out
@@ -368,10 +381,10 @@ mod tests {
             &[CollectionSlotLifecycleReturnRange {
                 storage_suffix: Vec::new(),
                 storage_ty: i32_ty,
-                initialized_count: CollectionSlotLifecycleReturnRangeCount::KnownI32 {
+                initialized_counts: vec![CollectionSlotLifecycleReturnRangeCount::KnownI32 {
                     value: 1,
                     ty: i32_ty,
-                },
+                }],
                 value_ty: owned_ty,
                 element_stride: 4,
             }],
@@ -439,8 +452,8 @@ mod tests {
         assert_eq!(ranges[0].value_ty, owned_ty);
         assert_eq!(ranges[0].element_stride, 4);
         assert!(matches!(
-            &ranges[0].initialized_count,
-            CollectionSlotLifecycleReturnRangeCount::ReturnValueProjection { ty, .. }
+            ranges[0].initialized_counts.as_slice(),
+            [CollectionSlotLifecycleReturnRangeCount::ReturnValueProjection { ty, .. }]
                 if *ty == i32_ty
         ));
     }
@@ -509,13 +522,15 @@ mod tests {
                     offset_bytes: 0,
                 }],
                 storage_ty: i32_ty,
-                initialized_count: CollectionSlotLifecycleReturnRangeCount::ReturnValueProjection {
-                    suffix: vec![super::super::summary_projection::SummaryProjection::Field {
-                        index: 1,
-                        offset_bytes: 4,
-                    }],
-                    ty: i32_ty,
-                },
+                initialized_counts: vec![
+                    CollectionSlotLifecycleReturnRangeCount::ReturnValueProjection {
+                        suffix: vec![super::super::summary_projection::SummaryProjection::Field {
+                            index: 1,
+                            offset_bytes: 4,
+                        }],
+                        ty: i32_ty,
+                    },
+                ],
                 value_ty: owned_ty,
                 element_stride: 4,
             }],
@@ -553,10 +568,10 @@ mod tests {
             return_ranges: vec![CollectionSlotLifecycleReturnRange {
                 storage_suffix: Vec::new(),
                 storage_ty: types.i32(),
-                initialized_count: CollectionSlotLifecycleReturnRangeCount::KnownI32 {
+                initialized_counts: vec![CollectionSlotLifecycleReturnRangeCount::KnownI32 {
                     value: 1,
                     ty: types.i32(),
-                },
+                }],
                 value_ty: owned_ty,
                 element_stride: 4,
             }],
@@ -654,10 +669,12 @@ mod tests {
                     return_ranges: vec![CollectionSlotLifecycleReturnRange {
                         storage_suffix: Vec::new(),
                         storage_ty: i32_ty,
-                        initialized_count: CollectionSlotLifecycleReturnRangeCount::KnownI32 {
-                            value: 1,
-                            ty: i32_ty,
-                        },
+                        initialized_counts: vec![
+                            CollectionSlotLifecycleReturnRangeCount::KnownI32 {
+                                value: 1,
+                                ty: i32_ty,
+                            },
+                        ],
                         value_ty: owned_ty,
                         element_stride: 4,
                     }],
@@ -735,10 +752,10 @@ mod tests {
             &[CollectionSlotLifecycleReturnRange {
                 storage_suffix: Vec::new(),
                 storage_ty: i32_ty,
-                initialized_count: CollectionSlotLifecycleReturnRangeCount::KnownI32 {
+                initialized_counts: vec![CollectionSlotLifecycleReturnRangeCount::KnownI32 {
                     value: 1,
                     ty: i32_ty,
-                },
+                }],
                 value_ty: payload_param,
                 element_stride: 4,
             }],

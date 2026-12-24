@@ -358,12 +358,17 @@ impl CollectionSlotStateTable {
                     CollectionSlotState::Uninitialized,
                 ));
             };
-            let initialized_count =
-                replace_related_storage_transfer_place(&entry.initialized_count, source, target)
-                    .unwrap_or_else(|| entry.initialized_count.clone());
+            let initialized_counts = entry
+                .initialized_counts
+                .iter()
+                .map(|count| {
+                    replace_related_storage_transfer_place(count, source, target)
+                        .unwrap_or_else(|| count.clone())
+                })
+                .collect();
             ranges.push(CollectionSlotInitializedRangeStateEntry {
                 storage,
-                initialized_count,
+                initialized_counts,
                 value_ty: entry.value_ty,
                 element_stride: entry.element_stride,
             });
@@ -420,16 +425,22 @@ impl CollectionSlotStateTable {
                     CollectionSlotState::Uninitialized,
                 ));
             };
-            let initialized_count = replace_related_storage_transfer_place_with_aliases(
-                &entry.initialized_count,
-                source,
-                target,
-                raw_aliases,
-            )
-            .unwrap_or_else(|| entry.initialized_count.clone());
+            let initialized_counts = entry
+                .initialized_counts
+                .iter()
+                .map(|count| {
+                    replace_related_storage_transfer_place_with_aliases(
+                        count,
+                        source,
+                        target,
+                        raw_aliases,
+                    )
+                    .unwrap_or_else(|| count.clone())
+                })
+                .collect();
             ranges.push(CollectionSlotInitializedRangeStateEntry {
                 storage,
-                initialized_count,
+                initialized_counts,
                 value_ty: entry.value_ty,
                 element_stride: entry.element_stride,
             });

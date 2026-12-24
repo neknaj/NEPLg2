@@ -59,6 +59,81 @@ pub(super) fn loop_transform_range_certificates(
     )
 }
 
+/// 条件式にスロット操作がなく、本体が入力の先頭要素だけを借用する場合に、
+/// 変換の証明から借用が有効な範囲を得る。別領域や別の添字の借用には適用しない。
+pub(super) fn borrowed_transform_prefix(
+    engine: &ResourceCheckEngine<'_>,
+    state: &CollectionSlotSummaryBuildState,
+    params: &[ResourceLocal],
+    op: &ResourceOp,
+    condition: &[CollectionSlotLifecycleSummaryOp],
+    body: &[CollectionSlotLifecycleSummaryOp],
+) -> Option<super::collection_slot_summary_model::CollectionSlotBorrowedPrefix> {
+    use super::collection_slot_lifecycle::CollectionSlotLifecycleEvent;
+    use super::collection_slot_summary_model::CollectionSlotBorrowedPrefix;
+    use super::summary_projection::{SummaryOffset, SummaryProjection};
+
+    let ResourceOp::Loop {
+        condition_ops,
+        condition_fact,
+        body_ops,
+        ..
+    } = op
+    else {
+        return None;
+    };
+    let [CollectionSlotLifecycleSummaryOp::Event {
+        target,
+        event: CollectionSlotLifecycleEvent::BorrowRead { expected_ty },
+        ..
+    }] = body
+    else {
+        return None;
+    };
+    if !condition.is_empty() {
+        return None;
+    }
+    let candidates = loop_transform_range_certificates(
+        engine,
+        state,
+        condition_ops,
+        condition_fact.as_ref(),
+        body_ops,
+    );
+    candidates.iter().find_map(|candidate| {
+        let storage = summary_place_for_params_with_aliases(
+            params,
+            &state.raw_aliases,
+            &candidate.source_storage,
+        )?;
+        if candidate.expected_ty != *expected_ty
+            || target.parameter_index != storage.parameter_index
+        {
+            return None;
+        }
+        let suffix = target.suffix.strip_prefix(storage.suffix.as_slice())?;
+        if !matches!(
+            suffix,
+            [
+                SummaryProjection::StorageOffset(SummaryOffset::Known(0)),
+                SummaryProjection::Deref,
+            ]
+        ) {
+            return None;
+        }
+        let initialized_count = summary_place_for_params_with_aliases(
+            params,
+            &state.raw_aliases,
+            &candidate.source_initialized_count,
+        )?;
+        Some(CollectionSlotBorrowedPrefix {
+            storage,
+            initialized_count,
+            value_ty: *expected_ty,
+        })
+    })
+}
+
 fn loop_body_tail_increment_step(ops: &[ResourceOp], index: &Place) -> Option<usize> {
     for start in 0..ops.len() {
         if let Some(relative_step) = loop_body_increment_step(&ops[start..], index) {

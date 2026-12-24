@@ -226,7 +226,12 @@ impl ResourceCheckEngine<'_> {
             && !self.types.is_copy(expected_ty)
         {
             if let Some(address) = raw_cell_address_prefix(slot) {
-                cells.mark_raw_cell_moved_with_aliases(raw_aliases, &address, expected_ty);
+                cells.mark_raw_cell_moved_with_aliases(
+                    raw_aliases,
+                    &address,
+                    expected_ty,
+                    self.types,
+                );
             }
         }
         collection_slots.apply_slot_event_with_aliases(self.types, slot, raw_aliases, event)?;

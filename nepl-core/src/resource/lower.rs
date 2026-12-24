@@ -54,11 +54,7 @@ use super::model::{
     ResourceTerminator,
 };
 
-pub fn lower_hir_module_skeleton(module: &HirModule) -> ResourceModule {
-    let types = TypeCtx::new();
-    lower_hir_module(module, &types)
-}
-
+/// HIR の型番号は、型検査に使用した型コンテキストの中で解釈する。
 pub fn lower_hir_module(module: &HirModule, types: &TypeCtx) -> ResourceModule {
     let env = LoweringEnvironment::new(module, types);
     ResourceModule {

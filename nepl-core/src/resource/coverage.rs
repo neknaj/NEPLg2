@@ -38,6 +38,7 @@ pub struct ResourceCoverageCounts {
     pub function_values: usize,
     pub raw_memory_ops: usize,
     pub collection_slot_lifecycle_ops: usize,
+    pub collection_slot_transforms: usize,
     pub collection_storage_relocates: usize,
     pub constructs: usize,
     pub declares: usize,
@@ -87,14 +88,7 @@ fn resource_lower_incomplete_code() -> DiagnosticCode {
     ))
 }
 
-pub fn compare_hir_resource_lowering(
-    module: &HirModule,
-    resource: &ResourceModule,
-) -> ResourceLoweringCoverage {
-    let types = TypeCtx::new();
-    compare_hir_resource_lowering_typed(module, resource, &types)
-}
-
+/// HIR と同じ型コンテキストで各操作と参照先の対応を検査する。
 pub fn compare_hir_resource_lowering_typed(
     module: &HirModule,
     resource: &ResourceModule,
@@ -184,6 +178,14 @@ fn push_count_diagnostics(
         ResourceCoverageKind::CollectionSlotLifecycle,
         hir.collection_slot_lifecycle_ops,
         resource.collection_slot_lifecycle_ops,
+        span,
+        diagnostics,
+    );
+    push_count_diagnostic(
+        function,
+        ResourceCoverageKind::CollectionSlotTransformRange,
+        hir.collection_slot_transforms,
+        resource.collection_slot_transforms,
         span,
         diagnostics,
     );

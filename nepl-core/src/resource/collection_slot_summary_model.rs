@@ -72,9 +72,18 @@ pub(super) enum CollectionSlotLifecycleSummaryOp {
         paths: Vec<Vec<CollectionSlotLifecycleSummaryOp>>,
     },
     Loop {
+        /// 変換ループが実行された場合に限り読み取る入力範囲。
+        borrowed_prefix: Option<CollectionSlotBorrowedPrefix>,
         condition_ops: Vec<CollectionSlotLifecycleSummaryOp>,
         body_ops: Vec<CollectionSlotLifecycleSummaryOp>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct CollectionSlotBorrowedPrefix {
+    pub(super) storage: SummaryPlace,
+    pub(super) initialized_count: SummaryPlace,
+    pub(super) value_ty: TypeId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

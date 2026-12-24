@@ -376,6 +376,7 @@ fn resource_summary_value_leaf_entry_rejects_partial_summary_surface() {
             CollectionSlotLifecycleSummaryOp::Loop {
                 condition_ops: vec![forall_drop_traversal_op(&types)],
                 body_ops: vec![forall_drop_traversal_op(&types)],
+                borrowed_prefix: None,
             },
         ],
         return_transfers: Vec::new(),

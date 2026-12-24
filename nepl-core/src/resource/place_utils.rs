@@ -20,8 +20,13 @@ pub(super) fn place_is_never(types: &TypeCtx, place: &Place) -> bool {
     matches!(types.get_ref(types.resolve_id(place.ty)), TypeKind::Never)
 }
 
+/// 整数定数は読み出せる。定数をアドレスとして参照した先の初期化は別途検査する。
 pub(super) fn should_track(place: &Place) -> bool {
-    !matches!(place.root, PlaceRoot::Unknown)
+    match place.root {
+        PlaceRoot::Unknown => false,
+        PlaceRoot::I32Constant(_) => !place.projections.is_empty(),
+        _ => true,
+    }
 }
 
 pub(super) fn places_are_mutually_exclusive_enum_paths(left: &Place, right: &Place) -> bool {

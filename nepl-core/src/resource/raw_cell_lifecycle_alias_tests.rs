@@ -50,7 +50,7 @@ fn raw_move_marks_alias_cells_moved() {
 
     raw_aliases.copy_explicit_raw_address_alias(&symbolic, &raw);
     cells.mark_initialized(&raw_cell);
-    cells.mark_raw_cell_moved_with_aliases(&raw_aliases, &symbolic, owned_ty);
+    cells.mark_raw_cell_moved_with_aliases(&raw_aliases, &symbolic, owned_ty, &types);
 
     assert_eq!(
         cells.availability_state_with_types(&types, &raw_cell),

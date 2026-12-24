@@ -5,6 +5,7 @@ pub enum ResourceCoverageKind {
     FunctionValue,
     RawMemory,
     CollectionSlotLifecycle,
+    CollectionSlotTransformRange,
     CollectionStorageRelocate,
     Construct,
     Declare,

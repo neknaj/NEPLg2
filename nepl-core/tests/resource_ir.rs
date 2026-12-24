@@ -12,9 +12,8 @@ use nepl_core::resource::{
     check_hir_resource_safety_shadow, check_resource_borrow_lifetimes,
     check_resource_effect_boundaries, check_resource_effect_boundaries_typed,
     check_resource_initialized_moves, check_resource_owner_obligations,
-    compare_hir_resource_lowering, compare_hir_resource_lowering_typed,
-    compute_resource_drop_elaboration_plan, compute_resource_drop_plan, lower_hir_module,
-    lower_hir_module_skeleton, resolve_resource_drop_point_assignment,
+    compare_hir_resource_lowering_typed, compute_resource_drop_elaboration_plan,
+    compute_resource_drop_plan, lower_hir_module, resolve_resource_drop_point_assignment,
     resolve_resource_drop_point_end_scope, resolve_resource_drop_point_path, AggregateKind,
     BorrowKind, BorrowState, CellState, CollectionSlotLifecycleEvent, CollectionSlotLifecycleOp,
     CollectionSlotLifecycleRefutation, CollectionSlotReplacement, CollectionSlotState, EffectOp,
@@ -74,20 +73,27 @@ fn monomorphize_resource_source(source: &str) -> (HirModule, TypeCtx) {
     (mono.module, types)
 }
 
-fn typecheck_resource_source_with_target(
+fn check_source_with_stdlib(
     source: &str,
     target: CompileTarget,
-) -> (HirModule, TypeCtx) {
+) -> nepl_core::typecheck::TypeCheckResult {
     let mut loader = Loader::new(stdlib_root());
     let loaded = loader
         .load_inline(PathBuf::from("resource_ir_test.nepl"), source.to_string())
         .expect("load source with stdlib");
-    let checked = nepl_core::typecheck::typecheck(
+    nepl_core::typecheck::typecheck(
         &loaded.module,
         target,
         BuildProfile::Debug,
         Some(&loaded.source_map),
-    );
+    )
+}
+
+fn typecheck_resource_source_with_target(
+    source: &str,
+    target: CompileTarget,
+) -> (HirModule, TypeCtx) {
+    let checked = check_source_with_stdlib(source, target);
     assert!(
         checked
             .diagnostics
@@ -198,16 +204,17 @@ fn type_ctx_with_copy_i32() -> TypeCtx {
 }
 
 #[test]
-fn resource_ir_lowering_skeleton_tracks_locals_and_dump() {
-    let unit_ty = TypeId(0);
-    let i32_ty = TypeId(1);
+fn resource_ir_lowering_tracks_locals_and_dump() {
+    let mut types = TypeCtx::new();
+    let unit_ty = types.unit();
+    let i32_ty = types.i32();
     let span = Span::dummy();
     let module = HirModule {
         functions: vec![HirFunction {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(2),
+            func_ty: types.function(vec![], vec![i32_ty], i32_ty, Effect::Pure),
             params: vec![HirParam {
                 name: "arg".to_string(),
                 ty: i32_ty,
@@ -254,7 +261,7 @@ fn resource_ir_lowering_skeleton_tracks_locals_and_dump() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
+    let resource = lower_hir_module(&module, &types);
     let function = &resource.functions[0];
     assert_eq!(function.params.len(), 1);
     assert_eq!(function.blocks.len(), 1);
@@ -292,8 +299,9 @@ fn resource_ir_lowering_skeleton_tracks_locals_and_dump() {
 
 #[test]
 fn resource_ir_lowering_preserves_scope_local_declaration_order() {
-    let unit_ty = TypeId(0);
-    let i32_ty = TypeId(1);
+    let mut types = TypeCtx::new();
+    let unit_ty = types.unit();
+    let i32_ty = types.i32();
     let span = Span::dummy();
     let let_i32 = |name: &str, value: i32| HirLine {
         expr: HirExpr {
@@ -316,7 +324,7 @@ fn resource_ir_lowering_preserves_scope_local_declaration_order() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(2),
+            func_ty: types.function(vec![], vec![], i32_ty, Effect::Pure),
             params: vec![],
             result: i32_ty,
             effect: Effect::Pure,
@@ -345,7 +353,7 @@ fn resource_ir_lowering_preserves_scope_local_declaration_order() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
+    let resource = lower_hir_module(&module, &types);
     let locals = resource.functions[0].blocks[0]
         .ops
         .iter()
@@ -367,10 +375,11 @@ fn resource_ir_lowering_preserves_scope_local_declaration_order() {
 
 #[test]
 fn resource_ir_lowering_preserves_aggregate_and_branch_structure() {
-    let unit_ty = TypeId(0);
-    let i32_ty = TypeId(1);
-    let bool_ty = TypeId(2);
-    let tuple_ty = TypeId(3);
+    let mut types = TypeCtx::new();
+    let unit_ty = types.unit();
+    let i32_ty = types.i32();
+    let bool_ty = types.bool();
+    let tuple_ty = types.tuple(vec![i32_ty, i32_ty]);
     let span = Span::dummy();
     let tuple_expr = HirExpr {
         ty: tuple_ty,
@@ -429,7 +438,7 @@ fn resource_ir_lowering_preserves_aggregate_and_branch_structure() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(4),
+            func_ty: types.function(vec![], vec![i32_ty], unit_ty, Effect::Pure),
             params: vec![HirParam {
                 name: "arg".to_string(),
                 ty: i32_ty,
@@ -468,8 +477,8 @@ fn resource_ir_lowering_preserves_aggregate_and_branch_structure() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
-    let coverage = compare_hir_resource_lowering(&module, &resource);
+    let resource = lower_hir_module(&module, &types);
+    let coverage = compare_hir_resource_lowering_typed(&module, &resource, &types);
     assert_eq!(coverage.diagnostics, vec![]);
 
     let ops = &resource.functions[0].blocks[0].ops;
@@ -503,15 +512,16 @@ fn resource_ir_lowering_preserves_aggregate_and_branch_structure() {
 
 #[test]
 fn resource_ir_lowering_uses_declared_local_type_for_drop() {
-    let unit_ty = TypeId(0);
-    let i32_ty = TypeId(1);
+    let mut types = TypeCtx::new();
+    let unit_ty = types.unit();
+    let i32_ty = types.i32();
     let span = Span::dummy();
     let module = HirModule {
         functions: vec![HirFunction {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(2),
+            func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,
             effect: Effect::Pure,
@@ -556,7 +566,7 @@ fn resource_ir_lowering_uses_declared_local_type_for_drop() {
         impls: vec![],
     };
 
-    let dump = lower_hir_module_skeleton(&module).dump_text();
+    let dump = lower_hir_module(&module, &types).dump_text();
     assert!(dump.contains("drop %x:t1 span=0:0-0"));
     assert!(!dump.contains("drop %x:t0 span=0:0-0"));
 }
@@ -600,15 +610,16 @@ fn main <()->i32> ():
 
 #[test]
 fn resource_ir_lowering_preserves_raw_memory_operations() {
-    let unit_ty = TypeId(0);
-    let i32_ty = TypeId(1);
+    let mut types = TypeCtx::new();
+    let unit_ty = types.unit();
+    let i32_ty = types.i32();
     let span = Span::dummy();
     let module = HirModule {
         functions: vec![HirFunction {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(2),
+            func_ty: types.function(vec![], vec![], i32_ty, Effect::Impure),
             params: vec![],
             result: i32_ty,
             effect: Effect::Impure,
@@ -693,8 +704,8 @@ fn resource_ir_lowering_preserves_raw_memory_operations() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
-    let coverage = compare_hir_resource_lowering(&module, &resource);
+    let resource = lower_hir_module(&module, &types);
+    let coverage = compare_hir_resource_lowering_typed(&module, &resource, &types);
     assert_eq!(coverage.diagnostics, vec![]);
 
     let ops = &resource.functions[0].blocks[0].ops;
@@ -735,7 +746,7 @@ fn resource_ir_lowering_preserves_raw_memory_operations() {
     broken.functions[0].blocks[0]
         .ops
         .retain(|op| !matches!(op, ResourceOp::RawMemory { .. }));
-    let broken_coverage = compare_hir_resource_lowering(&module, &broken);
+    let broken_coverage = compare_hir_resource_lowering_typed(&module, &broken, &types);
     assert!(broken_coverage
         .diagnostics
         .iter()
@@ -905,16 +916,125 @@ fn drop_traversal <(&RegionToken<LocalOwner>)->()> (storage):
 }
 
 #[test]
+fn resource_ir_transform_coverage_counts_one_operation_and_checks_both_ranges() {
+    let source = r#"
+#indent 4
+#target wasm
+#no_prelude
+
+#import "core/mem" as *
+#import "core/mem/internal" as *
+#import "core/mem/raw" as *
+#import "core/mem/types" as *
+
+struct LocalOwner:
+    value %i32
+
+fn transform %fn &RegionToken LocalOwner fn &RegionToken LocalOwner unit \source\output:
+    #intrinsic "collection_slot_transform_range" <LocalOwner> (source, 3, output, 1)
+"#;
+    let (module, types) = typecheck_resource_stdlib_source(
+        source,
+        "alloc/collections/vec/coverage_transform_range.nepl",
+        CompileTarget::Wasm,
+    );
+    let ir = lower_hir_module(&module, &types);
+    let check =
+        |resource: &ResourceModule| compare_hir_resource_lowering_typed(&module, resource, &types);
+    let coverage = check(&ir);
+    assert_eq!(coverage.diagnostics, vec![]);
+    let function = coverage
+        .functions
+        .iter()
+        .find(|f| f.name.starts_with("transform__"))
+        .unwrap();
+    assert_eq!(function.hir.collection_slot_transforms, 1);
+    assert_eq!(function.resource.collection_slot_transforms, 1);
+    let mut unknown = ir.clone();
+    for op in unknown
+        .functions
+        .iter_mut()
+        .flat_map(|f| &mut f.blocks)
+        .flat_map(|b| &mut b.ops)
+    {
+        if let ResourceOp::CollectionSlotTransformRange {
+            source_storage,
+            source_initialized_count,
+            output_storage,
+            output_initialized_count,
+            ..
+        } = op
+        {
+            for place in [
+                source_storage,
+                source_initialized_count,
+                output_storage,
+                output_initialized_count,
+            ] {
+                place.root = PlaceRoot::Unknown;
+            }
+        }
+    }
+    let report = check(&unknown);
+    for expected in [
+        ResourceCoveragePlaceOperation::TransformSourceStorage,
+        ResourceCoveragePlaceOperation::TransformSourceCount,
+        ResourceCoveragePlaceOperation::TransformOutputStorage,
+        ResourceCoveragePlaceOperation::TransformOutputCount,
+    ] {
+        assert!(
+            report.diagnostics.iter().any(|d| matches!(d,
+                ResourceCoverageDiagnostic::UnknownPlace { operation, .. } if *operation == expected
+            )),
+            "{report:#?}"
+        );
+    }
+    for copies in [0, 2] {
+        let mut broken = ir.clone();
+        let block = broken
+            .functions
+            .iter_mut()
+            .flat_map(|f| &mut f.blocks)
+            .find(|b| {
+                b.ops
+                    .iter()
+                    .any(|op| matches!(op, ResourceOp::CollectionSlotTransformRange { .. }))
+            })
+            .unwrap();
+        let index = block
+            .ops
+            .iter()
+            .position(|op| matches!(op, ResourceOp::CollectionSlotTransformRange { .. }))
+            .unwrap();
+        let op = block.ops.remove(index);
+        for _ in 0..copies {
+            block.ops.insert(index, op.clone());
+        }
+        let report = check(&broken);
+        assert!(
+            report.diagnostics.iter().any(|d| matches!(d,
+                ResourceCoverageDiagnostic::CountMismatch {
+                    kind: ResourceCoverageKind::CollectionSlotTransformRange,
+                    hir: 1, resource, ..
+                } if *resource == copies
+            )),
+            "{report:#?}"
+        );
+    }
+}
+
+#[test]
 fn resource_ir_lowering_coverage_guards_borrow_and_deref_places() {
-    let ref_ty = TypeId(0);
-    let i32_ty = TypeId(1);
+    let mut types = TypeCtx::new();
+    let i32_ty = types.i32();
+    let ref_ty = types.reference(i32_ty, false);
     let span = Span::new(FileId(7), 11, 17);
     let module = HirModule {
         functions: vec![HirFunction {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(2),
+            func_ty: types.function(vec![], vec![ref_ty], i32_ty, Effect::Pure),
             params: vec![HirParam {
                 name: "p".to_string(),
                 ty: ref_ty,
@@ -926,7 +1046,7 @@ fn resource_ir_lowering_coverage_guards_borrow_and_deref_places() {
                 lines: vec![
                     HirLine {
                         expr: HirExpr {
-                            ty: TypeId(3),
+                            ty: ref_ty,
                             kind: HirExprKind::AddrOf(Box::new(HirExpr {
                                 ty: i32_ty,
                                 kind: HirExprKind::Deref(Box::new(HirExpr {
@@ -965,8 +1085,8 @@ fn resource_ir_lowering_coverage_guards_borrow_and_deref_places() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
-    let coverage = compare_hir_resource_lowering(&module, &resource);
+    let resource = lower_hir_module(&module, &types);
+    let coverage = compare_hir_resource_lowering_typed(&module, &resource, &types);
     assert_eq!(coverage.diagnostics, vec![]);
 
     let ops = &resource.functions[0].blocks[0].ops;
@@ -990,7 +1110,7 @@ fn resource_ir_lowering_coverage_guards_borrow_and_deref_places() {
     {
         *source = Place::unknown(i32_ty);
     }
-    let broken_coverage = compare_hir_resource_lowering(&module, &broken);
+    let broken_coverage = compare_hir_resource_lowering_typed(&module, &broken, &types);
     assert!(broken_coverage
         .diagnostics
         .iter()
@@ -1055,7 +1175,7 @@ fn resource_lowering_diagnostics_own_lower_incomplete_code() {
 
 #[test]
 fn resource_ir_lowering_returns_concrete_unit_place_for_while() {
-    let types = TypeCtx::new();
+    let mut types = TypeCtx::new();
     let unit_ty = types.unit();
     let bool_ty = types.bool();
     let span = Span::new(FileId(8), 20, 32);
@@ -1064,7 +1184,7 @@ fn resource_ir_lowering_returns_concrete_unit_place_for_while() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(3),
+            func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,
             effect: Effect::Pure,
@@ -1104,8 +1224,8 @@ fn resource_ir_lowering_returns_concrete_unit_place_for_while() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
-    let coverage = compare_hir_resource_lowering(&module, &resource);
+    let resource = lower_hir_module(&module, &types);
+    let coverage = compare_hir_resource_lowering_typed(&module, &resource, &types);
     assert_eq!(coverage.diagnostics, vec![]);
     let report = check_resource_initialized_moves(&resource, &types);
     assert_eq!(report.diagnostics, vec![]);
@@ -1132,7 +1252,7 @@ fn resource_ir_lowering_returns_concrete_unit_place_for_while() {
 
 #[test]
 fn resource_ir_effect_check_reports_raw_alloc_return_escape() {
-    let types = TypeCtx::new();
+    let mut types = TypeCtx::new();
     let i32_ty = types.i32();
     let span = Span::dummy();
     let module = HirModule {
@@ -1140,7 +1260,7 @@ fn resource_ir_effect_check_reports_raw_alloc_return_escape() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(20),
+            func_ty: types.function(vec![], vec![], i32_ty, Effect::Pure),
             params: vec![],
             result: i32_ty,
             effect: Effect::Pure,
@@ -1172,7 +1292,7 @@ fn resource_ir_effect_check_reports_raw_alloc_return_escape() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
+    let resource = lower_hir_module(&module, &types);
     let report = check_resource_effect_boundaries(&resource);
     assert_eq!(report.functions[0].counts.internal_memory_ops.alloc, 1);
     assert_eq!(report.functions[0].counts.internal_memory_ops.total(), 1);
@@ -3859,7 +3979,7 @@ fn resource_ir_effect_check_reports_raw_alloc_escape_through_higher_order_helper
 
 #[test]
 fn resource_ir_effect_check_reports_unsafe_memory_in_pure_function() {
-    let types = TypeCtx::new();
+    let mut types = TypeCtx::new();
     let unit_ty = types.unit();
     let i32_ty = types.i32();
     let span = Span::dummy();
@@ -3868,7 +3988,7 @@ fn resource_ir_effect_check_reports_unsafe_memory_in_pure_function() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(21),
+            func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,
             effect: Effect::Pure,
@@ -3908,7 +4028,7 @@ fn resource_ir_effect_check_reports_unsafe_memory_in_pure_function() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
+    let resource = lower_hir_module(&module, &types);
     let report = check_resource_effect_boundaries(&resource);
     assert_eq!(report.functions[0].counts.unsafe_memory_ops.store, 1);
     assert_eq!(report.functions[0].counts.unsafe_memory_ops.total(), 1);
@@ -4730,9 +4850,7 @@ fn resource_ir_lowering_projects_raw_aggregate_field_without_whole_load() {
     )));
 }
 
-#[test]
-fn resource_ir_typechecked_get_preserves_raw_aggregate_field_projection() {
-    let source = r#"
+const RAW_AGGREGATE_PROJECTION: &str = r#"
 #entry main
 #indent 4
 #target core
@@ -4748,22 +4866,45 @@ struct LocalToken:
     raw <(i32)->i32>
 
 struct Holder:
-    count <i32>
-    ptr <MemPtr<u8>>
-    token <LocalToken>
+    ptr %MemPtr u8
+    count %i32
+    token %LocalToken
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
-    let p <i32> alloc_raw 16
-    store<Holder> p Holder 7 mem_ptr_wrap<u8> 64 LocalToken @token_id
-    let ptr <MemPtr<u8>> get load<Holder> p "ptr"
-    let raw <i32> mem_ptr_addr ptr
-    let h <Holder> load<Holder> p
-    add raw sub 14 64
+fn main %fn void i32 \void:
+    let p alloc_raw 16
+    store<Holder> p Holder mem_ptr_wrap<u8> 64 7 LocalToken @token_id
+    let count %i32 get load<Holder> p "count"
+    let h %Holder load<Holder> p
+    add count 7
 "#;
-    let (module, types) = typecheck_resource_source(source);
+
+#[test]
+fn raw_aggregate_projection_rejects_protected_pointer_before_lowering() {
+    let source = RAW_AGGREGATE_PROJECTION
+        .replace(
+            r#"let count %i32 get load<Holder> p "count""#,
+            r#"let ptr %MemPtr u8 get load<Holder> p "ptr""#,
+        )
+        .replace("add count 7", "mem_ptr_addr ptr");
+    let checked = check_source_with_stdlib(&source, CompileTarget::Wasm);
+    assert!(
+        checked.diagnostics.iter().any(|d| {
+            d.severity == Severity::Error
+                && d.code == DiagnosticCode::Type(
+                    nepl_core::diagnostic_codes::TypeDiagnosticCode::RawPointerFieldAccessRestricted,
+                )
+        }),
+        "{:#?}",
+        checked.diagnostics
+    );
+}
+
+#[test]
+fn resource_ir_typechecked_get_preserves_raw_aggregate_field_projection() {
+    let (module, types) = typecheck_resource_source(RAW_AGGREGATE_PROJECTION);
     let resource = lower_hir_module(&module, &types);
     let main = resource
         .functions
@@ -4817,15 +4958,16 @@ fn main <()->i32> ():
 
 #[test]
 fn resource_ir_lowering_preserves_call_targets_and_callback_places() {
-    let unit_ty = TypeId(0);
-    let i32_ty = TypeId(1);
-    let fn_ty = TypeId(2);
+    let mut types = TypeCtx::new();
+    let unit_ty = types.unit();
+    let i32_ty = types.i32();
+    let fn_ty = types.function(vec![], vec![i32_ty], i32_ty, Effect::Impure);
     let span = Span::dummy();
     let main = HirFunction {
         doc: None,
         name: "main".to_string(),
         origin_name: "main".to_string(),
-        func_ty: TypeId(3),
+        func_ty: fn_ty,
         params: vec![HirParam {
             name: "arg".to_string(),
             ty: i32_ty,
@@ -4902,7 +5044,7 @@ fn resource_ir_lowering_preserves_call_targets_and_callback_places() {
         doc: None,
         name: "callee".to_string(),
         origin_name: "callee".to_string(),
-        func_ty: TypeId(4),
+        func_ty: fn_ty,
         params: vec![HirParam {
             name: "value".to_string(),
             ty: i32_ty,
@@ -4933,8 +5075,8 @@ fn resource_ir_lowering_preserves_call_targets_and_callback_places() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
-    let coverage = compare_hir_resource_lowering(&module, &resource);
+    let resource = lower_hir_module(&module, &types);
+    let coverage = compare_hir_resource_lowering_typed(&module, &resource, &types);
     assert_eq!(coverage.diagnostics, vec![]);
 
     let ops = &resource.functions[0].blocks[0].ops;
@@ -5120,7 +5262,7 @@ fn resource_ir_check_allows_repeated_copy_reads() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(8),
+            func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,
             effect: Effect::Pure,
@@ -5171,17 +5313,16 @@ fn resource_ir_check_allows_repeated_copy_reads() {
         impls: vec![],
     };
 
-    let resource = lower_hir_module_skeleton(&module);
+    let resource = lower_hir_module(&module, &types);
     let report = check_resource_initialized_moves(&resource, &types);
     assert_eq!(report.diagnostics, vec![]);
 }
 
 #[test]
 fn resource_ir_check_reports_non_copy_use_after_move() {
-    let (types, owned_ty) = types_with_non_copy_owned();
-    let unit_ty = types.unit();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
     let span = Span::dummy();
-    let module = non_copy_read_module(unit_ty, owned_ty, span, false);
+    let module = non_copy_read_module(&mut types, owned_ty, span, false);
 
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_initialized_moves(&resource, &types);
@@ -5199,10 +5340,9 @@ fn resource_ir_check_reports_non_copy_use_after_move() {
 
 #[test]
 fn resource_ir_check_reports_read_after_drop() {
-    let (types, owned_ty) = types_with_non_copy_owned();
-    let unit_ty = types.unit();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
     let span = Span::dummy();
-    let module = non_copy_read_module(unit_ty, owned_ty, span, true);
+    let module = non_copy_read_module(&mut types, owned_ty, span, true);
 
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_initialized_moves(&resource, &types);
@@ -5462,6 +5602,32 @@ fn main <()->i32> ():
     assert!(dump.contains("%x#"));
 }
 
+fn shadowed_payload<'a>(module: &'a ResourceModule, function: &str) -> &'a ResourceMatchArm {
+    let function = module
+        .functions
+        .iter()
+        .find(|f| f.origin_name == function)
+        .expect("function that shadows its parameter");
+    let parameter = &function.params[0];
+    let arm = function.blocks.iter()
+        .flat_map(|block| &block.ops)
+        .filter_map(|op| match op {
+            ResourceOp::Match { arms, .. } => Some(arms),
+            _ => None,
+        })
+        .flatten()
+        .find(|arm| matches!(&arm.pattern, ResourceMatchPattern::Variant(name) if name.ends_with("::Err")))
+        .expect("Err arm");
+    let binding = arm.bind_local.as_ref().expect("payload binding");
+    assert_ne!(binding, &parameter.place);
+    let PlaceRoot::Local(name) = &binding.root else {
+        panic!("payload local")
+    };
+    assert!(name.starts_with(&format!("{}#", parameter.name)));
+    assert_eq!(arm.bind_source_name.as_ref(), Some(name));
+    arm
+}
+
 #[test]
 fn resource_ir_match_payload_bind_shadow_uses_declared_place() {
     let source = r#"
@@ -5495,12 +5661,10 @@ fn main <()->i32> ():
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_initialized_moves(&resource, &types);
     assert_eq!(report.diagnostics, vec![]);
-    let dump = resource.dump_text();
-    assert!(
-        dump.contains("bind=%e#0:") && dump.contains("source=e"),
-        "shadowed match payload bind must use the declared Resource IR place:\n{}",
-        dump
-    );
+    let arm = shadowed_payload(&resource, "forward_shadow");
+    assert!(arm.ops.iter().any(|op| matches!(op,
+        ResourceOp::Read { source, .. } if Some(source) == arm.bind_local.as_ref()
+    )));
 }
 
 #[test]
@@ -5544,12 +5708,15 @@ fn main <()->i32> ():
         .expect("drop elaboration plan should preserve shadowed match payload source names");
     nepl_core::resource::validate_resource_drop_elaboration_hir_bridge(&module, &plan)
         .expect("shadowed match payload drop should bridge through the source bind name");
-    let dump = resource.dump_text();
-    assert!(
-        dump.contains("bind=%g#0:") && dump.contains("source=g"),
-        "shadowed non-Copy match bind should keep source name separately:\n{}",
-        dump
-    );
+    let arm = shadowed_payload(&resource, "run");
+    assert!(plan
+        .functions
+        .iter()
+        .flat_map(|f| &f.auto_drops)
+        .any(|drop| {
+            Some(&drop.place) == arm.bind_local.as_ref()
+                && Some(&drop.source_name) == arm.bind_source_name.as_ref()
+        }));
 }
 
 #[test]
@@ -5626,9 +5793,7 @@ fn main <()->i32> ():
     }));
 }
 
-#[test]
-fn resource_ir_drop_elaboration_plan_preserves_monomorphized_function_origin() {
-    let source = r#"
+const GENERIC_GUARD_SOURCE: &str = r#"
 #entry main
 #indent 4
 #target core
@@ -5636,19 +5801,22 @@ fn resource_ir_drop_elaboration_plan_preserves_monomorphized_function_origin() {
 #import "core/traits/drop" as *
 
 struct Guard:
-    id <i32>
+    id %i32
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn ignore <.T> <(.T)->i32> (_value):
+fn ignore <.T> %fn .T i32 \_value:
     1
 
-fn main <()->i32> ():
-    ignore<Guard> Guard 7
+fn main %fn void i32 \void:
+    ignore Guard 7
 "#;
-    let (module, mut types) = typecheck_resource_source(source);
+
+#[test]
+fn resource_ir_drop_elaboration_plan_preserves_monomorphized_function_origin() {
+    let (module, mut types) = typecheck_resource_source(GENERIC_GUARD_SOURCE);
     let mono = nepl_core::monomorphize::monomorphize(&mut types, module);
     let (module, unresolved_trait_calls) = mono.into_parts();
     assert!(
@@ -5697,37 +5865,32 @@ fn main <()->i32> ():
     }));
 }
 
-#[test]
-fn resource_ir_drop_elaboration_hir_bridge_accepts_monomorphized_origin() {
-    let source = r#"
-#entry main
-#indent 4
-#target core
-#no_prelude
-
-struct Guard:
-    id <i32>
-
-fn ignore <.T> <(.T)->i32> (_value):
-    1
-
-fn main <()->i32> ():
-    ignore<Guard> Guard 7
-"#;
-    let (source_module, _) = typecheck_resource_source(source);
-    let (module, mut types) = typecheck_resource_source(source);
-    let mono = nepl_core::monomorphize::monomorphize(&mut types, module);
+fn guard_drop_bridge() -> (HirModule, nepl_core::resource::ResourceDropElaborationPlan) {
+    let (source_module, mut types) = typecheck_resource_source(GENERIC_GUARD_SOURCE);
+    let mono = nepl_core::monomorphize::monomorphize(&mut types, source_module.clone());
     let (module, unresolved_trait_calls) = mono.into_parts();
     assert!(
         unresolved_trait_calls.is_empty(),
-        "unresolved trait calls: {:#?}",
-        unresolved_trait_calls
+        "{unresolved_trait_calls:#?}"
     );
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_initialized_moves(&resource, &types);
     assert_eq!(report.diagnostics, vec![]);
     let plan = compute_resource_drop_elaboration_plan(&resource, &report)
         .expect("checked Resource IR drop plan should be valid");
+    assert!(plan.functions.iter().any(|function| {
+        function.origin_name == "ignore"
+            && function
+                .auto_drops
+                .iter()
+                .any(|drop| drop.source_name == "_value")
+    }));
+    (source_module, plan)
+}
+
+#[test]
+fn resource_ir_drop_elaboration_hir_bridge_accepts_monomorphized_origin() {
+    let (source_module, plan) = guard_drop_bridge();
 
     nepl_core::resource::validate_resource_drop_elaboration_hir_bridge(&source_module, &plan)
         .expect("monomorphized plan should bridge back to source HIR origin and binding");
@@ -5735,34 +5898,12 @@ fn main <()->i32> ():
 
 #[test]
 fn resource_ir_drop_elaboration_hir_bridge_rejects_missing_source_origin() {
-    let source = r#"
-#entry main
-#indent 4
-#target core
-#no_prelude
-
-struct Guard:
-    id <i32>
-
-fn ignore <.T> <(.T)->i32> (_value):
-    1
-
-fn main <()->i32> ():
-    ignore<Guard> Guard 7
-"#;
-    let (source_module, _) = typecheck_resource_source(source);
-    let (module, mut types) = typecheck_resource_source(source);
-    let mono = nepl_core::monomorphize::monomorphize(&mut types, module);
-    let (module, unresolved_trait_calls) = mono.into_parts();
-    assert!(unresolved_trait_calls.is_empty());
-    let resource = lower_hir_module(&module, &types);
-    let report = check_resource_initialized_moves(&resource, &types);
-    let mut plan = compute_resource_drop_elaboration_plan(&resource, &report).unwrap();
+    let (source_module, mut plan) = guard_drop_bridge();
     let function = plan
         .functions
         .iter_mut()
-        .find(|function| !function.auto_drops.is_empty())
-        .expect("test plan should contain a live drop function");
+        .find(|function| function.origin_name == "ignore")
+        .expect("drop plan for the specialized ignore function");
     let resource_function_name = function.name.clone();
     function.origin_name = "__missing_origin".to_string();
 
@@ -5780,37 +5921,21 @@ fn main <()->i32> ():
 
 #[test]
 fn resource_ir_drop_elaboration_hir_bridge_rejects_missing_source_binding() {
-    let source = r#"
-#entry main
-#indent 4
-#target core
-#no_prelude
-
-struct Guard:
-    id <i32>
-
-fn ignore <.T> <(.T)->i32> (_value):
-    1
-
-fn main <()->i32> ():
-    ignore<Guard> Guard 7
-"#;
-    let (source_module, _) = typecheck_resource_source(source);
-    let (module, mut types) = typecheck_resource_source(source);
-    let mono = nepl_core::monomorphize::monomorphize(&mut types, module);
-    let (module, unresolved_trait_calls) = mono.into_parts();
-    assert!(unresolved_trait_calls.is_empty());
-    let resource = lower_hir_module(&module, &types);
-    let report = check_resource_initialized_moves(&resource, &types);
-    let mut plan = compute_resource_drop_elaboration_plan(&resource, &report).unwrap();
+    let (source_module, mut plan) = guard_drop_bridge();
     let function = plan
         .functions
         .iter_mut()
-        .find(|function| !function.auto_drops.is_empty())
-        .expect("test plan should contain a live drop function");
+        .find(|function| function.origin_name == "ignore")
+        .expect("drop plan for the specialized ignore function");
     let resource_function_name = function.name.clone();
     let origin_name = function.origin_name.clone();
-    function.drop_points[0].auto_drops[0].source_name = "__missing_binding".to_string();
+    function
+        .drop_points
+        .iter_mut()
+        .flat_map(|point| &mut point.auto_drops)
+        .find(|drop| drop.source_name == "_value")
+        .expect("drop of the ignored argument")
+        .source_name = "__missing_binding".to_string();
 
     let errors =
         nepl_core::resource::validate_resource_drop_elaboration_hir_bridge(&source_module, &plan)
@@ -6287,8 +6412,8 @@ fn main <()->i32> ():
         matches!(&drop.place.root, PlaceRoot::Local(name) if name.starts_with("x#"))
     }));
     assert!(main_plan.auto_drops.iter().any(|drop| {
-        drop.source_name == "x"
-            && matches!(&drop.place.root, PlaceRoot::Local(name) if name.starts_with("x#"))
+        matches!(&drop.place.root, PlaceRoot::Local(name)
+            if name.starts_with("x#") && drop.source_name == *name)
     }));
     assert!(!main_plan
         .auto_drops
@@ -6789,6 +6914,7 @@ fn resource_ir_cell_check_allows_external_aggregate_mem_ptr_field_raw_load() {
             field_names: vec!["raw".to_string()],
         },
     );
+    types.mark_compiler_memory_type(mem_ptr_ty, CompilerMemoryType::RawPointer);
     let vec_ty = types.register_named(
         "VecLike".to_string(),
         TypeKind::Struct {
@@ -21395,10 +21521,9 @@ fn resource_ir_borrow_check_rejects_assign_over_borrowed_field_projection() {
 
 #[test]
 fn resource_ir_shadow_report_combines_lowering_and_resource_checks() {
-    let (types, owned_ty) = types_with_non_copy_owned();
-    let unit_ty = types.unit();
+    let (mut types, owned_ty) = types_with_non_copy_owned();
     let span = Span::dummy();
-    let module = non_copy_read_module(unit_ty, owned_ty, span, false);
+    let module = non_copy_read_module(&mut types, owned_ty, span, false);
 
     let report = check_hir_resource_safety_shadow(&module, &types);
 
@@ -22561,8 +22686,7 @@ fn resource_ir_cell_check_external_fd_read_initializes_nread_cell() {
     );
 }
 
-#[test]
-fn resource_ir_cell_check_fd_read_accepts_payload_load_guarded_by_nread() {
+fn fd_read_payload_report(load: RawMemoryOp, guard_by_nread: bool) -> ResourceCheckReport {
     let mut types = TypeCtx::new();
     types.set_copy_trait_enabled(true);
     types.register_copy_impl_target(types.unit());
@@ -22642,13 +22766,13 @@ fn resource_ir_cell_check_fd_read_accepts_payload_load_guarded_by_nread() {
             ResourceOp::RawMemory {
                 operation: RawMemoryOp::Alloc,
                 output: iov.clone(),
-                args: vec![],
+                args: vec![cap.clone()],
                 span,
             },
             ResourceOp::RawMemory {
                 operation: RawMemoryOp::Alloc,
                 output: nread_ptr.clone(),
-                args: vec![],
+                args: vec![Place::i32_constant(4, i32_ty)],
                 span,
             },
             ResourceOp::RawMemory {
@@ -22660,7 +22784,7 @@ fn resource_ir_cell_check_fd_read_accepts_payload_load_guarded_by_nread() {
             ResourceOp::RawMemory {
                 operation: RawMemoryOp::Store,
                 output: store_len,
-                args: vec![iov_len_cell, cap],
+                args: vec![iov_len_cell, cap.clone()],
                 span,
             },
             ResourceOp::RawMemory {
@@ -22702,11 +22826,11 @@ fn resource_ir_cell_check_fd_read_accepts_payload_load_guarded_by_nread() {
                     ResourceConditionFact::I32Relation {
                         left: index,
                         op: ResourceI32RelationOp::Lt,
-                        right: nread_value,
+                        right: if guard_by_nread { nread_value } else { cap },
                     },
                 ])),
                 then_ops: vec![ResourceOp::RawMemory {
-                    operation: RawMemoryOp::Load,
+                    operation: load,
                     output: loaded_byte.clone(),
                     args: vec![indexed_buf],
                     span,
@@ -22723,185 +22847,39 @@ fn resource_ir_cell_check_fd_read_accepts_payload_load_guarded_by_nread() {
             },
         ],
     );
-    let report = check_resource_initialized_moves(&resource, &types);
-    assert!(
-        report.diagnostics.is_empty(),
-        "fd_read payload load guarded by nread must use a bounded initialized range: {:#?}\nresource:\n{}",
-        report.diagnostics,
-        resource.dump_text()
-    );
+    check_resource_initialized_moves(&resource, &types)
 }
 
 #[test]
-fn resource_ir_cell_check_fd_read_rejects_payload_load_guarded_only_by_capacity() {
-    let mut types = TypeCtx::new();
-    types.set_copy_trait_enabled(true);
-    types.register_copy_impl_target(types.unit());
-    types.register_copy_impl_target(types.i32());
-    types.register_copy_impl_target(types.bool());
-    let unit_ty = types.unit();
-    let i32_ty = types.i32();
-    let bool_ty = types.bool();
-    let span = Span::dummy();
-    let fd = Place::temporary(ResourceId(0), i32_ty);
-    let iov_count = Place::temporary(ResourceId(1), i32_ty);
-    let cap = Place::temporary(ResourceId(2), i32_ty);
-    let zero = Place::temporary(ResourceId(3), i32_ty);
-    let index = Place::temporary(ResourceId(4), i32_ty);
-    let buf = Place::temporary(ResourceId(5), i32_ty);
-    let iov = Place::temporary(ResourceId(6), i32_ty);
-    let nread_ptr = Place::temporary(ResourceId(7), i32_ty);
-    let store_buf = Place::temporary(ResourceId(8), unit_ty);
-    let iov_len_cell = iov.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Known(4)),
-        i32_ty,
-    );
-    let store_len = Place::temporary(ResourceId(9), unit_ty);
-    let store_nread = Place::temporary(ResourceId(10), unit_ty);
-    let errno = Place::temporary(ResourceId(11), i32_ty);
-    let condition = Place::temporary(ResourceId(12), bool_ty);
-    let loaded_byte = Place::temporary(ResourceId(13), i32_ty);
-    let else_value = Place::temporary(ResourceId(14), i32_ty);
-    let branch_output = Place::temporary(ResourceId(15), i32_ty);
-    let indexed_buf = buf.clone().with_projection(
-        PlaceProjection::StorageOffset(ResourceOffset::Symbolic {
-            place: Box::new(index.clone()),
-        }),
-        i32_ty,
-    );
-    let resource = manual_resource_module(
-        unit_ty,
-        span,
-        vec![
-            ResourceOp::Expr {
-                kind: ResourceExprKind::Literal,
-                output: fd.clone(),
-                ty: i32_ty,
-                span,
-            },
-            ResourceOp::Expr {
-                kind: ResourceExprKind::LiteralI32(1),
-                output: iov_count.clone(),
-                ty: i32_ty,
-                span,
-            },
-            ResourceOp::Expr {
-                kind: ResourceExprKind::LiteralI32(8),
-                output: cap.clone(),
-                ty: i32_ty,
-                span,
-            },
-            ResourceOp::Expr {
-                kind: ResourceExprKind::LiteralI32(0),
-                output: zero.clone(),
-                ty: i32_ty,
-                span,
-            },
-            ResourceOp::Expr {
-                kind: ResourceExprKind::Literal,
-                output: index.clone(),
-                ty: i32_ty,
-                span,
-            },
-            ResourceOp::RawMemory {
-                operation: RawMemoryOp::Alloc,
-                output: buf.clone(),
-                args: vec![cap.clone()],
-                span,
-            },
-            ResourceOp::RawMemory {
-                operation: RawMemoryOp::Alloc,
-                output: iov.clone(),
-                args: vec![],
-                span,
-            },
-            ResourceOp::RawMemory {
-                operation: RawMemoryOp::Alloc,
-                output: nread_ptr.clone(),
-                args: vec![],
-                span,
-            },
-            ResourceOp::RawMemory {
-                operation: RawMemoryOp::Store,
-                output: store_buf,
-                args: vec![iov.clone(), buf.clone()],
-                span,
-            },
-            ResourceOp::RawMemory {
-                operation: RawMemoryOp::Store,
-                output: store_len,
-                args: vec![iov_len_cell, cap.clone()],
-                span,
-            },
-            ResourceOp::RawMemory {
-                operation: RawMemoryOp::Store,
-                output: store_nread,
-                args: vec![nread_ptr.clone(), zero],
-                span,
-            },
-            ResourceOp::Call {
-                output: errno,
-                target: ResourceCallTarget::Builtin {
-                    name: String::from("fd_read"),
-                },
-                args: vec![fd, iov, iov_count, nread_ptr],
-                effect: EffectOp::ExternalIo {
-                    operation: ExternalIoOp::FdRead,
-                },
-                span,
-            },
-            ResourceOp::Expr {
-                kind: ResourceExprKind::Literal,
-                output: condition.clone(),
-                ty: bool_ty,
-                span,
-            },
-            ResourceOp::Branch {
-                output: branch_output,
-                condition,
-                condition_fact: Some(ResourceConditionFact::All(vec![
-                    ResourceConditionFact::NonNegative {
-                        place: index.clone(),
-                    },
-                    ResourceConditionFact::I32Relation {
-                        left: index,
-                        op: ResourceI32RelationOp::Lt,
-                        right: cap,
-                    },
-                ])),
-                then_ops: vec![ResourceOp::RawMemory {
-                    operation: RawMemoryOp::Load,
-                    output: loaded_byte.clone(),
-                    args: vec![indexed_buf],
-                    span,
-                }],
-                then_value: loaded_byte,
-                else_ops: vec![ResourceOp::Expr {
-                    kind: ResourceExprKind::LiteralI32(0),
-                    output: else_value.clone(),
-                    ty: i32_ty,
-                    span,
-                }],
-                else_value,
-                span,
-            },
-        ],
-    );
-    let report = check_resource_initialized_moves(&resource, &types);
+fn resource_ir_cell_check_fd_read_accepts_payload_load_guarded_by_nread() {
+    let report = fd_read_payload_report(RawMemoryOp::LoadU8, true);
+    assert_eq!(report.diagnostics, vec![]);
+}
+
+fn assert_uninitialized_fd_read(report: &ResourceCheckReport) {
     assert!(
         report.diagnostics.iter().any(|diagnostic| matches!(
             diagnostic,
             ResourceCheckDiagnostic::CellUnavailable {
-                function,
                 operation: ResourceCheckOperation::RawMemoryLoadCell,
                 state: CellState::Uninit,
+                place,
                 ..
-            } if function == "main" || function.starts_with("main__")
+            } if place.root == PlaceRoot::Temporary(ResourceId(5))
         )),
-        "fd_read must not initialize the whole iovec capacity without nread proof: {:#?}\nresource:\n{}",
-        report.diagnostics,
-        resource.dump_text()
+        "missing uninitialized payload diagnostic: {:#?}",
+        report.diagnostics
     );
+}
+
+#[test]
+fn resource_ir_cell_check_fd_read_rejects_word_guarded_by_one_byte() {
+    assert_uninitialized_fd_read(&fd_read_payload_report(RawMemoryOp::Load, true));
+}
+
+#[test]
+fn resource_ir_cell_check_fd_read_rejects_payload_load_guarded_only_by_capacity() {
+    assert_uninitialized_fd_read(&fd_read_payload_report(RawMemoryOp::LoadU8, false));
 }
 
 #[test]
@@ -24285,18 +24263,23 @@ fn resource_ir_cell_check_fs_open_with_flags_accepts_string_path() {
 #import "core/cast" as *
 #import "core/result" as *
 #import "std/fs/fd" as *
+#import "std/fs/error" as *
 
-fn main <()*>i32> ():
-    let rights <i64> cast 0
+fn main %impure fn void i32 \void:
+    let rights %i64 cast 0
     match fs_open_with_flags "dir" 0 rights:
         Result::Ok fd:
             fd
         Result::Err e:
-            e
+            fs_error_to_errno e
 "#;
 
     let (module, types) = typecheck_resource_source_with_target(source, CompileTarget::Wasi);
     let resource = lower_hir_module(&module, &types);
+    assert!(resource
+        .functions
+        .iter()
+        .any(|f| f.origin_name == "fs_open_with_flags"));
     let report = check_resource_initialized_moves(&resource, &types);
     let diagnostics = report
         .diagnostics
@@ -24305,8 +24288,7 @@ fn main <()*>i32> ():
             matches!(
                 diagnostic,
                 ResourceCheckDiagnostic::CellUnavailable { function, .. }
-                    if function == "fs_open_with_flags__str_i32_i64__Result_T_E_i32_i32__imp"
-                        || function.starts_with("fs_open_with_flags__")
+                    if function == "fs_open_with_flags" || function.starts_with("fs_open_with_flags__")
             )
         })
         .collect::<Vec<_>>();
@@ -25543,9 +25525,45 @@ fn direct_host_output_owner_resource(
     (resource, types)
 }
 
+fn check_raw_read(source: &str, origin: &str, should_pass: bool) {
+    let (module, types) = monomorphize_resource_source(source);
+    let resource = lower_hir_module(&module, &types);
+    let report = check_resource_initialized_moves(&resource, &types);
+    let function = resource
+        .functions
+        .iter()
+        .find(|f| f.origin_name == origin)
+        .expect("the function containing the load must survive monomorphization");
+    let diagnostics = report.diagnostics.iter().filter(|diagnostic| matches!(
+        diagnostic,
+        ResourceCheckDiagnostic::CellUnavailable { function: name, .. } if *name == function.name
+    )).collect::<Vec<_>>();
+    if should_pass {
+        assert!(diagnostics.is_empty(), "{source}\n{diagnostics:#?}");
+    } else {
+        assert!(
+            diagnostics.iter().any(|diagnostic| matches!(
+                diagnostic,
+                ResourceCheckDiagnostic::CellUnavailable {
+                    operation: ResourceCheckOperation::RawMemoryLoadCell,
+                    state: CellState::Uninit | CellState::Moved,
+                    ..
+                }
+            )),
+            "{source}\n{diagnostics:#?}"
+        );
+    }
+}
+
 #[test]
 fn resource_ir_cell_check_returned_raw_header_preserves_initialized_pointee() {
-    let source = r#"
+    for setup in [
+        "store_i32 data 65\n    store_i32 header data",
+        "store_i32 header data\n    store_i32 data 65",
+        "store_i32 header data",
+    ] {
+        let source = format!(
+            r#"
 #entry main
 #indent 4
 #target core
@@ -25553,44 +25571,24 @@ fn resource_ir_cell_check_returned_raw_header_preserves_initialized_pointee() {
 #import "core/mem/internal" as *
 #import "core/mem/allocator" as *
 #import "core/mem/raw" as *
-#import "core/math" as *
 
-fn make_header <()->i32> ():
-    let data <i32> alloc_raw 4
-    store_i32 data 65
-    let header <i32> alloc_raw 4
-    store_i32 header data
+fn make_header %fn void i32 \void:
+    let data alloc_raw 4
+    let header alloc_raw 4
+    {setup}
     header
 
-fn main <()->i32> ():
-    let header <i32> make_header
-    let data <i32> load_i32 header
-    let value <i32> load_i32 data
+fn main %fn void i32 \void:
+    let header make_header
+    let data load_i32 header
+    let value load_i32 data
     dealloc_raw data 4
     dealloc_raw header 4
     value
-"#;
-
-    let (module, types) = typecheck_resource_source(source);
-    let resource = lower_hir_module(&module, &types);
-    let report = check_resource_initialized_moves(&resource, &types);
-    let main_diagnostics = report
-        .diagnostics
-        .iter()
-        .filter(|diagnostic| {
-            matches!(
-                diagnostic,
-                ResourceCheckDiagnostic::CellUnavailable { function, .. }
-                    if function.starts_with("main__")
-            )
-        })
-        .collect::<Vec<_>>();
-    assert!(
-        main_diagnostics.is_empty(),
-        "returned raw header must carry initialized raw cells and pointer-valued cell aliases: {:#?}\nresource:\n{}",
-        main_diagnostics,
-        resource.dump_text()
-    );
+"#
+        );
+        check_raw_read(&source, "main", setup.contains("store_i32 data 65"));
+    }
 }
 
 #[test]
@@ -26146,7 +26144,14 @@ fn resource_ir_cell_check_raw_fill_with_non_copy_value_does_not_initialize_range
 
 #[test]
 fn resource_ir_cell_check_preserves_mem_ptr_disjoint_offsets() {
-    let source = r#"
+    for (first, second, read, next) in [
+        ("p", "q", "p", "q"),
+        ("q", "p", "q", "p"),
+        ("q", "p", "p", "q"),
+        ("p", "q", "q", "p"),
+    ] {
+        let source = format!(
+            r#"
 #entry main
 #indent 4
 #target core
@@ -26154,44 +26159,25 @@ fn resource_ir_cell_check_preserves_mem_ptr_disjoint_offsets() {
 #import "core/mem/internal" as *
 #import "core/mem/allocator" as *
 #import "core/mem/raw" as *
-#import "core/math" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
-    let p <MemPtr<LocalToken>> mem_ptr_wrap<LocalToken> 16
-    let q <MemPtr<LocalToken>> mem_ptr_add<LocalToken> p 8
-    store<LocalToken> mem_ptr_addr p LocalToken @token_id
-    store<LocalToken> mem_ptr_addr q LocalToken @token_id
-    let a <LocalToken> load<LocalToken> mem_ptr_addr p
-    let b <LocalToken> load<LocalToken> mem_ptr_addr q
+fn main %fn void i32 \void:
+    let p %MemPtr LocalToken mem_ptr_wrap 16
+    let q mem_ptr_add p 8
+    store<LocalToken> mem_ptr_addr {first} LocalToken @token_id
+    store<LocalToken> mem_ptr_addr {second} LocalToken @token_id
+    let a %LocalToken load<LocalToken> mem_ptr_addr {read}
+    let b %LocalToken load<LocalToken> mem_ptr_addr {next}
     0
-"#;
-
-    let (module, types) = typecheck_resource_source(source);
-    let resource = lower_hir_module(&module, &types);
-    let report = check_resource_initialized_moves(&resource, &types);
-    let main_diagnostics = report
-        .diagnostics
-        .iter()
-        .filter(|diagnostic| {
-            matches!(
-                diagnostic,
-                ResourceCheckDiagnostic::CellUnavailable { function, .. }
-                    if function == "main" || function.starts_with("main__")
-            )
-        })
-        .collect::<Vec<_>>();
-    assert!(
-        main_diagnostics.is_empty(),
-        "MemPtr literal disjoint offsets must keep separate raw cells: {:#?}\nresource:\n{}",
-        main_diagnostics,
-        resource.dump_text()
-    );
+"#
+        );
+        check_raw_read(&source, "main", true);
+    }
 }
 
 #[test]
@@ -27019,43 +27005,29 @@ fn resource_ir_cell_check_preserves_result_payload_raw_address_field() {
 #import "core/result" as *
 
 struct Boxed:
-    ptr <i32>
+    ptr %i32
 
-fn pass <(Boxed)->Result<Boxed, str>> (box):
-    ok<Boxed, str> box
+fn pass %fn Boxed Result Boxed str \box:
+    ok box
 
-fn read_after_result <(Boxed)->i32> (box):
-    match pass box:
+fn read_after_result %fn void i32 \void:
+    let data alloc_raw 4
+    store_i32 data 31
+    let value match pass Boxed data:
         Result::Ok ready:
-            let ptr <i32> field::get ready "ptr"
-            load_i32 ptr
-        Result::Err _e:
+            load_i32 field::get ready "ptr"
+        Result::Err _:
             0
+    dealloc_raw data 4
+    value
 
-fn main <()->i32> ():
-    0
+fn main %fn void i32 \void:
+    read_after_result
 "#;
-
-    let (module, types) = typecheck_resource_source(source);
-    let resource = lower_hir_module(&module, &types);
-    let report = check_resource_initialized_moves(&resource, &types);
-    let diagnostics = report
-        .diagnostics
-        .iter()
-        .filter(|diagnostic| {
-            matches!(
-                diagnostic,
-                ResourceCheckDiagnostic::CellUnavailable { function, .. }
-                    if function == "read_after_result" || function.starts_with("read_after_result__")
-            )
-        })
-        .collect::<Vec<_>>();
-    assert!(
-        diagnostics.is_empty(),
-        "Result::Ok payload bind must preserve raw address field aliases: {:#?}\nresource:\n{}",
-        diagnostics,
-        resource.dump_text()
-    );
+    check_raw_read(source, "read_after_result", true);
+    let uninitialized = source.replace("    store_i32 data 31\n", "");
+    assert_ne!(source, uninitialized);
+    check_raw_read(&uninitialized, "read_after_result", false);
 }
 
 #[test]
@@ -28075,36 +28047,42 @@ fn resource_ir_vec_filter_drop_payload_uses_transform_range_certificate() {
 #import "core/traits/drop" as *
 
 struct DropPayload:
-    value <i32>
+    value %i32
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn is_even_payload <(&DropPayload)->bool> (item):
+fn is_even_payload %fn &DropPayload bool \item:
     eq rem_s *field::get_ref item "value" 2 0
 
-fn recover_filter <(Vec<DropPayload>,StdErrorKind)*>i32> (returned, _error):
-    free<DropPayload> returned
+fn recover_filter %impure fn Vec DropPayload impure fn StdErrorKind i32 \returned\_error:
+    free returned
     1
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 1)
-    let v2 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v1 (DropPayload 2)
-    let v3 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v2 (DropPayload 3)
-    match filter<DropPayload> v3 @is_even_payload:
+fn main %impure fn void i32 \void:
+    let input %Vec DropPayload:
+        unwrap_ok new
+        |> push (DropPayload 1) |> uwok
+        |> push (DropPayload 2) |> uwok
+        |> push (DropPayload 3) |> uwok
+    match input |> filter @is_even_payload:
         Result::Ok out:
-            let ok <bool> eq len<DropPayload> &out 1
-            free<DropPayload> out
-            if ok 0 1
+            let correct %bool eq len &out 1
+            free out
+            if correct 0 1
         Result::Err e:
-            vec_transform_error_with<DropPayload,i32> e @recover_filter
+            e |> vec_transform_error_with @recover_filter
 "#;
 
-    let (module, mut types) = typecheck_resource_source(source);
-    let monomorphized = nepl_core::monomorphize::monomorphize(&mut types, module).module;
+    let (monomorphized, types) = monomorphize_resource_source(source);
     let resource = lower_hir_module(&monomorphized, &types);
+    let coverage = compare_hir_resource_lowering_typed(&monomorphized, &resource, &types);
+    assert!(
+        coverage.diagnostics.is_empty(),
+        "{:#?}",
+        coverage.diagnostics
+    );
     let init_report = check_resource_initialized_moves(&resource, &types);
     let borrow_report = check_resource_borrow_lifetimes(&resource, &types);
     let owned_ty = types.lookup_named("DropPayload").expect("DropPayload type");
@@ -35721,11 +35699,12 @@ fn raw_owner_module(types: &mut TypeCtx, span: Span, dealloc_count: usize) -> Hi
 }
 
 fn non_copy_read_module(
-    unit_ty: TypeId,
+    types: &mut TypeCtx,
     owned_ty: TypeId,
     span: Span,
     drop_before_second_read: bool,
 ) -> HirModule {
+    let unit_ty = types.unit();
     let mut lines = vec![HirLine {
         expr: HirExpr {
             ty: unit_ty,
@@ -35782,7 +35761,7 @@ fn non_copy_read_module(
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
-            func_ty: TypeId(9),
+            func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,
             effect: Effect::Pure,

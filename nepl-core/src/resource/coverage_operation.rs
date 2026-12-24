@@ -42,6 +42,10 @@ pub enum ResourceCoveragePlaceOperation {
     CollectionStorageRelocateNew,
     CollectionSlotDropTraversalStorage,
     CollectionSlotDropTraversalInitializedCount,
+    TransformSourceStorage,
+    TransformSourceCount,
+    TransformOutputStorage,
+    TransformOutputCount,
 }
 
 impl ResourceCoveragePlaceOperation {
@@ -98,6 +102,18 @@ impl ResourceCoveragePlaceOperation {
             }
             ResourceCoveragePlaceOperation::CollectionSlotDropTraversalInitializedCount => {
                 "collection_slot_drop_traversal.initialized_count"
+            }
+            ResourceCoveragePlaceOperation::TransformSourceStorage => {
+                "collection_slot_transform_range.source_storage"
+            }
+            ResourceCoveragePlaceOperation::TransformSourceCount => {
+                "collection_slot_transform_range.source_initialized_count"
+            }
+            ResourceCoveragePlaceOperation::TransformOutputStorage => {
+                "collection_slot_transform_range.output_storage"
+            }
+            ResourceCoveragePlaceOperation::TransformOutputCount => {
+                "collection_slot_transform_range.output_initialized_count"
             }
         }
     }
