@@ -3,7 +3,7 @@ const { spawnSync }: typeof import("node:child_process") = require("node:child_p
 const path: typeof import("node:path") = require("node:path");
 
 type Commit = { hash: string; at: string; subject: string };
-type RecordKind = "実装" | "判定" | "登録";
+type RecordKind = "実装" | "判定" | "追加" | "登録";
 type Entry = Commit & { kind: RecordKind };
 type History = { entries: Entry[]; pending: boolean };
 type Row = { id: string; evidence: string };
@@ -75,6 +75,7 @@ function progressHistory(rows: Row[], read: ReadGit = git, now = new Date()) {
     // 変更行だけを一括取得し、表の行番号が変化しても ID で追跡する。
     const log = read(["log", "--first-parent", "--no-show-signature", format, ...diffArgs, head.hash, "--", doc]);
     let commit: Commit | undefined;
+    let initial: string | undefined;
     const known = new Map<string, string>();
     for (const line of (log ?? "").split(/\r?\n/)) {
         const next = commitLine(line);
@@ -83,6 +84,7 @@ function progressHistory(rows: Row[], read: ReadGit = git, now = new Date()) {
             known.clear();
             continue;
         }
+        if (line === "+<!-- progress:start -->") initial = commit?.hash;
         const part = line.match(/^([+-])\| ([A-Z]\d{2,}) \|/);
         if (!part || !commit) continue;
         const [, sign, id] = part;
@@ -97,6 +99,10 @@ function progressHistory(rows: Row[], read: ReadGit = git, now = new Date()) {
         }
     }
     for (const { entries } of Object.values(records)) {
+        // 表の初回登録には、それ以前の実装の完了時刻を割り当てられない。
+        for (const entry of entries) {
+            if (entry.kind === "登録" && initial && entry.hash !== initial) entry.kind = "追加";
+        }
         entries.sort((a, b) => Number(a.kind === "登録") - Number(b.kind === "登録") || b.at.localeCompare(a.at));
     }
     return { generated, head, dirty, records };

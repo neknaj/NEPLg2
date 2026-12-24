@@ -91,6 +91,51 @@ test("Git の履歴がないときは生成日時だけを表示し、コミッ�
     assert.deepEqual(data.items[0].entries, []);
 });
 
+test("初回登録以降に追加した項目は追加したコミットで比較する", () => {
+    const initial = "a".repeat(40), added = "b".repeat(40);
+    const read = (args: string[]) => {
+        if (args[0] === "show") return added + " 10 add";
+        if (args[0] === "log") return [
+            added + " 10 add", "+| A02 | extra",
+            initial + " 0 first", "+<!-- progress:start -->", "+| A01 | first",
+        ].join("\n");
+        return "";
+    };
+    const report = reportFor(source, issues);
+    const history = progressHistory(report.items, read);
+    const data = JSON.parse(renderHtml("<!-- REPORT -->", report, undefined, history));
+    assert.equal(data.items[0].rank, undefined);
+    assert.equal(data.items[1].rank, 0);
+    assert.equal(data.items[1].entries[0].kind, "追加");
+    assert.equal(data.items[1].entries[0].hash, added);
+});
+
+test("登録のみの行を除き、未コミット、直近の判定・実装の順に並べる", () => {
+    const report = reportFor(source, issues);
+    const entry = (kind: string, day: number) => ({ kind, at: "2026-12-2" + day + "T18:50:30+09:00" });
+    const records = {
+        A01: { entries: [entry("登録", 5)] },
+        A02: { entries: [entry("実装", 1), entry("登録", 4)] },
+        B01: { entries: [entry("判定", 3), entry("実装", 2)] },
+        B02: { entries: [], pending: true },
+    };
+    const data = JSON.parse(renderHtml("<!-- REPORT -->", report, undefined, { records }));
+    assert.deepEqual(data.items.map((x: { id: string }) => x.id), ["A01", "A02", "B01", "B02"]);
+    assert.deepEqual(data.items.map((x: { rank?: number }) => x.rank), [undefined, 2, 1, 0]);
+    assert.equal(data.items[2].updated, records.B01.entries[0].at);
+});
+
+test("未解決 Issue は台帳の更新日で比較し、同日の行は台帳順を保つ", () => {
+    const rows = ["2026-09-23", "2026-11-01", "2026-11-01"].map((updated, i) =>
+        ({ ...issues[2], id: String(i), updated }));
+    const report = reportFor(source, [...rows, issues[0]]);
+    const history = progressHistory(report.items, () => null);
+    const data = JSON.parse(renderHtml("<!-- REPORT -->", report, undefined, history));
+    assert.deepEqual(data.legacy.unresolved.map((x: { rank: number }) => x.rank), [2, 0, 1]);
+    assert.equal(data.legacy.unresolved[0].updated, rows[0].updated);
+    assert.equal(data.items[0].rank, undefined);
+});
+
 test("コミット件名に含まれる HTML をデータとして保持する", () => {
     const report = reportFor(source, issues);
     const title = "</script><img src=x>$&";

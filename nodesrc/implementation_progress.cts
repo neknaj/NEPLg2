@@ -11,7 +11,7 @@ const end = "<!-- progress:end -->";
 const states = ["検証済み", "一部対応", "未着手", "未判定"] as const;
 type State = typeof states[number];
 type Item = { id: string; area: string; state: State; goal: string; evidence: string };
-type Issue = { id: string; title: string; priority: string; resolved: boolean; status: string; area: string };
+type Issue = { id: string; title: string; priority: string; resolved: boolean; status: string; area: string; updated: string };
 
 function parseDocument(source: string) {
     const date = source.match(/^基準日 (\d{4}-\d{2}-\d{2})$/m)?.[1];
@@ -70,7 +70,8 @@ function issueStats(issues: Issue[]) {
         if (!resolved) byPriority[issue.priority]++;
     }
     return { total: issues.length, byStatus, byPriority,
-        unresolved: issues.filter(x => !x.resolved).map(({ id, priority, title, area }) => ({ id, priority, title, area })) };
+        unresolved: issues.filter(x => !x.resolved).map(({ id, priority, title, area, updated }) =>
+            ({ id, priority, title, area, updated })) };
 }
 
 function reportFor(source: string, issues: Issue[]) {
@@ -109,6 +110,15 @@ function refresh(source: string, report: Report) {
     return source.slice(0, source.indexOf(start)) + summary(report) + source.slice(source.indexOf(end) + end.length);
 }
 
+// 判定表の順序を維持し、更新記録のある行に限って表示順位を付与する。同時刻の行は台帳順に並ぶ。
+function rankUpdates<T extends { updated?: string; pending?: boolean }>(rows: T[]) {
+    const dated = rows.filter(x => x.pending || x.updated);
+    dated.sort((a, b) => Number(!!b.pending) - Number(!!a.pending) ||
+        (b.updated ?? "").localeCompare(a.updated ?? ""));
+    const positions = new Map(dated.map((row, index) => [row, index]));
+    return rows.map(row => ({ ...row, rank: positions.get(row) }));
+}
+
 function renderHtml(template: string, report: Report, target?: string, history = progressHistory(report.items)) {
     const marker = "<!-- REPORT -->";
     if (template.split(marker).length !== 2) throw Error("HTML の挿入位置が不明である。");
@@ -119,7 +129,7 @@ function renderHtml(template: string, report: Report, target?: string, history =
             return path.relative(path.dirname(target), full).split(path.sep).join("/");
         }
     };
-    const items = report.items.map(item => {
+    const items = rankUpdates(report.items.map(item => {
         const files: Record<string, string> = {};
         if (target) {
             for (const [, file] of item.evidence.matchAll(/\]\((\.\.?\/[\w./-]+)\)/g)) {
@@ -127,10 +137,12 @@ function renderHtml(template: string, report: Report, target?: string, history =
                 if (url) files[file] = url;
             }
         }
-        return { ...item, files, ...history.records[item.id] };
-    });
-    const unresolved = report.legacy.unresolved.map(item =>
-        ({ ...item, href: href("issues/items/" + item.id + ".md") }));
+        const record = history.records[item.id];
+        const updated = record.entries.find((entry: { kind: string }) => entry.kind !== "登録")?.at;
+        return { ...item, files, ...record, updated };
+    }));
+    const unresolved = rankUpdates(report.legacy.unresolved.map(item =>
+        ({ ...item, href: href("issues/items/" + item.id + ".md") })));
     const legacy = { ...report.legacy, unresolved };
     const { generated, head, dirty } = history;
     return template.replace(marker, () =>

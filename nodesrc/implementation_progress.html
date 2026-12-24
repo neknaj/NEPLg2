@@ -69,6 +69,20 @@ code,.num,output,time {font:15px/1.5 Consolas,monospace;font-variant-numeric:tab
 #workspace {min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
 header {padding:4px 9px;border-bottom:1px solid #333;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
 #tabs {min-width:0;flex:1 1 100%;justify-content:flex-start}
+#sort {display:flex;gap:3px;margin-left:10px}
+#updates {margin:6px 8px 8px;border:1px solid #477b95;background:#080e12;font-size:14px}
+#updates summary {color:#9cdbff;padding:2px 6px;cursor:pointer;background:#10212a}
+#updates summary small {padding-left:10px;font-size:13px}
+#recentItems>div {display:flex;align-items:center;gap:8px;border-top:1px solid #253944;padding:0 6px}
+#recentItems>div:hover {background:#123345}
+#recentItems button {display:flex;flex:1;align-items:baseline;gap:8px;text-align:left;border:0;background:none;padding:3px 0;font-size:14px;font-weight:400}
+#recentItems code {min-width:4ch;color:#9cdbff}
+#recentItems .category {color:var(--fg,#a4e3ff);white-space:nowrap}
+#recentItems .summary {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#recentItems .timeline {flex-wrap:nowrap}
+#recentItems .compact {display:none}
+#recentItems>div:focus-within {background:#123345}
+#revisionTitle.issue {width:110px}
 #counter {margin-left:auto;white-space:nowrap}
 #filters {flex:1 1 100%;font-size:14px}
 #filters label {display:flex;gap:4px;align-items:center;max-width:100%;white-space:nowrap}
@@ -126,6 +140,15 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
   td:nth-child(2) {font-size:13px}
   #map>* {line-height:22px;height:22px}
 }
+@media(max-width:640px){
+  #updates {margin:4px}
+  #recentItems>div,#recentItems button {gap:5px}
+  #recentItems button {font-size:13px}
+  #recentItems .timeline .revision,#recentItems .category,#recentItems .full {display:none}
+  #recentItems .compact {display:inline}
+  #recentItems .timeline time {font-size:12px}
+  #sort {margin-left:0}
+}
 @media(max-width:450px){
   #keys {grid-template-columns:1fr 1fr}
   #keys button {padding:1px 5px;gap:5px;font-size:14px}
@@ -138,7 +161,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 }
 @media print {
   main,aside,#workspace,#list {display:block!important;height:auto;overflow:visible;color:#111;background:white}
-  #filters,nav,footer,#map,#keys,#tabs button,#areas {display:none}
+  #filters,nav,footer,#map,#keys,#tabs button,#areas,#updates {display:none}
   td,th,td button,td:nth-child(2),tr[aria-current=true] td:last-child {color:#111;background:white;border-color:#aaa}
   td small {display:block!important;color:#444}
   tr {break-inside:avoid}
@@ -165,7 +188,9 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 </aside>
 <div id="workspace">
 <header>
-<div id="tabs"><button id="current">修正項目</button><button id="older">未解決 Issue</button><button id="order" aria-pressed="false">更新順</button><output id="counter" role="status"></output></div>
+<div id="tabs"><button id="current">修正項目</button><button id="older">未解決 Issue</button>
+<div id="sort" role="group" aria-label="並べ替え"><button id="order">新しい順 ↓</button><button id="byId">ID 順</button></div>
+<output id="counter" role="status"></output></div>
 <div id="filters" class="controls">
 <label>分野<select id="area" aria-label="分野"></select></label>
 <label>状態<select id="state" aria-label="状態"></select></label>
@@ -174,6 +199,10 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 </div>
 </header>
 <div id="list">
+<details id="updates" open>
+<summary>最近の更新<small id="scope"></small></summary>
+<div id="recentItems"></div>
+</details>
 <table aria-label="修正項目と判定の根拠">
 <thead><tr><th id="idTitle">ID</th><th id="statusTitle">状態</th><th id="goalTitle">完了条件</th><th id="revisionTitle">コミット日時（JST）・ハッシュ</th></tr></thead>
 <tbody id="items"></tbody>
@@ -244,16 +273,43 @@ $("copyHash").onclick = async () => {
         $("copyHash").textContent = "選択済み（Ctrl+C）";
     }
 };
-function latest(x) { return x?.entries?.find(e => e.kind !== "登録"); }
-function recent(parent, x, inline = false) {
-    const entry = latest(x);
-    if (x.pending) add(parent,"span","未コミット",inline ? "pending inline" : "pending");
-    else if (entry) {
+function recent(parent, x, placement = "table") {
+    const inline = placement === "inline";
+    if (x.updated && old) {
         const row = add(parent,"div","","timeline"+(inline?" inline":""));
-        dateTime(add(row,"time"),entry.at);
-        linkRevision(row,entry);
+        add(row,"time",x.updated).dateTime = x.updated;
+    } else if (x.pending) add(parent,"span","未コミット",inline ? "pending inline" : "pending");
+    else if (x.updated) {
+        const row = add(parent,"div","","timeline"+(inline?" inline":""));
+        const time = add(row,"time");
+        dateTime(time,x.updated);
+        if (placement === "summary") {
+            time.className = "full";
+            const compact = add(row,"time",clockText(x.updated).slice(5,16),"compact");
+            compact.dateTime = x.updated;
+            compact.title = time.title;
+        }
+        linkRevision(row,x.entries[0]);
     } else if (!inline) {
         add(parent,"span","—","hint");
+    }
+}
+function showUpdates(rows) {
+    const panel = $("recentItems");
+    panel.replaceChildren();
+    $("updates").hidden = !rows.length;
+    $("scope").textContent = (old ? "Issue" : "修正項目") + "　直近 " + rows.length + " 件" + (old ? "" : "（JST）");
+    for (const x of rows) {
+        const row = add(panel,"div","","s"+states.indexOf(x.state));
+        const button = add(row,"button");
+        button.dataset.id = x.id;
+        add(button,"code",x.label || x.id);
+        add(button,"span",old ? x.area : x.state,"category");
+        const summary = plain(old ? x.goal : x.evidence);
+        add(button,"span",summary,"summary");
+        button.title = summary;
+        button.onclick = () => { select(x,true,true); reveal(); };
+        recent(row,x,"summary");
     }
 }
 function records(x) {
@@ -289,9 +345,9 @@ function evidence(node, entry) {
     node.append(entry.evidence.slice(pos));
 }
 const issues = legacy.unresolved.map((x,i) => ({
-    id:x.id, label:String(i+1), state:x.priority, goal:x.title, area:x.area, evidence:x.id, href:x.href
+    ...x, label:String(i+1), state:x.priority, goal:x.title, evidence:x.id
 }));
-let old = false, expanded = false, newest = false, matches = [], selected = "";
+let old = false, expanded = false, newest = true, matches = [], selected = "";
 const controls = [], map = new Map();
 function toggle(field, value) {
     if (old) setMode(false);
@@ -379,8 +435,9 @@ function setMode(legacyMode) {
     $("goalTitle").textContent = old?"Issue":"完了条件";
     $("query").value = "";
     $("expand").hidden = old;
-    $("order").hidden = old;
-    $("revisionTitle").hidden = old;
+    $("byId").textContent = old ? "番号順" : "ID 順";
+    $("revisionTitle").textContent = old ? "更新日" : "コミット日時（JST）・ハッシュ";
+    $("revisionTitle").classList.toggle("issue",old);
     selected = "";
     update();
 }
@@ -426,12 +483,15 @@ function update() {
     const source = old ? issues : items;
     matches = source.filter(x => (!area || area===x.area) &&
         (!state || (state==="残る項目" ? x.state!=="検証済み" : state===x.state)) &&
-        query.every(q=>plain([x.id,x.goal,x.area,x.state,x.evidence,
+        query.every(q=>plain([x.id,x.goal,x.area,x.state,x.evidence,x.updated,
             ...(x.entries || []).flatMap(c => [c.hash,clockText(c.at)])].join(" ")).toLowerCase().includes(q)));
-    if (!old && newest) {
-        matches.sort((a,b) => Number(b.pending)-Number(a.pending) ||
-            (latest(b)?.at || "").localeCompare(latest(a)?.at || ""));
-    }
+    const ranked = matches.filter(x=>x.rank !== undefined).sort((a,b)=>a.rank-b.rank);
+    showUpdates(ranked.slice(0,3));
+    if (newest) matches = ranked.concat(matches.filter(x=>x.rank === undefined));
+    press($("order"),newest);
+    press($("byId"),!newest);
+    $("idTitle").setAttribute("aria-sort",newest ? "none" : "ascending");
+    $("revisionTitle").setAttribute("aria-sort",newest ? "descending" : "none");
     $("counter").textContent = matches.length+" / "+source.length+" 件";
     $("empty").hidden = matches.length>0;
     $("items").replaceChildren();
@@ -444,13 +504,14 @@ function update() {
         btn.setAttribute("aria-label", x.id + " の詳細");
         add(tr,"td",x.state);
         const goal = add(tr,"td",plain(x.goal));
-        if (!old) recent(goal,x,true);
+        recent(goal,x,"inline");
         add(goal,"small",plain(x.evidence)).hidden = !expanded || old;
-        if (!old) recent(add(tr,"td","","recent"),x);
+        recent(add(tr,"td","","recent"),x);
         tr.onclick = () => {select(x);reveal();};
     }
     $("list").scrollTop = 0;
-    select(matches.find(x=>x.id===selected) || matches[0]);
+    const active = matches.find(x=>x.id===selected);
+    select(active || matches[0],!!active && active !== matches[0]);
 }
 $("prev").onclick = () => step(-1);
 $("next").onclick = () => step(1);
@@ -462,12 +523,13 @@ $("list").onkeydown = e => {
 };
 $("current").onclick = () => setMode(false);
 $("older").onclick = () => setMode(true);
-$("order").onclick = () => {
-    newest = !newest;
-    press($("order"),newest);
+function orderBy(byDate) {
+    newest = byDate;
     selected = "";
     update();
-};
+}
+$("order").onclick = () => orderBy(true);
+$("byId").onclick = () => orderBy(false);
 $("expand").onclick = () => {
     expanded = !expanded;
     press($("expand"), expanded);
