@@ -377,8 +377,30 @@ fn resource_op_kind(op: &ResourceOp) -> &'static str {
     }
 }
 
-pub(super) fn op_can_run_on_merged_path_state(_types: &TypeCtx, op: &ResourceOp) -> bool {
-    matches!(op, ResourceOp::Branch { .. } | ResourceOp::Match { .. })
+pub(super) fn op_can_run_on_merged_path_state(
+    op: &ResourceOp,
+    paths: &[ResourceCheckState],
+) -> bool {
+    match op {
+        ResourceOp::Branch { .. } => true,
+        ResourceOp::Match {
+            scrutinee, arms, ..
+        } => {
+            // 異なる variant の状態を先に統合すると、成功時だけ成立する
+            // 初期化範囲と添字の関係を失う。到達可能な腕が一致する場合だけ統合する。
+            paths.windows(2).all(|pair| {
+                arms.iter().all(|arm| {
+                    pair[0]
+                        .variant_initializations
+                        .match_arm_reachable(scrutinee, &arm.pattern)
+                        == pair[1]
+                            .variant_initializations
+                            .match_arm_reachable(scrutinee, &arm.pattern)
+                })
+            })
+        }
+        _ => false,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -906,7 +928,7 @@ impl ResourceCheckEngine<'_> {
                         }
                         self.path_alternatives =
                             ResourcePathAlternatives::from_states(alternatives);
-                    } else if op_can_run_on_merged_path_state(self.types, op) {
+                    } else if op_can_run_on_merged_path_state(op, &alternatives) {
                         self.check_op(
                             cells,
                             collection_slots,
@@ -1207,9 +1229,9 @@ mod tests {
             &mut raw_aliases,
             &layout_size
         ));
-        assert!(!op_can_run_on_merged_path_state(&types, &plain_literal));
-        assert!(!op_can_run_on_merged_path_state(&types, &i32_literal));
-        assert!(!op_can_run_on_merged_path_state(&types, &layout_size));
+        assert!(!op_can_run_on_merged_path_state(&plain_literal, &[]));
+        assert!(!op_can_run_on_merged_path_state(&i32_literal, &[]));
+        assert!(!op_can_run_on_merged_path_state(&layout_size, &[]));
     }
 
     /// local や projection 付き output は、path ごとに異なる alias / scalar fact を
@@ -1260,7 +1282,7 @@ mod tests {
             span: Span::dummy(),
         };
 
-        assert!(!op_can_run_on_merged_path_state(&types, &call_effect));
+        assert!(!op_can_run_on_merged_path_state(&call_effect, &[]));
         assert!(matches!(
             path_preserving_fast_op(&types, &call_effect),
             Some(PathPreservingFastOp::NoStateChange)

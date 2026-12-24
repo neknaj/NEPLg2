@@ -1,6 +1,5 @@
 extern crate alloc;
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::collection_slot_summary_model::CollectionSlotLifecycleReturnPath;
@@ -225,31 +224,25 @@ fn collect_return_paths_from_value_producer(
                         input.ty,
                     );
                 }
+                let returned_variant = match kind {
+                    AggregateKind::Enum { variant, .. } if target_suffix.is_empty() => {
+                        Some(normalize_variant_name(variant))
+                    }
+                    _ => None,
+                };
                 collect_construct_output_return_ranges(
                     &mut construct_paths,
                     engine,
                     params,
-                    start.clone(),
+                    start,
                     &ops[..=index],
                     output,
                     target_suffix,
+                    returned_variant.is_some(),
                 );
-                if target_suffix.is_empty() {
-                    if let AggregateKind::Enum { variant, .. } = kind {
-                        let variant = normalize_variant_name(variant);
-                        if construct_paths.is_empty() {
-                            collect_construct_variant_reachability_return_paths(
-                                &mut construct_paths,
-                                engine,
-                                params,
-                                start.clone(),
-                                prior_ops,
-                                &variant,
-                            );
-                        }
-                        for path in &mut construct_paths {
-                            path.return_variant = Some(variant.clone());
-                        }
+                if let Some(variant) = returned_variant {
+                    for path in &mut construct_paths {
+                        path.return_variant = Some(variant.clone());
                     }
                 }
                 push_merged_construct_return_paths(out, construct_paths);
@@ -477,30 +470,6 @@ fn collect_return_paths_from_value_producer(
     false
 }
 
-fn collect_construct_variant_reachability_return_paths(
-    out: &mut Vec<CollectionSlotLifecycleReturnPath>,
-    engine: &ResourceCheckEngine<'_>,
-    params: &[ResourceLocal],
-    start: ReturnPathBuildState,
-    prior_ops: &[ResourceOp],
-    variant: &str,
-) {
-    for path in return_path_states_after_ops(engine, params, start, prior_ops) {
-        push_return_path(
-            out,
-            CollectionSlotLifecycleReturnPath {
-                return_variant: Some(String::from(variant)),
-                preconditions: path.preconditions,
-                ops: path.ops,
-                return_transfers: Vec::new(),
-                return_slots: Vec::new(),
-                return_ranges: Vec::new(),
-                i32_scalar_facts: Default::default(),
-            },
-        );
-    }
-}
-
 fn collect_construct_output_return_ranges(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
@@ -509,6 +478,7 @@ fn collect_construct_output_return_ranges(
     ops_through_construct: &[ResourceOp],
     output: &Place,
     target_suffix: &[PlaceProjection],
+    returned_variant: bool,
 ) {
     for path in return_path_states_after_ops(engine, params, start, ops_through_construct) {
         let mut return_ranges = Vec::new();
@@ -520,7 +490,9 @@ fn collect_construct_output_return_ranges(
             target_suffix,
         );
         let has_lifecycle_facts = !path.ops.is_empty() || !return_ranges.is_empty();
-        if !has_lifecycle_facts {
+        // 再確保した領域は引数から直接指せないが、返す要素数は元の長さに
+        // 依存する。variant に付随する値の関係を呼び出し側の範囲検査まで運ぶ。
+        if !has_lifecycle_facts && !returned_variant {
             continue;
         }
         let i32_scalar_facts = collect_i32_scalar_return_facts_for_value_suffix(
@@ -551,11 +523,14 @@ fn push_merged_construct_return_paths(
 ) {
     let mut merged_paths = Vec::new();
     for path in paths {
-        if let Some(existing) = merged_paths
-            .iter_mut()
-            .find(|existing: &&mut CollectionSlotLifecycleReturnPath| existing.ops == path.ops)
-            .filter(|existing| existing.preconditions == path.preconditions)
-            .filter(|existing| existing.return_variant == path.return_variant)
+        if let Some(existing) =
+            merged_paths
+                .iter_mut()
+                .find(|existing: &&mut CollectionSlotLifecycleReturnPath| {
+                    existing.ops == path.ops
+                        && existing.preconditions == path.preconditions
+                        && existing.return_variant == path.return_variant
+                })
         {
             for transfer in path.return_transfers {
                 push_return_transfer(&mut existing.return_transfers, transfer);
@@ -613,6 +588,19 @@ mod tests {
             2,
             "相互排他的な return path の scalar fact を同じ construct path に合流してはならない"
         );
+    }
+
+    #[test]
+    fn construct_paths_merge_fields_when_an_earlier_condition_differs() {
+        let ty = TypeId(1);
+        let zero = scalar_path_with_condition(ty, I32ValueCondition::EqZero, 0);
+        let nonzero = scalar_path_with_condition(ty, I32ValueCondition::NeZero, 1);
+        let mut other_field = nonzero.clone();
+        other_field.i32_scalar_facts = I32ScalarReturnFacts::default();
+        let mut out = Vec::new();
+        push_merged_construct_return_paths(&mut out, vec![zero, other_field, nonzero]);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[1].i32_scalar_facts.constants[0].value, 1);
     }
 
     fn scalar_path_with_condition(

@@ -68,6 +68,40 @@ fn path_alternatives_merge_to_single_state_after_precision_budget() {
 }
 
 #[test]
+fn match_replays_only_when_paths_disagree_on_reachable_arms() {
+    use crate::resource::initialized::op_can_run_on_merged_path_state;
+    use crate::resource::model::{ResourceMatchArm, ResourceMatchPattern};
+    use crate::span::Span;
+
+    let result = Place::local(String::from("result"), TypeId(0));
+    let output = Place::local(String::from("output"), TypeId(1));
+    let op = ResourceOp::Match {
+        output: output.clone(),
+        scrutinee: result.clone(),
+        scrutinee_is_borrow_target: false,
+        arms: vec![ResourceMatchArm {
+            pattern: ResourceMatchPattern::Variant(String::from("Result::Ok")),
+            bind_local: None,
+            bind_source_name: None,
+            bind_mode: None,
+            ops: vec![],
+            value: output,
+            span: Span::dummy(),
+        }],
+        span: Span::dummy(),
+    };
+    let ok = resource_check_state_with_result_variant(0, &result);
+    let err = resource_check_state_with_result_variant(1, &result);
+    let unknown = empty_resource_check_state();
+    assert!(op_can_run_on_merged_path_state(
+        &op,
+        &[ok.clone(), ok.clone()]
+    ));
+    assert!(!op_can_run_on_merged_path_state(&op, &[ok, err.clone()]));
+    assert!(!op_can_run_on_merged_path_state(&op, &[err, unknown]));
+}
+
+#[test]
 fn path_alternatives_preserve_call_result_variants_when_budgeting() {
     let result = Place::local(String::from("result"), TypeId(0));
     let alternatives = (0..=MAX_PATH_SENSITIVE_ALTERNATIVES)

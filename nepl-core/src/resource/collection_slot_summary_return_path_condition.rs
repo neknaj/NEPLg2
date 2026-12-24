@@ -72,13 +72,13 @@ pub(super) fn collect_return_path_preconditions(
 }
 
 pub(super) fn translate_return_path_preconditions_for_call(
+    out: &mut Vec<CollectionSlotLifecyclePathPrecondition>,
     engine: &ResourceCheckEngine<'_>,
     args: &[Place],
     params: &[ResourceLocal],
     raw_aliases: &RawCellAddressAliases,
     preconditions: &[CollectionSlotLifecyclePathPrecondition],
-) -> Vec<CollectionSlotLifecyclePathPrecondition> {
-    let mut out = Vec::new();
+) {
     for precondition in preconditions {
         match precondition {
             CollectionSlotLifecyclePathPrecondition::I32Condition { operand, condition } => {
@@ -88,7 +88,7 @@ pub(super) fn translate_return_path_preconditions_for_call(
                     continue;
                 };
                 push_unique_precondition(
-                    &mut out,
+                    out,
                     CollectionSlotLifecyclePathPrecondition::I32Condition {
                         operand,
                         condition: *condition,
@@ -107,7 +107,7 @@ pub(super) fn translate_return_path_preconditions_for_call(
                     continue;
                 };
                 push_unique_precondition(
-                    &mut out,
+                    out,
                     CollectionSlotLifecyclePathPrecondition::I32Relation {
                         left,
                         op: *op,
@@ -117,7 +117,6 @@ pub(super) fn translate_return_path_preconditions_for_call(
             }
         }
     }
-    out
 }
 
 pub(super) fn return_path_preconditions_match_callsite(

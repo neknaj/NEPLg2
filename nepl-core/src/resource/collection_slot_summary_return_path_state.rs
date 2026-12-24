@@ -9,15 +9,17 @@ use super::collection_slot_summary_build_state::CollectionSlotSummaryBuildState;
 use super::collection_slot_summary_build_transform_range::{
     loop_transform_range_certificates, transform_range_certificate_candidate_for_op,
 };
+use super::collection_slot_summary_return_path_condition::translate_return_path_preconditions_for_call;
 use super::collection_slot_summary_return_path_control::{
     branch_return_path_states, match_return_path_states,
 };
 use super::collection_slot_summary_return_path_model::ReturnPathBuildState;
+use super::collection_slot_summary_translate::translate_summary_ops_through_args;
 use super::drop_point_path::ResourceDropPointPath;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_path_state::ResourceCheckState;
 use super::initialized_summary_engine::summary_check_engine;
-use super::model::{ResourceBlockId, ResourceLocal, ResourceOp};
+use super::model::{ResourceBlockId, ResourceCallTarget, ResourceLocal, ResourceOp};
 
 pub(super) fn return_path_states_after_ops(
     engine: &ResourceCheckEngine<'_>,
@@ -42,6 +44,9 @@ fn return_path_states_after_op(
     path: ReturnPathBuildState,
     op: &ResourceOp,
 ) -> Vec<ReturnPathBuildState> {
+    if let Some(paths) = direct_call_return_paths(engine, params, &path, op) {
+        return paths;
+    }
     match op {
         ResourceOp::Branch {
             output,
@@ -156,6 +161,87 @@ fn return_path_states_after_op(
                 .collect()
         }
     }
+}
+
+/// 呼び出し先の要素操作を呼び出し側の引数へ投影する。成功時だけの
+/// 書き込みを失敗経路にも適用しないよう、前提条件と操作を同じ経路から取る。
+fn direct_call_return_paths(
+    engine: &ResourceCheckEngine<'_>,
+    params: &[ResourceLocal],
+    path: &ReturnPathBuildState,
+    op: &ResourceOp,
+) -> Option<Vec<ReturnPathBuildState>> {
+    let ResourceOp::Call {
+        output,
+        target,
+        args,
+        effect,
+        span,
+        ..
+    } = op
+    else {
+        return None;
+    };
+    let ResourceCallTarget::User { name, .. } = target else {
+        return None;
+    };
+    let summary = engine.collection_slot_summaries.get(name)?;
+    if params.is_empty() || !summary.return_paths.iter().any(|p| !p.ops.is_empty()) {
+        return None;
+    }
+    // ローカルな要素だけを操作する呼び出しには通常の経路数制限を適用する。
+    let mut translated = Vec::with_capacity(summary.return_paths.len());
+    for callee_path in &summary.return_paths {
+        let mut ops = Vec::new();
+        translate_summary_ops_through_args(
+            &mut ops,
+            engine,
+            args,
+            params,
+            &path.state.raw_aliases,
+            &callee_path.ops,
+        );
+        translated.push(ops);
+    }
+    if translated.iter().all(Vec::is_empty) {
+        return None;
+    }
+    let mut checked = path.state.clone();
+    let mut path_engine = summary_check_engine(engine);
+    let states = path_engine.check_direct_call_paths(
+        &mut checked.cells,
+        &mut checked.collection_slots,
+        &mut checked.raw_aliases,
+        &checked.function_aliases,
+        &mut checked.pending_reallocs,
+        &mut checked.variant_initializations,
+        output,
+        target,
+        args,
+        effect,
+        *span,
+    )?;
+    let mut out = Vec::new();
+    for (index, state) in states {
+        let callee_path = &summary.return_paths[index];
+        let mut ops = path.ops.clone();
+        ops.append(&mut translated[index]);
+        let mut preconditions = path.preconditions.clone();
+        translate_return_path_preconditions_for_call(
+            &mut preconditions,
+            engine,
+            args,
+            params,
+            &path.state.raw_aliases,
+            &callee_path.preconditions,
+        );
+        out.push(ReturnPathBuildState {
+            state: summary_state_from_check_state(state),
+            preconditions,
+            ops,
+        });
+    }
+    Some(out)
 }
 
 fn checked_summary_states_after_op(

@@ -169373,3 +169373,31 @@ F5nxn registered side-edge sliceでは、F5nxm streaming Copy geometryを`metric
 - 単行文字列の無効なエスケープでは、バックスラッシュに続く Unicode スカラー値を一つ消費する。診断範囲はその文字の末尾までとし、次の文字から解析を再開する。
 - 修正前に Rust の回帰テスト 3 件と Web 版の URL の例で失敗を確認した。修正後は `cargo test --locked -p nepl-core --test lexer` 5 件、`trunk build`、`nodesrc/test_selfhost_lexer_rust_parity.js` 3 例、`nodesrc/cli.js` のエディタテスト 13 件が通過した。出力 JSON も確認した。
 - Node.js 上で Web 版の同一セッションに `https://one`、`https://two`、`https://two` を含むプログラムを順に渡し、生成した Wasm が末尾の空白と次行の `//: 本文` を含む各文字列を返すこと、3 回目だけキャッシュを使うことを確認した。セルフホスト版の実行は未検証である。JSON と HTML のエスケープ処理の問題は残っている。
+
+# 2026-12-24 NEPLg2.1 の前置呼び出しとパイプの型推論
+
+`plan.md` の「型推論」「パイプ演算子」と [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1) に従い、パイプ左辺を右辺の第一引数として検査する。従来は `take read 1` が通る場合も、`read 1 |> take` は左辺の候補を先に確定しようとして失敗した。逆に、`i32` と `bool` のどちらを渡しても `take` が `i32` を返す場合、`%i32 read 1 |> take` が曖昧さを見落とした。
+
+`call_resolution.rs` の `overloaded_argument_expectation` は候補ごとに型を具体化し、確定した結果型と両立する候補に共通する引数型を求める。`prefix_check.rs` と `call_pipe.rs` は、引数が揃った左辺のオーバーロード解決を右辺まで保留する。`add 1 |> add 2 3` のように外側の呼び出しが未完成なら、その引数だけをパイプに渡す。`push` の返す `Result` を後続の `unwrap_ok` が取り出す場合、式全体の `Vec i32` で中間の結果型を制限しない。
+
+`nepl-core/tests/overload.rs` は宣言順を入れ替えた例、曖昧な例、前置呼び出しとパイプの型付き HIR を検査する。`typeannot.rs` の4例は `free` や `push` の効果に合わせて `main` を `%impure` とした。`Vec.push` の Copy 版と Drop 版は `vec_push_storage_checked v item` から型引数を推論する。エラー時に入力の Vec と要素を返す契約は維持した。
+
+セルフホスト版の `match_actual_member.nepl` と `match_arm_environment.nepl` では、引数なしの呼び出し、借用した構造体のフィールド参照、入れ子の match の範囲、四条件の論理積を修正した。これにより `run_selfhost_doctest_check.js` が共通テストの判定まで到達する。
+
+Rust の関数・オーバーロード・パイプ・型注釈の120件と Resource IR の `push_free_closes_stdlib` 3件が通った。`trunk build` 後にエディタ13件、字句解析の比較3例、Rust 版の共通テスト4件とセルフホスト実装の文書テスト2件が通った。全件実行と形式証明は行っていない。
+
+## 残る差異
+
+- セルフホスト版は `tests/compiler/pipe_overload.n.md` の受理3例と、拒否すべき4例目をすべて受理した。`pipeline.nepl` の `selfhost_pipeline_check_loaded_root` から到達する `check/module/orchestrate.nepl` の `selfhost_module_check_item` は、ソース範囲、宣言ヘッダー、バックエンド、ディレクティブを検査する。関数本体の型検査には到達せず、受理3例も呼び出し先が一致した証拠にはならない。
+- `stdlib/alloc/collections/vec/mutation/push.nepl` の文書テストは8件中7件が通った。5件目は `push_or_recover` の成功分岐の `free out` で `resource.collection_slot.range_proof_required` が出る。`ffafb68eb` の処理系と同版のライブラリでも同じ診断を確認した。`symbolic_slot_offset_is_inside_initialized_count` では、追加前の長さを添字に使う要素について、非負性と解放時の初期化済み要素数未満であることなどが必要になる。どの条件の根拠が失われるかは未特定である。
+
+# 2026-12-24 Vec の末尾追加と初期化範囲
+
+`Vec.push` が成功したときは追加前の長さが新しい要素の添字になり、初期化済みの要素数はその添字に 1 を足した値になる。失敗したときは元の長さを保ち、`VecPushRejected` が元の `Vec` と追加できなかった値を返す。これは `stdlib/alloc/collections/vec/mutation/push.nepl` の公開型と、[実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1) の成功時と失敗時の所有者を分ける判断に基づく。`plan.md` はこの所有権移動の詳細を定めていない。
+
+- `initialized.rs` は、`match` で到達できる腕が経路によって異なるときに各経路を別々に検査する。`collection_slot_summary_apply_return_path.rs` と `initialized_call.rs` は条件に合わない経路を除いた後も、元の経路と対応する要素操作を保持する。
+- `collection_slot_summary_return_path_state.rs` は引数に作用する操作と、その操作が実行される前提を一緒に呼び出し元に伝える。戻り値をそのまま返す関数は、要素を変更しない経路でも戻り値の列挙子を伝える。初期化範囲の検査条件は維持した。
+- 容量 1 で要素を 1 個持つ場合は、再確保した領域と引数の領域を同じ場所として指せない。`collection_slot_summary_return_path_value.rs` で列挙子の構築後に長さの関係を記録することで、呼び出し元でも再確保後の破棄範囲を検査できる。以前の要約との混用を防ぐため、検査器の識別子を `resource-summary-proof-v2` に更新した。
+- 拒否例のうち 2 件は `Copy` 型を用いており、非 `Copy` 型の所有状態を追う検査が働かなかった。`resource_ir.rs` で非 `Copy` 型の書き込み、読み出し、解放を該当する操作に応じて明示した。範囲を証明できない移動済み要素と、生きた要素を残した解放の拒否を確認した。
+
+対象を絞った Rust 単体テスト 25 件と、条件を変えた統合テスト 2 組（14 件、13 件、一部重複）が通った。`trunk build` 後のエディター用例は 13 件、Wasm 版での文書テストは `push` 8 件、パイプ 4 件、セルフホスト用の `match` 部品 2 件が通った。追加で、容量 2 の空、容量 3 に 1 要素、容量 1 に 1 要素の各 `Vec` に追加して解放した 3 例で、戻り値はすべて 0 だった。満杯の例を `resource_ir_initialized_check_vec_push_drop_error_rejected_with_full_storage` として残した。実行中のメモリ確保失敗は強制していない。

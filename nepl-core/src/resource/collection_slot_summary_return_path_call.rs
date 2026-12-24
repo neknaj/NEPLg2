@@ -140,23 +140,30 @@ fn collect_return_paths_from_summary(
             &callee_path.return_ranges,
             target_suffix,
         );
-        if translated_ops.is_empty()
+        // 呼び出し結果をそのまま返す場合、要素を操作しない経路でも
+        // 呼び出し側の match でその variant に到達できる。
+        let return_variant = if target_suffix.is_empty() {
+            callee_path.return_variant.clone()
+        } else {
+            None
+        };
+        if return_variant.is_none()
+            && translated_ops.is_empty()
             && return_transfers.is_empty()
             && return_slots.is_empty()
             && return_ranges.is_empty()
         {
             continue;
         }
-        let preconditions = translate_return_path_preconditions_for_call(
+        let mut preconditions = callsite.preconditions.clone();
+        translate_return_path_preconditions_for_call(
+            &mut preconditions,
             engine,
             args,
             params,
             &callsite.state.raw_aliases,
             &callee_path.preconditions,
         );
-        // collection lifecycle を持たない callee path はこの summary では運ばない。
-        // lifecycle fact がある path だけに scalar facts を付随させると、caller 側の
-        // range 証明に必要な条件は残しつつ、scalar-only path の再翻訳を避けられる。
         let i32_scalar_facts = translate_i32_scalar_return_facts_for_call(
             params,
             engine.types,
@@ -170,11 +177,7 @@ fn collect_return_paths_from_summary(
         push_return_path(
             out,
             CollectionSlotLifecycleReturnPath {
-                return_variant: if target_suffix.is_empty() {
-                    callee_path.return_variant.clone()
-                } else {
-                    None
-                },
+                return_variant,
                 preconditions,
                 ops,
                 return_transfers,
@@ -239,7 +242,7 @@ fn collect_legacy_return_path_from_summary(
         out,
         CollectionSlotLifecycleReturnPath {
             return_variant: None,
-            preconditions: Vec::new(),
+            preconditions: callsite.preconditions,
             ops,
             return_transfers,
             return_slots,

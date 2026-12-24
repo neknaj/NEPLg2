@@ -532,6 +532,74 @@ mod tests {
     }
 
     #[test]
+    fn forwarding_preserves_variant_without_slot_updates() {
+        use crate::resource::collection_slot_summary_model::CollectionSlotLifecycleFunctionSummary;
+        use crate::resource::collection_slot_summary_return_path_call::collect_return_paths_from_call_summary;
+        use crate::resource::collection_slot_summary_return_path_model::ReturnPathBuildState;
+        use crate::resource::model::ResourceCallTarget;
+
+        let (types, owned_ty) = types_with_owned_payload();
+        let unchanged = CollectionSlotLifecycleReturnPath {
+            return_variant: Some("Err".to_string()),
+            preconditions: Vec::new(),
+            ops: Vec::new(),
+            return_transfers: Vec::new(),
+            return_slots: Vec::new(),
+            return_ranges: Vec::new(),
+            i32_scalar_facts: Default::default(),
+        };
+        let initialized = CollectionSlotLifecycleReturnPath {
+            return_variant: Some("Ok".to_string()),
+            return_ranges: vec![CollectionSlotLifecycleReturnRange {
+                storage_suffix: Vec::new(),
+                storage_ty: types.i32(),
+                initialized_count: CollectionSlotLifecycleReturnRangeCount::KnownI32 {
+                    value: 1,
+                    ty: types.i32(),
+                },
+                value_ty: owned_ty,
+                element_stride: 4,
+            }],
+            ..unchanged.clone()
+        };
+        let summaries = [CollectionSlotLifecycleFunctionSummary {
+            function: "callee".to_string(),
+            type_params: Vec::new(),
+            ops: Vec::new(),
+            return_transfers: Vec::new(),
+            return_slots: Vec::new(),
+            return_ranges: Vec::new(),
+            return_paths: vec![unchanged, initialized],
+        }];
+        let raw = RawCellAddressReturnSummaryIndex::new(&[]);
+        let scalar = I32ScalarReturnSummaryIndex::new(&[]);
+        let init = RawCellInitializationFunctionSummaryIndex::new(&[]);
+        let slots = CollectionSlotLifecycleFunctionSummaryIndex::new(&summaries);
+        let engine = summary_test_engine(&types, &raw, &scalar, &init, &slots);
+        let mut forwarded = Vec::new();
+        collect_return_paths_from_call_summary(
+            &mut forwarded,
+            &engine,
+            &[],
+            ReturnPathBuildState {
+                state: CollectionSlotSummaryBuildState::new(
+                    &types,
+                    &empty_summary_function(owned_ty),
+                ),
+                preconditions: Vec::new(),
+                ops: Vec::new(),
+            },
+            &[],
+            &ResourceCallTarget::User {
+                name: "callee".to_string(),
+                type_args: Vec::new(),
+            },
+            &[],
+        );
+        assert_eq!(forwarded, summaries[0].return_paths);
+    }
+
+    #[test]
     fn return_path_merge_keeps_range_only_path_as_maybe_live() {
         let (types, owned_ty) = types_with_owned_payload();
         let i32_ty = types.i32();

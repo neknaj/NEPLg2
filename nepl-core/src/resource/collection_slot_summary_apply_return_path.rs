@@ -20,6 +20,7 @@ use super::place_utils::{place_suffix_after_prefix, push_unique_place};
 use super::summary_projection::SummaryProjection;
 
 pub(super) struct CollectionSlotReturnPathState {
+    pub(super) path_index: usize,
     pub(super) cells: CellTable,
     pub(super) collection_slots: CollectionSlotStateTable,
     pub(super) raw_aliases: RawCellAddressAliases,
@@ -80,7 +81,7 @@ impl ResourceCheckEngine<'_> {
         span: crate::span::Span,
     ) -> Vec<CollectionSlotReturnPathState> {
         let mut path_states = Vec::with_capacity(paths.len());
-        for path in paths {
+        for (path_index, path) in paths.iter().enumerate() {
             if !return_path_matches_callsite_variants(
                 self,
                 args,
@@ -136,6 +137,7 @@ impl ResourceCheckEngine<'_> {
                 variants.record_concrete_variant(output, variant);
             }
             path_states.push(CollectionSlotReturnPathState {
+                path_index,
                 cells,
                 collection_slots: slots,
                 raw_aliases: aliases,
@@ -152,10 +154,6 @@ impl ResourceCheckEngine<'_> {
             .iter()
             .map(|state| &state.cells)
             .collect::<Vec<_>>();
-        let path_slots = path_states
-            .iter()
-            .map(|state| &state.collection_slots)
-            .collect::<Vec<_>>();
         let path_aliases = path_states
             .iter()
             .map(|state| &state.raw_aliases)
@@ -166,7 +164,7 @@ impl ResourceCheckEngine<'_> {
             .collect::<Vec<_>>();
         *cells = CellTable::merge_path_refs(&path_cells);
         *collection_slots =
-            merge_collection_slot_return_path_table_refs(output, paths, &path_slots);
+            merge_collection_slot_return_path_table_refs(output, paths, &path_states);
         *raw_aliases = RawCellAddressAliases::merge_path_refs(&path_aliases);
         *variant_initializations =
             PendingVariantRawCellInitializations::merge_path_refs(&path_variants);
@@ -177,11 +175,15 @@ impl ResourceCheckEngine<'_> {
 fn merge_collection_slot_return_path_table_refs(
     output: &Place,
     paths: &[CollectionSlotLifecycleReturnPath],
-    path_tables: &[&CollectionSlotStateTable],
+    states: &[CollectionSlotReturnPathState],
 ) -> CollectionSlotStateTable {
-    let mut merged = CollectionSlotStateTable::merge_path_refs(path_tables);
+    let path_tables = states
+        .iter()
+        .map(|state| &state.collection_slots)
+        .collect::<Vec<_>>();
+    let mut merged = CollectionSlotStateTable::merge_path_refs(&path_tables);
     let mut slots = Vec::new();
-    for table in path_tables {
+    for table in &path_tables {
         for entry in table.entries() {
             push_unique_place(&mut slots, &entry.slot);
         }
@@ -192,8 +194,9 @@ fn merge_collection_slot_return_path_table_refs(
             continue;
         };
         let mut merged_state = None;
-        for (path, table) in paths.iter().zip(path_tables) {
-            let state = table.state(&slot);
+        for checked in states {
+            let path = &paths[checked.path_index];
+            let state = checked.collection_slots.state(&slot);
             let path_does_not_return_slot = matches!(state, CollectionSlotState::Uninitialized)
                 && !return_path_targets_slot(path, &slot_suffix);
             if path_does_not_return_slot {
@@ -283,5 +286,64 @@ fn summary_projection_matches_place_projection(
         (SummaryProjection::Deref, PlaceProjection::Deref) => true,
         (SummaryProjection::StorageOffset(_), PlaceProjection::StorageOffset(_)) => true,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resource::collection_slot_summary_return_model::CollectionSlotLifecycleReturnSlot;
+    use crate::types::TypeId;
+    use alloc::vec;
+
+    #[test]
+    fn filtered_return_paths_keep_slot_coverage_with_their_original_path() {
+        let ty = TypeId(1);
+        let result = Place::local("result".into(), TypeId(2));
+        let slot = result.clone().with_projection(
+            PlaceProjection::EnumPayload {
+                variant: "Ok".into(),
+            },
+            ty,
+        );
+        let err = CollectionSlotLifecycleReturnPath {
+            return_variant: Some("Err".into()),
+            preconditions: vec![],
+            ops: vec![],
+            return_transfers: vec![],
+            return_slots: vec![],
+            return_ranges: vec![],
+            i32_scalar_facts: Default::default(),
+        };
+        let ok = CollectionSlotLifecycleReturnPath {
+            return_variant: Some("Ok".into()),
+            return_slots: vec![CollectionSlotLifecycleReturnSlot {
+                suffix: vec![SummaryProjection::EnumPayload {
+                    variant: "Ok".into(),
+                }],
+                ty,
+                state: CollectionSlotState::Initialized(ty),
+            }],
+            ..err.clone()
+        };
+        let state = |path_index| CollectionSlotReturnPathState {
+            path_index,
+            cells: CellTable::default(),
+            collection_slots: CollectionSlotStateTable::new(),
+            raw_aliases: RawCellAddressAliases::default(),
+            variant_initializations: PendingVariantRawCellInitializations::default(),
+        };
+        // 最初の Ok 経路は呼び出し時の前提条件で除外済み。
+        // Err に Ok のスロットを要求すると、最後の Ok が未初期化扱いになる。
+        let mut initialized = state(2);
+        initialized
+            .collection_slots
+            .set_return_slot_state(&slot, CollectionSlotState::Initialized(ty));
+        let merged = merge_collection_slot_return_path_table_refs(
+            &result,
+            &[ok.clone(), err, ok],
+            &[state(1), initialized],
+        );
+        assert_eq!(merged.state(&slot), CollectionSlotState::Initialized(ty));
     }
 }

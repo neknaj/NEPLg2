@@ -395,7 +395,7 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
 //:     test_report_exit_code shown
 //: ```
 pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \v\item:
-    vec_push_storage_checked<.T> v item
+    vec_push_storage_checked v item
 
 //: ## push
 //: Drop payload を `Vec` の末尾へ owner として追加する
@@ -437,4 +437,4 @@ pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError
 //:     test_report_exit_code shown
 //: ```
 pub fn push <.T: Drop> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \v\item:
-    vec_push_storage_checked<.T> v item
+    vec_push_storage_checked v item

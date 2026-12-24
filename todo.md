@@ -92,3 +92,8 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - typed public import visibility/clause recordを使い、child-first public export tableとwildcard/merge re-export original originを構築する。selective clause、exported/original rename、duplicate namespace、exact/path-map別producerはtypedに扱い、未対応経路をalias/openへ偽装しない
 
 - 接続済みのordered parameter structural ownerとfunction / block / terminator / operation span fieldを前提に、actual HIR-to-Resource producerからResourceLocal name / TypeId / mutable / bare Local PlaceとResourceFunction / ResourceBlock / ResourceTerminator / ResourceOp spanをco-produceし、canonical local-name identity、function name / origin、Rust u32 span上位域のtyped rejection、same-file / containmentを要求しないmulti-file source-policy aggregation provenance、nested ResourceOp topology authorityへ接続する
+
+2026-12-24 NEPLg2.1 の型検査と所有権検査
+
+- セルフホスト版のモジュール検査に関数本体の型検査を接続する。`tests/compiler/pipe_overload.n.md` の先頭3例で選択した定義と型を確認し、4例目の曖昧な呼び出しを拒否する。
+- 型検査と所有権検査の診断で、どの式の型や所有状態が要求と食い違うかを示す。呼び出しが曖昧なときは残った候補とその定義位置を示し、同じ原因から派生する診断を抑える。
