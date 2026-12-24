@@ -77,7 +77,7 @@
 //: struct NonCopyPayload:
 //:     value %i32
 //: fn main %impure fn void i32 \void:
-//:     let _v %Vec NonCopyPayload unwrap_ok new<NonCopyPayload>;
+//:     let _ %Vec NonCopyPayload unwrap_ok new;
 //:     0
 //: ```
 pub fn new <.T: Copy> %fn void Result Vec .T StdErrorKind \void:
@@ -123,7 +123,7 @@ pub fn new <.T: Copy> %fn void Result Vec .T StdErrorKind \void:
 //: struct PlainPayload:
 //:     value %i32
 //: fn main %impure fn void i32 \void:
-//:     let _v %Vec PlainPayload unwrap_ok new<PlainPayload>;
+//:     let _ %Vec PlainPayload unwrap_ok new;
 //:     0
 //: ```
 pub fn new <.T: Drop> %fn void Result Vec .T StdErrorKind \void:
@@ -174,7 +174,7 @@ pub fn new <.T: Drop> %fn void Result Vec .T StdErrorKind \void:
 //: struct NonCopyPayload:
 //:     value %i32
 //: fn main %impure fn void i32 \void:
-//:     let _v %Vec NonCopyPayload unwrap_ok with_capacity<NonCopyPayload> 4;
+//:     let _ %Vec NonCopyPayload unwrap_ok with_capacity 4;
 //:     0
 //: ```
 pub fn with_capacity <.T: Copy> %fn i32 Result Vec .T StdErrorKind \cap:
@@ -225,7 +225,7 @@ pub fn with_capacity <.T: Copy> %fn i32 Result Vec .T StdErrorKind \cap:
 //: struct PlainPayload:
 //:     value %i32
 //: fn main %impure fn void i32 \void:
-//:     let _v %Vec PlainPayload unwrap_ok with_capacity<PlainPayload> 4;
+//:     let _ %Vec PlainPayload unwrap_ok with_capacity 4;
 //:     0
 //: ```
 pub fn with_capacity <.T: Drop> %fn i32 Result Vec .T StdErrorKind \cap:

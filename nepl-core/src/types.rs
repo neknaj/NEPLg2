@@ -2112,15 +2112,14 @@ impl TypeCtx {
         ty: TypeId,
         mapping: &alloc::collections::BTreeMap<TypeId, TypeId>,
     ) -> TypeId {
-        let mut seen = BTreeSet::new();
-        self.substitute_inner(ty, mapping, &mut seen)
+        self.substitute_inner(ty, mapping, &mut BTreeMap::new())
     }
 
     fn substitute_inner(
         &mut self,
         ty: TypeId,
         mapping: &alloc::collections::BTreeMap<TypeId, TypeId>,
-        seen: &mut BTreeSet<TypeId>,
+        memo: &mut BTreeMap<TypeId, TypeId>,
     ) -> TypeId {
         if let Some(target) = mapping.get(&ty) {
             return *target;
@@ -2129,11 +2128,14 @@ impl TypeCtx {
         if let Some(target) = mapping.get(&ty) {
             return *target;
         }
-        if !seen.insert(ty) {
-            return ty;
+        if let Some(&previous) = memo.get(&ty) {
+            return previous;
         }
+        // A recursive edge keeps its existing identity while the parent is
+        // being rebuilt. Later uses of a shared child get its substitution.
+        memo.insert(ty, ty);
         let kind = self.arena[ty.0].clone();
-        match kind {
+        let substituted = match kind {
             TypeKind::Unit
             | TypeKind::I32
             | TypeKind::U8
@@ -2152,7 +2154,7 @@ impl TypeCtx {
                 let mut new_tps = Vec::new();
                 let mut changed = false;
                 for tp in type_params {
-                    let nt = self.substitute_inner(tp, mapping, seen);
+                    let nt = self.substitute_inner(tp, mapping, memo);
                     if nt != tp {
                         changed = true;
                     }
@@ -2161,7 +2163,7 @@ impl TypeCtx {
                 let mut new_vars = Vec::new();
                 for v in variants {
                     let new_payload = v.payload.map(|p| {
-                        let np = self.substitute_inner(p, mapping, seen);
+                        let np = self.substitute_inner(p, mapping, memo);
                         if np != p {
                             changed = true;
                         }
@@ -2191,7 +2193,7 @@ impl TypeCtx {
                 let mut new_tps = Vec::new();
                 let mut changed = false;
                 for tp in type_params {
-                    let nt = self.substitute_inner(tp, mapping, seen);
+                    let nt = self.substitute_inner(tp, mapping, memo);
                     if nt != tp {
                         changed = true;
                     }
@@ -2199,7 +2201,7 @@ impl TypeCtx {
                 }
                 let mut new_fs = Vec::new();
                 for f in fields {
-                    let nf = self.substitute_inner(f, mapping, seen);
+                    let nf = self.substitute_inner(f, mapping, memo);
                     if nf != f {
                         changed = true;
                     }
@@ -2220,7 +2222,7 @@ impl TypeCtx {
                 let mut new_items = Vec::new();
                 let mut changed = false;
                 for item in items {
-                    let ni = self.substitute_inner(item, mapping, seen);
+                    let ni = self.substitute_inner(item, mapping, memo);
                     if ni != item {
                         changed = true;
                     }
@@ -2241,7 +2243,7 @@ impl TypeCtx {
                 let mut new_tps = Vec::new();
                 let mut changed = false;
                 for tp in type_params {
-                    let nt = self.substitute_inner(tp, mapping, seen);
+                    let nt = self.substitute_inner(tp, mapping, memo);
                     if nt != tp {
                         changed = true;
                     }
@@ -2249,13 +2251,13 @@ impl TypeCtx {
                 }
                 let mut new_ps = Vec::new();
                 for p in params {
-                    let np = self.substitute_inner(p, mapping, seen);
+                    let np = self.substitute_inner(p, mapping, memo);
                     if np != p {
                         changed = true;
                     }
                     new_ps.push(np);
                 }
-                let new_r = self.substitute_inner(result, mapping, seen);
+                let new_r = self.substitute_inner(result, mapping, memo);
                 if new_r != result {
                     changed = true;
                 }
@@ -2270,7 +2272,7 @@ impl TypeCtx {
                 let mut new_args = Vec::new();
                 let mut changed = false;
                 for a in args {
-                    let na = self.substitute_inner(a, mapping, seen);
+                    let na = self.substitute_inner(a, mapping, memo);
                     if na != a {
                         changed = true;
                     }
@@ -2279,7 +2281,7 @@ impl TypeCtx {
                 let new_base = self
                     .nominal_apply_base(base)
                     .map(|(_, _, _, base_id)| base_id)
-                    .unwrap_or_else(|| self.substitute_inner(base, mapping, seen));
+                    .unwrap_or_else(|| self.substitute_inner(base, mapping, memo));
                 if new_base != base {
                     changed = true;
                 }
@@ -2291,7 +2293,7 @@ impl TypeCtx {
                 }
             }
             TypeKind::Box(inner) => {
-                let ni = self.substitute_inner(inner, mapping, seen);
+                let ni = self.substitute_inner(inner, mapping, memo);
                 if ni != inner {
                     self.box_ty(ni)
                 } else {
@@ -2299,14 +2301,16 @@ impl TypeCtx {
                 }
             }
             TypeKind::Reference(inner, is_mut) => {
-                let ni = self.substitute_inner(inner, mapping, seen);
+                let ni = self.substitute_inner(inner, mapping, memo);
                 if ni != inner {
                     self.reference(ni, is_mut)
                 } else {
                     ty
                 }
             }
-        }
+        };
+        memo.insert(ty, substituted);
+        substituted
     }
 
     pub fn resolve(&mut self, ty: TypeId) -> TypeId {

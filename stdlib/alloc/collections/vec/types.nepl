@@ -105,10 +105,10 @@ pub struct OwnedBuffer<.T>:
 //:| #import "alloc/collections/vec" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let v %Vec i32 unwrap_ok new<i32>;
+//:     let v %Vec i32 unwrap_ok new;
 //:     let moved %Vec i32 v;
-//:     free<i32> v;
-//:     free<i32> moved;
+//:     free v;
+//:     free moved;
 //:     0
 //: ```
 pub struct Vec<.T>:

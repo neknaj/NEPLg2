@@ -248,7 +248,7 @@ stdout: "test_report name=\"overload_len_for_string_and_vec\" count=2 failed=0\n
 fn size %fn str i32 \s:
     add 1000 1
 
-fn size %fn Vec i32 i32 \vec:
+fn size %impure fn Vec i32 i32 \vec:
     let n %i32 v::len &vec;
     v::free vec;
     n
@@ -290,7 +290,7 @@ fn new %fn void bool \void:
 
 fn main %impure fn void i32 \void:
     let v %Vec i32:
-        %Vec i32 new
+        new
         |> v::push 1 |> uwok
         |> v::push 2 |> uwok
     let n %i32 v::len &v;
@@ -388,7 +388,7 @@ fn new %impure fn void Vec i32 \void:
     %Vec i32 unwrap_ok v::new
 
 fn main %impure fn void i32 \void:
-    let v %Vec i32 %Vec i32 new;
+    let v %Vec i32 new;
     let n %i32 v::len &v;
     v::free v;
     let report:

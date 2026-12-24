@@ -124,7 +124,7 @@ diag_codes: parser.type_expr.invalid
 #target core
 #no_prelude
 
-fn id %T %fn T T \x:
+fn id <T> %fn .T .T \x:
     x
 
 fn main %fn void i32 \void:
@@ -625,7 +625,7 @@ fn main %impure fn void i32 \void:
 ## generics_ascription_mismatch_is_error
 
 neplg2:test[compile_fail]
-diag_codes: type.annotation.mismatch
+diag_code: type.generic_constraint.conflict
 ```neplg2
 
 #entry main
@@ -645,7 +645,7 @@ fn main %fn void i32 \void:
 ## generics_same_type_param_mismatch_is_error
 
 neplg2:test[compile_fail]
-diag_codes: type.overload.no_match, type.return.mismatch
+diag_code: type.generic_constraint.conflict
 ```neplg2
 
 #entry main
@@ -663,7 +663,7 @@ fn main %fn void i32 \void:
 ## generics_enum_payload_mismatch_is_error
 
 neplg2:test[compile_fail]
-diag_codes: type.annotation.mismatch
+diag_code: type.generic_constraint.conflict
 ```neplg2
 
 #entry main
@@ -683,7 +683,7 @@ fn main %fn void i32 \void:
 ## generics_nested_apply_payload_mismatch_is_error
 
 neplg2:test[compile_fail]
-diag_codes: type.annotation.mismatch
+diag_code: type.generic_constraint.conflict
 ```neplg2
 
 #entry main
@@ -706,7 +706,49 @@ fn main %fn void i32 \void:
 ## generics_wrong_arg_count_is_error
 
 neplg2:test[compile_fail]
-diag_codes: type.annotation.mismatch
+diag_code: parser.type_expr.invalid
+```neplg2
+
+#entry main
+#indent 4
+#target core
+#no_prelude
+
+enum Option<.T>:
+    None
+    Some %.T
+
+fn main %fn void i32 \void:
+    let x %(Option i32 bool) Option::None
+    0
+```
+
+## generics_missing_type_argument_points_to_the_type
+
+neplg2:test[compile_fail]
+diag_code: parser.type_expr.invalid
+```neplg2
+
+#entry main
+#indent 4
+#target core
+#no_prelude
+
+enum Option<.T>:
+    None
+    Some %.T
+
+fn main %fn void i32 \void:
+    let x %(Option) Option::None
+    0
+```
+
+## type_arity_determines_where_the_value_expression_begins
+
+`Option` は型引数を一つ取る。`%Option i32` で型注釈が終わるので、後に続く `bool` は値の式の先頭にある識別子として解決する。
+
+neplg2:test[compile_fail]
+diag_code: resolve.identifier.undefined
 ```neplg2
 
 #entry main

@@ -109,8 +109,8 @@ fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32
 //: struct PlainPayload:
 //:     value %i32
 //: fn main %impure fn void i32 \void:
-//:     let v0 %Vec PlainPayload vec_empty<PlainPayload>
-//:     let _v1 %Vec PlainPayload unwrap_ok push v0 (PlainPayload 7)
+//:     let v0 %Vec PlainPayload vec_empty
+//:     let _ unwrap_ok push v0 (PlainPayload 7)
 //:     0
 //: ```
 //:

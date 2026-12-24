@@ -420,8 +420,10 @@ fn two_function_values_instantiate_the_same_declaration_independently() {
 
 #[test]
 fn generic_function_values_require_an_unambiguous_instantiation() {
-    let src = program(r"fn id <.T> %fn .T .T \x: x", "let f @id\n    0");
-    assert_type_error(&src, TypeDiagnosticCode::GenericTypeArgsUnresolved);
+    for body in ["let f @id\n    0", "let f @id\n    f 7", "let f %fn . . @id\n    f 7"] {
+        let src = program(r"fn id <.T> %fn .T .T \x: x", body);
+        assert_type_error(&src, TypeDiagnosticCode::GenericTypeArgsUnresolved);
+    }
 }
 
 #[test]

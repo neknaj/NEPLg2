@@ -178,3 +178,19 @@ fn main %fn void i32 \void:
     let _ t
     0
 ```
+
+## later_statement_cannot_specialize_a_function_value
+
+neplg2:test[compile_fail]
+diag_code: type.generic_call.unresolved_type_args
+```neplg2
+#entry main
+#target core
+#no_prelude
+
+fn id <.T> %fn .T .T \x: x
+
+fn main %fn void i32 \void:
+    let f @id
+    f 7
+```

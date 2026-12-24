@@ -1,5 +1,19 @@
 mod harness;
 
+#[test]
+fn type_substitution_preserves_shared_subexpressions() {
+    use nepl_core::types::TypeCtx;
+    let mut ctx = TypeCtx::new();
+    let elem = ctx.fresh_var(None);
+    let shared = ctx.reference(elem, false);
+    let pair = ctx.tuple(vec![shared, shared]);
+    let concrete = ctx.i32();
+    let r = ctx.reference(concrete, false);
+    let expected = ctx.tuple(vec![r, r]);
+    let actual = ctx.substitute(pair, &[(elem, concrete)].into());
+    assert!(ctx.same_type(actual, expected), "{}", ctx.type_to_string(actual));
+}
+
 use harness::run_main_i32;
 use nepl_core::diagnostic::{Diagnostic, Severity};
 use nepl_core::diagnostic_codes::{DiagnosticCode, ParserDiagnosticCode, TypeDiagnosticCode};
@@ -231,3 +245,50 @@ fn underscore_is_reserved_outside_binding_positions() {
 
 #[path = "type_labels/nested_functions.rs"]
 mod nested_functions;
+
+#[test]
+fn grouped_type_arguments_report_the_exact_missing_or_extra_position() {
+    for (annotation, offender, message) in [
+        ("%(Maybe)", ")", "needs 1 type argument, found 0"),
+        ("%(Duo i32)", ")", "needs 2 type arguments, found 1"),
+        ("%(Maybe i32 bool)", "bool", "unexpected input"),
+        ("%(Maybe i32 (Duo bool i32))", "(", "unexpected input"),
+    ] {
+        let src = program(TYPES, &format!("let v {annotation} Maybe::None\n    0"));
+        let ds = errors(&src);
+        let d = ds
+            .iter()
+            .find(|d| d.code == DiagnosticCode::Parser(ParserDiagnosticCode::TypeExprInvalid))
+            .unwrap_or_else(|| panic!("{src}\n{ds:?}"));
+        assert!(d.message.contains(message), "{d:?}");
+        let expected_at = src.find(annotation).unwrap() + annotation.rfind(offender).unwrap();
+        assert_eq!(d.primary.span.start as usize, expected_at, "{d:?}");
+        assert!(!d.secondary.is_empty() && !d.helps.is_empty(), "{d:?}");
+    }
+}
+
+#[test]
+fn the_identifier_after_an_ungrouped_type_begins_the_value() {
+    let defs = format!("{TYPES}\nfn make %fn i32 Maybe i32 \\x: Maybe::Some x");
+    let src = program(
+        &defs,
+        r"let v %Maybe i32 make 8
+    match v:
+        Maybe::Some x: x
+        Maybe::None: 0",
+    );
+    assert_eq!(run_main_i32(&src), 8);
+}
+
+#[test]
+fn a_shadowed_struct_value_keeps_its_own_field_projection() {
+    let src = program(
+        r"struct Number:
+    value %i32",
+        r"let x Number 11
+    block:
+        let x Number 7
+        x.value",
+    );
+    assert_eq!(run_main_i32(&src), 7);
+}

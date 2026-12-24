@@ -99,4 +99,4 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - 処理系を直すたびに、標準ライブラリ、セルフホスト版、用例に残る回避策を同じ変更の範囲で調べる。対象のバグを再現する例を残し、選択した定義、型、実行結果、所有権検査を照合して、不要になった迂回だけを取り除く。型を確定するための情報や公開契約を示す注釈は残す。
 - `plan.md` の「処理」に従い、非 `mut` の `let` の前方参照で初期化が一度だけ行われることを確かめる。`tests/compiler/shadowing.n.md` の停止中の例を復帰させ、循環参照や `let mut` は診断する。
 - セルフホスト版で `tests/compiler/nested_generics.n.md` の正しい第1例を受理し、第3、4、8、10〜13例を拒否する。第2例の拒否理由と、受理例での型および値の参照先も調べる。
-- `tests/compiler/generics.n.md` の型パラメータと型引数の個数に関する診断、`tests/compiler/overload.n.md` の型注釈付きブロック、パイプ、所有者を含む組の4例を、仕様と照らし合わせて修正する。
+- セルフホスト版で `tests/compiler/pipe_overload.n.md` の第5〜7例を受理し、第8例を拒否する際に診断の理由を照合する。`tests/compiler/type_wildcards.n.md` の第5例を受理し、第2、3、6、7、9例を拒否する。

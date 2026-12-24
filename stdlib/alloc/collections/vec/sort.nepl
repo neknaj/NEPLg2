@@ -66,14 +66,15 @@
 //:| #import "core/traits/ord" as *
 //:| #import "core/result" as *
 //:| #import "core/field" as *
+//:| #import "core/math/i32/compare" as *
 //: struct NonCopyOrd:
 //:     value %i32
 //: impl Ord for NonCopyOrd:
 //:     fn lt %fn NonCopyOrd fn NonCopyOrd bool \a\b:
 //:         lt get a "value" get b "value"
 //: fn main %impure fn void i32 \void:
-//:     let v0 %Vec NonCopyOrd unwrap_ok new<NonCopyOrd>;
-//:     sort<NonCopyOrd> &v0;
+//:     let v0 %Vec NonCopyOrd vec_empty;
+//:     sort &v0;
 //:     0
 //: ```
 

@@ -124,48 +124,17 @@ impl<'a> BlockChecker<'a> {
         entry: &StackEntry,
         user_arg_idx: usize,
         expected_result: Option<TypeId>,
-    ) -> Option<(TypeId, bool)> {
+    ) -> Option<TypeId> {
         let HirExprKind::Var(name) = &entry.expr.kind else {
             return None;
         };
-        let signatures = self
-            .env
-            .lookup_all_callables(name)
+        // Captures become parameters only after all source calls have been resolved.
+        let signatures = self.lookup_callable_apply_bindings(name, false, entry.expr.span)
+            .bindings
             .into_iter()
-            .filter_map(|binding| match binding.kind {
-                BindingKind::Func { arity, .. } if user_arg_idx < arity => {
-                    Some((binding.ty, arity))
-                }
-                _ => None,
-            })
+            .map(|binding| binding.ty)
             .collect::<Vec<_>>();
-        let concrete_result = expected_result.filter(|ty| self.is_concrete_type(*ty));
-        let mut expected = None;
-        let mut refined = false;
-        for (signature, arity) in signatures {
-            let (ty, _, _) = self.ctx.instantiate(signature);
-            let TypeKind::Function { params, result, .. } = self.ctx.get(ty) else {
-                continue;
-            };
-            let param_idx = params.len().checked_sub(arity)? + user_arg_idx;
-            let input = params[param_idx];
-            if let Some(target) = concrete_result {
-                let before = self.ctx.snapshot_type_var_bindings(input);
-                let checkpoint = self.ctx.checkpoint();
-                if self.ctx.unify(result, target).is_err() {
-                    self.ctx.rollback(checkpoint);
-                    continue;
-                }
-                self.ctx.commit(checkpoint);
-                refined |= before != self.ctx.snapshot_type_var_bindings(input);
-            }
-            let input = self.ctx.resolve_id(input);
-            expected = Some(match expected {
-                Some(current) => self.merge_expected_argument_type(current, input)?,
-                None => input,
-            });
-        }
-        expected.map(|input| (input, refined))
+        self.project_argument_type(&signatures, user_arg_idx, expected_result, &[], None)
     }
 
     pub(super) fn merge_expected_argument_type(
@@ -265,6 +234,16 @@ impl<'a> BlockChecker<'a> {
         inner_args_to_take: usize,
         expected: Option<TypeExpectation>,
     ) -> Option<TypeId> {
+        if let Some(expectation) = expected {
+            let base = expectation.base_depth();
+            if base >= min_func_pos && base + 1 < inner_pos {
+                if let Some(input) =
+                    self.prefix_chain_input(stack, base, inner_pos, expectation.target())
+                {
+                    return Some(input);
+                }
+            }
+        }
         for j in (min_func_pos..inner_pos).rev() {
             if self.is_unresolved_overloaded_callable_entry(&stack[j]) {
                 if inner_pos < j + 1 {
@@ -274,9 +253,7 @@ impl<'a> BlockChecker<'a> {
                 let expected_result = expected
                     .filter(|expectation| expectation.base_depth() == j)
                     .map(|expectation| expectation.target());
-                return self
-                    .overloaded_argument_expectation(&stack[j], user_arg_idx, expected_result)
-                    .map(|(input, _)| input);
+                return self.overloaded_argument_expectation(&stack[j], user_arg_idx, expected_result);
             }
             if !stack[j].auto_call {
                 continue;
@@ -362,9 +339,7 @@ impl<'a> BlockChecker<'a> {
                     continue;
                 }
                 let user_arg_idx = inner_pos - (j + 1);
-                return self
-                    .overloaded_argument_expectation(&stack[j], user_arg_idx, None)
-                    .map(|(input, _)| input);
+                return self.overloaded_argument_expectation(&stack[j], user_arg_idx, None);
             }
             if !stack[j].auto_call {
                 continue;

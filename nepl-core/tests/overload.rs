@@ -1,4 +1,6 @@
 mod harness;
+#[path = "overload/pipe_chain.rs"]
+mod pipe_chain;
 use harness::run_main_i32;
 use nepl_core::diagnostic::Severity;
 use nepl_core::diagnostic_codes::{DiagnosticCode, TypeDiagnosticCode};

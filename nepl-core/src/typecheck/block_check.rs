@@ -314,8 +314,20 @@ impl<'a> BlockChecker<'a> {
                     } else {
                         None
                     };
+                    let diagnostics_start = self.diagnostics.len();
                     match self.check_prefix(expr, base_depth, &mut stack, expected_stmt_ty) {
                         Some((typed, dropped_from_prefix)) => {
+                            // A later use of the binding cannot specialize a
+                            // generic call or function value in its initializer.
+                            if let HirExprKind::Let { value, .. } = &typed.kind {
+                                if !self.diagnostics[diagnostics_start..].iter().any(|d| {
+                                    d.severity == crate::diagnostic::Severity::Error
+                                }) {
+                                    super::hir_finalize::unresolved_generic_call_type_arg_diagnostics_in_expr(
+                                        self.ctx, value, &[], &mut self.diagnostics,
+                                    );
+                                }
+                            }
                             let is_last_expr = Some(idx) == last_expr_idx;
                             let mut drop_result = !is_last_expr;
                             if matches!(stmt, Stmt::ExprSemi(_, _)) {

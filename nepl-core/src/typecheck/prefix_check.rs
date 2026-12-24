@@ -627,6 +627,7 @@ impl<'a> BlockChecker<'a> {
         let mut dropped = false;
         let mut last_expr: Option<HirExpr> = None;
         let mut pipe_pending: Option<Vec<StackEntry>> = None;
+        let mut pipe_inputs = None;
         let last_pipe = expr
             .items
             .iter()
@@ -1035,9 +1036,7 @@ impl<'a> BlockChecker<'a> {
                                         auto_call: !*forced_value,
                                     });
                                     last_expr = Some(stack.last().unwrap().expr.clone());
-                                    continue;
-                                }
-                                if !bindings.is_empty() {
+                                } else if !bindings.is_empty() {
                                     let call_name = if qualified_bindings.is_some() {
                                         id.name.clone()
                                     } else {
@@ -1729,6 +1728,7 @@ impl<'a> BlockChecker<'a> {
                                         HirExprKind::LiteralI32(val) => self.resolve_field_access(
                                             obj.ty,
                                             FieldIdx::Index(*val as usize),
+                                            field_accessor,
                                             *sp,
                                         ),
                                         HirExprKind::LiteralStr(sid) => {
@@ -1736,6 +1736,7 @@ impl<'a> BlockChecker<'a> {
                                             self.resolve_field_access(
                                                 obj.ty,
                                                 FieldIdx::Name(name),
+                                                field_accessor,
                                                 *sp,
                                             )
                                         }
@@ -1786,6 +1787,7 @@ impl<'a> BlockChecker<'a> {
                                         HirExprKind::LiteralI32(val) => self.resolve_field_access(
                                             base_ty,
                                             FieldIdx::Index(*val as usize),
+                                            field_accessor,
                                             *sp,
                                         ),
                                         HirExprKind::LiteralStr(sid) => {
@@ -1793,6 +1795,7 @@ impl<'a> BlockChecker<'a> {
                                             self.resolve_field_access(
                                                 base_ty,
                                                 FieldIdx::Name(name),
+                                                field_accessor,
                                                 *sp,
                                             )
                                         }
@@ -1832,6 +1835,7 @@ impl<'a> BlockChecker<'a> {
                                         HirExprKind::LiteralI32(v) => self.resolve_field_access(
                                             obj.ty,
                                             FieldIdx::Index(*v as usize),
+                                            field_accessor,
                                             *sp,
                                         ),
                                         HirExprKind::LiteralStr(sid) => {
@@ -1839,6 +1843,7 @@ impl<'a> BlockChecker<'a> {
                                             self.resolve_field_access(
                                                 obj.ty,
                                                 FieldIdx::Name(name),
+                                                field_accessor,
                                                 *sp,
                                             )
                                         }
@@ -2087,6 +2092,12 @@ impl<'a> BlockChecker<'a> {
                         continue;
                     }
                     let pending = stack.drain(pipe_base..).collect::<Vec<_>>();
+                    if pipe_inputs.is_none() {
+                        let expected = pending_ascription
+                            .filter(|expectation| expectation.base_depth() == pipe_base)
+                            .map(|expectation| expectation.target());
+                        pipe_inputs = Some(self.pipe_input_types(&expr.items[idx..], expected));
+                    }
                     last_expr = pending.last().map(|se| se.expr.clone());
                     pipe_pending = Some(pending);
                 }
@@ -2108,6 +2119,7 @@ impl<'a> BlockChecker<'a> {
                                     })
                                     .map(|expectation| expectation.target()),
                                 last_pipe.is_some_and(|pipe| pipe < idx),
+                                pipe_inputs.as_mut().and_then(Vec::pop).flatten(),
                             ) else {
                                 self.diagnostics.push(type_error(
                                     TypeDiagnosticCode::PipeInvalid,

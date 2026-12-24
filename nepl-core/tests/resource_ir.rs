@@ -14140,11 +14140,11 @@ fn typecheck_allows_owner_backed_aggregate_scalar_metadata_field_projection() {
 #entry main
 #indent 4
 #target std
-#import "alloc/collections/vec" as *
+#import "alloc/collections/stack" as *
 #import "core/field" as field
 
-fn vec_len_from_ref <(&Vec<i32>)->i32> (v):
-    *field::get_ref v "len"
+fn stack_len_from_ref %fn &Stack i32 i32 \s:
+    *field::get_ref s "len"
 
 fn main <()->i32> ():
     0
@@ -26747,6 +26747,30 @@ fn main <()->i32> ():
 }
 
 #[test]
+fn resource_ir_rejects_a_second_move_from_the_same_tuple_field() {
+    let source = r#"
+#entry main
+#indent 4
+#target core
+#import "alloc/collections/vec" as v
+#import "core/field" as *
+#import "core/result" as *
+
+fn main %impure fn void i32 \void:
+    let xs %Vec i32 unwrap_ok v::new;
+    let pair Tuple:
+        xs
+        0
+    let first %Vec i32 get pair 0;
+    let second %Vec i32 get pair 0;
+    v::free first;
+    v::free second;
+    0
+"#;
+    assert_compile_resource_source_reports_code(source, CompileTarget::Wasm, "resource.cell.moved");
+}
+
+#[test]
 fn resource_ir_cell_check_moves_numeric_tuple_fields_independently() {
     let source = r#"
 #entry main
@@ -26757,27 +26781,30 @@ fn resource_ir_cell_check_moves_numeric_tuple_fields_independently() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn pair_with_empty <.T> <(Vec<.T>)->Result<.Pair, StdErrorKind>> (left):
-    let right <Vec<.T>> uwok v::new<.T>;
-    Result::Ok<.Pair, StdErrorKind> Tuple:
+fn pair_with_empty <.T: Copy> %fn Vec .T Result .Pair StdErrorKind \left:
+    let right %Vec .T uwok v::new;
+    Result::Ok Tuple:
         left
         right
 
-fn main <()*>i32> ():
-    let xs <Vec<i32>>:
-        v::new<i32>
+fn main %impure fn void i32 \void:
+    let xs %Vec i32:
+        v::new
         |> uwok
-        |> v::push<i32> 1 |> uwok
-    let parts unwrap_ok pair_with_empty<i32> xs;
-    let evens <Vec<i32>> get parts 0;
-    let rest <Vec<i32>> get parts 1;
-    let n <i32> v::len<i32> &evens;
-    v::free<i32> evens;
-    v::free<i32> rest;
+        |> v::push 1 |> uwok
+    let parts unwrap_ok pair_with_empty xs;
+    let evens %Vec i32 get parts 0;
+    let rest %Vec i32 get parts 1;
+    let n %i32 v::len &evens;
+    v::free evens;
+    v::free rest;
     if eq n 1 1 0
 "#;
 
-    let (module, types) = typecheck_resource_source(source);
+    let (module, mut types) = typecheck_resource_source(source);
+    let (module, unresolved) =
+        nepl_core::monomorphize::monomorphize(&mut types, module).into_parts();
+    assert!(unresolved.is_empty(), "unresolved trait calls: {unresolved:#?}");
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_initialized_moves(&resource, &types);
     let main_diagnostics = report
@@ -26786,7 +26813,7 @@ fn main <()*>i32> ():
         .filter(|diagnostic| {
             matches!(
                 diagnostic,
-                ResourceCheckDiagnostic::CellUnavailable { function, .. } if function == "main"
+                ResourceCheckDiagnostic::CellUnavailable { function, .. } if function == "main" || function.starts_with("main__")
             )
         })
         .collect::<Vec<_>>();

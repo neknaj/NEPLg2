@@ -181,7 +181,7 @@ fn unresolved_generic_call_type_arg_diagnostics_in_block(
     }
 }
 
-fn unresolved_generic_call_type_arg_diagnostics_in_expr(
+pub(super) fn unresolved_generic_call_type_arg_diagnostics_in_expr(
     ctx: &TypeCtx,
     expr: &HirExpr,
     allowed: &[TypeId],

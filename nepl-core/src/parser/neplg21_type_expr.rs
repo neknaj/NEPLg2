@@ -1,4 +1,5 @@
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -102,7 +103,22 @@ impl Parser {
                 if arity > 0 {
                     let base = ty.with_span(name_span);
                     let mut args = Vec::new();
-                    for _ in 0..arity {
+                    for index in 0..arity {
+                        if matches!(
+                            self.peek_kind(),
+                            None | Some(TokenKind::RParen | TokenKind::Newline | TokenKind::Dedent
+                                | TokenKind::Semicolon | TokenKind::Eof)
+                        ) {
+                            let span = self.peek_span().unwrap_or(name_span);
+                            let noun = if arity == 1 { "argument" } else { "arguments" };
+                            let error = self.error_with_code(
+                                DiagnosticCode::Parser(ParserDiagnosticCode::TypeExprInvalid),
+                                format!("`{name}` needs {arity} type {noun}, found {index}"),
+                                span,
+                            ).with_secondary_label(name_span, Some("the type application starts here".into())).with_help("supply the missing type or write `.` if the expression determines it");
+                            self.diagnostics.push(error);
+                            return None;
+                        }
                         args.push(self.parse_neplg21_type_expr()?);
                     }
                     ty = TypeExpr::Apply(Box::new(base), args);
@@ -124,6 +140,11 @@ impl Parser {
                     })
                 } else {
                     let inner = self.parse_neplg21_type_expr()?;
+                    if let TypeExpr::Apply(base, args) = inner.as_unspanned() {
+                        if let TypeExpr::Named(name) = base.as_unspanned() {
+                            self.reject_extra_type_arguments(name, args.len(), inner.span());
+                        }
+                    }
                     self.expect(&TokenKind::RParen)?;
                     Some(Neplg21ParsedType {
                         ty: inner,
@@ -197,6 +218,38 @@ impl Parser {
                 result: Box::new(other),
                 effect,
             },
+        }
+    }
+
+    /// Only parentheses delimit the end of a type unambiguously. After an
+    /// ungrouped annotation the next identifier can start a value expression.
+    fn reject_extra_type_arguments(&mut self, name: &str, arity: usize, complete: Span) {
+        let mut depth = 0usize;
+        let mut offset = 0;
+        loop {
+            match self.peek_kind_at(offset) {
+                Some(TokenKind::RParen) if depth == 0 => break,
+                Some(TokenKind::RParen) => depth -= 1,
+                Some(TokenKind::LParen) => depth += 1,
+                None | Some(TokenKind::Newline | TokenKind::Dedent | TokenKind::Semicolon | TokenKind::Eof) => return,
+                _ => {}
+            }
+            offset += 1;
+        }
+        if offset == 0 {
+            return;
+        }
+        let unexpected = self.peek_span().unwrap_or(complete);
+        let noun = if arity == 1 { "argument" } else { "arguments" };
+        let error = self.error_with_code(
+            DiagnosticCode::Parser(ParserDiagnosticCode::TypeExprInvalid),
+            format!("unexpected input after the {arity} type {noun} of `{name}`"),
+            unexpected,
+        ).with_secondary_label(complete, Some("this type is complete".into()))
+         .with_help("close the parentheses after the last type argument");
+        self.diagnostics.push(error);
+        for _ in 0..offset {
+            self.next();
         }
     }
 

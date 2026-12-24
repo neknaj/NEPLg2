@@ -45,9 +45,9 @@ pub struct Stack<.T>:
 //: #import "alloc/diag/error" as *
 //: #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let s %Stack i32 unwrap_ok new<i32>;
+//:     let s %Stack i32 unwrap_ok new;
 //:     let d0 %Diag diag_out_of_memory;
-//:     let error_payload %StackPushError i32 StackPushError<i32> s d0;
+//:     let error_payload %StackPushError i32 StackPushError s d0;
 //:     0
 //: ```
 pub struct StackPushError<.T>:
@@ -69,9 +69,9 @@ pub struct StackPushError<.T>:
 //: #import "alloc/diag/error" as *
 //: #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let s %Stack i32 unwrap_ok new<i32>;
+//:     let s %Stack i32 unwrap_ok new;
 //:     let d0 %Diag diag_out_of_memory;
-//:     let error_payload %StackPushError i32 StackPushError<i32> s d0;
+//:     let error_payload %StackPushError i32 StackPushError s d0;
 //:     0
 //: ```
 pub fn stack_push_error_diag <.T> %fn &StackPushError .T Diag \e:
@@ -95,9 +95,9 @@ pub fn stack_push_error_diag <.T> %fn &StackPushError .T Diag \e:
 //: #import "alloc/diag/error" as *
 //: #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let s %Stack i32 unwrap_ok new<i32>;
+//:     let s %Stack i32 unwrap_ok new;
 //:     let d0 %Diag diag_out_of_memory;
-//:     let error_payload %StackPushError i32 StackPushError<i32> s d0;
+//:     let error_payload %StackPushError i32 StackPushError s d0;
 //:     0
 //: ```
 pub fn stack_push_error_stack <.T: Copy> %fn StackPushError .T Stack .T \e:

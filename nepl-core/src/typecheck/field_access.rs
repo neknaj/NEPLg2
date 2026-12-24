@@ -13,7 +13,7 @@ use crate::types::{TypeId, TypeKind};
 use super::copy_capability::target_contains_owner_backed_aggregate;
 use super::diagnostics::type_error;
 use super::model::RestrictedStructConstructor;
-use super::{BlockChecker, FieldIdx};
+use super::{BlockChecker, FieldAccessorKind, FieldIdx};
 
 impl<'a> BlockChecker<'a> {
     pub(super) fn restricted_struct_field_access_error(
@@ -21,6 +21,7 @@ impl<'a> BlockChecker<'a> {
         base_ty: TypeId,
         field_ty: TypeId,
         idx: &FieldIdx,
+        accessor: FieldAccessorKind,
         span: Span,
     ) -> Option<(TypeDiagnosticCode, &'static str)> {
         if let Some(restricted) = self.restricted_struct_constructor_for_field_access(base_ty) {
@@ -36,7 +37,13 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
-        if self.owner_backed_aggregate_field_projection_restricted(field_ty, span) {
+        // A numeric tuple move transfers an entire element. Resource IR
+        // tracks its TupleField independently. A struct field can expose an
+        // implementation detail, including the storage of a collection.
+        let tuple_move = accessor == FieldAccessorKind::Get
+            && matches!(idx, FieldIdx::Index(_))
+            && matches!(self.ctx.get(self.ctx.resolve_id(base_ty)), TypeKind::Tuple { .. });
+        if !tuple_move && self.owner_backed_aggregate_field_projection_restricted(field_ty, span) {
             return Some((
                 TypeDiagnosticCode::OwnerAggregateFieldAccessRestricted,
                 "owner-backed aggregate fields are restricted to compiler memory boundary",
@@ -133,15 +140,17 @@ impl<'a> BlockChecker<'a> {
         &mut self,
         base_ty: TypeId,
         idx: FieldIdx,
+        accessor: FieldAccessorKind,
         span: Span,
     ) -> Option<(TypeId, usize)> {
-        self.resolve_field_access_with_mode(base_ty, idx, span, true)
+        self.resolve_field_access_with_mode(base_ty, idx, accessor, span, true)
     }
 
     pub(super) fn resolve_field_access_with_mode(
         &mut self,
         base_ty: TypeId,
         idx: FieldIdx,
+        accessor: FieldAccessorKind,
         span: Span,
         emit_diagnostics: bool,
     ) -> Option<(TypeId, usize)> {
@@ -433,6 +442,7 @@ impl<'a> BlockChecker<'a> {
                 resolved_ty,
                 field_ty,
                 &requested_idx,
+                accessor,
                 span,
             ) {
                 if emit_diagnostics {

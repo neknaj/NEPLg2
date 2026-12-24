@@ -49,62 +49,15 @@ impl<'a> BlockChecker<'a> {
         &mut self,
         entry: &StackEntry,
         expected_result: Option<TypeId>,
-    ) -> Option<(TypeId, bool)> {
+    ) -> Option<TypeId> {
         if self.is_unresolved_overloaded_callable_entry(entry) {
             return self.overloaded_argument_expectation(entry, 0, expected_result);
         }
-        let Some((params, result, _effect)) = self.function_signature_for_entry(entry) else {
-            return None;
-        };
-        let total_arity = params.len();
+        let (params, result, effect) = self.function_signature_for_entry(entry)?;
         let arity = self.user_visible_arity(&entry.expr, &params);
-        if arity == 0 {
-            return None;
-        }
-        let capture_len = total_arity.saturating_sub(arity);
-        let arg_idx = capture_len;
-        if arg_idx >= total_arity {
-            return None;
-        }
-        // A pipe target can be generic in the same way as a normal outer
-        // consumer. The final chain expectation is useful for the left segment
-        // only when solving the target result also binds variables that appear
-        // in the target input. Unresolved overload placeholders have unrelated
-        // fresh input/result variables, so they must fall back to the explicit
-        // chain expectation instead of replacing it with an unconstrained input.
-        let input_before_expected = self.ctx.snapshot_type_var_bindings(params[arg_idx]);
-        let mut refined_input_by_expected = false;
-        if let Some(expected_result) = expected_result {
-            let checkpoint = self.ctx.checkpoint();
-            if self.ctx.unify(result, expected_result).is_ok() {
-                let input_after_expected = self.ctx.snapshot_type_var_bindings(params[arg_idx]);
-                refined_input_by_expected = input_after_expected != input_before_expected;
-                self.ctx.commit(checkpoint);
-            } else {
-                self.ctx.rollback(checkpoint);
-            }
-        }
-        Some((
-            self.ctx.resolve_id(params[arg_idx]),
-            refined_input_by_expected,
-        ))
-    }
-
-    fn expected_result_can_stand_for_pipe_input(
-        &mut self,
-        target_input: TypeId,
-        expected_result: TypeId,
-    ) -> bool {
-        if matches!(
-            self.ctx.get(self.ctx.resolve_id(target_input)),
-            TypeKind::Var(var) if var.binding.is_none()
-        ) {
-            return false;
-        }
-        let checkpoint = self.ctx.checkpoint();
-        let compatible = self.ctx.unify(target_input, expected_result).is_ok();
-        self.ctx.rollback(checkpoint);
-        compatible
+        let index = params.len().checked_sub(arity)?;
+        let ty = self.ctx.function(Vec::new(), params, result, effect);
+        self.project_argument_type(&[ty], index, expected_result, &[], None)
     }
 
     pub(super) fn reduce_pipe_pending_segment_with_target(
@@ -113,6 +66,7 @@ impl<'a> BlockChecker<'a> {
         target: &StackEntry,
         fallback_expected: Option<TypeId>,
         final_target: bool,
+        projected: Option<TypeId>,
     ) -> Option<StackEntry> {
         if pending.is_empty() {
             return None;
@@ -121,17 +75,7 @@ impl<'a> BlockChecker<'a> {
         // even when the chain returns Vec<T>. Only the final target is required
         // to produce the chain's result type.
         let target_result = fallback_expected.filter(|_| final_target);
-        let target_input = self.pipe_target_input_type(target, target_result);
-        let expected_input = target_input.and_then(|(target_input, refined_by_expected)| {
-            if refined_by_expected || self.is_concrete_type(target_input) {
-                return Some(target_input);
-            }
-            fallback_expected
-                .filter(|expected| {
-                    self.expected_result_can_stand_for_pipe_input(target_input, *expected)
-                })
-                .map(|t| self.ctx.resolve_id(t))
-        });
+        let expected_input = projected.or_else(|| self.pipe_target_input_type(target, target_result));
         let mut open_calls = Vec::new();
         for (i, entry) in pending.iter().enumerate() {
             let rty = self.ctx.resolve_id(entry.ty);

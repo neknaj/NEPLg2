@@ -56,7 +56,7 @@ impl<'a> BlockChecker<'a> {
             obj.ty
         };
         let Some((f_ty, offset)) =
-            self.resolve_field_access_with_mode(access_base_ty, f_idx, span, true)
+            self.resolve_field_access(access_base_ty, f_idx, field_accessor, span)
         else {
             return FieldAccessorApplyResult::NotHandled;
         };

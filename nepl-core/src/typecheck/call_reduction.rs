@@ -13,7 +13,7 @@ use crate::types::{TypeId, TypeKind};
 
 use super::diagnostics::type_error;
 use super::type_expectation::TypeExpectation;
-use super::{BlockChecker, CoreIntrinsicKind, FieldIdx, StackEntry};
+use super::{BlockChecker, CoreIntrinsicKind, FieldAccessorKind, FieldIdx, StackEntry};
 
 fn call_reduction_dump_enabled() -> bool {
     #[cfg(target_os = "none")]
@@ -333,7 +333,7 @@ impl<'a> BlockChecker<'a> {
 
         let mut current = HirExpr {
             ty: base_binding.ty,
-            kind: HirExprKind::Var(base_name.to_string()),
+            kind: HirExprKind::Var(base_binding.hir_name().to_string()),
             span: id.span,
         };
         let mut current_ty = base_binding.ty;
@@ -342,6 +342,7 @@ impl<'a> BlockChecker<'a> {
             let (field_ty, offset) = self.resolve_field_access(
                 current_ty,
                 FieldIdx::Name(field_name.to_string()),
+                FieldAccessorKind::Get,
                 id.span,
             )?;
             let addr_expr = if offset == 0 {
