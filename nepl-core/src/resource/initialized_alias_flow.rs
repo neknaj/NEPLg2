@@ -44,8 +44,10 @@ impl FunctionSummary for RawCellAddressReturnSummary {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct RawCellAddressReturnAlias {
+    /// 一部の経路でのみ成立する別名は、呼び出し元で初期化を証明する根拠に使えない。
+    pub(super) conditional: bool,
     pub(super) parameter_index: usize,
     pub(super) parameter_projection: Vec<PlaceProjection>,
     pub(super) parameter_ty: TypeId,
@@ -150,10 +152,12 @@ pub(super) fn compute_raw_cell_address_return_summaries_with_recomputations(
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
     while let Some(function_index) = worklist.try_pop()? {
         let function = &module.functions[function_index];
+        let started = super::timing::ResourceFunctionTimer::start();
         let summary = {
             let summary_index = summary_name_index.as_summary_index(&summaries);
             function_raw_cell_address_return_summary(function, &summary_index, types)
         };
+        started.log("raw_alias_summary", function);
         if update_raw_cell_address_return_summary(&mut summaries, &mut summary_name_index, summary)
         {
             worklist.notify_changed(function_index);
@@ -238,8 +242,10 @@ fn type_can_seed_raw_alias_summary_value(types: &TypeCtx, ty: TypeId) -> bool {
 fn update_raw_cell_address_return_summary(
     summaries: &mut Vec<RawCellAddressReturnSummary>,
     summary_name_index: &mut SummaryNameIndex,
-    summary: RawCellAddressReturnSummary,
+    mut summary: RawCellAddressReturnSummary,
 ) -> bool {
+    // 同じ別名の集合は、分岐や再帰呼び出しの走査順によらず同じ要約を表す。
+    summary.aliases.sort_unstable();
     let has_aliases = !summary.aliases.is_empty();
     let function = summary.function.clone();
     let position = summary_name_index.position(&function);
@@ -288,6 +294,7 @@ fn widen_raw_cell_address_return_summary(
             widen_raw_cell_address_return_alias(existing_alias, &alias),
         );
     }
+    widened.sort_unstable();
     summary.aliases = widened;
     summary
 }
@@ -403,8 +410,30 @@ fn raw_alias_subsumes(
     general: &RawCellAddressReturnAlias,
     specific: &RawCellAddressReturnAlias,
 ) -> bool {
-    general.parameter_index == specific.parameter_index
-        && general.parameter_ty == specific.parameter_ty
+    if general.parameter_index != specific.parameter_index
+        || general.conditional != specific.conditional
+    {
+        return false;
+    }
+    // 値全体を同じ型のまま移すと、対応する部分も同じ経路で移る。
+    // 異なるフィールドを結ぶ関係と、経路が片側だけ延びる関係は個別に保持する。
+    if general.parameter_ty == general.return_ty && specific.parameter_ty == specific.return_ty {
+        if let (Some(left), Some(right)) = (
+            specific
+                .parameter_projection
+                .strip_prefix(general.parameter_projection.as_slice()),
+            specific
+                .return_projection
+                .strip_prefix(general.return_projection.as_slice()),
+        ) {
+            if !left.is_empty() && left == right && !left.iter().any(|projection| {
+                matches!(projection, PlaceProjection::StorageOffset(offset) if !matches!(offset, ResourceOffset::Known(_)))
+            }) {
+                return true;
+            }
+        }
+    }
+    general.parameter_ty == specific.parameter_ty
         && general.return_ty == specific.return_ty
         && raw_address_projections_subsume(
             &general.parameter_projection,
@@ -453,6 +482,7 @@ fn widen_raw_cell_address_return_alias(
     alias: &RawCellAddressReturnAlias,
 ) -> RawCellAddressReturnAlias {
     RawCellAddressReturnAlias {
+        conditional: existing.conditional || alias.conditional,
         parameter_index: alias.parameter_index,
         parameter_projection: widen_raw_address_projections(
             &existing.parameter_projection,

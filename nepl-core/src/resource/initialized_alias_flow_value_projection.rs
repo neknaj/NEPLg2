@@ -5,7 +5,10 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 use super::function_alias::{construct_function_alias_fields, FunctionAliasTable};
 use super::initialized_alias_flow::{
     expr_kind_preserves_raw_alias, expr_output_preserves_raw_alias, push_unique_return_alias,
-    RawCellAddressReturnAlias, RawCellAddressReturnSummary, RawCellAddressReturnSummaryIndex,
+    RawCellAddressReturnAlias, RawCellAddressReturnSummaryIndex,
+};
+use super::initialized_alias_flow_apply::{
+    direct_return_mappings, indirect_return_mappings, ReturnMapping,
 };
 use super::model::{
     EffectOp, Place, PlaceProjection, ResourceCallTarget, ResourceFunction, ResourceOp,
@@ -13,11 +16,12 @@ use super::model::{
 };
 use super::place_utils::{
     construct_aggregate_field_place, match_bind_payload_place, place_is_never,
-    place_suffix_after_prefix, projected_place_with_concrete_type, replace_place_prefix,
+    place_suffix_after_prefix, replace_place_prefix,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ValueProjectionAlias {
+    conditional: bool,
     place: Place,
     parameter_index: usize,
     parameter_projection: Vec<PlaceProjection>,
@@ -39,6 +43,7 @@ pub(super) fn function_value_projection_return_aliases(
         .filter(|(_, param)| type_can_seed_value_projection_summary(types, param.place.ty))
         .map(|(index, param)| ValueProjectionAlias {
             place: param.place.clone(),
+            conditional: false,
             parameter_index: index,
             parameter_projection: Vec::new(),
             parameter_ty: param.place.ty,
@@ -347,9 +352,7 @@ fn copy_value_projection_aliases(
         .filter_map(|alias| {
             replace_place_prefix(&alias.place, source, target).map(|place| ValueProjectionAlias {
                 place,
-                parameter_index: alias.parameter_index,
-                parameter_projection: alias.parameter_projection.clone(),
-                parameter_ty: alias.parameter_ty,
+                ..alias.clone()
             })
         })
         .collect::<Vec<_>>();
@@ -394,6 +397,7 @@ fn value_projection_return_aliases(
             &mut out,
             RawCellAddressReturnAlias {
                 parameter_index: alias.parameter_index,
+                conditional: alias.conditional,
                 parameter_projection: alias.parameter_projection.clone(),
                 parameter_ty: alias.parameter_ty,
                 return_projection,
@@ -421,13 +425,8 @@ fn apply_direct_call_value_projection_summary(
     summaries: &RawCellAddressReturnSummaryIndex<'_>,
     types: &TypeCtx,
 ) -> bool {
-    let ResourceCallTarget::User { name, .. } = target else {
-        return false;
-    };
-    let Some(summary) = summaries.get(name) else {
-        return false;
-    };
-    apply_value_projection_summary(value_aliases, output, args, summary, types)
+    let mappings = direct_return_mappings(None, output, target, args, summaries, types);
+    apply_value_projection_mappings(value_aliases, output, mappings)
 }
 
 fn apply_indirect_call_value_projection_summary(
@@ -439,48 +438,44 @@ fn apply_indirect_call_value_projection_summary(
     summaries: &RawCellAddressReturnSummaryIndex<'_>,
     types: &TypeCtx,
 ) -> bool {
-    let functions = function_aliases.function_symbols(callee);
-    let mut applied = false;
-    for function in functions {
-        if let Some(summary) = summaries.get(function) {
-            applied |= apply_value_projection_summary(value_aliases, output, args, summary, types);
-        }
-    }
-    applied
+    let mappings = indirect_return_mappings(
+        None,
+        function_aliases,
+        output,
+        callee,
+        args,
+        summaries,
+        types,
+    );
+    apply_value_projection_mappings(value_aliases, output, mappings)
 }
 
-fn apply_value_projection_summary(
-    value_aliases: &mut Vec<ValueProjectionAlias>,
+fn apply_value_projection_mappings(
+    aliases: &mut Vec<ValueProjectionAlias>,
     output: &Place,
-    args: &[Place],
-    summary: &RawCellAddressReturnSummary,
-    types: &TypeCtx,
+    mappings: Vec<ReturnMapping>,
 ) -> bool {
-    let mut applied = false;
-    for (alias, arg) in summary
-        .aliases
-        .iter()
-        .filter_map(|alias| args.get(alias.parameter_index).map(|arg| (alias, arg)))
-    {
-        let source = projected_place_with_concrete_type(
-            types,
-            arg,
-            &alias.parameter_projection,
-            alias.parameter_ty,
-        );
-        let return_fallback_ty = if alias.return_ty == alias.parameter_ty {
-            source.ty
-        } else {
-            alias.return_ty
-        };
-        let target = projected_place_with_concrete_type(
-            types,
-            output,
-            &alias.return_projection,
-            return_fallback_ty,
-        );
-        copy_value_projection_aliases(value_aliases, &source, &target);
-        applied = true;
+    if mappings.is_empty() {
+        return false;
     }
-    applied
+    let mut copies = Vec::new();
+    for mapping in mappings {
+        for alias in aliases.iter() {
+            if let Some(place) =
+                replace_place_prefix(&alias.place, &mapping.source, &mapping.target)
+            {
+                push_unique_value_projection_alias(
+                    &mut copies,
+                    ValueProjectionAlias {
+                        place,
+                        conditional: alias.conditional || mapping.conditional,
+                        ..alias.clone()
+                    },
+                );
+            }
+        }
+    }
+    clear_value_projection_aliases(aliases, output);
+    aliases.extend(copies);
+    true
 }

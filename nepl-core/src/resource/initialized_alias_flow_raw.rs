@@ -19,6 +19,8 @@ use super::place_utils::{
     match_bind_payload_place, place_is_never, reference_target_place,
     type_can_seed_raw_address_alias,
 };
+use super::summary_projection::canonicalize_return_offsets;
+use super::variant_name::constructed_variant;
 
 pub(super) fn function_raw_cell_address_return_aliases(
     function: &ResourceFunction,
@@ -45,10 +47,24 @@ pub(super) fn function_raw_cell_address_return_aliases(
             value: Some(value), ..
         } = &block.terminator
         {
-            for alias in raw_aliases.projected_aliases_between(value, parameter) {
+            for (mut alias, conditional) in
+                raw_aliases.projected_return_aliases_between(value, parameter)
+            {
+                canonicalize_return_offsets(
+                    types,
+                    &function.params,
+                    &raw_aliases,
+                    &mut alias.left_projection,
+                );
+                canonicalize_return_offsets(
+                    types,
+                    &function.params,
+                    &raw_aliases,
+                    &mut alias.right_projection,
+                );
                 push_unique_return_alias(
                     &mut aliases,
-                    return_alias_from_projected(parameter_index, alias),
+                    return_alias_from_projected(parameter_index, alias, conditional),
                 );
             }
         }
@@ -186,6 +202,7 @@ fn propagate_raw_address_alias_op(
             else_value,
             ..
         } => {
+            let mut variants = Vec::new();
             let mut alias_paths = Vec::new();
             let mut function_paths = Vec::new();
             for (ops, value) in [(then_ops, then_value), (else_ops, else_value)] {
@@ -203,11 +220,13 @@ fn propagate_raw_address_alias_op(
                 );
                 aliases.copy_alias_if_tracked(value, output);
                 functions.copy_alias(value, output);
+                variants.push(constructed_variant(ops, value));
                 alias_paths.push(aliases);
                 function_paths.push(functions);
             }
             if !alias_paths.is_empty() {
-                *raw_aliases = RawCellAddressAliases::merge_paths(&alias_paths);
+                *raw_aliases =
+                    RawCellAddressAliases::merge_return_paths(&alias_paths, output, &variants);
                 *function_aliases = FunctionAliasTable::merge_paths(&function_paths);
             }
         }
@@ -234,7 +253,8 @@ fn propagate_raw_address_alias_op(
                 summaries,
                 types,
             );
-            *raw_aliases = RawCellAddressAliases::merge_paths(&[condition_aliases, body_aliases]);
+            *raw_aliases =
+                RawCellAddressAliases::merge_initialized_paths(&[condition_aliases, body_aliases]);
             *function_aliases = FunctionAliasTable::merge_paths(&[
                 condition_function_aliases,
                 body_function_aliases,
@@ -246,6 +266,7 @@ fn propagate_raw_address_alias_op(
             arms,
             ..
         } => {
+            let mut variants = Vec::new();
             let mut alias_paths = Vec::new();
             let mut function_alias_paths = Vec::new();
             for arm in arms {
@@ -271,11 +292,13 @@ fn propagate_raw_address_alias_op(
                 );
                 arm_aliases.copy_alias_if_tracked(&arm.value, output);
                 arm_function_aliases.copy_alias(&arm.value, output);
+                variants.push(constructed_variant(&arm.ops, &arm.value));
                 alias_paths.push(arm_aliases);
                 function_alias_paths.push(arm_function_aliases);
             }
             if !alias_paths.is_empty() {
-                *raw_aliases = RawCellAddressAliases::merge_paths(&alias_paths);
+                *raw_aliases =
+                    RawCellAddressAliases::merge_return_paths(&alias_paths, output, &variants);
                 *function_aliases = FunctionAliasTable::merge_paths(&function_alias_paths);
             }
         }
@@ -304,8 +327,10 @@ fn propagate_raw_address_alias_op(
 fn return_alias_from_projected(
     parameter_index: usize,
     alias: ProjectedRawCellAddressAlias,
+    conditional: bool,
 ) -> RawCellAddressReturnAlias {
     RawCellAddressReturnAlias {
+        conditional,
         parameter_index,
         parameter_projection: alias.right_projection,
         parameter_ty: alias.right_ty,

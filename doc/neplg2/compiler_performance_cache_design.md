@@ -3738,7 +3738,9 @@ bundled stdlib `.neplproof` preseed / proof template 化へ進める。
 
 2026-06-02 の `.neplproof` pass snapshot checkpoint では、関数単位 stable entry map だけでなく、
 stable key / fingerprint だけの replay snapshot を `.neplproof` payload に含めるようにした。
-`.neplproof` schema は `2` へ上げ、古い artifact は header 互換性検査で拒否する。
+この時点で `.neplproof` のスキーマを `2` に更新した。
+
+2026-12-25 にスキーマを `3` に更新した。[戻り値と引数の別名](resource_return_aliases.md)について、一部の経路だけで成立する対応を `conditional` に記録する。スキーマ `2` 以前の結果は再利用せず、Resource IR を再検査する。外側のコンテナ形式は `2` を維持する。
 
 保存する snapshot は summary 本体ではない。i32 scalar / raw-init / raw-alias の replay snapshot は
 function fingerprint と stable cache key だけを持ち、final initialized check / owner obligation の

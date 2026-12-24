@@ -1097,12 +1097,12 @@ impl ResourceSummaryCacheNamespaceKey {
 }
 
 const RESOURCE_SUMMARY_CACHE_NAMESPACE_KEY_VERSION: &str =
-    "neplg2-resource-summary-cache-namespace-v1";
+    "neplg2-resource-summary-cache-namespace-v2";
 const RESOURCE_SUMMARY_PROOF_HEADER_HASH_VERSION: &str = "neplg2-resource-summary-proof-header-v1";
 const RESOURCE_SUMMARY_PROOF_COMPILER_IDENTITY_INPUT: &str = concat!(
     "neplg2-compiler:",
     env!("CARGO_PKG_VERSION"),
-    ":resource-summary-proof-v2"
+    ":resource-summary-proof-v3"
 );
 const RESOURCE_SUMMARY_PRIVATE_EFFECT_POLICY_VERSION: &str = "neplg2-private-effect-policy-v2";
 

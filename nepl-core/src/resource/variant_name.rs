@@ -2,7 +2,22 @@ extern crate alloc;
 
 use alloc::string::String;
 
-use super::model::ResourceMatchPattern;
+use super::model::{AggregateKind, Place, ResourceMatchPattern, ResourceOp};
+
+/// 直接構築した列挙値のタグを取得する。再代入を伴う局所変数には適用しない。
+pub(super) fn constructed_variant<'a>(ops: &'a [ResourceOp], value: &Place) -> Option<&'a str> {
+    if !matches!(value.root, super::model::PlaceRoot::Temporary(_)) {
+        return None;
+    }
+    ops.iter().rev().find_map(|op| match op {
+        ResourceOp::Construct {
+            output,
+            kind: AggregateKind::Enum { variant, .. },
+            ..
+        } if output == value => Some(variant.as_str()),
+        _ => None,
+    })
+}
 
 pub(super) fn variant_name_tail(variant: &str) -> &str {
     crate::qualified_name::member_tail(variant)

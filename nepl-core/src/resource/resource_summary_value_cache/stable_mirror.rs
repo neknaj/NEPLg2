@@ -808,6 +808,7 @@ struct ResourceSummaryReprojectedI32ScalarProjection {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct ResourceSummaryStableRawAliasReturnAlias {
+    conditional: bool,
     parameter_index: usize,
     parameter_projection: Vec<ResourceSummaryStablePlaceProjection>,
     parameter_ty: ResourceSummaryStableTypeKey,
@@ -2706,6 +2707,7 @@ fn stable_raw_alias_return_alias(
         return Err(ResourceSummaryStableRawAliasReturnEntryReject::ParameterIndex);
     }
     Ok(ResourceSummaryStableRawAliasReturnAlias {
+        conditional: alias.conditional,
         parameter_index: alias.parameter_index,
         parameter_projection: alias
             .parameter_projection
@@ -3564,6 +3566,7 @@ fn reproject_raw_alias_return_alias(
     let (return_projection, return_ty) =
         reproject_raw_alias_return_projection(ctx, &alias.return_projection, &alias.return_ty)?;
     Ok(RawCellAddressReturnAlias {
+        conditional: alias.conditional,
         parameter_index: alias.parameter_index,
         parameter_projection,
         parameter_ty,
@@ -4638,6 +4641,7 @@ mod tests {
         let summary = raw_alias_summary_with_alias(
             &function,
             RawCellAddressReturnAlias {
+                conditional: true,
                 parameter_index: 0,
                 parameter_projection: vec![
                     PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
@@ -4666,6 +4670,7 @@ mod tests {
         let summary = raw_alias_summary_with_alias(
             &function,
             RawCellAddressReturnAlias {
+                conditional: false,
                 parameter_index: 0,
                 parameter_projection: Vec::new(),
                 parameter_ty: types.i32(),
@@ -4694,6 +4699,7 @@ mod tests {
         let summary = raw_alias_summary_with_alias(
             &function,
             RawCellAddressReturnAlias {
+                conditional: false,
                 parameter_index: 0,
                 parameter_projection: vec![
                     PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
@@ -4725,6 +4731,7 @@ mod tests {
         let summary = raw_alias_summary_with_alias(
             &function,
             RawCellAddressReturnAlias {
+                conditional: false,
                 parameter_index: 0,
                 parameter_projection: Vec::new(),
                 parameter_ty: types.i32(),

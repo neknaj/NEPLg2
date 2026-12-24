@@ -415,13 +415,63 @@ impl RawCellAddressAliases {
         out
     }
 
+    /// 呼び出しの結果が複数の引数に由来し得る場合、解放の影響を調べる候補だけを
+    /// 記録する。ある一経路で得た値や初期化の証明は呼び出し元に伝えない。
+    pub(super) fn copy_possible_return_aliases(&mut self, mappings: &[(&Place, &Place)]) {
+        let groups = self.possible_groups.as_ref().unwrap_or(&self.groups);
+        let mut candidates = Vec::new();
+        for (source, target) in mappings {
+            candidates.extend(address_groups::groups_with_replaced_prefix(
+                groups, source, target,
+            ));
+        }
+        for (_, target) in mappings {
+            self.clear(target);
+        }
+        if !candidates.is_empty() {
+            let possible = self
+                .possible_groups
+                .get_or_insert_with(|| self.groups.clone());
+            for group in candidates {
+                address_groups::union_group(possible, &group);
+            }
+        }
+    }
+
+    /// 各経路で成立する対応と、一部の経路でだけ成立する対応を区別する。
+    pub(super) fn projected_return_aliases_between(
+        &self,
+        left_base: &Place,
+        right_base: &Place,
+    ) -> Vec<(ProjectedRawCellAddressAlias, bool)> {
+        let definite = self.projected_aliases_between(left_base, right_base);
+        let Some(groups) = &self.possible_groups else {
+            return definite.into_iter().map(|alias| (alias, false)).collect();
+        };
+        Self::projections_in_groups(groups, left_base, right_base)
+            .into_iter()
+            .map(|alias| {
+                let conditional = !definite.contains(&alias);
+                (alias, conditional)
+            })
+            .collect()
+    }
+
     pub(super) fn projected_aliases_between(
         &self,
         left_base: &Place,
         right_base: &Place,
     ) -> Vec<ProjectedRawCellAddressAlias> {
+        Self::projections_in_groups(&self.groups, left_base, right_base)
+    }
+
+    fn projections_in_groups(
+        groups: &[Vec<Place>],
+        left_base: &Place,
+        right_base: &Place,
+    ) -> Vec<ProjectedRawCellAddressAlias> {
         let mut out = Vec::new();
-        for group in &self.groups {
+        for group in groups {
             let left_places = group
                 .iter()
                 .filter_map(|place| {
@@ -556,6 +606,55 @@ impl RawCellAddressAliases {
         self.marked
             .retain(|existing| place_suffix_after_prefix(existing, place).is_none());
         self.raw_view_origins.clear_prefix(place);
+    }
+
+    /// 列挙型の値を返す経路では、同じバリアントを構築し得る経路に限って
+    /// ペイロードの別名を照合する。タグが不明な経路は常に照合に含める。
+    pub(super) fn merge_return_paths(
+        paths: &[Self],
+        output: &Place,
+        variants: &[Option<&str>],
+    ) -> Self {
+        debug_assert_eq!(paths.len(), variants.len());
+        let mut merged = Self::merge_initialized_paths(paths);
+        if variants.iter().all(Option::is_none) {
+            return merged;
+        }
+        let Some(possible) = &merged.possible_groups else {
+            return merged;
+        };
+        for group in possible {
+            for place in group {
+                let Some(suffix) = place_suffix_after_prefix(place, output) else {
+                    continue;
+                };
+                let Some(super::model::PlaceProjection::EnumPayload { variant }) = suffix.first()
+                else {
+                    continue;
+                };
+                let mut matching = paths.iter().zip(variants).filter_map(|(path, tag)| {
+                    tag.is_none_or(|tag| super::variant_name::variant_names_match(tag, variant))
+                        .then_some(path)
+                });
+                let Some(first) = matching.next() else {
+                    continue;
+                };
+                let mut common = first.aliases_for(place);
+                for path in matching {
+                    let aliases = path.aliases_for(place);
+                    common.retain(|candidate| aliases.contains(candidate));
+                }
+                if common.len() > 1 {
+                    address_groups::union_group(&mut merged.groups, &common);
+                }
+            }
+        }
+        merged
+    }
+
+    pub(super) fn merge_initialized_paths(paths: &[Self]) -> Self {
+        let path_refs = paths.iter().collect::<Vec<_>>();
+        Self::merge_initialized_path_refs(&path_refs)
     }
 
     pub(super) fn merge_paths(paths: &[RawCellAddressAliases]) -> Self {

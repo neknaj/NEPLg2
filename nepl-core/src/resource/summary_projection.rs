@@ -470,6 +470,30 @@ fn summary_projection_for_params(
     })
 }
 
+/// 戻り値の別名に現れるオフセットを、引数または定数で表現できる範囲に限定する。
+pub(super) fn canonicalize_return_offsets(
+    types: &TypeCtx,
+    params: &[ResourceLocal],
+    aliases: &RawCellAddressAliases,
+    projections: &mut [PlaceProjection],
+) {
+    let mut places = None;
+    for projection in projections {
+        let PlaceProjection::StorageOffset(offset) = projection else {
+            continue;
+        };
+        if matches!(offset, ResourceOffset::Known(_) | ResourceOffset::Unknown) {
+            continue;
+        }
+        let places = places.get_or_insert_with(|| {
+            params.iter().map(|param| param.place.clone()).collect::<Vec<_>>()
+        });
+        *offset = summary_offset_for_params(params, Some(types), Some(aliases), offset)
+            .and_then(|summary| instantiate_summary_offset(types, places, None, &summary))
+            .unwrap_or(ResourceOffset::Unknown);
+    }
+}
+
 fn summary_offset_for_params(
     params: &[ResourceLocal],
     types: Option<&TypeCtx>,
@@ -933,7 +957,7 @@ fn resource_offset_from_symbolic(place: Place, scale: usize) -> ResourceOffset {
     }
 }
 
-fn resource_offset_from_symbolic_shift(place: Place, scale: usize, offset: i64) -> ResourceOffset {
+pub(super) fn resource_offset_from_symbolic_shift(place: Place, scale: usize, offset: i64) -> ResourceOffset {
     match (scale, offset) {
         (1, 0) => ResourceOffset::Symbolic {
             place: Box::new(place),
@@ -954,7 +978,7 @@ fn resource_offset_from_symbolic_shift(place: Place, scale: usize, offset: i64) 
     }
 }
 
-fn resource_offset_from_shifted_scaled_i32(
+pub(super) fn resource_offset_from_shifted_scaled_i32(
     value: i32,
     offset: i64,
     scale: usize,

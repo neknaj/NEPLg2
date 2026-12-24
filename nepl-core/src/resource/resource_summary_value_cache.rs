@@ -456,7 +456,7 @@ impl ResourceSummaryProofSnapshotPreseedStats {
 /// stable mirror entry の形や envelope に含める invalidation 入力が変わる場合は、この値を
 /// 上げる。古い artifact は読み込めても preseed 前の互換性検査で拒否し、通常の Resource
 /// check へ戻す。
-pub const RESOURCE_SUMMARY_PROOF_ARTIFACT_SCHEMA_VERSION: u32 = 2;
+pub const RESOURCE_SUMMARY_PROOF_ARTIFACT_SCHEMA_VERSION: u32 = 3;
 
 /// `.neplproof` artifact の invalidation envelope。
 ///
