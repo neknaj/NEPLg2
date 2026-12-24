@@ -195,6 +195,7 @@ git diff --check
 
 | ドキュメント | 内容 |
 |---|---|
+| [修正進捗](doc/neplg2/implementation_progress.md) | NEPLg2.1 の分野別の修正件数、完了条件、検証の根拠 |
 | [doc/README.md](doc/README.md) | ドキュメント全体の入口 |
 | [doc/neplg2/neplg21_syntax_migration_plan.md](doc/neplg2/neplg21_syntax_migration_plan.md) | NEPLg2.1 構文の authority |
 | [doc/neplg2/zero_arg_void_marker_spec.md](doc/neplg2/zero_arg_void_marker_spec.md) | `void` marker と `unit` の分離 |

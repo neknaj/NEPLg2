@@ -1,0 +1,151 @@
+# NEPLg2.1 の修正進捗
+
+基準日 2026-12-24
+
+[実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
+
+<!-- progress:start -->
+**全 56 件のうち 12 件を検証済み（21.4%）。残り 44 件。**
+
+| 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
+|---|---:|---:|---:|---:|---:|---:|
+| A　仕様と共通テスト | 5 | 3 | 0 | 2 | 0 | 60.0% |
+| B　名前解決と型検査 | 9 | 6 | 2 | 0 | 1 | 66.7% |
+| C　標準ライブラリと利用例 | 12 | 0 | 3 | 8 | 1 | 0.0% |
+| D　Resource IR と所有権 | 6 | 2 | 4 | 0 | 0 | 33.3% |
+| E　コンパイルと実行 | 8 | 0 | 3 | 2 | 3 | 0.0% |
+| F　セルフホスト版 | 5 | 0 | 2 | 2 | 1 | 0.0% |
+| G　エディタと検査基盤 | 6 | 1 | 1 | 3 | 1 | 16.7% |
+| H　形式証明 | 5 | 0 | 0 | 5 | 0 | 0.0% |
+| 全体 | 56 | 12 | 15 | 22 | 7 | 21.4% |
+
+[従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
+<!-- progress:end -->
+
+検証済みの項目だけを分子に含める。実装と対象のテストを照合し、その不具合に依存していた迂回策も利用側から除いた時点で検証済みとする。後続の別の処理系や未調査の利用例は別項目で追跡する。一部対応は実装または検証が途中の項目、未着手は対処すべき条件が判明している項目、未判定は変更の要否や仕様の判断が残る項目を指す。
+
+## 実装方針の六段階
+
+次の表は各段階で残る判定条件を示す。段階をまたぐ修正があるため、段階の数は修正件数に加えない。
+
+| 段階 | 残る判定条件 | 関連項目 |
+|---|---|---|
+| 1 仕様と共通テスト | 数値演算の境界値について、値とトラップを定める。 | A04、A05 |
+| 2 型検査 | 等価な式で選択した定義、具体型、効果を照合する。 | B07、B09 |
+| 3 標準ライブラリ | 循環を解き、必要な層だけで基本演算と描画を実行する。失敗時の所有者を検査する。 | C01〜C12 |
+| 4 Resource IR | 別名を含む経路でも正当な回収を受理し、不正な再利用を拒否する。 | D03〜D06 |
+| 5 再利用と性能 | キャッシュの有無で意味を比較し、同一入力で時間とメモリ使用量を測る。 | E01〜E05 |
+| 6 セルフホスト版 | 同じ入力の受理、診断、型、実行結果を両処理系で照合する。 | F01〜F05 |
+
+## 判定の根拠
+
+### A　仕様と共通テスト
+
+| ID | 状態 | 完了条件 | 根拠・残る確認事項 |
+|---|---|---|---|
+| A01 | 検証済み | 複行文字列で URL、引用符、行末の空白を保持する。 | `ffafb68eb`。[nepl-core/tests/lexer.rs](../../nepl-core/tests/lexer.rs) と [nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で本文とトークン範囲を照合した。 |
+| A02 | 検証済み | 未知のエスケープに続く 2〜4 バイトの文字を一つ読み、次のトークンの解析を続ける。 | `ffafb68eb`。[nepl-core/tests/lexer.rs](../../nepl-core/tests/lexer.rs) で診断の両端と後続の入力を確認した。Rust 版の Wasm でも停止しない。 |
+| A03 | 検証済み | 前置呼び出しとパイプに同一の期待値と拒否例を与える。 | `de221f1e5`、`d522df091`。[tests/compiler/pipe_overload.n.md](../../tests/compiler/pipe_overload.n.md) を両処理系に入力した。セルフホスト版の誤判定は F02 で扱う。 |
+| A04 | 未着手 | シフト幅、ゼロ除算、符号付き最小値の商と剰余を共通テストで規定する。 | レビューの数値演算の例で shl 1 32 は 1、最小値を −1 で割った剰余は 0 を期待する。LLVM の実行照合が残る。 |
+| A05 | 未着手 | NaN と表現範囲の境界で通常変換と飽和変換を区別する。 | レビューで指摘した fptosi の入力に対し、両側の境界値と直外の値を指定する。 |
+
+### B　名前解決と型検査
+
+| ID | 状態 | 完了条件 | 根拠・残る確認事項 |
+|---|---|---|---|
+| B01 | 検証済み | 式内で `%Vec .` の要素型を決定し、手掛かりのない new を拒否する。 | `6b6ae6ec2`。[tests/compiler/type_wildcards.n.md](../../tests/compiler/type_wildcards.n.md) で受理と拒否を確認した。vec/storage/fill.nepl の重複した指定を除いた。 |
+| B02 | 検証済み | 名前付き型パラメータの宣言範囲を守り、同名の型を独立に具体化する。 | `6b6ae6ec2`、`b21fcbf09`。[nepl-core/tests/type_labels.rs](../../nepl-core/tests/type_labels.rs) と [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) で未宣言の型と矛盾も検査した。 |
+| B03 | 検証済み | 仮引数、let、match の `_` に名前を与えず、右辺の評価と所有権の移動を保つ。 | `6b6ae6ec2`。[tests/compiler/type_wildcards.n.md](../../tests/compiler/type_wildcards.n.md) で評価は一度、再利用は resource.cell.moved。push と literal_payload の未使用引数を移行した。 |
+| B04 | 検証済み | 入れ子の関数が定義位置の変数を取り込み、同名の局所変数と区別する。 | `b21fcbf09`。[nepl-core/tests/type_labels/nested_functions.rs](../../nepl-core/tests/type_labels/nested_functions.rs) で兄弟関数、孫関数、再帰と関数値の呼び出しを確認した。 |
+| B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[nepl-core/tests/overload/pipe_chain.rs](../../nepl-core/tests/overload/pipe_chain.rs) で Vec と Stack を識別した。両者の用例の冗長な型引数を削除した。 |
+| B06 | 検証済み | 同じブロックの再宣言と最初の使用を区別し、非 mut の初期化を一度だけ行う。 | `2e235d55f`。[tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例で出力順、循環、可変変数への依存を照合した。分岐内の参照はその文の直前に初期化する。 |
+| B07 | 一部対応 | 選択した定義、型引数、引数型、結果型、効果を一組で HIR に渡す。 | [nepl-core/src/typecheck](../../nepl-core/src/typecheck) で入れ子の呼び出しを修正した。候補の巻き戻しと全呼び出し形式での一致の検証が残る。 |
+| B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 |
+| B09 | 未判定 | 戻り値から決まらない型だけを指定する方法を定める。 | [plan.md](../../plan.md) の式内推論ではサイズを返すだけの呼び出しの対象型を復元できない。通常の後置型引数の撤去条件を決める。 |
+
+### C　標準ライブラリと利用例
+
+| ID | 状態 | 完了条件 | 根拠・残る確認事項 |
+|---|---|---|---|
+| C01 | 未着手 | 整数の比較だけで alloc/string を読み込む依存を解消する。 | 実装方針の調査では core/traits から 7 ファイル 14 件。移行後に str と整数の実装選択を比較する。 |
+| C02 | 未判定 | 配置の計算とヒープ確保を分離し、core の循環を解く。 | core/mem と core/field、core/option を含む 10 モジュールについて、ヒープのない構成が必要とするシンボルを調べる。 |
+| C03 | 未着手 | Vec の内部から公開モジュールを読み戻す循環を解く。 | vec/sort/common が vec を参照する。12 モジュールの相互依存と単独 import 後の動作を再検査する。 |
+| C04 | 未着手 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | 実装方針の調査では alloc/gui の通常モジュールから std への参照が 125 件。フレームの要求を std/gui に分離する。 |
+| C05 | 未着手 | 診断文の生成を alloc で完結させ、出力先を std が選ぶ。 | 実装方針の調査で見つかった条件付き import を確認し、ホストのない構成で診断文を比較する。 |
+| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 |
+| C07 | 一部対応 | JSON と HTML で日本語、結合文字、補助平面の文字を保持する。 | `stdlib/alloc/string/escape.nepl` の試作で AあB の 5 バイトを確認した。ライブラリの回帰テストへ組み込む。 |
+| C08 | 一部対応 | JSON の全出力経路で U+0000〜U+001F をエスケープする。 | 引用後に JSON.parse で 32 文字を復元した。[stdlib/nm/json_escape.nepl](../../stdlib/nm/json_escape.nepl) と通常の JSON 出力の統一が残る。 |
+| C09 | 未着手 | JsonValue::Bool の値を bool に限定する。 | [stdlib/alloc/encoding/json/types.nepl](../../stdlib/alloc/encoding/json/types.nepl) の Bool 2 を拒否し、真偽両方の構築、コピー、読み出し、直列化を検査する。 |
+| C10 | 未着手 | JSON 配列とオブジェクトの連続追加で既存の本文を毎回コピーする処理を除く。 | builders.nepl で構築中の所有者と確定値を分ける。レビューの 512 要素では出力 1,025 バイト、線形メモリ 896 KiB。 |
+| C11 | 未着手 | JSON の確保失敗を呼び出し側へ返し、構築中の領域を回収する。 | builders.nepl の concat は空文字列に変換する。失敗時の返り値と解放回数を照合する。 |
+| C12 | 未着手 | 検査した文字列と読み出す文字列を一致させる。 | [stdlib/alloc/string/byte_index.nepl](../../stdlib/alloc/string/byte_index.nepl) で AZ の添字 1 を A と組み合わせる呼び出しを防ぎ、利用側も移行する。 |
+
+### D　Resource IR と所有権
+
+| ID | 状態 | 完了条件 | 根拠・残る確認事項 |
+|---|---|---|---|
+| D01 | 検証済み | Vec の拡張に成功した経路だけで要素を移し、失敗時に元の所有者を回収する。 | `4935fb1fa`。[nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) と vec/mutation/push.nepl で再確保と失敗時の回収を照合し、後置の型指定を削除した。 |
+| D02 | 検証済み | タプルの一要素を移動してもほかの要素を利用できる。 | `d522df091`。[nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で別要素の利用を確認し、resource_ir_rejects_a_second_move_from_the_same_tuple_field で同一要素の再利用を拒否した。 |
+| D03 | 一部対応 | 分岐の合流点で、全経路に共通するアドレスだけを初期化の根拠に使う。 | cell_state_raw_range_merge_tests.rs で経路順序を変えて検証した。解放時に別名の可能性がある範囲を無効化する条件を調べる。 |
+| D04 | 一部対応 | 呼び出し先が初期化する範囲を戻り値の分岐に対応させる。 | resource_ir_cell_check_does_not_apply_result_err_param_raw_cell_initialization で Err を検査した。同じバリアントを返す複数の経路を照合する。 |
+| D05 | 一部対応 | 再帰する戻り値の別名を有限回で要約し、上限超過を診断する。 | initialized_alias_flow_tests.rs でオフセットが増す再帰を検査した。ほかの要約の停止条件も調べる。 |
+| D06 | 一部対応 | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で Copy 要素や空の構造体を使っていたテストを実際の所有者に置換中。解放と再初期化が残る。 |
+
+### E　コンパイルと実行
+
+| ID | 状態 | 完了条件 | 根拠・残る確認事項 |
+|---|---|---|---|
+| E01 | 一部対応 | 通常のプログラムの初回コンパイルを 500 ms 未満にする。 | レビューの JSON は 3,991 ms。str_slice の別名探索を短縮した。release 版 Wasm の同一入力で再測定する。 |
+| E02 | 一部対応 | 同一セッションの最小編集を 10 ms 未満にする。 | レビューでは演算単体で 5.22 ms、core/math で 72.14 ms。同じ本文の再取得を除き、読み込みと型検査を減らす。 |
+| E03 | 未判定 | 公開オーバーロードの追加時に .neplmeta の候補を再計算する。 | [doc/neplg2/compiler_performance_cache_design.md](../../doc/neplg2/compiler_performance_cache_design.md) に沿い、非公開関数の編集と区別して、キャッシュなしの選択と比較する。 |
+| E04 | 未判定 | 本体、依存する要約、検査規則の変更で .neplproof を無効化する。 | ResourceSummaryProofArtifactHeader とキャッシュを使わない診断の一致を調べる。 |
+| E05 | 未判定 | 型引数、ターゲット、機能が異なる .neplobj の誤用を防ぐ。 | 直接呼び出しの断片を再利用する構成と再生成する構成で結果を比較する。 |
+| E06 | 一部対応 | Wasm の算術呼び出しを減らし、実行時間と生成サイズを比較する。 | 10 万回の加算で初回と反復時の差を測定した。型と効果が一致する演算に限って適用する条件を調べる。 |
+| E07 | 未着手 | LLVM の演算が A04、A05 と同じ値またはトラップを返す。 | レビューで指摘した shl、sdiv、srem、fptosi の発生条件を標準ライブラリと組み込み命令で照合する。 |
+| E08 | 未着手 | Cranelift で同じプログラムの値とトラップを再現する。 | 追加要望。既存の型付き呼び出しを共有し、コンパイルと実行の時間を個別に比較する。 |
+
+### F　セルフホスト版
+
+| ID | 状態 | 完了条件 | 根拠・残る確認事項 |
+|---|---|---|---|
+| F01 | 一部対応 | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | [nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で 3 例 80 トークンが一致した。無効なエスケープに対する診断を照合する。 |
+| F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | pipe_overload.n.md と type_wildcards.n.md の 18 例で 4 例を誤って拒否し 6 例を誤って受理した。受理した式の定義の照合が残る。 |
+| F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) の 14 例で 8 例の判定が異なる。正しい第 1 例と拒否すべき 7 例を調べる。 |
+| F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例中、循環、可変変数依存、移動後の再利用の 3 例を誤って受理した。 |
+| F05 | 未判定 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | [doc/neplg2/self_host_neplg21_compiler_design.md](../../doc/neplg2/self_host_neplg21_compiler_design.md) に沿い、内部 ID を定義に対応付けて検査する。 |
+
+### G　エディタと検査基盤
+
+| ID | 状態 | 完了条件 | 根拠・残る確認事項 |
+|---|---|---|---|
+| G01 | 未着手 | LSP が未保存の依存先を参照し、閉じた文書の内容を破棄する。 | [nepl-lsp/src/main.rs](../../nepl-lsp/src/main.rs) で依存先の変更、didClose 後の再解析を再現する。 |
+| G02 | 未判定 | エディタの文書の版と型検査・所有権検査の診断を対応させる。 | analyze_semantics_from_loaded より後の検査を別途実行する費用と古い診断の破棄を調べる。 |
+| G03 | 未着手 | GUI 再開テストが照合前の終了を検出する。 | レビューの Web フォント描画で戻り値 13、14、12 と呼び出し回数を親が結果の JSON と終了コードで判定する。 |
+| G04 | 検証済み | Resource IR のモジュール検査で存在しない宣言を拒否し、同じファイルの再読を省く。 | `526880ea5`。[nodesrc/test_resource_checker_responsibility.js](../../nodesrc/test_resource_checker_responsibility.js) の宣言 5 例で検査した。497 ファイルの読み出しは 243,153 回から 497 回になった。 |
+| G05 | 未着手 | チュートリアルの本文を総ルビに統一し、表示を確認する。 | [tutorials/getting_started](../../tutorials/getting_started) の 30 ファイルを対象に、コードとリンクを維持して読みとレンダリングを確認する。 |
+| G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。JSON の assert true と異常終了の判定条件を調べる。 |
+
+### H　形式証明
+
+| ID | 状態 | 完了条件 | 根拠・残る確認事項 |
+|---|---|---|---|
+| H01 | 未着手 | 無効なエスケープの処理が文字境界と前進を保ち、末尾を越えないことを証明する。 | [nepl-core/src/lexer.rs](../../nepl-core/src/lexer.rs) から直接呼ぶ関数を Verus で検証する。A02 の具体例は証明の対象に含める。 |
+| H02 | 未着手 | メモリ配置と添字の範囲を証明する。 | C12 で検査対象と読み出し対象が一致することを示し、Rust の証明と NEPL の実行結果の対応を定める。 |
+| H03 | 未着手 | 型の単一化と置換で選択した型が保存されることを証明する。 | B07 の呼び出しと候補の巻き戻しを対象にする。 |
+| H04 | 未着手 | 所有者の移動と解放が経路ごとに一度であることを証明する。 | D01 の成功と回収を分け、D03 で合流する場合を含める。 |
+| H05 | 未着手 | 最適化と検査結果の再利用でプログラムの意味が保存されることを証明する。 | E03〜E06 の前提を列挙し、要約の読込成功と検査器自体の正しさを区別する。 |
+
+## 更新方法
+
+同一の反例は一つの ID で追跡する。関連するテストを増やしても分母は増やさない。独立した条件を追加した場合は新しい ID を割り当てる。再発した項目は同じ ID を一部対応に戻す。新旧の比較には ID と基準日を使う。
+
+この文書の基準日、状態、根拠を更新し、リポジトリ直下で次のコマンドを実行する。集計には Node.js 24 を使う。判定の根拠は人が確認する。集計処理はテストを実行しない。
+
+```sh
+node nodesrc/implementation_progress.cts --write
+node nodesrc/implementation_progress.cts --check
+node nodesrc/implementation_progress.cts --html tmp/implementation_progress.html
+node nodesrc/implementation_progress.cts --json
+```
+
+HTML は一つのファイルで閲覧できる。状態や分野で絞り込んでも全体の分母は一定に保つ。再生成時に [Issue 台帳](../../issues/README.md)の各ファイルから従来の集計も更新する。

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEPLg2.1 の修正進捗</title>
+<style>
+:root {color-scheme:light;--ink:#132e3b;--muted:#476172;--line:#d6e0e5;--accent:#09675d}
+* {box-sizing:border-box}
+body {margin:0;color:var(--ink);background:#f3f6f7;font:15px/1.65 system-ui,"Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}
+main {width:min(1100px,94%);margin:28px auto 50px}
+h1,h2,p {margin:0} h1 {font-size:clamp(22px,4vw,32px);letter-spacing:.02em} h2,summary {font-size:18px;font-weight:700}
+header,.line {display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+a {color:var(--accent);text-underline-offset:3px} a+a {margin-left:1em}
+section,details {background:white;padding:clamp(14px,3vw,26px);border:1px solid var(--line);border-radius:14px;margin:18px 0}
+small,#note,#counter,.sub {color:var(--muted);font-size:14px}
+#overview {display:grid;grid-template-columns:1fr 2fr;gap:26px;align-items:center}
+#fraction {font-size:21px;font-weight:650}
+#percent {font-size:clamp(48px,7vw,76px);font-weight:760;line-height:1.18;color:var(--accent);letter-spacing:-.04em}
+#note {margin-top:12px}
+.bar {display:flex;overflow:hidden;gap:0;border-radius:4px;height:12px;background:#ecf0f2}
+#full {height:18px} .bar span+span {border-left:2px solid white}
+.s0 {--c:#087866}.s1 {--c:#3778bc}.s2 {--c:#d99031}.s3 {--c:#96a9b5}
+.bar span,.dot {background:var(--c)}
+.dot {display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:7px}
+#keys {display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+button,input,select {font:inherit;color:inherit;border:1px solid #b9cbd3;border-radius:7px;background:white;padding:7px 11px;min-width:0}
+button,summary,select {cursor:pointer}
+button:hover,button[aria-pressed=true] {background:#ecf6f3;border-color:var(--accent)}
+button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible {outline:3px solid #145eac;outline-offset:3px}
+#keys button {font-size:14px;text-align:left} #keys b {display:block;font-size:24px}
+#areas {margin-top:12px}
+#areas button {display:grid;grid-template-columns:minmax(240px,1fr) 2fr 80px;align-items:center;gap:15px;width:100%;text-align:left;border-radius:5px;border:1px solid transparent;padding:6px 9px}
+#areas button[aria-pressed=true] {border-color:var(--accent)}
+#areas b {text-align:right}
+#filters {display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 10px}
+input {flex:1 1 190px} select {max-width:100%}
+article {display:grid;gap:12px;grid-template-columns:110px 1fr;border-top:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
+article:last-child {padding-bottom:0} article b {font-size:16px}
+article strong {display:block;margin-bottom:4px} .sub {margin-top:4px}
+#legacy p {margin:8px 0} #legacy li {margin:8px 0;overflow-wrap:anywhere}
+@media(max-width:760px){
+  #overview {grid-template-columns:1fr;gap:14px}
+  #keys {grid-template-columns:repeat(2,1fr)}
+  #keys b {float:right;font-size:16px}
+  #areas button {grid-template-columns:1fr 60px;gap:2px;font-size:14px}
+  #areas .bar {grid-row:2;grid-column:1/3}
+  article {grid-template-columns:1fr;gap:6px} article strong {display:inline;margin-right:10px}
+  select {flex:1 1 145px}
+}
+@media print {
+  body {background:white;font-size:11pt} main {width:100%;margin:0} #filters,nav {display:none}
+  section,details {border:0;padding:0} article,#overview,#areas {break-inside:avoid}
+  .bar,.dot {print-color-adjust:exact}
+}
+</style>
+<main>
+<header><h1>NEPLg2.1 の修正進捗</h1>
+<nav><a href="https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1">実装方針</a><a href="https://github.com/neknaj/NEPLg2/wiki/review_20261224">レビュー</a></nav></header>
+<small id="stamp"></small>
+<section id="overview" aria-label="全体の進捗">
+<div><div id="percent"></div><p id="fraction"></p></div>
+<div><div id="full" class="bar"></div><div id="keys"></div>
+<p id="note">分母は実装方針とレビュー、その後の反例・追加要望から定めた項目数である。検証済みの割合は工数や未知の不具合の数を表さない。</p></div>
+</section>
+<section><div class="line"><h2>分野別の進捗</h2><small>検証済み / 対象</small></div><div id="areas"></div></section>
+<section id="detail">
+<div class="line"><h2>完了条件と判定の根拠</h2><p id="counter" role="status"></p></div>
+<p class="sub">実装とテストを照合し、対象の迂回策を利用側から除いた時点で検証済みとする。状態と分野の選択で一覧を絞り込める。</p>
+<div id="filters">
+<select id="area" aria-label="分野"><option value="">全分野</option></select>
+<select id="state" aria-label="状態"><option value="">全状態</option><option value="remaining">残る項目</option></select>
+<input id="query" type="search" placeholder="ID、関数名、確認事項を検索" aria-label="検索">
+<button id="reset">条件を解除</button>
+</div>
+<div id="items"></div>
+</section>
+<details id="legacy"><summary>従来の Issue 台帳</summary><p id="summary"></p><p class="sub">この台帳には対応を見送った項目があり、修正済みと検証済みを区別している。今回の対象と重複するため、別に集計する。</p>
+<ol id="open"></ol></details>
+</main>
+<script type="application/json" id="data"><!-- REPORT --></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const data = JSON.parse($("data").textContent);
+const {states, total, areas, items, legacy} = data;
+function add(parent, tag, text = "", cls = "") {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    node.className = cls;
+    parent.append(node);
+    return node;
+}
+function plain(s) {
+    return s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
+}
+function bar(element, counts) {
+    const desc = states.map(s => s + " " + counts[s] + " 件").join("、");
+    element.title = desc;
+    element.setAttribute("role", "img");
+    element.setAttribute("aria-label", desc);
+    states.forEach((s, i) => {
+        if (counts[s]) add(element, "span", "", "s" + i).style.flex = String(counts[s]);
+    });
+}
+$("stamp").textContent = "基準日 " + data.date + "　·　全 " + total.total + " 件のうち残り " + total.remaining + " 件";
+$("percent").textContent = total.percent + "%";
+$("fraction").textContent = "検証済み " + total.検証済み + " / " + total.total + " 件";
+bar($("full"), total);
+const buttons = [];
+function option(parent, field, value) {
+    add($(field), "option", value).value = value;
+    const btn = add($(parent), "button");
+    buttons.push({btn, field, value});
+    btn.onclick = () => {
+        $(field).value = $(field).value === value ? "" : value;
+        update();
+        $("detail").scrollIntoView({block:"start"});
+    };
+    return btn;
+}
+states.forEach((s, i) => {
+    const btn = option("keys", "state", s);
+    add(btn, "span", "", "dot s" + i);
+    btn.append(s);
+    add(btn, "b", total[s] + " 件");
+});
+for (const counts of areas) {
+    const btn = option("areas", "area", counts.area);
+    add(btn, "span", counts.area);
+    bar(add(btn, "div", "", "bar"), counts);
+    add(btn, "b", counts.検証済み + " / " + counts.total);
+}
+function update() {
+    const query = $("query").value.trim().toLowerCase().split(/\s+/);
+    const area = $("area").value, state = $("state").value;
+    for (const {btn, field, value} of buttons) btn.setAttribute("aria-pressed", String($(field).value === value));
+    const found = items.filter(x => (!area || x.area === area) &&
+        (!state || (state === "remaining" ? x.state !== "検証済み" : x.state === state)) &&
+        query.every(q => plain(Object.values(x).join(" ")).toLowerCase().includes(q)));
+    $("counter").textContent = found.length + " / " + total.total + " 件を表示";
+    $("items").replaceChildren();
+    if (!found.length) add($("items"), "p", "該当する項目がない。検索条件を変更すると再表示できる。");
+    for (const x of found) {
+        const row = add($("items"), "article"), info = add(row, "div"), body = add(row, "div");
+        add(info, "strong", x.id);
+        add(info, "span", "", "dot s" + states.indexOf(x.state));
+        info.append(x.state);
+        add(body, "b", plain(x.goal));
+        add(body, "p", plain(x.evidence));
+        add(body, "p", x.area, "sub");
+    }
+}
+for (const field of ["area", "state", "query"]) $(field).oninput = update;
+$("reset").onclick = () => {
+    for (const field of ["area", "state", "query"]) $(field).value = "";
+    update();
+};
+const s = legacy.byStatus;
+$("summary").textContent = "全 " + legacy.total + " 件。検証済み " + s.verified + " 件、修正済み " + s.fixed +
+    " 件、対応見送り " + s.wontfix + " 件。未解決 " + legacy.unresolved.length + " 件を次に示す。";
+for (const issue of legacy.unresolved) {
+    const li = add($("open"), "li", issue.priority + " · " + issue.area + "　" + issue.title);
+    add(li, "div", issue.id, "sub");
+}
+update();
+</script>
+</html>

@@ -594,14 +594,18 @@ function main() {
     throw new UsageError(`unknown command: ${command}`);
 }
 
-try {
-    main();
-} catch (e) {
-    if (e instanceof UsageError) {
-        console.error(e.message);
-        console.error(usage());
-        process.exit(2);
+module.exports = { buildIndex, checkIssues };
+
+if (require.main === module) {
+    try {
+        main();
+    } catch (e) {
+        if (e instanceof UsageError) {
+            console.error(e.message);
+            console.error(usage());
+            process.exit(2);
+        }
+        console.error(e && e.stack ? e.stack : String(e));
+        process.exit(1);
     }
-    console.error(e && e.stack ? e.stack : String(e));
-    process.exit(1);
 }
