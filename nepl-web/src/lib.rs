@@ -14,7 +14,7 @@ use nepl_core::compiler::{
     CompileStageTimings,
     PublicInterfaceArtifactInputs,
 };
-use nepl_core::diagnostic::{Diagnostic, Severity};
+use nepl_core::diagnostic::{render_diagnostic, Diagnostic, DiagnosticStyle, Severity};
 use nepl_core::diagnostic_codes::{BackendDiagnosticCode, DiagnosticCode, LoaderDiagnosticCode};
 use nepl_core::error::CoreError;
 use nepl_core::hir::{FuncRef, HirBlock, HirExpr, HirExprKind, HirLine};
@@ -6906,85 +6906,8 @@ fn render_loader_error(err: LoaderError, sm: &SourceMap) -> String {
 
 fn render_diagnostics(diags: &[Diagnostic], sm: &SourceMap) -> String {
     let mut out = String::new();
-    const RESET: &str = "\x1b[0m";
-    const BOLD: &str = "\x1b[1m";
-    const RED: &str = "\x1b[31m";
-    const YELLOW: &str = "\x1b[33m";
-    const BLUE: &str = "\x1b[34m";
-
     for d in diags {
-        let (severity_str, severity_color) = match d.severity {
-            Severity::Error => ("error", RED),
-            Severity::Warning => ("warning", YELLOW),
-        };
-        let code_display = format!("[{}]", d.code.as_str());
-        let primary = &d.primary;
-        let (line, col) = sm
-            .line_col(primary.span.file_id, primary.span.start)
-            .unwrap_or((0, 0));
-        let path = sm
-            .path(primary.span.file_id)
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "<unknown>".into());
-
-        // エラーヘッダ
-        out.push_str(&format!(
-            "{color}{bold}{sev}{code_disp}{reset}: {bold}{message}{reset}\n",
-            color = severity_color,
-            bold = BOLD,
-            sev = severity_str,
-            code_disp = code_display,
-            reset = RESET,
-            message = d.message
-        ));
-
-        // 位置ポインタ
-        out.push_str(&format!(
-            " {blue}-->{reset} {path}:{line}:{col}\n",
-            blue = BLUE,
-            reset = RESET,
-            path = path,
-            line = line + 1,
-            col = col + 1
-        ));
-
-        if let Some(line_str) = sm.line_str(primary.span.file_id, line) {
-            out.push_str(&format!(
-                "  {blue}{line_num:>4} |{reset} {text}\n",
-                blue = BLUE,
-                reset = RESET,
-                line_num = line + 1,
-                text = line_str
-            ));
-            let caret_pos = col;
-            out.push_str(&format!(
-                "       {blue}|{reset} {spaces}{color}{bold}{carets}{reset}\n",
-                blue = BLUE,
-                reset = RESET,
-                spaces = " ".repeat(caret_pos),
-                color = severity_color,
-                bold = BOLD,
-                carets = "^".repeat(primary.span.len().max(1) as usize)
-            ));
-        }
-        for label in &d.secondary {
-            let (l, c) = sm
-                .line_col(label.span.file_id, label.span.start)
-                .unwrap_or((0, 0));
-            let p = sm
-                .path(label.span.file_id)
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "<unknown>".into());
-            let msg = label.message.as_ref().map(|m| m.as_str()).unwrap_or("");
-            out.push_str(&format!(
-                " {blue}note:{reset} {p}:{line}:{col}: {msg}\n",
-                blue = BLUE,
-                reset = RESET,
-                line = l + 1,
-                col = c + 1
-            ));
-        }
-        out.push('\n');
+        out.push_str(&render_diagnostic(d, sm, DiagnosticStyle::Ansi));
     }
     out
 }

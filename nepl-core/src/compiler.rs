@@ -1548,7 +1548,7 @@ fn run_resource_static_check(
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_initialized_moves", stage_start);
     stage_recorder.finish("resource_static_initialized_moves", stage_start_ms);
-    run_resource_cell_gate(&initialized_moves, diagnostics)?;
+    run_resource_cell_gate(&initialized_moves, types, diagnostics)?;
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
@@ -1818,11 +1818,12 @@ fn resource_coverage_diagnostic_to_error(
 
 fn run_resource_cell_gate(
     report: &crate::resource::ResourceCheckReport,
+    types: &crate::types::TypeCtx,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<(), CoreError> {
     let mut cell_errors = Vec::new();
     for diagnostic in &report.diagnostics {
-        cell_errors.push(resource_cell_diagnostic_to_error(diagnostic));
+        cell_errors.push(resource_cell_diagnostic_to_error(diagnostic, types));
     }
     if cell_errors.is_empty() {
         return Ok(());
@@ -1833,36 +1834,9 @@ fn run_resource_cell_gate(
 
 fn resource_cell_diagnostic_to_error(
     diagnostic: &crate::resource::ResourceCheckDiagnostic,
+    types: &crate::types::TypeCtx,
 ) -> Diagnostic {
-    match diagnostic {
-        crate::resource::ResourceCheckDiagnostic::CellUnavailable {
-            function,
-            operation,
-            place,
-            state,
-            span,
-        } => Diagnostic::error_with_code(
-            diagnostic.diagnostic_code(),
-            format!(
-                "resource ir cell state violation in function '{}': {:?} on {:?} found {:?}",
-                function, operation, place, state
-            ),
-            *span,
-        ),
-        crate::resource::ResourceCheckDiagnostic::CollectionSlotRefuted {
-            function,
-            target,
-            reason,
-            span,
-        } => Diagnostic::error_with_code(
-            diagnostic.diagnostic_code(),
-            format!(
-                "resource ir collection slot lifecycle violation in function '{}': {:?} on {:?}",
-                function, reason, target
-            ),
-            *span,
-        ),
-    }
+    crate::diagnostic::resource::cell_error(diagnostic, types)
 }
 
 fn run_resource_owner_obligation_gate(
@@ -1883,47 +1857,7 @@ fn run_resource_owner_obligation_gate(
 fn resource_owner_diagnostic_to_error(
     diagnostic: &crate::resource::ResourceOwnerDiagnostic,
 ) -> Diagnostic {
-    match diagnostic {
-        crate::resource::ResourceOwnerDiagnostic::OwnerUnavailable {
-            function,
-            operation,
-            place,
-            state,
-            span,
-        } => Diagnostic::error_with_code(
-            diagnostic.diagnostic_code(),
-            format!(
-                "resource ir owner obligation violation in function '{}': {:?} on {:?} found {:?}",
-                function, operation, place, state
-            ),
-            *span,
-        ),
-        crate::resource::ResourceOwnerDiagnostic::OwnerLeaked {
-            function,
-            place,
-            storage,
-            span,
-        } => Diagnostic::error_with_code(
-            diagnostic.diagnostic_code(),
-            format!(
-                "resource ir owner obligation leak in function '{}': {:?} still owns {:?}",
-                function, place, storage
-            ),
-            *span,
-        ),
-        crate::resource::ResourceOwnerDiagnostic::OwnerMaybeLeaked {
-            function,
-            place,
-            span,
-        } => Diagnostic::error_with_code(
-            diagnostic.diagnostic_code(),
-            format!(
-                "resource ir owner obligation may leak in function '{}': {:?}",
-                function, place
-            ),
-            *span,
-        ),
-    }
+    crate::diagnostic::resource::owner_error(diagnostic)
 }
 
 fn run_resource_borrow_lifetime_gate(
@@ -1944,37 +1878,7 @@ fn run_resource_borrow_lifetime_gate(
 fn resource_borrow_diagnostic_to_error(
     diagnostic: &crate::resource::ResourceBorrowDiagnostic,
 ) -> Diagnostic {
-    match diagnostic {
-        crate::resource::ResourceBorrowDiagnostic::BorrowConflict {
-            function,
-            operation,
-            place,
-            active,
-            span,
-        } => Diagnostic::error_with_code(
-            diagnostic.diagnostic_code(),
-            resource_borrow_conflict_message(function, *operation, place, active),
-            *span,
-        ),
-    }
-}
-
-fn resource_borrow_conflict_message(
-    function: &str,
-    operation: crate::resource::ResourceBorrowOperation,
-    place: &crate::resource::Place,
-    active: &crate::resource::BorrowState,
-) -> String {
-    match operation {
-        crate::resource::ResourceBorrowOperation::ReturnValue => format!(
-            "resource ir borrow lifetime violation in function '{}': returning {:?} escapes active borrow {:?}",
-            function, place, active
-        ),
-        _ => format!(
-            "resource ir borrow conflict in function '{}': {:?} on {:?} conflicts with active borrow {:?}",
-            function, operation, place, active
-        ),
-    }
+    crate::diagnostic::resource::borrow_error(diagnostic)
 }
 
 #[cfg(test)]
@@ -3363,7 +3267,7 @@ mod tests {
                 span: Span::dummy(),
             };
 
-            let error = resource_cell_diagnostic_to_error(&diagnostic);
+            let error = resource_cell_diagnostic_to_error(&diagnostic, &types);
 
             assert_eq!(
                 error.code,
@@ -3371,7 +3275,9 @@ mod tests {
                     crate::diagnostic_codes::ResourceCellDiagnosticCode::Moved,
                 ))
             );
-            assert!(error.message.contains("resource ir cell state violation"));
+            assert!(error.message.contains("already been moved"));
+            assert!(!error.message.contains("ResourceId"));
+            assert!(!error.helps.is_empty());
         }
     }
 
@@ -3395,9 +3301,7 @@ mod tests {
                 crate::diagnostic_codes::ResourceOwnerDiagnosticCode::DoubleFree,
             ))
         );
-        assert!(error
-            .message
-            .contains("resource ir owner obligation violation"));
+        assert!(error.message.contains("already been freed"));
     }
 
     #[test]
@@ -3419,7 +3323,8 @@ mod tests {
                 crate::diagnostic_codes::ResourceOwnerDiagnosticCode::Leak,
             ))
         );
-        assert!(error.message.contains("resource ir owner obligation leak"));
+        assert!(error.message.contains("still owns storage"));
+        assert!(!error.message.contains("StorageId"));
     }
 
     #[test]
@@ -3442,9 +3347,7 @@ mod tests {
                 crate::diagnostic_codes::ResourceOwnerDiagnosticCode::NoFreeObligation,
             ))
         );
-        assert!(error
-            .message
-            .contains("resource ir owner obligation violation"));
+        assert!(error.message.contains("does not own the storage"));
     }
 
     #[test]
@@ -3467,9 +3370,7 @@ mod tests {
                 crate::diagnostic_codes::ResourceOwnerDiagnosticCode::Reserved,
             ))
         );
-        assert!(error
-            .message
-            .contains("resource ir owner obligation violation"));
+        assert!(error.message.contains("ownership is pending"));
     }
 
     #[test]
@@ -3492,9 +3393,7 @@ mod tests {
                 crate::diagnostic_codes::ResourceBorrowDiagnosticCode::ReturnEscape,
             ))
         );
-        assert!(error
-            .message
-            .contains("resource ir borrow lifetime violation"));
+        assert!(error.message.contains("borrow outlive its owner"));
     }
 
     #[test]
@@ -3562,7 +3461,9 @@ mod tests {
             let error = resource_borrow_diagnostic_to_error(&diagnostic);
 
             assert_eq!(error.code, expected);
-            assert!(error.message.contains("resource ir borrow conflict"));
+            assert!(error.message.contains("borrow is still active"));
+            assert!(!error.message.contains("Place"));
+            assert!(!error.helps.is_empty());
         }
     }
 

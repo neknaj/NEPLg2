@@ -9,6 +9,7 @@ wasm-encoder = { version = "0.244.0", default-features = false }
 wasmparser = { version = "0.244", default-features = false, features = ["validate"] }
 serde.workspace = true
 postcard.workspace = true
+unicode-width = { version = "0.2.2", default-features = false }
 
 [dev-dependencies]
 wasmi.workspace = true

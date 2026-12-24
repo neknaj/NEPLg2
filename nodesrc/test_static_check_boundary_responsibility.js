@@ -2885,7 +2885,7 @@ for (const testName of [
 
 assertMatches(
     compiler,
-    /fn run_resource_cell_gate\(\s*report: &crate::resource::ResourceCheckReport,\s*diagnostics: &mut Vec<Diagnostic>,\s*\)/,
+    /fn run_resource_cell_gate\(\s*report: &crate::resource::ResourceCheckReport,\s*types: &crate::types::TypeCtx,\s*diagnostics: &mut Vec<Diagnostic>,\s*\)/,
     'compiler.rs Resource cell gate must not take SourceMap',
 );
 assertMatches(

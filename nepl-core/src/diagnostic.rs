@@ -3,6 +3,11 @@
 //! This module defines diagnostic structures used to report errors
 //! and warnings with precise source locations and optional notes.
 
+mod render;
+pub use render::{render_diagnostic, DiagnosticStyle};
+pub(crate) mod resource;
+pub(crate) mod type_display;
+
 use alloc::string::String;
 use alloc::vec::Vec;
 

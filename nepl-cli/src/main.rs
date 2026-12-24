@@ -14,7 +14,7 @@ use nepl_core::{
     check_module_with_source_map,
     check_module_with_source_map_resource_summary_value_cache_and_neplproof,
     compile_module_with_source_map_and_artifact_options,
-    diagnostic::{Diagnostic, Severity},
+    diagnostic::{render_diagnostic, Diagnostic, DiagnosticStyle},
     error::CoreError,
     loader::{Loader, SourceMap},
     resource::ResourceSummaryValueCache,
@@ -2265,60 +2265,7 @@ fn resolve_stdlib_root_candidates(candidates: Vec<StdlibRootCandidate>) -> Resul
 
 fn render_diagnostics(diags: &[Diagnostic], sm: &SourceMap) {
     for d in diags {
-        let severity = match d.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
-        let code_display = format!("[{}]", d.code.as_str());
-        let primary = &d.primary;
-        let (line, col) = sm
-            .line_col(primary.span.file_id, primary.span.start)
-            .unwrap_or((0, 0));
-        let path = sm
-            .path(primary.span.file_id)
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "<unknown>".into());
-        eprintln!("{severity}{code_display}: {message}", message = d.message);
-        eprintln!(" --> {path}:{line}:{col}", line = line + 1, col = col + 1);
-        if let Some(line_str) = sm.line_str(primary.span.file_id, line) {
-            eprintln!(
-                "  {line_num:>4} | {text}",
-                line_num = line + 1,
-                text = line_str
-            );
-            let line_len = line_str.len();
-            let caret_start = col.min(line_len);
-            let max_len = line_len.saturating_sub(caret_start);
-            let mut caret_len = primary.span.len().max(1) as usize;
-            if max_len > 0 {
-                caret_len = caret_len.min(max_len);
-            } else {
-                caret_len = 1;
-            }
-            eprintln!(
-                "       | {spaces}{carets}",
-                spaces = " ".repeat(caret_start),
-                carets = "^".repeat(caret_len)
-            );
-        }
-        for label in &d.secondary {
-            let (l, c) = sm
-                .line_col(label.span.file_id, label.span.start)
-                .unwrap_or((0, 0));
-            let p = sm
-                .path(label.span.file_id)
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "<unknown>".into());
-            let msg = label.message.as_ref().map(|m| m.as_str()).unwrap_or("");
-            eprintln!(" note: {p}:{line}:{col}: {msg}", line = l + 1, col = c + 1);
-        }
-        for note in &d.notes {
-            eprintln!(" note: {note}");
-        }
-        for help in &d.helps {
-            eprintln!(" help: {help}");
-        }
-        eprintln!();
+        eprint!("{}", render_diagnostic(d, sm, DiagnosticStyle::Plain));
     }
 }
 

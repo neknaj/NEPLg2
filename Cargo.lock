@@ -513,6 +513,7 @@ dependencies = [
  "rand",
  "serde",
  "tempfile",
+ "unicode-width",
  "wasm-encoder",
  "wasmi",
  "wasmparser",
