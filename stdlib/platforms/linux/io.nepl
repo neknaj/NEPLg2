@@ -1,0 +1,33 @@
+//: # platforms/linux/io
+//: Linux x86-64 の read と write に[線形/せんけい]メモリのアドレスを[渡/わた]す。
+
+#indent 4
+
+#if[target=llvm]
+#extern "c" "syscall" fn __nepl_syscall %impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 i64
+
+//: ## __linux_syscall_rw
+//: [転送範囲/てんそうはんい]の[終端/しゅうたん]を 64 ビットで[計算/けいさん]し、[線形/せんけい]メモリの[範囲内/はんいない]であることを[確認/かくにん]する。
+//: read は[番号/ばんごう] 0、write は[番号/ばんごう] 1 を[使/つか]う。[失敗時/しっぱいじ]は[負/ふ]の[値/あたい]を[返/かえ]す。
+#if[target=llvm]
+pub fn __linux_syscall_rw %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i64 \nr\fd\ptr\len:
+    #llvmir:
+        define i64 @__linux_syscall_rw(i32 %nr, i32 %fd, i32 %ptr, i32 %len) {
+        entry:
+            %idx = zext i32 %ptr to i64
+            %len64 = zext i32 %len to i64
+            %end = add i64 %idx, %len64
+            %in_bounds = icmp ule i64 %end, 67108864
+            %rw = icmp ule i32 %nr, 1
+            %valid = and i1 %in_bounds, %rw
+            br i1 %valid, label %transfer, label %invalid
+        transfer:
+            %nr64 = zext i32 %nr to i64
+            %fd64 = zext i32 %fd to i64
+            %buf = getelementptr [67108864 x i8], ptr @__nepl_mem, i64 0, i64 %idx
+            %buf64 = ptrtoint ptr %buf to i64
+            %ret = call i64 @__nepl_syscall(i64 %nr64, i64 %fd64, i64 %buf64, i64 %len64, i64 0, i64 0, i64 0)
+            ret i64 %ret
+        invalid:
+            ret i64 -1
+        }

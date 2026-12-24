@@ -28,5 +28,6 @@
 
 pub #import "./bytebuilder/types" as @merge
 pub #import "./bytebuilder/storage" as @merge
+pub #import "./bytebuilder/prefix" as @merge
 pub #import "./bytebuilder/append" as @merge
 pub #import "./bytebuilder/build" as @merge

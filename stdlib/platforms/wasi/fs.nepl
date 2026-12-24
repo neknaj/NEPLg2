@@ -1,0 +1,64 @@
+//: # platforms/wasi/fs
+//: WASI Preview 1 のファイル[操作/そうさ]を[宣言/せんげん]する。bare Wasm ではホストを[呼/よ]び[出/だ]さずエラーを[返/かえ]す。
+
+#indent 4
+#import "core/math" as *
+#import "platforms/stdio" as platform
+
+#if[target=wasi]
+pub #extern "wasi_snapshot_preview1" "path_open" fn wasi_path_open %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i64 impure fn i32 impure fn i32 i32
+#if[target=wasi]
+pub #extern "wasi_snapshot_preview1" "path_filestat_get" fn wasi_path_filestat_get %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
+#if[target=wasi]
+pub #extern "wasi_snapshot_preview1" "fd_readdir" fn wasi_fd_readdir %impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i32 i32
+
+//: ## wasi_fd_read
+//: [実行環境/じっこうかんきょう]に[応/おう]じて[読/よ]み[込/こ]みを[実行/じっこう]する。
+#if[target=wasi]
+pub fn wasi_fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \fd\iovs\count\result:
+    platform::fd_read fd iovs count result
+
+//: ## wasi_fd_write
+//: [実行環境/じっこうかんきょう]に[応/おう]じて[書/か]き[込/こ]みを[実行/じっこう]する。
+#if[target=wasi]
+pub fn wasi_fd_write %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \fd\iovs\count\result:
+    platform::fd_write fd iovs count result
+
+#if[target=wasi]
+pub #extern "wasi_snapshot_preview1" "fd_close" fn wasi_fd_close %impure fn i32 i32
+
+//: ## wasi_path_open
+//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+#if[target=bare_wasm]
+pub fn wasi_path_open %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i64 impure fn i32 impure fn i32 i32 \_dirfd\_dirflags\_path_ptr\_path_len\_oflags\_rights_base\_rights_inheriting\_fdflags\_fd_out:
+    1
+
+//: ## wasi_path_filestat_get
+//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+#if[target=bare_wasm]
+pub fn wasi_path_filestat_get %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \_dirfd\_flags\_path_ptr\_path_len\_buf:
+    1
+
+//: ## wasi_fd_readdir
+//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+#if[target=bare_wasm]
+pub fn wasi_fd_readdir %impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i32 i32 \_fd\_buf\_buf_len\_cookie\_bufused:
+    1
+
+//: ## wasi_fd_read
+//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+#if[target=bare_wasm]
+pub fn wasi_fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_iovs\_iovs_len\_nread_ptr:
+    1
+
+//: ## wasi_fd_write
+//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+#if[target=bare_wasm]
+pub fn wasi_fd_write %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_iovs\_iovs_len\_nwritten_ptr:
+    1
+
+//: ## wasi_fd_close
+//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+#if[target=bare_wasm]
+pub fn wasi_fd_close %impure fn i32 i32 \_fd:
+    1

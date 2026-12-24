@@ -67,7 +67,13 @@ fn fs_fd_read_into_result %impure fn i32 impure fn MemPtr u8 impure fn MemPtr u8
                                 then:
                                     Result::Err errno
                                 else:
-                                    Result::Ok load_i32 nread_raw
+                                    let count load_i32 nread_raw
+                                    if:
+                                        or lt count 0 gt count data_len
+                                        then:
+                                            Result::Err fs_errno_inval
+                                        else:
+                                            Result::Ok count
 
 //: fs_discard_read_buffer: owner 付き読み込み buffer を破棄して Err を返す内部 helper
 //:

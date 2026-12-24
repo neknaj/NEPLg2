@@ -1,0 +1,51 @@
+//: # platforms/linux/open_flags
+//: WASI Preview 1 の path_open が[受/う]け[取/と]る[権限/けんげん]とフラグを Linux x86-64 の openat [用/よう]に[変換/へんかん]する。
+
+#indent 4
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/math/i64/bitwise/binary" as bits
+#import "core/math/i64/compare" as wide
+#import "core/cast" as *
+#import "core/result" as *
+
+//: ## has
+//: [指定/してい]したビットに 1 が[立/た]っているか[判定/はんてい]する。
+fn has %fn i32 fn i32 bool \flags\mask:
+    ne and flags mask 0
+
+//: ## has
+//: 64 ビットの[権限/けんげん]マスクから[指定/してい]したビットを[検査/けんさ]する。
+fn has %fn i64 fn i32 bool \rights\mask:
+    wide::ne bits::and rights %i64 cast mask %i64 cast 0
+
+//: ## open_flags
+//: [読/よ]み[書/か]きの[権限/けんげん]からアクセスモードを[決/き]め、[作成/さくせい]、ディレクトリ、[排他/はいた]、[切/き]り[詰/つ]めの[各指定/かくしてい]を[個別/こべつ]に[変換/へんかん]する。
+//: [書/か]き[込/こ]み[権限/けんげん]のない[切/き]り[詰/つ]めや、ディレクトリへの[書/か]き[込/こ]みは[拒否/きょひ]する。
+//: fdflags は APPEND のみ[受/う]け[付/つ]ける。[未対応/みたいおう]のフラグは ENOTSUP、[矛盾/むじゅん]する[指定/してい]は EINVAL を[返/かえ]す。
+pub fn open_flags %fn i32 fn i32 fn i64 fn i32 Result i32 i32 \lookup\oflags\rights\fdflags:
+    let read has rights 2
+    let write has rights 64
+    let create has oflags 1
+    let directory has oflags 2
+    let exclusive has oflags 4
+    let truncate has oflags 8
+    let append has fdflags 1
+    let unsupported or ne and lookup 1 lookup or ne and oflags 15 oflags ne and fdflags 1 fdflags
+    let invalid_dir and directory or create or truncate or append write
+    let invalid_write and not write or truncate append
+    if:
+        unsupported
+        then:
+            Result::Err 58
+        else:
+            if:
+                or invalid_dir or invalid_write and exclusive not create
+                then:
+                    Result::Err 28
+                else:
+                    let access if write if read 2 1 0
+                    let creation or if create 64 0 if exclusive 128 0
+                    let content or if truncate 512 0 if append 1024 0
+                    let path or if directory 65536 0 if eq lookup 0 131072 0
+                    Result::Ok or access or creation or content path

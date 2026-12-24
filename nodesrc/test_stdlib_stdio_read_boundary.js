@@ -36,6 +36,8 @@ const code = stripNeplComments(src);
 const rawCode = stripNeplComments(rawSrc);
 const writeCode = stripNeplComments(writeSrc);
 const writeFdCode = stripNeplComments(writeFdSrc);
+const outputCode = stripNeplComments(fs.readFileSync(path.join(repoRoot, 'stdlib/std/io/write.nepl'), 'utf8'));
+const platformCode = stripNeplComments(fs.readFileSync(path.join(repoRoot, 'stdlib/platforms/stdio.nepl'), 'utf8'));
 const writeTextCode = stripNeplComments(writeTextSrc);
 const writeBytesCode = stripNeplComments(writeBytesSrc);
 const writeByteCode = stripNeplComments(writeByteSrc);
@@ -109,36 +111,22 @@ for (const helper of ['std_alloc', 'std_free']) {
     );
 }
 
+for (const facade of [code, writeCode, writeFdCode]) {
+    assert.doesNotMatch(
+        facade,
+        /\b(?:MemPtr|mem_ptr_addr|write_span|write_count|write_once|stdio_write_fd_mem_result|fd_write)\b/,
+        'stdio facades must provide typed writes and keep pointer arithmetic in std/io/write',
+    );
+}
 assert.doesNotMatch(
-    code,
-    /\bfn\s+stdio_write_fd_mem_result\b/,
-    'stdio_write_fd_mem_result must stay below stdio/write',
+    outputCode,
+    /\bpub\s+fn\s+\w+\b[^\n]*\bMemPtr\b/,
+    'callers must not select the address and length of an output buffer separately',
 );
-assert.doesNotMatch(
-    writeCode,
-    /\bfn\s+stdio_write_fd_mem_result\b/,
-    'stdio_write_fd_mem_result must stay in stdio/write/fd',
-);
-assert.match(
-    writeFdCode,
-    /\bfn\s+stdio_write_fd_mem_result\b/,
-    'stdio_write_fd_mem_result must exist as the private fd_write loop helper',
-);
-assert.match(
-    writeFdCode,
-    new RegExp(fnSignaturePattern('stdio_fd_write_from_result', ['i32', '&RegionToken u8', '&RegionToken u8', 'MemPtr u8', 'i32'], 'Result i32 StdErrorKind', { effect: 'impure' })),
-    'stdio fd_write raw layout helper must exist in stdio/write/fd where scratch RegionToken owners are allocated',
-);
-assert.doesNotMatch(
-    writeFdCode,
-    /\bpub\s+fn\s+stdio_fd_write_from_result\b/,
-    'stdio fd_write raw layout helper must not be public because caller-selected MemPtr spans must not be importable',
-);
-assert.doesNotMatch(
-    writeFdCode,
-    /\bpub\s+fn\s+stdio_write_fd_mem_result\b/,
-    'stdio_write_fd_mem_result must not be public because raw MemPtr span writes require a typed source proof',
-);
+assert.match(outputCode, /#import\s+"platforms\/stdio"\s+as\s+platform/);
+assert.match(outputCode, /\bplatform::fd_write\b/);
+assert.match(platformCode, /#extern\s+"wasi_snapshot_preview1"\s+"fd_write"/);
+assert.match(platformCode, /#extern\s+"wasi_snapshot_preview1"\s+"fd_read"/);
 for (const helper of [
     'stdio_write_mem_result',
     'stdio_write_stderr_mem_result',
@@ -198,45 +186,23 @@ for (const submodule of ['fd', 'text', 'bytes', 'byte']) {
     );
 }
 assert.doesNotMatch(writeCode, /\bfn\s+/, 'std/stdio/write facade must not keep write implementation bodies');
-const writeFdMatch = writeFdCode.match(
-    new RegExp(`${fnSignaturePattern('stdio_write_fd_mem_result', ['i32', 'MemPtr u8', 'i32'], 'Result unit StdErrorKind', { effect: 'impure' })}\\s+\\\\fd\\\\data\\\\data_len:([\\s\\S]*?)\\n(?:pub\\s+)?fn\\s+stdio_write_fd_str_result\\s+`),
-);
-assert.ok(writeFdMatch, 'stdio_write_fd_mem_result body must be found');
-assert.match(
-    writeFdCode,
-    /#import\s+"std\/stdio\/raw"\s+as\s+\*/,
-    'std/stdio/write/fd must import std/stdio/raw explicitly when crossing the raw ABI boundary',
-);
-assert.doesNotMatch(
-    writeFdCode,
-    /#import\s+"alloc\/io"\s+as\s+\*/,
-    'std/stdio/write/fd must import direct alloc/io submodules instead of the alloc/io root facade',
-);
-assert.match(
-    writeFdCode,
-    /#import\s+"alloc\/io\/bytebuf"\s+as\s+\*/,
-    'std/stdio/write/fd must import ByteBuf helpers from the direct bytebuf submodule',
-);
-assert.match(
-    writeFdCode,
-    /#import\s+"alloc\/io\/bytebuilder\/types"\s+as\s+\*/,
-    'std/stdio/write/fd must import borrowed ByteBuilder helpers from the direct types submodule',
-);
-assert.doesNotMatch(
-    writeFdCode,
-    /#import\s+"alloc\/string"\s+as\b/,
-    'std/stdio/write/fd must import direct alloc/string submodules instead of the alloc/string root facade',
-);
-assert.match(
-    writeFdCode,
-    /#import\s+"alloc\/string\/access"\s+as\s+string\b/,
-    'std/stdio/write/fd must import string length helpers from alloc/string/access',
-);
-assert.match(
-    writeFdCode,
-    /#import\s+"alloc\/string\/storage"\s+as\s+string_storage\b/,
-    'std/stdio/write/fd must import string storage helpers from alloc/string/storage',
-);
+assert.match(writeFdCode, /#import\s+"std\/io\/write"\s+as\s+\*/);
+for (const type of ['str', 'ByteBuf', 'i32']) {
+    assert.match(
+        outputCode,
+        new RegExp(fnSignaturePattern('write_all', ['i32', type], 'Result unit WriteError', { effect: 'impure' })),
+        'write_all must accept ' + type + ' without an independent byte count',
+    );
+}
+assert.match(outputCode, new RegExp(fnSignaturePattern(
+    'write_prefix', ['i32', '&ByteBuilder', 'i32'], 'Result unit WriteError', { effect: 'impure' },
+)));
+assert.match(outputCode, new RegExp(fnSignaturePattern(
+    'drain', ['ByteBuilder', 'i32'], 'Result ByteBuilder ByteBuilderError', { effect: 'impure' },
+)));
+assert.match(outputCode, /#import\s+"alloc\/io\/bytebuf"\s+as\s+\*/);
+assert.match(outputCode, /#import\s+"alloc\/io\/bytebuilder\/types"\s+as\s+\*/);
+assert.doesNotMatch(outputCode, /#import\s+"(?:alloc\/io|std\/stdio|std\/fs)"\s/);
 assert.doesNotMatch(
     writeBytesCode,
     /#import\s+"alloc\/io"\s+as\s+\*/,
@@ -247,35 +213,12 @@ assert.match(
     /#import\s+"alloc\/io\/bytebuf"\s+as\s+\*/,
     'std/stdio/write/bytes must import ByteBuf from the direct bytebuf submodule',
 );
-assert.match(
-    writeFdMatch[1],
-    /\balloc_region<u8>/,
-    'stdio fd_write scratch allocation must use RegionToken owners',
-);
-assert.match(
-    writeFdMatch[1],
-    /\bstdio_fd_write_from_result\b/,
-    'stdio fd_write helper must delegate raw ABI layout to stdio/raw',
-);
-assert.match(
-    writeFdMatch[1],
-    /\bdealloc_region<u8>\s+nwritten_region[\s\S]*\bdealloc_region<u8>\s+iov_region\b/,
-    'stdio fd_write private scratch owners must be explicitly consumed through typed owner cleanup',
-);
+assert.match(outputCode, /\b(?:alloc_region|alloc_region_bytes)<u8>/u, 'scratch storage must have an owner');
+assert.match(outputCode, /\bdealloc_region(?:<u8>)?\s+\w+/);
 assert.doesNotMatch(
-    writeFdMatch[1],
-    /\b(?:alloc_ptr|dealloc_ptr|mem_ptr_addr|store_i32|load_i32)\b/,
-    'stdio fd_write loop must not directly own low-level MemPtr allocation or raw layout operations',
-);
-assert.doesNotMatch(
-    writeFdMatch[1],
-    /\bdealloc_raw\b/,
-    'stdio fd_write must not recover free obligations from non-owning raw address views',
-);
-assert.doesNotMatch(
-    writeFdMatch[1],
-    /\bstd_free\b/,
-    'stdio fd_write must not hide checked dealloc failures behind std_free',
+    outputCode,
+    /\b(?:alloc_ptr|dealloc_ptr|dealloc_raw|std_free|region_new|mem_ptr_wrap)\b/,
+    'an address view must not be converted into an owner for cleanup',
 );
 assert.match(
     writeTextCode,
@@ -346,7 +289,7 @@ assert.match(
 );
 assert.match(
     readBufferCode,
-    /\bfn\s+stdio_fd_read_into_result\b[\s\S]*\bstdio_fd_read_raw\s+fd\s+iov_raw\s+1\s+nread_raw\b/,
+    /\bfn\s+stdio_fd_read_into_result\b[\s\S]*\bplatform::fd_read\s+fd\s+iov_raw\s+1\s+nread_raw\b/,
     'stdio fd_read raw layout helper must call the raw ABI using raw addresses derived inside read/buffer owner boundary',
 );
 assert.doesNotMatch(
@@ -404,8 +347,8 @@ for (const memSubmodule of ['layout', 'pointer/region', 'pointer/scalar', 'point
 }
 assert.match(
     readBufferCode,
-    /#import\s+"std\/stdio\/raw"\s+as\s+\*/,
-    'std/stdio/read/buffer must import std/stdio/raw explicitly when crossing the raw ABI boundary',
+    /#import\s+"platforms\/stdio"\s+as\s+platform/,
+    'the read boundary must share the platform ABI with std/io/write',
 );
 assert.doesNotMatch(
     readBufferCode,

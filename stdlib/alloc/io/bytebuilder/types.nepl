@@ -25,6 +25,7 @@
 #import "alloc/io/bytebuf" as *
 #import "core/field" as *
 #import "core/math/i32" as *
+#import "core/math/bool" as *
 #import "core/mem" as *
 #import "core/mem/internal" as *
 #import "core/option" as *
@@ -332,15 +333,16 @@ pub fn byte_builder_data_ptr_ref %fn &ByteBuilder MemPtr u8 \builder:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
+//: [容量/ようりょう]が[所有領域/しょゆうりょういき]の[大/おお]きさを[超/こ]える[場合/ばあい]は None を[返/かえ]す。
 pub fn byte_builder_ptr_ref %fn &ByteBuilder Option MemPtr u8 \builder:
     let cap0 %i32 *get_ref builder "cap"
     let storage_ref %&ByteBuilderStorage get_ref builder "storage"
     match storage_ref:
         ByteBuilderStorage::Empty:
             none
-        ByteBuilderStorage::Owned _region:
+        ByteBuilderStorage::Owned region:
             if:
-                le cap0 0
+                or le cap0 0 gt cap0 region_size region
                 then:
                     none
                 else:

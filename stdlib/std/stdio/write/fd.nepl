@@ -1,169 +1,24 @@
 //: # std/stdio/write/fd
-//: stdout / stderr の fd write scratch 境界
-//:
-//: ### 目的
-//: - WASI `fd_write` が要求する iovec / nwritten scratch と partial write 吸収をこの module に閉じ込めます。
-//: - text / ByteBuf / print_byte adapter はこの fd 境界に委譲します。
+//: [出力先/しゅつりょくさき]とデータを std/io/write に[渡/わた]し、[失敗/しっぱい]の[原因/げんいん]を StdErrorKind に[変換/へんかん]する。
 
 #indent 4
 
 #import "alloc/io/bytebuf" as *
 #import "alloc/io/bytebuilder/types" as *
-#import "alloc/string/access" as string
-#import "alloc/string/storage" as string_storage
-#import "core/field" as *
-#import "core/math/i32" as *
-#import "core/math/bool" as *
-#import "core/mem" as *
-#import "core/mem/internal" as *
-#import "core/mem/raw" as *
-#import "core/option" as *
 #import "core/result" as *
-#import "std/stdio/raw" as *
+#import "std/io/write" as *
 
-//: ## stdio_fd_write_from_result
-//: fd_write の iovec/nwritten raw layout を stdout/stderr fd 境界へ閉じ込める内部 helper
-//:
-//: ### [目的/もくてき]
-//: - `stdio_write_fd_mem_result` が所有する `iov` 8 byte と `nwritten` 4 byte の owner token を借用し、`fd_write` の結果として書けた byte 数を返します。
-//: - caller-selected data `MemPtr` / length pair と scratch `RegionToken` を受け取るため public API にはせず、この file の typed wrapper からだけ呼びます。
-//:
-//: ### [実装/じっそう]
-//: - `data` の raw address と `data_len` を iovec に store し、`nwritten` を 0 に初期化してから `fd_write` を呼びます。
-//: - raw address の取り出し、ABI layout store、`nwritten` の raw load はこの関数内だけに閉じます。
-//:
-//: ### [注意/ちゅうい]
-//: - `iov` は 8 byte、`nwritten` は 4 byte、`data` は `data_len` byte 以上の有効領域を指している必要があります。
-//: - 呼び出し元の `stdio_write_fd_mem_result` は `iov` / `nwritten` の local `RegionToken u8` owner を保持したまま、この helper には参照だけを渡します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(1)
-fn stdio_fd_write_from_result %impure fn i32 impure fn &RegionToken u8 impure fn &RegionToken u8 impure fn MemPtr u8 impure fn i32 Result i32 StdErrorKind \fd\iov_region\nwritten_region\data\data_len:
-    if:
-        lt data_len 0
-        then:
-            Result::Err StdErrorKind::InvalidOperation
-        else:
-            if:
-                eq data_len 0
-                then:
-                    Result::Ok 0
-                else:
-                    let iov %MemPtr u8 region_ptr iov_region
-                    let nwritten %MemPtr u8 region_ptr nwritten_region
-                    let iov_raw %i32 mem_ptr_addr iov
-                    let nwritten_raw %i32 mem_ptr_addr nwritten
-                    let data_raw %i32 mem_ptr_addr data
-                    let invalid_iov %bool le iov_raw 0
-                    let invalid_nwritten %bool le nwritten_raw 0
-                    let invalid_data %bool le data_raw 0
-                    let invalid_scratch %bool or invalid_iov invalid_nwritten
-                    if:
-                        or invalid_scratch invalid_data
-                        then:
-                            Result::Err StdErrorKind::InvalidOperation
-                        else:
-                            let iov_len_raw %i32 add iov_raw 4
-                            store_i32 iov_raw data_raw
-                            store_i32 iov_len_raw data_len
-                            store_i32 nwritten_raw 0
-                            let errno %i32 stdio_fd_write_raw fd iov_raw 1 nwritten_raw
-                            if:
-                                ne errno 0
-                                then:
-                                    Result::Err StdErrorKind::IoError
-                                else:
-                                    Result::Ok load_i32 nwritten_raw
-
-//: ## stdio_write_fd_mem_result
-//: fd を[指定/してい]して byte span を[書/か]き[出/だ]す内部 helper
-//:
-//: ### [目的/もくてき]
-//: - stdout / stderr などの fd [差/さ]だけを[分/わ]け、partial write [吸収/きゅうしゅう]と error [返却/へんきゃく]を 1 [箇所/かしょ]へ[集約/しゅうやく]します。
-//: - public API は `str` / `ByteBuf` / `ByteBuilder` / 1 byte の typed wrapper に限定し、この raw span helper は fd module 内部に閉じます。
-//:
-//: ### [実装/じっそう]
-//: - WASI `fd_write(fd, iov, 1, nwritten)` を[呼/よ]び、`nwritten` が[残/のこ]り byte [数/すう]より[小/ちい]さい[場合/ばあい]は offset を[進/すす]めて[再試行/さいしこう]します。
-//: - `fd_write` error、`nwritten == 0`、iov [確保/かくほ][失敗/しっぱい]は `StdErrorKind::IoError` へ[正規化/せいきか]します。
-//: - `iov` / `nwritten` はこの関数だけが所有する `RegionToken u8` scratch 領域です。raw ABI layout は `std/stdio/raw` 境界へ委譲し、終了前に `dealloc_region` で必ず解放します。
-//:
-//: ### [注意/ちゅうい]
-//: - `data` の[所有権/しょゆうけん]は[受/う]け[取/と]りません。呼び出し側が lifetime と解放を[管理/かんり]します。
-//: - `data` と `data_len` の対応は、この file の typed wrapper が同じ source object から導出します。外部 caller には任意の pointer/length pair を渡させません。
-//: - fd の[妥当性/だとうせい]は host WASI runtime に[委/ゆだ]ね、invalid fd は `Err(IoError)` として[返/かえ]します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [書/か]き[込/こ]み byte [数/すう]を n として O(n) です。
-fn stdio_write_fd_mem_result %impure fn i32 impure fn MemPtr u8 impure fn i32 Result unit StdErrorKind \fd\data\data_len:
-    if:
-        le data_len 0
-        then:
+//: ## status
+//: [標準入出力/ひょうじゅんにゅうしゅつりょく]の[利用者/りようしゃ]に[出力/しゅつりょく]の[成否/せいひ]を[返/かえ]す。
+fn status %fn Result unit WriteError Result unit StdErrorKind \result:
+    match result:
+        Result::Ok _:
             Result::Ok unit
-        else:
-            match alloc_region<u8> 8:
-                Result::Err iov_alloc_error:
-                    Result::Err StdErrorKind::IoError
-                Result::Ok iov_region:
-                    match alloc_region<u8> 4:
-                        Result::Err nwritten_alloc_error:
-                            match dealloc_region<u8> iov_region:
-                                Result::Ok released_iov_after_alloc_error:
-                                    unit
-                                Result::Err release_iov_error_after_alloc_error:
-                                    unit
-                            Result::Err StdErrorKind::IoError
-                        Result::Ok nwritten_region:
-                            let mut off %i32 0;
-                            let mut done %i32 0;
-                            let mut failed %i32 0;
-                            while eq done 0:
-                                do:
-                                    if:
-                                        ge off data_len
-                                        then:
-                                            set done 1;
-                                            unit
-                                        else:
-                                            match stdio_fd_write_from_result fd &iov_region &nwritten_region mem_ptr_add data off sub data_len off:
-                                                Result::Ok n:
-                                                    if:
-                                                        le n 0
-                                                        then:
-                                                            set failed 1;
-                                                            set done 1;
-                                                            unit
-                                                        else:
-                                                            set off add off n;
-                                                            unit
-                                                Result::Err write_error:
-                                                    set failed 1;
-                                                    set done 1;
-                                                    unit
-                            match dealloc_region<u8> nwritten_region:
-                                Result::Ok released_nwritten:
-                                    unit
-                                Result::Err release_nwritten_error:
-                                    unit
-                            match dealloc_region<u8> iov_region:
-                                Result::Ok released_iov:
-                                    unit
-                                Result::Err release_iov_error:
-                                    unit
-                            if:
-                                eq failed 0
-                                then:
-                                    Result::Ok unit
-                                else:
-                                    Result::Err StdErrorKind::IoError
+        Result::Err cause:
+            Result::Err error_kind cause
 
 //: ## stdio_write_fd_str_result
-//: fd を[指定/してい]して `str` を[書/か]き[出/だ]す
-//:
-//: ### [目的/もくてき]
-//: - `str` の pointer と length を同じ文字列 object から導出してから fd write loop へ渡します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [書/か]き[込/こ]み byte [数/すう]を n として O(n) です。
+//: [文字列/もじれつ]の UTF-8 バイト[列/れつ]を[出力/しゅつりょく]する。
 //:
 //: neplg2:test
 //: ret: 0
@@ -180,17 +35,10 @@ fn stdio_write_fd_mem_result %impure fn i32 impure fn MemPtr u8 impure fn i32 Re
 //:             1
 //: ```
 pub fn stdio_write_fd_str_result %impure fn i32 impure fn str Result unit StdErrorKind \fd\s:
-    stdio_write_fd_mem_result fd string_storage::string_data_ptr s string::len s
+    write_all fd s |> status
 
 //: ## stdio_write_fd_bytebuf_result
-//: fd を[指定/してい]して `ByteBuf` を[書/か]き[出/だ]す
-//:
-//: ### [目的/もくてき]
-//: - `ByteBuf` owner を消費し、成功/失敗にかかわらず storage を解放します。
-//: - readable span は `ByteBuf` の `len` と storage view から導出し、raw pointer/length pair を public caller へ押し出しません。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [書/か]き[込/こ]み byte [数/すう]を n として O(n) です。
+//: バイト[列/れつ]を[出力/しゅつりょく]し、[成否/せいひ]にかかわらず[領域/りょういき]を[解放/かいほう]する。
 //:
 //: neplg2:test
 //: ret: 0
@@ -209,60 +57,15 @@ pub fn stdio_write_fd_str_result %impure fn i32 impure fn str Result unit StdErr
 //:             1
 //: ```
 pub fn stdio_write_fd_bytebuf_result %impure fn i32 impure fn ByteBuf Result unit StdErrorKind \fd\bytes:
-    let data_len %i32 io_bytebuf_len_ref &bytes;
-    if:
-        le data_len 0
-        then:
-            io_bytebuf_free bytes
-            Result::Ok unit
-        else:
-            match io_bytebuf_ptr_ref &bytes:
-                Option::Some data:
-                    let result %Result unit StdErrorKind stdio_write_fd_mem_result fd data data_len;
-                    io_bytebuf_free bytes;
-                    result
-                Option::None:
-                    io_bytebuf_free bytes
-                    Result::Err StdErrorKind::InvalidOperation
+    write_all fd bytes |> status
 
 //: ## stdio_write_fd_bytebuilder_prefix_result
-//: fd を[指定/してい]して `ByteBuilder` の有効 prefix を[書/か]き[出/だ]す
-//:
-//: ### [目的/もくてき]
-//: - `StreamWriter` のように builder owner を保持したまま flush する処理のため、borrowed builder と byte count を受けます。
-//: - `byte_len` が builder の現在 length 内にあることを確認した場合だけ、builder storage view から raw fd write loop へ進みます。
-//:
-//: ### [注意/ちゅうい]
-//: - この関数は builder を消費しません。caller は成功/失敗にかかわらず builder owner を保持します。
-//: - `ByteBuilderStorage::Empty` で正の `byte_len` を指定した場合は `InvalidOperation` として拒否します。
+//: バッファの[先頭/せんとう]から byte_len バイトを[出力/しゅつりょく]する。バッファの[内容/ないよう]を[保持/ほじ]する。
 pub fn stdio_write_fd_bytebuilder_prefix_result %impure fn i32 impure fn &ByteBuilder impure fn i32 Result unit StdErrorKind \fd\builder\byte_len:
-    let builder_len %i32 *get_ref builder "len";
-    if:
-        lt byte_len 0
-        then:
-            Result::Err StdErrorKind::InvalidOperation
-        else:
-            if:
-                gt byte_len builder_len
-                then:
-                    Result::Err StdErrorKind::InvalidOperation
-                else:
-                    if:
-                        le byte_len 0
-                        then:
-                            Result::Ok unit
-                        else:
-                            match byte_builder_ptr_ref builder:
-                                Option::Some data:
-                                    stdio_write_fd_mem_result fd data byte_len
-                                Option::None:
-                                    Result::Err StdErrorKind::InvalidOperation
+    write_prefix fd builder byte_len |> status
 
 //: ## stdio_write_fd_byte_result
-//: fd を[指定/してい]して 1 byte を[書/か]き[出/だ]す
-//:
-//: ### [目的/もくてき]
-//: - 1 byte scratch owner を `RegionToken u8` に閉じ、single-byte output が raw `MemPtr` API を公開しないようにします。
+//: b の[下位/かい] 8 ビットを[出力/しゅつりょく]する。
 //:
 //: neplg2:test
 //: ret: 0
@@ -279,22 +82,4 @@ pub fn stdio_write_fd_bytebuilder_prefix_result %impure fn i32 impure fn &ByteBu
 //:             1
 //: ```
 pub fn stdio_write_fd_byte_result %impure fn i32 impure fn i32 Result unit StdErrorKind \fd\b:
-    match alloc_region<u8> 1:
-        Result::Err _e:
-            Result::Err StdErrorKind::OutOfMemory
-        Result::Ok region:
-            let out %MemPtr u8 region_ptr &region
-            match store_u8 out b:
-                Result::Ok stored_byte:
-                    let result %Result unit StdErrorKind stdio_write_fd_mem_result fd out 1;
-                    match dealloc_region<u8> region:
-                        Result::Ok released_after_write:
-                            result
-                        Result::Err release_error_after_write:
-                            Result::Err StdErrorKind::InvalidOperation
-                Result::Err store_error:
-                    match dealloc_region<u8> region:
-                        Result::Ok released_after_store_error:
-                            Result::Err StdErrorKind::InvalidOperation
-                        Result::Err release_error_after_store_error:
-                            Result::Err StdErrorKind::InvalidOperation
+    write_all fd b |> status

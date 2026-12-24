@@ -1,28 +1,6 @@
-#indent 4
-
-pub #import "./stdio/write" as *
-pub #import "./stdio/read" as *
-pub #import "./stdio/print" as *
-pub #import "./stdio/ansi" as *
-pub #import "./stdio/debug" as *
-
-//: stdio: 標準入出力（WASI / LLVM）
-//:
-//: 目的:
-//: - `print` / `read_line` などの基本 I/O を target 非依存で提供します。
-//:
-//: 実装(アルゴリズム):
-//: - wasm では内部実装 module が `std/stdio/raw` の WASI `fd_read` / `fd_write` を呼びます。
-//: - llvm では内部実装 module が `std/stdio/raw` の Linux `syscall(read/write)` fallback を使います。
-//: - 文字列は [len][bytes] の形式です。
-//:
-//: 注意(重要):
-//: - text 入力は growable buffer で EOF まで読み込みます。
-//: - 既存の `print` 系 API は互換性のため error を無視します。error を扱う場合は `stdio_write_*_result` を使います。
-//: - `std/stdio/raw` は ABI 境界なので、この root facade からは再公開しません。
-//:
-//: 計算量:
-//: - 文字列長に比例
+//: # std/stdio
+//: [標準入力/ひょうじゅんにゅうりょく]、[標準出力/ひょうじゅんしゅつりょく]、[標準/ひょうじゅん]エラー[出力/しゅつりょく]を[扱/あつか]う。WASI と Linux の[呼/よ]び[出/だ]しは platforms/stdio が[選択/せんたく]する。
+//: print は[出力/しゅつりょく]エラーを[通知/つうち]しない。[成否/せいひ]の[確認/かくにん]には stdio_write_*_result を、[失敗後/しっぱいご]の[再開/さいかい]には std/streamio/writer を[使/つか]う。
 //:
 //: neplg2:test
 //: stdout: "ok"
@@ -34,3 +12,11 @@ pub #import "./stdio/debug" as *
 //: fn main %impure fn void unit \void:
 //:     print "ok";
 //: ```
+
+#indent 4
+
+pub #import "./stdio/write" as *
+pub #import "./stdio/read" as *
+pub #import "./stdio/print" as *
+pub #import "./stdio/ansi" as *
+pub #import "./stdio/debug" as *

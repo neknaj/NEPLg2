@@ -1,0 +1,206 @@
+//: # std/io/write
+//: [文字列/もじれつ]とバイト[列/れつ]をファイル[記述子/きじゅつし]へ[出力/しゅつりょく]する。
+//: [部分書/ぶぶんが]き[込/こ]みの[後/あと]に[失敗/しっぱい]した[場合/ばあい]も、ホストが[受理/じゅり]した[範囲/はんい]を[記録/きろく]する。
+
+#indent 4
+
+#import "alloc/io/bytebuf" as *
+#import "alloc/io/bytebuilder/types" as *
+#import "alloc/io/bytebuilder/prefix" as *
+#import "alloc/string/access" as string
+#import "alloc/string/storage" as string_storage
+#import "core/field" as *
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/mem" as *
+#import "core/mem/internal" as *
+#import "core/mem/raw" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "platforms/stdio" as platform
+
+//: ## WriteError
+//: [引数/ひきすう]の[誤/あやま]り、[領域確保/りょういきかくほ]の[失敗/しっぱい]、[不正/ふせい]な[報告値/ほうこくち]、ホストの errno を[区別/くべつ]する。
+pub enum WriteError:
+    InvalidInput
+    OutOfMemory
+    InvalidCount
+    Host %i32
+
+//: ## WriteFailure
+//: written は[失敗/しっぱい]するまでに[出力/しゅつりょく]を[確認/かくにん]したバイト[数/すう]である。
+struct WriteFailure:
+    written %i32
+    cause %WriteError
+
+//: ## error_kind
+//: [標準入出力/ひょうじゅんにゅうしゅつりょく]で[使用/しよう]するエラー[種別/しゅべつ]を[返/かえ]す。
+pub fn error_kind %fn WriteError StdErrorKind \error:
+    match error:
+        WriteError::InvalidInput:
+            StdErrorKind::InvalidOperation
+        WriteError::OutOfMemory:
+            StdErrorKind::OutOfMemory
+        WriteError::InvalidCount:
+            StdErrorKind::IoError
+        WriteError::Host _:
+            StdErrorKind::IoError
+
+//: ## write_once
+//: [作業領域/さぎょうりょういき]の[先頭/せんとう] 8 バイトを iovec に、[残/のこ]りの 4 バイトを[書/か]き[込/こ]み[量/りょう]の[格納/かくのう]に[使/つか]う。
+//: ホストの[報告値/ほうこくち]が 1 から[要求量/ようきゅうりょう]までの[範囲/はんい]にある[場合/ばあい]だけ[採用/さいよう]する。
+fn write_once %impure fn i32 impure fn &RegionToken u8 impure fn MemPtr u8 impure fn i32 Result i32 WriteError \fd\scratch\data\length:
+    let iov mem_ptr_addr region_ptr scratch
+    let address mem_ptr_addr data
+    if:
+        or le iov 0 or le address 0 le length 0
+        then:
+            Result::Err WriteError::InvalidInput
+        else:
+            let count_ptr add iov 8
+            store_i32 iov address
+            store_i32 add iov 4 length
+            store_i32 count_ptr 0
+            let errno platform::fd_write fd iov 1 count_ptr
+            let count load_i32 count_ptr
+            if:
+                ne errno 0
+                then:
+                    Result::Err WriteError::Host errno
+                else:
+                    if:
+                        or le count 0 gt count length
+                        then:
+                            Result::Err WriteError::InvalidCount
+                        else:
+                            Result::Ok count
+
+//: ## write_count
+//: [各回/かくかい]の[要求量/ようきゅうりょう]を[未送信/みそうしん]のバイト[数/すう]に[限定/げんてい]する。
+//: [各反復/かくはんぷく]で 1 バイト[以上/いじょう]を[出力/しゅつりょく]するか、エラーで[停止/ていし]する。[作業領域/さぎょうりょういき]は 12 バイトである。
+fn write_count %impure fn i32 impure fn MemPtr u8 impure fn i32 Result unit WriteFailure \fd\data\length:
+    if:
+        le length 0
+        then:
+            if eq length 0 Result::Ok unit Result::Err WriteFailure 0 WriteError::InvalidInput
+        else:
+            match alloc_region<u8> 12:
+                Result::Err _:
+                    Result::Err WriteFailure 0 WriteError::OutOfMemory
+                Result::Ok scratch:
+                    let mut written 0
+                    let mut active true
+                    let mut result %Result unit WriteFailure Result::Ok unit
+                    while and active lt written length:
+                        do:
+                            let start mem_ptr_add data written
+                            match write_once fd &scratch start sub length written:
+                                Result::Ok n:
+                                    set written add written n
+                                Result::Err cause:
+                                    set result Result::Err WriteFailure written cause
+                                    set active false
+                    let _ dealloc_region scratch
+                    result
+
+//: ## write_span
+//: [呼/よ]び[出/だ]し[元/もと]が[同/おな]じ[値/あたい]から[取得/しゅとく]したアドレスと[長/なが]さを[使/つか]い、[出力/しゅつりょく]の[成否/せいひ]を[返/かえ]す。
+fn write_span %impure fn i32 impure fn MemPtr u8 impure fn i32 Result unit WriteError \fd\data\length:
+    match write_count fd data length:
+        Result::Ok _:
+            Result::Ok unit
+        Result::Err e:
+            Result::Err get e "cause"
+
+//: ## write_all
+//: [文字列/もじれつ]の UTF-8 バイト[列/れつ]を[出力/しゅつりょく]する。[末尾/まつび]に[改行/かいぎょう]は[追加/ついか]しない。
+pub fn write_all %impure fn i32 impure fn str Result unit WriteError \fd\s:
+    write_span fd string_storage::string_data_ptr s string::len s
+
+//: ## write_all
+//: ByteBuf の[有効範囲/ゆうこうはんい]を[出力/しゅつりょく]する。[成否/せいひ]にかかわらず[領域/りょういき]を[解放/かいほう]する。
+pub fn write_all %impure fn i32 impure fn ByteBuf Result unit WriteError \fd\bytes:
+    let length io_bytebuf_len_ref &bytes
+    let result:
+        if:
+            eq length 0
+            then:
+                Result::Ok unit
+            else:
+                match io_bytebuf_ptr_ref &bytes:
+                    Option::None:
+                        Result::Err WriteError::InvalidInput
+                    Option::Some data:
+                        write_span fd data length
+    io_bytebuf_free bytes
+    result
+
+//: ## write_all
+//: [下位/かい] 8 ビットを 1 バイトとして[出力/しゅつりょく]する。データを iovec と[同/おな]じ[領域/りょういき]の[末尾/まつび]に[配置/はいち]する。
+pub fn write_all %impure fn i32 impure fn i32 Result unit WriteError \fd\byte:
+    match alloc_region<u8> 13:
+        Result::Err _:
+            Result::Err WriteError::OutOfMemory
+        Result::Ok scratch:
+            let data mem_ptr_add region_ptr &scratch 12
+            store_u8 mem_ptr_addr data byte
+            let result write_once fd &scratch data 1
+            let _ dealloc_region scratch
+            match result:
+                Result::Ok _:
+                    Result::Ok unit
+                Result::Err e:
+                    Result::Err e
+
+//: ## write_prefix
+//: [先頭/せんとう]から length バイトを[出力/しゅつりょく]する。バッファは[変更/へんこう]しない。
+pub fn write_prefix %impure fn i32 impure fn &ByteBuilder impure fn i32 Result unit WriteError \fd\builder\length:
+    let used *get_ref builder "len"
+    if:
+        or lt length 0 or gt length used gt used *get_ref builder "cap"
+        then:
+            Result::Err WriteError::InvalidInput
+        else:
+            if:
+                eq length 0
+                then:
+                    Result::Ok unit
+                else:
+                    match byte_builder_ptr_ref builder:
+                        Option::Some data:
+                            write_span fd data length
+                        Option::None:
+                            Result::Err WriteError::InvalidInput
+
+//: ## drain
+//: バッファの[内容/ないよう]を[出力/しゅつりょく]し、[成功時/せいこうじ]には[長/なが]さを 0 にする。
+//: [失敗時/しっぱいじ]は[確認済/かくにんず]みのバイト[列/れつ]だけを[除去/じょきょ]し、[未出力分/みしゅつりょくぶん]をエラーに[含/ふく]める。
+//: UTF-8 の[文字/もじ]の[途中/とちゅう]でも、[次回/じかい]は[最初/さいしょ]の[未出力/みしゅつりょく]バイトから[再開/さいかい]する。
+pub fn drain %impure fn ByteBuilder impure fn i32 Result ByteBuilder ByteBuilderError \builder\fd:
+    let length *get_ref &builder "len"
+    let capacity *get_ref &builder "cap"
+    if:
+        or lt length 0 gt length capacity
+        then:
+            Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
+        else:
+            if:
+                eq length 0
+                then:
+                    Result::Ok builder
+                else:
+                    match byte_builder_ptr_ref &builder:
+                        Option::None:
+                            Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
+                        Option::Some data:
+                            match write_count fd data length:
+                                Result::Ok _:
+                                    Result::Ok byte_builder_with_len builder 0
+                                Result::Err e:
+                                    let written get e "written"
+                                    let cause get e "cause"
+                                    match remove_prefix builder written:
+                                        Result::Ok remaining:
+                                            Result::Err ByteBuilderError remaining error_kind cause
+                                        Result::Err failure:
+                                            Result::Err failure

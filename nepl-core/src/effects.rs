@@ -1045,7 +1045,7 @@ fn wasm_memory_operation(line: &str) -> Option<RawBodyMemoryOp> {
     WasmRawBodyMemoryOp::from_opcode(op).map(RawBodyMemoryOp::Wasm)
 }
 
-fn llvm_direct_callee(line: &str) -> Option<String> {
+pub(crate) fn llvm_direct_callee(line: &str) -> Option<String> {
     let code = line.split(';').next().unwrap_or(line).trim();
     let call_idx = code.find("call ")?;
     let rest = &code[(call_idx + "call ".len())..];

@@ -276,15 +276,16 @@ pub fn io_bytebuf_data_ptr_ref %fn &ByteBuf MemPtr u8 \buf:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
+//: [長/なが]さが[所有領域/しょゆうりょういき]の[大/おお]きさを[超/こ]える[場合/ばあい]は None を[返/かえ]す。
 pub fn io_bytebuf_ptr_ref %fn &ByteBuf Option MemPtr u8 \buf:
     let byte_len %i32 *get_ref buf "len"
     let storage_ref %&ByteBufStorage get_ref buf "storage"
     match storage_ref:
         ByteBufStorage::Empty:
             none
-        ByteBufStorage::Owned _region:
+        ByteBufStorage::Owned region:
             if:
-                le byte_len 0
+                or le byte_len 0 gt byte_len region_size region
                 then:
                     none
                 else:

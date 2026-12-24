@@ -1,0 +1,42 @@
+//: # alloc/io/bytebuilder/prefix
+//: バッファの[先頭/せんとう]から[指定/してい]したバイト[数/すう]を[除去/じょきょ]する。
+
+#indent 4
+
+#import "./types" as *
+#import "alloc/diag/error/types" as *
+#import "core/field" as *
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/mem" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: ## remove_prefix
+//: [残/のこ]りのバイト[列/れつ]を[同/おな]じ[領域/りょういき]の[先頭/せんとう]へ[移動/いどう]し、[長/なが]さを[更新/こうしん]する。
+//: [移動元/いどうもと]と[移動先/いどうさき]が[重/かさ]なるため、`mem_move` を[使/つか]う。[容量/ようりょう]は[変/か]わらない。
+//: [範囲外/はんいがい]の[指定/してい]では[元/もと]のバッファを[返/かえ]す。
+//: [計算量/けいさんりょう]は[残/のこ]りのバイト[数/すう]に[比例/ひれい]する。0 バイトまたは[全体/ぜんたい]の[除去/じょきょ]は O(1) である。
+pub fn remove_prefix %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\count:
+    let length *get_ref &builder "len"
+    let capacity *get_ref &builder "cap"
+    if:
+        or lt count 0 or gt count length gt length capacity
+        then:
+            Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
+        else:
+            let remaining sub length count
+            if:
+                or eq count 0 eq remaining 0
+                then:
+                    Result::Ok byte_builder_with_len builder remaining
+                else:
+                    match byte_builder_ptr_ref &builder:
+                        Option::None:
+                            Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
+                        Option::Some data:
+                            match mem_move data mem_ptr_add data count remaining:
+                                Result::Ok _:
+                                    Result::Ok byte_builder_with_len builder remaining
+                                Result::Err _:
+                                    Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation

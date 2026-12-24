@@ -1,0 +1,136 @@
+//: # platforms/linux/fs
+//: Linux x86-64 の openat と close を[使用/しよう]し、WASI Preview 1 と[同/おな]じ[引数/ひきすう]でファイルを[操作/そうさ]する。
+//: [記述子/きじゅつし] 3 はカレントディレクトリに[対応/たいおう]する。WASI の[権限制御/けんげんせいぎょ]やサンドボックスは[提供/ていきょう]しない。
+//: ファイル[属性/ぞくせい]の[取得/しゅとく]とディレクトリの[列挙/れっきょ]は ENOSYS を[返/かえ]す。
+
+#indent 4
+
+#if[target=llvm]
+#extern "c" "syscall" fn __fs_syscall %impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 i64
+
+#import "core/cast" as *
+#import "core/math" as *
+#import "core/mem" as *
+#import "core/mem/internal" as *
+#import "core/mem/raw" as *
+#import "core/result" as *
+#import "platforms/stdio" as platform
+#import "./open_flags" as *
+pub #import "./io" as *
+
+//: ## __fs_copy_to_cstr
+//: パスの[範囲/はんい]を[検査/けんさ]し、[末尾/まつび]に NUL を[付加/ふか]した[領域/りょういき]を[返/かえ]す。
+//: [途中/とちゅう]の NUL は[別/べつ]のパスを[指/さ]すため[拒否/きょひ]する。[時間/じかん]と[追加領域/ついかりょういき]はパスの[長/なが]さに[比例/ひれい]する。
+#if[target=llvm]
+pub fn __fs_copy_to_cstr %impure fn i32 impure fn i32 Result RegionToken u8 i32 \src_ptr\src_len:
+    if:
+        or le src_ptr 0 or le src_len 0 gt src_len sub 67108864 src_ptr
+        then:
+            Result::Err 28
+        else:
+            let mut valid true
+            let mut i 0
+            while and valid lt i src_len:
+                do:
+                    set valid ne load_u8 add src_ptr i 0
+                    set i add i 1
+            if:
+                not valid
+                then:
+                    Result::Err 28
+                else:
+                    let size add src_len 1
+                    match alloc_region<u8> size:
+                        Result::Err _:
+                            Result::Err 12
+                        Result::Ok dst_region:
+                            let dst %MemPtr u8 region_ptr &dst_region
+                            let start mem_ptr_addr dst
+                            mem_copy start src_ptr src_len
+                            store_u8 add start src_len 0
+                            Result::Ok dst_region
+
+//: ## __linux_syscall_openat_path
+//: NUL で[終端/しゅうたん]したパスを openat に[渡/わた]す。AT_FDCWD はカレントディレクトリを[表/あらわ]す。
+#if[target=llvm]
+pub fn __linux_syscall_openat_path %impure fn i32 impure fn i32 impure fn i32 i64 \path_ptr\flags\mode:
+    #llvmir:
+        define i64 @__linux_syscall_openat_path(i32 %path_ptr, i32 %flags, i32 %mode) {
+        entry:
+            %idx = zext i32 %path_ptr to i64
+            %ok = icmp ult i64 %idx, 67108864
+            br i1 %ok, label %open, label %invalid
+        invalid:
+            ret i64 -1
+        open:
+            %path = getelementptr [67108864 x i8], ptr @__nepl_mem, i64 0, i64 %idx
+            %path64 = ptrtoint ptr %path to i64
+            %flags64 = zext i32 %flags to i64
+            %mode64 = zext i32 %mode to i64
+            %ret = call i64 @__fs_syscall(i64 257, i64 -100, i64 %path64, i64 %flags64, i64 %mode64, i64 0, i64 0)
+            ret i64 %ret
+        }
+
+//: ## wasi_path_open
+//: フラグと[出力領域/しゅつりょくりょういき]を[検査/けんさ]した[後/あと]に[限/かぎ]り openat を[実行/じっこう]する。
+//: ファイル[作成時/さくせいじ]の[許可/きょか]モードは 0666 であり、ホストの umask が[適用/てきよう]される。
+#if[target=llvm]
+pub fn wasi_path_open %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i64 impure fn i32 impure fn i32 i32 \dirfd\dirflags\path_ptr\path_len\oflags\rights_base\_rights_inheriting\fdflags\fd_out:
+    if:
+        or ne dirfd 3 or le fd_out 0 gt fd_out 67108860
+        then:
+            28
+        else:
+            match open_flags dirflags oflags rights_base fdflags:
+                Result::Err e:
+                    e
+                Result::Ok flags:
+                    match __fs_copy_to_cstr path_ptr path_len:
+                        Result::Err e:
+                            e
+                        Result::Ok cpath_region:
+                            let cpath %MemPtr u8 region_ptr &cpath_region
+                            let fd64 __linux_syscall_openat_path mem_ptr_addr cpath flags 438
+                            let _ dealloc_region<u8> cpath_region
+                            if:
+                                lt fd64 %i64 cast 0
+                                then:
+                                    1
+                                else:
+                                    store_i32 fd_out %i32 cast fd64
+                                    0
+
+//: ## wasi_path_filestat_get
+//: [属性取得/ぞくせいしゅとく]の[要求/ようきゅう]に ENOSYS を[返/かえ]す。
+#if[target=llvm]
+pub fn wasi_path_filestat_get %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \_dirfd\_flags\_path_ptr\_path_len\_buf:
+    52
+
+//: ## wasi_fd_readdir
+//: [取得済/しゅとくず]みバイト[数/すう]を 0 に[設定/せってい]し、ENOSYS を[返/かえ]す。
+#if[target=llvm]
+pub fn wasi_fd_readdir %impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i32 i32 \_fd\_buf\_buf_len\_cookie\bufused:
+    store_i32 bufused 0;
+    52
+
+//: ## wasi_fd_read
+//: [実行環境/じっこうかんきょう]に[応/おう]じて[読/よ]み[込/こ]みを[実行/じっこう]する。
+#if[target=llvm]
+pub fn wasi_fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \fd\iovs\count\result:
+    platform::fd_read fd iovs count result
+
+//: ## wasi_fd_write
+//: [実行環境/じっこうかんきょう]に[応/おう]じて[書/か]き[込/こ]みを[実行/じっこう]する。
+#if[target=llvm]
+pub fn wasi_fd_write %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \fd\iovs\count\result:
+    platform::fd_write fd iovs count result
+//: ## wasi_fd_close
+//: [記述子/きじゅつし]を[閉/と]じる。[成功時/せいこうじ]は 0 を[返/かえ]す。
+#if[target=llvm]
+pub fn wasi_fd_close %impure fn i32 i32 \fd:
+    let rc64 %i64 __fs_syscall %i64 cast 3 %i64 cast fd %i64 cast 0 %i64 cast 0 %i64 cast 0 %i64 cast 0 %i64 cast 0;
+    if:
+        cond:
+            lt rc64 %i64 cast 0
+        then 1
+        else 0

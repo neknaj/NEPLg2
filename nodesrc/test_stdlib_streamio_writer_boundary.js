@@ -180,18 +180,18 @@ assert.match(
 );
 assert.match(
     drainMatch[1],
-    /\bstdio_write_fd_bytebuilder_prefix_result\s+1\s+&builder\s+write_len\b[\s\S]*\bstdio_write_fd_bytebuilder_prefix_result\s+2\s+&builder\s+write_len\b[\s\S]*stream_writer_error_with_writer\s+failed\s+StreamWriterErrorKind::WriteFailed/,
-    'drain_result must flush through the typed ByteBuilder prefix fd wrapper and preserve the writer owner on write failure',
+    /\bdrain\s+builder\s+fd\b/,
+    'the shared write loop must consume the builder so a retry can resume after a short write',
 );
 assert.match(
     drainMatch[1],
-    /\bResult::Ok\s+StreamWriter\s+byte_builder_with_len\s+builder\s+0\s+target\b/,
-    'drain_result must clear builder length only after successful write',
+    /\bbyte_builder_error_builder\b/,
+    'a failed drain must recover the unwritten bytes',
 );
 assert.doesNotMatch(
     drainMatch[1],
     /\bbyte_builder_data_ptr_ref\b/,
-    'drain_result must not pull a raw ByteBuilder pointer view outside stdio/write/fd',
+    'stream writers must not reconstruct addresses outside std/io/write',
 );
 assert.doesNotMatch(
     drainMatch[1],

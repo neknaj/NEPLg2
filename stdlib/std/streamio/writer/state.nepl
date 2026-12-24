@@ -9,7 +9,7 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
-#import "std/stdio" as *
+#import "std/io/write" as *
 #import "core/field" as *
 
 //: ## StreamWriter
@@ -255,7 +255,7 @@ pub fn stream_writer_error_free %impure fn StreamWriterError unit \e:
 
 //: ## drain_result
 //: [未出力/みしゅつりょく]の n バイトを[出力先/しゅつりょくさき]に[書/か]き[込/こ]み、[成功時/せいこうじ]にバッファの[長/なが]さを 0 に[戻/もど]す。[計算量/けいさんりょう]は O(n) である。
-//: [失敗時/しっぱいじ]はバッファの[内容/ないよう]を[保持/ほじ]したまま `WriteFailed` を[返/かえ]す。
+//: [失敗時/しっぱいじ]は[未出力分/みしゅつりょくぶん]だけをバッファに[残/のこ]し、`WriteFailed` とともに[返/かえ]す。
 //:
 //: neplg2:test
 //: stdout: "AB"
@@ -271,29 +271,20 @@ pub fn stream_writer_error_free %impure fn StreamWriterError unit \e:
 //:     close write flushed "B"
 //: ```
 pub fn drain_result %impure fn StreamWriter Result StreamWriter StreamWriterError \w:
-    let target %StreamWriterTargetKind *get_ref &w "target";
-    let builder %ByteBuilder get w "builder";
-    let write_len %i32 *get_ref &builder "len";
-    if:
-        le write_len 0
-        then:
-            Result::Ok StreamWriter builder target
-        else:
-            match target:
-                StreamWriterTargetKind::Stdout:
-                    match stdio_write_fd_bytebuilder_prefix_result 1 &builder write_len:
-                        Result::Ok _:
-                            Result::Ok StreamWriter byte_builder_with_len builder 0 target
-                        Result::Err _:
-                            let failed %StreamWriter StreamWriter builder target
-                            Result::Err stream_writer_error_with_writer failed StreamWriterErrorKind::WriteFailed
-                StreamWriterTargetKind::Stderr:
-                    match stdio_write_fd_bytebuilder_prefix_result 2 &builder write_len:
-                        Result::Ok _:
-                            Result::Ok StreamWriter byte_builder_with_len builder 0 target
-                        Result::Err _:
-                            let failed %StreamWriter StreamWriter builder target
-                            Result::Err stream_writer_error_with_writer failed StreamWriterErrorKind::WriteFailed
+    let target *get_ref &w "target"
+    let builder get w "builder"
+    let fd:
+        match target:
+            StreamWriterTargetKind::Stdout:
+                1
+            StreamWriterTargetKind::Stderr:
+                2
+    match drain builder fd:
+        Result::Ok empty:
+            Result::Ok StreamWriter empty target
+        Result::Err e:
+            let pending StreamWriter byte_builder_error_builder e target
+            Result::Err stream_writer_error_with_writer pending StreamWriterErrorKind::WriteFailed
 
 //: ## drain_impl
 //: `drain_result` の[成功時/せいこうじ]は[戻/もど]り[値/ち]を、[失敗時/しっぱいじ]は[回収/かいしゅう]した `StreamWriter` を[返/かえ]す。

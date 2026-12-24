@@ -302,6 +302,7 @@ pub fn emit_ll_from_module_for_target_with_test_mode_and_source_map(
         }
     }
 
+    emit_required_externs(&prepared, &mut out, &mut emitted_functions);
     let final_out = deduplicate_overloaded_llvm_symbols(out.as_str());
     if minify {
         Ok(minify_ll_text(&final_out))
@@ -1016,6 +1017,70 @@ fn emit_copy_linear_bytes_llvm(
     }
 }
 
+/// 外部関数の宣言は、実際に出力した LLVM IR と HIR の到達可能な関数から選ぶ。
+/// 生の LLVM IR にしか現れない呼び出しでも、NEPL の局所名とリンク名を対応付ける。
+fn emit_required_externs(
+    prepared: &PreparedLlvmProgram,
+    out: &mut String,
+    emitted: &mut Vec<String>,
+) {
+    let hir = &prepared.program.hir_module;
+    if hir.externs.is_empty() {
+        return;
+    }
+    let types = &prepared.program.types;
+    let mut raw_calls = BTreeSet::new();
+    let mut declared = BTreeSet::new();
+    for line in out.lines() {
+        if let Some(name) = parse_declared_or_defined_function_name(line) {
+            declared.insert(String::from(name));
+        } else if let Some(name) = crate::effects::llvm_direct_callee(line) {
+            raw_calls.insert(name);
+        }
+    }
+    let required = |name: &str| prepared.reachable_set.contains(name) || raw_calls.contains(name);
+    for external in &hir.externs {
+        let local = external.local_name.as_str();
+        let link = external.name.as_str();
+        let base = find_mangled_signature_separator(local)
+            .map(|i| &local[..i])
+            .filter(|name| required(*name));
+        let needs_local = required(local) || base.is_some();
+        if !needs_local && !required(link) {
+            continue;
+        }
+        let sig = FnSig {
+            params: external
+                .params
+                .iter()
+                .map(|&ty| llty_for_type(types, ty))
+                .collect(),
+            ret: llty_for_type(types, external.result),
+        };
+        if declared.insert(external.name.clone()) {
+            let params = sig
+                .params
+                .iter()
+                .map(|ty| ty.ir())
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str(&format!(
+                "declare {} {}({})\n",
+                sig.ret.ir(),
+                ll_symbol(link),
+                params
+            ));
+            emitted.push(external.name.clone());
+        }
+        if needs_local && local != link {
+            emit_alias_to_symbol(local, link, &sig, out, emitted);
+        }
+        if let Some(base) = base {
+            emit_alias_to_symbol(base, local, &sig, out, emitted);
+        }
+    }
+}
+
 fn try_lower_entry_from_hir(
     prepared: &PreparedLlvmProgram,
     entry: &str,
@@ -1060,112 +1125,6 @@ fn try_lower_entry_from_hir(
         "@__nepl_fallback_mem"
     };
 
-    let mut declared_extern_symbols: BTreeSet<String> = BTreeSet::new();
-    for ex in &hir.externs {
-        let local_name_raw = ex.local_name.as_str();
-        let base_alias =
-            find_mangled_signature_separator(local_name_raw).map(|sep| &local_name_raw[..sep]);
-        let needs_base = base_alias
-            .map(|base| backend_reachable_set.contains(base))
-            .unwrap_or(false);
-
-        let local_name = ll_symbol(ex.local_name.as_str());
-        let external_name = ll_symbol(ex.name.as_str());
-        let params_ll = ex
-            .params
-            .iter()
-            .map(|t| llty_for_type(&types, *t).ir())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let ret = llty_for_type(&types, ex.result).ir();
-
-        if !backend_reachable_set.contains(ex.local_name.as_str()) && !needs_base {
-            continue;
-        }
-
-        if declared_extern_symbols.insert(ex.name.clone()) {
-            out.push_str(&format!(
-                "declare {} {}({})\n",
-                ret, external_name, params_ll
-            ));
-        }
-
-        if ex.local_name != ex.name {
-            let args = ex
-                .params
-                .iter()
-                .enumerate()
-                .map(|(i, t)| format!("{} %a{}", llty_for_type(&types, *t).ir(), i))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let call_args = ex
-                .params
-                .iter()
-                .enumerate()
-                .map(|(i, t)| format!("{} %a{}", llty_for_type(&types, *t).ir(), i))
-                .collect::<Vec<_>>()
-                .join(", ");
-            out.push_str(&format!("define {} {}({}) {{\n", ret, local_name, args));
-            out.push_str("entry:\n");
-            if ret == "void" {
-                out.push_str(&format!(
-                    "  call {} {}({})\n",
-                    ret, external_name, call_args
-                ));
-                out.push_str("  ret void\n");
-            } else {
-                out.push_str(&format!(
-                    "  %ret = call {} {}({})\n",
-                    ret, external_name, call_args
-                ));
-                out.push_str(&format!("  ret {} %ret\n", ret));
-            }
-            out.push_str("}\n");
-        }
-
-        if !emitted_functions.iter().any(|n| n == &ex.local_name) {
-            emitted_functions.push(ex.local_name.clone());
-        }
-
-        if needs_base {
-            if let Some(base) = base_alias {
-                if base != ex.local_name
-                    && !llvm_output_has_function(out, base)
-                    && !emitted_functions.iter().any(|n| n == base)
-                {
-                    let args = ex
-                        .params
-                        .iter()
-                        .enumerate()
-                        .map(|(i, t)| format!("{} %a{}", llty_for_type(&types, *t).ir(), i))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let call_args = ex
-                        .params
-                        .iter()
-                        .enumerate()
-                        .map(|(i, t)| format!("{} %a{}", llty_for_type(&types, *t).ir(), i))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let base_sym = ll_symbol(base);
-                    out.push_str(&format!("define {} {}({}) {{\n", ret, base_sym, args));
-                    out.push_str("entry:\n");
-                    if ret == "void" {
-                        out.push_str(&format!("  call {} {}({})\n", ret, local_name, call_args));
-                        out.push_str("  ret void\n");
-                    } else {
-                        out.push_str(&format!(
-                            "  %ret = call {} {}({})\n",
-                            ret, local_name, call_args
-                        ));
-                        out.push_str(&format!("  ret {} %ret\n", ret));
-                    }
-                    out.push_str("}\n");
-                    emitted_functions.push(String::from(base));
-                }
-            }
-        }
-    }
     if !prepared.reachable_set.is_empty() {
         out.push('\n');
     }
@@ -3437,6 +3396,61 @@ mod tests {
             .any(|d| matches!(d.severity, Severity::Error));
         assert!(!has_error, "parse diagnostics: {:?}", parsed.diagnostics);
         parsed.module.expect("module should parse")
+    }
+
+    #[test]
+    fn raw_call_to_local_extern_name_emits_one_link_declaration() {
+        let src = r#"
+#target llvm
+#entry main
+#extern "c" "abs" fn positive %fn i32 i32
+#extern "c" "abs" fn absolute %fn i32 i32
+#extern "c" "unused" fn unused %fn i32 i32
+fn main %fn void i32 \void:
+    #llvmir:
+        define i32 @main() {
+        entry:
+            ; %ignored = call i32 @unused(i32 3)
+            %x = call i32 @positive(i32 -7)
+            %y = call i32 @"positive"(i32 %x)
+            %z = tail call i32 @absolute(i32 %y)
+            ret i32 %z
+        }
+"#;
+        let ll = emit_ll_from_module(&parse_module(src)).unwrap();
+        assert!(llvm_output_has_function(&ll, "abs"), "{ll}");
+        assert!(llvm_output_has_function(&ll, "positive"));
+        assert!(llvm_output_has_function(&ll, "absolute"));
+        assert!(!llvm_output_has_function(&ll, "unused"));
+        assert_eq!(
+            ll.lines()
+                .filter_map(parse_declared_or_defined_function_name)
+                .filter(|name| *name == "abs")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn raw_link_declaration_and_nepl_call_share_the_symbol() {
+        let src = r#"
+#target llvm
+#entry main
+#extern "c" "abs" fn positive %fn i32 i32
+#llvmir:
+    declare i32 @abs(i32)
+fn main %fn void i32 \void:
+    positive -7
+"#;
+        let ll = emit_ll_from_module(&parse_module(src)).unwrap();
+        assert!(llvm_output_has_function(&ll, "positive"), "{ll}");
+        assert_eq!(
+            ll.lines()
+                .filter_map(parse_declared_or_defined_function_name)
+                .filter(|name| *name == "abs")
+                .count(),
+            1
+        );
     }
 
     #[test]

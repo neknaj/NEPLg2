@@ -1,16 +1,8 @@
 //: # std/fs/raw
-//: `std/fs` の raw filesystem boundary public facade
-//:
-//: ### 目的
-//: - WASI extern / bare fallback と LLVM syscall fallback を既存の `std/fs/raw` import path から公開します。
-//: - fd read/write の iovec 初期化 helper は `std/fs/read/fd` と `std/fs/write/fd` の private owner boundary に置き、ここからは公開しません。
-//:
-//: ### 注意
-//: - この module は raw address / out-pointer を扱います。通常の利用者は `std/fs` の read/write/path helper を使ってください。
-//: - `MemPtr` と byte length を組み合わせる fd I/O helper は direct import 可能な facade に置かず、所有 `RegionToken` から view を導出する module 内部へ閉じます。
+//: ファイル[操作/そうさ]の ABI を[公開/こうかい]する。[各実装/かくじっそう]は platforms/wasi と platforms/linux に[置/お]く。
+//: [通常/つうじょう]の[読/よ]み[書/か]きには[領域/りょういき]を[管理/かんり]する std/fs の API を[使/つか]う。
 
 #indent 4
-#import "core/math" as *
 
 pub #import "std/fs/raw/wasi" as *
 pub #import "std/fs/raw/llvm" as *

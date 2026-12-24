@@ -54,7 +54,7 @@ const pathNormalizeBuildCode = codeByPath.get('stdlib/std/fs/path/normalize/buil
 const pathNormalizeRangeStackCode = codeByPath.get('stdlib/std/fs/path/normalize/range_stack.nepl');
 const pathNormalizeValidateCode = codeByPath.get('stdlib/std/fs/path/normalize/validate.nepl');
 const rawCode = codeByPath.get('stdlib/std/fs/raw.nepl');
-const rawLlvmCode = codeByPath.get('stdlib/std/fs/raw/llvm.nepl');
+const rawLlvmCode = legacyTypeSyntaxView(source('stdlib/platforms/linux/fs.nepl'));
 const fdCode = codeByPath.get('stdlib/std/fs/fd.nepl');
 const statCode = codeByPath.get('stdlib/std/fs/stat.nepl');
 const dirCode = codeByPath.get('stdlib/std/fs/dir.nepl');
@@ -169,7 +169,6 @@ for (const [relPath, code] of [
     ['stdlib/std/fs/stat.nepl', statCode],
     ['stdlib/std/fs/dir/read_fd.nepl', dirReadFdCode],
     ['stdlib/std/fs/read/fd.nepl', readFdCode],
-    ['stdlib/std/fs/write/fd.nepl', writeFdCode],
 ]) {
     assert.match(code, /#import\s+"std\/fs\/raw"\s+as\s+\*/, `${relPath} must import std/fs/raw explicitly when crossing the raw ABI boundary`);
 }
@@ -200,12 +199,10 @@ assert.doesNotMatch(readPathCode, /\b(?:alloc_ptr|realloc_ptr|dealloc_raw|fs_fd_
 assert.match(writeCode, /pub\s+#import\s+"std\/fs\/write\/fd"\s+as\s+\*/, 'std/fs/write facade must re-export fd write helper submodule');
 assert.match(writeCode, /pub\s+#import\s+"std\/fs\/write\/path"\s+as\s+\*/, 'std/fs/write facade must re-export path write helper submodule');
 assert.doesNotMatch(writeCode, /^\s*(fn|struct|impl)\s/m, 'std/fs/write root must stay a facade without implementation bodies');
-assert.match(writeFdCode, /\bfn\s+fs_write_fd_mem_result\b[\s\S]*\balloc_region<u8>\s+8[\s\S]*\balloc_region<u8>\s+4[\s\S]*\bfs_fd_write_from_result\s+fd\s+&iov_region\s+&nwritten_region[\s\S]*\bdealloc_region<u8>\s+nwritten_region[\s\S]*\bdealloc_region<u8>\s+iov_region/, 'fd write loop must own iovec/nwritten scratch through RegionToken and keep raw ABI layout inside std/fs/write/fd');
-assert.doesNotMatch(writeFdCode, /\bpub\s+fn\s+fs_write_fd_mem_result\b/, 'raw MemPtr span writer must stay private inside std/fs/write/fd');
-assert.doesNotMatch(writeFdCode, /\bpub\s+fn\s+fs_fd_write_from_result\b/, 'raw fd_write MemPtr helper must stay private inside std/fs/write/fd');
-assert.match(writeFdCode, /\bfn\s+fs_fd_write_from_result\b[\s\S]*\bstore_i32\s+iov_raw\s+data_raw[\s\S]*\bwasi_fd_write\s+fd\s+iov_raw\s+1\s+nwritten_raw[\s\S]*\bload_i32\s+nwritten_raw/, 'fd write scratch initialization must stay inside the std/fs/write/fd owner boundary');
-assert.doesNotMatch(writeFdCode, /\b(?:alloc_ptr|realloc_ptr|dealloc_ptr)\b/, 'std/fs/write/fd must not use MemPtr as a scratch free-obligation owner');
-assert.match(writeFdCode, /\bfn\s+fs_write_fd_bytes_raw_errno\b[\s\S]*\bfs_write_fd_mem_result\s+fd\s+data\s+data_len[\s\S]*\bio_bytebuf_free\s+bytes/, 'ByteBuf-consuming fd write API must stay in std/fs/write/fd and close storage through the ByteBuf owner boundary');
+assert.match(writeFdCode, /#import\s+"std\/io\/write"\s+as\s+\*/);
+assert.match(writeFdCode, /\bwrite_all\s+fd\s+bytes\b/, 'file writes must share the typed write boundary');
+assert.match(writeFdCode, /\bWriteError::Host\s+(\w+):\s+Result::Err\s+\1\b/, 'file writes must preserve the host errno');
+assert.doesNotMatch(writeFdCode, /\b(?:MemPtr|wasi_fd_write|mem_ptr_addr|dealloc_ptr|store_i32)\b/, 'fs must not reconstruct raw spans from ByteBuf');
 assert.match(writeFdCode, /\bfn\s+fs_write_fd_bytes\b[\s\S]*Result<unit,FsError>[\s\S]*fs_write_fd_bytes_raw_errno\s+fd\s+bytes[\s\S]*fs_error_from_errno\s+FsOperation::WriteFd\s+e/, 'fs_write_fd_bytes normal API must be a typed wrapper over the raw errno boundary');
 assert.match(writePathCode, /\bfn\s+fs_write_to_bytes\b[\s\S]*\bResult<unit,\s*FsError>[\s\S]*\bfs_open_write\s+path[\s\S]*\bfs_write_fd_bytes\s+fd\s+bytes[\s\S]*\bfs_close_raw_errno\s+fd/, 'path write API must stay typed in std/fs/write/path and only use raw close when remapping close-after-write');
 assert.match(writePathCode, /\bfn\s+fs_write_to_string\b[\s\S]*\bResult<unit,\s*FsError>[\s\S]*\bio_bytebuf_from_str_result\s+text[\s\S]*\bfs_write_to_bytes\s+path\s+bytes/, 'string write API must build ByteBuf then delegate with FsError in std/fs/write/path');
@@ -264,8 +261,10 @@ assert.doesNotMatch(rawCode, /#import\s+"std\/fs\/raw\/fd_io"\s+as\s+\*/, 'std/f
 assert.match(rawCode, /pub\s+#import\s+"std\/fs\/raw\/llvm"\s+as\s+\*/, 'std/fs/raw facade must re-export LLVM fallback submodule');
 assert.doesNotMatch(rawCode, /^\s*(#extern|fn|struct|impl)\s/m, 'std/fs/raw root must stay a facade without syscall or helper bodies');
 assert.equal(fs.existsSync(removedRawFdIoPath), false, 'std/fs/raw/fd_io must not remain as a direct-importable raw MemPtr helper module');
-assert.match(rawLlvmCode, /\bfn\s+__fs_copy_to_cstr\b[\s\S]*\bfn\s+wasi_path_open\b/, 'LLVM filesystem fallback must stay in std/fs/raw/llvm');
-assert.match(rawLlvmCode, /\bfn\s+__fs_copy_to_cstr\s+<\(i32,i32\)\*>Result<RegionToken<u8>,i32>>[\s\S]*\balloc_region<u8>\s+size[\s\S]*\blet\s+dst\s+<MemPtr<u8>>\s+region_ptr\s+&dst_region[\s\S]*Result::Ok\s+dst_region[\s\S]*\blet\s+cpath\s+<MemPtr<u8>>\s+region_ptr\s+&cpath_region[\s\S]*\b__linux_syscall_openat_path\s+mem_ptr_addr\s+cpath[\s\S]*\bdealloc_region<u8>\s+cpath_region/, 'LLVM path_open fallback must own temporary C strings through RegionToken and pass only non-owning views to syscalls');
+assert.match(codeByPath.get('stdlib/std/fs/raw/llvm.nepl'), /pub\s+#import\s+"platforms\/linux\/fs"/);
+assert.match(codeByPath.get('stdlib/std/fs/raw/wasi.nepl'), /pub\s+#import\s+"platforms\/wasi\/fs"/);
+assert.match(rawLlvmCode, /\bfn\s+__fs_copy_to_cstr\s+<\(i32,i32\)\*>Result<RegionToken<u8>,i32>>/);
+assert.match(rawLlvmCode, /\bfn\s+wasi_path_open\b[\s\S]*\bopen_flags\b[\s\S]*\b__fs_copy_to_cstr\b[\s\S]*\b__linux_syscall_openat_path\b[\s\S]*\bdealloc_region<u8>\s+cpath_region/, 'Linux path_open must validate flags before opening and release the temporary C string');
 assert.doesNotMatch(rawLlvmCode, /#import\s+"core\/mem\/pointer\/alloc"\s+as\s+\*/, 'std/fs/raw/llvm must not import low-level MemPtr owner allocation wrappers');
 assert.doesNotMatch(rawLlvmCode, /\b(?:alloc_ptr|realloc_ptr|dealloc_ptr)\b/, 'std/fs/raw/llvm must not use MemPtr as a temporary C string free-obligation owner');
 
