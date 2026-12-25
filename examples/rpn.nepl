@@ -3,7 +3,7 @@
 //: stdin: "1 2 +\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
-//:     ##: enter space-separated tokens (e.g. 3 4 +). Ctrl+Z to exit.
+//:     ##: enter space-separated tokens (e.g. 3 4 +). Send EOF to exit (Ctrl+D in Playground).
 //:     ##:
 //:     ##: > 3
 //:     ##: ok: result = 3
@@ -14,7 +14,7 @@
 //: stdin: "2 7 -\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
-//:     ##: enter space-separated tokens (e.g. 3 4 +). Ctrl+Z to exit.
+//:     ##: enter space-separated tokens (e.g. 3 4 +). Send EOF to exit (Ctrl+D in Playground).
 //:     ##:
 //:     ##: > -5
 //:     ##: ok: result = -5
@@ -25,7 +25,7 @@
 //: stdin: "1 2\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
-//:     ##: enter space-separated tokens (e.g. 3 4 +). Ctrl+Z to exit.
+//:     ##: enter space-separated tokens (e.g. 3 4 +). Send EOF to exit (Ctrl+D in Playground).
 //:     ##:
 //:     ##: > 1 2
 //:     ##: error: stack has 2 values
@@ -36,7 +36,7 @@
 //: stdin: "\t 1\t2\r + \n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
-//:     ##: enter space-separated tokens (e.g. 3 4 +). Ctrl+Z to exit.
+//:     ##: enter space-separated tokens (e.g. 3 4 +). Send EOF to exit (Ctrl+D in Playground).
 //:     ##:
 //:     ##: > 3
 //:     ##: ok: result = 3
@@ -382,7 +382,7 @@ fn eval_line %impure fn str unit \line:
 fn main %impure fn void unit \void:
     let title_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Cyan;
     println_style title_style "RPN REPL";
-    println_color AnsiColor::Gray "enter space-separated tokens (e.g. 3 4 +). Ctrl+Z to exit.";
+    println_color AnsiColor::Gray "enter space-separated tokens (e.g. 3 4 +). Send EOF to exit (Ctrl+D in Playground).";
     println "";
 
     let mut running %bool true;

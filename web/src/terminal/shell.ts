@@ -1,5 +1,7 @@
+import type { PlaygroundTerminal } from './terminal.js';
 import { resolveCompilerAssets, type CompilerAssetUrls } from '../runtime/compiler-assets.js';
 import { VFS } from '../runtime/vfs.js';
+import { TerminalInput } from './stdin.js';
 import { GuiWebStdoutProtocolParser, type GuiWebStdoutProtocolEvent } from '../gui-preview/stdout-protocol.js';
 import { closeGuiWebRuntimeHostFrameWindow, presentGuiWebRuntimeFrame, presentGuiWebRuntimeVideoMemory } from '../gui-preview/runtime-bridge.js';
 import { registerGuiWebInputEventListener, unregisterGuiWebInputEventListener, type GuiWebInputEvent, type GuiWebInputEventListener } from '../gui-preview/input-bridge.js';
@@ -25,7 +27,7 @@ import {
 type WorkerStdoutMessage = {
     type: 'stdout';
     fd: number;
-    data: number[];
+    data: Uint8Array | number[];
 };
 
 type WorkerCompileResultMessage = {
@@ -109,7 +111,7 @@ type WorkerProcessOptions = {
 
 type CompilerMode = 'rust' | 'selfhost';
 
-type ShellOptions = {
+export type ShellOptions = {
     getCompilerMode?: () => string;
     beforeWasmExecution?: () => Promise<string | null>;
 };
@@ -138,32 +140,33 @@ type GuiRuntimeTimerRequest = {
 
 const GUI_RUNTIME_TIMER_MAX_TICK = 2147483647;
 
+class Interrupted extends Error {}
+
+type ShellOutput = Pick<PlaygroundTerminal, 'clear' | 'write' | 'print' | 'printError'>;
+
 export class Shell {
-    terminal: any;
+    terminal: ShellOutput;
     editor: any;
     vfs: VFS;
     env: Map<string, string>;
     history: string[];
-    historyIndex: number;
     private activeWorker: Worker | null;
     private compilerWorker: Worker | null;
     private compilerWorkerAssetKey: string | null;
-    private sab: SharedArrayBuffer | null;
-    private stdinBuffer: Int32Array | null;
-    private stdinData: Uint8Array | null;
+    private stdin: TerminalInput | null = null;
     private guiInputSab: SharedArrayBuffer | null;
     private guiRuntimeInputActive: boolean;
     private guiRuntimeInputWindowIds: Set<number>;
     private guiRuntimeTimers: Map<string, GuiRuntimeTimerState>;
     private guiInputUnavailableReported: boolean;
-    private currentProcessReject: ((reason?: any) => void) | null;
+    private cancelProcess: (() => void) | null = null;
     private guiStdoutProtocolParser: GuiWebStdoutProtocolParser;
     private getCompilerModeOption: () => string;
     private beforeWasmExecutionOption: () => Promise<string | null>;
     private guiInputListener: GuiWebInputEventListener;
     private disposed: boolean;
 
-    constructor(terminal: any, vfs: VFS, options: ShellOptions = {}) {
+    constructor(terminal: ShellOutput, vfs: VFS, options: ShellOptions = {}) {
         this.terminal = terminal;
         this.vfs = vfs || new VFS();
         this.editor = null;
@@ -173,19 +176,15 @@ export class Shell {
             ['SHELL', 'nepl-shell'],
         ]);
         this.history = [];
-        this.historyIndex = 0;
         this.activeWorker = null;
         this.compilerWorker = null;
         this.compilerWorkerAssetKey = null;
-        this.sab = null;
-        this.stdinBuffer = null;
-        this.stdinData = null;
+
         this.guiInputSab = null;
         this.guiRuntimeInputActive = false;
         this.guiRuntimeInputWindowIds = new Set();
         this.guiRuntimeTimers = new Map();
         this.guiInputUnavailableReported = false;
-        this.currentProcessReject = null;
         this.guiStdoutProtocolParser = new GuiWebStdoutProtocolParser();
         this.getCompilerModeOption = typeof options.getCompilerMode === 'function'
             ? options.getCompilerMode
@@ -207,8 +206,8 @@ export class Shell {
             return;
         }
 
+        this.stdin = null;
         this.history.push(trimmed);
-        this.historyIndex = this.history.length;
 
         const parts = trimmed.split(/\s+/);
         const cmd = parts[0];
@@ -251,6 +250,7 @@ export class Shell {
             result = `Error: ${error.message}`;
         }
 
+        this.stdin = null;
         if (result !== undefined && result !== null) {
             this.terminal.print(result);
         }
@@ -265,9 +265,12 @@ export class Shell {
   clear         - Clear the terminal
   neplg2 [run|build] [-i input] [-o output] [--emit wasm|wat|wat-min|all] [--compiler rust|selfhost] [--attach-source]
                 - Compile NEPLg2 code (WASM/WAT) and optionally run (WASM)
-  wasmi <file>  - Run a WASM file using the wasmi runtime
+  wasmi <file>  - Run a WebAssembly module in the browser
   tree [path]   - Show directory tree structure
-  echo [text]   - Display text`;
+  echo [text]   - Display text
+
+  Ctrl+C interrupts a running command. Ctrl+D sends pending input without a newline,
+  or EOF if the line is empty. Ctrl+L clears the screen.`;
     }
 
     cmdLs(args: string[]) {
@@ -362,6 +365,7 @@ export class Shell {
                 return 'Build complete.';
             }
         } catch (error: any) {
+            if (error instanceof Interrupted) return;
             return error?.message ? `Compilation Failed: ${error.message}` : `Compilation Failed: ${error}`;
         }
 
@@ -386,6 +390,7 @@ export class Shell {
                 guiSab: this.ensureGuiInputBuffer(),
             });
         } catch (error: any) {
+            if (error instanceof Interrupted) return;
             return `Execution Failed: ${error?.message ? error.message : error}`;
         }
     }
@@ -417,6 +422,7 @@ export class Shell {
                 guiSab: this.ensureGuiInputBuffer(),
             });
         } catch (error: any) {
+            if (error instanceof Interrupted) return;
             return `Execution Failed: ${error?.message ? error.message : error}`;
         }
     }
@@ -531,26 +537,9 @@ export class Shell {
     }
 
     private ensureStdinBuffer(): SharedArrayBuffer | null {
-        if (this.sab) {
-            if (this.stdinBuffer) {
-                Atomics.store(this.stdinBuffer, 0, 0);
-            }
-            return this.sab;
-        }
-
-        try {
-            if (typeof SharedArrayBuffer !== 'undefined') {
-                this.sab = new SharedArrayBuffer(1024 * 64);
-                this.stdinBuffer = new Int32Array(this.sab, 0, 1);
-                this.stdinData = new Uint8Array(this.sab, 4);
-                Atomics.store(this.stdinBuffer, 0, 0);
-            }
-        } catch (error) {
-            console.warn('SharedArrayBuffer restriction:', error);
-            this.sab = null;
-        }
-
-        return this.sab;
+        if (typeof SharedArrayBuffer === 'undefined') return null;
+        this.stdin ??= new TerminalInput();
+        return this.stdin.buffer;
     }
 
     private ensureGuiInputBuffer(): SharedArrayBuffer | null {
@@ -629,14 +618,18 @@ export class Shell {
 
     private async runWorkerProcess(request: WorkerRequest, options: WorkerProcessOptions = {}): Promise<any> {
         if (request.type === 'run-wasm') {
-            const blockedMessage = await this.beforeWasmExecutionOption();
-            if (blockedMessage) {
-                throw new Error(blockedMessage);
+            const cancelled = new Promise<never>((_, reject) => {
+                this.cancelProcess = () => reject(new Interrupted());
+            });
+            try {
+                const blockedMessage = await Promise.race([this.beforeWasmExecutionOption(), cancelled]);
+                if (blockedMessage) throw new Error(blockedMessage);
+            } finally {
+                this.cancelProcess = null;
             }
         }
-        if (this.stdinBuffer) {
-            Atomics.store(this.stdinBuffer, 0, 0);
-        }
+        const stdout = new TextDecoder('utf-8', { ignoreBOM: true });
+        const stderr = new TextDecoder('utf-8', { ignoreBOM: true });
         if (request.type === 'run-wasm') {
             this.clearGuiRuntimeTimers();
             this.guiRuntimeInputActive = true;
@@ -651,31 +644,44 @@ export class Shell {
                 ? this.compilerWorkerForSession(request.compiler)
                 : this.createWorker();
             this.activeWorker = worker;
-            this.currentProcessReject = reject;
 
             const shouldKeepWorker = options.keepWorkerAlive && worker === this.compilerWorker;
             const finish = (forceTerminate: boolean = false) => {
+                this.cancelProcess = null;
+                this.activeWorker = null;
+                if (forceTerminate && worker === this.compilerWorker) {
+                    this.compilerWorker = null;
+                    this.compilerWorkerAssetKey = null;
+                }
+                this.handleGuiStdoutProtocolEvents(this.guiStdoutProtocolParser.pushText(stdout.decode()));
                 this.handleGuiStdoutProtocolEvents(this.guiStdoutProtocolParser.flush());
+                const tail = stderr.decode();
+                if (tail) this.terminal.write(tail);
                 if (request.type === 'run-wasm') {
                     this.clearGuiRuntimeTimers();
                     this.closeGuiRuntimeWindows();
                     this.guiRuntimeInputActive = false;
                     this.guiRuntimeInputWindowIds = new Set();
                 }
-                this.activeWorker = null;
-                this.currentProcessReject = null;
                 worker.onmessage = null;
                 worker.onerror = null;
                 if (forceTerminate || !shouldKeepWorker) {
                     worker.terminate();
                 }
             };
+            this.cancelProcess = () => {
+                finish(true);
+                reject(new Interrupted());
+            };
 
             worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
                 const message = event.data;
                 switch (message.type) {
                     case 'stdout': {
-                        const text = new TextDecoder().decode(new Uint8Array(message.data));
+                        const data = message.data instanceof Uint8Array ? message.data : Uint8Array.from(message.data);
+                        const decoder = message.fd === 1 ? stdout : stderr;
+                        const text = decoder.decode(data, { stream: true });
+                        if (!text) break;
                         if (message.fd === 1) {
                             this.handleGuiStdoutProtocolEvents(this.guiStdoutProtocolParser.pushText(text));
                         } else {
@@ -701,6 +707,8 @@ export class Shell {
                         reject(new Error(message.message));
                         break;
                     case 'stdin_request':
+                        this.handleGuiStdoutProtocolEvents(this.guiStdoutProtocolParser.beforeInput());
+                        this.stdin?.request();
                         break;
                     case 'gui_video_memory_present':
                         this.handleGuiVideoMemoryPresentMessage(message);
@@ -720,7 +728,12 @@ export class Shell {
                 reject(new Error(`Worker error: ${event.message}`));
             };
 
-            worker.postMessage(request);
+            try {
+                worker.postMessage(request);
+            } catch (error) {
+                finish(true);
+                reject(error);
+            }
         });
     }
 
@@ -1003,38 +1016,17 @@ export class Shell {
     }
 
     interrupt(options: InterruptOptions = {}) {
-        if (!this.activeWorker) {
-            return;
-        }
-        const report = options.report !== false;
-        if (this.activeWorker === this.compilerWorker) {
-            this.compilerWorker = null;
-            this.compilerWorkerAssetKey = null;
-        }
-        this.closeGuiRuntimeWindows();
-        this.clearGuiRuntimeTimers();
-        this.guiRuntimeInputActive = false;
-        this.guiRuntimeInputWindowIds = new Set();
-        this.activeWorker.terminate();
-        this.activeWorker = null;
-        if (report) {
-            this.terminal.printError('\nProcess interrupted.');
-        }
-        if (this.stdinBuffer) {
-            Atomics.store(this.stdinBuffer, 0, -1);
-            Atomics.notify(this.stdinBuffer, 0);
-        }
-        if (this.currentProcessReject) {
-            this.currentProcessReject(new Error('Process interrupted'));
-            this.currentProcessReject = null;
-        }
+        if (!this.cancelProcess) return;
+        this.cancelProcess();
+        this.stdin = null;
+        if (options.report !== false) this.terminal.printError('\nProcess interrupted.');
     }
 
     private stopActiveGuiProcessFromWindowClose(windowId: number) {
         if (!this.activeWorker || !this.guiRuntimeInputWindowIds.has(windowId)) {
             return;
         }
-        this.interrupt();
+        this.interrupt({ report: false });
     }
 
     dispose() {
@@ -1042,7 +1034,7 @@ export class Shell {
             return;
         }
         this.disposed = true;
-        if (this.activeWorker) {
+        if (this.cancelProcess) {
             this.interrupt({ report: false });
         } else {
             this.closeGuiRuntimeWindows();
@@ -1056,7 +1048,6 @@ export class Shell {
             this.compilerWorkerAssetKey = null;
         }
         unregisterGuiWebInputEventListener(this.guiInputListener);
-        this.currentProcessReject = null;
     }
 
     private closeGuiRuntimeWindows() {
@@ -1069,22 +1060,11 @@ export class Shell {
     }
 
     handleStdin(text: string | null) {
-        if (!this.stdinBuffer || !this.stdinData) {
-            return;
-        }
-        if (text === null) {
-            Atomics.store(this.stdinBuffer, 0, -1);
-        } else {
-            const encoded = new TextEncoder().encode(text);
-            this.stdinData.fill(0);
-            this.stdinData.set(encoded.subarray(0, this.stdinData.length));
-            Atomics.store(this.stdinBuffer, 0, Math.min(encoded.length, this.stdinData.length));
-        }
-        Atomics.notify(this.stdinBuffer, 0);
+        if (this.stdin) this.stdin.enqueue(text);
     }
 
     get isRunning() {
-        return this.activeWorker !== null;
+        return this.cancelProcess !== null;
     }
 
     renderTree(rootPath: string) {

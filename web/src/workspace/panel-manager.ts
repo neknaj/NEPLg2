@@ -8,7 +8,7 @@ import { installGuiWebRuntimeBridge, registerGuiWebRuntimePresenter } from '../g
 import { GuiFloatingWindowManager } from '../gui-preview/window-manager.js';
 import { FileExplorer } from '../library/explorer.js';
 import { TabManager } from '../library/tabs.js';
-import { CanvasTerminal } from '../terminal/terminal.js';
+import { PlaygroundTerminal } from '../terminal/terminal.js';
 import {
     clampSplitRatio,
     closeLeaf,
@@ -56,10 +56,8 @@ type TerminalRuntime = {
     rootEl: HTMLElement;
     headerTitleEl: HTMLElement;
     contentEl: HTMLElement;
-    canvas: HTMLCanvasElement;
-    textarea: HTMLTextAreaElement;
     zoomBadgeEl: HTMLElement;
-    terminal: CanvasTerminal;
+    terminal: PlaygroundTerminal;
 };
 
 type ExplorerRuntime = {
@@ -78,6 +76,7 @@ type DefinitionNavigationRange = AnalysisTextRange;
 type PanelManagerOptions = {
     root: HTMLElement;
     guiWindowLayer: HTMLElement;
+    guiDebug: HTMLElement;
     popup: HTMLElement;
     vfs: any;
     createNeplProvider: () => any;
@@ -137,7 +136,7 @@ export class PlaygroundPanelManager {
 
     constructor(options: PanelManagerOptions) {
         this.root = options.root;
-        this.floatingGui = new GuiFloatingWindowManager(options.guiWindowLayer);
+        this.floatingGui = new GuiFloatingWindowManager(options.guiWindowLayer, options.guiDebug);
         registerGuiWebRuntimePresenter(this.floatingGui);
         const guiRuntimeInstall = installGuiWebRuntimeBridge(globalThis);
         if (guiRuntimeInstall.kind === 'err') {
@@ -283,7 +282,7 @@ export class PlaygroundPanelManager {
             return;
         }
         const clamped = clampSplitRatio(ratio);
-        dom.first.style.flex = `0 0 ${clamped * 100}%`;
+        dom.first.style.flex = `0 1 ${clamped * 100}%`;
         dom.second.style.flex = '1 1 0';
     }
 
@@ -649,22 +648,10 @@ export class PlaygroundPanelManager {
     createTerminalRuntime(leaf: Extract<WorkspaceNode, { kind: 'leaf' }>): TerminalRuntime {
         const shell = this.createLeafRoot(leaf.id, 'terminal', 'Terminal');
         const contentEl = document.createElement('div');
-        contentEl.className = 'panel-content';
-        const canvasContainer = document.createElement('div');
-        canvasContainer.className = 'canvas-container';
-        const canvas = document.createElement('canvas');
-        const textarea = document.createElement('textarea');
-        textarea.className = 'hidden-input';
-        textarea.autocomplete = 'off';
-        textarea.setAttribute('autocorrect', 'off');
-        textarea.autocapitalize = 'off';
-        textarea.spellcheck = false;
-        canvasContainer.appendChild(canvas);
-        canvasContainer.appendChild(textarea);
-        contentEl.appendChild(canvasContainer);
+        contentEl.className = 'panel-content terminal-content';
         shell.rootEl.appendChild(contentEl);
 
-        const terminal = new CanvasTerminal(canvas, textarea, null, {
+        const terminal = new PlaygroundTerminal(contentEl, {
             vfs: this.vfs,
             getCompilerMode: this.getCompilerMode,
             beforeWasmExecution: this.beforeWasmExecution,
@@ -677,8 +664,6 @@ export class PlaygroundPanelManager {
             rootEl: shell.rootEl,
             headerTitleEl: shell.titleEl,
             contentEl,
-            canvas,
-            textarea,
             zoomBadgeEl: shell.zoomBadgeEl,
             terminal,
         };
@@ -803,7 +788,7 @@ export class PlaygroundPanelManager {
             if (runtime.panelKind === 'editor') {
                 runtime.editor.resizeEditor();
             } else if (runtime.panelKind === 'terminal') {
-                runtime.terminal.resizeEditor();
+                runtime.terminal.resize();
             }
         }
         this.floatingGui.resizeAll();
@@ -1330,8 +1315,7 @@ export class PlaygroundPanelManager {
             return;
         }
         this.setFocusedLeaf(terminalLeafId);
-        runtime.terminal.currentInput = command;
-        runtime.terminal.execute();
+        runtime.terminal.executeCommand(command);
         runtime.terminal.focus();
         this.terminalStatusSpan.textContent = `wasi-target:${this.getCompilerMode()}`;
     }

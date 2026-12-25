@@ -1,4 +1,5 @@
 import { GuiPreviewPanel, type GuiPreviewDrawableSurfaceSize } from './panel.js';
+import { openGuiVideoMemorySurface } from './video-memory-surface.js';
 import { decodeGuiWebHostPresentedFrame } from './host-bridge.js';
 import type { GuiWebHostResult } from './host-bridge.js';
 import type { GuiWebRuntimeResult, GuiWebRuntimeVideoMemoryFrame } from './runtime-bridge.js';
@@ -78,8 +79,8 @@ type GuiWindowDebugRecord =
     | { kind: 'window-event-queued'; windowId: number; windowKind: GuiWebWindowEventKind; width: number; height: number }
     | { kind: 'window-event-error'; windowId: number; windowKind: GuiWebWindowEventKind; errorKind: string };
 
-const MIN_WINDOW_WIDTH = 360;
-const MIN_WINDOW_HEIGHT = 260;
+const MIN_WINDOW_WIDTH = 160;
+const MIN_WINDOW_HEIGHT = 72;
 const WINDOW_MARGIN = 8;
 const RESIZE_HANDLES: ResizeHandle[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 
@@ -93,7 +94,7 @@ export class GuiFloatingWindowManager {
     activeMove: WindowMoveState;
     fontSize: number;
 
-    constructor(layerEl: HTMLElement) {
+    constructor(layerEl: HTMLElement, debugContainer: HTMLElement) {
         this.layerEl = layerEl;
         this.dockEl = document.createElement('div');
         this.dockEl.className = 'gui-window-dock';
@@ -104,7 +105,7 @@ export class GuiFloatingWindowManager {
         this.activeMove = { kind: 'idle' };
         this.fontSize = 14;
         this.layerEl.appendChild(this.dockEl);
-        this.layerEl.appendChild(this.debugPanel.rootEl);
+        debugContainer.appendChild(this.debugPanel.rootEl);
 
         document.addEventListener('pointermove', (event) => this.handlePointerMove(event));
         document.addEventListener('pointerup', () => this.stopMove());
@@ -121,24 +122,13 @@ export class GuiFloatingWindowManager {
             windowId: decoded.value.windowId,
             title: decoded.value.frame.title,
         };
-        const id = this.openWindow(source);
-        const lookup = this.lookupWindow(id);
-        if (lookup.kind === 'missing') {
-            return {
-                kind: 'err',
-                error: {
-                    kind: 'invalid-frame',
-                    path: '$.windowId',
-                    expected: 'mounted GUI window',
-                    actual: id,
-                },
-            };
-        }
-        lookup.windowState.preview.presentHostFrame(decoded.value.frame, decoded.value.windowId);
-        lookup.windowState.source = source;
-        this.updateTitle(lookup.windowState);
-        this.focusWindow(id);
-        return { kind: 'ok', value: id };
+        const current = this.findHostFrameWindow(source.windowId);
+        const state = current.kind === 'found'
+            ? current.windowState
+            : this.openWindow(source, decoded.value.frame);
+        state.preview.presentHostFrame(decoded.value.frame, source.windowId);
+        this.didPresent(state, source, current.kind === 'missing');
+        return { kind: 'ok', value: state.id };
     }
 
     presentVideoMemorySurface(input: GuiWebRuntimeVideoMemoryFrame): GuiWebRuntimeResult<string> {
@@ -147,19 +137,41 @@ export class GuiFloatingWindowManager {
             windowId: input.windowId,
             title: input.title,
         };
-        const id = this.openWindow(source);
-        const lookup = this.lookupWindow(id);
-        if (lookup.kind === 'missing') {
-            return this.runtimeErr('invalid-video-memory-frame', '$.windowId', 'mounted GUI window', id);
+        const current = this.findHostFrameWindow(source.windowId);
+        let state: FloatingGuiWindow;
+        if (current.kind === 'found') {
+            state = current.windowState;
+        } else {
+            const surface = openGuiVideoMemorySurface(input.buffer);
+            if (surface.kind === 'err') {
+                return {
+                    kind: 'err',
+                    error: {
+                        kind: 'video-memory-open-failed',
+                        path: '$.buffer',
+                        expected: 'valid video memory surface',
+                        actual: surface.error.kind,
+                    },
+                };
+            }
+            state = this.openWindow(source, surface.value);
         }
-        const presented = lookup.windowState.preview.presentVideoMemorySurface(input.buffer, input.windowId);
+        const presented = state.preview.presentVideoMemorySurface(input.buffer, input.windowId);
         if (presented.kind === 'err') {
+            if (current.kind === 'missing') this.closeWindowState(state, { emitCloseRequest: false });
             return presented;
         }
-        lookup.windowState.source = source;
-        this.updateTitle(lookup.windowState);
-        this.focusWindow(id);
-        return { kind: 'ok', value: id };
+        this.didPresent(state, source, current.kind === 'missing');
+        return { kind: 'ok', value: state.id };
+    }
+
+    // フレームの更新は最小化、前後関係、キーボードのフォーカスを維持する。
+    private didPresent(state: FloatingGuiWindow, source: GuiWindowSource, opened: boolean) {
+        if (state.source.title !== source.title) {
+            state.source = source;
+            this.updateTitle(state);
+        }
+        if (opened) this.focusWindow(state.id);
     }
 
     closeHostFrameWindow(windowId: number): GuiWebHostResult<string> {
@@ -182,18 +194,9 @@ export class GuiFloatingWindowManager {
         return { kind: 'ok', value: lookup.windowState.id };
     }
 
-    private openWindow(source: GuiWindowSource): string {
-        const existing = this.findReusableWindow(source);
-        if (existing.kind === 'found') {
-            existing.windowState.source = source;
-            this.restoreWindow(existing.windowState.id);
-            this.focusWindow(existing.windowState.id);
-            return existing.windowState.id;
-        }
-
+    private openWindow(source: GuiWindowSource, size: GuiPreviewDrawableSurfaceSize): FloatingGuiWindow {
         const id = `gui-window-${this.nextId}`;
         this.nextId += 1;
-        const rect = this.defaultRect();
 
         const frameEl = document.createElement('section');
         frameEl.className = 'gui-floating-window';
@@ -226,6 +229,11 @@ export class GuiFloatingWindowManager {
         });
         preview.setFontSize(this.fontSize);
 
+        this.layerEl.appendChild(frameEl);
+        const rect = this.defaultRect({
+            width: size.width + frameEl.offsetWidth - frameEl.clientWidth,
+            height: size.height + frameEl.offsetHeight - frameEl.clientHeight + titlebarEl.offsetHeight,
+        });
         const windowState: FloatingGuiWindow = {
             id,
             source,
@@ -242,12 +250,10 @@ export class GuiFloatingWindowManager {
         titlebarEl.addEventListener('pointerdown', (event) => this.startDrag(event, windowState));
         titlebarEl.addEventListener('dblclick', () => this.toggleMaximizeWindow(id));
         frameEl.addEventListener('pointerdown', () => this.focusWindow(id));
-        this.layerEl.appendChild(frameEl);
         this.windows.set(id, windowState);
         this.updateTitle(windowState);
         this.applyRect(windowState, rect, { emitResize: false });
-        this.focusWindow(id);
-        return id;
+        return windowState;
     }
 
     resizeAll() {
@@ -268,18 +274,6 @@ export class GuiFloatingWindowManager {
         }
     }
 
-    private sourceMatches(windowState: FloatingGuiWindow, source: GuiWindowSource): boolean {
-        return windowState.source.windowId === source.windowId;
-    }
-
-    private findReusableWindow(source: GuiWindowSource): WindowLookup {
-        for (const windowState of this.windows.values()) {
-            if (this.sourceMatches(windowState, source)) {
-                return { kind: 'found', windowState };
-            }
-        }
-        return { kind: 'missing' };
-    }
 
     private createControlButton(label: string, title: string, onClick: () => void, variant: 'default' | 'close' = 'default'): HTMLButtonElement {
         const button = document.createElement('button');
@@ -606,22 +600,8 @@ export class GuiFloatingWindowManager {
         });
     }
 
-    private runtimeErr(kind: 'invalid-video-memory-frame', path: string, expected: string, actual: string): GuiWebRuntimeResult<never> {
-        return {
-            kind: 'err',
-            error: {
-                kind,
-                path,
-                expected,
-                actual,
-            },
-        };
-    }
 
-    private defaultRect(): GuiWindowRect {
-        const bounds = this.layerBounds();
-        const width = Math.min(Math.max(this.minWidth(), Math.floor(bounds.width * 0.48)), Math.max(this.minWidth(), bounds.width - WINDOW_MARGIN * 2));
-        const height = Math.min(Math.max(this.minHeight(), Math.floor(bounds.height * 0.56)), Math.max(this.minHeight(), bounds.height - WINDOW_MARGIN * 2));
+    private defaultRect({ width, height }: GuiPreviewDrawableSurfaceSize): GuiWindowRect {
         const offset = (this.windows.size % 6) * 28;
         return this.clampRect({
             left: 44 + offset,
@@ -661,12 +641,12 @@ export class GuiFloatingWindowManager {
 
     private minWidth(): number {
         const bounds = this.layerBounds();
-        return Math.max(240, Math.min(MIN_WINDOW_WIDTH, bounds.width - WINDOW_MARGIN * 2));
+        return Math.max(1, Math.min(MIN_WINDOW_WIDTH, bounds.width - WINDOW_MARGIN * 2));
     }
 
     private minHeight(): number {
         const bounds = this.layerBounds();
-        return Math.max(180, Math.min(MIN_WINDOW_HEIGHT, bounds.height - WINDOW_MARGIN * 2));
+        return Math.max(1, Math.min(MIN_WINDOW_HEIGHT, bounds.height - WINDOW_MARGIN * 2));
     }
 
     private layerBounds(): { width: number; height: number } {

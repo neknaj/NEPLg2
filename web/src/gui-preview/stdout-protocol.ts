@@ -59,6 +59,7 @@ type ProtocolResult<Value> =
 
 export class GuiWebStdoutProtocolParser {
     private pendingLine: string;
+    private forwarding = false;
     private state: GuiWebStdoutProtocolState;
 
     constructor() {
@@ -68,24 +69,48 @@ export class GuiWebStdoutProtocolParser {
 
     reset() {
         this.pendingLine = '';
+        this.forwarding = false;
         this.state = { kind: 'idle' };
     }
 
     pushText(text: string): GuiWebStdoutProtocolEvent[] {
         const events: GuiWebStdoutProtocolEvent[] = [];
-        this.pendingLine += normalizeChunkNewlines(text);
-        let newlineIndex = this.pendingLine.indexOf('\n');
-        while (newlineIndex >= 0) {
-            const line = this.pendingLine.slice(0, newlineIndex);
-            this.pendingLine = this.pendingLine.slice(newlineIndex + 1);
-            events.push(...this.handleLine(line));
-            newlineIndex = this.pendingLine.indexOf('\n');
+        for (let offset = 0; offset < text.length;) {
+            const lf = text.indexOf('\n', offset);
+            const end = lf < 0 ? text.length : lf;
+            const part = this.pendingLine + text.slice(offset, end);
+            this.pendingLine = '';
+            const start = part.trimStart();
+            // 行頭が GUI 命令の候補である間だけ判定を保留する。端末の CR と改行はそのまま渡す。
+            const candidate = !this.forwarding && (
+                this.state.kind === 'building-frame' || isProtocolLine(start)
+                || (lf < 0 && GUI_PREFIX.startsWith(start))
+            );
+            if (!candidate) {
+                events.push({ kind: 'text', text: lf < 0 ? part : part + '\n' });
+                this.forwarding = lf < 0;
+            } else if (lf < 0) {
+                this.pendingLine = part;
+            } else {
+                events.push(...this.handleLine(part));
+            }
+            offset = end + 1;
         }
         return events;
     }
 
+    // 入力待ちの直前には、改行のないプロンプトも端末へ送る。
+    beforeInput(): GuiWebStdoutProtocolEvent[] {
+        if (!this.pendingLine || this.state.kind !== 'idle' || isProtocolLine(this.pendingLine.trimStart())) return [];
+        const text = this.pendingLine;
+        this.pendingLine = '';
+        this.forwarding = true;
+        return [{ kind: 'text', text }];
+    }
+
     flush(): GuiWebStdoutProtocolEvent[] {
         const events: GuiWebStdoutProtocolEvent[] = [];
+        this.forwarding = false;
         if (this.pendingLine.length > 0) {
             events.push(...this.handleLine(this.pendingLine));
             this.pendingLine = '';
@@ -108,7 +133,7 @@ export class GuiWebStdoutProtocolParser {
                     err('unsupported-protocol-line', '$.line', 'GUI protocol command', rawLine),
                 );
             }
-            return [{ kind: 'text', text: `${rawLine}\n` }];
+            return [{ kind: 'text', text: rawLine }];
         }
 
         if (line.startsWith(GUI_STDOUT_FRAME_BEGIN)) {
@@ -570,12 +595,10 @@ function splitFields(line: string): string[] {
     return line.trim().split(/\s+/);
 }
 
-function isProtocolLine(line: string): boolean {
-    return line.startsWith('NEPLG2_GUI_');
-}
+const GUI_PREFIX = 'NEPLG2_GUI_';
 
-function normalizeChunkNewlines(text: string): string {
-    return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+function isProtocolLine(line: string): boolean {
+    return line.startsWith(GUI_PREFIX);
 }
 
 function err(

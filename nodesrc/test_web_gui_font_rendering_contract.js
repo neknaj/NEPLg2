@@ -1002,7 +1002,6 @@ assert(
 const webFontResourceVfs = read("web/src/gui-font/font-resource-vfs.ts");
 const webMain = read("web/src/main.ts");
 const webPanelManager = read("web/src/workspace/panel-manager.ts");
-const webTerminal = read("web/src/terminal/terminal.ts");
 const webShell = read("web/src/terminal/shell.ts");
 const webWorker = read("web/src/runtime/worker.ts");
 const webVfs = read("web/src/runtime/vfs.ts");
@@ -48432,18 +48431,9 @@ assertMatch(
 assertMatch(
     webPanelManager,
     /beforeWasmExecution\?: \(\) => Promise<string \| null>[\s\S]*this\.beforeWasmExecution = options\.beforeWasmExecution \|\| \(async \(\) => null\)[\s\S]*beforeWasmExecution: this\.beforeWasmExecution/,
-    "Panel manager must route wasm execution preflight into CanvasTerminal",
+    "Panel manager must route wasm execution preflight into the terminal",
 );
-assertMatch(
-    webTerminal,
-    /new Shell\(this, \(options as any\)\.vfs \|\| null, \{[\s\S]*getCompilerMode: \(options as any\)\.getCompilerMode,[\s\S]*beforeWasmExecution: \(options as any\)\.beforeWasmExecution/,
-    "Canvas terminal must forward wasm execution preflight into Shell",
-);
-assertMatch(
-    webShell,
-    /beforeWasmExecution\?: \(\) => Promise<string \| null>[\s\S]*beforeWasmExecutionOption[\s\S]*if \(request\.type === 'run-wasm'\)[\s\S]*await this\.beforeWasmExecutionOption\(\)[\s\S]*throw new Error\(blockedMessage\)/,
-    "Shell must guard every run-wasm worker request, including typed terminal commands",
-);
+// 実行前の資源検査と中断時の動作は nodesrc/test_playground_terminal_io.cts で検証する。
 assertMatch(
     webVfs,
     /serializeForCompile\(\): Record<string, string>[\s\S]*this\.readOnlyFiles\.has\(path\)[\s\S]*!path\.endsWith\('\.nepl'\)[\s\S]*typeof content !== 'string'/,

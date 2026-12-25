@@ -19,6 +19,16 @@
     <meta name="twitter:site" content="@bem130">
     <meta name="twitter:creator" content="@bem130">
     <meta name="twitter:image" content="https://neknaj.github.io/NEPLg2/NEPLg2.png">
+    <script type="importmap">
+        {
+            "imports": {
+                "@xterm/xterm": "./dist_ts/xterm/xterm.mjs",
+                "@xterm/addon-fit": "./dist_ts/xterm/addon-fit.mjs",
+                "@xterm/addon-unicode-graphemes": "./dist_ts/xterm/addon-unicode-graphemes.mjs"
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="./dist_ts/xterm/xterm.css">
     <link data-trunk rel="css" href="styles.css">
     <link data-trunk rel="copy-dir" href="vendor">
     <link data-trunk rel="copy-dir" href="src">
@@ -87,6 +97,7 @@
                 <span id="editor-lang">NEPLg2</span>
                 <span id="editor-encoding">UTF-8</span>
                 <span id="editor-indent">Spaces: 4</span>
+                <div id="gui-debug"></div>
             </div>
         </footer>
     </div>

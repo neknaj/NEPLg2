@@ -79,7 +79,7 @@ const GUI_FONT_RESOURCE_STATUS_BACKEND_FAILURE = -7;
 type WorkerStdoutMessage = {
     type: 'stdout';
     fd: number;
-    data: number[];
+    data: Uint8Array;
 };
 
 type WorkerCompileResultMessage = {
@@ -191,7 +191,7 @@ class WorkerWASI extends WASI {
     private stdinTotal = 0;
 
     constructor(args: string[], env: Map<string, string>, vfs: VFS, buffer: SharedArrayBuffer | null, guiBuffer: SharedArrayBuffer | null) {
-        super(args, env, vfs, null as any);
+        super(args, env, vfs);
         if (buffer) {
             this.stdinBuffer = new Int32Array(buffer, 0, 1);
             this.stdinData = new Uint8Array(buffer, 4);
@@ -238,9 +238,8 @@ class WorkerWASI extends WASI {
     }
 
     fd_write(fd: number, iovs: number, iovs_len: number, nwritten: number): number {
-        if (!this.memory) {
-            return 5;
-        }
+        if (fd !== 1 && fd !== 2) return 8; // WASI_ERRNO_BADF
+        if (!this.memory) return 29; // WASI_ERRNO_IO
         const view = new DataView(this.memory.buffer);
         let totalWritten = 0;
 
@@ -248,7 +247,7 @@ class WorkerWASI extends WASI {
             const ptr = view.getUint32(iovs + i * 8, true);
             const len = view.getUint32(iovs + i * 8 + 4, true);
             const buffer = new Uint8Array(this.memory.buffer, ptr, len);
-            postWorkerMessage({ type: 'stdout', fd, data: Array.from(buffer) });
+            postWorkerMessage({ type: 'stdout', fd, data: buffer.slice() });
             totalWritten += len;
         }
 
@@ -257,15 +256,20 @@ class WorkerWASI extends WASI {
     }
 
     fd_read(fd: number, iovs: number, iovs_len: number, nread: number): number {
-        if (fd !== 0) {
-            return super.fd_read(fd, iovs, iovs_len, nread);
-        }
-        if (!this.memory || !this.stdinBuffer || !this.stdinData) {
-            return 5;
-        }
+        if (fd !== 0) return 8; // WASI_ERRNO_BADF
+        if (!this.memory) return 29; // WASI_ERRNO_IO
 
         const view = new DataView(this.memory.buffer);
 
+        let hasSpace = false;
+        for (let i = 0; i < iovs_len && !hasSpace; i++) {
+            hasSpace = view.getUint32(iovs + i * 8 + 4, true) > 0;
+        }
+        if (!hasSpace) {
+            view.setUint32(nread, 0, true);
+            return 0;
+        }
+        if (!this.stdinBuffer || !this.stdinData) return 29;
         if (this.stdinOffset >= this.stdinTotal) {
             this.stdinOffset = 0;
             this.stdinTotal = 0;
@@ -275,12 +279,12 @@ class WorkerWASI extends WASI {
                 Atomics.wait(this.stdinBuffer, 0, 0);
             } catch (error) {
                 console.error('Atomics.wait failed in worker:', error);
-                view.setUint32(nread, 0, true);
-                return 0;
+                return 29; // WASI_ERRNO_IO
             }
 
             this.stdinTotal = Atomics.load(this.stdinBuffer, 0);
             if (this.stdinTotal < 0) {
+                Atomics.store(this.stdinBuffer, 0, 0);
                 view.setUint32(nread, 0, true);
                 return 0;
             }
@@ -1262,7 +1266,11 @@ function guiVideoMemoryHostStatusFromError(error: GuiVideoMemoryError): number {
 }
 
 function postWorkerMessage(message: WorkerMessage) {
-    self.postMessage(message);
+    if (message.type === 'stdout') {
+        self.postMessage(message, { transfer: [message.data.buffer] });
+    } else {
+        self.postMessage(message);
+    }
 }
 
 function buildEnvMap(env: Record<string, string> | undefined): Map<string, string> {

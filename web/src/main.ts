@@ -103,6 +103,7 @@ function startApp() {
     const panelManager = new PlaygroundPanelManager({
         root: workspaceRoot,
         guiWindowLayer,
+        guiDebug: document.getElementById('gui-debug') as HTMLElement,
         popup,
         vfs,
         createNeplProvider: () => new NEPLg2LanguageProvider({ vfs }),

@@ -3,7 +3,7 @@
 //: stdin: "1 2 +\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
-//:     ##: enter space-separated tokens (e.g. 3 4 +). Ctrl+Z to exit.
+//:     ##: enter space-separated tokens (e.g. 3 4 +). Send EOF to exit (Ctrl+D in Playground).
 //:     ##:
 //:     ##: > ok: result = 3
 //:     ##: > bye
@@ -288,7 +288,7 @@ fn eval_line %impure fn str unit \line:
 fn main %impure fn void unit \void:
     let title_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Cyan;
     println_style title_style "RPN REPL";
-    println_color AnsiColor::Gray "enter space-separated tokens (e.g. 3 4 +). Ctrl+Z to exit.";
+    println_color AnsiColor::Gray "enter space-separated tokens (e.g. 3 4 +). Send EOF to exit (Ctrl+D in Playground).";
     println "";
 
     let mut running %bool true;

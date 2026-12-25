@@ -1,19 +1,16 @@
-import { CanvasTerminal } from '../terminal/terminal.js';
 import { VFS } from './vfs.js';
 
-export class WASI {
+export abstract class WASI {
     args: string[];
     env: Map<string, string>;
     vfs: VFS;
-    terminal: CanvasTerminal;
     imports: any;
     memory: WebAssembly.Memory | null;
 
-    constructor(args: string[], env: Map<string, string>, vfs: VFS, terminal: CanvasTerminal) {
+    constructor(args: string[], env: Map<string, string>, vfs: VFS) {
         this.args = args;
         this.env = env;
         this.vfs = vfs;
-        this.terminal = terminal;
         this.imports = {
             wasi_snapshot_preview1: {
                 fd_write: this.fd_write.bind(this),
@@ -46,38 +43,9 @@ export class WASI {
 
     // System Calls
 
-    fd_write(fd: number, iovs: number, iovs_len: number, nwritten: number): number {
-        if (!this.memory) return 5; // EIO
-        const view = new DataView(this.memory.buffer);
-        let written = 0;
+    abstract fd_write(fd: number, iovs: number, iovs_len: number, nwritten: number): number;
 
-        for (let i = 0; i < iovs_len; i++) {
-            const ptr = view.getUint32(iovs + i * 8, true);
-            const len = view.getUint32(iovs + i * 8 + 4, true);
-
-            const buffer = new Uint8Array(this.memory.buffer, ptr, len);
-            const str = new TextDecoder().decode(buffer); // UTF-8 decode
-
-            if (fd === 1 || fd === 2) { // stdout || stderr
-                this.terminal.write(str);
-            }
-            written += len;
-        }
-
-        view.setUint32(nwritten, written, true);
-        return 0; // Success
-    }
-
-    fd_read(fd: number, iovs: number, iovs_len: number, nread: number): number {
-        if (!this.memory) return 5;
-        // Stdin mock
-        if (fd === 0) {
-            const view = new DataView(this.memory.buffer);
-            view.setUint32(nread, 0, true);
-            return 0;
-        }
-        return 0;
-    }
+    abstract fd_read(fd: number, iovs: number, iovs_len: number, nread: number): number;
 
     fd_fdstat_get(fd: number, stat: number): number {
         // Mock

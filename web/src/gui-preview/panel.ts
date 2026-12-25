@@ -106,6 +106,7 @@ export class GuiPreviewPanel {
     }
 
     presentHostFrame(frame: GuiPreviewCommandFrame, windowId: number) {
+        const fromVideo = this.hostFrame.kind === 'video-memory';
         this.hostFrame = { kind: 'command-frame', frame, windowId };
         this.hostPointerMove = { kind: 'idle' };
         this.reportDebug({
@@ -114,8 +115,13 @@ export class GuiPreviewPanel {
             commandCount: frame.commands.length,
             inputTargetCount: frame.inputTargets.length,
         });
-        this.render();
-        this.focusInputSurface();
+        if (fromVideo) {
+            this.canvas.style.removeProperty('width');
+            this.canvas.style.removeProperty('height');
+            this.resizeEditor();
+        } else {
+            this.render();
+        }
     }
 
     presentVideoMemorySurface(buffer: SharedArrayBuffer, windowId: number): GuiWebRuntimeResult<string> {
@@ -128,6 +134,11 @@ export class GuiPreviewPanel {
             this.reportDebug({ kind: 'video-memory-error', windowId, errorKind: surface.error.actual });
             return surface;
         }
+        const { width, height } = surface.value;
+        if (this.canvas.width !== width) this.canvas.width = width;
+        if (this.canvas.height !== height) this.canvas.height = height;
+        this.canvas.style.width = `${width}px`;
+        this.canvas.style.height = `${height}px`;
         const presented = presentNewestGuiVideoMemoryFrameToCanvas(this.contextState.ctx, surface.value);
         if (presented.kind === 'err') {
             this.reportDebug({ kind: 'video-memory-error', windowId, errorKind: presented.error.kind });
@@ -149,7 +160,6 @@ export class GuiPreviewPanel {
             height: presented.value.height,
             dirtyKind: presented.value.dirty.kind,
         });
-        this.focusInputSurface();
         return { kind: 'ok', value: 'video-memory-presented' };
     }
 
@@ -165,10 +175,14 @@ export class GuiPreviewPanel {
     }
 
     resizeEditor() {
+        // 映像メモリのピクセル数はアプリケーションが決定する。寸法の再代入で差分描画の前フレームを消去しない。
+        if (this.hostFrame.kind === 'video-memory' || this.rootEl.clientWidth === 0 || this.rootEl.clientHeight === 0) return;
         const size = this.drawableSurfaceCssSize();
         const pixelRatio = window.devicePixelRatio || 1;
-        this.canvas.width = Math.max(1, Math.floor(size.width * pixelRatio));
-        this.canvas.height = Math.max(1, Math.floor(size.height * pixelRatio));
+        const width = Math.max(1, Math.floor(size.width * pixelRatio));
+        const height = Math.max(1, Math.floor(size.height * pixelRatio));
+        if (this.canvas.width !== width) this.canvas.width = width;
+        if (this.canvas.height !== height) this.canvas.height = height;
         this.render();
     }
 
@@ -199,13 +213,13 @@ export class GuiPreviewPanel {
     }
 
     drawableSurfaceCssSize(): GuiPreviewDrawableSurfaceSize {
-        const rect = this.canvas.getBoundingClientRect();
+        const rect = this.rootEl.getBoundingClientRect();
         const width = rect.width > 0
             ? rect.width
-            : this.canvas.clientWidth;
+            : this.rootEl.clientWidth;
         const height = rect.height > 0
             ? rect.height
-            : this.canvas.clientHeight;
+            : this.rootEl.clientHeight;
         return {
             width: Math.max(1, Math.floor(width)),
             height: Math.max(1, Math.floor(height)),

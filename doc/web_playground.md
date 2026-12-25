@@ -7,7 +7,7 @@ The web playground lives under `web/` and is built by Trunk (`Trunk.toml` target
 
 ## Local development
 
-- Run `trunk serve` and open `http://127.0.0.1:8080/`.
+- Install dependencies with `npm ci --prefix web`. Run `trunk serve` and open `http://127.0.0.1:8080/NEPLg2/`.
 - GitHub Pages builds pass `--public-url /NEPLg2/` so the published site resolves assets under that prefix.
 - If you set `--public-url` to a subpath (e.g. `/web/dist/`), `trunk serve` will also expect that base path. Open `http://127.0.0.1:8080/web/dist/` or pass `--serve-base / --ws-base /` to serve from root while keeping asset URLs under the subpath.
 
@@ -41,25 +41,35 @@ The playground now uses a split-tree workspace instead of the old fixed three-pa
 
 ## Terminal features
 
-The embedded terminal can:
+Run compiles the active file with `neplg2 run -i <path>`. Compile runs `neplg2 build --emit wat -i <path>`. The shell also provides `help`, `ls`, `cat`, `pwd`, `tree`, `echo`, `clear`, and `wasmi <file>`. Each terminal has its own history and input queue. The panels share the in-memory file system.
 
-- `run`: compile the current editor source to WASM and execute it in the browser.
-- `test`: compile and execute stdlib tests (from `stdlib/tests`).
-- `clear`: clear terminal output.
+[xterm.js](https://xtermjs.org/docs/api/vtfeatures/) interprets terminal output. A carriage return moves the cursor to column zero. It preserves the rest of the line until the program overwrites it or sends `CSI K`. The Playground maps LF to CRLF to provide the usual terminal line endings for WASI programs. The worker sends bytes from `fd_write`. The shell decodes UTF-8 separately for standard output and standard error, including characters split across writes.
 
-WAT generation is provided by the "WATを生成" button in the editor panel.
+The Playground supplies line input to WASI. It supports neither a raw PTY nor shell job control. Interactive input requires cross-origin isolation for `SharedArrayBuffer`.
 
-Standard input is provided via the terminal `stdin` textarea. Output is captured
-from WASI `fd_write` and rendered in the terminal pane.
-- `neplg2 build` / `neplg2 run` and `wasmi` execution now run in a dedicated web worker, so compile and execution no longer block the workspace UI.
-- The worker owns long-running WASI execution and streams stdout/stderr back to the terminal while stdin continues to be accepted from the focused terminal panel.
+| Keys | Action |
+| --- | --- |
+| Left, Right, Backspace, Delete | Move or delete one grapheme cluster. |
+| Home, End, Ctrl+A, Ctrl+E | Move to the start or end of the line. |
+| Up, Down | Navigate shell history and return to the draft. |
+| Ctrl+U, Ctrl+K | Delete from the cursor to the start or end of the line. |
+| Ctrl+L | Clear the terminal and redisplay the current input. |
+| Ctrl+C | Cancel the current line or interrupt the running worker. |
+| Ctrl+D during execution | Send pending text without a newline. On an empty line, return zero bytes from the next read. |
+
+To try interactive input, run `examples/rpn.nepl`, type `1 2 +`, and press Enter. The REPL prints `3` and waits for another line. Press Ctrl+D at the next prompt to exit. Pasting several lines into a running program queues them in order. Pasting into the shell leaves one editable command for confirmation with Enter.
+
+## GUI output
+
+The shell routes complete `NEPLG2_GUI_` protocol lines to the GUI presenter. Ordinary output, including a prompt without LF, goes to the terminal. A window opens at the requested drawing size within the available workspace. Subsequent frames preserve the window's position, stacking order, focus and minimized state. Updates to a shared pixel surface preserve pixels outside the dirty rectangle. The Debug button in the status bar opens the GUI event log.
+
+After `npm ci --prefix web` and `trunk build`, run `node --test nodesrc/test_playground_terminal_io.cts web/test_playground.cts` from the project root with Node.js 24 and Chrome. Set `NEPL_DIST` to override the build directory and `CHROME_PATH` to choose a browser executable. The browser tests compare the displayed rows and cursor coordinates with recorded tmux 3.4 sessions. They also exercise editing, the RPN REPL, GUI focus and partial updates.
 
 ## Notes
 
 - The compiler runs in WebAssembly and uses an in-memory stdlib source map.
-- Diagnostics are rendered as text with line/column information.
-- The terminal is a browser-only convenience; it does not execute `cargo` commands.
-- Only stdlib imports are available in the browser; local file imports are not supported yet.
+- Diagnostics include the source location when the compiler supplies it.
+- The browser shell can access the Playground file system. It cannot invoke host commands such as `cargo`.
 
 ## Editor Language Highlighting
 

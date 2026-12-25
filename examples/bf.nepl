@@ -3,7 +3,7 @@
 //: stdin: "++++++++[>++++++++<-]>+.\n"
 //: stdout: mlstr:
 //:     ##: Brainfuck Runner
-//:     ##: enter BF program. Ctrl+Z to exit.
+//:     ##: enter BF program. Send EOF to exit (Ctrl+D in Playground).
 //:     ##:
 //:     ##: > A
 //:     ##: > bye
@@ -13,7 +13,7 @@
 //: stdin: "]\n"
 //: stdout: mlstr:
 //:     ##: Brainfuck Runner
-//:     ##: enter BF program. Ctrl+Z to exit.
+//:     ##: enter BF program. Send EOF to exit (Ctrl+D in Playground).
 //:     ##:
 //:     ##: > error: unmatched ']'
 //:     ##: > bye
@@ -330,7 +330,7 @@ fn eval_line %impure fn i32 impure fn str unit \tape_len\code:
 fn main %impure fn void unit \void:
     let title_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Cyan;
     println_style title_style "Brainfuck Runner";
-    println_color AnsiColor::Gray "enter BF program. Ctrl+Z to exit.";
+    println_color AnsiColor::Gray "enter BF program. Send EOF to exit (Ctrl+D in Playground).";
     println "";
 
     let tape_len %i32 30000;
