@@ -12,6 +12,9 @@ use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::{DiagnosticCode, LexerDiagnosticCode, ParserDiagnosticCode};
 use crate::span::{FileId, Span};
 
+mod utf8_cursor;
+use utf8_cursor::{escape_end, next_char_boundary};
+
 fn lexer_error(code: LexerDiagnosticCode, message: impl Into<String>, span: Span) -> Diagnostic {
     Diagnostic::error_with_code(DiagnosticCode::Lexer(code), message, span)
 }
@@ -869,12 +872,10 @@ impl LexState {
                             }
                             b'\\' => {
                                 let escape_start = i;
-                                i += 1;
-                                // Recovery must leave both the cursor and diagnostic on UTF-8 boundaries.
-                                let Some(esc) = text[i..].chars().next() else {
+                                i = escape_end(bytes, escape_start);
+                                let Some(esc) = text[escape_start + 1..i].chars().next() else {
                                     break;
                                 };
-                                i += esc.len_utf8();
                                 if esc == 'x' && i + 1 < bytes.len() {
                                     if let (Some(h1), Some(h2)) =
                                         (hex_val(bytes[i]), hex_val(bytes[i + 1]))
@@ -993,8 +994,9 @@ impl LexState {
                             );
                         }
                     } else {
-                        self.unknown(offset + i, offset + i + 1);
-                        i += 1;
+                        let end = next_char_boundary(bytes, i);
+                        self.unknown(offset + i, offset + end);
+                        i = end;
                     }
                 }
             }
@@ -1008,29 +1010,24 @@ impl LexState {
             return i;
         }
 
-        let Some(value) = self.read_char_literal_body(text, bytes, &mut i, offset) else {
-            while i < bytes.len() && bytes[i] != b'\'' {
-                i += 1;
+        if let Some(value) = self.read_char_literal_body(text, bytes, &mut i, offset) {
+            if bytes.get(i) == Some(&b'\'') {
+                self.push_token(
+                    TokenKind::CharLiteral(value),
+                    offset + start,
+                    offset + i + 1,
+                );
+                return i + 1;
             }
-            if i < bytes.len() {
-                i += 1;
-            }
-            return i;
-        };
-
-        if i >= bytes.len() || bytes[i] != b'\'' {
             self.invalid_char_literal(start, i, offset, "unterminated char literal");
-            while i < bytes.len() && bytes[i] != b'\'' {
-                i += 1;
-            }
-            if i < bytes.len() {
-                i += 1;
-            }
-            return i;
         }
 
-        i += 1;
-        self.push_token(TokenKind::CharLiteral(value), offset + start, offset + i);
+        while i < bytes.len() && bytes[i] != b'\'' {
+            i = next_char_boundary(bytes, i);
+        }
+        if i < bytes.len() {
+            i += 1;
+        }
         i
     }
 
@@ -1041,22 +1038,22 @@ impl LexState {
         i: &mut usize,
         offset: usize,
     ) -> Option<u32> {
-        if *i >= bytes.len() || bytes[*i] == b'\'' {
+        if bytes.get(*i) == Some(&b'\'') {
             self.invalid_char_literal(*i, *i + 1, offset, "empty char literal");
             return None;
         }
-        if bytes[*i] == b'\\' {
+        if bytes.get(*i) == Some(&b'\\') {
             return self.read_char_escape(bytes, i, offset);
         }
         let Some(ch) = text[*i..].chars().next() else {
-            self.invalid_char_literal(*i, *i + 1, offset, "invalid char literal");
+            self.invalid_char_literal(*i, *i, offset, "unterminated char literal");
             return None;
         };
         *i += ch.len_utf8();
         if *i < bytes.len() && bytes[*i] != b'\'' {
             self.invalid_char_literal(
                 *i,
-                *i + 1,
+                next_char_boundary(bytes, *i),
                 offset,
                 "char literal must contain one character",
             );
@@ -1067,13 +1064,11 @@ impl LexState {
 
     fn read_char_escape(&mut self, bytes: &[u8], i: &mut usize, offset: usize) -> Option<u32> {
         let start = *i;
-        *i += 1;
-        if *i >= bytes.len() {
+        *i = escape_end(bytes, start);
+        let Some(&esc) = bytes.get(start + 1) else {
             self.invalid_char_literal(start, *i, offset, "unterminated char escape");
             return None;
-        }
-        let esc = bytes[*i];
-        *i += 1;
+        };
         let value = match esc {
             b'n' => '\n' as u32,
             b'r' => '\r' as u32,
@@ -1090,11 +1085,21 @@ impl LexState {
                     return None;
                 }
                 let Some(h1) = hex_val(bytes[*i]) else {
-                    self.invalid_char_literal(start, *i + 1, offset, "invalid hex char escape");
+                    self.invalid_char_literal(
+                        start,
+                        next_char_boundary(bytes, *i),
+                        offset,
+                        "invalid hex char escape",
+                    );
                     return None;
                 };
                 let Some(h2) = hex_val(bytes[*i + 1]) else {
-                    self.invalid_char_literal(start, *i + 2, offset, "invalid hex char escape");
+                    self.invalid_char_literal(
+                        start,
+                        next_char_boundary(bytes, *i + 1),
+                        offset,
+                        "invalid hex char escape",
+                    );
                     return None;
                 };
                 *i += 2;
@@ -1126,7 +1131,12 @@ impl LexState {
         let mut digits = 0usize;
         while *i < bytes.len() && bytes[*i] != b'}' {
             let Some(hex) = hex_val(bytes[*i]) else {
-                self.invalid_char_literal(start, *i + 1, offset, "invalid unicode char escape");
+                self.invalid_char_literal(
+                    start,
+                    next_char_boundary(bytes, *i),
+                    offset,
+                    "invalid unicode char escape",
+                );
                 return None;
             };
             digits += 1;

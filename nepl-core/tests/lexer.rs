@@ -52,6 +52,74 @@ fn invalid_escape_consumes_one_unicode_scalar_and_resumes_at_the_next_character(
 }
 
 #[test]
+fn invalid_character_escapes_end_on_a_scalar_boundary_and_preserve_the_next_token() {
+    for ch in ['é', 'あ', '🦀'] {
+        for prefix in [r"\", r"\x", r"\x4", r"\u{"] {
+            let spelling = format!("{prefix}{ch}");
+            let source = format!("\"前\" '{spelling}' \"次\"");
+            let lexed = lexer::lex(FileId(3), &source);
+            assert_eq!(lexed.diagnostics.len(), 1, "{source}");
+            let diagnostic = &lexed.diagnostics[0];
+            assert_eq!(
+                diagnostic.code,
+                DiagnosticCode::Lexer(LexerDiagnosticCode::CharInvalid)
+            );
+            let span = diagnostic.primary.span;
+            let range = span.start as usize..span.end as usize;
+            assert_eq!(source.get(range), Some(spelling.as_str()), "{source}");
+            assert_eq!(
+                lexed.tokens[1].kind,
+                lexer::TokenKind::StringLiteral("次".into())
+            );
+        }
+    }
+}
+
+#[test]
+fn excess_character_and_unrecognized_symbol_each_mark_one_scalar() {
+    for source in ["'aあ' 0", "'a🦀' 0", "🦀 0", "あ 0"] {
+        let lexed = lexer::lex(FileId(0), source);
+        assert_eq!(lexed.diagnostics.len(), 1, "{source}");
+        let span = lexed.diagnostics[0].primary.span;
+        let range = span.start as usize..span.end as usize;
+        let expected = if source.contains('あ') {
+            "あ"
+        } else {
+            "🦀"
+        };
+        assert_eq!(source.get(range), Some(expected), "{source}");
+        assert_eq!(
+            lexed.tokens[0].kind,
+            lexer::TokenKind::IntLiteral("0".into())
+        );
+    }
+}
+
+#[test]
+fn truncated_escapes_never_report_past_eof() {
+    for source in [
+        "'",
+        "'\\",
+        "'\\x",
+        "'\\x0",
+        "'\\u{",
+        "'\\u{é",
+        "\"\\",
+        "\"前\\🦀",
+    ] {
+        let lexed = lexer::lex(FileId(0), source);
+        assert!(!lexed.diagnostics.is_empty(), "{source}");
+        for d in lexed.diagnostics {
+            let span = d.primary.span;
+            assert!(
+                source.get(span.start as usize..span.end as usize).is_some(),
+                "{source} {span:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn hex_escape_reads_only_two_ascii_digits() {
     let source = r#""\x41あ\n\x4🚀\x""#;
     let lexed = lexer::lex(FileId(0), source);

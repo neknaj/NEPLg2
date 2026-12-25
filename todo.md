@@ -117,3 +117,4 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - WASI の `args_get` と `environ_get` に渡すポインタ配列の大きさを Resource IR で検査する。要素数の上限を確認しない乗算を配列の容量の根拠から除き、型検査済みの標準ライブラリと手書きの Resource IR の両方で確認する。
 - WASI と Linux で引数取得の実装を分ける。Linux では `__cli_copy_to_cstr` のエラー型の不一致と、`/proc/self/cmdline` を 64 KiB で打ち切る処理を解消する。
 - CI の共通テストでは `neplg2_grouped_argument.n.md` の 1 件を 20 秒以内に収め、時間切れを許容するジョブに依存せず 9 項目を照合できるようにする。
+- セルフホスト版の字句解析とリテラルの復号でエスケープの解釈を統一し、Rust 版とトークン列、診断コード、UTF-8 のバイト範囲を同じ入力で照合する。

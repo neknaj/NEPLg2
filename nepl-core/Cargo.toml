@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 authors = ["NEPL Team"]
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }
+
 [dependencies]
 wasm-encoder = { version = "0.244.0", default-features = false }
 wasmparser = { version = "0.244", default-features = false, features = ["validate"] }
