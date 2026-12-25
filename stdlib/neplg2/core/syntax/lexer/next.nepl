@@ -24,7 +24,7 @@ pub fn lex_next %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\idx
             let ch %i32 lex_byte_or_end source start
             match ch:
                 '\n':
-                    lex_structural_token TokenKind::Newline file_id start
+                    lex_structural_token TokenKind::Newline file_id lex_newline_start source start
                 '#':
                     if:
                         lt add start 2 n

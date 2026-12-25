@@ -43,7 +43,7 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| A01 | 検証済み | 複行文字列で URL、引用符、行末の空白を保持する。 | `ffafb68eb`。[nepl-core/tests/lexer.rs](../../nepl-core/tests/lexer.rs) と [nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で本文とトークン範囲を照合した。 |
+| A01 | 検証済み | 複行文字列で URL、引用符、行末の空白を保持する。 | [Rust 版の字句解析](../../nepl-core/tests/lexer.rs)と[共通入力](../../nodesrc/test_selfhost_lexer_rust_parity.cts)で、LF・CRLF・改行のない最終行の本文と UTF-8 のバイト範囲を照合した。 |
 | A02 | 検証済み | 未知のエスケープに続く 2〜4 バイトの文字を一つ読み、次のトークンの解析を続ける。 | `ffafb68eb`。[nepl-core/tests/lexer.rs](../../nepl-core/tests/lexer.rs) で診断の両端と後続の入力を確認した。Rust 版の Wasm でも停止しない。 |
 | A03 | 検証済み | 前置呼び出しとパイプに同一の期待値と拒否例を与える。 | `de221f1e5`、`d522df091`。[tests/compiler/pipe_overload.n.md](../../tests/compiler/pipe_overload.n.md) を両処理系に入力した。セルフホスト版の誤判定は F02 で扱う。 |
 | A04 | 検証済み | シフト幅、ゼロ除算、符号付き最小値の商と剰余を共通テストで規定する。 | [整数演算の 19 例](../../tests/compiler/numeric_integer.n.md)で、加減算と乗算の下位 32 ビット、シフト幅、剰余の符号、ゼロ除算、符号付き除算の上限を Wasm と LLVM で照合した。[Resource IR の比較と値域](numeric_semantics.md)では上限が未知の積を非負と判定しない。 |
@@ -111,7 +111,7 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| F01 | 一部対応 | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | `ffafb68eb`。[nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で 3 例 80 トークンが一致した。無効なエスケープに対する診断を照合する。 |
+| F01 | 一部対応 | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | [共通入力](../../nodesrc/test_selfhost_lexer_rust_parity.cts)で両処理系を実行し、6 例の 95 トークンの種類・範囲と複行文字列の本文を照合した。旧検査は Rust 版のみを実行し、指令の末尾など 13 個の範囲の不一致を検出できなかった。無効なエスケープの診断は未照合である。 |
 | F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | [共通入力](../../nodesrc/test_selfhost_delimiter_parity.cts)の括弧・宣言 23 例と `_` の 22 例が期待と一致した。[引数検査](../../tests/stdlib/neplg2_grouped_argument.n.md)のコンパイル時間の中央値は 66.36 秒から 43.79 秒に短縮した（`d6e674e1c`、各 3 回）。`compiler_check` は前置式と型ワイルドカードの 18 例中 6 例、[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例中 6 例を誤って受理した。 |
 | F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [局所関数](../../tests/compiler/nested_generics.n.md)の 14 例で、セルフホスト版は第 2、3、4、8、10〜13 例を誤って受理した。型パラメータと自由変数の参照先を照合する。 |
 | F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [名前の有効範囲と初期化順序](../../tests/compiler/shadowing.n.md)の 33 例で、セルフホスト版は 9 例を誤って受理した。`fn noshadow f` を含む第 20、21 例はどちらも構文解析を通過する。第 20 例の再定義を拒否する検査が必要である。 |

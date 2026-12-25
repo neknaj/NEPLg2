@@ -90,7 +90,8 @@ pub fn lex_line_start %impure fn str impure fn i32 impure fn i32 impure fn i32 i
     if:
         lex_line_is_blank_or_comment source n content_start
         then:
-            lex_all_loop source n file_id idx tokens stack indent_unit true true raw_mode raw_base pending_raw_mode
+            let next lex_after_newline source n lex_line_end source n idx
+            lex_all_loop source n file_id next tokens stack indent_unit true false raw_mode raw_base pending_raw_mode
         else:
             let indent_width %i32 lex_line_indent_width source n idx indent_unit 0
             let next_indent_unit %i32 lex_indent_directive_unit source n content_start indent_unit
@@ -165,7 +166,7 @@ pub fn lex_line_start %impure fn str impure fn i32 impure fn i32 impure fn i32 i
 //: lex_all_loop: EOF まで token を[集/あつ]め、offside structural token を[挿入/そうにゅう]する
 pub fn lex_all_loop %impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn bool impure fn bool impure fn SelfhostLexerRawMode impure fn i32 impure fn SelfhostLexerRawMode Result Vec SelfhostToken LexDiagnostic \source\n\file_id\idx\tokens\stack\indent_unit\at_line_start\line_checked\raw_mode\raw_base\pending_raw_mode:
     if:
-        ge idx n
+        and at_line_start ge idx n
         then:
             lex_finish_eof tokens stack file_id idx
         else:
@@ -196,7 +197,12 @@ pub fn lex_all_loop %impure fn str impure fn i32 impure fn i32 impure fn i32 imp
                                     if:
                                         selfhost_token_is_eof token
                                         then:
-                                            lex_finish_eof tokens stack file_id idx
+                                            match lex_push_structural tokens TokenKind::Newline file_id lex_newline_start source n:
+                                                Result::Ok out:
+                                                    lex_finish_eof out stack file_id n
+                                                Result::Err diag:
+                                                    free stack
+                                                    Result::Err diag
                                         else:
                                             match lex_push tokens token:
                                                 Result::Ok out:
@@ -205,7 +211,7 @@ pub fn lex_all_loop %impure fn str impure fn i32 impure fn i32 impure fn i32 imp
                                                     if:
                                                         selfhost_token_is_newline token
                                                         then:
-                                                            lex_all_loop source n file_id add selfhost_token_end token 1 out stack indent_unit true false raw_mode raw_base next_pending
+                                                            lex_all_loop source n file_id lex_after_newline source n selfhost_token_end token out stack indent_unit true false raw_mode raw_base next_pending
                                                         else:
                                                             lex_all_loop source n file_id selfhost_token_end token out stack indent_unit false false raw_mode raw_base next_pending
                                                 Result::Err diag:

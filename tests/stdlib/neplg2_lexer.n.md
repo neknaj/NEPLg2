@@ -144,7 +144,7 @@ fn main %impure fn void i32 \void:
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
 stdout: mlstr:
-    ##: Checked [ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok]
+    ##: Checked [ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok]
     ##: [0] ok
     ##: [1] ok
     ##: [2] ok
@@ -162,6 +162,8 @@ stdout: mlstr:
     ##: [14] ok
     ##: [15] ok
     ##: [16] ok
+    ##: [17] ok
+    ##: [18] ok
 ```neplg2
 #entry main
 #target std
@@ -195,7 +197,7 @@ fn main %impure fn void i32 \void:
     match lex_all source:
         Result::Ok tokens:
             let token_len %i32 len &tokens
-            let checks1 checks_push checks0 check_eq_i32 16 token_len
+            let checks1 checks_push checks0 check_eq_i32 17 token_len
             let checks2 check_token checks1 source &tokens 3 "Indent" ""
             let checks3 check_token checks2 source &tokens 7 "Indent" ""
             let checks4 check_token checks3 source &tokens 8 "Ident" "c"
@@ -203,9 +205,10 @@ fn main %impure fn void i32 \void:
             let checks6 check_token checks5 source &tokens 11 "Ident" "d"
             let checks7 check_token checks6 source &tokens 13 "Dedent" ""
             let checks8 check_token checks7 source &tokens 14 "Ident" "z"
-            let checks9 check_token checks8 source &tokens 15 "Eof" ""
+            let checks9 check_token checks8 source &tokens 15 "Newline" ""
+            let checks10 check_token checks9 source &tokens 16 "Eof" ""
             free tokens
-            let shown checks_print_report checks9
+            let shown checks_print_report checks10
             checks_exit_code shown
         Result::Err diag:
             let _msg %str field::get diag "message"

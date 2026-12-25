@@ -250,7 +250,7 @@ impl LexState {
                 let start = line_start + doc_comment_start.unwrap_or(0);
                 let end = line_start + line.len();
                 self.push_token(TokenKind::DocComment(doc), start, end);
-                let newline_pos = line_start + content.len();
+                let newline_pos = line_start + line.len();
                 self.tokens.push(Token {
                     kind: TokenKind::Newline,
                     span: Span::new(self.file_id, newline_pos as u32, newline_pos as u32),
@@ -347,53 +347,20 @@ impl LexState {
         }
 
         let rest_trim = rest.trim_start();
-        let mut directive_text: Option<String> = None;
-        if !in_wasm && !in_llvmir && mlstr_body.is_none() {
-            if rest_trim.starts_with('#') {
-                directive_text = Some(rest_trim.to_string());
-            } else if let Some(after_pub) = rest_trim.strip_prefix("pub") {
-                if after_pub
-                    .chars()
-                    .next()
-                    .map(|c| c.is_whitespace())
-                    .unwrap_or(false)
-                {
-                    let after_pub_trim = after_pub.trim_start();
-                    if after_pub_trim.starts_with('#') {
-                        if after_pub_trim.starts_with("#import") {
-                            let tail = after_pub_trim.trim_start_matches("#import").trim_start();
-                            if tail.is_empty() {
-                                directive_text = Some("#import pub".to_string());
-                            } else {
-                                directive_text = Some(format!("#import pub {}", tail));
-                            }
-                        } else if after_pub_trim.starts_with("#extern") {
-                            let tail = after_pub_trim.trim_start_matches("#extern").trim_start();
-                            if tail.is_empty() {
-                                directive_text = Some("#extern pub".to_string());
-                            } else {
-                                directive_text = Some(format!("#extern pub {}", tail));
-                            }
-                        } else {
-                            let span = Span::new(
-                                self.file_id,
-                                line_start as u32,
-                                (line_start + content.len()) as u32,
-                            );
-                            self.diagnostics.push(lexer_error(
-                                LexerDiagnosticCode::PubPrefixInvalid,
-                                "pub prefix is only allowed for #import or #extern",
-                                span,
-                            ));
-                            directive_text = Some(after_pub_trim.to_string());
-                        }
-                    }
-                }
-            }
-        }
-        let is_directive = directive_text.is_some();
+        let directive = if in_wasm || in_llvmir || mlstr_body.is_some() {
+            None
+        } else if rest_trim.starts_with('#') {
+            Some((rest_trim, false))
+        } else {
+            rest_trim
+                .strip_prefix("pub")
+                .filter(|tail| tail.starts_with(char::is_whitespace))
+                .map(str::trim_start)
+                .filter(|tail| tail.starts_with('#'))
+                .map(|tail| (tail, true))
+        };
 
-        if is_directive && !allow_indent {
+        if directive.is_some() && !allow_indent {
             let current_indent = *self.indent_stack.last().unwrap();
             if actual_indent > current_indent {
                 effective_indent = current_indent;
@@ -427,12 +394,10 @@ impl LexState {
             text.push_str(rest.trim_end());
             let end = line_start + content.len();
             self.push_token(TokenKind::LlvmIrText(text), line_offset, end);
-        } else if is_directive {
-            self.lex_directive(
-                directive_text.as_deref().unwrap_or(rest_trim),
-                line_offset,
-                content.len(),
-            );
+        } else if let Some((text, public)) = directive {
+            let start = line_start + content.len() - rest_trim.len();
+            let end = line_start + content.trim_end().len();
+            self.lex_directive(text.trim_end(), start, end, public);
         } else if let Some(body) = mlstr_body {
             let text = body.strip_prefix(' ').unwrap_or(body);
             let end = line_start + content.len();
@@ -442,7 +407,7 @@ impl LexState {
             self.expect_indent = content.trim_end().ends_with(':');
         }
 
-        let newline_pos = line_start + content.len();
+        let newline_pos = line_start + line.len();
         self.tokens.push(Token {
             kind: TokenKind::Newline,
             span: Span::new(self.file_id, newline_pos as u32, newline_pos as u32),
@@ -482,24 +447,20 @@ impl LexState {
         }
     }
 
-    fn lex_directive(&mut self, text: &str, line_offset: usize, content_len: usize) {
-        let body = text.trim_start_matches('#').trim();
-        if body.starts_with("entry") {
-            let name = body.strip_prefix("entry").unwrap().trim();
-            let name_rel = text
-                .find("entry")
-                .and_then(|entry_rel| {
-                    let after_entry = entry_rel + "entry".len();
-                    text[after_entry..]
-                        .find(|c: char| !c.is_whitespace())
-                        .map(|name_offset| after_entry + name_offset)
-                })
-                .unwrap_or(0);
-            let span = Span::new(
-                self.file_id,
-                (line_offset + name_rel) as u32,
-                (line_offset + name_rel + name.len()) as u32,
-            );
+    fn lex_directive(&mut self, text: &str, start: usize, end: usize, public: bool) {
+        let span = Span::new(self.file_id, start as u32, end as u32);
+        let body = text.trim_start_matches('#').trim_start();
+        let body_offset = end - body.len();
+        if public && !body.starts_with("import") && !body.starts_with("extern") {
+            self.diagnostics.push(lexer_error(
+                LexerDiagnosticCode::PubPrefixInvalid,
+                "pub prefix is only allowed for #import or #extern",
+                span,
+            ));
+        }
+        if let Some(rest) = body.strip_prefix("entry") {
+            let name = rest.trim_start();
+            let span = Span::new(self.file_id, (end - name.len()) as u32, end as u32);
             self.tokens.push(Token {
                 kind: TokenKind::DirEntry(name.to_string()),
                 span,
@@ -508,21 +469,11 @@ impl LexState {
             let arg = body.strip_prefix("indent").unwrap().trim();
             if let Ok(width) = arg.parse::<usize>() {
                 self.indent_unit = width.max(1);
-                let span = Span::new(
-                    self.file_id,
-                    line_offset as u32,
-                    (line_offset + body.len()) as u32,
-                );
                 self.tokens.push(Token {
                     kind: TokenKind::DirIndentWidth(width),
                     span,
                 });
             } else {
-                let span = Span::new(
-                    self.file_id,
-                    line_offset as u32,
-                    (line_offset + body.len()) as u32,
-                );
                 self.diagnostics.push(lexer_error(
                     LexerDiagnosticCode::IndentArgumentInvalid,
                     "invalid #indent argument",
@@ -531,43 +482,28 @@ impl LexState {
             }
         } else if body.starts_with("import") {
             let arg = body.strip_prefix("import").unwrap().trim();
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
+            let arg = match (public, arg) {
+                (true, "") => "pub".to_string(),
+                (true, _) => format!("pub {arg}"),
+                (false, _) => arg.to_string(),
+            };
             self.tokens.push(Token {
-                kind: TokenKind::DirImport(arg.to_string()),
+                kind: TokenKind::DirImport(arg),
                 span,
             });
         } else if body.starts_with("prelude") {
             let arg = body.strip_prefix("prelude").unwrap().trim();
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             self.tokens.push(Token {
                 kind: TokenKind::DirPrelude(arg.to_string()),
                 span,
             });
         } else if body.starts_with("no_prelude") {
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             self.tokens.push(Token {
                 kind: TokenKind::DirNoPrelude,
                 span,
             });
         } else if body.starts_with("target") {
             let arg = body.strip_prefix("target").unwrap().trim();
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             self.tokens.push(Token {
                 kind: TokenKind::DirTarget(arg.to_string()),
                 span,
@@ -578,32 +514,17 @@ impl LexState {
                 .unwrap()
                 .trim()
                 .trim_matches('"');
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             self.tokens.push(Token {
                 kind: TokenKind::DirInclude(arg.to_string()),
                 span,
             });
         } else if body.starts_with("use") {
             let arg = body.strip_prefix("use").unwrap().trim();
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             self.tokens.push(Token {
                 kind: TokenKind::DirUse(arg.to_string()),
                 span,
             });
         } else if body.trim() == "test" {
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             self.tokens.push(Token {
                 kind: TokenKind::DirTest,
                 span,
@@ -611,11 +532,7 @@ impl LexState {
         } else if body.starts_with("if[target=") {
             if let Some(end) = body.find(']') {
                 let target = &body[10..end];
-                let span = Span::new(
-                    self.file_id,
-                    line_offset as u32,
-                    (line_offset + end + 1) as u32,
-                );
+                let span = Span::new(self.file_id, start as u32, (body_offset + end + 1) as u32);
                 self.tokens.push(Token {
                     kind: TokenKind::DirIfTarget(target.to_string()),
                     span,
@@ -624,11 +541,7 @@ impl LexState {
         } else if body.starts_with("if[profile=") {
             if let Some(end) = body.find(']') {
                 let profile = &body[11..end];
-                let span = Span::new(
-                    self.file_id,
-                    line_offset as u32,
-                    (line_offset + end + 1) as u32,
-                );
+                let span = Span::new(self.file_id, start as u32, (body_offset + end + 1) as u32);
                 self.tokens.push(Token {
                     kind: TokenKind::DirIfProfile(profile.to_string()),
                     span,
@@ -636,24 +549,18 @@ impl LexState {
             }
         } else if body.starts_with("capability") {
             let arg = body.strip_prefix("capability").unwrap().trim();
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             self.tokens.push(Token {
                 kind: TokenKind::DirCapability(arg.to_string()),
                 span,
             });
         } else if body.starts_with("extern") {
             // format: extern ["pub"] "env" "sym" fn name <signature-or-%signature>
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             let mut rest = body.strip_prefix("extern").unwrap().trim();
-            let mut vis = Visibility::Private;
+            let mut vis = if public {
+                Visibility::Pub
+            } else {
+                Visibility::Private
+            };
             if rest == "pub" || rest.starts_with("pub ") {
                 vis = Visibility::Pub;
                 rest = rest.strip_prefix("pub").unwrap().trim_start();
@@ -692,11 +599,6 @@ impl LexState {
             }
         } else if body.starts_with("wasm") {
             // expect trailing colon
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             self.tokens.push(Token {
                 kind: TokenKind::DirWasm,
                 span,
@@ -705,11 +607,6 @@ impl LexState {
             let current_indent = *self.indent_stack.last().unwrap();
             self.pending_wasm_base = Some(current_indent + self.indent_unit);
         } else if body.starts_with("llvmir") {
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + body.len()) as u32,
-            );
             self.tokens.push(Token {
                 kind: TokenKind::DirLlvmIr,
                 span,
@@ -719,8 +616,8 @@ impl LexState {
         } else if body.starts_with("intrinsic") {
             let span = Span::new(
                 self.file_id,
-                line_offset as u32,
-                (line_offset + 10) as u32, // #intrinsic
+                start as u32,
+                (body_offset + "intrinsic".len()) as u32,
             );
             self.tokens.push(Token {
                 kind: TokenKind::DirIntrinsic,
@@ -728,14 +625,9 @@ impl LexState {
             });
             let rest = body.strip_prefix("intrinsic").unwrap();
             // Lex the rest of the line as regular tokens (args)
-            let rest_start = line_offset + 10; // length of "#intrinsic"
+            let rest_start = body_offset + "intrinsic".len();
             self.lex_regular(rest, rest_start);
         } else {
-            let span = Span::new(
-                self.file_id,
-                line_offset as u32,
-                (line_offset + content_len) as u32,
-            );
             self.diagnostics.push(lexer_error(
                 LexerDiagnosticCode::DirectiveUnknown,
                 "unknown directive",

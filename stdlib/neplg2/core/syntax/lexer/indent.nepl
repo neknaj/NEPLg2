@@ -60,19 +60,23 @@ pub fn lex_line_content_start %fn str fn i32 fn i32 i32 \source\n\idx:
                 _:
                     idx
 
-//: lex_line_end: 現在行の newline 直前、または EOF offset を[返/かえ]す
+//: LF [直前/ちょくぜん]の CR を[行末/ぎょうまつ]から[除/のぞ]く。EOF [直前/ちょくぜん]の CR も[同様/どうよう]に[扱/あつか]う。
+pub fn lex_newline_start %fn str fn i32 i32 \source\lf:
+    if and gt lf 0 eq lex_byte_or_end source sub lf 1 '\r' sub lf 1 lf
+
+//: [行末/ぎょうまつ]の LF または CRLF を[除/のぞ]いた[半開区間/はんかいくかん]の[終端/しゅうたん]を[返/かえ]す。
+//: [走査/そうさ]に[要/よう]する[時間/じかん]は[残/のこ]りの[行長/ぎょうちょう]に[比例/ひれい]し、[補助領域/ほじょりょういき]は[一定/いってい]である。
 pub fn lex_line_end %fn str fn i32 fn i32 i32 \source\n\idx:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            match ch:
-                '\n':
-                    idx
-                _:
-                    lex_line_end source n add idx 1
+    let mut i idx
+    while and lt i n ne lex_byte_or_end source i '\n':
+        do:
+            set i add i 1
+    lex_newline_start source i
+
+//: [改行/かいぎょう]の[先頭/せんとう]から[次/つぎ]の[行頭/ぎょうとう]に[進/すす]む。EOF で[停止/ていし]する。
+pub fn lex_after_newline %fn str fn i32 fn i32 i32 \source\n\start:
+    let lf if eq lex_byte_or_end source start '\r' add start 1 start
+    if ge lf n n add lf 1
 
 //: lex_line_is_blank_or_comment: offside stack を[変/か]えない行か[返/かえ]す
 pub fn lex_line_is_blank_or_comment %fn str fn i32 fn i32 bool \source\n\content_start:
@@ -89,7 +93,7 @@ pub fn lex_line_is_blank_or_comment %fn str fn i32 fn i32 bool \source\n\content
                     if:
                         lt add content_start 1 n
                         then:
-                            eq lex_byte_or_end source add content_start 1 '/'
+                            and eq lex_byte_or_end source add content_start 1 '/' not lex_is_doc_comment_at source n content_start
                         else:
                             false
                 _:

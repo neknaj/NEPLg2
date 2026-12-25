@@ -139,6 +139,80 @@ fn hex_escape_reads_only_two_ascii_digits() {
 }
 
 #[test]
+fn directives_span_original_source_including_the_hash_and_public_prefix() {
+    let cases = [
+        "#indent 4",
+        "#target core",
+        "#if[target=core]",
+        "#if[profile=debug]",
+        "#capability 日本",
+        "#prelude \"std/prelude\"",
+        "#no_prelude",
+        "#include \"日本\"",
+        "#use \"std/prelude\"",
+        "#test",
+        "#wasm:",
+        "#llvmir:",
+        "pub    #import  \"日本\" as *",
+        "pub  #extern \"env\" \"write\" fn write %fn i32 unit",
+    ];
+    for directive in cases {
+        let source = format!("//: 文書\r\n{directive}  // 説明\r\n");
+        let lexed = lexer::lex(FileId(0), &source);
+        assert!(
+            lexed.diagnostics.is_empty(),
+            "{directive}: {:?}",
+            lexed.diagnostics
+        );
+        let span = lexed.tokens[2].span;
+        assert_eq!(
+            source.get(span.start as usize..span.end as usize),
+            Some(directive),
+            "{directive}: {span:?}"
+        );
+    }
+}
+
+#[test]
+fn directive_diagnostics_and_newlines_stay_on_physical_line_boundaries() {
+    let source = "//: 本文\r\n    #不明\r\n#entry   関数  // コメント";
+    let lexed = lexer::lex(FileId(0), source);
+    let diagnostic = lexed
+        .diagnostics
+        .iter()
+        .find(|d| d.code == DiagnosticCode::Lexer(LexerDiagnosticCode::DirectiveUnknown))
+        .unwrap();
+    let span = diagnostic.primary.span;
+    assert_eq!(
+        source.get(span.start as usize..span.end as usize),
+        Some("#不明")
+    );
+    let mut newlines = Vec::new();
+    let mut entry = None;
+    for token in lexed.tokens {
+        let start = token.span.start as usize;
+        let end = token.span.end as usize;
+        match token.kind {
+            lexer::TokenKind::Newline => {
+                assert_eq!(start, end);
+                newlines.push(start);
+            }
+            lexer::TokenKind::DirEntry(_) => entry = source.get(start..end),
+            _ => {}
+        }
+    }
+    assert_eq!(entry, Some("関数"));
+    assert_eq!(
+        newlines,
+        [
+            source.find('\r').unwrap(),
+            source.rfind('\r').unwrap(),
+            source.len()
+        ]
+    );
+}
+
+#[test]
 fn mlstr_preserves_comment_markers_and_whitespace_across_lines() {
     let source = concat!(
         "mlstr: // ordinary comment\r\n",

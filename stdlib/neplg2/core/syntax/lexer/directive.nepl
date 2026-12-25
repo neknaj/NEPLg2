@@ -6,6 +6,8 @@
 #import "alloc/string/access" as string_access
 #import "alloc/string/search" as string_search
 #import "core/math" as *
+#import "core/option" as *
+#import "neplg2/core/infra/span" as *
 #import "core/traits/copy" as *
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/syntax/lexer/byte" as *
@@ -201,9 +203,24 @@ pub fn lex_directive_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\
         SelfhostLexerDirectiveKind::Unknown:
             lex_token_slice TokenKind::Unknown source file_id start add start 1
 
-//: lex_mlstr_token: `##:` line を token 化する
+//: [複行文字列/ふくぎょうもじれつ]の 1 [行/ぎょう]を、`##:` から[改行/かいぎょう]の[直前/ちょくぜん]までのトークンとして[返/かえ]す。
 pub fn lex_mlstr_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\start:
     lex_token_slice TokenKind::MlstrLine source file_id start lex_line_end source n start
+
+//: [複行文字列/ふくぎょうもじれつ]の 1 [行/ぎょう]から[本文/ほんぶん]の[範囲/はんい]を[求/もと]める。
+//: [字句解析/じくかいせき]で[得/え]たトークンと[元/もと]のソースを[受/う]け[取/と]る。
+//: `##:` の[直後/ちょくご]に ASCII の[空白/くうはく]があれば 1 [個/こ]だけ[除/のぞ]く。
+//: [行末/ぎょうまつ]の[空白/くうはく]と `//` は[本文/ほんぶん]に[含/ふく]める。O(1) で[文字列/もじれつ]を[複製/ふくせい]しない。
+pub fn selfhost_mlstr_body_span %fn str fn SelfhostToken Option SelfhostSourceSpan \source\token:
+    match token.kind:
+        TokenKind::MlstrLine:
+            let span token.span
+            let first add span.start 3
+            let skip and lt first span.end eq lex_byte_or_end source first ' '
+            let start if skip add first 1 first
+            Option::Some source_span_new_unchecked span.file_id start span.end
+        _:
+            Option::None
 
 //: lex_doc_comment_token: doc comment line を token 化する
 pub fn lex_doc_comment_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\start:

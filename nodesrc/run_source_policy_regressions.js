@@ -349,7 +349,7 @@ const checks = [
     "nodesrc/test_selfhost_type_resolver_generic_application_contract.js",
     "nodesrc/test_selfhost_type_resolver_type_parameters.js",
     "nodesrc/test_selfhost_lexer_raw_mode_directive_enum.js",
-    "nodesrc/test_selfhost_lexer_rust_parity.js",
+    "nodesrc/test_selfhost_lexer_rust_parity.cts",
     "nodesrc/test_selfhost_source_span_contract.js",
     "nodesrc/test_selfhost_source_text_report_contract.js",
     "nodesrc/test_selfhost_source_text_no_recursive_line_map.js",
