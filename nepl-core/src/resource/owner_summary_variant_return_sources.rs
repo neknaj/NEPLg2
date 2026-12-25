@@ -6,7 +6,8 @@ use super::owner_alias::{aliased_owner_descendant_entries, resolve_owner_alias_p
 use super::owner_extent::summarize_owner_storage_extent_for_owner;
 use super::owner_state::OwnerTable;
 use super::owner_summary_record::{
-    owner_source_for_storage, record_projection_owner_return, record_root_owner_return,
+    owner_source_for_storage, record_conditional_inputs, record_projection_owner_return,
+    record_root_owner_return,
     OwnerParameterConditionSource, OwnerParameterStorageSource, OwnerProjectionReturnRecorder,
     OwnerProjectionSourceRecorder,
 };
@@ -75,6 +76,11 @@ fn record_returned_owner_returns_under_root(
     unused_return_extents: &mut Vec<super::summary::OwnerParameterReturnExtent>,
 ) {
     match owners.state(root) {
+        Some(OwnerState::Live { storage, .. })
+        | Some(OwnerState::MaybeFreed { storage: Some(storage) })
+            if record_conditional_inputs(
+                owners, storage, parameter_storage_sources, returned_sources,
+            ) => {}
         Some(OwnerState::Live { storage, extent }) => {
             if let Some(source) = owner_source_for_storage(storage, parameter_storage_sources) {
                 record_root_owner_return(
@@ -116,6 +122,7 @@ fn record_returned_owner_returns_under_root(
             match &entry.state {
                 OwnerState::Live { storage, extent } => {
                     record_projection_owner_return(
+                        owners,
                         projection_returns,
                         suffix,
                         entry.place.ty,
@@ -134,6 +141,7 @@ fn record_returned_owner_returns_under_root(
                     storage: Some(storage),
                 } => {
                     record_projection_owner_return(
+                        owners,
                         projection_returns,
                         suffix,
                         entry.place.ty,
@@ -155,6 +163,7 @@ fn record_returned_owner_returns_under_root(
         match &aliased.entry.state {
             OwnerState::Live { storage, extent } => {
                 record_projection_owner_return(
+                    owners,
                     projection_returns,
                     aliased.suffix,
                     aliased.entry.place.ty,
@@ -173,6 +182,7 @@ fn record_returned_owner_returns_under_root(
                 storage: Some(storage),
             } => {
                 record_projection_owner_return(
+                    owners,
                     projection_returns,
                     aliased.suffix,
                     aliased.entry.place.ty,

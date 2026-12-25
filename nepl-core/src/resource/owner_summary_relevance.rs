@@ -42,13 +42,20 @@ fn function_signature_carries_owner_summary_facts(
     types: &TypeCtx,
     function: &ResourceFunction,
 ) -> bool {
-    function.params.iter().any(|param| {
-        let place = &param.place;
+    let can_forward_owner = |place: &Place| {
         place_type_has_owner_leaf(types, place)
             || raw_i32_owner_leaf_places(types, place).iter().any(|leaf| {
                 !leaf.suffix.is_empty() && can_carry_raw_owner(types, place, &leaf.suffix)
             })
-    }) || place_type_has_owner_leaf(types, &Place::local("__return".into(), function.result))
+    };
+    if function.params.iter().any(|param| can_forward_owner(&param.place)) {
+        return true;
+    }
+    let output = Place::local("__return".into(), function.result);
+    place_type_has_owner_leaf(types, &output)
+        || (function.params.iter().any(|param| {
+            matches!(types.get_ref(types.resolve_id(param.ty)), crate::types::TypeKind::I32)
+        }) && can_forward_owner(&output))
 }
 
 fn place_type_has_owner_leaf(types: &TypeCtx, place: &Place) -> bool {

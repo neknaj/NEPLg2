@@ -4,6 +4,7 @@ use super::initialized_alias::RawCellAddressAliases;
 use super::model::{
     OwnerState, OwnerStateEntry, OwnerStorageExtent, Place, PlaceProjection, StorageId,
 };
+use super::owner_storage_ids::StorageIds;
 use super::place_utils::{
     place_suffix_after_prefix, places_are_mutually_exclusive_enum_paths, replace_place_prefix,
     should_track,
@@ -12,13 +13,13 @@ use super::place_utils::{
 #[derive(Debug, Clone, Default)]
 pub(super) struct OwnerTable {
     owners: Vec<OwnerStateEntry>,
-    next_storage: usize,
+    pub(super) storage_ids: StorageIds,
 }
 
 impl OwnerTable {
     #[cfg(test)]
     pub(super) fn oracle_snapshot(&self) -> (Vec<OwnerStateEntry>, usize) {
-        (self.owners.clone(), self.next_storage)
+        (self.owners.clone(), self.storage_ids.next())
     }
 
     pub(super) fn entries(&self) -> &[OwnerStateEntry] {
@@ -55,8 +56,7 @@ impl OwnerTable {
     }
 
     pub(super) fn allocate_with_extent(&mut self, place: &Place, extent: OwnerStorageExtent) {
-        let storage = StorageId(self.next_storage);
-        self.next_storage += 1;
+        let storage = self.storage_ids.allocate();
         self.set_state(place, OwnerState::Live { storage, extent });
     }
 
@@ -186,11 +186,7 @@ impl OwnerTable {
 
     pub(super) fn merge_paths(paths: &[OwnerTable]) -> Self {
         let mut out = OwnerTable::default();
-        out.next_storage = paths
-            .iter()
-            .map(|path| path.next_storage)
-            .max()
-            .unwrap_or_default();
+        out.storage_ids = StorageIds::for_merge(paths.iter().map(|path| &path.storage_ids));
         let mut places = Vec::new();
         for path in paths {
             for entry in &path.owners {
@@ -198,12 +194,14 @@ impl OwnerTable {
             }
         }
         for place in places {
-            let mut states = paths
-                .iter()
-                .filter_map(|path| path.state_for_variant_merge(&place));
-            if let Some(mut merged) = states.next() {
-                for state in states {
-                    merged = merge_owner_states(merged, state, &mut out.next_storage);
+            let mut states = paths.iter().filter_map(|path| {
+                path.state_for_variant_merge(&place).map(|state| (&path.storage_ids, state))
+            });
+            if let Some((path, state)) = states.next() {
+                let mut merged = out.storage_ids.import(path, state);
+                for (path, state) in states {
+                    let state = out.storage_ids.import(path, state);
+                    merged = merge_owner_states(merged, state, &mut out.storage_ids);
                 }
                 out.set_state(&place, merged);
             }
@@ -224,7 +222,7 @@ impl OwnerTable {
 
     fn canonicalize_raw_owner_aliases(&self, raw_aliases: &RawCellAddressAliases) -> Self {
         let mut out = OwnerTable::default();
-        out.next_storage = self.next_storage;
+        out.storage_ids = self.storage_ids.clone();
         for entry in &self.owners {
             let aliases = raw_aliases.aliases_for(&entry.place);
             let place = if place_has_raw_owner_projection(&entry.place) || aliases.len() > 1 {
@@ -234,7 +232,7 @@ impl OwnerTable {
             };
             let state = match out.state(&place) {
                 Some(existing) => {
-                    merge_owner_states(existing, entry.state.clone(), &mut out.next_storage)
+                    merge_owner_states(existing, entry.state.clone(), &mut out.storage_ids)
                 }
                 None => entry.state.clone(),
             };
@@ -360,7 +358,7 @@ fn owner_state_is_transferable_or_reserved(state: &OwnerState) -> bool {
     )
 }
 
-fn merge_owner_states(left: OwnerState, right: OwnerState, next_storage: &mut usize) -> OwnerState {
+fn merge_owner_states(left: OwnerState, right: OwnerState, storage_ids: &mut StorageIds) -> OwnerState {
     if left == right {
         return left;
     }
@@ -391,11 +389,9 @@ fn merge_owner_states(left: OwnerState, right: OwnerState, next_storage: &mut us
             storage: left_storage,
             extent: merge_owner_extents(left_extent, right_extent),
         },
-        (OwnerState::Live { .. }, OwnerState::Live { .. }) => {
-            let storage = StorageId(*next_storage);
-            *next_storage += 1;
+        (OwnerState::Live { storage: left, .. }, OwnerState::Live { storage: right, .. }) => {
             OwnerState::Live {
-                storage,
+                storage: storage_ids.join(left, right),
                 extent: OwnerStorageExtent::Unknown,
             }
         }

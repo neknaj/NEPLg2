@@ -5,13 +5,34 @@ use crate::types::TypeId;
 
 use super::model::{Place, PlaceProjection, StorageId};
 use super::owner_extent::merge_owner_extent_summaries;
+use super::owner_state::OwnerTable;
 use super::place_utils::push_unique_usize;
 use super::summary::{
     OwnerExtentSummary, OwnerParameterReturnExtent, OwnerProjectionMarker,
     OwnerProjectionReturnSummary, OwnerProjectionSource,
 };
 
+/// 戻り値の候補に含まれる引数は、呼び出し側で選択が確定するまで所有権を保持する。
+/// 全候補を消費済みとみなすと、選ばれなかった領域の解放漏れを見逃す。
+pub(super) fn record_conditional_inputs(
+    owners: &OwnerTable,
+    storage: StorageId,
+    parameters: &[OwnerParameterStorageSource],
+    returned: &mut OwnerProjectionSourceRecorder,
+) -> bool {
+    let Some(inputs) = owners.storage_ids.choices(storage) else {
+        return false;
+    };
+    for id in inputs.iter() {
+        if let Some(source) = owner_source_for_storage(*id, parameters) {
+            returned.push_unique(source);
+        }
+    }
+    true
+}
+
 pub(super) fn record_projection_owner_return(
+    owners: &OwnerTable,
     projection_returns: &mut OwnerProjectionReturnRecorder,
     suffix: Vec<PlaceProjection>,
     ty: TypeId,
@@ -20,6 +41,9 @@ pub(super) fn record_projection_owner_return(
     parameter_storage_sources: &[OwnerParameterStorageSource],
     returned_sources: &mut OwnerProjectionSourceRecorder,
 ) {
+    if record_conditional_inputs(owners, storage, parameter_storage_sources, returned_sources) {
+        return;
+    }
     let entry_index = projection_return_entry_index(projection_returns, suffix, ty);
     if let Some(source) = owner_source_for_storage(storage, parameter_storage_sources) {
         projection_returns.record_owner_source(
@@ -267,6 +291,7 @@ mod tests {
     use crate::types::TypeId;
 
     use super::super::model::{Place, PlaceProjection, ResourceOffset, StorageId};
+    use super::super::owner_state::OwnerTable;
     use super::super::summary::{OwnerExtentSummary, OwnerProjectionSource};
     use super::{
         record_projection_marker, record_projection_maybe_owner_return,
@@ -345,6 +370,7 @@ mod tests {
         let mut returns = OwnerProjectionReturnRecorder::default();
 
         record_projection_owner_return(
+            &OwnerTable::default(),
             &mut returns,
             suffix.clone(),
             TypeId(4),
@@ -354,6 +380,7 @@ mod tests {
             &mut returned_sources,
         );
         record_projection_owner_return(
+            &OwnerTable::default(),
             &mut returns,
             suffix,
             TypeId(4),

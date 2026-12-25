@@ -23,7 +23,8 @@ use super::owner_summary_raw_view_return::{
     record_non_owning_raw_view_returns, returned_projection_is_non_owning_raw_view,
 };
 use super::owner_summary_record::{
-    owner_source_for_storage, record_projection_marker, record_projection_maybe_owner_return,
+    owner_source_for_storage, record_conditional_inputs, record_projection_marker,
+    record_projection_maybe_owner_return,
     record_projection_owner_return, record_root_owner_return, OwnerProjectionReturnRecorder,
     OwnerProjectionSourceRecorder,
 };
@@ -282,6 +283,11 @@ fn function_owner_return_summary(
             let resolved_value = resolve_owner_alias_place(&owners, &raw_aliases, value);
             if !returned_projection_is_non_owning_raw_view(&raw_views, value, &[], value.ty) {
                 match owners.state(&resolved_value) {
+                    Some(OwnerState::Live { storage, .. })
+                    | Some(OwnerState::MaybeFreed { storage: Some(storage) })
+                        if record_conditional_inputs(
+                            &owners, storage, &parameter_storage_sources, &mut returned_sources,
+                        ) => {}
                     Some(OwnerState::Live { storage, extent }) => {
                         if let Some(source) =
                             owner_source_for_storage(storage, &parameter_storage_sources)
@@ -355,6 +361,7 @@ fn function_owner_return_summary(
                     match entry.state {
                         OwnerState::Live { storage, extent } => {
                             record_projection_owner_return(
+                                &owners,
                                 &mut projection_returns,
                                 suffix,
                                 entry.place.ty,
@@ -379,6 +386,7 @@ fn function_owner_return_summary(
                         OwnerState::MaybeFreed { storage } => {
                             if let Some(storage) = storage {
                                 record_projection_owner_return(
+                                    &owners,
                                     &mut projection_returns,
                                     suffix,
                                     entry.place.ty,
@@ -418,6 +426,7 @@ fn function_owner_return_summary(
                 match aliased.entry.state {
                     OwnerState::Live { storage, extent } => {
                         record_projection_owner_return(
+                            &owners,
                             &mut projection_returns,
                             aliased.suffix,
                             aliased.entry.place.ty,
@@ -442,6 +451,7 @@ fn function_owner_return_summary(
                     OwnerState::MaybeFreed { storage } => {
                         if let Some(storage) = storage {
                             record_projection_owner_return(
+                                &owners,
                                 &mut projection_returns,
                                 aliased.suffix,
                                 aliased.entry.place.ty,
@@ -506,6 +516,7 @@ fn function_owner_return_summary(
                     match owners.state(&resolved_origin_place) {
                         Some(OwnerState::Live { storage, extent }) => {
                             record_projection_owner_return(
+                                &owners,
                                 &mut projection_returns,
                                 suffix,
                                 entry.place.ty,
@@ -525,6 +536,7 @@ fn function_owner_return_summary(
                             storage: Some(storage),
                         }) => {
                             record_projection_owner_return(
+                                &owners,
                                 &mut projection_returns,
                                 suffix,
                                 entry.place.ty,

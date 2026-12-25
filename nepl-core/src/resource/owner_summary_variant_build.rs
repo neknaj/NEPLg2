@@ -8,8 +8,8 @@ use super::model::{Place, ResourceFunction, ResourceOp};
 use super::owner_check::ResourceOwnerCheckEngine;
 use super::owner_raw_view::RawAddressViewTable;
 use super::owner_state::OwnerTable;
+use super::owner_summary_parameters::track_scalar_parameters;
 use super::owner_summary_record::{OwnerParameterConditionSource, OwnerParameterStorageSource};
-use super::owner_summary_seed_leaf::owner_seed_leaf_places;
 use super::owner_summary_variant_paths::collect_variant_consumed_owner_parameters_from_nested_return;
 use super::owner_summary_variant_payload_conditions::OwnerVariantPayloadConditionAccumulator;
 use super::owner_summary_variant_profile::OwnerVariantReturnProfile;
@@ -58,13 +58,12 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_return(
     let function_aliases = FunctionAliasTable::default();
     let pending_reallocs = PendingRawReallocs::default();
     let variant_owner_effects = PendingVariantOwnerEffects::default();
-    for (index, param) in function.params.iter().enumerate() {
-        for leaf in owner_seed_leaf_places(types, function, summaries, index, &param.place) {
-            owners.allocate(&leaf.place);
-            raw_aliases.mark(&leaf.place);
-            storage_origins.mark_owned(&leaf.place);
-        }
+    for source in parameter_storage_sources {
+        owners.allocate(&source.place);
+        raw_aliases.mark(&source.place);
+        storage_origins.mark_owned(&source.place);
     }
+    track_scalar_parameters(types, &mut owners, parameter_storage_sources);
 
     let mut profile = OwnerVariantReturnProfile::new(function.name.as_str());
     let _ = collect_variant_consumed_owner_parameters_from_nested_return(

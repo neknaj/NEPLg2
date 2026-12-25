@@ -178,3 +178,138 @@ fn forwarding_the_same_owner_does_not_duplicate_it() {
             .unwrap_or_else(|err| panic!("{body}\n{err:?}"));
     }
 }
+
+#[test]
+fn scalar_alternatives_do_not_allocate_storage() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "core/option" as *
+#import "core/math" as *
+#import "core/traits/copy" as *
+
+fn lookup %fn str fn bool Option i32 \name\found:
+    if found then some 65 else none
+
+fn choose %fn bool fn bool fn i32 fn i32 fn i32 fn i32 i32 \outer\inner\a\b\c\d:
+    if outer:
+        then:
+            if inner then a else b
+        else:
+            if inner then c else d
+
+fn main %fn void i32 \void:
+    let n lookup "A" true |> unwrap_or -1
+    let m choose true false 0 65 2 3
+    if eq n m then 1 else 0
+"#;
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("selecting scalar inputs must not create a release obligation");
+}
+
+#[test]
+fn a_fresh_allocation_in_one_branch_still_requires_release() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "core/traits/copy" as *
+#import "core/mem/allocator" as *
+
+fn select %fn bool fn bool fn i32 fn i32 i32 \fresh\first\a\b:
+    if fresh:
+        then:
+            alloc_raw 16
+        else:
+            if first then a else b
+
+fn main %fn void i32 \void:
+    let p select true false 64 128
+    0
+"#;
+    for (body, leaked) in [("    0", true), ("    dealloc_raw p 16\n    0", false)] {
+        let source = source.replace("    0\n", &format!("{body}\n"));
+        let (module, types) = monomorphize_resource_source(&source);
+        let resource = lower_hir_module(&module, &types);
+        let report = check_resource_owner_obligations(&resource, &types);
+        assert_eq!(report.diagnostics.iter().any(|d| matches!(d,
+            ResourceOwnerDiagnostic::OwnerLeaked { function, .. } if function.starts_with("main__")
+        )), leaked, "{:?}", report.diagnostics);
+        if !leaked {
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        }
+    }
+}
+
+fn selected_address_diagnostics(body: &str) -> Vec<ResourceOwnerDiagnostic> {
+    let source = format!(
+        r#"#entry main
+#target core
+#no_prelude
+#import "core/traits/copy" as *
+#import "core/mem/allocator" as *
+#import "core/option" as *
+
+fn choose %fn bool fn i32 fn i32 i32 \first\a\b:
+    if first then a else b
+
+fn main %fn void i32 \void:
+    let p alloc_raw 16
+{body}
+    0
+"#
+    );
+    let (module, types) = monomorphize_resource_source(&source);
+    let resource = lower_hir_module(&module, &types);
+    check_resource_owner_obligations(&resource, &types).diagnostics
+}
+
+#[test]
+fn selected_addresses_retain_their_release_obligation() {
+    for call in [
+        "choose true p 0",
+        "choose false 0 p",
+        "unwrap_or Option::Some p 0",
+        "some p |> unwrap_or 0",
+        "unwrap_or none p",
+    ] {
+        let binding = format!("    let q {call}");
+        let leaked = selected_address_diagnostics(&binding);
+        assert!(
+            matches!(leaked.as_slice(),
+                [ResourceOwnerDiagnostic::OwnerLeaked { function, .. }] if function.starts_with("main__")
+            ),
+            "{call} {leaked:?}"
+        );
+        let released = selected_address_diagnostics(&format!("{binding}\n    dealloc_raw q 16"));
+        assert!(released.is_empty(), "{call} {released:?}");
+    }
+}
+
+#[test]
+fn releasing_the_selected_address_does_not_release_the_other_input() {
+    for call in ["choose false p other", "unwrap_or some other p"] {
+        let body = format!("    let other alloc_raw 16\n    let q {call}\n    dealloc_raw q 16");
+        let leaked = selected_address_diagnostics(&body);
+        assert!(
+            matches!(leaked.as_slice(),
+                [ResourceOwnerDiagnostic::OwnerLeaked { place, .. }] if place.root == PlaceRoot::Local("p".into())
+            ),
+            "{call} {leaked:?}"
+        );
+        let released = selected_address_diagnostics(&format!("{body}\n    dealloc_raw p 16"));
+        assert!(released.is_empty(), "{call} {released:?}");
+    }
+    let invalid =
+        selected_address_diagnostics("    let q unwrap_or some 1 p\n    dealloc_raw q 16");
+    assert!(invalid.iter().any(|d| matches!(
+        d,
+        ResourceOwnerDiagnostic::OwnerUnavailable {
+            operation: ResourceOwnerOperation::Dealloc,
+            ..
+        }
+    )));
+    assert!(invalid.iter().any(
+        |d| matches!(d, ResourceOwnerDiagnostic::OwnerLeaked { place, .. }
+        if place.root == PlaceRoot::Local("p".into()))
+    ));
+}

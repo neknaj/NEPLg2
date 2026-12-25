@@ -50,7 +50,7 @@ pub(super) enum ResourceSummaryValueKind {
     CollectionSlotDropTraversalForallLeafEntryV2,
     I32ScalarReturnFactsEntryV1,
     InitializedFunctionCheckEntryV1,
-    OwnerObligationCheckEntryV1,
+    OwnerObligationCheckEntryV2,
     RawAliasReturnEntryV1,
     RawInitCompleteLeafEntryV2,
 }
@@ -233,7 +233,7 @@ impl ResourceSummaryValueCacheKey {
         generic_type_argument_hash: u64,
         source_capability_policy_hash: u64,
     ) -> Self {
-        let summary_kind = ResourceSummaryValueKind::OwnerObligationCheckEntryV1;
+        let summary_kind = ResourceSummaryValueKind::OwnerObligationCheckEntryV2;
         let stable_hash = resource_summary_value_cache_key_hash(
             namespace_hash,
             &function_identity,
@@ -378,8 +378,8 @@ impl ResourceSummaryValueKind {
             ResourceSummaryValueKind::InitializedFunctionCheckEntryV1 => {
                 "initialized-function-check-entry-v1"
             }
-            ResourceSummaryValueKind::OwnerObligationCheckEntryV1 => {
-                "owner-obligation-check-entry-v1"
+            ResourceSummaryValueKind::OwnerObligationCheckEntryV2 => {
+                "owner-obligation-check-entry-v2"
             }
             ResourceSummaryValueKind::RawAliasReturnEntryV1 => "raw-alias-return-entry-v1",
             ResourceSummaryValueKind::RawInitCompleteLeafEntryV2 => {

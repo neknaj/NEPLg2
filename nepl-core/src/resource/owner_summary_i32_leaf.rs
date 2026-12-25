@@ -40,7 +40,7 @@ pub(super) fn matches_raw_owner_return(
 ) -> bool {
     use PlaceProjection::{Deref, StorageOffset};
 
-    if projection.ty != types.i32() {
+    if !matches!(types.get_ref(types.resolve_id(projection.ty)), crate::types::TypeKind::I32) {
         return false;
     }
     // raw 領域内に別の所有者を格納した場合は、アドレスの位置までを型と照合する。
@@ -55,5 +55,5 @@ pub(super) fn matches_raw_owner_return(
     raw_leaves
         .get_or_insert_with(|| raw_i32_owner_leaf_places(types, output))
         .iter()
-        .any(|leaf| leaf.suffix == prefix && leaf.place.ty == projection.ty)
+        .any(|leaf| leaf.suffix == prefix)
 }

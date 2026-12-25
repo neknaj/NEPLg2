@@ -4,7 +4,7 @@ use crate::resource_primitives::type_is_raw_pointer;
 use crate::types::{TypeCtx, TypeKind};
 
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::{OwnerState, ResourceFunction};
+use super::model::{OwnerState, PlaceProjection, ResourceFunction};
 use super::owner_state::OwnerTable;
 use super::owner_summary_i32_leaf::{i32_leaf_places, raw_i32_owner_leaf_places};
 use super::owner_summary_leaf::{owner_leaf_places, OwnerLeafPlace};
@@ -17,6 +17,20 @@ use super::owner_summary_seed_leaf::{owner_seed_leaf_places, raw_i32_leaf_is_cop
 use super::place_utils::{reference_target_place, type_can_seed_raw_address_alias};
 use super::storage_origin::StorageOriginTable;
 use super::summary::{OwnerProjectionSource, OwnerReturnSummaryIndex};
+
+/// 整数の引数と列挙型の整数ペイロードはアドレスを表し得る。
+/// RegionToken の領域は所有権を持つため、整数の候補には含めない。
+pub(super) fn track_scalar_parameters(
+    types: &TypeCtx,
+    owners: &mut OwnerTable,
+    sources: &[OwnerParameterStorageSource],
+) {
+    owners.storage_ids.track_inputs(sources.iter().filter_map(|entry| {
+        let scalar = matches!(types.get_ref(types.resolve_id(entry.source.ty)), TypeKind::I32);
+        let payload = entry.source.suffix.iter().all(|p| matches!(p, PlaceProjection::EnumPayload { .. }));
+        (scalar && payload).then_some(entry.storage)
+    }));
+}
 
 pub(super) fn seed_owner_summary_parameters(
     types: &TypeCtx,
@@ -60,6 +74,7 @@ pub(super) fn seed_owner_summary_parameters(
             }
         }
     }
+    track_scalar_parameters(types, owners, &parameter_storage_sources);
     (parameter_storage_sources, parameter_condition_sources)
 }
 

@@ -53,6 +53,14 @@ pub(super) fn push_transparent_raw_address_return_projection(
     if !raw_address_output_can_carry_value(env, output.ty) {
         return;
     }
+    if matches!(env.types.get_ref(env.types.resolve_id(output.ty)), TypeKind::I32) {
+        if let Some(source) = super::lower_raw_selection::selected_raw_argument(
+            function, hir_args, arg_places, env,
+        ) {
+            push_raw_address_op(source, output.clone(), None, ops, span);
+            return;
+        }
+    }
     let Some(return_expr) = function_return_expr(function) else {
         return;
     };
