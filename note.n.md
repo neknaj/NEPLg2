@@ -169798,3 +169798,11 @@ Actions 51705922236 の先行公開では Playground を実行できたが、文
 - `plan.md` にある `println_i32` の用例は `println` に移行する必要がある。標準ライブラリ、文書テスト、通常試験、サンプルでは `print` と `println` が文字列と整数の両方を受け取る。外部シンボルと試験用ファイル名は維持した。累積和の用例で純粋関数から `free` を呼び出していたため、解放関数の型に `impure` を指定した。
 - 同一コンパイラで整数 1 万行を出力し、全量を受理するホストへの呼び出しが 120,000 回から 10,000 回に減った。Node.js で各 11 回の中央値は 105.389 ms と 9.362 ms である。画面描画は含まない。入力、計測方法、線形メモリの大きさを `doc/neplg2/compiler_performance_cache_design.md` に記した。
 - Rust で関数、標準入出力、競技プログラミング、標準ライブラリの 87 件が通過した。trunk build 後に nodesrc/cli.js の JSON でエディタ 13 件、関連する文書テストの JSON で 192 件を確認した。整数出力 4 件、依存経路 2 件、端末と GUI 14 件が通過した。追加した TypeScript は 7.1.2 の strict モードで検査した。
+
+## LLVM 版の Linux 依存とプロセスの終了状態
+
+`plan.md` が示す実行例を Windows からも比較できるよう、`nodesrc/tests.js` に WSL で実行する経路を設けた。Windows のリンカーには `platforms/linux` が呼ぶ `syscall` が存在しない。`NEPL_WSL_DISTRO` の指定時だけ Windows 版 Clang が x86-64 Linux のオブジェクトを生成し、指定したディストリビューションの `cc` でリンクする。`NEPL_LLVM_OPT_LEVEL` はホストと WSL の両方で指定できる。
+
+`nodesrc/llvm_wsl.cts` は Python 3 の子プロセスの終了状態を別ファイルに記録する。正常終了の 132 と SIGILL は `wsl.exe` が返す数値だけからは区別できない。さらに標準出力と標準エラー出力をストリームごとに UTF-8 として復号する。コンパイラの起動失敗やシグナルによる停止は `compile_fail` の成立条件から除いた。
+
+Windows の Clang 21.1.0 と WSL の Ubuntu で `test_llvm_wsl.cts` の 2 件が通過した。終了コード 132、SIGILL、タイムアウト、日本語の引数、標準入力、分割された UTF-8 を検証した。TypeScript 7.1.2 の型検査、`test_llvm_runner_return_value.js`、`trunk build` 後のエディタ試験 13 件も通過した。

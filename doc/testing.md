@@ -132,6 +132,20 @@ node nodesrc/run_doctest.js -i tests/stdlib/streamio.n.md -n 3
 node nodesrc/run_doctest.js -i stdlib/core/traits/deserialize.nepl -n 1
 ```
 
+### Windows から Linux 向けの LLVM 出力を検証する
+
+`#target std` の Linux 用バックエンドは `syscall` を参照する。Windows のリンカーはこの関数を提供しない。`NEPL_WSL_DISTRO` にディストリビューション名を指定すると、Windows 上の Clang が Linux x86-64 用のオブジェクトを生成し、WSL の `cc` がリンクする。実行には WSL 上の Python 3、`wslpath` と、Windows 側の一時ディレクトリに対する実行権限が必要である。
+
+```powershell
+$env:NEPL_WSL_DISTRO = "Ubuntu"
+node nodesrc/test_llvm_wsl.cts
+node nodesrc/tests.js -i tests/compiler/llvm_overload.n.md -i tests/stdlib/selfhost_req.n.md --runner all --llvm-all --strict-dual --assert-io --no-tree --no-stdlib -o tmp/llvm-dual.json
+```
+
+`NEPL_LLVM_OPT_LEVEL` は Clang の最適化レベルを指定する。既定値は `0` であり、`1`、`2`、`3`、`s`、`z` も選べる。環境変数 `NEPL_WSL_DISTRO` を解除すると Windows 上で直接リンクして実行する。Linux と macOS は常にホスト上で実行する。
+
+[WSL 用の実行処理](../nodesrc/llvm_wsl.cts)は [Python の子プロセス終了状態](https://docs.python.org/3/library/subprocess.html#subprocess.CompletedProcess.returncode)から通常終了とシグナルを区別する。`main` が 132 を返した場合は通常終了となり、`SIGILL` で停止した場合はトラップとなる。タイムアウトはテストのエラーとして記録する。
+
 Generate HTML from `.n.md` / `.nepl` documents:
 
 ```bash

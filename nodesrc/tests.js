@@ -395,10 +395,7 @@ async function runAllThreadPool(cases, jobs, distHint, options = {}) {
     const { onResult } = options;
     const workerScript = path.resolve(__dirname, 'tests_wasm_worker.js');
     const workerCount = Math.max(1, Math.min(jobs, cases.length));
-    const caseTimeoutMs = (() => {
-        const raw = parseInt(process.env.NEPL_TEST_CASE_TIMEOUT_MS || String(DEFAULT_TEST_CASE_TIMEOUT_MS), 10);
-        return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TEST_CASE_TIMEOUT_MS;
-    })();
+    const caseTimeoutMs = testCaseTimeoutMs();
     const results = new Array(cases.length);
     let nextIndex = 0;
     let finished = 0;
@@ -919,6 +916,11 @@ function processTimeoutMetadata(runResult, phase) {
     };
 }
 
+function testCaseTimeoutMs() {
+    const raw = parseInt(process.env.NEPL_TEST_CASE_TIMEOUT_MS || String(DEFAULT_TEST_CASE_TIMEOUT_MS), 10);
+    return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TEST_CASE_TIMEOUT_MS;
+}
+
 function runCommand(cmd, args, options = {}) {
     return new Promise((resolve) => {
         const stdinText = Object.prototype.hasOwnProperty.call(options, 'stdinText')
@@ -926,10 +928,7 @@ function runCommand(cmd, args, options = {}) {
             : null;
         const timeoutMs = Object.prototype.hasOwnProperty.call(options, 'timeoutMs')
             ? Number(options.timeoutMs)
-            : (() => {
-                const raw = parseInt(process.env.NEPL_TEST_CASE_TIMEOUT_MS || String(DEFAULT_TEST_CASE_TIMEOUT_MS), 10);
-                return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TEST_CASE_TIMEOUT_MS;
-            })();
+            : testCaseTimeoutMs();
         const spawnOptions = { ...options };
         delete spawnOptions.stdinText;
         delete spawnOptions.timeoutMs;
@@ -955,11 +954,11 @@ function runCommand(cmd, args, options = {}) {
         } else {
             child.stdin.end();
         }
-        child.stdout.on('data', (d) => {
-            stdout += d.toString();
+        child.stdout.setEncoding('utf8').on('data', (text) => {
+            stdout += text;
         });
-        child.stderr.on('data', (d) => {
-            stderr += d.toString();
+        child.stderr.setEncoding('utf8').on('data', (text) => {
+            stderr += text;
         });
         child.on('error', (err) => {
             finish({
@@ -1144,7 +1143,9 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
     const entryPath = path.join(tmpDir, 'entry.nepl');
     const outputBase = path.join(tmpDir, 'out');
     const llPath = `${outputBase}.ll`;
-    const exePath = process.platform === 'win32' ? `${outputBase}.exe` : `${outputBase}.bin`;
+    const distro = process.platform === 'win32' && process.env.NEPL_WSL_DISTRO;
+    const wsl = distro ? require('./llvm_wsl.cts').wslTarget(distro, runCommand) : null;
+    const exePath = process.platform === 'win32' && !wsl ? `${outputBase}.exe` : `${outputBase}.bin`;
     fs.writeFileSync(entryPath, c.source, 'utf8');
     stageLocalImportsForLlvmCase(c, tmpDir);
 
@@ -1179,19 +1180,23 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
     const hasCompileFailTag = hasTag(c.tags, 'compile_fail');
     if (hasCompileFailTag) {
         const timeout = processTimeoutMetadata(child, 'compile_llvm_cli');
-        const ok = child.code !== 0 && !timeout;
+        const rejected = child.code === 1 && !child.signal && !timeout;
+        const interrupted = timeout || child.signal || ![0, 1].includes(child.code);
+        const ok = rejected && Boolean(compileError);
         result = {
             ok,
             id: `${c.id}::llvm`,
             file: c.file,
             index: c.index,
             tags: c.tags,
-            status: ok ? 'pass' : 'fail',
+            status: interrupted ? 'error' : ok ? 'pass' : 'fail',
             phase: 'compile_llvm_cli',
             compile_error: compileError,
             error: timeout
                 ? `llvm compilation timeout after ${timeout.after_ms ?? 'unknown'}ms`
-                : ok ? null : 'expected compile_fail, but llvm compilation succeeded',
+                : interrupted ? compileError || `nepl-cli stopped (code=${child.code}, signal=${child.signal})`
+                    : rejected && !ok ? 'nepl-cli exited without a diagnostic'
+                        : ok ? null : 'expected compile_fail, but llvm compilation succeeded',
             ...(timeout ? { timeout } : {}),
             worker: workerId,
             compiler: { runner: 'nepl-cli-llvm' },
@@ -1232,16 +1237,13 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
                 duration_ms: Date.now() - t0,
             };
         } else {
-            const link = await runCommand(
-                clangBin || 'clang',
-                ['-O0', llPath, '-o', exePath, ...(process.platform === 'win32' ? [] : ['-lm'])],
-                {
-                    env: {
-                        ...process.env,
-                        NO_COLOR: 'true',
-                    },
-                },
-            );
+            const link = wsl
+                ? await wsl.link(clangBin || 'clang', llPath, exePath, options.optimization)
+                : await runCommand(
+                    clangBin || 'clang',
+                    [options.optimization, llPath, '-o', exePath, ...(process.platform === 'win32' ? [] : ['-lm'])],
+                    { env: { ...process.env, NO_COLOR: 'true' } },
+                );
             const linkErr = [String(link.stderr || ''), String(link.stdout || '')]
                 .filter(Boolean)
                 .join('\n')
@@ -1266,10 +1268,12 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
                 };
             } else {
                 const runArgs = Array.isArray(c.argv) ? c.argv.map((v) => String(v)) : [];
-                const runWithArgs = await runCommand(exePath, runArgs, {
-                    env: { ...process.env, NO_COLOR: 'true' },
-                    stdinText: c.stdin || '',
-                });
+                const runWithArgs = wsl
+                    ? await wsl.execute(exePath, runArgs, c.stdin || '', testCaseTimeoutMs())
+                    : await runCommand(exePath, runArgs, {
+                        env: { ...process.env, NO_COLOR: 'true' },
+                        stdinText: c.stdin || '',
+                    });
                 result = buildLlvmRunResult(c, workerId, llPath, exePath, runWithArgs, t0);
             }
         }
@@ -1284,6 +1288,11 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
 }
 
 async function runAllLlvm(cases, jobs, options = {}) {
+    const level = process.env.NEPL_LLVM_OPT_LEVEL ?? '0';
+    if (!/^[0123sz]$/.test(level)) {
+        throw new Error('NEPL_LLVM_OPT_LEVEL must be 0, 1, 2, 3, s or z');
+    }
+    const optimization = '-O' + level;
     const cliPath = ensureNeplCliBuilt();
     const results = [];
     let idx = 0;
@@ -1295,7 +1304,7 @@ async function runAllLlvm(cases, jobs, options = {}) {
             idx++;
             if (i >= cases.length) break;
             const c = cases[i];
-            const r = await runSingleLlvmCli(c, workerId, cliPath, options);
+            const r = await runSingleLlvmCli(c, workerId, cliPath, { ...options, optimization });
             const checked = applyDoctestExpectations(r, c, options);
             results.push(checked);
             if (onResult) onResult(checked);
@@ -1917,5 +1926,6 @@ module.exports = {
     isTimeoutResult,
     llvmProgramTrapped,
     llvmReturnValueFromProcessResult,
+    runCommand,
     summarize,
 };
