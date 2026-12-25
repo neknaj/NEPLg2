@@ -19,6 +19,7 @@ use super::raw_realloc::{
 use super::report::ResourceOwnerOperation;
 use super::storage_origin::StorageOriginTable;
 
+#[derive(Clone)]
 pub(super) struct OwnerMatchPathState {
     pub(super) owners: OwnerTable,
     pub(super) function_aliases: FunctionAliasTable,
@@ -211,6 +212,8 @@ impl OwnerMatchPathStates {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn merge_match_path_states(
+    engine: &mut ResourceOwnerCheckEngine<'_>,
+    span: Span,
     owners: &mut OwnerTable,
     function_aliases: &mut FunctionAliasTable,
     raw_aliases: &mut RawCellAddressAliases,
@@ -218,10 +221,26 @@ pub(super) fn merge_match_path_states(
     storage_origins: &mut StorageOriginTable,
     pending_reallocs: &mut PendingRawReallocs,
     variant_owner_effects: &mut PendingVariantOwnerEffects,
-    paths: OwnerMatchPathStates,
+    mut paths: OwnerMatchPathStates,
 ) -> bool {
     if paths.owner_paths.is_empty() {
         return false;
+    }
+    // 経路ごとに移動元の異なる所有者は、合流前に現在の格納場所へ移す。
+    for result in PendingVariantOwnerEffects::divergent_results(&paths.variant_owner_effect_paths) {
+        for (i, effects) in paths.variant_owner_effect_paths.iter_mut().enumerate() {
+            if effects.has_result_effects(&result) {
+                effects.materialize_result_owner_effects(
+                    engine,
+                    &mut paths.owner_paths[i],
+                    &mut paths.raw_alias_paths[i],
+                    &mut paths.raw_view_paths[i],
+                    &mut paths.storage_origin_paths[i],
+                    &result,
+                    span,
+                );
+            }
+        }
     }
     let merged_raw_aliases = RawCellAddressAliases::merge_paths(&paths.raw_alias_paths);
     *owners = OwnerTable::merge_paths_with_raw_aliases(&paths.owner_paths, &merged_raw_aliases);
@@ -398,6 +417,8 @@ impl ResourceOwnerCheckEngine<'_> {
             }
         }
         merge_match_path_states(
+            &mut self,
+            span,
             &mut state.owners,
             &mut state.function_aliases,
             &mut state.raw_aliases,
@@ -542,64 +563,7 @@ impl ResourceOwnerCheckEngine<'_> {
         value: &Place,
         span: Span,
     ) -> bool {
-        if self.place_is_never(value) {
-            return false;
-        }
-        if !state.variant_owner_effects.has_result_effects(value) {
-            state
-                .variant_owner_effects
-                .materialize_result_owner_effects(
-                    self,
-                    &mut state.owners,
-                    &mut state.raw_aliases,
-                    &mut state.raw_views,
-                    &mut state.storage_origins,
-                    value,
-                    span,
-                );
-        }
-        if !state.variant_owner_effects.reject_reserved_source_use(
-            self,
-            &state.owners,
-            &state.raw_aliases,
-            value,
-            ResourceOwnerOperation::MatchValue,
-            span,
-        ) {
-            state
-                .raw_aliases
-                .copy_scalar_facts_if_tracked(value, output);
-            self.transfer_owner(
-                &mut state.owners,
-                &mut state.raw_aliases,
-                &state.raw_views,
-                &mut state.storage_origins,
-                value,
-                output,
-                ResourceOwnerOperation::MatchValue,
-                span,
-            );
-            state.raw_views.copy_non_owning(value, output);
-            state.pending_reallocs.copy_result(value, output);
-            state.variant_owner_effects.copy_result(value, output);
-            if state
-                .variant_owner_effects
-                .result_effects_have_temporary_sources(&state.raw_aliases, output)
-            {
-                state
-                    .variant_owner_effects
-                    .materialize_result_owner_effects(
-                        self,
-                        &mut state.owners,
-                        &mut state.raw_aliases,
-                        &mut state.raw_views,
-                        &mut state.storage_origins,
-                        output,
-                        span,
-                    );
-            }
-        }
-        true
+        self.finalize_path_value(state, output, value, ResourceOwnerOperation::MatchValue, span)
     }
 
     pub(super) fn check_branch(
@@ -619,88 +583,31 @@ impl ResourceOwnerCheckEngine<'_> {
         else_value: &Place,
         span: Span,
     ) {
-        let mut then_owners = owners.clone();
-        let mut else_owners = owners.clone();
-        let mut then_function_aliases = function_aliases.clone();
-        let mut else_function_aliases = function_aliases.clone();
-        let mut then_raw_aliases = raw_aliases.clone();
-        let mut else_raw_aliases = raw_aliases.clone();
-        let mut then_raw_views = raw_views.clone();
-        let mut else_raw_views = raw_views.clone();
-        let mut then_storage_origins = storage_origins.clone();
-        let mut else_storage_origins = storage_origins.clone();
-        let mut then_pending_reallocs = pending_reallocs.clone();
-        let mut else_pending_reallocs = pending_reallocs.clone();
-        let mut then_variant_owner_effects = variant_owner_effects.clone();
-        let mut else_variant_owner_effects = variant_owner_effects.clone();
-
-        self.apply_branch_condition_fact(
-            &mut then_owners,
-            &mut then_raw_aliases,
-            &then_raw_views,
-            &mut then_storage_origins,
-            &mut then_pending_reallocs,
-            condition_fact,
-            true,
-            span,
+        let mut then_state = OwnerMatchPathState::from_parent(
+            owners,
+            function_aliases,
+            raw_aliases,
+            raw_views,
+            storage_origins,
+            pending_reallocs,
+            variant_owner_effects,
         );
-        self.apply_branch_condition_fact(
-            &mut else_owners,
-            &mut else_raw_aliases,
-            &else_raw_views,
-            &mut else_storage_origins,
-            &mut else_pending_reallocs,
-            condition_fact,
-            false,
-            span,
-        );
-        self.check_ops(
-            &mut then_owners,
-            &mut then_function_aliases,
-            &mut then_raw_aliases,
-            &mut then_raw_views,
-            &mut then_storage_origins,
-            &mut then_pending_reallocs,
-            &mut then_variant_owner_effects,
-            then_ops,
-        );
-        self.check_ops(
-            &mut else_owners,
-            &mut else_function_aliases,
-            &mut else_raw_aliases,
-            &mut else_raw_views,
-            &mut else_storage_origins,
-            &mut else_pending_reallocs,
-            &mut else_variant_owner_effects,
-            else_ops,
-        );
+        let mut else_state = then_state.clone();
+        self.refine_path(&mut then_state, condition_fact, true, span);
+        self.refine_path(&mut else_state, condition_fact, false, span);
+        self.check_path_ops(&mut then_state, then_ops);
+        self.check_path_ops(&mut else_state, else_ops);
 
         let mut paths = OwnerMatchPathStates::default();
-        let mut then_state = OwnerMatchPathState {
-            owners: then_owners,
-            function_aliases: then_function_aliases,
-            raw_aliases: then_raw_aliases,
-            raw_views: then_raw_views,
-            storage_origins: then_storage_origins,
-            pending_reallocs: then_pending_reallocs,
-            variant_owner_effects: then_variant_owner_effects,
-        };
         if self.finalize_branch_path(&mut then_state, output, then_value, span) {
             paths.push(then_state);
         }
-        let mut else_state = OwnerMatchPathState {
-            owners: else_owners,
-            function_aliases: else_function_aliases,
-            raw_aliases: else_raw_aliases,
-            raw_views: else_raw_views,
-            storage_origins: else_storage_origins,
-            pending_reallocs: else_pending_reallocs,
-            variant_owner_effects: else_variant_owner_effects,
-        };
         if self.finalize_branch_path(&mut else_state, output, else_value, span) {
             paths.push(else_state);
         }
         merge_match_path_states(
+            self,
+            span,
             owners,
             function_aliases,
             raw_aliases,
@@ -717,6 +624,17 @@ impl ResourceOwnerCheckEngine<'_> {
         state: &mut OwnerMatchPathState,
         output: &Place,
         value: &Place,
+        span: Span,
+    ) -> bool {
+        self.finalize_path_value(state, output, value, ResourceOwnerOperation::BranchValue, span)
+    }
+
+    fn finalize_path_value(
+        &mut self,
+        state: &mut OwnerMatchPathState,
+        output: &Place,
+        value: &Place,
+        operation: ResourceOwnerOperation,
         span: Span,
     ) -> bool {
         if self.place_is_never(value) {
@@ -738,7 +656,7 @@ impl ResourceOwnerCheckEngine<'_> {
             &state.owners,
             &state.raw_aliases,
             value,
-            ResourceOwnerOperation::BranchValue,
+            operation,
             span,
         ) {
             state.raw_aliases.copy_scalar_facts_if_tracked(value, output);
@@ -749,12 +667,12 @@ impl ResourceOwnerCheckEngine<'_> {
                 &mut state.storage_origins,
                 value,
                 output,
-                ResourceOwnerOperation::BranchValue,
+                operation,
                 span,
             );
             state.raw_views.copy_non_owning(value, output);
             state.pending_reallocs.copy_result(value, output);
-            state.variant_owner_effects.copy_result(value, output);
+            state.variant_owner_effects.move_result(value, output);
             if state
                 .variant_owner_effects
                 .result_effects_have_temporary_sources(&state.raw_aliases, output)
@@ -773,6 +691,38 @@ impl ResourceOwnerCheckEngine<'_> {
         true
     }
 
+    fn refine_path(
+        &mut self,
+        state: &mut OwnerMatchPathState,
+        fact: Option<&ResourceConditionFact>,
+        truth: bool,
+        span: Span,
+    ) {
+        self.apply_branch_condition_fact(
+            &mut state.owners,
+            &mut state.raw_aliases,
+            &state.raw_views,
+            &mut state.storage_origins,
+            &mut state.pending_reallocs,
+            fact,
+            truth,
+            span,
+        );
+    }
+
+    fn check_path_ops(&mut self, state: &mut OwnerMatchPathState, ops: &[ResourceOp]) {
+        self.check_ops(
+            &mut state.owners,
+            &mut state.function_aliases,
+            &mut state.raw_aliases,
+            &mut state.raw_views,
+            &mut state.storage_origins,
+            &mut state.pending_reallocs,
+            &mut state.variant_owner_effects,
+            ops,
+        );
+    }
+
     pub(super) fn check_loop(
         &mut self,
         owners: &mut OwnerTable,
@@ -787,9 +737,15 @@ impl ResourceOwnerCheckEngine<'_> {
         body_ops: &[ResourceOp],
         span: Span,
     ) {
-        let mut condition_owners = owners.clone();
-        let mut condition_function_aliases = function_aliases.clone();
-        let mut condition_raw_aliases = raw_aliases.clone();
+        let mut body = OwnerMatchPathState::from_parent(
+            owners,
+            function_aliases,
+            raw_aliases,
+            raw_views,
+            storage_origins,
+            pending_reallocs,
+            variant_owner_effects,
+        );
         // ループ内で更新する値には、二回目以降の条件評価で初期値を仮定できない。
         // 条件から導く範囲制約は、この後に各経路で改めて記録する。
         for ops in [condition_ops, body_ops] {
@@ -799,86 +755,31 @@ impl ResourceOwnerCheckEngine<'_> {
                     source: target,
                     kind: super::model::BorrowKind::Unique,
                     ..
-                } => condition_raw_aliases.clear_scalar_facts(target),
+                } => body.raw_aliases.clear_scalar_facts(target),
                 _ => {}
             });
         }
-        let mut condition_raw_views = raw_views.clone();
-        let mut condition_storage_origins = storage_origins.clone();
-        let mut condition_pending_reallocs = pending_reallocs.clone();
-        let mut condition_variant_owner_effects = variant_owner_effects.clone();
-        self.check_ops(
-            &mut condition_owners,
-            &mut condition_function_aliases,
-            &mut condition_raw_aliases,
-            &mut condition_raw_views,
-            &mut condition_storage_origins,
-            &mut condition_pending_reallocs,
-            &mut condition_variant_owner_effects,
-            condition_ops,
-        );
+        self.check_path_ops(&mut body, condition_ops);
+        let mut exit = body.clone();
+        self.refine_path(&mut exit, condition_fact, false, span);
+        self.refine_path(&mut body, condition_fact, true, span);
+        self.check_path_ops(&mut body, body_ops);
 
-        let mut exit_owners = condition_owners.clone();
-        let mut exit_raw_aliases = condition_raw_aliases.clone();
-        let mut exit_storage_origins = condition_storage_origins.clone();
-        let mut exit_pending_reallocs = condition_pending_reallocs.clone();
-        self.apply_branch_condition_fact(
-            &mut exit_owners,
-            &mut exit_raw_aliases,
-            &condition_raw_views,
-            &mut exit_storage_origins,
-            &mut exit_pending_reallocs,
-            condition_fact,
-            false,
+        let mut paths = OwnerMatchPathStates::default();
+        paths.push(exit);
+        paths.push(body);
+        merge_match_path_states(
+            self,
             span,
+            owners,
+            function_aliases,
+            raw_aliases,
+            raw_views,
+            storage_origins,
+            pending_reallocs,
+            variant_owner_effects,
+            paths,
         );
-
-        let mut body_owners = condition_owners;
-        let mut body_function_aliases = condition_function_aliases.clone();
-        let mut body_raw_aliases = condition_raw_aliases;
-        let mut body_raw_views = condition_raw_views.clone();
-        let mut body_storage_origins = condition_storage_origins;
-        let mut body_pending_reallocs = condition_pending_reallocs;
-        let mut body_variant_owner_effects = condition_variant_owner_effects.clone();
-        self.apply_branch_condition_fact(
-            &mut body_owners,
-            &mut body_raw_aliases,
-            &body_raw_views,
-            &mut body_storage_origins,
-            &mut body_pending_reallocs,
-            condition_fact,
-            true,
-            span,
-        );
-        self.check_ops(
-            &mut body_owners,
-            &mut body_function_aliases,
-            &mut body_raw_aliases,
-            &mut body_raw_views,
-            &mut body_storage_origins,
-            &mut body_pending_reallocs,
-            &mut body_variant_owner_effects,
-            body_ops,
-        );
-
-        let merged_raw_aliases =
-            RawCellAddressAliases::merge_paths(&[exit_raw_aliases, body_raw_aliases]);
-        *owners = OwnerTable::merge_paths_with_raw_aliases(
-            &[exit_owners, body_owners],
-            &merged_raw_aliases,
-        );
-        *function_aliases =
-            FunctionAliasTable::merge_paths(&[condition_function_aliases, body_function_aliases]);
-        *raw_aliases = merged_raw_aliases;
-        *raw_views = RawAddressViewTable::merge_paths(&[condition_raw_views, body_raw_views]);
-        *storage_origins =
-            StorageOriginTable::merge_paths(&[exit_storage_origins, body_storage_origins]);
-        *pending_reallocs =
-            PendingRawReallocs::merge_paths(&[exit_pending_reallocs, body_pending_reallocs]);
-        *variant_owner_effects = PendingVariantOwnerEffects::merge_paths(&[
-            condition_variant_owner_effects,
-            body_variant_owner_effects,
-        ]);
     }
 
     pub(super) fn check_match(
@@ -927,6 +828,8 @@ impl ResourceOwnerCheckEngine<'_> {
             }
         }
         merge_match_path_states(
+            self,
+            span,
             owners,
             function_aliases,
             raw_aliases,
@@ -1122,7 +1025,23 @@ mod tests {
         let mut pending_reallocs = PendingRawReallocs::default();
         let mut variant_owner_effects = PendingVariantOwnerEffects::default();
 
+        let types = TypeCtx::new();
+        let summaries = Vec::new();
+        let summary_index = super::super::summary::OwnerReturnSummaryIndex::new(&summaries);
+        let mut engine = ResourceOwnerCheckEngine {
+            function: "oracle",
+            types: &types,
+            summaries: &summary_index,
+            diagnostics: Vec::new(),
+            deferred: super::super::report::ResourceOwnerCheckDeferred::default(),
+            owner_extent_requirements: Vec::new(),
+            memory_span_requirements: Vec::new(),
+            params: &[],
+            owner_leaf_projection_cache: Default::default(),
+        };
         assert!(!merge_match_path_states(
+            &mut engine,
+            Span::empty(crate::span::FileId(0), 0),
             &mut owners,
             &mut function_aliases,
             &mut raw_aliases,

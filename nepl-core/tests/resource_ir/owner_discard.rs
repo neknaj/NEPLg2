@@ -29,6 +29,17 @@ fn release %fn Result Socket i32 i32 \r:
             let _ dealloc_region data
             2
 
+fn switch %fn Socket Socket \socket:
+    let data match socket:
+        Socket::First data:
+            data
+        Socket::Second data:
+            data
+    attach data false
+
+fn relay %fn Socket Socket \socket:
+    socket
+
 fn main %fn void i32 \void:
 "#;
 
@@ -91,5 +102,79 @@ fn moving_or_reinitializing_a_handled_result_is_valid() {
     ] {
         compile_resource_source_with_target(&format!("{SOURCE}{body}"), CompileTarget::Wasm)
             .expect("both variants release their storage exactly once");
+    }
+}
+
+const UPDATES: &[&str] = &[
+    r#"    let mut repeat true
+    while repeat:
+        do:
+            set socket switch socket
+            set repeat false"#,
+    r#"    if:
+        true
+        then:
+            set socket switch socket
+        else:
+            unit"#,
+    r#"    match make true:
+        Result::Ok other:
+            let _ release Result::Ok other
+            set socket switch socket
+        Result::Err _:
+            unit"#,
+];
+
+fn update_socket(body: &str, finish: &str) -> String {
+    format!("{SOURCE}    let mut socket unwrap_ok make true\n{body}\n    {finish}\n")
+}
+
+#[test]
+fn variant_updates_preserve_ownership_across_control_flow() {
+    for body in UPDATES {
+        let src = update_socket(body, "release Result::Ok socket");
+        compile_resource_source_with_target(&src, CompileTarget::Wasm)
+            .unwrap_or_else(|err| panic!("{body}\n{err:?}"));
+    }
+}
+
+#[test]
+fn an_unreleased_updated_owner_is_still_reported() {
+    for body in UPDATES {
+        let src = update_socket(body, "0");
+        let error = compile_resource_source_with_target(&src, CompileTarget::Wasm)
+            .expect_err("the socket still owns the region after the join");
+        let nepl_core::CoreError::Diagnostics(diagnostics) = error else {
+            panic!("expected owner diagnostics");
+        };
+        let errors: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{body}\n{errors:?}");
+        let diagnostic = errors[0];
+        assert_eq!(
+            diagnostic.code.as_str(),
+            "resource.owner.leak",
+            "{body}\n{diagnostic:?}"
+        );
+        assert_eq!(
+            diagnostic.primary.span.start as usize,
+            src.find("let mut socket").unwrap()
+        );
+    }
+}
+
+#[test]
+fn forwarding_the_same_owner_does_not_duplicate_it() {
+    for body in [
+        "    set socket relay socket",
+        "    set socket socket |> relay |> relay",
+        "    let pass %fn Socket Socket @relay\n    set socket socket |> pass",
+        &UPDATES[0].replace("switch socket", "socket |> relay"),
+    ] {
+        let src = update_socket(body, "release Result::Ok socket");
+        compile_resource_source_with_target(&src, CompileTarget::Wasm)
+            .unwrap_or_else(|err| panic!("{body}\n{err:?}"));
     }
 }

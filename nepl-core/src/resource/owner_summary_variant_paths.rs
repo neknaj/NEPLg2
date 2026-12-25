@@ -344,6 +344,8 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                 let branch_effects_complete = branch_effects.is_complete();
                 if branch_effects_complete {
                     super::owner_control::merge_match_path_states(
+                        &mut engine,
+                        *span,
                         &mut owners,
                         &mut function_aliases,
                         &mut raw_aliases,
@@ -519,6 +521,8 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                 let match_effects_complete = match_effects.is_complete();
                 if match_effects_complete {
                     super::owner_control::merge_match_path_states(
+                        &mut engine,
+                        *span,
                         &mut owners,
                         &mut function_aliases,
                         &mut raw_aliases,

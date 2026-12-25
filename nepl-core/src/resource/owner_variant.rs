@@ -33,7 +33,7 @@ use super::report::ResourceOwnerOperation;
 use super::storage_origin::StorageOriginTable;
 use super::summary::{
     OwnerExtentSummary, OwnerProjectionReturnOwner, OwnerProjectionSource,
-    OwnerResolvedParameterVariant, OwnerVariantCondition, OwnerVariantConsumedExtentRequirement,
+    OwnerReturnSummary, OwnerVariantCondition, OwnerVariantConsumedExtentRequirement,
     OwnerVariantParameterIndex, OwnerVariantProjectionReturn, OwnerVariantProjectionSource,
 };
 use super::variant_name::{match_pattern_variant_name, normalize_variant_name};
@@ -840,7 +840,7 @@ impl PendingVariantOwnerEffects {
         }
     }
 
-    pub(super) fn apply_resolved_parameter_variants(
+    pub(super) fn prepare_variant_arguments(
         &mut self,
         engine: &mut ResourceOwnerCheckEngine<'_>,
         owners: &mut OwnerTable,
@@ -848,10 +848,10 @@ impl PendingVariantOwnerEffects {
         raw_views: &mut RawAddressViewTable,
         storage_origins: &mut StorageOriginTable,
         args: &[Place],
-        variants: &[OwnerResolvedParameterVariant],
+        summary: &OwnerReturnSummary,
         span: Span,
     ) {
-        for entry in variants {
+        for entry in &summary.resolved_parameter_variants {
             let Some(result) = args.get(entry.parameter_index) else {
                 continue;
             };
@@ -865,6 +865,42 @@ impl PendingVariantOwnerEffects {
                 &entry.variant,
                 span,
             );
+        }
+        // 戻り値が引数の所有者を引き継ぐ場合、引数自体の移動を先に確定する。
+        // 直前の呼び出しの一時値を、次の呼び出しの移動元として参照できるようにする。
+        if self.returns.is_empty() && self.consumptions.is_empty() {
+            return;
+        }
+        for (index, arg) in args.iter().enumerate() {
+            if !self.has_result_effects(arg) {
+                continue;
+            }
+            let forwarded = summary.variant_projection_returns.iter().any(|entry| {
+                matches!(
+                    &entry.owner,
+                    OwnerProjectionReturnOwner::Parameter { source, .. }
+                        if source.parameter_index == index
+                )
+            });
+            let consumed = summary
+                .variant_consumed_parameter_indices
+                .iter()
+                .any(|entry| entry.parameter_index == index)
+                || summary
+                    .variant_consumed_parameter_sources
+                    .iter()
+                    .any(|entry| entry.source.parameter_index == index);
+            if forwarded || consumed {
+                self.materialize_result_owner_effects(
+                    engine,
+                    owners,
+                    raw_aliases,
+                    raw_views,
+                    storage_origins,
+                    arg,
+                    span,
+                );
+            }
         }
     }
 

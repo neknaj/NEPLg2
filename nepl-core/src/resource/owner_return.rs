@@ -34,14 +34,14 @@ impl ResourceOwnerCheckEngine<'_> {
         let Some(summary) = self.summaries.get(name) else {
             return;
         };
-        variant_owner_effects.apply_resolved_parameter_variants(
+        variant_owner_effects.prepare_variant_arguments(
             self,
             owners,
             raw_aliases,
             raw_views,
             storage_origins,
             args,
-            &summary.resolved_parameter_variants,
+            summary,
             span,
         );
         if apply_unconditional_summary {
@@ -106,14 +106,14 @@ impl ResourceOwnerCheckEngine<'_> {
         }
         for function in functions {
             if let Some(summary) = self.summaries.get(function) {
-                variant_owner_effects.apply_resolved_parameter_variants(
+                variant_owner_effects.prepare_variant_arguments(
                     self,
                     owners,
                     raw_aliases,
                     raw_views,
                     storage_origins,
                     args,
-                    &summary.resolved_parameter_variants,
+                    summary,
                     span,
                 );
                 self.apply_owner_return_summary(

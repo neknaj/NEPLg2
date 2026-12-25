@@ -2,7 +2,7 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-use super::model::Place;
+use super::model::{Place, PlaceRoot};
 use super::owner_return_apply_place::summary_projection_place;
 use super::owner_variant::{
     PendingUnreachableVariant, PendingVariantOwnerConsumption, PendingVariantOwnerEffects,
@@ -166,6 +166,40 @@ impl PendingVariantOwnerEffects {
             .retain(|entry| entry.result != *result);
         self.value_conditions
             .retain(|entry| entry.result != *result);
+    }
+
+    /// 局所変数のうち、合流で保留中の所有権の移動が失われるものを列挙する。
+    /// 分岐内の一時値は式の評価時に消費し、合流後にその値を再構築しない。
+    /// 全経路で同一の移動は、後続の match がバリアントを選ぶまで保留できる。
+    pub(super) fn divergent_results(paths: &[Self]) -> Vec<Place> {
+        let Some((first, rest)) = paths.split_first() else {
+            return Vec::new();
+        };
+        let mut results = Vec::new();
+        for path in rest {
+            if first.returns == path.returns && first.consumptions == path.consumptions {
+                continue;
+            }
+            for (left, right) in [(first, path), (path, first)] {
+                for entry in &left.returns {
+                    if matches!(entry.result.root, PlaceRoot::Local(_))
+                        && !right.returns.contains(entry)
+                        && !results.contains(&entry.result)
+                    {
+                        results.push(entry.result.clone());
+                    }
+                }
+                for entry in &left.consumptions {
+                    if matches!(entry.result.root, PlaceRoot::Local(_))
+                        && !right.consumptions.contains(entry)
+                        && !results.contains(&entry.result)
+                    {
+                        results.push(entry.result.clone());
+                    }
+                }
+            }
+        }
+        results
     }
 
     pub(super) fn merge_paths(paths: &[PendingVariantOwnerEffects]) -> Self {
