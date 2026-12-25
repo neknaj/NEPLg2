@@ -795,18 +795,20 @@ fn main <()->i32> ():
 fn llvm_reference_aggregate_addr_of_lowers() {
     let src = r#"
 #entry main
-#indent 4
 #target llvm
+#no_prelude
+#import "core/field" as field
 
 struct Pair:
-    left <i32>
-    right <i32>
+    left %i32
+    right %i32
 
-fn observe_pair <(&Pair)->i32> (p):
-    0
+fn observe_pair %fn &Pair i32 \p:
+    let right %&i32 field::get_ref p "right"
+    *right
 
-fn main <()->i32> ():
-    let p <Pair> Pair 1 2
+fn main %fn void i32 \void:
+    let p %Pair Pair 1 2
     observe_pair &p
 "#;
     let loaded = load_inline_with_stdlib(src);
@@ -818,9 +820,16 @@ fn main <()->i32> ():
         Some(&loaded.source_map),
     )
     .expect("aggregate address-of should emit LLVM IR without unsupported AddrOf");
-    assert!(ll.contains("define i32 @\"observe_pair\"(i32 %p0)"));
-    assert!(ll.contains("call i32"));
-    assert!(ll.contains("observe_pair"));
+    let target = ll.lines()
+        .find_map(|line| line.trim_start().split_once("call i32 @\"observe_pair__"))
+        .and_then(|(_, rest)| rest.split_once("\"(i32 %"))
+        .map(|(suffix, _)| format!("observe_pair__{suffix}"))
+        .expect("the caller must pass the pair address as an i32");
+    let definition = format!("define i32 @\"{target}\"(i32 %p0)");
+    let (_, body) = ll.split_once(&definition).expect("missing selected definition");
+    let (body, _) = body.split_once('}').unwrap();
+    assert!(body.lines().any(|line| line.contains("add i32") && line.ends_with(", 4")), "{body}");
+    assert!(body.contains("getelementptr") && body.contains("load i32"), "{body}");
 }
 
 #[test]

@@ -1065,6 +1065,33 @@ impl<'a> Monomorphizer<'a> {
             }
         }
 
+        // 生の LLVM IR だけから参照する関数も、所有権検査とコード生成の対象に含める。
+        // 同名の関数が複数ある場合の判定は LLVM の出力時に行う。
+        if let HirBody::LlvmIr(body) = &f.body {
+            let mut symbols = BTreeSet::new();
+            for line in &body.lines {
+                crate::llvm_ir::collect_global_names(line, &mut symbols);
+            }
+            for symbol in symbols {
+                if symbol == f.origin_name || symbol == f.name {
+                    continue;
+                }
+                let targets = self
+                    .funcs
+                    .range(symbol.clone()..)
+                    .take_while(|(name, _)| name.starts_with(&symbol))
+                    .filter(|(name, def)| {
+                        (name.as_str() == symbol || def.origin_name == symbol)
+                            && !self.function_has_type_params(name)
+                    })
+                    .map(|(name, _)| name.clone())
+                    .collect::<Vec<_>>();
+                for name in targets {
+                    self.request_instantiation(name, Vec::new());
+                }
+            }
+        }
+
         if let HirBody::Block(b) = &f.body {
             let block_ty = self.ctx.resolve_id(b.ty);
             if self.type_has_unbound_var(f.result) && !self.type_has_unbound_var(block_ty) {

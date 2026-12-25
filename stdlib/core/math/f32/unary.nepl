@@ -1,12 +1,6 @@
-//: # math/f32/unary
-//: f32 の単項 math 演算を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - sqrt / abs / neg / ceil / floor / trunc / nearest を二項算術や比較から分けて管理します。
-//: - `core/math/f32` facade から再 export されるため、通常利用では既存の import path を変えずに使えます。
-//:
-//: [注意/ちゅうい]:
-//: - NaN、丸め、±0、±∞ の扱いは wasm f32 と backend の規則に従います。
+//: # core/math/f32/unary
+//: `f32` の[単項/たんこう][演算/えんざん]を[提供/ていきょう]する。[戻/もど]り[値/ち]は[常/つね]に `f32` である。
+//: [各/かく][演算/えんざん]の[計算量/けいさんりょう]は O(1) であり、メモリを[確保/かくほ]しない。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -20,20 +14,8 @@
 
 #indent 4
 
-//: sqrt_f32: f32 の平方根
-//:
-//: [目的/もくてき]:
-//: - f32 の平方根を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.sqrt` を実行します。
-//: - llvm は `llvm.sqrt.f32` intrinsic を呼びます。
-//:
-//: [注意/ちゅうい]:
-//: - 負数入力は NaN になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: sqrt は[平方根/へいほうこん]を[返/かえ]す。[負/ふ]の[有限値/ゆうげんち]と `-∞` には NaN を[返/かえ]し、`-0.0` の[符号/ふごう]を[保持/ほじ]する。
+//: Wasm は `f32.sqrt`、LLVM は `llvm.sqrt.f32` を[使/つか]う。
 pub fn sqrt %fn f32 f32 \a:
     #if[target=wasm]
     #wasm:
@@ -41,26 +23,15 @@ pub fn sqrt %fn f32 f32 \a:
         f32.sqrt
     #if[target=llvm]
     #llvmir:
-        define float @sqrt_f32(float %a) {
+        declare float @llvm.sqrt.f32(float)
+        define float @sqrt(float %a) {
         entry:
             %0 = call float @llvm.sqrt.f32(float %a)
             ret float %0
         }
 
-//: abs_f32: f32 の絶対値
-//:
-//: [目的/もくてき]:
-//: - f32 の符号を取り除いた絶対値を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.abs` を使います。
-//: - llvm は `bitcast -> and mask -> bitcast` で符号ビットのみを落とします。
-//:
-//: [注意/ちゅうい]:
-//: - NaN の payload は backend の仕様に従います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: abs は[符号/ふごう]ビットを 0 にして[絶対値/ぜったいち]を[返/かえ]す。`-0.0` に[対/たい]する[結果/けっか]は `+0.0` である。
+//: Wasm は `f32.abs`、LLVM は `and` で[符号/ふごう]ビットを[消去/しょうきょ]する。
 pub fn abs %fn f32 f32 \a:
     #if[target=wasm]
     #wasm:
@@ -68,7 +39,7 @@ pub fn abs %fn f32 f32 \a:
         f32.abs
     #if[target=llvm]
     #llvmir:
-        define float @abs_f32(float %a) {
+        define float @abs(float %a) {
         entry:
             %bits = bitcast float %a to i32
             %masked = and i32 %bits, 2147483647
@@ -76,19 +47,8 @@ pub fn abs %fn f32 f32 \a:
             ret float %0
         }
 
-//: neg: f32 の符号反転
-//:
-//: [目的/もくてき]:
-//: - f32 の符号を反転した値 `-a` を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.neg`、llvm は `fneg float` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - `-0.0` と `+0.0` は符号が反転します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neg は[符号/ふごう]ビットを[反転/はんてん]する。`+0.0` と `-0.0` の[符号/ふごう]も[反転/はんてん]する。
+//: Wasm は `f32.neg`、LLVM は `fneg` を[使/つか]う。
 pub fn neg %fn f32 f32 \a:
     #if[target=wasm]
     #wasm:
@@ -102,19 +62,8 @@ pub fn neg %fn f32 f32 \a:
             ret float %0
         }
 
-//: ceil_f32: f32 の切り上げ
-//:
-//: [目的/もくてき]:
-//: - f32 を「以上の最小整数値」へ切り上げます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.ceil`、llvm は `llvm.ceil.f32` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 戻り値の型は f32 のままです。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: ceil は[引数/ひきすう][以上/いじょう]の[最小/さいしょう]の[整数/せいすう]に[切/き]り[上/あ]げる。`ceil -1.3` は `-1.0` を[返/かえ]す。
+//: Wasm は `f32.ceil`、LLVM は `llvm.ceil.f32` を[使/つか]う。
 pub fn ceil %fn f32 f32 \a:
     #if[target=wasm]
     #wasm:
@@ -122,25 +71,15 @@ pub fn ceil %fn f32 f32 \a:
         f32.ceil
     #if[target=llvm]
     #llvmir:
-        define float @ceil_f32(float %a) {
+        declare float @llvm.ceil.f32(float)
+        define float @ceil(float %a) {
         entry:
             %0 = call float @llvm.ceil.f32(float %a)
             ret float %0
         }
 
-//: floor_f32: f32 の切り下げ
-//:
-//: [目的/もくてき]:
-//: - f32 を「以下の最大整数値」へ切り下げます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.floor`、llvm は `llvm.floor.f32` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 戻り値の型は f32 のままです。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: floor は[引数/ひきすう][以下/いか]の[最大/さいだい]の[整数/せいすう]に[切/き]り[下/さ]げる。`floor -1.3` は `-2.0` を[返/かえ]す。
+//: Wasm は `f32.floor`、LLVM は `llvm.floor.f32` を[使/つか]う。
 pub fn floor %fn f32 f32 \a:
     #if[target=wasm]
     #wasm:
@@ -148,25 +87,15 @@ pub fn floor %fn f32 f32 \a:
         f32.floor
     #if[target=llvm]
     #llvmir:
-        define float @floor_f32(float %a) {
+        declare float @llvm.floor.f32(float)
+        define float @floor(float %a) {
         entry:
             %0 = call float @llvm.floor.f32(float %a)
             ret float %0
         }
 
-//: trunc_f32: f32 の小数部切り捨て
-//:
-//: [目的/もくてき]:
-//: - f32 の小数部を 0 方向へ切り捨てます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.trunc`、llvm は `llvm.trunc.f32` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 負数では切り下げではなく 0 方向へ寄ります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc は0 に[向/む]かって[小数部/しょうすうぶ]を[切/き]り[捨/す]てる。`trunc -1.9` は `-1.0` を[返/かえ]す。
+//: Wasm は `f32.trunc`、LLVM は `llvm.trunc.f32` を[使/つか]う。
 pub fn trunc %fn f32 f32 \a:
     #if[target=wasm]
     #wasm:
@@ -174,25 +103,15 @@ pub fn trunc %fn f32 f32 \a:
         f32.trunc
     #if[target=llvm]
     #llvmir:
-        define float @trunc_f32(float %a) {
+        declare float @llvm.trunc.f32(float)
+        define float @trunc(float %a) {
         entry:
             %0 = call float @llvm.trunc.f32(float %a)
             ret float %0
         }
 
-//: nearest_f32: f32 の最近接整数丸め
-//:
-//: [目的/もくてき]:
-//: - f32 を最近接整数へ丸めます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.nearest`、llvm は `llvm.nearbyint.f32` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 中間値（x.5）は backend の丸め規則に従います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: nearest は[最/もっと]も[近/ちか]い[整数/せいすう]に[丸/まる]める。[中間/ちゅうかん]の[値/あたい]は[偶数/ぐうすう]に[丸/まる]め、`2.5` は `2.0`、`3.5` は `4.0` になる。
+//: Wasm は `f32.nearest`、LLVM は `llvm.nearbyint.f32` を[使/つか]う。
 pub fn nearest %fn f32 f32 \a:
     #if[target=wasm]
     #wasm:
@@ -200,7 +119,8 @@ pub fn nearest %fn f32 f32 \a:
         f32.nearest
     #if[target=llvm]
     #llvmir:
-        define float @nearest_f32(float %a) {
+        declare float @llvm.nearbyint.f32(float)
+        define float @nearest(float %a) {
         entry:
             %0 = call float @llvm.nearbyint.f32(float %a)
             ret float %0

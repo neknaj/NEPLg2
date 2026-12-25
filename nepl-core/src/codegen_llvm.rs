@@ -189,9 +189,14 @@ pub fn emit_ll_with_options(
     )
     .map_err(map_core_error_to_llvm_codegen_error)?;
     let reachable_hint = (!prepared.reachable_set.is_empty()).then_some(&prepared.reachable_set);
-    let raw_call_requirements =
-        collect_required_raw_calls_fixed_point(module, target, profile, test_mode);
-    let raw_name_counts = collect_active_ast_raw_name_counts(module, target, profile, test_mode);
+    let (raw_call_requirements, raw_name_counts) = if prepared.resolved_entries.is_empty() {
+        (
+            collect_required_raw_calls_fixed_point(module, target, profile, test_mode),
+            collect_active_ast_raw_name_counts(module, target, profile, test_mode),
+        )
+    } else {
+        (Vec::new(), BTreeMap::new())
+    };
     let mut raw_canonical_taken: BTreeSet<String> = BTreeSet::new();
     let mut selected_raw_ll_sigs: BTreeSet<String> = BTreeSet::new();
     let mut emitted_functions: Vec<String> = Vec::new();
@@ -208,6 +213,8 @@ pub fn emit_ll_with_options(
                 collect_defined_functions_from_llvmir_block(block, &mut emitted_functions);
                 append_llvmir_block(&mut out, block);
             }
+            // HIR に入口がある場合、関数本体は解決済みの名前で一度だけ出力する。
+            Stmt::FnDef(_) if !prepared.resolved_entries.is_empty() => {}
             Stmt::FnDef(def) => match &def.body {
                 FnBody::LlvmIr(block) => {
                     if !should_emit_ast_llvmir_fn(
@@ -272,9 +279,6 @@ pub fn emit_ll_with_options(
                                 def.name.span,
                                 DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(crate::diagnostic_codes::LlvmDiagnosticCode::RawBodyMismatch)),
                             ));
-                        }
-                        Ok(None) if !prepared.resolved_entries.is_empty() => {
-                            // 型検査済みの関数は、定数を返す場合も解決済みの名前で一度だけ生成する。
                         }
                         Ok(None) => {
                             if let Some(lowered) = lower_parsed_fn_with_gates(
@@ -610,15 +614,23 @@ fn rewrite_llvmir_symbol(
     from: &str,
     to: &str,
 ) -> crate::ast::LlvmIrBlock {
-    let from_plain = format!("@{}(", from);
-    let from_quoted = format!("@\"{}\"(", from);
-    let to_quoted = format!("@\"{}\"(", to);
-    let mut lines = Vec::new();
+    let plain = format!("@{from}");
+    let quoted = ll_symbol(from);
+    let target = ll_symbol(to);
+    let mut lines = Vec::with_capacity(block.lines.len());
     for line in &block.lines {
-        let mut replaced = String::from(line);
-        replaced = replaced.replace(from_plain.as_str(), to_quoted.as_str());
-        replaced = replaced.replace(from_quoted.as_str(), to_quoted.as_str());
-        lines.push(replaced);
+        let mut rewritten = String::new();
+        let mut previous = 0;
+        for range in crate::llvm_ir::global_symbols(line) {
+            let symbol = &line[range.clone()];
+            if symbol == plain || symbol == quoted {
+                rewritten.push_str(&line[previous..range.start]);
+                rewritten.push_str(&target);
+                previous = range.end;
+            }
+        }
+        rewritten.push_str(&line[previous..]);
+        lines.push(rewritten);
     }
     crate::ast::LlvmIrBlock {
         lines,
@@ -1175,6 +1187,10 @@ fn try_lower_entry_from_hir(
 
     let sigs = collect_hir_signatures(types, hir);
     let alloc_helper_symbol = allocator_symbol(types, hir);
+    let mut raw_symbols = BTreeSet::new();
+    for line in out.lines() {
+        crate::llvm_ir::collect_global_names(line, &mut raw_symbols);
+    }
     let mut lowering = ModuleLowering::new(&sigs, alloc_helper_symbol, out);
 
     if !prepared.reachable_set.is_empty() {
@@ -1191,43 +1207,34 @@ fn try_lower_entry_from_hir(
         match &func.body {
             HirBody::LlvmIr(raw) => {
                 out.push_str(&format!("; nepl: function {} (raw llvmir)\n", name));
-                let mut defined = Vec::new();
-                collect_defined_functions_from_llvmir_block(raw, &mut defined);
-                let defines_current_name = defined.iter().any(|d| d == name);
-                let already_defined = !defined.is_empty()
-                    && defined.iter().all(|n| {
-                        emitted_functions.iter().any(|e| e == n)
-                            || llvm_output_has_function(out, n.as_str())
-                    });
-                if already_defined {
-                    if defines_current_name && !emitted_functions.iter().any(|n| n == name) {
-                        emitted_functions.push(name.clone());
-                    }
-                    continue;
+                // 生の本体も型検査で選んだ関数に属する。bool と i32 は LLVM 上で
+                // 同じ型になるため、引数の表現から元のオーバーロードを復元できない。
+                let normalized;
+                let block = if name != &func.origin_name {
+                    normalized = rewrite_llvmir_symbol(raw, &func.origin_name, name);
+                    &normalized
+                } else {
+                    raw
+                };
+                if !block.lines.iter().any(|line| {
+                    crate::llvm_ir::parse_defined_function_name(line) == Some(name.as_str())
+                }) {
+                    return Err(llvm_codegen_error(
+                        format!(
+                            "the #llvmir body of '{}' must define @{}; use the same name as the NEPL function",
+                            func.origin_name, func.origin_name
+                        ),
+                        raw.span,
+                        DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
+                            crate::diagnostic_codes::LlvmDiagnosticCode::RawBodyMismatch,
+                        )),
+                    ));
                 }
-                append_llvmir_block(out, raw);
-                for def in defined {
-                    if !emitted_functions.iter().any(|n| n == &def) {
-                        emitted_functions.push(def);
-                    }
+                for line in &block.lines {
+                    crate::llvm_ir::collect_global_names(line, &mut raw_symbols);
                 }
-                if !defines_current_name {
-                    if let Some(sig) = sigs.get(name.as_str()) {
-                        if let Some(sep) = find_mangled_signature_separator(name.as_str()) {
-                            let base_name = &name[..sep];
-                            let _ = emit_alias_to_symbol(
-                                name.as_str(),
-                                base_name,
-                                sig,
-                                out,
-                                emitted_functions,
-                            );
-                        }
-                    }
-                }
-                if defines_current_name && !emitted_functions.iter().any(|n| n == name) {
-                    emitted_functions.push(name.clone());
-                }
+                collect_defined_functions_from_llvmir_block(block, emitted_functions);
+                append_llvmir_block(out, block);
             }
             HirBody::Wasm(_) => {
                 llvm_codegen_bail!(
@@ -1253,26 +1260,37 @@ fn try_lower_entry_from_hir(
         }
     }
 
-    let emitted_snapshot = emitted_functions.clone();
-    for name in emitted_snapshot {
-        let Some(sig) = sigs.get(name.as_str()) else {
-            continue;
-        };
-        // 実行形式の main は #entry から生成する。補助関数 main は
-        // 解決済みの名前で呼び出し、起動関数と同名の別名を生成しない。
-        if !library
-            && find_mangled_signature_separator(&name).is_some_and(|end| &name[..end] == "main")
-        {
-            continue;
+    // floor などの数学関数の名前は LLVM が生成する libm 呼び出しにも使われる。
+    // 無条件に公開すると、libm の代わりに同じ関数へ再帰する。
+    for (public, target) in &prepared.resolved_entries {
+        if (library || public != "main") && public != target {
+            if let Some(sig) = sigs.get(target) {
+                emit_alias_to_symbol(public, target, sig, out, emitted_functions);
+            }
         }
-        let _ = emit_base_alias_to_mangled(name.as_str(), sig, &sigs, out, emitted_functions);
     }
-
-    for (name, sig) in sigs.iter() {
-        if emitted_functions.iter().any(|n| n == name) {
+    for symbol in raw_symbols {
+        if (!library && symbol == "main") || emitted_functions.contains(&symbol) {
             continue;
         }
-        let _ = emit_base_alias_for_mangled(name.as_str(), sig, out, emitted_functions);
+        let mut targets = function_map.values().filter(|f| {
+            f.origin_name == symbol && prepared.reachable_set.contains(&f.name)
+        });
+        let Some(target) = targets.next() else { continue };
+        if targets.next().is_some() {
+            return Err(llvm_codegen_error(
+                format!(
+                    "raw LLVM reference @{symbol} matches multiple NEPL functions; call the selected overload through a uniquely named NEPL function"
+                ),
+                target.span,
+                DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
+                    crate::diagnostic_codes::LlvmDiagnosticCode::RawBodyMismatch,
+                )),
+            ));
+        }
+        if let Some(sig) = sigs.get(&target.name) {
+            emit_alias_to_symbol(&symbol, &target.name, sig, out, emitted_functions);
+        }
     }
 
     if resolved_entry == "main" && emitted_functions.iter().any(|n| n == "__nepl_entry_main") {
@@ -1296,21 +1314,6 @@ fn try_lower_entry_from_hir(
     Ok(resolved_entry.clone())
 }
 
-fn emit_base_alias_for_mangled(
-    mangled: &str,
-    sig: &FnSig,
-    out: &mut String,
-    emitted_functions: &mut Vec<String>,
-) -> bool {
-    let Some(sep) = find_mangled_signature_separator(mangled) else {
-        return false;
-    };
-    let base = &mangled[..sep];
-    if base.is_empty() || base == mangled {
-        return false;
-    }
-    emit_alias_to_symbol(mangled, base, sig, out, emitted_functions)
-}
 
 fn emit_alias_to_symbol(
     mangled: &str,
@@ -1360,70 +1363,6 @@ fn emit_alias_to_symbol(
     }
     out.push_str("}\n\n");
     emitted_functions.push(mangled.to_string());
-    true
-}
-
-fn emit_base_alias_to_mangled(
-    mangled: &str,
-    sig: &FnSig,
-    sigs: &BTreeMap<String, FnSig>,
-    out: &mut String,
-    emitted_functions: &mut Vec<String>,
-) -> bool {
-    let Some(sep) = find_mangled_signature_separator(mangled) else {
-        return false;
-    };
-    let base = &mangled[..sep];
-    if base.is_empty() || base == mangled {
-        return false;
-    }
-    if emitted_functions.iter().any(|n| n == base) || llvm_output_has_function(out, base) {
-        return false;
-    }
-    let variants = sigs
-        .keys()
-        .filter(|n| *n == base || n.starts_with(&format!("{}__", base)))
-        .collect::<Vec<_>>();
-    if variants.len() != 1 || variants[0].as_str() != mangled {
-        return false;
-    }
-    let params = sig
-        .params
-        .iter()
-        .enumerate()
-        .map(|(i, ty)| format!("{} %p{}", ty.ir(), i))
-        .collect::<Vec<_>>();
-    let call_args = sig
-        .params
-        .iter()
-        .enumerate()
-        .map(|(i, ty)| format!("{} %p{}", ty.ir(), i))
-        .collect::<Vec<_>>()
-        .join(", ");
-    out.push_str(&format!(
-        "define {} {}({}) {{\nentry:\n",
-        sig.ret.ir(),
-        ll_symbol(base),
-        params.join(", ")
-    ));
-    if sig.ret == LlTy::Void {
-        out.push_str(&format!(
-            "  call void {}({})\n",
-            ll_symbol(mangled),
-            call_args
-        ));
-        out.push_str("  ret void\n");
-    } else {
-        out.push_str(&format!(
-            "  %0 = call {} {}({})\n",
-            sig.ret.ir(),
-            ll_symbol(mangled),
-            call_args
-        ));
-        out.push_str(&format!("  ret {} %0\n", sig.ret.ir()));
-    }
-    out.push_str("}\n\n");
-    emitted_functions.push(String::from(base));
     true
 }
 
@@ -3293,6 +3232,8 @@ fn parse_i32_literal(text: &str) -> Option<i32> {
 
 #[cfg(test)]
 mod entry_tests;
+#[cfg(test)]
+mod raw_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3551,9 +3492,9 @@ fn boot %fn void i32 \void:
 "#;
         let module = parse_module(src);
         let ll = emit_ll_from_module(&module).expect("entry bridge should be emitted");
-        assert!(ll.contains("define i32 @boot()"));
-        assert!(ll.contains("define i32 @main()"));
-        assert!(ll.contains("call i32 @boot()"));
+        assert!(llvm_output_has_function(&ll, "boot"), "{ll}");
+        let (_, wrapper) = ll.split_once("define i32 @main()").unwrap();
+        assert!(wrapper.contains("call i32 @\"boot__void__i32__pure\"()"), "{ll}");
     }
 
     #[test]

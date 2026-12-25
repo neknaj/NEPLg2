@@ -1,12 +1,6 @@
-//: # math/f64/unary
-//: f64 の単項 math 演算を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - sqrt / abs / neg / ceil / floor / trunc / nearest を二項算術や比較から分けて管理します。
-//: - `core/math/f64` facade から再 export されるため、通常利用では既存の import path を変えずに使えます。
-//:
-//: [注意/ちゅうい]:
-//: - NaN、丸め、±0、±∞ の扱いは wasm f64 と backend の規則に従います。
+//: # core/math/f64/unary
+//: `f64` の[単項/たんこう][演算/えんざん]を[提供/ていきょう]する。[戻/もど]り[値/ち]は[常/つね]に `f64` である。
+//: [各/かく][演算/えんざん]の[計算量/けいさんりょう]は O(1) であり、メモリを[確保/かくほ]しない。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -23,20 +17,8 @@
 
 #indent 4
 
-//: sqrt_f64: f64 の平方根
-//:
-//: [目的/もくてき]:
-//: - f64 の平方根を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f64.sqrt` を実行します。
-//: - llvm は `llvm.sqrt.f64` intrinsic を呼びます。
-//:
-//: [注意/ちゅうい]:
-//: - 負数入力は NaN になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: sqrt は[平方根/へいほうこん]を[返/かえ]す。[負/ふ]の[有限値/ゆうげんち]と `-∞` には NaN を[返/かえ]し、`-0.0` の[符号/ふごう]を[保持/ほじ]する。
+//: Wasm は `f64.sqrt`、LLVM は `llvm.sqrt.f64` を[使/つか]う。
 pub fn sqrt %fn f64 f64 \a:
     #if[target=wasm]
     #wasm:
@@ -44,26 +26,15 @@ pub fn sqrt %fn f64 f64 \a:
         f64.sqrt
     #if[target=llvm]
     #llvmir:
-        define double @sqrt_f64(double %a) {
+        declare double @llvm.sqrt.f64(double)
+        define double @sqrt(double %a) {
         entry:
             %0 = call double @llvm.sqrt.f64(double %a)
             ret double %0
         }
 
-//: abs_f64: f64 の絶対値
-//:
-//: [目的/もくてき]:
-//: - f64 の符号を取り除いた絶対値を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f64.abs` を使います。
-//: - llvm は `bitcast -> and mask -> bitcast` で符号ビットのみを落とします。
-//:
-//: [注意/ちゅうい]:
-//: - NaN の payload は backend の仕様に従います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: abs は[符号/ふごう]ビットを 0 にして[絶対値/ぜったいち]を[返/かえ]す。`-0.0` に[対/たい]する[結果/けっか]は `+0.0` である。
+//: Wasm は `f64.abs`、LLVM は `and` で[符号/ふごう]ビットを[消去/しょうきょ]する。
 pub fn abs %fn f64 f64 \a:
     #if[target=wasm]
     #wasm:
@@ -71,7 +42,7 @@ pub fn abs %fn f64 f64 \a:
         f64.abs
     #if[target=llvm]
     #llvmir:
-        define double @abs_f64(double %a) {
+        define double @abs(double %a) {
         entry:
             %bits = bitcast double %a to i64
             %masked = and i64 %bits, 9223372036854775807
@@ -79,19 +50,8 @@ pub fn abs %fn f64 f64 \a:
             ret double %0
         }
 
-//: neg: f64 の符号反転
-//:
-//: [目的/もくてき]:
-//: - f64 の符号を反転した値 `-a` を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f64.neg`、llvm は `fneg double` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - `-0.0` と `+0.0` は区別されるため、符号反転で相互変換されます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neg は[符号/ふごう]ビットを[反転/はんてん]する。`+0.0` と `-0.0` の[符号/ふごう]も[反転/はんてん]する。
+//: Wasm は `f64.neg`、LLVM は `fneg` を[使/つか]う。
 pub fn neg %fn f64 f64 \a:
     #if[target=wasm]
     #wasm:
@@ -105,19 +65,8 @@ pub fn neg %fn f64 f64 \a:
             ret double %0
         }
 
-//: ceil_f64: f64 の切り上げ
-//:
-//: [目的/もくてき]:
-//: - f64 を「以上の最小整数値」へ切り上げます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f64.ceil`、llvm は `llvm.ceil.f64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 戻り値の型は f64 のままです。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: ceil は[引数/ひきすう][以上/いじょう]の[最小/さいしょう]の[整数/せいすう]に[切/き]り[上/あ]げる。`ceil -1.3` は `-1.0` を[返/かえ]す。
+//: Wasm は `f64.ceil`、LLVM は `llvm.ceil.f64` を[使/つか]う。
 pub fn ceil %fn f64 f64 \a:
     #if[target=wasm]
     #wasm:
@@ -125,25 +74,15 @@ pub fn ceil %fn f64 f64 \a:
         f64.ceil
     #if[target=llvm]
     #llvmir:
-        define double @ceil_f64(double %a) {
+        declare double @llvm.ceil.f64(double)
+        define double @ceil(double %a) {
         entry:
             %0 = call double @llvm.ceil.f64(double %a)
             ret double %0
         }
 
-//: floor_f64: f64 の切り下げ
-//:
-//: [目的/もくてき]:
-//: - f64 を「以下の最大整数値」へ切り下げます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f64.floor`、llvm は `llvm.floor.f64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 戻り値の型は f64 のままです。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: floor は[引数/ひきすう][以下/いか]の[最大/さいだい]の[整数/せいすう]に[切/き]り[下/さ]げる。`floor -1.3` は `-2.0` を[返/かえ]す。
+//: Wasm は `f64.floor`、LLVM は `llvm.floor.f64` を[使/つか]う。
 pub fn floor %fn f64 f64 \a:
     #if[target=wasm]
     #wasm:
@@ -151,25 +90,15 @@ pub fn floor %fn f64 f64 \a:
         f64.floor
     #if[target=llvm]
     #llvmir:
-        define double @floor_f64(double %a) {
+        declare double @llvm.floor.f64(double)
+        define double @floor(double %a) {
         entry:
             %0 = call double @llvm.floor.f64(double %a)
             ret double %0
         }
 
-//: trunc_f64: f64 の小数部切り捨て
-//:
-//: [目的/もくてき]:
-//: - f64 の小数部を 0 方向へ切り捨てます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f64.trunc`、llvm は `llvm.trunc.f64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 負数では切り下げではなく 0 方向へ寄ります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: trunc は0 に[向/む]かって[小数部/しょうすうぶ]を[切/き]り[捨/す]てる。`trunc -1.9` は `-1.0` を[返/かえ]す。
+//: Wasm は `f64.trunc`、LLVM は `llvm.trunc.f64` を[使/つか]う。
 pub fn trunc %fn f64 f64 \a:
     #if[target=wasm]
     #wasm:
@@ -177,25 +106,15 @@ pub fn trunc %fn f64 f64 \a:
         f64.trunc
     #if[target=llvm]
     #llvmir:
-        define double @trunc_f64(double %a) {
+        declare double @llvm.trunc.f64(double)
+        define double @trunc(double %a) {
         entry:
             %0 = call double @llvm.trunc.f64(double %a)
             ret double %0
         }
 
-//: nearest_f64: f64 の最近接整数丸め
-//:
-//: [目的/もくてき]:
-//: - f64 を最近接整数へ丸めます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f64.nearest`、llvm は `llvm.nearbyint.f64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 中間値（x.5）は backend の丸め規則に従います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: nearest は[最/もっと]も[近/ちか]い[整数/せいすう]に[丸/まる]める。[中間/ちゅうかん]の[値/あたい]は[偶数/ぐうすう]に[丸/まる]め、`2.5` は `2.0`、`3.5` は `4.0` になる。
+//: Wasm は `f64.nearest`、LLVM は `llvm.nearbyint.f64` を[使/つか]う。
 pub fn nearest %fn f64 f64 \a:
     #if[target=wasm]
     #wasm:
@@ -203,7 +122,8 @@ pub fn nearest %fn f64 f64 \a:
         f64.nearest
     #if[target=llvm]
     #llvmir:
-        define double @nearest_f64(double %a) {
+        declare double @llvm.nearbyint.f64(double)
+        define double @nearest(double %a) {
         entry:
             %0 = call double @llvm.nearbyint.f64(double %a)
             ret double %0

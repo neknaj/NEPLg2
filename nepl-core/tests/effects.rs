@@ -418,6 +418,10 @@ fn raw_body_direct_callee_effects_are_typed_before_consumers() {
             String::from("call void @store_i32(i32 0, i32 1)"),
             String::from("call void @llvm.assume(i1 true)"),
             String::from("call float @llvm.sqrt.f32(float 4.0)"),
+            String::from("call float @llvm.nearbyint.f32(float 2.5)"),
+            String::from("call double @llvm.nearbyint.f64(double 2.5)"),
+            String::from("call i32 @llvm.nearbyint.i32(i32 2)"),
+            String::from("call float @llvm.nearbyint.f32.extra(float 2.5)"),
             String::from("call void @llvm.trap()"),
             String::from("call i32 @fd_read(i32 0)"),
         ],
@@ -438,6 +442,16 @@ fn raw_body_direct_callee_effects_are_typed_before_consumers() {
                 callee: String::from("llvm.sqrt.f32"),
                 intrinsic: RawBodyBackendIntrinsic::Llvm(LlvmRawBodyIntrinsic::Sqrt),
             },
+            RawBodyDirectCallee::BackendIntrinsic {
+                callee: String::from("llvm.nearbyint.f32"),
+                intrinsic: RawBodyBackendIntrinsic::Llvm(LlvmRawBodyIntrinsic::NearbyInt),
+            },
+            RawBodyDirectCallee::BackendIntrinsic {
+                callee: String::from("llvm.nearbyint.f64"),
+                intrinsic: RawBodyBackendIntrinsic::Llvm(LlvmRawBodyIntrinsic::NearbyInt),
+            },
+            RawBodyDirectCallee::Other(String::from("llvm.nearbyint.i32")),
+            RawBodyDirectCallee::Other(String::from("llvm.nearbyint.f32.extra")),
             RawBodyDirectCallee::BackendIntrinsic {
                 callee: String::from("llvm.trap"),
                 intrinsic: RawBodyBackendIntrinsic::Llvm(LlvmRawBodyIntrinsic::Trap),

@@ -1,4 +1,4 @@
-# 整数演算と浮動小数点数から整数への変換
+# 整数演算と浮動小数点数の丸めおよび変換
 
 NEPL の標準ライブラリは、整数演算と数値変換の境界で [WebAssembly の数値演算規則](https://webassembly.github.io/spec/core/exec/numerics.html)に従う。同じ式を LLVM で実行した場合にも、正常時の値とトラップの発生条件を一致させる。ここでいうトラップは、その演算で実行を停止することを指す。
 
@@ -49,6 +49,20 @@ NEPL の標準ライブラリは、整数演算と数値変換の境界で [WebA
 [LLVM の `fptosi`](https://releases.llvm.org/21.1.0/docs/LangRef.html#fptosi-to-instruction) が受け取れる入力に限って命令を実行するため、下限と上限を浮動小数点数のまま比較する。順序付き比較を用いると、NaN はこの条件を満たさない。`f32` から `i32` への変換では、−2147483649 と −2147483648 の間に表現可能な `f32` がない。この場合は下限を「−2147483648 以上」として比較できる。`f64` から `i32` への変換には「−2147483649 より大きい」という条件が必要になる。
 
 [32 ビットへの変換](../../stdlib/core/math/convert/float/float_to_i32.nepl)のうち `trunc_s_f32_to_i32` と [cast](../../stdlib/core/cast.nepl) は、組み込み命令 `f32_to_i32` の[同じ検査](../../nepl-core/src/codegen_llvm/scalar_intrinsic.rs)を通る。[64 ビットへの変換](../../stdlib/core/math/convert/float/float_to_i64.nepl)も入力の精度に応じて下限を比較する。
+
+## 型検査で選んだ演算を LLVM に引き渡す
+
+`shl` のシフト幅は、左辺が `i32` なら下位 5 ビット、`i64` なら下位 6 ビットを使う。`1` を 33 ビット左へ移動した値は、前者が 2、後者が 8589934592 となる。[両方を同じプログラムで呼ぶ例](../../tests/compiler/llvm_overload.n.md)で、宣言順による取り違えを検出する。
+
+[LLVM 出力](../../nepl-core/src/codegen_llvm.rs)は、関数内の `#llvmir` に記した定義とその関数自身への参照に、型検査と単相化で確定した関数名を使う。例えば `i32` と `bool` は LLVM IR 上で同じ `i32` に変換される。このため、[同じ ABI を持つオーバーロード](../../nepl-core/src/codegen_llvm/raw_tests.rs)の選択には NEPL の型情報が必要である。
+
+LLVM は `llvm.floor.f64` を libm の `floor` 呼び出しに変換する場合がある。NEPL の内部関数を `floor` の名前でも公開すると、libm を呼ぶはずの箇所から自身に再帰する。起動関数を持つモジュールで、NEPL の関数に元の名前の転送関数を生成するのは、明示した入口または LLVM IR がその名前を参照する場合に限る。
+
+## 偶数丸めとゼロの符号
+
+`nearest` は最も近い整数を浮動小数点数として返す。中間値では偶数を選ぶため、`2.5` は `2.0`、`3.5` は `4.0` になる。[llvm.nearbyint](https://llvm.org/docs/LangRef.html#llvm-nearbyint-intrinsic) は LLVM が前提とする既定の浮動小数点環境でこの規則に従う。Windows の Clang 21.1.0 では、`llvm.roundeven` の呼び出しを含む例は `roundeven` と `roundevenf` を解決できずリンクに失敗した。
+
+`min` と `max` はいずれかの引数が NaN なら NaN を返す。`-0.0` と `+0.0` の比較では、[llvm.minimum](https://llvm.org/docs/LangRef.html#llvm-minimum-intrinsic) は `-0.0`、[llvm.maximum](https://llvm.org/docs/LangRef.html#llvm-maximum-intrinsic) は `+0.0` を選ぶ。両者は等値比較で一致するため、試験では `copysign` で符号を 1 に転写して区別する。
 
 ## 正常終了とトラップを区別する
 
