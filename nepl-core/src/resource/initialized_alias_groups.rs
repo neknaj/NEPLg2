@@ -23,7 +23,12 @@ pub(super) fn common_groups(
         for place in group {
             let identity = paths
                 .iter()
-                .map(|path| path.canonicalize(place))
+                .map(|path| {
+                    // 同じアドレスを指す仮引数と戻り値が、別々の TypeId を持つ場合がある。
+                    // 位置だけを比較し、各 Place の型は読み書きの検査に残す。
+                    let canonical = path.canonicalize(place);
+                    (canonical.root, canonical.projections)
+                })
                 .collect::<Vec<_>>();
             let index = *by_path.entry(identity).or_insert_with(|| {
                 out.push(Vec::new());

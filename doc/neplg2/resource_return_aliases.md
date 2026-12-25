@@ -16,6 +16,8 @@
 
 [経路の合流処理](../../nepl-core/src/resource/initialized_alias.rs)は、すべての経路に共通する対応と、いずれかの経路で成立する対応を別々に保持する。列挙型のペイロードについては、対象と異なるバリアントを構築すると分かる経路だけを除外する。例えば [data_mem_view](../../stdlib/alloc/collections/vec/access/data.nepl) では `Empty` と `Invalid` がポインタを持たない。`Data` のポインタがどの領域を指すかは、`Data` を返し得る経路で決まる。バリアントを特定できない経路も判定に含める。
 
+[アドレスの比較](../../nepl-core/src/resource/initialized_alias_groups.rs)は、各経路で代表となる位置の基点と、フィールドやオフセットを表す射影を照合する。同じ `MemPtr Token` を引数と戻り値に書くと、それぞれに異なる `TypeId` を割り当てることがある。`TypeId` を位置の比較に含めると、どちらの分岐でも引数を返す関数を経由しただけで、移動済みの値を再び読み出せる。各 `Place` には読み書きの検査に必要な型を保持する。[統合試験](../../nepl-core/tests/resource_ir/alias_paths.rs)では、元の位置と 8 バイト離れた位置のそれぞれについて、直接返す式と `if`、`match` の判定が一致する。
+
 [呼び出しの解析](../../nepl-core/src/resource/initialized_alias_flow_apply.rs)は、各引数と戻り値の対応を先に列挙する。同じ場所やその一部に異なる対応が重なる場合、引数の位置を確定できない場合、間接呼び出しの候補が複数ある場合は、対応を候補として扱う。[中継関数の解析](../../nepl-core/src/resource/initialized_alias_flow_value_projection.rs)もこの区別を維持する。複数の間接呼び出し先がすべて同じ引数を返す場合にも、現状は候補にとどめる。
 
 ## 再帰呼び出しのたびに要約を増やさない

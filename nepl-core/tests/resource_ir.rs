@@ -39,6 +39,8 @@ use nepl_core::{BuildProfile, CompileOptions, CompileTarget};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+#[path = "resource_ir/alias_paths.rs"]
+mod alias_paths;
 #[path = "resource_ir/condition_paths.rs"]
 mod condition_paths;
 #[path = "resource_ir/function_fields.rs"]

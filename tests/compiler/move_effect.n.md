@@ -616,7 +616,7 @@ fn main %impure fn void i32 \void:
     0
 ```
 
-## direct raw mem_ptr_add の派生先は初期化済み raw cell としては扱わない
+## `mem_ptr_add` で指した別の位置は書き込むまで未初期化である
 
 neplg2:test[compile_fail]
 diag_code: resource.cell.uninit
@@ -639,7 +639,6 @@ fn main %impure fn void i32 \void:
     let p %MemPtr LocalToken mem_ptr_wrap<LocalToken> 16
     let q %MemPtr LocalToken mem_ptr_add<LocalToken> p 8
     store<LocalToken> mem_ptr_addr p LocalToken @token_id
-    store<LocalToken> mem_ptr_addr q LocalToken @token_id
     let a %LocalToken load<LocalToken> mem_ptr_addr p
     let b %LocalToken load<LocalToken> mem_ptr_addr q
     0
@@ -3281,10 +3280,41 @@ fn main %fn void unit \void:
     let r %&LocalToken &t
 ```
 
-## 分岐で move された可能性のある値の使用は拒否
+## 条件が実行時に決まる場合は、一方の分岐で移動した値の再利用を拒否する
 
 neplg2:test[compile_fail]
 diag_code: resource.cell.possibly_moved
+```neplg2
+#entry main
+#indent 4
+#target core
+
+struct LocalToken:
+    raw %fn i32 i32
+
+fn token_id %fn i32 i32 \x:
+    x
+
+fn consume %fn LocalToken i32 \_t:
+    0
+
+fn consume_if %fn bool i32 \flag:
+    let t %LocalToken LocalToken @token_id
+    if flag:
+        then:
+            consume t
+        else:
+            0
+    consume t
+
+fn main %fn void i32 \void:
+    consume_if true
+```
+
+## 条件が常に真なら、実行される分岐で移動した値は移動済みである
+
+neplg2:test[compile_fail]
+diag_code: resource.cell.moved
 ```neplg2
 #entry main
 #indent 4
@@ -3323,7 +3353,7 @@ fn main %fn void i32 \void:
     v.len
 ```
 
-## Writer は非Copyとして move 後再利用不可
+## `StreamWriter` を移動した後、移動元からもう一度閉じると拒否する
 
 neplg2:test[compile_fail, skip_llvm]
 diag_code: resource.cell.moved
@@ -3336,13 +3366,11 @@ diag_code: resource.cell.moved
 #import "std/streamio" as *
 #import "std/iotarget" as *
 
-fn consume_writer %fn StreamWriter i32 \_w:
-    0
-
 fn main %impure fn void i32 \void:
-    let w %StreamWriter unwrap_ok open WriteStream::Stdio
-    let w2 %StreamWriter w
-    consume_writer w
+    let w %StreamWriter WriteStream::Stdio |> open |> unwrap_ok
+    let w2 w
+    close w2
+    close w
     0
 ```
 

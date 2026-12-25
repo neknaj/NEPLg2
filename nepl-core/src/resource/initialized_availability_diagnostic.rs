@@ -7,7 +7,9 @@ use alloc::vec::Vec;
 use crate::span::Span;
 
 use super::initialized::ResourceCheckEngine;
-use super::model::{CellState, Place, PlaceRoot, ResourceFunction, ResourceId, ResourceOp};
+use super::model::{
+    CellState, Place, PlaceRoot, RawMemoryOp, ResourceFunction, ResourceId, ResourceOp,
+};
 use super::report::{ResourceCheckDiagnostic, ResourceCheckOperation};
 
 impl ResourceCheckEngine<'_> {
@@ -75,6 +77,24 @@ fn collect_failed_expressions(
                     } if place == source && at == span
                 )
             }) =>
+            {
+                output
+            }
+            ResourceOp::RawMemory {
+                operation: RawMemoryOp::Load | RawMemoryOp::LoadU8,
+                output,
+                span,
+                ..
+            } if !span.is_empty()
+                && diagnostics.iter().any(|d| {
+                    matches!(d,
+                        ResourceCheckDiagnostic::CellUnavailable {
+                            operation: ResourceCheckOperation::RawMemoryLoadCell
+                                | ResourceCheckOperation::RawMemoryLoadAddress,
+                            span: at, ..
+                        } if at == span
+                    )
+                }) =>
             {
                 output
             }

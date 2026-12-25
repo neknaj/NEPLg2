@@ -1,0 +1,78 @@
+use super::*;
+
+fn check_alias_paths(body: &str) -> Vec<CellState> {
+    let source = format!(
+        r#"
+#entry main
+#indent 4
+#target core
+#import "core/mem" as *
+#import "core/mem/internal" as *
+#import "core/mem/raw" as *
+
+struct Token:
+    f %fn i32 i32
+
+fn token_id %fn i32 i32 \x:
+    x
+
+enum Side:
+    Left
+    Right
+
+fn choose_ptr %fn bool fn MemPtr Token fn MemPtr Token MemPtr Token \flag\p\other:
+{body}
+
+fn run %impure fn bool i32 \flag:
+    let p %MemPtr Token mem_ptr_wrap<Token> 16
+    let other mem_ptr_add<Token> p 8
+    let q choose_ptr flag p other
+    store<Token> mem_ptr_addr p Token @token_id
+    store<Token> mem_ptr_addr other Token @token_id
+    let a load<Token> mem_ptr_addr p
+    let b load<Token> mem_ptr_addr q
+    0
+
+fn main %impure fn void i32 \void:
+    run false
+"#
+    );
+    let (module, types) = monomorphize_resource_source(&source);
+    let resource = lower_hir_module(&module, &types);
+    let report = check_resource_initialized_moves(&resource, &types);
+    report
+        .diagnostics
+        .into_iter()
+        .map(|diagnostic| match diagnostic {
+            ResourceCheckDiagnostic::CellUnavailable {
+                operation: ResourceCheckOperation::RawMemoryLoadCell,
+                state,
+                span,
+                ..
+            } => {
+                assert_eq!(
+                    span.start as usize,
+                    source.find("load<Token> mem_ptr_addr q").unwrap(),
+                    "{body}"
+                );
+                state
+            }
+            other => panic!("unexpected diagnostic for {body}: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn an_alias_keeps_the_same_address_through_branches_and_matches() {
+    for (value, expected) in [("p", vec![CellState::Moved]), ("other", vec![])] {
+        for body in [
+            format!("    {value}"),
+            format!("    if flag:\n        then:\n            {value}\n        else:\n            {value}"),
+            format!(
+                "    let side if flag Side::Left Side::Right\n    match side:\n        Side::Left:\n            {value}\n        Side::Right:\n            {value}"
+            ),
+        ] {
+            assert_eq!(check_alias_paths(&body), expected, "{body}");
+        }
+    }
+}
