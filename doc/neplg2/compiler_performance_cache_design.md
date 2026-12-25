@@ -4247,3 +4247,22 @@ deepなResult graphを返すowner summaryの初回処理を、parameter seed、R
 `NEPL_RESOURCE_TIMING_FUNCTION`はmonomorphized function nameのsubstring filterであり、従来の`NEPL_RESOURCE_OP_TIMING_FUNCTION`を互換fallbackとして扱う。filterは既存`[resource-function-timing]`と新規`[resource-function-stage-timing]`の両方へ適用する。stage lineはstage名、function名、elapsed millisecondsを出し、summary、proof、diagnostic、cache keyを変更しない。
 
 F5nzt 1023対照の最大`begin_frame_record_budget` summaryではparameter seed約30ms、`check_ops`約3.5秒、return collection約36.0秒、finalize約1msだった。return collectionの内訳はvariant return約36.0秒で、direct return約1ms、aliased return、metadata、storage originはいずれも1ms未満だった。したがってparameter owner leaf列挙やprojection cacheは支配要因ではなく、nested variant return collectorによるpath replayを次の最適化対象とする。
+
+## 別名の転送とフォント解析のコンパイル時間
+
+[RawPointerAliasTable](../../nepl-core/src/resource/effect_pointer_alias.rs) は、メモリの同じ位置を指し得る変数とその射影を集合で管理する。たとえば、変数 `a` と `src.0` が同じ場所を指しているときに `src` を `dst` にコピーすると、`dst.0` も同じ場所を指す。上書き前の `dst.0` に由来する別名はここで除く。
+
+以前の `copy_alias` はコピー元を含む集合全体を複製し、転送した射影を加えてから元の集合と併合していた。同じ要素が既に含まれるかを `Vec::contains` で一つずつ検査するため、集合の要素数に対して比較回数が二次的に増えた。`gui_font_sfnt` をコンパイルしたときの CPU プロファイルでは、`push_unique_places` と `PlaceProjection::eq` にサンプルが集中した。
+
+`transfer` は上書き前の射影を読みながら、転送先に属する既存の要素を除く。転送元に関係する集合は転送先の根を共有する。元の集合は互いに素なので、残った要素をそのまま移し、新たに生成する射影のみを `BTreeSet` で重複排除できる。移動の場合は転送元も消去する。この方法は、生成する射影の個数に比例する作業領域を使う。
+
+### 同じフォント解析プログラムを処理した結果
+
+[gui_font_sfnt.n.md](../../tests/stdlib/gui_font_sfnt.n.md) の先頭のテストを、Node.js 24.14.1 で新規の `CompilerSession` に渡した。両方の処理系に同じ標準ライブラリを組み込み、`compile_source_with_vfs_and_profile` に `release` を指定した。計測区間はこの関数の呼び出しから Wasm の受け取りまでとした。処理系自身のビルド、Node.js の起動、生成物の実行は含めていない。
+
+| 実装 | コンパイル時間 3 回（秒） | 中央値（秒） | うち効果検査の中央値（秒） |
+| --- | ---: | ---: | ---: |
+| 集合全体を再度併合 | 68.151、66.035、68.578 | 68.151 | 42.181 |
+| 転送した射影のみを重複排除 | 30.363、26.679、30.458 | 30.363 | 3.744 |
+
+測定順は新、旧、旧、新、新、旧とした。6 回の出力は 155,683 バイトで、内容も一致した。効果検査の時間は `resource_static_effect_boundaries` の記録である。1 件のコンパイルに対する測定なので、通常のプログラムの起動時間や字形の描画速度には適用できない。

@@ -1,11 +1,12 @@
+use alloc::collections::BTreeSet;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::types::TypeId;
 
 use super::effect_place_prefix::{
-    groups_overlap, place_has_prefix, place_suffix_after_prefix, push_unique_place,
-    push_unique_places, replace_place_prefix,
+    groups_overlap, place_has_prefix, place_suffix_after_prefix, push_unique_places,
+    replace_place_prefix,
 };
 use super::model::{Place, PlaceProjection};
 
@@ -51,27 +52,53 @@ impl RawPointerAliasTable {
     }
 
     pub(in crate::resource) fn copy_alias(&mut self, source: &Place, target: &Place) {
-        if source == target {
-            return;
-        }
-        let groups = self.groups_with_replaced_prefix_or_singleton(source, target, true);
-        self.remove_place(target);
-        for group in groups {
-            self.union_group(&group);
-        }
+        self.transfer(source, target, false);
     }
 
     pub(in crate::resource) fn move_alias(&mut self, source: &Place, target: &Place) {
+        self.transfer(source, target, true);
+    }
+
+    /// 射影を含む別名を、上書き前の値から計算する。各集合は互いに素であり、
+    /// 転送元を含む集合は転送先の根を共有するため、一度に併合できる。
+    fn transfer(&mut self, source: &Place, target: &Place, moving: bool) {
         if source == target {
             return;
         }
-        let groups = self.groups_with_replaced_prefix_or_singleton(source, target, true);
-        self.remove_place(target);
-        self.remove_place(source);
-        for mut group in groups {
-            group.retain(|place| !place_has_prefix(place, source));
-            self.union_group(&group);
+        if moving && place_has_prefix(target, source) {
+            // 移動元の消去はその下位の射影にも及ぶ。
+            self.remove_place(source);
+            return;
         }
+
+        let mut projected = BTreeSet::new();
+        let mut merged = Vec::new();
+        let mut found = false;
+        for group in &mut self.groups {
+            let mut affected = false;
+            group.retain(|place| {
+                if let Some(replacement) = replace_place_prefix(place, source, target) {
+                    affected = true;
+                    if !moving || !place_has_prefix(&replacement, source) {
+                        projected.insert(replacement);
+                    }
+                }
+                !place_has_prefix(place, target) && !(moving && place_has_prefix(place, source))
+            });
+            if affected {
+                found = true;
+                merged.append(group);
+            }
+        }
+        self.groups.retain(|group| !group.is_empty());
+        if !found && !moving {
+            merged.push(source.clone());
+        }
+        // 既存の集合から転送先とその下位の射影を除いたため、重複する可能性が
+        // あるのは今回生成した射影同士だけである。
+        projected.insert(target.clone());
+        merged.extend(projected);
+        self.groups.push(merged);
     }
 
     pub(super) fn group_for_or_singleton(&self, place: &Place) -> Vec<Place> {
@@ -87,53 +114,6 @@ impl RawPointerAliasTable {
             group.retain(|existing| !place_has_prefix(existing, place));
         }
         self.groups.retain(|group| !group.is_empty());
-    }
-
-    fn groups_with_replaced_prefix_or_singleton(
-        &self,
-        source: &Place,
-        target: &Place,
-        drop_target_prefix: bool,
-    ) -> Vec<Vec<Place>> {
-        let mut out = Vec::new();
-        for group in &self.groups {
-            let mut mapped = Vec::new();
-            let mut mapped_descendant = false;
-            for place in group {
-                if let Some(replacement) = replace_place_prefix(place, source, target) {
-                    if place.projections.len() > source.projections.len() {
-                        mapped_descendant = true;
-                    }
-                    push_unique_place(&mut mapped, replacement);
-                }
-            }
-            if mapped.is_empty() {
-                continue;
-            }
-
-            let mut merged = if drop_target_prefix {
-                group
-                    .iter()
-                    .filter(|place| !place_has_prefix(place, target))
-                    .cloned()
-                    .collect()
-            } else {
-                group.clone()
-            };
-            push_unique_places(&mut merged, &mapped);
-            if mapped_descendant {
-                push_unique_place(&mut merged, target.clone());
-            }
-            out.push(merged);
-        }
-
-        if out.is_empty() {
-            let mut group = Vec::new();
-            push_unique_place(&mut group, source.clone());
-            push_unique_place(&mut group, target.clone());
-            out.push(group);
-        }
-        out
     }
 
     fn union_group(&mut self, group: &[Place]) {
@@ -163,5 +143,84 @@ fn push_unique_projection_alias(
         .any(|(existing_suffix, existing_ty)| existing_suffix == &suffix && *existing_ty == ty)
     {
         target.push((suffix, ty));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local(name: &str) -> Place {
+        Place::local(name.into(), TypeId(0))
+    }
+
+    fn field(base: &Place, index: usize) -> Place {
+        let mut p = base.clone();
+        p.projections.push(PlaceProjection::TupleField {
+            index,
+            offset_bytes: 4 * index,
+        });
+        p
+    }
+
+    fn group(aliases: &RawPointerAliasTable, seed: &Place) -> BTreeSet<Place> {
+        let values = aliases.group_for_or_singleton(seed);
+        let n = values.len();
+        let result: BTreeSet<_> = values.into_iter().collect();
+        assert_eq!(n, result.len());
+        result
+    }
+
+    #[test]
+    fn copying_a_parent_joins_its_field_aliases_and_forgets_old_target_aliases() {
+        let (src, dst, other) = (local("src"), local("dst"), local("other"));
+        let mut table = RawPointerAliasTable::default();
+        table.copy_alias(&field(&src, 0), &local("a"));
+        table.copy_alias(&field(&src, 1), &local("b"));
+        table.copy_alias(&field(&dst, 0), &other);
+        table.copy_alias(&src, &dst);
+        let expected = BTreeSet::from([
+            local("a"),
+            local("b"),
+            field(&src, 0),
+            field(&src, 1),
+            dst.clone(),
+            field(&dst, 0),
+            field(&dst, 1),
+        ]);
+        assert_eq!(group(&table, &dst), expected);
+        assert_eq!(group(&table, &other), BTreeSet::from([other]));
+        table.copy_alias(&src, &dst);
+        assert_eq!(group(&table, &dst), expected);
+    }
+
+    #[test]
+    fn moving_a_projection_keeps_siblings_and_removes_the_source() {
+        let (src, dst, other) = (local("src"), local("dst"), local("other"));
+        let mut table = RawPointerAliasTable::default();
+        table.copy_alias(&field(&src, 0), &local("a"));
+        table.copy_alias(&field(&src, 1), &other);
+        table.move_alias(&field(&src, 0), &dst);
+        assert_eq!(group(&table, &dst), BTreeSet::from([local("a"), dst]));
+        assert_eq!(
+            group(&table, &other),
+            BTreeSet::from([other, field(&src, 1)])
+        );
+        assert!(table.groups.iter().flatten().all(|p| p != &field(&src, 0)));
+    }
+
+    #[test]
+    fn copying_into_a_field_uses_the_snapshot_before_overwrite() {
+        let root = local("root");
+        let dst = field(&root, 0);
+        let mut table = RawPointerAliasTable::default();
+        table.copy_alias(&root, &dst);
+        table.copy_alias(&root, &dst);
+        assert_eq!(
+            group(&table, &root),
+            BTreeSet::from([root.clone(), dst.clone(), field(&dst, 0)])
+        );
+        table.move_alias(&root, &dst);
+        assert!(table.groups.is_empty());
     }
 }
