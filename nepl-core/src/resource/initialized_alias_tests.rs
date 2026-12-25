@@ -109,6 +109,31 @@ fn i32_offset_facts_keep_parameter_alias_when_local_alias_is_cleared() {
 }
 
 #[test]
+fn wrapping_more_than_once_can_recover_the_original_value() {
+    let x = local("x");
+    let y = local("y");
+    let z = local("z");
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.add_i32_offset(&x, &y, i64::from(i32::MIN));
+    aliases.add_i32_offset(&y, &z, i64::from(i32::MIN));
+    assert_eq!(aliases.i32_relation_truth(&x, Eq, &z), Some(true));
+    assert_eq!(aliases.i32_relation_truth(&x, Ne, &z), Some(false));
+    assert_eq!(aliases.i32_relation_truth(&x, Lt, &z), Some(false));
+    assert_eq!(aliases.i32_relation_truth(&x, Lt, &y), None);
+}
+
+#[test]
+fn signed_comparison_handles_a_proven_wrap() {
+    let x = local("x");
+    let y = local("y");
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.add_i32_relation(&x, Gt, &Place::i32_constant(i32::MAX - 8, x.ty));
+    aliases.add_i32_offset(&x, &y, 8);
+    assert_eq!(aliases.i32_relation_truth(&x, Gt, &y), Some(true));
+    assert_eq!(aliases.i32_relation_truth(&y, Lt, &x), Some(true));
+}
+
+#[test]
 fn i32_offset_facts_prove_relative_ordering() {
     let len = local("len");
     let next_len = local("next_len");
@@ -117,6 +142,14 @@ fn i32_offset_facts_prove_relative_ordering() {
 
     aliases.add_i32_offset(&len, &next_len, 1);
     aliases.add_i32_offset(&len, &prev_len, -1);
+
+    assert_eq!(aliases.i32_relation_truth(&len, Lt, &next_len), None);
+    assert_eq!(aliases.i32_relation_truth(&prev_len, Lt, &len), None);
+    assert_eq!(aliases.i32_relation_truth(&len, Eq, &next_len), Some(false));
+    assert_eq!(aliases.i32_relation_truth(&len, Ne, &next_len), Some(true));
+
+    aliases.add_i32_relation(&len, Lt, &Place::i32_constant(i32::MAX, len.ty));
+    aliases.add_i32_relation(&len, Gt, &Place::i32_constant(i32::MIN, len.ty));
 
     assert_eq!(aliases.i32_relation_truth(&len, Lt, &next_len), Some(true));
     assert_eq!(aliases.i32_relation_truth(&len, Le, &next_len), Some(true));
@@ -137,6 +170,8 @@ fn i32_offset_facts_prove_transitive_relative_ordering() {
 
     aliases.add_i32_offset(&len0, &len1, 1);
     aliases.add_i32_offset(&len1, &len2, 1);
+    assert_eq!(aliases.i32_relation_truth(&len0, Lt, &len2), None);
+    aliases.add_i32_relation(&len0, Le, &Place::i32_constant(i32::MAX - 2, len0.ty));
 
     assert_eq!(aliases.i32_relation_truth(&len0, Lt, &len2), Some(true));
     assert_eq!(aliases.i32_relation_truth(&len2, Gt, &len0), Some(true));
@@ -228,6 +263,8 @@ fn i32_offset_facts_follow_stable_origin_queries() {
     aliases.copy_alias_if_tracked(&len, &len_read);
     aliases.add_i32_offset(&len_read, &next_len, 1);
 
+    assert_eq!(aliases.i32_relation_truth(&len, Lt, &next_len), None);
+    aliases.add_i32_relation(&len_read, Lt, &Place::i32_constant(i32::MAX, len.ty));
     assert_eq!(aliases.i32_relation_truth(&len, Lt, &next_len), Some(true));
     assert!(
         aliases

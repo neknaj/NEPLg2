@@ -303,20 +303,13 @@ impl RawCellAddressAliases {
             let Some(reachable_value) = self.direct_i32_value(&reachable) else {
                 continue;
             };
-            let Some(candidate) = i64::from(reachable_value)
-                .checked_sub(offset)
-                .and_then(|value| i32::try_from(value).ok())
-            else {
-                continue;
-            };
+            let candidate = reachable_value.wrapping_sub(offset as i32);
             merge_i32_derived_value(&mut value, Some(candidate))?;
         }
         if let Some((source, scale)) = self.i32_scaled_source(place) {
-            let candidate = self.direct_i32_value(&source).and_then(|source_value| {
-                i64::from(source_value)
-                    .checked_mul(i64::try_from(scale).ok()?)
-                    .and_then(|value| i32::try_from(value).ok())
-            });
+            let candidate = self
+                .direct_i32_value(&source)
+                .map(|value| value.wrapping_mul(scale as i32));
             merge_i32_derived_value(&mut value, candidate)?;
         }
         value
@@ -339,22 +332,13 @@ impl RawCellAddressAliases {
             else {
                 continue;
             };
-            let Some(candidate) = i64::from(reachable_value)
-                .checked_sub(offset)
-                .and_then(|value| i32::try_from(value).ok())
-            else {
-                continue;
-            };
+            let candidate = reachable_value.wrapping_sub(offset as i32);
             merge_i32_derived_value(&mut value, Some(candidate))?;
         }
         if let Some((source, scale)) = self.i32_scaled_source_with_context(place, context) {
             let candidate = self
                 .direct_i32_value_with_context(&source, context)
-                .and_then(|source_value| {
-                    i64::from(source_value)
-                        .checked_mul(i64::try_from(scale).ok()?)
-                        .and_then(|value| i32::try_from(value).ok())
-                });
+                .map(|value| value.wrapping_mul(scale as i32));
             merge_i32_derived_value(&mut value, candidate)?;
         }
         value

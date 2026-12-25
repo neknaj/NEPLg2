@@ -2,6 +2,35 @@
 
 各例を Wasm と LLVM で実行する。`require` は個々の計算結果が期待値と一致しない場合に停止する。`should_panic` の例では、演算自体がトラップを生じる。
 
+## i32 の加減算と乗算は下位 32 ビットを返す
+
+neplg2:test
+ret: 1
+```neplg2
+#entry main
+#target core
+#indent 4
+#no_prelude
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+
+fn require %fn bool unit \ok:
+    if:
+        ok
+        then unit
+        else:
+            #intrinsic "unreachable" <> ()
+
+fn main %fn void i32 \void:
+    require eq add 2147483647 1 -2147483648
+    require eq sub -2147483648 1 2147483647
+    require eq mul 536870911 4 2147483644
+    require eq mul 536870912 4 -2147483648
+    require eq mul 1073741824 4 0
+    require eq mul 1073741825 4 4
+    1
+```
+
 ## i32 のシフト幅には下位 5 ビットを用いる
 
 neplg2:test

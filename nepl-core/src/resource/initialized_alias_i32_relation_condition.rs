@@ -39,7 +39,7 @@ impl RawCellAddressAliases {
 
     /// 同じ値について符号や零との関係を繰り返し調べるため、同一の検査状態に限って
     /// 比較相手を共有する。比較の向きをそろえ、別名に由来する同じ条件を一度だけ調べる。
-    fn i32_relation_neighbors(
+    pub(super) fn i32_relation_neighbors(
         &self,
         place: &Place,
         context: &mut I32ConditionQueryContext,

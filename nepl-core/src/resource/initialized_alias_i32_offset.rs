@@ -16,30 +16,14 @@ impl RawCellAddressAliases {
         op: ResourceI32RelationOp,
         right: &Place,
     ) -> Option<bool> {
-        let left_reachable = self.i32_offset_reachable_from(left);
-        let right_reachable = self.i32_offset_reachable_from(right);
-        let mut truth = None;
-        for (left_place, left_offset) in &left_reachable {
-            for (right_place, right_offset) in &right_reachable {
-                if left_place != right_place {
-                    continue;
-                }
-                let Some(left_value) = left_offset.checked_neg() else {
-                    continue;
-                };
-                let Some(right_value) = right_offset.checked_neg() else {
-                    continue;
-                };
-                merge_i32_offset_relation_truth(
-                    &mut truth,
-                    relation_holds_i64(left_value, op, right_value),
-                )?;
-            }
-        }
-        truth
+        self.i32_offset_relation_truth_with_context(
+            left,
+            op,
+            right,
+            &mut I32ConditionQueryContext::default(),
+        )
     }
 
-    #[cfg(test)]
     pub(super) fn i32_offset_relation_truth_with_context(
         &self,
         left: &Place,
@@ -49,25 +33,34 @@ impl RawCellAddressAliases {
     ) -> Option<bool> {
         let left_reachable = self.i32_offset_reachable_from_with_context(left, context);
         let right_reachable = self.i32_offset_reachable_from_with_context(right, context);
-        let mut truth = None;
+        // 同じ値までの二つの差から、right - left の下位 32 ビットを求める。
+        let mut delta = None;
         for (left_place, left_offset) in &left_reachable {
             for (right_place, right_offset) in &right_reachable {
-                if left_place != right_place {
-                    continue;
+                if left_place == right_place {
+                    let difference = (*left_offset as i32).wrapping_sub(*right_offset as i32);
+                    merge_i32_derived_value(&mut delta, Some(difference))?;
                 }
-                let Some(left_value) = left_offset.checked_neg() else {
-                    continue;
-                };
-                let Some(right_value) = right_offset.checked_neg() else {
-                    continue;
-                };
-                merge_i32_offset_relation_truth(
-                    &mut truth,
-                    relation_holds_i64(left_value, op, right_value),
-                )?;
             }
         }
-        truth
+        let residue = i64::from(delta? as u32);
+        if residue == 0 || matches!(op, ResourceI32RelationOp::Eq | ResourceI32RelationOp::Ne) {
+            return Some(relation_holds_i64(0, op, residue));
+        }
+
+        // 符号付きの差は residue と residue - 2^32 の二通りある。
+        // 両端の範囲から一方を除外できるときだけ大小関係を確定する。
+        let lhs = self.i32_bounds_with_context(left, context);
+        let rhs = self.i32_bounds_with_context(right, context);
+        let lower = i64::from(rhs.min) - i64::from(lhs.max);
+        let upper = i64::from(rhs.max) - i64::from(lhs.min);
+        let possible = lower..=upper;
+        let negative = residue - (1_i64 << 32);
+        match (possible.contains(&residue), possible.contains(&negative)) {
+            (true, false) => Some(relation_holds_i64(0, op, residue)),
+            (false, true) => Some(relation_holds_i64(0, op, negative)),
+            _ => None,
+        }
     }
 
     pub(super) fn i32_offset_reachable_from(&self, start: &Place) -> Vec<(Place, i64)> {
@@ -271,16 +264,6 @@ fn push_i32_offset_reachable_state(
     queue.push((place, offset, depth));
 }
 
-fn merge_i32_offset_relation_truth(truth: &mut Option<bool>, candidate: bool) -> Option<()> {
-    match truth {
-        Some(existing) if *existing != candidate => None,
-        Some(_) => Some(()),
-        None => {
-            *truth = Some(candidate);
-            Some(())
-        }
-    }
-}
 
 pub(super) fn merge_i32_derived_value(
     value: &mut Option<i32>,

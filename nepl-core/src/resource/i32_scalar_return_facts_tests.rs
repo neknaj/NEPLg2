@@ -688,11 +688,7 @@ fn i32_return_facts_preserve_offset_constant_parameter_conditions() {
     );
 }
 
-/// scale fact を経由して引数 leaf に届く condition も保存する。
-///
-/// parameter condition 収集は巨大な owner 引数の全 leaf 走査を避けるため、i32 proof
-/// source から候補を作る。scale では target 側だけが condition 導出の入口になるため、
-/// target が引数 leaf の場合に候補から漏れないことを固定する。
+/// 引数に格納された積の符号は、乗算に必要な上限が判明した経路だけで要約に含める。
 #[test]
 fn i32_return_facts_preserve_scaled_parameter_conditions() {
     let types = TypeCtx::new();
@@ -710,6 +706,22 @@ fn i32_return_facts_preserve_scaled_parameter_conditions() {
     source_aliases.add_i32_condition(&source, I32ValueCondition::NonNegative);
     source_aliases.add_i32_scale(&source, &param.place, 4);
 
+    let unbounded = collect_i32_scalar_return_facts_for_value_suffix(
+        core::slice::from_ref(&param),
+        &types,
+        &source_aliases,
+        &returned_value,
+        &[],
+    );
+    assert!(!unbounded.parameter_conditions.iter().any(|fact| {
+        fact.parameter_index == 0 && fact.condition == I32ValueCondition::NonNegative
+    }));
+    source_aliases.add_i32_relation(
+        &source,
+        ResourceI32RelationOp::Le,
+        &Place::i32_constant(i32::MAX / 4, i32_ty),
+    );
+
     let facts = collect_i32_scalar_return_facts_for_value_suffix(
         &[param.clone()],
         &types,
@@ -724,7 +736,7 @@ fn i32_return_facts_preserve_scaled_parameter_conditions() {
                 && condition.parameter_projection.is_empty()
                 && condition.condition == I32ValueCondition::NonNegative
         }),
-        "scale target の引数 condition は summary に保存される必要がある"
+        "乗算の上限と下限が既知の経路で、積の符号が要約に含まれていない"
     );
 }
 

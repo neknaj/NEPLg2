@@ -46,7 +46,7 @@
 | A01 | 検証済み | 複行文字列で URL、引用符、行末の空白を保持する。 | `ffafb68eb`。[nepl-core/tests/lexer.rs](../../nepl-core/tests/lexer.rs) と [nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で本文とトークン範囲を照合した。 |
 | A02 | 検証済み | 未知のエスケープに続く 2〜4 バイトの文字を一つ読み、次のトークンの解析を続ける。 | `ffafb68eb`。[nepl-core/tests/lexer.rs](../../nepl-core/tests/lexer.rs) で診断の両端と後続の入力を確認した。Rust 版の Wasm でも停止しない。 |
 | A03 | 検証済み | 前置呼び出しとパイプに同一の期待値と拒否例を与える。 | `de221f1e5`、`d522df091`。[tests/compiler/pipe_overload.n.md](../../tests/compiler/pipe_overload.n.md) を両処理系に入力した。セルフホスト版の誤判定は F02 で扱う。 |
-| A04 | 検証済み | シフト幅、ゼロ除算、符号付き最小値の商と剰余を共通テストで規定する。 | [整数演算の 18 例](../../tests/compiler/numeric_integer.n.md)で、シフト幅、剰余の符号、ゼロ除算、符号付き除算の上限を Wasm と LLVM で照合した。 |
+| A04 | 検証済み | シフト幅、ゼロ除算、符号付き最小値の商と剰余を共通テストで規定する。 | [整数演算の 19 例](../../tests/compiler/numeric_integer.n.md)で、加減算と乗算の下位 32 ビット、シフト幅、剰余の符号、ゼロ除算、符号付き除算の上限を Wasm と LLVM で照合した。[Resource IR の比較と値域](numeric_semantics.md)では上限が未知の積を非負と判定しない。 |
 | A05 | 検証済み | NaN と表現範囲の境界で通常変換と飽和変換を区別する。 | [変換とトラップの 28 例](../../tests/compiler/numeric_conversion.n.md)に NaN、無限大、下限をまたぐ負の小数、符号なし整数の境界を含めた。[入力範囲](./numeric_semantics.md)は小数部を除いた値から定めた。 |
 
 ### B　名前解決と型検査

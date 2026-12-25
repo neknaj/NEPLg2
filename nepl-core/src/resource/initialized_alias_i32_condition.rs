@@ -139,7 +139,35 @@ impl RawCellAddressAliases {
     ) -> Option<bool> {
         let (source, scale) = self.i32_scaled_source_with_context(place, context)?;
         if scale == 0 {
+            return Some(condition.holds(0));
+        }
+        // 奇数倍では下位 32 ビットが 0 になるのは元の値が 0 のときに限る。
+        let zero_test = matches!(
+            condition,
+            I32ValueCondition::EqZero | I32ValueCondition::NeZero
+        );
+        if scale == 1 || (zero_test && scale % 2 == 1) {
+            return self.i32_condition_truth_inner(
+                &source,
+                condition,
+                depth,
+                derive_false,
+                context,
+            );
+        }
+        let bounds = self.i32_bounds_with_context(&source, context);
+        if bounds.min == bounds.max {
+            return Some(condition.holds(bounds.min.wrapping_mul(scale as i32)));
+        }
+        // 積が表現範囲を超えると、正の定数を掛けても符号が反転したり 0 になったりする。
+        if !bounds.scaled_fits(scale) {
             return None;
+        }
+        if bounds.min >= 0 || bounds.max <= 0 || !zero_test {
+            let min = condition.holds(bounds.min);
+            if min == condition.holds(bounds.max) {
+                return Some(min);
+            }
         }
         self.i32_condition_truth_inner(&source, condition, depth, derive_false, context)
     }

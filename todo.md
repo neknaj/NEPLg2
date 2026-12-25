@@ -114,4 +114,6 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - Linux のファイル属性取得とディレクトリ列挙を実装し、WASI と共通の入出力例で検査する。
 - LLVM 版で線形メモリを必要とするプログラムについて、配列長、確保量、範囲検査の上限を同じ設定から決定し、小容量の RAM で検査する。
 - RP2350 の実機で `examples/embedded/rp2350/README.md` の手順に従って起動し、USB CDC-ACM から送った 256 通りの入力への応答を電源再投入の前後で照合する。機種、対象コミット、結果を E09 に記載する。
-- Resource IR の整数比較と範囲検査で、`i32` の加減算と乗算が表現範囲を超える場合を区別する。`argv` のバイト数と要素数の変換を検証する。
+- WASI の `args_get` と `environ_get` に渡すポインタ配列の大きさを Resource IR で検査する。要素数の上限を確認しない乗算を配列の容量の根拠から除き、型検査済みの標準ライブラリと手書きの Resource IR の両方で確認する。
+- WASI と Linux で引数取得の実装を分ける。Linux では `__cli_copy_to_cstr` のエラー型の不一致と、`/proc/self/cmdline` を 64 KiB で打ち切る処理を解消する。
+- セルフホストの検査プログラムをコンパイルする際の時間増加を切り分ける。`numeric_integer.n.md` の単独例と 19 例で確認する。

@@ -31,6 +31,7 @@ struct CliArgSizes:
     argc %i32
     buf_size %i32
 
+//: [各/かく][引数/ひきすう]には NUL [終端/しゅうたん]が[必要/ひつよう]である。[文字列/もじれつ][領域/りょういき]のバイト[数/すう]が[引数/ひきすう]の[個数/こすう]を[下回/したまわ]る[場合/ばあい]はエラーを[返/かえ]す。
 fn cli_args_sizes_result %impure fn MemPtr u8 Result CliArgSizes i32 \meta:
     let meta_raw %i32 mem_ptr_addr meta
     if:
@@ -49,7 +50,7 @@ fn cli_args_sizes_result %impure fn MemPtr u8 Result CliArgSizes i32 \meta:
                     let argc %i32 load_i32 meta_raw
                     let buf_size %i32 load_i32 add meta_raw 4
                     if:
-                        or lt argc 0 lt buf_size 0
+                        or lt argc 0 lt buf_size argc
                         then:
                             Result::Err 1
                         else:
@@ -132,22 +133,12 @@ pub fn cliarg_count_result %impure fn void Result i32 i32 \void:
                     unit
             res
 
-//: cliarg_get_checked: argv[index] を raw argv 境界内で取得する
-//:
-//: 目的:
-//: - `std/env/cliarg` root facade から raw address / out pointer / scratch buffer の責務を分離します。
-//:
-//: 実装(アルゴリズム):
-//: - argc / argv byte size を取得し、argv pointer 配列と argv byte buffer を scratch 領域として確保します。
-//: - out pointer slot を 0 で初期化してから `args_get` を呼び、返された C string pointer が argv byte buffer 内にあることを確認します。
-//: - argv byte buffer の残り長を `cstr_to_str_bounded_result` へ渡し、NUL 終端と UTF-8 を証明してから独立した `str` へコピーします。
-//: - scratch 領域は戻り値の `str` とは独立して、この関数内で必ず解放します。
-//:
-//: 注意(重要):
-//: - idx が範囲外、raw syscall 失敗、scratch 確保失敗、invalid pointer の場合は `None` を返します。
-//:
-//: 計算量:
-//: - O(total_bytes + len(argv[idx]))
+//: ## cliarg_get_checked
+//: [引数/ひきすう]の[添字/そえじ]とポインタ[配列/はいれつ]の[大/おお]きさを[検査/けんさ]し、[指定/してい]した[引数/ひきすう]を `str` に[複製/ふくせい]する。
+//: [各/かく]ポインタは 4 バイトを[占/し]める。[個数/こすう]が 536870911 を[超/こ]えると[配列/はいれつ]のバイト[数/すう]が `i32` の[上限/じょうげん]を[超/こ]えるため、[乗算/じょうざん]の[前/まえ]に `None` を[返/かえ]す。
+//: ポインタの[参照/さんしょう][先/さき]からバッファの[末尾/まつび]までの[範囲/はんい]で NUL [終端/しゅうたん]と UTF-8 の[妥当性/だとうせい]を[検査/けんさ]する。
+//: [取得/しゅとく]または[検査/けんさ]に[失敗/しっぱい]した[場合/ばあい]も[一時/いちじ][領域/りょういき]を[解放/かいほう]する。
+//: [引数/ひきすう][全体/ぜんたい]のバイト[数/すう]を n とすると、[時間/じかん]と[補助/ほじょ][領域/りょういき]は O(n) である。
 pub fn cliarg_get_checked %impure fn i32 Option str \idx:
     match alloc_region<u8> 8:
         Result::Err _:
@@ -161,7 +152,7 @@ pub fn cliarg_get_checked %impure fn i32 Option str \idx:
                     let argc %i32 get sizes "argc"
                     let buf_size %i32 get sizes "buf_size"
                     if:
-                        or lt idx 0 or ge idx argc le buf_size 0
+                        or lt idx 0 or ge idx argc gt argc 536870911
                         then:
                             none
                         else:

@@ -16,6 +16,8 @@ fn i32_scaled_relation_condition_derives_checked_size_non_negative() {
 
     aliases.add_i32_condition(&idx, I32ValueCondition::NonNegative);
     aliases.add_i32_relation(&idx, Lt, &argc);
+    let limit = Place::i32_constant(1 << 29, argc.ty);
+    aliases.add_i32_relation(&argc, Lt, &limit);
     aliases.copy_alias_if_tracked(&argc, &argc_read);
     aliases.add_i32_scale(&argc_read, &size_tmp, 4);
     aliases.copy_alias_if_tracked(&size_tmp, &size_local);
@@ -28,6 +30,119 @@ fn i32_scaled_relation_condition_derives_checked_size_non_negative() {
     assert_eq!(
         aliases.i32_condition_truth(&size_read, I32ValueCondition::Negative),
         Some(false)
+    );
+}
+
+#[test]
+fn unbounded_products_do_not_preserve_sign_or_nonzero() {
+    use I32ValueCondition::{EqZero, NeZero, Negative, NonNegative, Positive};
+    let n = local("n");
+    let bytes = local("bytes");
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.add_i32_condition(&n, Positive);
+    aliases.add_i32_scale(&n, &bytes, 4);
+    for condition in [NonNegative, Positive, Negative, EqZero, NeZero] {
+        assert_eq!(aliases.i32_condition_truth(&bytes, condition), None);
+    }
+
+    let triple = local("triple");
+    aliases.add_i32_scale(&n, &triple, 3);
+    assert_eq!(aliases.i32_condition_truth(&triple, NeZero), Some(true));
+    assert_eq!(aliases.i32_condition_truth(&triple, Positive), None);
+
+    let negative = local("negative");
+    let doubled = local("doubled");
+    aliases.add_i32_condition(&negative, Negative);
+    aliases.add_i32_scale(&negative, &doubled, 2);
+    assert_eq!(aliases.i32_condition_truth(&doubled, Negative), None);
+    let lower = Place::i32_constant(i32::MIN / 2, n.ty);
+    aliases.add_i32_relation(&lower, ResourceI32RelationOp::Le, &negative);
+    assert_eq!(aliases.i32_condition_truth(&doubled, Negative), Some(true));
+}
+
+#[test]
+fn known_products_and_offsets_keep_the_low_32_bits() {
+    use super::initialized_alias_i32_condition_context::I32ConditionQueryContext;
+
+    let n = local("n");
+    let bytes = local("bytes");
+    let incremented = local("incremented");
+    for value in [
+        i32::MIN,
+        i32::MIN / 4 - 1,
+        -1,
+        0,
+        1,
+        i32::MAX / 4,
+        1 << 29,
+        1 << 30,
+        i32::MAX,
+    ] {
+        let mut aliases = RawCellAddressAliases::default();
+        aliases.add_i32_scale(&n, &bytes, 4);
+        aliases.add_i32_offset(&n, &incremented, 1);
+        aliases.set_i32_value(&n, value);
+        let mut context = I32ConditionQueryContext::default();
+        for (target, expected) in [
+            (&bytes, value.wrapping_mul(4)),
+            (&incremented, value.wrapping_add(1)),
+        ] {
+            assert_eq!(aliases.i32_value(target), Some(expected));
+            assert_eq!(
+                aliases.i32_value_with_context(target, &mut context),
+                Some(expected)
+            );
+            for condition in [I32ValueCondition::NonNegative, I32ValueCondition::NeZero] {
+                assert_eq!(
+                    aliases.i32_condition_truth(target, condition),
+                    Some(condition.holds(expected))
+                );
+            }
+        }
+        assert_eq!(
+            aliases.i32_relation_truth(&n, Lt, &incremented),
+            Some(value != i32::MAX)
+        );
+    }
+}
+
+#[test]
+fn byte_copy_needs_a_representable_number_of_bytes() {
+    use super::i32_extent_proof::{
+        copied_element_count_from_byte_count, place_covers_scaled_count,
+    };
+    let n = local("n");
+    let bytes = local("bytes");
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.add_i32_condition(&n, I32ValueCondition::NonNegative);
+    aliases.add_i32_scale(&n, &bytes, 4);
+    assert!(!place_covers_scaled_count(&aliases, &bytes, &n, 4));
+    assert_eq!(
+        copied_element_count_from_byte_count(&aliases, &bytes, 4),
+        None
+    );
+    assert_eq!(
+        copied_element_count_from_byte_count(&aliases, &bytes, 0),
+        None
+    );
+
+    let limit = Place::i32_constant(1 << 29, n.ty);
+    aliases.add_i32_relation(&n, ResourceI32RelationOp::Le, &limit);
+    assert!(!place_covers_scaled_count(&aliases, &bytes, &n, 4));
+    aliases.add_i32_relation(&n, Lt, &limit);
+    assert!(place_covers_scaled_count(&aliases, &bytes, &n, 4));
+    assert_eq!(
+        copied_element_count_from_byte_count(&aliases, &bytes, 4),
+        Some(n.clone())
+    );
+
+    let mut wrapped = RawCellAddressAliases::default();
+    wrapped.add_i32_scale(&n, &bytes, 4);
+    wrapped.set_i32_value(&n, 1 << 30);
+    assert!(!place_covers_scaled_count(&wrapped, &bytes, &n, 4));
+    assert_eq!(
+        copied_element_count_from_byte_count(&wrapped, &bytes, 4),
+        Some(Place::i32_constant(0, n.ty))
     );
 }
 

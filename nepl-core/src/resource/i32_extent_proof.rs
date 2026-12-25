@@ -22,6 +22,13 @@ pub(super) fn scalar_place_covers_count(
             == Some(true)
 }
 
+/// 要素数をバイト数に変換するときは、アドレスの一致に加えて積の表現範囲を検査する。
+/// 例えば 2^30 個の 4 バイト要素を複製するのに、0 バイトのコピーでは足りない。
+fn count_fits_stride(aliases: &RawCellAddressAliases, count: &Place, stride: usize) -> bool {
+    let bounds = aliases.i32_bounds_with_context(count, &mut Default::default());
+    bounds.min >= 0 && bounds.min <= bounds.max && bounds.scaled_fits(stride)
+}
+
 pub(super) fn place_covers_scaled_count(
     raw_aliases: &RawCellAddressAliases,
     available: &Place,
@@ -30,6 +37,9 @@ pub(super) fn place_covers_scaled_count(
 ) -> bool {
     if stride == 1 {
         return scalar_place_covers_count(raw_aliases, available, required_count);
+    }
+    if stride == 0 || !count_fits_stride(raw_aliases, required_count, stride) {
+        return false;
     }
     let required_count = raw_aliases.canonicalize_scalar(required_count);
     if raw_aliases
@@ -50,11 +60,14 @@ pub(super) fn copied_element_count_from_byte_count(
     count: &Place,
     stride: usize,
 ) -> Option<Place> {
+    if stride == 0 {
+        return None;
+    }
     if stride == 1 {
         return Some(raw_aliases.canonicalize_scalar(count));
     }
     if let Some((source, scale)) = raw_aliases.i32_scaled_source(count) {
-        if scale == stride {
+        if scale == stride && count_fits_stride(raw_aliases, &source, stride) {
             return Some(source);
         }
     }
