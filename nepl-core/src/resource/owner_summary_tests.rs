@@ -16,13 +16,62 @@ use super::super::model::I32ValueCondition;
 use super::super::summary::OwnerProjectionReturnOwner;
 use super::{
     compute_owner_return_summaries_for_root_for_test,
-    compute_owner_return_summaries_with_recomputations,
+    compute_owner_return_summaries_with_recomputations, function_owner_return_summary,
+    update_owner_return_summary_with_index, SummaryNameIndex,
 };
 
 fn stdlib_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("stdlib")
+}
+
+#[test]
+fn recursive_index_arithmetic_does_not_extend_owner_paths() {
+    let source = r#"
+#entry main
+#indent 4
+#target wasm
+#import "neplg2/core/syntax/lexer/byte" as *
+
+fn main %fn void i32 \void:
+    lex_skip_trivia "  //ok\n  a" 10 0
+
+"#;
+    let mut loader = Loader::new(stdlib_root());
+    let loaded = loader
+        .load_inline(
+            stdlib_root().join("recursive_index.nepl"),
+            source.to_string(),
+        )
+        .unwrap();
+    let checked = crate::typecheck::typecheck(
+        &loaded.module,
+        CompileTarget::Wasm,
+        BuildProfile::Release,
+        Some(&loaded.source_map),
+    );
+    let mut types = checked.types;
+    let mono = crate::monomorphize::monomorphize(&mut types, checked.module.unwrap());
+    let resource = lower_hir_module(&mono.module, &types);
+    let skip = resource
+        .functions
+        .iter()
+        .find(|function| function.origin_name == "lex_skip_trivia")
+        .unwrap();
+    let mut summaries = Vec::new();
+    let mut names = SummaryNameIndex::from_entries(&summaries);
+    // 直接返す引数と再帰経路を順に伝播させ、同じ入力に対する再計算で収束を確認する。
+    for _ in 0..3 {
+        let index = names.as_summary_index(&summaries);
+        let (summary, _, _) = function_owner_return_summary(skip, &types, &index);
+        assert!(summary.projection_markers.is_empty(), "{summary:#?}");
+        if !update_owner_return_summary_with_index(&mut summaries, &mut names, summary) {
+            assert_eq!(summaries[0].parameter_indices, [2]);
+            return;
+        }
+    }
+    panic!("recursive index did not converge: {summaries:#?}");
 }
 
 #[test]

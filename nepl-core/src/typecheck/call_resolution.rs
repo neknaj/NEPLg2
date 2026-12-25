@@ -411,7 +411,7 @@ impl<'a> BlockChecker<'a> {
         if !entry.type_args.is_empty() {
             return false;
         }
-        self.env.lookup_all_callables(name).len() > 1
+        self.env.has_overloads(name)
     }
 
     pub(super) fn function_signature_for_entry(

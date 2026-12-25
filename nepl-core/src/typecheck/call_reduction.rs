@@ -175,8 +175,7 @@ impl<'a> BlockChecker<'a> {
             let available_args = stack.len().saturating_sub(func_pos + 1);
             let chosen_callable = match &stack[func_pos].expr.kind {
                 HirExprKind::Var(name)
-                    if stack[func_pos].type_args.is_empty()
-                        && self.env.lookup_all_callables(name).len() > 1 =>
+                    if stack[func_pos].type_args.is_empty() && self.env.has_overloads(name) =>
                 {
                     self.choose_callable_type_by_available_arity(name, available_args)
                 }

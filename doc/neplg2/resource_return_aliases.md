@@ -26,6 +26,10 @@
 
 [回帰テスト](../../nepl-core/src/resource/initialized_alias_flow_tests.rs)は経路の順序、異なる引数、新たな確保、バリアント、再帰的なオフセット、一時変数の番号の衝突を扱う。解析が上限を超えた場合は `resource.raw.alias_limit` で処理を中断する。
 
+[所有権の要約](../../nepl-core/src/resource/owner_summary_record.rs)は、アドレスにオフセットを加えただけの位置に `NoFreeObligation` を記録しない。例えば [lex_skip_trivia](../../stdlib/neplg2/core/syntax/lexer/byte.nepl) は、空白を読むと `add idx 1` を次の開始位置として再帰する。Resource IR は `i32` をアドレスとして使う場合にも対応するため、加算を `StorageOffset(1)` として追跡する。これを戻り値の構成要素として呼び出し元で復元すると、同じ加算が再帰のたびに連結され、要約が収束しない。
+
+`StorageOffset(1), Deref` は実際に参照した位置を表す。この経路や構造体のフィールドには、解放義務がないという事実を保持する。所有者自体の移動や、解放済みの可能性を表す経路にも従来の追跡を適用する。[射影の区別](../../nepl-core/src/resource/owner_summary_record.rs)と[字句解析器の再帰](../../nepl-core/src/resource/owner_summary_tests.rs)を検査し、収束しない場合もテストが有限回で終了するようにした。
+
 ## ポインタを格納した領域とその参照先
 
 [呼び出し先の要約](../../nepl-core/src/resource/initialized_summary_build.rs)は、親に当たる領域から順に初期化の事実を適用する。例えば `*header = data` と `*data = 31` を実行する関数では、`header` を返すと呼び出し元で `**header` を読める。親への書き込みは古い参照先の情報を消去するため、`**header` を先に復元すると、初期化済みの値を失う。書き込みの順序が逆でも、両方の書き込みが成立した経路では同じ結果を得る。内側の書き込みを省いた場合は読み出しを拒否する。

@@ -34,15 +34,9 @@ pub(super) fn check_shadow(
     let names = imports.unqualified_lookup_names(id.span.file_id.0, &id.name);
     let mut outer = None;
     for (depth, scope) in env.scopes.iter().rev().enumerate() {
-        for binding in scope
-            .values
-            .iter()
-            .rev()
-            .chain(scope.callables.iter().rev())
-        {
+        for binding in scope.shadow_candidates(&names) {
             if !binding.defined
                 || binding.span == id.span
-                || !names.contains(&binding.name)
                 || !super::name_lookup::visible_unqualified(imports, id, binding)
             {
                 continue;

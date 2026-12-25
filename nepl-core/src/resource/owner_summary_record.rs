@@ -153,6 +153,11 @@ pub(super) fn record_projection_marker(
     suffix: Vec<PlaceProjection>,
     ty: TypeId,
 ) {
+    // アドレスにオフセットを加えただけでは、指示先の値は確定しない。
+    // 末尾のオフセットを記録すると、再帰呼び出しごとに同じ加算が連結される。
+    if matches!(suffix.last(), Some(PlaceProjection::StorageOffset(_))) {
+        return;
+    }
     if !projection_markers
         .iter()
         .any(|marker| marker.suffix == suffix && marker.ty == ty)
@@ -261,12 +266,37 @@ mod tests {
 
     use crate::types::TypeId;
 
-    use super::super::model::{Place, PlaceProjection, StorageId};
+    use super::super::model::{Place, PlaceProjection, ResourceOffset, StorageId};
     use super::super::summary::{OwnerExtentSummary, OwnerProjectionSource};
     use super::{
-        record_projection_maybe_owner_return, record_projection_owner_return,
-        OwnerParameterStorageSource, OwnerProjectionReturnRecorder, OwnerProjectionSourceRecorder,
+        record_projection_marker, record_projection_maybe_owner_return,
+        record_projection_owner_return, OwnerParameterStorageSource, OwnerProjectionReturnRecorder,
+        OwnerProjectionSourceRecorder,
     };
+
+    #[test]
+    fn projection_markers_distinguish_addresses_from_pointees() {
+        let mut markers = Vec::new();
+        let offset = PlaceProjection::StorageOffset(ResourceOffset::Known(1));
+        let field = PlaceProjection::Field {
+            index: 0,
+            offset_bytes: 0,
+        };
+        let cell = vec![offset.clone(), PlaceProjection::Deref];
+        for prefix in [vec![], vec![field.clone()], cell.clone()] {
+            let mut address = prefix;
+            address.push(offset.clone());
+            record_projection_marker(&mut markers, address, TypeId(1));
+        }
+        assert!(markers.is_empty());
+
+        record_projection_marker(&mut markers, vec![field.clone()], TypeId(1));
+        record_projection_marker(&mut markers, cell.clone(), TypeId(1));
+        record_projection_marker(&mut markers, cell.clone(), TypeId(1));
+        assert_eq!(markers.len(), 2);
+        assert_eq!(markers[0].suffix, [field]);
+        assert_eq!(markers[1].suffix, cell);
+    }
 
     #[test]
     fn projection_return_records_preserve_first_seen_order_and_merge_duplicates() {

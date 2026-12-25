@@ -39,8 +39,12 @@ impl<'a> BlockChecker<'a> {
         let mut bindings = Vec::new();
         for (target_file, target_name) in lookup_targets {
             let global = self.env.scopes.first()?;
-            for binding in global.values.iter().chain(&global.callables)
-                .filter(|binding| binding.defined && binding.name == target_name)
+            for binding in global
+                .values
+                .iter()
+                .filter(|value| value.name == target_name)
+                .chain(global.callables_named(&target_name))
+                .filter(|binding| binding.defined)
             {
                 if binding.span.file_id.0 != target_file {
                     continue;
@@ -84,10 +88,9 @@ impl<'a> BlockChecker<'a> {
                 for binding in scope
                     .values
                     .iter()
-                    .chain(scope.callables.iter())
-                    .filter(|b| {
-                        b.name == *name && b.defined && self.binding_is_visible_unqualified(id, b)
-                    })
+                    .filter(|b| b.name == *name)
+                    .chain(scope.callables_named(name))
+                    .filter(|b| b.defined && self.binding_is_visible_unqualified(id, b))
                 {
                     if self.binding_is_local_to_lookup_file(id, binding) {
                         local_items.push(binding);
@@ -112,9 +115,10 @@ impl<'a> BlockChecker<'a> {
             let mut local_items = Vec::new();
             let mut import_items = Vec::new();
             for name in &names {
-                for binding in scope.callables.iter().filter(|b| {
-                    b.name == *name && b.defined && self.binding_is_visible_unqualified(id, b)
-                }) {
+                for binding in scope
+                    .callables_named(name)
+                    .filter(|b| b.defined && self.binding_is_visible_unqualified(id, b))
+                {
                     if self.binding_is_local_to_lookup_file(id, binding) {
                         local_items.push(binding);
                     } else {
@@ -144,9 +148,11 @@ impl<'a> BlockChecker<'a> {
         for scope in self.env.scopes.iter().rev() {
             let mut imported = None;
             for name in &names {
-                if let Some(binding) = scope.callables.iter().rev().find(|b| {
-                    b.name == *name && b.defined && self.binding_is_visible_unqualified(id, b)
-                }) {
+                if let Some(binding) = scope
+                    .callables_named(name)
+                    .rev()
+                    .find(|b| b.defined && self.binding_is_visible_unqualified(id, b))
+                {
                     if self.binding_is_local_to_lookup_file(id, binding) {
                         return Some(binding);
                     }

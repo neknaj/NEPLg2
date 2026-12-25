@@ -1192,7 +1192,7 @@ pub(super) fn build_typed_public_surface_table_excluding_files(
     let mut entries = Vec::new();
     let mut semantic_trait_names = BTreeMap::new();
     if let Some(global_scope) = env.scopes.first() {
-        for binding in global_scope.callables.iter().filter(|binding| {
+        for binding in global_scope.callables().iter().filter(|binding| {
             binding.defined
                 && binding.visibility == Visibility::Pub
                 && !excluded_files.contains(&binding.span.file_id.0)

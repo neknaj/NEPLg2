@@ -1,0 +1,82 @@
+use super::*;
+use crate::span::FileId;
+
+fn function(name: &str, ty: TypeId, file: u32, start: u32) -> Binding {
+    Binding {
+        name: String::from(name),
+        ty,
+        visibility: Visibility::Pub,
+        mutable: false,
+        no_shadow: false,
+        defined: true,
+        span: Span::new(FileId(file), start, start + 1),
+        kind: BindingKind::Func {
+            def_id: None,
+            symbol: String::from(name),
+            effect: Effect::Pure,
+            arity: 1,
+            builtin: None,
+            field_accessor: None,
+            type_param_bounds: BoundEnv::new(),
+            inherited_type_args: Vec::new(),
+        },
+    }
+}
+
+fn positions(env: &Env, name: &str) -> Vec<u32> {
+    env.lookup_all_callables(name)
+        .iter()
+        .map(|b| b.span.start)
+        .collect()
+}
+
+#[test]
+fn replacing_a_declaration_keeps_other_files_and_signatures_in_order() {
+    let mut types = TypeCtx::new();
+    let a = types.function(vec![], vec![types.i32()], types.i32(), Effect::Pure);
+    let b = types.function(vec![], vec![types.unit()], types.i32(), Effect::Pure);
+    let mut env = Env::new();
+    env.insert_global(function("get", a, 1, 10));
+    env.insert_global(function("len", a, 1, 20));
+    env.insert_global(function("get", b, 1, 30));
+    env.insert_global(function("get", a, 2, 40));
+    let replacement = function("get", a, 1, 50);
+    env.remove_duplicate_func_in_file("get", a, &BoundEnv::new(), replacement.span, &types);
+    assert!(env.qualify_same_signature_func_symbols("get", a, &types));
+    env.insert_global(replacement);
+    assert_eq!(positions(&env, "get"), [30, 40, 50]);
+    assert_eq!(positions(&env, "len"), [20]);
+    assert!(positions(&env, "missing").is_empty());
+    assert_eq!(env.lookup_any_defined("get").unwrap().span.start, 50);
+    assert_eq!(env.lookup_all_callables_by_symbol("get").len(), 2);
+
+    let names = [String::from("get"), String::from("len")];
+    let shadowed: Vec<_> = env.scopes[0]
+        .shadow_candidates(&names)
+        .map(|binding| binding.span.start)
+        .collect();
+    assert_eq!(shadowed, [50, 40, 30, 20]);
+}
+
+#[test]
+fn callable_lookup_respects_local_scopes_and_ignores_placeholders() {
+    let mut types = TypeCtx::new();
+    let ty = types.function(vec![], vec![types.i32()], types.i32(), Effect::Pure);
+    let mut env = Env::new();
+    env.insert_global(function("f", ty, 1, 10));
+    env.push_scope();
+    let mut placeholder = function("f", ty, 1, 20);
+    placeholder.defined = false;
+    env.insert_local(placeholder).unwrap();
+    assert!(!env.has_overloads("f"));
+    assert_eq!(env.lookup_any_defined("f").unwrap().span.start, 10);
+    env.insert_local(function("f", ty, 1, 30)).unwrap();
+    assert!(env.has_overloads("f"));
+    assert_eq!(positions(&env, "f"), [30, 10]);
+    let current = env.lookup_all_any_defined("f");
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0].span.start, 30);
+    env.pop_scope();
+    assert_eq!(positions(&env, "f"), [10]);
+    assert!(!env.has_overloads("f"));
+}

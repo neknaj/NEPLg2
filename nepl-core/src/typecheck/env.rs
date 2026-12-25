@@ -1,3 +1,4 @@
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -115,7 +116,68 @@ pub(super) struct Scope {
     /// An initializer can read the preceding binding of its own name.
     pub(super) initializing: Option<Span>,
     pub(super) values: Vec<Binding>,
-    pub(super) callables: Vec<Binding>,
+    callables: Vec<Binding>,
+    /// 同名の関数の宣言位置を登録順に保持する。可視性と型制約は検索時に判定する。
+    callable_indices: BTreeMap<String, Vec<usize>>,
+}
+
+impl Scope {
+    fn push_callable(&mut self, binding: Binding) {
+        self.callable_indices
+            .entry(binding.name.clone())
+            .or_default()
+            .push(self.callables.len());
+        self.callables.push(binding);
+    }
+
+    fn remove_callables(&mut self, name: &str, matches: impl Fn(&Binding) -> bool) {
+        if !self.callables_named(name).any(&matches) {
+            return;
+        }
+        self.callables.retain(|b| b.name != name || !matches(b));
+        // 同名の定義を置換すると、後続の異なる名前の位置も変わる。
+        self.callable_indices.clear();
+        for (i, binding) in self.callables.iter().enumerate() {
+            self.callable_indices
+                .entry(binding.name.clone())
+                .or_default()
+                .push(i);
+        }
+    }
+
+    pub(super) fn callables(&self) -> &[Binding] {
+        &self.callables
+    }
+
+    pub(super) fn callables_named(&self, name: &str) -> impl DoubleEndedIterator<Item = &Binding> {
+        self.callable_indices
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(|&i| &self.callables[i])
+    }
+
+    /// 別名で取り込んだ複数の候補も、元の宣言順で照合する。
+    pub(super) fn shadow_candidates<'a>(
+        &'a self,
+        names: &'a [String],
+    ) -> impl Iterator<Item = &'a Binding> {
+        let mut indices = names
+            .iter()
+            .filter_map(|name| self.callable_indices.get(name))
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>();
+        if names.len() > 1 {
+            indices.sort_unstable();
+            indices.dedup();
+        }
+        self.values
+            .iter()
+            .rev()
+            .filter(|b| names.contains(&b.name))
+            .chain(indices.into_iter().rev().map(|i| &self.callables[i]))
+    }
 }
 
 #[derive(Debug)]
@@ -142,7 +204,7 @@ impl Env {
         if binding.kind.is_var() {
             scope.values.push(binding);
         } else {
-            scope.callables.push(binding);
+            scope.push_callable(binding);
         }
     }
 
@@ -161,11 +223,10 @@ impl Env {
         ctx: &TypeCtx,
     ) {
         if let Some(scope) = self.scopes.first_mut() {
-            scope.callables.retain(|b| {
-                if b.name != name || b.span.file_id != span.file_id || !b.kind.is_callable() {
-                    return true;
-                }
-                !same_callable_signature_and_bounds(ctx, b, ty, type_param_bounds)
+            scope.remove_callables(name, |b| {
+                b.span.file_id == span.file_id
+                    && b.kind.is_callable()
+                    && same_callable_signature_and_bounds(ctx, b, ty, type_param_bounds)
             });
         }
     }
@@ -180,9 +241,11 @@ impl Env {
             return false;
         };
         let mut found = false;
-        for binding in scope.callables.iter_mut().filter(|b| {
-            b.name == name && b.kind.is_callable() && same_function_signature(ctx, b.ty, ty)
-        }) {
+        for &i in scope.callable_indices.get(name).into_iter().flatten() {
+            let binding = &mut scope.callables[i];
+            if !binding.kind.is_callable() || !same_function_signature(ctx, binding.ty, ty) {
+                continue;
+            }
             found = true;
             if let BindingKind::Func {
                 symbol, builtin, ..
@@ -222,7 +285,7 @@ impl Env {
                 if has_value {
                     return Err(());
                 }
-                scope.callables.push(binding);
+                scope.push_callable(binding);
             }
         }
         Ok(())
@@ -255,13 +318,7 @@ impl Env {
                 .iter()
                 .rev()
                 .find(|b| b.name == name && b.defined)
-                .or_else(|| {
-                    scope
-                        .callables
-                        .iter()
-                        .rev()
-                        .find(|b| b.name == name && b.defined)
-                })
+                .or_else(|| scope.callables_named(name).rev().find(|b| b.defined))
             {
                 return Some(b);
             }
@@ -276,12 +333,7 @@ impl Env {
                 .iter()
                 .filter(|b| b.name == name && b.defined)
                 .collect();
-            items.extend(
-                scope
-                    .callables
-                    .iter()
-                    .filter(|b| b.name == name && b.defined),
-            );
+            items.extend(scope.callables_named(name).filter(|b| b.defined));
             if !items.is_empty() {
                 return items;
             }
@@ -310,18 +362,23 @@ impl Env {
         None
     }
 
+    pub(super) fn has_overloads(&self, name: &str) -> bool {
+        self.scopes
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.callables_named(name))
+            .filter(|b| b.defined)
+            .nth(1)
+            .is_some()
+    }
+
     pub(super) fn lookup_all_callables(&self, name: &str) -> Vec<&Binding> {
-        let mut items = Vec::new();
-        for scope in self.scopes.iter().rev() {
-            for b in scope
-                .callables
-                .iter()
-                .filter(|b| b.name == name && b.defined)
-            {
-                items.push(b);
-            }
-        }
-        items
+        self.scopes
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.callables_named(name))
+            .filter(|b| b.defined)
+            .collect()
     }
 
     pub(super) fn lookup_all_callables_by_symbol(&self, symbol: &str) -> Vec<&Binding> {
@@ -343,10 +400,9 @@ impl Env {
     pub(super) fn lookup_callable_defined_at(&self, name: &str, span: Span) -> Option<&Binding> {
         for scope in self.scopes.iter().rev() {
             if let Some(binding) = scope
-                .callables
-                .iter()
+                .callables_named(name)
                 .rev()
-                .find(|b| b.name == name && b.defined && b.span == span)
+                .find(|b| b.defined && b.span == span)
             {
                 return Some(binding);
             }
@@ -423,3 +479,7 @@ pub(super) fn same_callable_signature_and_bounds(
 
     binding_bounds.signature_equivalent(ctx, &binding_type_params, type_param_bounds, &type_params)
 }
+
+#[cfg(test)]
+#[path = "env_tests.rs"]
+mod tests;

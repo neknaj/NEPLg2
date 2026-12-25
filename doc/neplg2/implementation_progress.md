@@ -89,7 +89,7 @@
 | D02 | 検証済み | タプルの一要素を移動してもほかの要素を利用できる。 | `d522df091`。[nepl-core/tests/resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で別要素の利用を確認し、resource_ir_rejects_a_second_move_from_the_same_tuple_field で同一要素の再利用を拒否した。 |
 | D03 | 検証済み | 分岐の合流点で、全経路に共通するアドレスだけを初期化の根拠に使う。 | [分岐と呼び出しの検査](resource_return_aliases.md)で、二つの引数からの選択、引数と新規領域からの選択、列挙型のペイロードを区別した。[解放の検査](../../nepl-core/src/resource/initialized_path_state_tests.rs)では、別名を介して到達する範囲を無効化する。 |
 | D04 | 検証済み | 呼び出し先が初期化する範囲を戻り値の分岐に対応させる。 | [バリアント別の検査](../../nepl-core/tests/resource_ir/variant_paths.rs)で、同じバリアントを返す経路に共通する初期化を検査した。[参照先の復元](resource_return_aliases.md)では、親と子を初期化する順序、領域の部分的な重なり、実際の読み込み量と読み出す型の幅を区別した。 |
-| D05 | 一部対応 | 再帰する戻り値の別名を有限回で要約し、上限超過を診断する。 | [別名の要約](resource_return_aliases.md)で引数と戻り値に共通する経路をまとめ、呼び出し先の一時変数を除いた。`StreamWriter` の整数出力で再計算が収束した。上限超過時は `resource.raw.alias_limit` を返す。他の要約の停止条件を調べる。 |
+| D05 | 一部対応 | 再帰する戻り値の別名を有限回で要約し、上限超過を診断する。 | [別名の要約](resource_return_aliases.md)で引数と戻り値に共通する経路をまとめ、呼び出し先の一時変数を除いた。`StreamWriter` の整数出力と `lex_skip_trivia` の再計算が収束した。別名の上限超過時は `resource.raw.alias_limit` を返す。他の要約の停止条件を調べる。 |
 | D06 | 検証済み | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で実際の非 Copy 要素の移動、再初期化、解放を照合した。[move_check.n.md](../../tests/compiler/move_check.n.md) で分岐後の診断を区別し、[region_release.n.md](../../tests/compiler/region_release.n.md) で最後の読み出し後の解放だけを受理した。 [戻り値](../../tests/compiler/borrow_return_paths.n.md)、[再借用](../../tests/compiler/borrow_reborrow.n.md)、[親の参照](../../tests/compiler/borrow_parent.n.md)、[ループ](../../tests/compiler/borrow_loop.n.md)の 44 例で参照を利用できる範囲を照合した。 [フィールドに保存した参照](../../tests/compiler/field_escape.n.md)の 22 例は、再借用、関数の引数への書き込み、交換後の参照先を含む。 |
 | D07 | 検証済み | Rust 版が線型値の未処理、上書き、二重使用を検出し、関数や複合型を介した引き渡しを受理する。 | [線型型](linear_types.md)の[共通入力](../../tests/compiler/linear.n.md)のうち正常終了 21 例と拒否 32 例を両バックエンドに適用した。正常終了時の戻り値の比較を含む 127 件が通過した。 |
 
@@ -97,7 +97,7 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| E01 | 一部対応 | 通常のプログラムの初回コンパイルを 500 ms 未満にする。 | Web 版の新規セッションで各 3 回コンパイルした。中央値は `str_slice` が 1,738 ms から 1,223 ms、`json_escape` が 2,576 ms から 2,367 ms に変化した。JSON の測定範囲は重なる。初期化の要約に要する時間をさらに調べる。 |
+| E01 | 一部対応 | 通常のプログラムの初回コンパイルを 500 ms 未満にする。 | Web 版の初回コンパイルの中央値は `str_slice` が 1,223 ms、`json_escape` が 2,367 ms だった。ネイティブ版のセルフホスト検査プログラムでは、[関数名の索引](../../nepl-core/src/typecheck/env.rs)の導入前後で型検査が 17.18 秒から 3.77 秒になった。各 1 回の測定で、生成した Wasm は一致した。 |
 | E02 | 一部対応 | 同一セッションの最小編集を 10 ms 未満にする。 | レビューでは演算単体で 5.22 ms、core/math で 72.14 ms。同じ本文の再取得を除き、読み込みと型検査を減らす。 |
 | E03 | 未判定 | 公開オーバーロードの追加時に .neplmeta の候補を再計算する。 | [doc/neplg2/compiler_performance_cache_design.md](../../doc/neplg2/compiler_performance_cache_design.md) に沿い、非公開関数の編集と区別して、キャッシュなしの選択と比較する。 |
 | E04 | 未判定 | 本体、依存する要約、検査規則の変更で .neplproof を無効化する。 | ResourceSummaryProofArtifactHeader とキャッシュを使わない診断の一致を調べる。 |
