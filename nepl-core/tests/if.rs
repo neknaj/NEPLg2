@@ -826,3 +826,28 @@ fn main <()->i32> ():
     let v = run_main_i32(src);
     assert_eq!(v, 2);
 }
+
+#[test]
+fn if_inline_borrow_belongs_to_the_inner_call() {
+    let src = r#"
+#entry main
+#indent 4
+#target core
+#import "core/math/i32/compare" as *
+
+fn choose %fn &i32 fn i32 fn i32 i32 \item\lhs\rhs:
+    *item
+
+fn inspect %fn &i32 fn i32 fn i32 unit \item\lhs\rhs:
+    unit
+
+fn main %fn void i32 \void:
+    let x 7
+    let y 5
+    let first if true then choose &x 1 2 else 4
+    let second if false choose &x 1 2 choose &y 3 4
+    if true then inspect &x 1 2 else unit
+    if eq second 5 then choose &first second 0 else 4
+"#;
+    assert_eq!(run_main_i32(src), 7);
+}

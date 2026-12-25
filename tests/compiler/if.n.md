@@ -1188,7 +1188,7 @@ fn main %fn void i32 \void:
 ## if_then_semicolon_turns_branch_into_unit_compile_fail
 
 neplg2:test[compile_fail]
-diag_codes: type.annotation.mismatch, type.return.mismatch
+diag_code: type.annotation.mismatch
 ```neplg2
 #entry main
 #indent 4
@@ -1203,4 +1203,43 @@ fn main %fn void i32 \void:
         else:
             0
     v
+```
+
+## then 節の末尾の式を分岐の値とする
+
+neplg2:test
+ret: 3
+```neplg2
+#entry main
+#indent 4
+#target core
+#import "core/math" as *
+
+fn main %fn void i32 \void:
+    let v %i32 if:
+        true
+        then:
+            add 1 2
+        else:
+            0
+    v
+```
+
+## 借用式を含む呼び出しの戻り値から分岐の型を推論する
+
+neplg2:test
+ret: 16
+```neplg2
+#entry main
+#indent 4
+#target core
+#import "core/math/i32/arith" as *
+
+fn scale %fn &i32 fn i32 fn i32 i32 \value\factor\offset:
+    add mul *value factor offset
+
+fn main %fn void i32 \void:
+    let input 3
+    let result if true then scale &input 5 1 else 0
+    result
 ```

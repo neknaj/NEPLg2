@@ -2,7 +2,6 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use crate::ast::Effect;
-use crate::hir::HirExprKind;
 use crate::types::{TypeId, TypeKind};
 
 use super::env::{Binding, BindingKind};
@@ -11,45 +10,42 @@ use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
 
 impl<'a> BlockChecker<'a> {
+    /// 前置記法の引数は、まだ適用していない最も内側の呼び出しに属する。
+    /// その呼び出しの引数がそろうまで、外側からは式全体が一つの引数に見える。
+    fn pending_consumer(
+        &mut self,
+        stack: &[StackEntry],
+        inner_pos: usize,
+        min_func_pos: usize,
+    ) -> Option<usize> {
+        (min_func_pos..inner_pos).rev().find(|&i| {
+            self.is_unresolved_overloaded_callable_entry(&stack[i])
+                || self.stack_entry_is_open_call(&stack[i])
+        })
+    }
+
     pub(super) fn find_outer_function_consumer(
         &mut self,
         stack: &[StackEntry],
         inner_pos: usize,
         min_func_pos: usize,
     ) -> Option<usize> {
-        for j in (min_func_pos..inner_pos).rev() {
-            if self.is_unresolved_overloaded_callable_entry(&stack[j]) {
-                if self.unresolved_overload_has_function_param_at(stack, j, inner_pos) {
-                    return Some(j);
-                }
-                continue;
-            }
-            if !stack[j].auto_call {
-                continue;
-            }
-            let Some((params, _result, _effect)) = self.function_signature_for_entry(&stack[j])
-            else {
-                continue;
-            };
-            let arity = params.len();
-            if stack.len() < j + 1 + arity {
-                continue;
-            }
-            if inner_pos < j + 1 {
-                continue;
-            }
-            let user_arg_idx = inner_pos - (j + 1);
-            if user_arg_idx >= arity {
-                continue;
-            }
-            let pty = self.ctx.resolve_id(params[user_arg_idx]);
-            if matches!(self.ctx.get(pty), TypeKind::Function { .. }) {
-                return self.expects_function_value(
-                    core::iter::once(stack[inner_pos].ty), Some(pty),
-                ).then_some(j);
-            }
+        let j = self.pending_consumer(stack, inner_pos, min_func_pos)?;
+        if self.is_unresolved_overloaded_callable_entry(&stack[j]) {
+            return self
+                .unresolved_overload_has_function_param_at(stack, j, inner_pos)
+                .then_some(j);
         }
-        None
+        let (params, _, _) = self.function_signature_for_entry(&stack[j])?;
+        if stack.len() < j + 1 + params.len() {
+            return None;
+        }
+        let pty = self.ctx.resolve_id(*params.get(inner_pos - j - 1)?);
+        if !matches!(self.ctx.get_ref(pty), TypeKind::Function { .. }) {
+            return None;
+        }
+        self.expects_function_value(core::iter::once(stack[inner_pos].ty), Some(pty))
+            .then_some(j)
     }
 
     fn unresolved_overload_has_function_param_at(
@@ -219,77 +215,30 @@ impl<'a> BlockChecker<'a> {
                 }
             }
         }
-        for j in (min_func_pos..inner_pos).rev() {
-            if self.is_unresolved_overloaded_callable_entry(&stack[j]) {
-                if inner_pos < j + 1 {
-                    continue;
-                }
-                let user_arg_idx = inner_pos - (j + 1);
-                let expected_result = expected
-                    .filter(|expectation| expectation.base_depth() == j)
-                    .map(|expectation| expectation.target());
-                return self.overloaded_argument_expectation(&stack[j], user_arg_idx, expected_result);
-            }
-            if !stack[j].auto_call {
-                continue;
-            }
-            let Some((params, result, _effect)) = self.function_signature_for_entry(&stack[j])
-            else {
-                continue;
-            };
-            let arity = params.len();
-            if stack.len() < j + 1 + arity {
-                continue;
-            }
-            if inner_pos < j + 1 {
-                continue;
-            }
-            let user_arg_idx = inner_pos - (j + 1);
-            if user_arg_idx >= arity {
-                continue;
-            }
-            if self.has_unresolved_callable_between(stack, j + 1, inner_pos) {
-                continue;
-            }
-            let consume_unit_sugar = arity == 0
-                && stack
-                    .get(j + 1)
-                    .map(|entry| matches!(entry.expr.kind, HirExprKind::Unit))
-                    .unwrap_or(false);
-            let args_to_take = arity + if consume_unit_sugar { 1 } else { 0 };
-            // The expected type attached to the complete outer call can refine
-            // generic return variables before we ask that same call for the
-            // expected type of the inner argument currently being reduced. A
-            // failed speculative unification must be rolled back so an
-            // unrelated outer call cannot leave partial type bindings behind.
-            if let Some(expectation) = expected.and_then(|expectation| {
-                expectation.call_result_expectation_after_args(
-                    stack.len().saturating_sub(inner_args_to_take),
-                    args_to_take,
-                )
-            }) {
-                let checkpoint = self.ctx.checkpoint();
-                if self.ctx.unify(result, expectation.target()).is_ok() {
-                    self.ctx.commit(checkpoint);
-                } else {
-                    self.ctx.rollback(checkpoint);
-                }
-            }
-            // Slots after the current argument may still be arguments to the
-            // nested callable being reduced, not siblings of the outer call.
-            // Only earlier outer arguments are known to be complete here.
-            for k in 0..user_arg_idx {
-                let outer_arg_pos = j + 1 + k;
-                if outer_arg_pos >= stack.len() {
-                    continue;
-                }
-                let pty = params[k];
-                let aty = stack[outer_arg_pos].ty;
-                self.constrain_from_known_argument(aty, pty);
-            }
-            return Some(self.ctx.resolve_id(params[user_arg_idx]));
+        let j = self.pending_consumer(stack, inner_pos, min_func_pos)?;
+        let user_arg_idx = inner_pos - j - 1;
+        let expected_result = expected
+            .filter(|expectation| expectation.base_depth() == j)
+            .map(|expectation| expectation.target());
+        if self.is_unresolved_overloaded_callable_entry(&stack[j]) {
+            return self.overloaded_argument_expectation(&stack[j], user_arg_idx, expected_result);
         }
-        None
+        let (params, result, _) = self.function_signature_for_entry(&stack[j])?;
+        let parameter = *params.get(user_arg_idx)?;
+        // 結果の期待型は呼び出し全体が完成する時点で適用する。
+        // 先頭の引数には後続の引数を読む前から仮引数の型を使える。
+        if let Some(expectation) = expected.and_then(|expectation| {
+            expectation.call_result_expectation_after_args(
+                stack.len().saturating_sub(inner_args_to_take),
+                params.len(),
+            )
+        }) {
+            self.constrain_from_known_argument(result, expectation.target());
+        }
+        for (arg, &param) in stack[j + 1..inner_pos].iter().zip(&params) {
+            self.constrain_from_known_argument(arg.ty, param);
+        }
+        Some(self.ctx.resolve_id(parameter))
     }
 
     pub(super) fn infer_expected_from_outer_consumer_next_arg(
@@ -298,45 +247,7 @@ impl<'a> BlockChecker<'a> {
         inner_pos: usize,
         min_func_pos: usize,
     ) -> Option<TypeId> {
-        for j in (min_func_pos..inner_pos).rev() {
-            if self.is_unresolved_overloaded_callable_entry(&stack[j]) {
-                if inner_pos < j + 1 {
-                    continue;
-                }
-                let user_arg_idx = inner_pos - (j + 1);
-                return self.overloaded_argument_expectation(&stack[j], user_arg_idx, None);
-            }
-            if !stack[j].auto_call {
-                continue;
-            }
-            let Some((params, _result, _effect)) = self.function_signature_for_entry(&stack[j])
-            else {
-                continue;
-            };
-            let arity = params.len();
-            if inner_pos < j + 1 {
-                continue;
-            }
-            let provided_user_args = inner_pos - (j + 1);
-            if provided_user_args >= arity {
-                continue;
-            }
-            if self.has_unresolved_callable_between(stack, j + 1, inner_pos) {
-                continue;
-            }
-            let user_arg_idx = provided_user_args;
-            for k in 0..provided_user_args {
-                let outer_arg_pos = j + 1 + k;
-                if outer_arg_pos >= stack.len() {
-                    continue;
-                }
-                let pty = params[k];
-                let aty = stack[outer_arg_pos].ty;
-                self.constrain_from_known_argument(aty, pty);
-            }
-            return Some(self.ctx.resolve_id(params[user_arg_idx]));
-        }
-        None
+        self.infer_expected_from_outer_consumer(stack, inner_pos, min_func_pos, 0, None)
     }
 
     pub(super) fn is_unresolved_overloaded_callable_entry(&self, entry: &StackEntry) -> bool {
@@ -411,24 +322,6 @@ impl<'a> BlockChecker<'a> {
             .collect::<Vec<_>>();
         let substituted_result = self.ctx.substitute(result, &mapping);
         Some((substituted_params, substituted_result, effect))
-    }
-
-    pub(super) fn has_unresolved_callable_between(
-        &self,
-        stack: &[StackEntry],
-        start: usize,
-        end_exclusive: usize,
-    ) -> bool {
-        if start >= end_exclusive || start >= stack.len() {
-            return false;
-        }
-        let end = end_exclusive.min(stack.len());
-        for i in start..end {
-            if self.is_unresolved_overloaded_callable_entry(&stack[i]) {
-                return true;
-            }
-        }
-        false
     }
 
     pub(super) fn unresolved_overloaded_entry_has_larger_arity(
