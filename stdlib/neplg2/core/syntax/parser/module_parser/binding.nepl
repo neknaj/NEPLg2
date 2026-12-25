@@ -1,0 +1,123 @@
+#indent 4
+
+//: # [変数/へんすう]のワイルドカード
+//: _ は[値/あたい]を[受/う]け[取/と]る[位置/いち]で[名前/なまえ]を[導入/どうにゅう]しない。
+//: [字句/じく][解析/かいせき]では[識別子/しきべつし]として[扱/あつか]い、[構文/こうぶん][解析/かいせき]で[使用/しよう][位置/いち]を[検査/けんさ]する。
+
+#import "alloc/collections/vec" as v
+#import "alloc/string/search" as search
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/syntax/token" as *
+#import "./diagnostic" as *
+
+//: [一文字/ひともじ]の _ だけを[識別/しきべつ]する。_x などの[名前/なまえ]は[通常/つうじょう]の[識別子/しきべつし]である。
+fn is_underscore %fn str fn SelfhostToken bool \source\token:
+    if:
+        eq sub token.span.end token.span.start 1
+        then: search::str_starts_with_at source token.span.start "_"
+        else: false
+
+//: [仮引数/かりひきすう]の[先頭/せんとう]か、let とその[修飾子/しゅうしょくし]の[直後/ちょくご]に[限/かぎ]る。
+fn ordinary_binding %fn &Vec SelfhostToken fn i32 bool \tokens\idx:
+    let mut i idx
+    let mut found false
+    let mut scan true
+    while and scan gt i 0:
+        do:
+            set i sub i 1
+            match v::get tokens i:
+                Option::None: set scan false
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::KwNoShadow: unit
+                        TokenKind::KwMut: unit
+                        TokenKind::KwLet:
+                            set found true
+                            set scan false
+                        TokenKind::Backslash:
+                            set found eq add i 1 idx
+                            set scan false
+                        _: set scan false
+    found
+
+//: match の[各/かく][分岐/ぶんき]では _ または[列挙型/れっきょがた]の[要素名/ようそめい]に[続/つづ]く _ を[許/ゆる]す。
+//: [要素名/ようそめい]は[識別子/しきべつし]を :: で[連結/れんけつ]した[経路/けいろ]であり、[末尾/まつび]に :: を[置/お]けない。
+fn arm_binding %fn &Vec SelfhostToken fn i32 fn i32 bool \tokens\first\idx:
+    match v::get tokens add idx 1:
+        Option::None: false
+        Option::Some after:
+            match after.kind:
+                TokenKind::Colon:
+                    let mut i first
+                    let mut valid true
+                    let mut expect_name true
+                    while and valid lt i idx:
+                        do:
+                            match v::get tokens i:
+                                Option::None: set valid false
+                                Option::Some part:
+                                    match part.kind:
+                                        TokenKind::Ident: set valid expect_name
+                                        TokenKind::PathSep: set valid not expect_name
+                                        _: set valid false
+                            set expect_name not expect_name
+                            set i add i 1
+                    and valid or eq idx first not expect_name
+                _: false
+
+//: [分岐/ぶんき]の[本体/ほんたい]を[含/ふく]む[各/かく]ブロックで[先頭/せんとう]の[位置/いち]を[別々/べつべつ]に[管理/かんり]する。
+//: [字句/じく]の[個数/こすう]に[比例/ひれい]する[時間/じかん]と[字下/じさ]げの[深/ふか]さに[比例/ひれい]するスタックを[使/つか]う。
+fn check_block %fn str fn &Vec SelfhostToken fn i32 fn i32 fn bool Result i32 SelfhostDiagnostic \source\tokens\n\start\arms:
+    let mut i start
+    let mut first start
+    let mut match_intro false
+    let mut child_arms false
+    let mut done false
+    let mut failure %Option SelfhostDiagnostic none
+    while and lt i n and not done is_none failure:
+        do:
+            let idx i
+            set i add i 1
+            match v::get tokens idx:
+                Option::None: set failure some selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "the token index is outside the parser input"
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::Indent:
+                            match check_block source tokens n i child_arms:
+                                Result::Ok next:
+                                    set i next
+                                    set first next
+                                Result::Err diag: set failure some diag
+                            set child_arms false
+                            set match_intro false
+                        TokenKind::Dedent: set done true
+                        TokenKind::Newline:
+                            set first i
+                            set match_intro false
+                        TokenKind::KwMatch: set match_intro true
+                        TokenKind::Colon:
+                            set child_arms match_intro
+                            set match_intro false
+                        TokenKind::Ident:
+                            if:
+                                is_underscore source token
+                                then:
+                                    let allowed if arms arm_binding tokens first idx false
+                                    if:
+                                        or allowed ordinary_binding tokens idx
+                                        then: unit
+                                        else: set failure some selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::IdentifierReservedKeyword "`_` binds no name" "choose a name to refer to this value, or use '.' to infer a type"
+                                else: unit
+                        _: unit
+    match failure:
+        Option::Some diag: Result::Err diag
+        Option::None: Result::Ok i
+
+//: [入/い]れ[子/こ]の[式/しき]と[型/かた][注釈/ちゅうしゃく]を[含/ふく]めて _ の[使用/しよう][位置/いち]を[検査/けんさ]する。
+pub fn selfhost_parser_validate_bindings %fn str fn &Vec SelfhostToken Result unit SelfhostDiagnostic \source\tokens:
+    match check_block source tokens v::len tokens 0 false:
+        Result::Ok _next: Result::Ok unit
+        Result::Err diag: Result::Err diag

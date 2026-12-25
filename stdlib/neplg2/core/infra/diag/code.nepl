@@ -88,6 +88,7 @@ pub enum SelfhostParserDiagnosticCode:
     ImportPathEmpty
     ImportItemKind
     ImportAstIndex
+    IdentifierReservedKeyword
 
 impl Clone for SelfhostParserDiagnosticCode:
     fn clone %fn &SelfhostParserDiagnosticCode SelfhostParserDiagnosticCode \self:
@@ -221,6 +222,8 @@ pub fn selfhost_parser_diag_code_name %fn SelfhostParserDiagnosticCode str \code
             "parser.import.item_kind"
         SelfhostParserDiagnosticCode::ImportAstIndex:
             "parser.import.ast_index"
+        SelfhostParserDiagnosticCode::IdentifierReservedKeyword:
+            "parser.identifier.reserved_keyword"
 
 //: selfhost_resolve_diag_code_name: resolve diagnostic code の stable string を[返/かえ]す
 pub fn selfhost_resolve_diag_code_name %fn SelfhostResolveDiagnosticCode str \code:

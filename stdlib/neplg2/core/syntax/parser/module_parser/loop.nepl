@@ -111,7 +111,7 @@ pub fn selfhost_parse_regular_token %impure fn str impure fn &Vec SelfhostToken 
                     match selfhost_module_item_kind_declaration item_kind:
                         Option::Some _decl_kind:
                             if:
-                                selfhost_parser_declaration_keyword_is_header_start tokens idx
+                                selfhost_parser_declaration_keyword_is_header_start source tokens idx
                                 then:
                                     selfhost_parse_push_and_continue source tokens n idx depth mode ast token item_kind
                                 else:

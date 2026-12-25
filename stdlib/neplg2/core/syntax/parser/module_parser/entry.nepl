@@ -6,21 +6,25 @@
 #import "neplg2/core/syntax/lexer" as *
 #import "neplg2/core/syntax/token" as *
 #import "./diagnostic" as *
+#import "./binding" as *
 #import "./delimiter" as *
 #import "./loop" as *
 #import "./state" as *
 
 //: selfhost_parse_module_tokens: lexer token stream から module AST を[作/つく]る
 pub fn selfhost_parse_module_tokens %impure fn str impure fn &Vec SelfhostToken Result SelfhostModuleAst SelfhostDiagnostic \source\tokens:
-    match selfhost_parser_validate_delimiters tokens:
+    match selfhost_parser_validate_delimiters source tokens:
         Result::Err diag: Result::Err diag
         Result::Ok _:
-            match selfhost_module_ast_new:
-                Result::Ok ast:
-                    let n %i32 v::len tokens
-                    selfhost_parse_module_loop source tokens n 0 0 SelfhostParserRawMode::Normal ast
-                Result::Err _e:
-                    Result::Err selfhost_parser_oom_diag
+            match selfhost_parser_validate_bindings source tokens:
+                Result::Err diag: Result::Err diag
+                Result::Ok _:
+                    match selfhost_module_ast_new:
+                        Result::Ok ast:
+                            let n %i32 v::len tokens
+                            selfhost_parse_module_loop source tokens n 0 0 SelfhostParserRawMode::Normal ast
+                        Result::Err _e:
+                            Result::Err selfhost_parser_oom_diag
 
 //: selfhost_parse_module_source_with_file_id: file_id 付き source text を lex して module AST を[作/つく]る
 //:

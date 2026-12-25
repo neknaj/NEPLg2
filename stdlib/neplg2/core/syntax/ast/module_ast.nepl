@@ -195,14 +195,27 @@ impl Copy for SelfhostSyntaxRange:
     fn copy_mark %fn SelfhostSyntaxRange SelfhostSyntaxRange \self:
         self
 
-//: SelfhostModuleDeclarationHeader: parser が観測した declaration header evidence
-//:
-//: [目的/もくてき]:
-//: - keyword token だけでなく、visibility、header 全体の span、keyword span、head token、type annotation range、lambda header range を保持します。
-//: - 後続 stage は宣言 header を文字列再走査せず、typed fact として proof solver へ渡します。
+//: [宣言/せんげん]を[修飾/しゅうしょく]する[語/ご]を[公開/こうかい][範囲/はんい]と[分/わ]けて[保持/ほじ]する。
+//: noshadow は[関数/かんすう]、linear は[列挙型/れっきょがた]に[適用/てきよう]する。
+pub enum SelfhostModuleDeclarationModifier:
+    Ordinary
+    NoShadow
+    Linear
+
+impl Clone for SelfhostModuleDeclarationModifier:
+    fn clone %fn &SelfhostModuleDeclarationModifier SelfhostModuleDeclarationModifier \self:
+        *self
+
+impl Copy for SelfhostModuleDeclarationModifier:
+    fn copy_mark %fn SelfhostModuleDeclarationModifier SelfhostModuleDeclarationModifier \self:
+        self
+
+//: [宣言/せんげん]の[名前/なまえ]、[修飾子/しゅうしょくし]、[型/かた][注釈/ちゅうしゃく]と[引数/ひきすう]の[範囲/はんい]を[保持/ほじ]する。
+//: header_span は pub や linear を[含/ふく]み、keyword_span は fn や enum の[位置/いち]に[限/かぎ]る。
 pub struct SelfhostModuleDeclarationHeader:
     kind %SelfhostModuleDeclarationKind
     visibility %SelfhostModuleDeclarationVisibility
+    modifier %SelfhostModuleDeclarationModifier
     header_span %SelfhostSourceSpan
     keyword_span %SelfhostSourceSpan
     head %Option SelfhostModuleDeclarationHead
@@ -316,13 +329,9 @@ pub fn selfhost_syntax_range_span_is_inside %fn SelfhostSyntaxRange fn SelfhostS
         SelfhostSyntaxRange::Range items:
             and and eq outer.file_id items.span.file_id le outer.start items.span.start le items.span.end outer.end
 
-//: selfhost_module_declaration_header_new: declaration header evidence を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - declaration keyword、visibility、header 全体の span、head token、type/lambda range を 1 つの証拠として保持します。
-//: - checker はこの値を直接解釈せず、proof solver の obligation と照合します。
+//: [修飾子/しゅうしょくし]のない[宣言/せんげん]について[構文/こうぶん][情報/じょうほう]を[組/く]み[立/た]てる。
 pub fn selfhost_module_declaration_header_new %fn SelfhostModuleDeclarationKind fn SelfhostModuleDeclarationVisibility fn SelfhostSourceSpan fn SelfhostSourceSpan fn Option SelfhostModuleDeclarationHead fn SelfhostSyntaxRange fn SelfhostSyntaxRange SelfhostModuleDeclarationHeader \kind\visibility\header_span\keyword_span\head\type_annotation\lambda_header:
-    SelfhostModuleDeclarationHeader kind visibility header_span keyword_span head type_annotation lambda_header
+    SelfhostModuleDeclarationHeader kind visibility SelfhostModuleDeclarationModifier::Ordinary header_span keyword_span head type_annotation lambda_header
 
 //: selfhost_module_declaration_body_new: declaration body evidence を[作/つく]る
 //:

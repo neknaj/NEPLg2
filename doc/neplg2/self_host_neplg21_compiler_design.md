@@ -256,6 +256,10 @@ lexer は offside rule と directive を最初の authority として扱う。
 
 [区切り記号の解析](../../stdlib/neplg2/core/syntax/delimiter.nepl)は、`#intrinsic` の直後に文字列の命令名を要求する。命令名に続く型引数の山括弧は省略できる。値引数を囲む丸括弧は必須である。`()` は引数なし、`(())` は unit 値一つを表す。`#intrinsic "store" <i32> (16,,1)` では、両処理系が二つ目のコンマを指摘する。[共通の入力](../../nodesrc/test_selfhost_delimiter_parity.cts)では、各処理系の受理と拒否をあらかじめ定めた期待値と比較する。
 
+[宣言の開始位置](../../stdlib/neplg2/core/syntax/parser/module_parser/header_boundary.nepl)は修飾子を含めて決める。`pub linear enum Packet<.T>` では、`header_span` は `pub` から始まり、`keyword_span` は `enum` を指す。`modifier` は `Linear`、`head` は `Packet` の位置を保持する。`fn noshadow keep<.T>` の宣言名は `keep` である。`linear` を関数名や引数名に用いる場合は、通常の識別子として扱う。
+
+[変数のワイルドカード](../../stdlib/neplg2/core/syntax/parser/module_parser/binding.nepl)は、`let` の束縛位置、仮引数、`match` のパターンで使える。`Item::Value _: _` では二つ目の `_` が値の参照に当たるため、その位置に `parser.identifier.reserved_keyword` を出力する。`%Item _` の型引数にも同じ診断を出す。要素の型を推論させる注釈は `%Item .` である。
+
 ## Parser
 
 parser は call tree を完全確定しない。NEPLg2 は前置記法であり、呼び出し境界は callable 候補、arity、expected type、generic 解決、trait 解決に依存するためである。

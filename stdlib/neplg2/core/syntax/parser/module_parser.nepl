@@ -1,25 +1,14 @@
 #indent 4
 
-//: # module_parser
-//: NEPLg2.1 のファイル単位 parser を置くモジュールです。
+//: # [宣言/せんげん]と[関数/かんすう][本体/ほんたい]の[構文/こうぶん][解析/かいせき]
 //:
-//: [目的/もくてき]:
-//: - lexer token stream から `SelfhostModuleAst` を作る parser 群の入口にします。
-//: - S1 の初期段階では、宣言開始 token、compiler directive、doc comment、raw backend block を失わない item stream を作ります。
-//: - 宣言 header では `%` type annotation と lambda header の flat token range を typed evidence として保持し、後続の resolver / checker が同じ範囲を使って境界解決できるようにします。
+//: [字句/じく][解析/かいせき]で[得/え]たトークン[列/れつ]から SelfhostModuleAst を[構築/こうちく]する。
+//: [宣言/せんげん]ごとに[公開/こうかい][範囲/はんい]、[修飾子/しゅうしょくし]、[名前/なまえ]、[型/かた][注釈/ちゅうしゃく]、[仮引数/かりひきすう]と[本体/ほんたい]の[範囲/はんい]を[記録/きろく]する。
+//: [型/かた]パラメータの[制約/せいやく]に[付/つ]くコロンと、[本体/ほんたい]の[開始/かいし]を[示/しめ]すコロンを[区別/くべつ]する。
 //:
-//: [実装/じっそう]:
-//: - offside token の `Indent` / `Dedent` で通常 code block depth を追跡します。
-//: - `#wasm:` / `#llvmir:` は pending raw mode に入り、直後の raw block indent から対応する text token だけを受け付けます。
-//: - raw block の dedent で raw mode を終了し、関数本体など外側の通常 block depth は維持します。
-//:
-//: [注意/ちゅうい]:
-//: - この module は最終的な式木・型木をまだ作りません。かわりに、parser が決めるべき token 範囲だけを typed evidence として保存し、呼び出し境界や型適用境界の確定は後続の resolver / checker に渡します。
-//: - raw text token が raw mode の外へ現れた場合は parser diagnostic にします。lexer と parser の状態ずれを早期に検出するためです。
-//: - EOF 時に pending / active raw mode が残った場合や、対応する indent のない `Dedent` が現れた場合も parser diagnostic にします。不正な offside 状態を正常 AST として後段へ渡さないためです。
-//:
-//: [計算量/けいさんりょう]:
-//: - token 数を n とすると、[時間/じかん] O(n)、[空間/くうかん] O(m) です。m は保持する module item 数です。
+//: [引数/ひきすう]の[区切/くぎ]りと _ の[使用/しよう][位置/いち]を[検査/けんさ]する。[関数/かんすう][適用/てきよう]の[範囲/はんい]は[後続/こうぞく]の[型/かた][検査/けんさ]で[決定/けってい]する。
+//: #wasm と #llvmir が[導入/どうにゅう]する[領域/りょういき]では[対応/たいおう]する[形式/けいしき]のテキストだけを[受理/じゅり]し、
+//: [字下/じさ]げが[不足/ふそく]する[場合/ばあい]や[末尾/まつび]までに[領域/りょういき]が[閉/と]じない[場合/ばあい]は[診断/しんだん]を[返/かえ]す。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -48,6 +37,7 @@ pub #import "./module_parser/action" as *
 pub #import "./module_parser/diagnostic" as *
 pub #import "./module_parser/header_boundary" as *
 pub #import "./module_parser/delimiter" as *
+pub #import "./module_parser/binding" as *
 pub #import "./module_parser/item_kind" as *
 pub #import "./module_parser/prefix_range" as *
 pub #import "./module_parser/body_range" as *

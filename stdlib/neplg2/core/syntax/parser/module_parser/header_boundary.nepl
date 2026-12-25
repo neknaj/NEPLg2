@@ -1,5 +1,10 @@
 #indent 4
+
+//: # [宣言/せんげん]の[開始/かいし][位置/いち]と[修飾子/しゅうしょくし]
+//: [公開/こうかい][範囲/はんい]と[宣言/せんげん][名/めい]の[位置/いち]を[求/もと]め、[型/かた][式/しき]に[含/ふく]まれる fn を[区別/くべつ]する。
+
 #import "alloc/collections/vec" as v
+#import "alloc/string/search" as search
 #import "core/math" as *
 #import "core/option" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
@@ -8,11 +13,7 @@
 #import "./token_role" as *
 #import "./token_role_header" as *
 
-//: selfhost_parser_token_starts_statement_after: 直前 token の後ろが statement header 境界か[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - NEPLg2.1 の prefix type では `%fn i32 fn i32 i32` のように `fn` token が型式内にも現れます。
-//: - declaration keyword は行頭または offside 境界の直後だけ module item にし、型式内の `fn` を top-level 宣言として重複 item 化しません。
+//: [行/ぎょう]やブロックの[境界/きょうかい]でのみ[宣言/せんげん]を[開始/かいし]する。
 fn selfhost_parser_token_starts_statement_after %fn TokenKind bool \kind:
     match selfhost_parser_token_action kind:
         SelfhostParserTokenAction::Skip:
@@ -34,11 +35,66 @@ fn selfhost_parser_token_starts_statement_after %fn TokenKind bool \kind:
         SelfhostParserTokenAction::Regular:
             false
 
-//: selfhost_parser_declaration_visibility: declaration header の visibility を[取/と]り[出/だ]す
-//:
-//: [目的/もくてき]:
-//: - `pub` modifier は declaration keyword の直前にある場合だけ public visibility として扱います。
-//: - token kind の分類は `SelfhostParserTokenRole` に集約し、visibility は role から導きます。
+//: linear は enum の[直前/ちょくぜん]でのみ[修飾子/しゅうしょくし]となる。
+//: [識別子/しきべつし]の[長/なが]さと[内容/ないよう]を[照合/しょうごう]し、linearize などの[名前/なまえ]と[区別/くべつ]する。
+fn linear_before %fn str fn &Vec SelfhostToken fn i32 bool \source\tokens\idx:
+    if:
+        le idx 0
+        then: false
+        else:
+            match v::get tokens sub idx 1:
+                Option::None: false
+                Option::Some previous:
+                    match previous.kind:
+                        TokenKind::Ident:
+                            if:
+                                eq sub previous.span.end previous.span.start 6
+                                then: search::str_starts_with_at source previous.span.start "linear"
+                                else: false
+                        _: false
+
+//: [関数/かんすう]の[修飾子/しゅうしょくし]を[除/のぞ]き、[宣言/せんげん][名/めい]または impl の[対象/たいしょう]を[指/さ]す。
+pub fn selfhost_parser_declaration_head_index %fn &Vec SelfhostToken fn i32 i32 \tokens\idx:
+    let next add idx 1
+    match v::get tokens idx:
+        Option::Some keyword:
+            match keyword.kind:
+                TokenKind::KwFn:
+                    match v::get tokens next:
+                        Option::Some candidate:
+                            match candidate.kind:
+                                TokenKind::KwNoShadow: add next 1
+                                _: next
+                        Option::None: next
+                _: next
+        Option::None: next
+
+//: [宣言/せんげん]の[種類/しゅるい]に[応/おう]じて[有効/ゆうこう]な[修飾子/しゅうしょくし]だけを[読/よ]む。
+pub fn selfhost_parser_declaration_modifier %fn str fn &Vec SelfhostToken fn i32 SelfhostModuleDeclarationModifier \source\tokens\idx:
+    match v::get tokens idx:
+        Option::Some keyword:
+            match keyword.kind:
+                TokenKind::KwEnum:
+                    if:
+                        linear_before source tokens idx
+                        then: SelfhostModuleDeclarationModifier::Linear
+                        else: SelfhostModuleDeclarationModifier::Ordinary
+                TokenKind::KwFn:
+                    if:
+                        gt selfhost_parser_declaration_head_index tokens idx add idx 1
+                        then: SelfhostModuleDeclarationModifier::NoShadow
+                        else: SelfhostModuleDeclarationModifier::Ordinary
+                _: SelfhostModuleDeclarationModifier::Ordinary
+        Option::None: SelfhostModuleDeclarationModifier::Ordinary
+
+//: pub の[直後/ちょくご]の[位置/いち]を[求/もと]める。linear は enum に[先行/せんこう]する。
+pub fn selfhost_parser_inner_start %fn i32 fn SelfhostModuleDeclarationModifier i32 \idx\modifier:
+    match modifier:
+        SelfhostModuleDeclarationModifier::Linear: sub idx 1
+        SelfhostModuleDeclarationModifier::Ordinary: idx
+        SelfhostModuleDeclarationModifier::NoShadow: idx
+
+//: [宣言/せんげん]の[先頭/せんとう]に pub があれば[公開/こうかい]する。
 pub fn selfhost_parser_declaration_visibility %fn &Vec SelfhostToken fn i32 SelfhostModuleDeclarationVisibility \tokens\idx:
     if:
         le idx 0
@@ -51,62 +107,54 @@ pub fn selfhost_parser_declaration_visibility %fn &Vec SelfhostToken fn i32 Self
                 Option::None:
                     SelfhostModuleDeclarationVisibility::Private
 
-//: selfhost_parser_pub_modifier_is_header_start: `pub` modifier 自体が declaration header 境界にあるか[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `pub fn` の `fn` は直前 token が `pub` なので、`pub` のさらに手前を見て declaration header の開始位置を検査します。
-fn selfhost_parser_pub_modifier_is_header_start %fn &Vec SelfhostToken fn i32 bool \tokens\idx:
-    let pub_idx %i32 sub idx 1
+//: [公開/こうかい][範囲/はんい]を[含/ふく]めた[最初/さいしょ]のトークンの[添字/そえじ]を[返/かえ]す。
+pub fn selfhost_parser_header_first %fn i32 fn SelfhostModuleDeclarationVisibility i32 \start\visibility:
+    match visibility:
+        SelfhostModuleDeclarationVisibility::Private: start
+        SelfhostModuleDeclarationVisibility::Public: sub start 1
+
+//: [宣言/せんげん][全体/ぜんたい]の[直前/ちょくぜん]が[文/ぶん]の[境界/きょうかい]か[調/しら]べる。
+pub fn selfhost_parser_declaration_keyword_is_header_start %fn str fn &Vec SelfhostToken fn i32 bool \source\tokens\idx:
+    let start selfhost_parser_inner_start idx selfhost_parser_declaration_modifier source tokens idx
+    let first selfhost_parser_header_first start selfhost_parser_declaration_visibility tokens start
     if:
-        le pub_idx 0
-        then:
-            true
+        le first 0
+        then: true
         else:
-            match v::get tokens sub pub_idx 1:
-                Option::Some before_pub:
-                    selfhost_parser_token_starts_statement_after before_pub.kind
-                Option::None:
-                    true
+            match v::get tokens sub first 1:
+                Option::Some prev: selfhost_parser_token_starts_statement_after prev.kind
+                Option::None: false
 
-//: selfhost_parser_declaration_keyword_is_header_start: declaration keyword を module item として扱える位置か[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - module item parser は full expression parser ではないため、keyword の種類だけで top-level 宣言を決めると prefix type 内の `fn` を誤って item 化します。
-//: - statement 境界と `pub` modifier の位置を typed token action で確認し、正規の declaration header だけを AST へ載せます。
-pub fn selfhost_parser_declaration_keyword_is_header_start %fn &Vec SelfhostToken fn i32 bool \tokens\idx:
+//: [名前/なまえ]の[直前/ちょくぜん]に noshadow があれば、[関数/かんすう][宣言/せんげん]の fn まで[戻/もど]る。
+fn name_has_declaration %fn str fn &Vec SelfhostToken fn i32 bool \source\tokens\idx:
     if:
-        le idx 0
-        then:
-            true
+        lt idx 1
+        then: false
         else:
-            match selfhost_parser_declaration_visibility tokens idx:
-                SelfhostModuleDeclarationVisibility::Public:
-                    selfhost_parser_pub_modifier_is_header_start tokens idx
-                SelfhostModuleDeclarationVisibility::Private:
-                    match v::get tokens sub idx 1:
-                        Option::Some prev:
-                            selfhost_parser_token_starts_statement_after prev.kind
-                        Option::None:
-                            true
+            let previous sub idx 1
+            match v::get tokens previous:
+                Option::None: false
+                Option::Some decl:
+                    match decl.kind:
+                        TokenKind::KwFn: selfhost_parser_declaration_keyword_is_header_start source tokens previous
+                        TokenKind::KwStruct: selfhost_parser_declaration_keyword_is_header_start source tokens previous
+                        TokenKind::KwEnum: selfhost_parser_declaration_keyword_is_header_start source tokens previous
+                        TokenKind::KwTrait: selfhost_parser_declaration_keyword_is_header_start source tokens previous
+                        TokenKind::KwNoShadow:
+                            if:
+                                lt previous 1
+                                then: false
+                                else:
+                                    match v::get tokens sub previous 1:
+                                        Option::Some keyword:
+                                            match keyword.kind:
+                                                TokenKind::KwFn: selfhost_parser_declaration_keyword_is_header_start source tokens sub previous 1
+                                                _: false
+                                        Option::None: false
+                        _: false
 
-//: selfhost_parser_declaration_header_start: declaration header の source start を[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - public declaration では `pub` modifier も header span に含めます。
-//: - private declaration では keyword token の開始位置を header start にします。
-pub fn selfhost_parser_declaration_header_start %fn &Vec SelfhostToken fn i32 fn SelfhostToken i32 \tokens\idx\token:
-    match selfhost_parser_declaration_visibility tokens idx:
-        SelfhostModuleDeclarationVisibility::Public:
-            match v::get tokens sub idx 1:
-                Option::Some prev:
-                    prev.span.start
-                Option::None:
-                    token.span.start
-        SelfhostModuleDeclarationVisibility::Private:
-            token.span.start
-
-//: [宣言/せんげん]の[名前/なまえ]または impl の[直後/ちょくご]に[型/かた]パラメータを[記述/きじゅつ]できる。
-pub fn selfhost_parser_generic_angle_anchor %fn &Vec SelfhostToken fn i32 bool \tokens\idx:
+//: [型/かた]パラメータは impl の[直後/ちょくご]または[宣言/せんげん][名/めい]の[直後/ちょくご]に[限/かぎ]る。
+pub fn selfhost_parser_generic_angle_anchor %fn str fn &Vec SelfhostToken fn i32 bool \source\tokens\idx:
     if:
         lt idx 1
         then: false
@@ -115,20 +163,6 @@ pub fn selfhost_parser_generic_angle_anchor %fn &Vec SelfhostToken fn i32 bool \
                 Option::None: false
                 Option::Some previous:
                     match previous.kind:
-                        TokenKind::KwImpl: selfhost_parser_declaration_keyword_is_header_start tokens sub idx 1
-                        TokenKind::Ident:
-                            if:
-                                lt idx 2
-                                then: false
-                                else:
-                                    let start sub idx 2
-                                    match v::get tokens start:
-                                        Option::Some decl:
-                                            match decl.kind:
-                                                TokenKind::KwFn: selfhost_parser_declaration_keyword_is_header_start tokens start
-                                                TokenKind::KwStruct: selfhost_parser_declaration_keyword_is_header_start tokens start
-                                                TokenKind::KwEnum: selfhost_parser_declaration_keyword_is_header_start tokens start
-                                                TokenKind::KwTrait: selfhost_parser_declaration_keyword_is_header_start tokens start
-                                                _: false
-                                        Option::None: false
+                        TokenKind::KwImpl: selfhost_parser_declaration_keyword_is_header_start source tokens sub idx 1
+                        TokenKind::Ident: name_has_declaration source tokens sub idx 1
                         _: false

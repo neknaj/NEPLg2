@@ -24,25 +24,48 @@ const inputs: [string, string, boolean][] = [
     ["legacy tuple inside an argument", "#intrinsic \"store\" <i32> (1,(2,3))", false],
 ];
 
-function parserProgram(sources: string[]) {
-    const checks = sources.map((source, i) =>
-        `    set rejected add rejected mul ${2 ** i} parse_error ${JSON.stringify(source)}`
+type ParserCase = { name: string, source: string, accept: boolean, reservedAt?: number };
+
+function reserved(name: string, marked: string): ParserCase {
+    const at = marked.indexOf("«_»");
+    assert.ok(at >= 0 && at === marked.lastIndexOf("«_»"));
+    const reservedAt = Buffer.byteLength(marked.slice(0, at), "utf8");
+    return { name, source: marked.replace("«_»", "_"), accept: false, reservedAt };
+}
+
+function parserProgram(sources: ParserCase[]) {
+    const checks = sources.map(({ source, reservedAt }, i) =>
+        `    set rejected add rejected mul ${2 ** i} parse_error ${JSON.stringify(source)} ${reservedAt === undefined ? 0 : reservedAt + 1}`
     );
     return String.raw`#entry main
 #target core
 #indent 4
 #import "core/math" as *
+#import "core/option" as *
 #import "core/result" as *
+#import "neplg2/core/infra/diag" as *
 #import "neplg2/core/syntax/parser/module_parser" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 
-fn parse_error %impure fn str i32 \source:
+fn reserved_keyword %fn SelfhostDiagnostic fn i32 i32 \diag\end:
+    match diag.code:
+        SelfhostDiagnosticCode::Parser code:
+            match code:
+                SelfhostParserDiagnosticCode::IdentifierReservedKeyword:
+                    match diag.primary_label:
+                        Option::Some label:
+                            if and eq label.span.start sub end 1 eq label.span.end end 1 0
+                        Option::None: 0
+                _: 0
+        _: 0
+
+fn parse_error %impure fn str impure fn i32 i32 \source\end:
     match selfhost_parse_module_source source:
         Result::Ok ast:
             selfhost_module_ast_free ast
             0
-        Result::Err _diag:
-            1
+        Result::Err diag:
+            if eq end 0 1 reserved_keyword diag end
 
 fn main %impure fn void i32 \void:
     let mut rejected %i32 0
@@ -51,10 +74,37 @@ ${checks.join("\n")}
 `;
 }
 
-test("Rust and self-hosted parsers distinguish groups, arguments and tuples", async () => {
+async function checkCases(cases: ParserCase[]) {
     const dist = process.argv[2] ?? process.env.NEPL_DIST ?? path.join(__dirname, "../dist");
     const { api } = await loadCompilerFromDist(path.resolve(dist));
-    const cases = inputs.map(([name, expression, accept]) => ({
+    // 下位 31 ビットを使い、Wasm の符号付き i32 の範囲に収める。
+    assert.ok(cases.length <= 31);
+    const session = new api.CompilerSession();
+    try {
+        const source = parserProgram(cases);
+        const bytes = session.compile_source_with_vfs_and_profile("/virtual/parsers.nepl", source, {}, "release");
+        const module = new WebAssembly.Module(Uint8Array.from(bytes));
+        const { main } = new WebAssembly.Instance(module).exports;
+        assert.equal(typeof main, "function");
+        const rejected: number = (main as () => number)();
+        for (const [i, c] of cases.entries()) {
+            const diagnostics = api.analyze_parse(c.source).diagnostics;
+            const errors = diagnostics.filter((d: { severity: string }) => d.severity === "error");
+            assert.equal(errors.length === 0, c.accept, `Rust: ${c.name} ${JSON.stringify(errors)}`);
+            if (c.reservedAt !== undefined) {
+                assert.equal(errors[0].code, "parser.identifier.reserved_keyword", c.name);
+                assert.equal(errors[0].primary.start, c.reservedAt, c.name);
+                assert.equal(errors[0].primary.end, c.reservedAt + 1, c.name);
+            }
+            assert.equal((rejected & (1 << i)) === 0, c.accept, `self-host: ${c.name}`);
+        }
+    } finally {
+        session.free();
+    }
+}
+
+test("Rust and self-hosted parsers distinguish groups, arguments and declarations", async () => {
+    const cases: ParserCase[] = inputs.map(([name, expression, accept]) => ({
         name, source: `fn main %fn void i32 \\void:\n    ${expression}\n`, accept
     }));
     cases.push({
@@ -65,25 +115,50 @@ test("Rust and self-hosted parsers distinguish groups, arguments and tuples", as
         name: "anonymous type parameter inside parentheses",
         source: "struct Cell<.T>:\n    value %.T\nfn example %fn void i32 \\void:\n    let box %Cell (.) Cell 1\n    0\n",
         accept: true
+    }, {
+        name: "public NoShadow fn",
+        source: "pub fn noshadow keep<.T> %fn .T .T \\x:\n    x\n",
+        accept: true
+    }, {
+        name: "public Linear enum",
+        source: "pub linear enum Packet<.T>:\n    Sent %.T\n",
+        accept: true
+    }, {
+        name: "private Linear enum",
+        source: "linear enum Ticket:\n    Issued\n",
+        accept: true
+    }, {
+        name: "private Ordinary fn",
+        source: "fn linear %fn i32 i32 \\linear:\n    linear\n",
+        accept: true
     });
 
-    // 下位 31 ビットを使い、Wasm の符号付き i32 の範囲に収める。
-    assert.ok(cases.length <= 31);
-    const session = new api.CompilerSession();
-    try {
-        const source = parserProgram(cases.map(c => c.source));
-        const bytes = session.compile_source_with_vfs_and_profile("/virtual/parsers.nepl", source, {}, "release");
-        const module = new WebAssembly.Module(Uint8Array.from(bytes));
-        const { main } = new WebAssembly.Instance(module).exports;
-        assert.equal(typeof main, "function");
-        const rejected: number = (main as () => number)();
-        for (const [i, c] of cases.entries()) {
-            const diagnostics = api.analyze_parse(c.source).diagnostics;
-            const errors = diagnostics.filter((d: { severity: string }) => d.severity === "error");
-            assert.equal(errors.length === 0, c.accept, `Rust: ${c.name} ${JSON.stringify(errors)}`);
-            assert.equal((rejected & (1 << i)) === 0, c.accept, `self-host: ${c.name}`);
-        }
-    } finally {
-        session.free();
-    }
+    await checkCases(cases);
+});
+
+test("only binding positions allow a standalone underscore", async () => {
+    await checkCases([
+        { name: "anonymous let", source: "fn main %fn void i32 \\void:\n    let _ 2\n    0\n", accept: true },
+        { name: "anonymous mutable binding", source: "fn main %fn void i32 \\void:\n    let mut _ 2\n    0\n", accept: true },
+        { name: "anonymous parameter", source: "fn ignore %fn i32 i32 \\_: 1\n", accept: true },
+        { name: "named leading underscore", source: "fn use_x %fn i32 i32 \\_x: _x\n", accept: true },
+        { name: "wildcard arm and payload", source: "fn main %fn void i32 \\void:\n    match item:\n        Item::Value _:\n            1\n        _: 0\n", accept: true },
+        { name: "nested wildcard arms", source: "fn main %fn void i32 \\void:\n    match outer:\n        Item::Value x:\n            match x:\n                Inner::One _: 1\n                _: 2\n        _:\n            3\n", accept: true },
+        { name: "ignored let in an arm", source: "fn main %fn void i32 \\void:\n    match item:\n        Item::Value x:\n            let _ x\n            1\n        _: 0\n", accept: true },
+        reserved("read after anonymous binding", "fn main %fn void i32 \\void:\n    let _ 2\n    «_»\n"),
+        reserved("anonymous assignment", "fn main %fn void i32 \\void:\n    let mut _ 1\n    set «_» 2\n    3\n"),
+        reserved("underscore as a type", "fn main %fn void i32 \\void:\n    let a %Item «_» Item 2\n    0\n"),
+        reserved("underscore as a label", "fn main %fn void i32 \\void:\n    let v %.«_» 2\n    v\n"),
+        reserved("underscore in a parameter list", "fn ignore<.«_»> %fn i32 i32 \\x: x\n"),
+        reserved("underscore as a function name", "fn «_» %fn i32 i32 \\x: x\n"),
+        reserved("wildcard read in a group", "fn main %fn void i32 \\void:\n    add (add 1 «_») 2\n"),
+        reserved("wildcard read in arm body", "fn main %fn void i32 \\void:\n    match item:\n        Item::Value _: «_»\n        Item::Empty: 0\n"),
+        reserved("wildcard read in nested match", "fn main %fn void i32 \\void:\n    match item:\n        Item::Value x:\n            match x:\n                _: «_»\n"),
+        reserved("underscore after a path separator", "fn main %fn void i32 \\void:\n    Item::«_»\n"),
+        reserved("unnamed field", "fn main %fn void i32 \\void:\n    value.«_»\n"),
+        reserved("wildcard as an arm constructor", "fn main %fn void i32 \\void:\n    match item:\n        Item::«_»: 1\n"),
+        reserved("UTF-8 before wildcard", "fn main %fn void i32 \\void:\n    let name \"あ\"\n    «_»\n"),
+        reserved("invalid annotation after wildcard", "fn main %fn void i32 \\void:\n    let _ %Item «_» Item 1\n    0\n"),
+        reserved("ignored variable in an intrinsic", "fn main %fn void i32 \\void:\n    #intrinsic \"store\" <i32> (0, «_»)\n"),
+    ]);
 });

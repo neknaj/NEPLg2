@@ -386,6 +386,64 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
+## 公開範囲と修飾子を区別して宣言名を取得する
+
+neplg2:test[stdio, normalize_newlines]
+exit_code: 0
+stdout: mlstr:
+    ##: Checked [ok,ok,ok,ok]
+    ##: [0] ok
+    ##: [1] ok
+    ##: [2] ok
+    ##: [3] ok
+```neplg2
+#entry main
+#target std
+#indent 4
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/parser/module_parser" as *
+#import "std/test" as *
+
+fn check_header %impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn bool impure fn SelfhostModuleDeclarationModifier Result unit str \source\keyword\start\end\is_public\expected:
+    let ast unwrap_ok selfhost_parse_module_source source
+    let item unwrap selfhost_module_ast_get &ast 0
+    let header unwrap item.declaration
+    let head unwrap header.head
+    let single eq selfhost_module_ast_len &ast 1
+    selfhost_module_ast_free ast
+    let visible %bool match header.visibility:
+        SelfhostModuleDeclarationVisibility::Private: not is_public
+        SelfhostModuleDeclarationVisibility::Public: is_public
+    let modifier %bool match header.modifier:
+        SelfhostModuleDeclarationModifier::NoShadow:
+            match expected:
+                SelfhostModuleDeclarationModifier::NoShadow: true
+                _: false
+        SelfhostModuleDeclarationModifier::Linear:
+            match expected:
+                SelfhostModuleDeclarationModifier::Linear: true
+                _: false
+        SelfhostModuleDeclarationModifier::Ordinary:
+            match expected:
+                SelfhostModuleDeclarationModifier::Ordinary: true
+                _: false
+    let span and eq header.header_span.start 0 eq header.keyword_span.start keyword
+    let name and eq head.span.start start eq head.span.end end
+    if and single and visible and modifier and span name Result::Ok unit Result::Err "unexpected declaration header"
+
+fn main %impure fn void i32 \void:
+    let checks0 checks_new
+    let checks1 checks_push checks0 check_header "pub fn noshadow keep<.T> %fn .T .T \\x:\n    x\n" 4 16 20 true SelfhostModuleDeclarationModifier::NoShadow
+    let checks2 checks_push checks1 check_header "pub linear enum Packet<.T>:\n    Sent %.T\n" 11 16 22 true SelfhostModuleDeclarationModifier::Linear
+    let checks3 checks_push checks2 check_header "linear enum Ticket:\n    Issued\n" 7 12 18 false SelfhostModuleDeclarationModifier::Linear
+    let checks4 checks_push checks3 check_header "fn linear %fn i32 i32 \\linear:\n    linear\n" 0 3 9 false SelfhostModuleDeclarationModifier::Ordinary
+    let shown checks_print_report checks4
+    checks_exit_code shown
+```
+
 ## rejects_invalid_raw_and_dedent_states
 
 neplg2:test[stdio, normalize_newlines]

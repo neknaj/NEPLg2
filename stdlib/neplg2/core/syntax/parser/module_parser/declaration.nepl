@@ -20,7 +20,7 @@ fn selfhost_parser_declaration_head_kind %fn TokenKind Option SelfhostModuleDecl
     selfhost_parser_token_role_declaration_head_kind selfhost_parser_token_role kind
 
 fn selfhost_parser_declaration_head %fn &Vec SelfhostToken fn i32 fn i32 Option SelfhostModuleDeclarationHead \tokens\n\idx:
-    let head_idx %i32 add idx 1
+    let head_idx selfhost_parser_declaration_head_index tokens idx
     if:
         ge head_idx n
         then:
@@ -66,9 +66,14 @@ fn selfhost_parser_header_end_loop %fn &Vec SelfhostToken fn i32 fn i32 fn i32 i
                 Option::None:
                     last_end
 
-fn selfhost_parser_declaration_header %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostToken fn SelfhostModuleDeclarationKind SelfhostModuleDeclarationHeader \tokens\n\idx\token\decl_kind:
-    let visibility %SelfhostModuleDeclarationVisibility selfhost_parser_declaration_visibility tokens idx
-    let header_start %i32 selfhost_parser_declaration_header_start tokens idx token
+fn selfhost_parser_declaration_header %fn str fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostToken fn SelfhostModuleDeclarationKind SelfhostModuleDeclarationHeader \source\tokens\n\idx\token\decl_kind:
+    let modifier selfhost_parser_declaration_modifier source tokens idx
+    let start selfhost_parser_inner_start idx modifier
+    let visibility selfhost_parser_declaration_visibility tokens start
+    let first selfhost_parser_header_first start visibility
+    let header_start %i32 match v::get tokens first:
+        Option::Some initial: initial.span.start
+        Option::None: token.span.start
     let header_end %i32 selfhost_parser_header_end_loop tokens n add idx 1 selfhost_token_end token
     let token_span %SelfhostSourceSpan token.span
     let file_id %i32 field::get token_span "file_id"
@@ -76,10 +81,10 @@ fn selfhost_parser_declaration_header %fn &Vec SelfhostToken fn i32 fn i32 fn Se
     let head %Option SelfhostModuleDeclarationHead selfhost_parser_declaration_head tokens n idx
     let type_annotation %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range tokens n idx
     let lambda_header %SelfhostSyntaxRange selfhost_parser_header_lambda_range tokens n idx
-    selfhost_module_declaration_header_new decl_kind visibility header_span token_span head type_annotation lambda_header
+    SelfhostModuleDeclarationHeader decl_kind visibility modifier header_span token_span head type_annotation lambda_header
 
 fn selfhost_parser_declaration_item %impure fn str impure fn &Vec SelfhostToken impure fn i32 impure fn i32 impure fn SelfhostModuleAst impure fn SelfhostToken impure fn SelfhostModuleItemKind impure fn SelfhostModuleDeclarationKind Result SelfhostModuleAst SelfhostDiagnostic \source\tokens\n\idx\ast\token\item_kind\decl_kind:
-    let header %SelfhostModuleDeclarationHeader selfhost_parser_declaration_header tokens n idx token decl_kind
+    let header %SelfhostModuleDeclarationHeader selfhost_parser_declaration_header source tokens n idx token decl_kind
     let body %SelfhostModuleDeclarationBody selfhost_parser_declaration_body_range tokens n idx
     let lexeme %str string_slice::str_slice source header.header_span.start header.header_span.end
     let item %SelfhostModuleItem selfhost_module_item_new_with_declaration_and_body item_kind lexeme header body

@@ -112,10 +112,10 @@
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
 | F01 | 一部対応 | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | `ffafb68eb`。[nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で 3 例 80 トークンが一致した。無効なエスケープに対する診断を照合する。 |
-| F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | [括弧の共通入力](../../nodesrc/test_selfhost_delimiter_parity.cts) 19 例と[引数の検査](../../tests/stdlib/neplg2_grouped_argument.n.md) 9 例が期待と一致した。`compiler_check` は前置式と型ワイルドカードの 18 例中 8 例、[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例中 6 例を誤って受理した。定義の選択と実行結果の照合が残る。 |
+| F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | [共通入力](../../nodesrc/test_selfhost_delimiter_parity.cts)の括弧・宣言 23 例と `_` の 22 例が期待と一致した。[引数検査](../../tests/stdlib/neplg2_grouped_argument.n.md)のコンパイル時間の中央値は 66.36 秒から 43.79 秒に短縮した（`d6e674e1c`、各 3 回）。`compiler_check` は前置式と型ワイルドカードの 18 例中 6 例、[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例中 6 例を誤って受理した。 |
 | F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [局所関数](../../tests/compiler/nested_generics.n.md)の 14 例で、セルフホスト版は第 2、3、4、8、10〜13 例を誤って受理した。型パラメータと自由変数の参照先を照合する。 |
-| F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [名前の有効範囲と初期化順序](../../tests/compiler/shadowing.n.md)の 33 例で、セルフホスト版は 8 例を誤って受理し、`fn noshadow f` を含む第 21 例を誤って拒否した。 |
-| F05 | 一部対応 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | セルフホスト版の `compiler_check` は[借用](../../tests/compiler/borrow_loop.n.md)の 44 例中 28 例、[フィールドの操作](field_access.md)の 70 例中 39 例を誤って受理した。[線型値](../../tests/compiler/linear.n.md)の 53 例では誤受理 31 例、誤拒否 1 例を確認した。診断位置と生成コードの比較が残る。 |
+| F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [名前の有効範囲と初期化順序](../../tests/compiler/shadowing.n.md)の 33 例で、セルフホスト版は 9 例を誤って受理した。`fn noshadow f` を含む第 20、21 例はどちらも構文解析を通過する。第 20 例の再定義を拒否する検査が必要である。 |
+| F05 | 一部対応 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | セルフホスト版の `compiler_check` は[借用](../../tests/compiler/borrow_loop.n.md)の 44 例中 28 例、[フィールドの操作](field_access.md)の 70 例中 39 例を誤って受理した。[線型値](../../tests/compiler/linear.n.md)の 53 例では 32 例を誤って受理した。診断位置と生成コードの比較が残る。 |
 
 ### G　エディタと検査基盤
 
