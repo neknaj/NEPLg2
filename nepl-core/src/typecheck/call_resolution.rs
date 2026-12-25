@@ -2,38 +2,15 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use crate::ast::Effect;
-use crate::hir::{HirExpr, HirExprKind};
+use crate::hir::HirExprKind;
 use crate::types::{TypeId, TypeKind};
 
-use super::env::BindingKind;
+use super::env::{Binding, BindingKind};
 use super::traits::insert_substitution_mapping;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
 
 impl<'a> BlockChecker<'a> {
-    pub(super) fn user_visible_arity(&self, func_expr: &HirExpr, params: &[TypeId]) -> usize {
-        let total_param_len = params.len();
-        if let HirExprKind::Var(name) = &func_expr.kind {
-            let bindings = self.env.lookup_all_callables(name);
-            if !bindings.is_empty() {
-                let mut arity: Option<usize> = None;
-                for b in bindings {
-                    if let BindingKind::Func { arity: current, .. } = &b.kind {
-                        match arity {
-                            Some(prev) if prev != *current => return total_param_len,
-                            Some(_) => {}
-                            None => arity = Some(*current),
-                        }
-                    }
-                }
-                if let Some(arity) = arity {
-                    return arity;
-                }
-            }
-        }
-        total_param_len
-    }
-
     pub(super) fn find_outer_function_consumer(
         &mut self,
         stack: &[StackEntry],
@@ -54,8 +31,7 @@ impl<'a> BlockChecker<'a> {
             else {
                 continue;
             };
-            let total_arity = params.len();
-            let arity = self.user_visible_arity(&stack[j].expr, &params);
+            let arity = params.len();
             if stack.len() < j + 1 + arity {
                 continue;
             }
@@ -66,12 +42,7 @@ impl<'a> BlockChecker<'a> {
             if user_arg_idx >= arity {
                 continue;
             }
-            let capture_len = total_arity.saturating_sub(arity);
-            let arg_idx = capture_len + user_arg_idx;
-            if arg_idx >= total_arity {
-                continue;
-            }
-            let pty = self.ctx.resolve_id(params[arg_idx]);
+            let pty = self.ctx.resolve_id(params[user_arg_idx]);
             if matches!(self.ctx.get(pty), TypeKind::Function { .. }) {
                 return self.expects_function_value(
                     core::iter::once(stack[inner_pos].ty), Some(pty),
@@ -94,11 +65,8 @@ impl<'a> BlockChecker<'a> {
         if !entry.auto_call || !self.is_unresolved_overloaded_callable_entry(entry) {
             return false;
         }
-        let HirExprKind::Var(name) = &entry.expr.kind else {
-            return false;
-        };
         let user_arg_idx = inner_pos - (outer_pos + 1);
-        let targets = self.env.lookup_all_callables(name).into_iter().filter_map(|binding| {
+        let targets = entry.call_candidates().iter().filter_map(|binding| {
             let BindingKind::Func { arity, .. } = binding.kind else {
                 return None;
             };
@@ -108,9 +76,7 @@ impl<'a> BlockChecker<'a> {
             let TypeKind::Function { params, .. } = self.ctx.get(binding.ty) else {
                 return None;
             };
-            let capture_len = params.len().saturating_sub(arity);
-            let param_idx = capture_len + user_arg_idx;
-            let Some(param_ty) = params.get(param_idx).copied() else {
+            let Some(param_ty) = params.get(user_arg_idx).copied() else {
                 return None;
             };
             let resolved_param_ty = self.ctx.resolve_id(param_ty);
@@ -131,15 +97,7 @@ impl<'a> BlockChecker<'a> {
         user_arg_idx: usize,
         expected_result: Option<TypeId>,
     ) -> Option<TypeId> {
-        let HirExprKind::Var(name) = &entry.expr.kind else {
-            return None;
-        };
-        // Captures become parameters only after all source calls have been resolved.
-        let signatures = self.lookup_callable_apply_bindings(name, false, entry.expr.span)
-            .bindings
-            .into_iter()
-            .map(|binding| binding.ty)
-            .collect::<Vec<_>>();
+        let signatures = entry.call_signatures();
         self.project_argument_type(&signatures, user_arg_idx, expected_result, &[], None)
     }
 
@@ -279,8 +237,7 @@ impl<'a> BlockChecker<'a> {
             else {
                 continue;
             };
-            let total_arity = params.len();
-            let arity = self.user_visible_arity(&stack[j].expr, &params);
+            let arity = params.len();
             if stack.len() < j + 1 + arity {
                 continue;
             }
@@ -292,11 +249,6 @@ impl<'a> BlockChecker<'a> {
                 continue;
             }
             if self.has_unresolved_callable_between(stack, j + 1, inner_pos) {
-                continue;
-            }
-            let capture_len = total_arity.saturating_sub(arity);
-            let arg_idx = capture_len + user_arg_idx;
-            if arg_idx >= total_arity {
                 continue;
             }
             let consume_unit_sugar = arity == 0
@@ -331,15 +283,11 @@ impl<'a> BlockChecker<'a> {
                 if outer_arg_pos >= stack.len() {
                     continue;
                 }
-                let pidx = capture_len + k;
-                if pidx >= total_arity {
-                    continue;
-                }
-                let pty = params[pidx];
+                let pty = params[k];
                 let aty = stack[outer_arg_pos].ty;
                 self.constrain_from_known_argument(aty, pty);
             }
-            return Some(self.ctx.resolve_id(params[arg_idx]));
+            return Some(self.ctx.resolve_id(params[user_arg_idx]));
         }
         None
     }
@@ -365,8 +313,7 @@ impl<'a> BlockChecker<'a> {
             else {
                 continue;
             };
-            let total_arity = params.len();
-            let arity = self.user_visible_arity(&stack[j].expr, &params);
+            let arity = params.len();
             if inner_pos < j + 1 {
                 continue;
             }
@@ -378,40 +325,22 @@ impl<'a> BlockChecker<'a> {
                 continue;
             }
             let user_arg_idx = provided_user_args;
-            let capture_len = total_arity.saturating_sub(arity);
-            let arg_idx = capture_len + user_arg_idx;
-            if arg_idx >= total_arity {
-                continue;
-            }
             for k in 0..provided_user_args {
                 let outer_arg_pos = j + 1 + k;
                 if outer_arg_pos >= stack.len() {
                     continue;
                 }
-                let pidx = capture_len + k;
-                if pidx >= total_arity {
-                    continue;
-                }
-                let pty = params[pidx];
+                let pty = params[k];
                 let aty = stack[outer_arg_pos].ty;
                 self.constrain_from_known_argument(aty, pty);
             }
-            return Some(self.ctx.resolve_id(params[arg_idx]));
+            return Some(self.ctx.resolve_id(params[user_arg_idx]));
         }
         None
     }
 
     pub(super) fn is_unresolved_overloaded_callable_entry(&self, entry: &StackEntry) -> bool {
-        if !entry.auto_call {
-            return false;
-        }
-        let HirExprKind::Var(name) = &entry.expr.kind else {
-            return false;
-        };
-        if !entry.type_args.is_empty() {
-            return false;
-        }
-        self.env.has_overloads(name)
+        entry.auto_call && entry.type_args.is_empty() && entry.call_candidates().len() > 1
     }
 
     pub(super) fn function_signature_for_entry(
@@ -445,47 +374,30 @@ impl<'a> BlockChecker<'a> {
             return Some((params, result, effect));
         }
         if type_params.len() != entry.type_args.len() {
-            // The entry.ty is likely a fresh placeholder (0 type_params) created when
-            // the callable was pushed with explicit type args. Look up the actual binding
-            // type by name so we can apply the type args correctly.
-            if let HirExprKind::Var(name) = &entry.expr.kind {
-                let name = name.clone();
-                let type_args = entry.type_args.clone();
-                let binding_tys: Vec<TypeId> = self
-                    .env
-                    .lookup_all_callables(&name)
-                    .into_iter()
-                    .map(|b| b.ty)
-                    .collect();
-                for binding_ty in binding_tys {
-                    let func_data = if let TypeKind::Function {
-                        type_params: tps,
-                        params: ps,
-                        result: r,
-                        effect: e,
-                    } = self.ctx.get(binding_ty)
-                    {
-                        Some((tps, ps, r, e))
-                    } else {
-                        None
-                    };
-                    let Some((tps, ps, r, e)) = func_data else {
-                        continue;
-                    };
-                    if tps.len() != type_args.len() {
-                        continue;
-                    }
-                    let mut mapping = BTreeMap::new();
-                    for (tp, ta) in tps.iter().zip(type_args.iter()) {
-                        insert_substitution_mapping(self.ctx, &mut mapping, *tp, *ta);
-                    }
-                    let sub_params = ps
-                        .iter()
-                        .map(|p| self.ctx.substitute(*p, &mapping))
-                        .collect::<Vec<_>>();
-                    let sub_result = self.ctx.substitute(r, &mapping);
-                    return Some((sub_params, sub_result, e));
+            // 明示した型引数は、この位置から参照できる候補にだけ代入する。
+            for binding in entry.call_candidates() {
+                let TypeKind::Function {
+                    type_params: tps,
+                    params: ps,
+                    result: r,
+                    effect: e,
+                } = self.ctx.get(binding.ty)
+                else {
+                    continue;
+                };
+                if tps.len() != entry.type_args.len() {
+                    continue;
                 }
+                let mut mapping = BTreeMap::new();
+                for (tp, ta) in tps.iter().zip(entry.type_args.iter()) {
+                    insert_substitution_mapping(self.ctx, &mut mapping, *tp, *ta);
+                }
+                let sub_params = ps
+                    .iter()
+                    .map(|p| self.ctx.substitute(*p, &mapping))
+                    .collect::<Vec<_>>();
+                let sub_result = self.ctx.substitute(r, &mapping);
+                return Some((sub_params, sub_result, e));
             }
             return None;
         }
@@ -532,15 +444,9 @@ impl<'a> BlockChecker<'a> {
             return false;
         }
         let available_args = stack.len().saturating_sub(pos + 1);
-        match &entry.expr.kind {
-            HirExprKind::Var(name) => self.env.lookup_all_callables(name).iter().any(|b| match &b
-                .kind
-            {
-                BindingKind::Func { arity, .. } => *arity > available_args,
-                _ => false,
-            }),
-            _ => false,
-        }
+        entry.call_candidates().iter().any(|binding| {
+            matches!(binding.kind, BindingKind::Func { arity, .. } if arity > available_args)
+        })
     }
 
     pub(super) fn should_defer_overloaded_nullary_entry(
@@ -555,15 +461,9 @@ impl<'a> BlockChecker<'a> {
         if !self.is_unresolved_overloaded_callable_entry(entry) {
             return false;
         }
-        let has_nullary_overload = match &entry.expr.kind {
-            HirExprKind::Var(name) => self.env.lookup_all_callables(name).iter().any(|b| match &b
-                .kind
-            {
-                BindingKind::Func { arity, .. } => *arity == 0,
-                _ => false,
-            }),
-            _ => false,
-        };
+        let has_nullary_overload = entry.call_candidates().iter().any(|binding| {
+            matches!(binding.kind, BindingKind::Func { arity: 0, .. })
+        });
         if !has_nullary_overload {
             return false;
         }
@@ -574,17 +474,16 @@ impl<'a> BlockChecker<'a> {
     }
 
     pub(super) fn choose_callable_type_by_available_arity(
-        &mut self,
-        name: &str,
+        &self,
+        callables: &[Binding],
         available_args: usize,
     ) -> Option<(usize, TypeId)> {
-        let callables = self.env.lookup_all_callables(name);
         if callables.len() <= 1 {
             return None;
         }
         let mut has_mixed_arity = false;
         let mut first_arity: Option<usize> = None;
-        for b in &callables {
+        for b in callables {
             if let BindingKind::Func { arity, .. } = b.kind {
                 if first_arity.is_none() {
                     first_arity = Some(arity);
@@ -606,7 +505,7 @@ impl<'a> BlockChecker<'a> {
         let has_mixed_purity_among_applicable = in_pure_context && {
             let mut has_pure = false;
             let mut has_impure = false;
-            for b in &callables {
+            for b in callables {
                 if let BindingKind::Func { arity, .. } = b.kind {
                     if arity <= available_args {
                         if matches!(

@@ -59,7 +59,7 @@
 | B04 | 検証済み | 入れ子の関数が定義位置の変数を取り込み、同名の局所変数と区別する。 | `b21fcbf09`。[nepl-core/tests/type_labels/nested_functions.rs](../../nepl-core/tests/type_labels/nested_functions.rs) で兄弟関数、孫関数、再帰と関数値の呼び出しを確認した。 |
 | B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[nepl-core/tests/overload/pipe_chain.rs](../../nepl-core/tests/overload/pipe_chain.rs) で Vec と Stack を識別した。両者の用例の冗長な型引数を削除した。 |
 | B06 | 検証済み | 同じブロックの再宣言と最初の使用を区別し、非 mut の初期化を一度だけ行う。 | `2e235d55f`。[tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例で出力順、循環、可変変数への依存を照合した。分岐内の参照はその文の直前に初期化する。 |
-| B07 | 一部対応 | 選択した定義、型引数、引数型、結果型、効果を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)で、名前付き関数の宣言順を変えても同じ引数型、戻り値型、効果の候補を選ぶ。入れ子の呼び出しと [パイプ](../../tests/compiler/function_value_arguments.n.md) を含む 12 例で Wasm 版と LLVM 版の値が一致した。trait と明示的な型引数を併用した場合の照合が残る。 |
+| B07 | 一部対応 | 選択した定義、型引数、引数型、結果型、効果を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)では、宣言順を入れ替えても同じ候補を選ぶ。入れ子の呼び出しと[パイプ](../../tests/compiler/function_value_arguments.n.md)を含む 12 例で Wasm 版と LLVM 版の値が一致した。[代入と関数値の呼び出し](../../nepl-core/tests/let_bindings.rs)では、同名の関数が存在しても変数の型を使う。trait と明示的な型引数を併用した場合の照合が残る。 |
 | B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 [フィールドの更新](../../tests/compiler/field_update.n.md)では型と選択位置を、[参照の保存](../../tests/compiler/field_escape.n.md)では借用元と保存先を示す。 |
 | B09 | 未判定 | 戻り値から決まらない型だけを指定する方法を定める。 | [plan.md](../../plan.md) の式内推論ではサイズを返すだけの呼び出しの対象型を復元できない。通常の後置型引数の撤去条件を決める。 |
 

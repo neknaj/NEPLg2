@@ -37,6 +37,63 @@ fn errors(body: &str) -> Vec<Diagnostic> {
 }
 
 #[test]
+fn set_and_indirect_calls_use_the_local_binding_signature() {
+    for declaration in [
+        r"fn size %fn void i32 \void:
+    99",
+        r"fn size %fn i32 fn i32 i32 \a\b:
+    a",
+        r"fn size %fn str fn str str \s\other:
+    s
+fn size %fn i32 fn i32 i32 \a\b:
+    b",
+    ] {
+        let src = format!(
+            r#"#entry main
+#target core
+#no_prelude
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+
+{declaration}
+
+fn inc %fn i32 i32 \n:
+    add n 1
+
+fn count %fn void i32 \void:
+    let mut size 0
+    while lt size 3:
+        do:
+            set size add size 1
+    set size 5 |> inc
+    size
+
+fn main %fn void i32 \void:
+    let size %fn i32 i32 @inc
+    let first size count
+    first |> size
+"#
+        );
+        assert_eq!(run_main_i32(&with_copy(&src)), 8, "{declaration}");
+    }
+}
+
+#[test]
+fn qualified_import_does_not_change_the_arity_of_set() {
+    let src = r#"#entry main
+#target core
+#no_prelude
+#import "core/math/i32/arith" as arithmetic
+
+fn main %fn void i32 \void:
+    let mut add 1
+    set add arithmetic::add add 2
+    add
+"#;
+    assert_eq!(run_main_i32(src), 3);
+}
+
+#[test]
 fn immutable_initializers_are_available_at_the_first_use() {
     for body in [
         "let y %i32 x\n    let x %i32 5\n    y",

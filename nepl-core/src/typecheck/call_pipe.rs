@@ -17,15 +17,11 @@ impl<'a> BlockChecker<'a> {
         let Some(entry) = stack.get(base) else {
             return false;
         };
-        if !entry.auto_call || !entry.type_args.is_empty() {
+        if !self.is_unresolved_overloaded_callable_entry(entry) {
             return false;
         }
-        let crate::hir::HirExprKind::Var(name) = &entry.expr.kind else {
-            return false;
-        };
-        let bindings = self.env.lookup_all_callables(name);
         let supplied = stack.len() - base - 1;
-        bindings.len() > 1 && bindings.iter().any(|binding| {
+        entry.call_candidates().iter().any(|binding| {
             matches!(binding.kind, BindingKind::Func { arity, .. } if arity == supplied)
         })
     }
@@ -42,7 +38,7 @@ impl<'a> BlockChecker<'a> {
         let TypeKind::Function { params, .. } = self.ctx.get(self.ctx.resolve_id(entry.ty)) else {
             return false;
         };
-        self.user_visible_arity(&entry.expr, &params) > stack.len() - base - 1
+        params.len() > stack.len() - base - 1
     }
 
     fn pipe_target_input_type(
@@ -54,10 +50,9 @@ impl<'a> BlockChecker<'a> {
             return self.overloaded_argument_expectation(entry, 0, expected_result);
         }
         let (params, result, effect) = self.function_signature_for_entry(entry)?;
-        let arity = self.user_visible_arity(&entry.expr, &params);
-        let index = params.len().checked_sub(arity)?;
+        params.first()?;
         let ty = self.ctx.function(Vec::new(), params, result, effect);
-        self.project_argument_type(&[ty], index, expected_result, &[], None)
+        self.project_argument_type(&[ty], 0, expected_result, &[], None)
     }
 
     pub(super) fn reduce_pipe_pending_segment_with_target(

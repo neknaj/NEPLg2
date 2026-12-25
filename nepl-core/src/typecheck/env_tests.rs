@@ -68,15 +68,13 @@ fn callable_lookup_respects_local_scopes_and_ignores_placeholders() {
     let mut placeholder = function("f", ty, 1, 20);
     placeholder.defined = false;
     env.insert_local(placeholder).unwrap();
-    assert!(!env.has_overloads("f"));
+    assert_eq!(positions(&env, "f"), [10]);
     assert_eq!(env.lookup_any_defined("f").unwrap().span.start, 10);
     env.insert_local(function("f", ty, 1, 30)).unwrap();
-    assert!(env.has_overloads("f"));
     assert_eq!(positions(&env, "f"), [30, 10]);
     let current = env.lookup_all_any_defined("f");
     assert_eq!(current.len(), 1);
     assert_eq!(current[0].span.start, 30);
     env.pop_scope();
     assert_eq!(positions(&env, "f"), [10]);
-    assert!(!env.has_overloads("f"));
 }

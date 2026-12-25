@@ -9,7 +9,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::ast::{Literal, PrefixItem, Symbol};
-use crate::hir::HirExprKind;
 use crate::types::{TypeId, TypeKind};
 
 use super::{BlockChecker, StackEntry};
@@ -118,22 +117,10 @@ impl BlockChecker<'_> {
                 .enumerate()
                 .map(|(i, arg)| (i, arg.ty))
                 .collect::<Vec<_>>();
-            let signatures = match &entry.expr.kind {
-                HirExprKind::Var(name) if entry.type_args.is_empty() => {
-                    let lookup = self.lookup_callable_apply_bindings(name, false, entry.expr.span);
-                    if lookup.has_function_value_binding || lookup.bindings.is_empty() {
-                        vec![entry.ty]
-                    } else {
-                        lookup
-                            .bindings
-                            .into_iter()
-                            .map(|binding| binding.ty)
-                            .collect()
-                    }
-                }
-                _ if entry.type_args.is_empty() => vec![entry.ty],
-                _ => return None,
-            };
+            if !entry.type_args.is_empty() {
+                return None;
+            }
+            let signatures = entry.call_signatures();
             result = self.project_argument_type(&signatures, known.len(), result, &known, None);
             pos = next;
         }

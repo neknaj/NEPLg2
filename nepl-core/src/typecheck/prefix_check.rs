@@ -23,6 +23,7 @@ use super::binding_rules::{check_shadow, Declaration};
 use super::control_special::ControlSpecialFunction;
 use super::diagnostics::{effect_error, resolve_error, type_error};
 use super::env::{Binding, BindingKind};
+use super::function_ref::FunctionReference;
 use super::syntax_helpers::{parse_i32_literal, split_qualified_name};
 use super::trait_check::TraitSelfTypeInference;
 use super::traits::TraitId;
@@ -1074,7 +1075,9 @@ impl<'a> BlockChecker<'a> {
                                             },
                                             type_args: Vec::new(),
                                             assign: None,
-                                            function_ref: Default::default(),
+                                            function_ref: FunctionReference::CallCandidates(
+                                                bindings.into_boxed_slice(),
+                                            ),
                                             auto_call: true,
                                         });
                                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1166,7 +1169,9 @@ impl<'a> BlockChecker<'a> {
                                             },
                                             type_args: explicit_args,
                                             assign: None,
-                                            function_ref: (*forced_value).into(),
+                                            function_ref: FunctionReference::CallCandidates(
+                                                bindings.into_boxed_slice(),
+                                            ),
                                             auto_call: true,
                                         });
                                         if crate::log::is_verbose() {
@@ -1858,7 +1863,7 @@ impl<'a> BlockChecker<'a> {
                         let TypeKind::Function { params, .. } = self.ctx.get(rty) else {
                             return false;
                         };
-                        self.user_visible_arity(&entry.expr, &params) == 0
+                        params.is_empty()
                             && (next_is_pipe || has_more_items)
                     })
                     .unwrap_or(false);

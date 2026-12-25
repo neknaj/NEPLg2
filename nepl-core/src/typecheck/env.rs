@@ -362,16 +362,6 @@ impl Env {
         None
     }
 
-    pub(super) fn has_overloads(&self, name: &str) -> bool {
-        self.scopes
-            .iter()
-            .rev()
-            .flat_map(|scope| scope.callables_named(name))
-            .filter(|b| b.defined)
-            .nth(1)
-            .is_some()
-    }
-
     pub(super) fn lookup_all_callables(&self, name: &str) -> Vec<&Binding> {
         self.scopes
             .iter()

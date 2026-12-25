@@ -173,17 +173,10 @@ impl<'a> BlockChecker<'a> {
             }
 
             let available_args = stack.len().saturating_sub(func_pos + 1);
-            let chosen_callable = match &stack[func_pos].expr.kind {
-                HirExprKind::Var(name)
-                    if stack[func_pos].type_args.is_empty() && self.env.has_overloads(name) =>
-                {
-                    self.choose_callable_type_by_available_arity(name, available_args)
-                }
-                HirExprKind::Var(name) if self.env.lookup_value(name).is_none() => {
-                    self.choose_callable_type_by_available_arity(name, available_args)
-                }
-                _ => None,
-            };
+            let chosen_callable = self.choose_callable_type_by_available_arity(
+                stack[func_pos].call_candidates(),
+                available_args,
+            );
             let ty_for_infer = chosen_callable
                 .map(|(_, ty)| ty)
                 .unwrap_or(stack[func_pos].ty);
@@ -210,9 +203,7 @@ impl<'a> BlockChecker<'a> {
                     break;
                 }
             };
-            let needed_args = chosen_callable
-                .map(|(arity, _)| arity)
-                .unwrap_or_else(|| self.user_visible_arity(&stack[func_pos].expr, &params));
+            let needed_args = chosen_callable.map(|(arity, _)| arity).unwrap_or(params.len());
             let consume_unit_sugar = needed_args == 0
                 && stack
                     .get(func_pos + 1)

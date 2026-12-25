@@ -23,6 +23,8 @@ pub(super) enum FunctionReference {
     #[default]
     Implicit,
     Explicit,
+    /// 名前解決で可視性と型引数の個数を確認した、直接呼び出しの候補を保持する。
+    CallCandidates(Box<[Binding]>),
     /// 後続の引数が型を決める場合は、呼び出しの引数がそろうまで候補を保持する。
     Overloaded {
         explicit: bool,
@@ -41,6 +43,22 @@ impl From<bool> for FunctionReference {
 }
 
 impl StackEntry {
+    /// 代入や関数値は、同名の関数が存在しても宣言済みの型に従う。
+    pub(super) fn call_candidates(&self) -> &[Binding] {
+        match &self.function_ref {
+            FunctionReference::CallCandidates(candidates) => candidates,
+            _ => &[],
+        }
+    }
+
+    pub(super) fn call_signatures(&self) -> Vec<TypeId> {
+        if self.type_args.is_empty() && !self.call_candidates().is_empty() {
+            self.call_candidates().iter().map(|binding| binding.ty).collect()
+        } else {
+            vec![self.ty]
+        }
+    }
+
     fn is_overloaded_reference(&self) -> bool {
         matches!(self.function_ref, FunctionReference::Overloaded { .. })
     }
@@ -170,17 +188,7 @@ impl BlockChecker<'_> {
         if !args.iter().any(StackEntry::is_overloaded_reference) {
             return true;
         }
-        let signatures = match &func.expr.kind {
-            HirExprKind::Var(name) if func.assign.is_none() && func.type_args.is_empty() => {
-                let lookup = self.lookup_callable_apply_bindings(name, false, func.expr.span);
-                if lookup.has_function_value_binding || lookup.bindings.is_empty() {
-                    vec![func.ty]
-                } else {
-                    lookup.bindings.into_iter().map(|b| b.ty).collect()
-                }
-            }
-            _ => vec![func.ty],
-        };
+        let signatures = func.call_signatures();
         // 一つの引数が確定すれば、別の引数と共有する型変数の制約が増える。
         // 未確定の引数が減らない段階で、残る候補を診断する。
         let mut report = false;

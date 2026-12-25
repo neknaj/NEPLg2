@@ -119,14 +119,23 @@ impl<'a> BlockChecker<'a> {
                 &func.expr.kind,
                 HirExprKind::FnValue(_) | HirExprKind::MemoizedFunctionValue(_)
             );
-            let callable_lookup =
-                self.lookup_callable_apply_bindings(name, symbol_resolved, func.expr.span);
-            if !callable_lookup.bindings.is_empty() && !callable_lookup.has_function_value_binding {
-                if callable_lookup.bindings.len() == 1 {
+            let lookup;
+            let bindings = if func.call_candidates().is_empty() {
+                lookup = self.lookup_callable_apply_bindings(name, symbol_resolved, func.expr.span);
+                if lookup.has_function_value_binding {
+                    &[][..]
+                } else {
+                    lookup.bindings.as_slice()
+                }
+            } else {
+                func.call_candidates()
+            };
+            if !bindings.is_empty() {
+                if bindings.len() == 1 {
                     if let Some(primitive) = compiler_known_primitive_for_callable(
                         self.source_map,
                         name,
-                        &callable_lookup.bindings[0],
+                        &bindings[0],
                     ) {
                         return self.apply_compiler_known_primitive(
                             primitive,
@@ -141,7 +150,7 @@ impl<'a> BlockChecker<'a> {
                     let explicit_type_args = type_args.clone();
                     let Some(binding) = self.select_overload_candidate(
                         name,
-                        &callable_lookup.bindings,
+                        bindings,
                         &args,
                         &explicit_type_args,
                         expected_ret,
