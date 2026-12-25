@@ -5,7 +5,7 @@ inputs:
   node-version:
     description: Node.js version
     required: false
-    default: "20"
+    default: "24"
   trunk-version:
     description: Trunk version
     required: false
@@ -90,8 +90,7 @@ runs:
     - name: Cache Cargo build
       uses: Swatinem/rust-cache@v2
       with:
-        shared-key: nepl-g2
-        cache-on-failure: true
+        shared-key: nepl-g2-cargo-v2
 
     - name: Fix Trunk.toml for Linux (npm.cmd -> npm)
       shell: bash

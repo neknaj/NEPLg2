@@ -63,8 +63,6 @@ jobs:
                   name: bootstrap-build
                   path: |
                       dist
-                      target/debug
-                      target/wasm32-unknown-unknown
                       nodesrc/parser.js
                       nodesrc/html_gen.js
                   compression-level: 1
@@ -84,6 +82,14 @@ jobs:
                   name: bootstrap-build
                   path: .
 
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: "24"
+
+            - name: Check Pages report projection
+              run: node --test nodesrc/test_pages_test_reports.cts
+
             - name: Source policy regressions
               run: node nodesrc/run_source_policy_regressions.js --warn-only
 
@@ -102,7 +108,7 @@ jobs:
             - name: Setup Node.js
               uses: actions/setup-node@v4
               with:
-                  node-version: "20"
+                  node-version: "24"
                   cache: npm
                   cache-dependency-path: web/package-lock.json
 
@@ -172,7 +178,7 @@ jobs:
               if: always()
               run: |
                   mkdir -p dist-content
-                  du -ah dist-content | sort -rh | head -n 40 || true
+                  du -ah dist-content | sort -rh | sed -n '1,40p'
                   size_bytes="$(du -sb dist-content | awk '{print $1}')"
                   echo "optional Pages content size: ${size_bytes} bytes"
                   max_bytes=$((700 * 1024 * 1024))
@@ -210,8 +216,8 @@ jobs:
             - name: Restore Cargo cache
               uses: Swatinem/rust-cache@v2
               with:
-                  shared-key: nepl-g2
-                  cache-on-failure: true
+                  shared-key: nepl-g2-cargo-v2
+                  save-if: "false"
 
             - name: Download bootstrap build artifacts
               uses: actions/download-artifact@v4
@@ -247,8 +253,8 @@ jobs:
             - name: Restore Cargo cache
               uses: Swatinem/rust-cache@v2
               with:
-                  shared-key: nepl-g2
-                  cache-on-failure: true
+                  shared-key: nepl-g2-cargo-v2
+                  save-if: "false"
 
             - name: Download bootstrap build artifacts
               uses: actions/download-artifact@v4
@@ -278,8 +284,8 @@ jobs:
             - name: Restore Cargo cache
               uses: Swatinem/rust-cache@v2
               with:
-                  shared-key: nepl-g2
-                  cache-on-failure: true
+                  shared-key: nepl-g2-cargo-v2
+                  save-if: "false"
 
             - name: Download bootstrap build artifacts
               uses: actions/download-artifact@v4
@@ -309,8 +315,8 @@ jobs:
             - name: Restore Cargo cache
               uses: Swatinem/rust-cache@v2
               with:
-                  shared-key: nepl-g2
-                  cache-on-failure: true
+                  shared-key: nepl-g2-cargo-v2
+                  save-if: "false"
 
             - name: Download bootstrap build artifacts
               uses: actions/download-artifact@v4
@@ -465,8 +471,8 @@ jobs:
             - name: Restore Cargo cache
               uses: Swatinem/rust-cache@v2
               with:
-                  shared-key: nepl-g2
-                  cache-on-failure: true
+                  shared-key: nepl-g2-cargo-v2
+                  save-if: "false"
 
             - name: Download bootstrap build artifacts
               uses: actions/download-artifact@v4
@@ -682,8 +688,8 @@ jobs:
             - name: Restore Cargo cache
               uses: Swatinem/rust-cache@v2
               with:
-                  shared-key: nepl-g2
-                  cache-on-failure: true
+                  shared-key: nepl-g2-cargo-v2
+                  save-if: "false"
 
             - name: Download bootstrap build artifacts
               uses: actions/download-artifact@v4
@@ -741,15 +747,30 @@ jobs:
 
     pages-fast-bundle:
         runs-on: ubuntu-latest
-        needs: build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !cancelled()
+        needs: [build, pages-content]
+        if: always() && needs.build.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && !cancelled()
         timeout-minutes: 10
 
         steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: "24"
+
             - name: Download playground site artifact
               uses: actions/download-artifact@v4
               with:
                   name: playground-site
+                  path: dist
+
+            - name: Download optional Pages content artifact
+              continue-on-error: true
+              uses: actions/download-artifact@v4
+              with:
+                  name: pages-content
                   path: dist
 
             - name: Verify pending Pages base
@@ -764,25 +785,22 @@ jobs:
             - name: Mark site as pending
               run: |
                   mkdir -p dist/tests
-                  mkdir -p dist/tests/last-completed
                   pages_url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
-                  for file in \
-                    status.json \
+                  node nodesrc/pages_test_reports.cts previous dist/tests/last-completed "${pages_url}/" \
                     tests-current.json \
                     nmd-tests.json \
                     tutorials-tests.json \
                     examples-tests.json \
                     stdlib-tests.json \
                     tests-llvm.json \
+                    tests-dual-tests.json \
+                    tests-dual-stdlib.json \
                     selfhost-wasi-tests.json \
                     selfhost-nmd-tests.json \
                     selfhost-tutorials-tests.json \
                     selfhost-examples-tests.json \
                     selfhost-stdlib-tests.json \
                     selfhost-llvm-tests.json
-                  do
-                    curl -fsSL "${pages_url}/tests/${file}" -o "dist/tests/last-completed/${file}" || true
-                  done
                   cat > dist/tests/status.json <<EOF
                   {
                     "state": "pending",
@@ -805,7 +823,7 @@ jobs:
 
             - name: Check pending Pages artifact size
               run: |
-                  du -ah dist | sort -rh | head -n 40
+                  du -ah dist | sort -rh | sed -n '1,40p'
                   size_bytes="$(du -sb dist | awk '{print $1}')"
                   echo "pending dist size: ${size_bytes} bytes"
                   max_bytes=$((900 * 1024 * 1024))
@@ -846,6 +864,7 @@ jobs:
         needs:
             - build
             - pages-content
+            - pages-fast-deploy
             - compile-test
             - rust-test
             - nm-compile
@@ -863,6 +882,11 @@ jobs:
         steps:
             - name: Checkout repository
               uses: actions/checkout@v4
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: "24"
 
             - name: Download playground site artifact
               uses: actions/download-artifact@v4
@@ -969,6 +993,9 @@ jobs:
                     node nodesrc/merge_doctest_json.js -o dist/tests/tests-dual-stdlib.json artifacts/llvm-dual/tests-dual-stdlib-shard-*.json
                   fi
 
+            - name: Omit per-test cache snapshots from the Pages copy
+              run: node nodesrc/pages_test_reports.cts compact dist/tests
+
             - name: Write final status summary
               run: |
                   mkdir -p dist/tests
@@ -1004,7 +1031,7 @@ jobs:
 
             - name: Check final Pages artifact size
               run: |
-                  du -ah dist | sort -rh | head -n 40
+                  du -ah dist | sort -rh | sed -n '1,40p'
                   size_bytes="$(du -sb dist | awk '{print $1}')"
                   echo "final dist size: ${size_bytes} bytes"
                   max_bytes=$((900 * 1024 * 1024))

@@ -254,7 +254,7 @@
         function summaryText(payload) {
             const summary = payload?.summary;
             if (!summary) return "";
-            return `total ${summary.total || 0}, pass ${summary.passed || 0}, fail ${summary.failed || 0}, error ${summary.errored || 0}, timeout ${summary.timed_out || 0}`;
+            return `${payload.partial === true ? "partial · " : ""}total ${summary.total || 0}, pass ${summary.passed || 0}, fail ${summary.failed || 0}, error ${summary.errored || 0}, timeout ${summary.timed_out || 0}`;
         }
 
         function renderStatus(status) {

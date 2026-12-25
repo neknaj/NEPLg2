@@ -1,6 +1,6 @@
 # Project: byte output
 
-binary output を組み立てるときは `ByteBuilder` を使い、最後に `ByteBuf` として取り出します。text として確認する場合は UTF-8 検証付きで `str` に戻します。
+`ByteBuilder` に `A` と `あ` を[順/じゅん]に[追加/ついか]し、UTF-8 のバイト[列/れつ]を[構成/こうせい]する。`A` は 1 バイト、`あ` は 3 バイトである。`byte_builder_finish` で 4 バイトの `ByteBuf` を[取得/しゅとく]し、UTF-8 として[検証/けんしょう]してから `str` に[変換/へんかん]する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -16,28 +16,24 @@ stdout: mlstr:
 #import "core/result" as *
 #import "std/test" as *
 
-fn make_text_bytes %impure fn void Result str str \void:
-    match byte_builder_new:
-        Result::Err _e:
-            Result::Err "builder allocation failed"
-        Result::Ok b0:
-            match byte_builder_push_char_utf8 b0 'A':
-                Result::Err _e:
-                    Result::Err "push A failed"
-                Result::Ok b1:
-                    match byte_builder_push_char_utf8 b1 'あ':
-                        Result::Err _e:
-                            Result::Err "push char failed"
-                        Result::Ok b2:
-                            match byte_builder_finish b2:
-                                Result::Err _e:
-                                    Result::Err "finish failed"
-                                Result::Ok bytes:
-                                    match io_bytebuf_to_str_result bytes:
-                                        Result::Err _e:
-                                            Result::Err "utf8 decode failed"
-                                        Result::Ok text:
-                                            Result::Ok text
+fn append_hiragana %fn ByteBuilder Result ByteBuilder ByteBuilderError \builder:
+    byte_builder_push_char_utf8 builder 'あ'
+
+fn make_text_bytes %fn void Result str str \void:
+    let built:
+        byte_builder_push_char_utf8 byte_builder_empty 'A'
+        |> and_then @append_hiragana
+        |> and_then @byte_builder_finish
+    match built:
+        Result::Err e:
+            byte_builder_error_free e
+            Result::Err "could not build UTF-8 bytes"
+        Result::Ok bytes:
+            match io_bytebuf_to_str_result bytes:
+                Result::Err _:
+                    Result::Err "UTF-8 decoding failed"
+                Result::Ok text:
+                    Result::Ok text
 
 fn expect_text %fn Result str str fn str Result unit str \got\expected:
     match got:
@@ -54,4 +50,4 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-`ByteBuilder` も owner です。各 `push` は builder を消費して新しい builder を返すため、成功した値だけを次の段階へ渡します。
+`and_then` は `Ok` が[保持/ほじ]する `ByteBuilder` を[次/つぎ]の[関数/かんすう]に[渡/わた]す。`Err` の[場合/ばあい]は[後続/こうぞく]の[関数/かんすう]を[呼/よ]ばず、`ByteBuilderError` を[引/ひ]き[継/つ]ぐ。エラーは[処理途中/しょりとちゅう]のバッファを[所有/しょゆう]するため、[再試行/さいしこう]しない[場合/ばあい]は `byte_builder_error_free` で[解放/かいほう]する。

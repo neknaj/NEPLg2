@@ -852,6 +852,10 @@
                 const fallbackRun = fallback.run_url ? ` <a class="button" href="${escapeHtml(fallback.run_url)}">Completed Run</a>` : "";
                 html += `<div class="fallback-note">Latest commit results are not published yet. Showing the latest completed test artifacts from <span class="pill ${jobClass(fallback.state)} mono">${escapeHtml(fallback.state || "unknown")}</span>${fallbackSha}${fallbackRun}.</div>`;
             }
+            const partial = state.reports.filter(report => report.payload?.partial === true);
+            if (partial.length) {
+                html += `<div class="warn">Partial reports: ${partial.length}. Totals include only recorded results.</div>`;
+            }
             els.status.innerHTML = html;
         }
 
@@ -890,7 +894,7 @@
                             const s = reportSummary(report);
                             const job = reportJobState(report, s);
                             return `<tr>
-                                <td>${escapeHtml(report.suite)}</td>
+                                <td>${escapeHtml(report.suite)}${report.payload?.partial === true ? ' <span class="pill warn">partial</span>' : ""}</td>
                                 <td>${escapeHtml(report.implementation)}</td>
                                 <td>${escapeHtml(report.method || "")}</td>
                                 <td><span class="pill ${jobClass(job)} mono">${escapeHtml(job)}</span></td>

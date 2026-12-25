@@ -8,8 +8,16 @@ The web playground lives under `web/` and is built by Trunk (`Trunk.toml` target
 ## Local development
 
 - Run `trunk serve` and open `http://127.0.0.1:8080/`.
-- GitHub Pages builds pass `--public-url /NEPL-g2/` so the published site resolves assets under that prefix.
+- GitHub Pages builds pass `--public-url /NEPLg2/` so the published site resolves assets under that prefix.
 - If you set `--public-url` to a subpath (e.g. `/web/dist/`), `trunk serve` will also expect that base path. Open `http://127.0.0.1:8080/web/dist/` or pass `--serve-base / --ws-base /` to serve from root while keeping asset URLs under the subpath.
+
+## Published build and test results
+
+[GitHub Pages](https://neknaj.github.io/NEPLg2/) serves the commit identified by `head_sha` in [tests/status.json](https://neknaj.github.io/NEPLg2/tests/status.json). A push to `main` builds the Playground and generates the tutorials, library documentation and metrics. Both deployments include the generated content when available.
+
+The first deployment sets `state` to `pending`. The [test viewer](https://neknaj.github.io/NEPLg2/tests.html) identifies the previous run when it displays that run's results. The second deployment sets `state` to `final` once the jobs have finished. Each job has its own outcome. A report marked `partial` counts only the results recorded before collection stopped.
+
+The Pages copy omits the compiler session cache snapshots taken before and after prewarming and compilation for each test. The Actions run linked from the status file retains the original JSON artifacts, including those snapshots. [GitHub's artifact action](https://github.com/actions/upload-artifact/blob/v4/README.md#permission-loss) resets file modes, so CI shares Cargo build scripts through the Rust cache and keeps `target/` out of the downloadable bootstrap artifact.
 
 ## Panel workspace
 
