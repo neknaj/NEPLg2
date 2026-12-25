@@ -7,10 +7,12 @@ interface Result {
     signal: string | null;
     stdout: string;
     stderr: string;
+    launchError?: string;
     timeout?: { after_ms: number; elapsed_ms: number; command: string[] };
 }
 
 type Run = (cmd: string, args: string[], options: {
+    env?: NodeJS.ProcessEnv;
     cwd?: string;
     stdinText?: string;
     timeoutMs?: number;
@@ -33,6 +35,7 @@ with open(exe + '.exit.json', 'w', encoding='utf-8') as out:
 
 function wslTarget(distro: string, run: Run) {
     const wsl = (cmd: string, args: string[]) => ['--distribution', distro, '--exec', cmd, ...args];
+    const env = { ...process.env, WSL_UTF8: '1' };
     return {
         async link(clang: string, ll: string, exe: string, optimization = "-O0"): Promise<Result> {
             const cwd = path.dirname(exe);
@@ -41,18 +44,24 @@ function wslTarget(distro: string, run: Run) {
                 '--target=x86_64-unknown-linux-gnu', '-Wno-override-module', optimization, '-c', ll, '-o', object,
             ], { cwd });
             if (build.code !== 0) return build;
-            return run('wsl.exe', wsl('cc', ['-no-pie', object, '-o', path.basename(exe), '-lm']), { cwd });
+            const link = await run('wsl.exe', wsl('cc', ['-no-pie', object, '-o', path.basename(exe), '-lm']), { cwd, env });
+            if (link.code !== 0 && /Wsl\//i.test(link.stdout + link.stderr)) {
+                link.launchError = 'WSL could not start the linker';
+            }
+            return link;
         },
 
         async execute(exe: string, args: string[], stdinText: string, timeoutMs: number): Promise<Result> {
             const started = Date.now();
             const command = wsl('python3', ['-c', supervise, exe, String(timeoutMs), ...args]);
-            const result = await run('wsl.exe', command, { stdinText, timeoutMs: timeoutMs + 3000 });
+            const result = await run('wsl.exe', command, { env, stdinText, timeoutMs: timeoutMs + 3000 });
             const failure = (reason: string) => ({
                 ...result,
                 code: -1,
                 signal: null,
-                stderr: [result.stderr, reason].filter(Boolean).join('\n'),
+                launchError: [reason, result.stderr, result.stdout].filter(Boolean).join('\n').trim(),
+                stdout: '',
+                stderr: [result.stderr, result.stdout].filter(Boolean).join('\n'),
             });
             if (result.timeout) return result;
             if (result.code !== 0) return failure('WSL failed to launch the Linux program');

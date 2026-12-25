@@ -3,7 +3,7 @@ const { test }: typeof import("node:test") = require("node:test");
 const fs: typeof import("node:fs") = require("node:fs");
 const os: typeof import("node:os") = require("node:os");
 const path: typeof import("node:path") = require("node:path");
-const { runCommand, llvmProgramTrapped } = require("./tests.js");
+const { runCommand, llvmProgramTrapped, buildLlvmRunResult } = require("./tests.js");
 const { wslTarget } = require("./llvm_wsl.cts");
 
 test("UTF-8 survives a process output chunk boundary", async () => {
@@ -19,6 +19,24 @@ test("UTF-8 survives a process output chunk boundary", async () => {
     assert.equal(child.code, 0);
     assert.equal(child.stdout, "漢字");
     assert.equal(child.stderr, "漢字");
+});
+
+test("a WSL service error is never a program exit or an expected trap", async () => {
+    const detail = "Error code: Wsl/Service/E_UNEXPECTED";
+    const target = wslTarget("offline", async (cmd: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
+        assert.equal(cmd, "wsl.exe");
+        assert.deepEqual(args.slice(0, 3), ["--distribution", "offline", "--exec"]);
+        assert.equal(options.env.WSL_UTF8, "1");
+        return { code: 1, signal: null, stdout: detail, stderr: "" };
+    });
+    const result = await target.execute("missing.bin", [], "", 1000);
+    assert.equal(result.stdout, "");
+    for (const tags of [[], ["should_panic"]]) {
+        const outcome = buildLlvmRunResult({ tags }, 0, "out.ll", "missing.bin", result, Date.now());
+        assert.equal(outcome.ok, false);
+        assert.equal(outcome.status, "error");
+        assert.ok(outcome.error.includes(detail));
+    }
 });
 
 const distro = process.platform === "win32" && process.env.NEPL_WSL_DISTRO;

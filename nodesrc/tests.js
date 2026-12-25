@@ -964,6 +964,7 @@ function runCommand(cmd, args, options = {}) {
             finish({
                 code: -1,
                 signal: null,
+                launchError: String(err?.message || err),
                 stdout,
                 stderr: `${stderr}\n${String(err?.stack || err?.message || err)}`,
             });
@@ -1014,6 +1015,16 @@ function buildLlvmRunResult(c, workerId, llPath, exePath, runWithArgs, t0) {
             exit_code: null,
             error: `llvm program timeout after ${timeout.after_ms ?? 'unknown'}ms`,
             timeout,
+        };
+    }
+    if (runWithArgs.launchError) {
+        return {
+            ...base,
+            ok: false,
+            status: 'error',
+            return_value: null,
+            exit_code: null,
+            error: runWithArgs.launchError,
         };
     }
     if (hasTag(c.tags, 'should_panic')) {
@@ -1256,7 +1267,7 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
                     file: c.file,
                     index: c.index,
                     tags: c.tags,
-                    status: timeout ? 'error' : 'fail',
+                    status: timeout || link.launchError ? 'error' : 'fail',
                     phase: 'link_llvm_cli',
                     error: timeout
                         ? `clang link timeout after ${timeout.after_ms ?? 'unknown'}ms`

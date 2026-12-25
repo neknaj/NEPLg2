@@ -169806,3 +169806,7 @@ Actions 51705922236 の先行公開では Playground を実行できたが、文
 `nodesrc/llvm_wsl.cts` は Python 3 の子プロセスの終了状態を別ファイルに記録する。正常終了の 132 と SIGILL は `wsl.exe` が返す数値だけからは区別できない。さらに標準出力と標準エラー出力をストリームごとに UTF-8 として復号する。コンパイラの起動失敗やシグナルによる停止は `compile_fail` の成立条件から除いた。
 
 Windows の Clang 21.1.0 と WSL の Ubuntu で `test_llvm_wsl.cts` の 2 件が通過した。終了コード 132、SIGILL、タイムアウト、日本語の引数、標準入力、分割された UTF-8 を検証した。TypeScript 7.1.2 の型検査、`test_llvm_runner_return_value.js`、`trunk build` 後のエディタ試験 13 件も通過した。
+
+## WSL の起動失敗とプログラムの出力を区別する
+
+WSL のサービスが返した `Wsl/Service/E_UNEXPECTED` と `0x8007274c` は LLVM 版の実行結果に含めない。`WSL_UTF8=1` を子プロセスに設定し、サービスの診断をテスト基盤のエラーとして表示する。`test_llvm_wsl.cts` は通常の実行と `should_panic` の双方で起動失敗を区別する。TypeScript 7.1.2 の型検査と実行試験 3 件が通過した。
