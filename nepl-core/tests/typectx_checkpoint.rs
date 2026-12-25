@@ -111,6 +111,61 @@ fn str_and_i32_do_not_unify() {
 }
 
 #[test]
+fn pattern_variables_follow_bindings_and_rollback() {
+    let mut ctx = TypeCtx::new();
+    let var = ctx.fresh_var(None);
+    let int = ctx.i32();
+    let text = ctx.str();
+    let pair = ctx.tuple(vec![var, var]);
+    let same = ctx.tuple(vec![text, text]);
+    let mixed = ctx.tuple(vec![text, int]);
+    assert!(ctx.type_pattern_matches(pair, same));
+    assert!(!ctx.type_pattern_matches(pair, mixed));
+
+    let checkpoint = ctx.checkpoint();
+    ctx.unify(var, int).unwrap();
+    assert!(ctx.type_pattern_matches(var, int));
+    assert!(!ctx.type_pattern_matches(var, text));
+    assert!(!ctx.type_pattern_matches(pair, same));
+    ctx.rollback(checkpoint);
+    assert!(ctx.type_pattern_matches(pair, same));
+    assert!(!ctx.type_pattern_matches(int, var));
+}
+
+#[test]
+fn copy_patterns_check_the_nominal_base_and_current_capabilities() {
+    let mut ctx = TypeCtx::new();
+    ctx.set_copy_trait_enabled(true);
+    let var = ctx.fresh_var(None);
+    ctx.set_var_capabilities(var, true, false, false);
+    let [left, right] = ["Left", "Right"].map(|name| {
+        ctx.register_named(
+            name.into(),
+            TypeKind::Struct {
+                name: name.into(),
+                type_params: vec![var],
+                fields: vec![var],
+                field_names: vec!["value".into()],
+            },
+        )
+    });
+    let int = ctx.i32();
+    let pattern = ctx.apply(left, vec![var]);
+    let value = ctx.apply(left, vec![int]);
+    let other = ctx.apply(right, vec![int]);
+    ctx.register_copy_impl_target(pattern);
+
+    assert!(!ctx.is_copy(value));
+    let checkpoint = ctx.checkpoint();
+    ctx.register_copy_impl_target(int);
+    assert!(ctx.is_copy(value));
+    assert!(!ctx.is_copy(other));
+    assert!(!ctx.same_type(value, other));
+    ctx.rollback(checkpoint);
+    assert!(!ctx.is_copy(value));
+}
+
+#[test]
 fn mutable_references_are_not_copy() {
     let mut ctx = TypeCtx::new();
     let i32_ty = ctx.i32();

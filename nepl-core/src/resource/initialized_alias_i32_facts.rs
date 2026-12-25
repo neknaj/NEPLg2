@@ -12,7 +12,11 @@ use super::model::{I32ValueCondition, Place, PlaceRoot, ResourceI32RelationOp};
 
 impl RawCellAddressAliases {
     pub(super) fn canonicalize_scalar(&self, place: &Place) -> Place {
-        self.scalar_aliases_for(place)
+        Self::canonical_scalar(place, self.scalar_aliases_for(place))
+    }
+
+    pub(super) fn canonical_scalar(place: &Place, aliases: Vec<Place>) -> Place {
+        aliases
             .into_iter()
             .filter(|alias| !place_has_raw_address_projection(alias))
             .min_by_key(scalar_alias_rank)
@@ -69,19 +73,17 @@ impl RawCellAddressAliases {
     }
 
     pub(super) fn add_i32_offset(&mut self, source: &Place, target: &Place, offset: i64) {
-        let source_origin = self.canonicalize_scalar(source);
-        let fact_copies =
-            (offset == 0).then(|| self.scalar_fact_copies_for_aliases(source, target));
-        let mut sources = self.scalar_fact_recording_sources(source);
+        let aliases = self.scalar_aliases_for(source);
+        let copies =
+            (offset == 0).then(|| self.scalar_fact_copies_for_aliases(source, target, &aliases));
+        let mut sources = Self::scalar_sources_in_recording_order(source, aliases);
+        let copied = copies.map(|facts| (sources[0].clone(), facts));
         sources.retain(|source| source != target);
         self.clear_scalar_facts(target);
         self.i32_offsets
             .set_offsets_for_target(sources, target, offset);
-        if let Some(fact_copies) = fact_copies {
-            // offset 0 は算術的な差分情報であると同時に、source の値そのものを
-            // target へ渡す事実でもある。ここで条件と定数を直接写しておくと、
-            // Result/Option payload を経由する owner-return summary が 0-offset の
-            // 長い鎖だけに依存せず、後続の range proof が同じ値条件を参照できる。
+        if let Some((source_origin, fact_copies)) = copied {
+            // 差が 0 の場合は、値の起点とその条件も同じである。
             self.copy_scalar_facts_to_fresh_target(source, target, source_origin, fact_copies);
         }
     }

@@ -712,6 +712,15 @@ pub enum BorrowState {
 }
 
 impl Place {
+    /// 同じ起点から始まる射影列のうち、指定した経路より後の部分を返す。
+    /// 各経路の終点の型は異なり得るため、照合には使わない。
+    pub(super) fn suffix_after(&self, prefix: &Self) -> Option<&[PlaceProjection]> {
+        if self.root != prefix.root {
+            return None;
+        }
+        self.projections.strip_prefix(prefix.projections.as_slice())
+    }
+
     pub fn local(name: String, ty: TypeId) -> Self {
         Self {
             root: PlaceRoot::Local(name),

@@ -266,18 +266,17 @@ pub(super) fn replace_place_prefix(
     prefix: &Place,
     replacement: &Place,
 ) -> Option<Place> {
-    place_suffix_after_prefix(place, prefix).map(|suffix| {
-        let ty = if suffix.is_empty() {
-            replacement.ty
-        } else {
-            place.ty
-        };
-        let suffix = suffix
-            .iter()
-            .map(|projection| replace_projection_places(projection, prefix, replacement))
-            .collect::<Vec<_>>();
-        place_with_suffix(replacement, &suffix, ty)
-    })
+    let suffix = place.suffix_after(prefix)?;
+    let mut out = replacement.clone();
+    if !suffix.is_empty() {
+        out.projections.extend(
+            suffix
+                .iter()
+                .map(|projection| replace_projection_places(projection, prefix, replacement)),
+        );
+        out.ty = place.ty;
+    }
+    Some(out)
 }
 
 pub(super) fn replace_embedded_place_prefixes(
@@ -360,8 +359,8 @@ fn replace_embedded_place_prefix(place: &Place, prefix: &Place, replacement: &Pl
 }
 
 pub(super) fn places_overlap(left: &Place, right: &Place) -> bool {
-    place_suffix_after_prefix(left, right).is_some()
-        || place_suffix_after_prefix(right, left).is_some()
+    let shared_len = left.projections.len().min(right.projections.len());
+    left.root == right.root && left.projections[..shared_len] == right.projections[..shared_len]
 }
 
 pub(super) fn raw_address_view_candidate_bases(place: &Place) -> Vec<Place> {
@@ -379,20 +378,18 @@ pub(super) fn place_suffix_after_prefix(
     place: &Place,
     prefix: &Place,
 ) -> Option<Vec<PlaceProjection>> {
-    if place.root != prefix.root || place.projections.len() < prefix.projections.len() {
-        return None;
-    }
-    if place.projections[..prefix.projections.len()] != prefix.projections[..] {
-        return None;
-    }
-    Some(place.projections[prefix.projections.len()..].to_vec())
+    place.suffix_after(prefix).map(<[_]>::to_vec)
 }
 
 pub(super) fn place_with_suffix(base: &Place, suffix: &[PlaceProjection], ty: TypeId) -> Place {
-    let mut out = base.clone();
-    out.projections.extend_from_slice(suffix);
-    out.ty = ty;
-    out
+    let mut projections = Vec::with_capacity(base.projections.len() + suffix.len());
+    projections.extend_from_slice(&base.projections);
+    projections.extend_from_slice(suffix);
+    Place {
+        root: base.root.clone(),
+        projections,
+        ty,
+    }
 }
 
 pub(super) fn place_with_checked_suffix(

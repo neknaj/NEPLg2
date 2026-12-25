@@ -9,6 +9,61 @@ use alloc::vec;
 use ResourceI32RelationOp::{Eq, Ge, Gt, Le, Lt, Ne};
 
 #[test]
+fn scalar_sources_preserve_ties_and_move_the_first_best_alias_to_the_front() {
+    let first = local("a");
+    let second = local("b");
+    let temp = Place::temporary(ResourceId(10), first.ty);
+    let other = Place::temporary(ResourceId(11), first.ty);
+    let candidates = vec![temp.clone(), other.clone(), first.clone(), second.clone()];
+    assert_eq!(
+        RawCellAddressAliases::scalar_sources_in_recording_order(&temp, candidates),
+        vec![first, temp, other, second]
+    );
+}
+
+#[test]
+fn only_zero_offset_copies_the_source_constant() {
+    let source = local("i");
+    let alias = local("j");
+    let output = local("k");
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.set_i32_value(&source, 7);
+    aliases.copy_alias_if_tracked(&source, &alias);
+    aliases.add_i32_offset(&alias, &output, 0);
+    assert_eq!(aliases.direct_i32_value(&output), Some(7));
+    aliases.add_i32_offset(&alias, &output, 3);
+    assert_eq!(aliases.direct_i32_value(&output), None);
+    assert_eq!(aliases.i32_value(&output), Some(10));
+}
+
+#[test]
+fn projection_suffixes_require_the_same_root_and_ordered_prefix() {
+    let root = local("v");
+    let field = PlaceProjection::Field {
+        index: 0,
+        offset_bytes: 0,
+    };
+    let nested = root.clone().with_projection(field.clone(), root.ty);
+    let leaf = nested
+        .clone()
+        .with_projection(PlaceProjection::Deref, root.ty);
+    assert_eq!(
+        leaf.suffix_after(&nested),
+        Some(&[PlaceProjection::Deref][..])
+    );
+    assert_eq!(leaf.suffix_after(&leaf), Some(&[][..]));
+    assert!(nested.suffix_after(&leaf).is_none());
+    assert!(leaf.suffix_after(&local("w")).is_none());
+    let sibling = root
+        .clone()
+        .with_projection(PlaceProjection::Deref, root.ty);
+    assert!(leaf.suffix_after(&sibling).is_none());
+    assert!(super::place_utils::places_overlap(&nested, &leaf));
+    assert!(super::place_utils::places_overlap(&leaf, &nested));
+    assert!(!super::place_utils::places_overlap(&sibling, &leaf));
+}
+
+#[test]
 fn i32_relation_facts_follow_alias_copy() {
     let source = local("i");
     let target = local("j");

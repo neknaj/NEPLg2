@@ -4791,15 +4791,17 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let resource_drop_elaboration_plan = run_resource_static_check(
-        &hir_module,
-        &types,
-        &mut diagnostics,
-        source_map,
-        resource_summary_value_cache,
-        resource_summary_value_cache_context.as_ref(),
-        stage_recorder,
-    );
+    let resource_drop_elaboration_plan = types.with_copy_cache(|types| {
+        run_resource_static_check(
+            &hir_module,
+            types,
+            &mut diagnostics,
+            source_map,
+            resource_summary_value_cache,
+            resource_summary_value_cache_context.as_ref(),
+            stage_recorder,
+        )
+    });
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_static_check", stage_start);
     stage_recorder.finish("resource_static_check", stage_start_ms);

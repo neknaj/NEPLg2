@@ -116,4 +116,3 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 - RP2350 の実機で `examples/embedded/rp2350/README.md` の手順に従って起動し、USB CDC-ACM から送った 256 通りの入力への応答を電源再投入の前後で照合する。機種、対象コミット、結果を E09 に記載する。
 - WASI の `args_get` と `environ_get` に渡すポインタ配列の大きさを Resource IR で検査する。要素数の上限を確認しない乗算を配列の容量の根拠から除き、型検査済みの標準ライブラリと手書きの Resource IR の両方で確認する。
 - WASI と Linux で引数取得の実装を分ける。Linux では `__cli_copy_to_cstr` のエラー型の不一致と、`/proc/self/cmdline` を 64 KiB で打ち切る処理を解消する。
-- セルフホスト版の引数検査のコンパイル時間を短縮し、`neplg2_grouped_argument.n.md` の 9 例を標準の制限時間内に検証する。

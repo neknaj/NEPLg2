@@ -6,7 +6,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 use crate::ast::Effect;
 use crate::backend_scalar_type::BackendScalarType;
@@ -192,6 +192,7 @@ pub struct TypeCtx {
     named: alloc::collections::BTreeMap<alloc::string::String, TypeId>,
     nominal_identities: BTreeMap<TypeId, NominalStableTypeIdentity>,
     copy_impl_targets: Vec<TypeId>,
+    copy_cache: Vec<AtomicU8>,
     clone_impl_targets: Vec<TypeId>,
     copy_trait_enabled: bool,
     drop_impl_targets: Vec<TypeId>,
@@ -251,6 +252,7 @@ impl Clone for TypeCtx {
             named: self.named.clone(),
             nominal_identities: self.nominal_identities.clone(),
             copy_impl_targets: self.copy_impl_targets.clone(),
+            copy_cache: Vec::new(),
             clone_impl_targets: self.clone_impl_targets.clone(),
             copy_trait_enabled: self.copy_trait_enabled,
             drop_impl_targets: self.drop_impl_targets.clone(),
@@ -304,6 +306,7 @@ impl TypeCtx {
             named: alloc::collections::BTreeMap::new(),
             nominal_identities: BTreeMap::new(),
             copy_impl_targets: Vec::new(),
+            copy_cache: Vec::new(),
             clone_impl_targets: Vec::new(),
             copy_trait_enabled: false,
             drop_impl_targets: Vec::new(),
@@ -883,33 +886,21 @@ impl TypeCtx {
         }
     }
 
-    fn nominal_apply_base(
-        &self,
-        base: TypeId,
-    ) -> Option<(NominalApplyKind, String, usize, TypeId)> {
+    fn nominal_apply_base(&self, base: TypeId) -> Option<(NominalApplyKind, &str, usize, TypeId)> {
         let base = self.resolve_named_type_id(base);
         match &self.arena[base.0] {
             TypeKind::Enum {
                 name, type_params, ..
-            } => Some((
-                NominalApplyKind::Enum,
-                name.clone(),
-                type_params.len(),
-                base,
-            )),
+            } => Some((NominalApplyKind::Enum, name, type_params.len(), base)),
             TypeKind::Struct {
                 name, type_params, ..
-            } => Some((
-                NominalApplyKind::Struct,
-                name.clone(),
-                type_params.len(),
-                base,
-            )),
+            } => Some((NominalApplyKind::Struct, name, type_params.len(), base)),
             _ => None,
         }
     }
 
-    fn nominal_apply_bases_match(&self, left: TypeId, right: TypeId) -> bool {
+    /// 双方が構造的に照合すべき型の場合に限り、呼出側に比較を委ねる。
+    fn nominal_apply_bases_match(&self, left: TypeId, right: TypeId) -> Option<bool> {
         match (
             self.nominal_apply_base(left),
             self.nominal_apply_base(right),
@@ -917,8 +908,11 @@ impl TypeCtx {
             (
                 Some((left_kind, left_name, left_arity, _)),
                 Some((right_kind, right_name, right_arity, _)),
-            ) => left_kind == right_kind && left_name == right_name && left_arity == right_arity,
-            _ => false,
+            ) => Some(
+                left_kind == right_kind && left_name == right_name && left_arity == right_arity,
+            ),
+            (None, None) => None,
+            _ => Some(false),
         }
     }
 
@@ -1061,13 +1055,7 @@ impl TypeCtx {
     ) -> bool {
         let mut seen = BTreeSet::new();
         let mut mapping = BTreeMap::new();
-        self.type_pattern_matches_inner(
-            self.resolve_id(pattern),
-            self.resolve_id(actual),
-            &mut mapping,
-            &mut seen,
-            stack,
-        )
+        self.type_pattern_matches_inner(pattern, actual, &mut mapping, &mut seen, stack)
     }
 
     fn type_pattern_matches_inner(
@@ -1080,10 +1068,24 @@ impl TypeCtx {
     ) -> bool {
         let pattern = self.resolve_id(pattern);
         let actual = self.resolve_id(actual);
-        if !seen.insert((pattern, actual)) {
-            return true;
-        }
         match (self.get_ref(pattern), self.get_ref(actual)) {
+            (TypeKind::Unit, TypeKind::Unit)
+            | (TypeKind::I32, TypeKind::I32)
+            | (TypeKind::U8, TypeKind::U8)
+            | (TypeKind::F32, TypeKind::F32)
+            | (TypeKind::Bool, TypeKind::Bool)
+            | (TypeKind::Char, TypeKind::Char)
+            | (TypeKind::Str, TypeKind::Str)
+            | (TypeKind::Never, TypeKind::Never) => true,
+            (TypeKind::Named(a), TypeKind::Named(b)) => a == b,
+            // 型変数は任意の種類の型に対応し得る。再帰を伴う候補だけを記録する。
+            (p, a)
+                if !matches!(p, TypeKind::Var(_))
+                    && core::mem::discriminant(p) != core::mem::discriminant(a) =>
+            {
+                false
+            }
+            _ if !seen.insert((pattern, actual)) => true,
             (TypeKind::Var(v), _) => {
                 if let Some(bound) = v.binding {
                     return self.type_pattern_matches_inner(bound, actual, mapping, seen, stack);
@@ -1099,15 +1101,6 @@ impl TypeCtx {
                     }
                 }
             }
-            (TypeKind::Unit, TypeKind::Unit)
-            | (TypeKind::I32, TypeKind::I32)
-            | (TypeKind::U8, TypeKind::U8)
-            | (TypeKind::F32, TypeKind::F32)
-            | (TypeKind::Bool, TypeKind::Bool)
-            | (TypeKind::Char, TypeKind::Char)
-            | (TypeKind::Str, TypeKind::Str)
-            | (TypeKind::Never, TypeKind::Never) => true,
-            (TypeKind::Named(a), TypeKind::Named(b)) => a == b,
             (TypeKind::Reference(ai, am), TypeKind::Reference(bi, bm)) => {
                 am == bm && self.type_pattern_matches_inner(*ai, *bi, mapping, seen, stack)
             }
@@ -1157,13 +1150,11 @@ impl TypeCtx {
                     args: b_args,
                 },
             ) => {
-                let bases_match = if self.nominal_apply_base(*a_base).is_some()
-                    || self.nominal_apply_base(*b_base).is_some()
-                {
-                    self.nominal_apply_bases_match(*a_base, *b_base)
-                } else {
-                    self.type_pattern_matches_inner(*a_base, *b_base, mapping, seen, stack)
-                };
+                let bases_match = self
+                    .nominal_apply_bases_match(*a_base, *b_base)
+                    .unwrap_or_else(|| {
+                        self.type_pattern_matches_inner(*a_base, *b_base, mapping, seen, stack)
+                    });
                 bases_match
                     && a_args.len() == b_args.len()
                     && a_args
@@ -1269,9 +1260,39 @@ impl TypeCtx {
         self.is_copy_eligible_inner(id, &mut visiting, &mapping, true)
     }
 
+    /// 型と実装の集合が固定されている検査中だけ、型ごとの Copy 判定を再利用する。
+    /// 呼び出し先には共有参照を渡し、判定結果の破棄後に型の変更を許す。
+    pub(crate) fn with_copy_cache<R>(&mut self, check: impl FnOnce(&Self) -> R) -> R {
+        struct Scope<'a>(&'a mut TypeCtx);
+        impl Drop for Scope<'_> {
+            fn drop(&mut self) {
+                self.0.copy_cache = Vec::new();
+            }
+        }
+
+        self.copy_cache = (0..self.arena.len()).map(|_| AtomicU8::new(0)).collect();
+        let scope = Scope(self);
+        check(scope.0)
+    }
+
     pub fn is_copy(&self, id: TypeId) -> bool {
-        let mut stack = CapabilityQueryStack::default();
-        self.is_copy_inner(id, &mut stack)
+        // 制約の再帰検査は訪問中の型に依存するため、最外の問い合わせだけを保存する。
+        // 各要素が判定結果の全情報を持ち、他のメモリとの同期を要しない。
+        const COPY: u8 = 1;
+        const MOVE: u8 = 2;
+        let slot = self.copy_cache.get(id.0);
+        if let Some(slot) = slot {
+            match slot.load(Ordering::Relaxed) {
+                COPY => return true,
+                MOVE => return false,
+                _ => {}
+            }
+        }
+        let result = self.is_copy_inner(id, &mut CapabilityQueryStack::default());
+        if let Some(slot) = slot {
+            slot.store(if result { COPY } else { MOVE }, Ordering::Relaxed);
+        }
+        result
     }
 
     fn is_copy_inner(&self, id: TypeId, stack: &mut CapabilityQueryStack) -> bool {
@@ -1304,18 +1325,12 @@ impl TypeCtx {
             | TypeKind::F32
             | TypeKind::Bool
             | TypeKind::Char
-            | TypeKind::Str => self.has_copy_impl_target_inner(resolved, stack),
-            TypeKind::Named(_) => self.has_copy_impl_target_inner(resolved, stack),
+            | TypeKind::Str
+            | TypeKind::Named(_)
+            | TypeKind::Struct { .. }
+            | TypeKind::Enum { .. }
+            | TypeKind::Apply { .. } => self.has_copy_impl_target_inner(resolved, stack),
             TypeKind::Tuple { items } => items.iter().all(|t| self.is_copy_inner(*t, stack)),
-            TypeKind::Struct { .. } | TypeKind::Enum { .. } => {
-                self.has_copy_impl_target_inner(resolved, stack)
-            }
-            TypeKind::Apply { base, .. } => match self.get_ref(self.resolve_id(*base)) {
-                TypeKind::Struct { .. } | TypeKind::Enum { .. } => {
-                    self.has_copy_impl_target_inner(resolved, stack)
-                }
-                _ => self.has_copy_impl_target_inner(resolved, stack),
-            },
             TypeKind::Var(v) => v
                 .binding
                 .map(|b| self.is_copy_inner(b, stack))
@@ -1657,13 +1672,9 @@ impl TypeCtx {
                     })
             }
             (TypeKind::Apply { base: ba, args: aa }, TypeKind::Apply { base: bb, args: ab }) => {
-                let bases_match = if self.nominal_apply_base(*ba).is_some()
-                    || self.nominal_apply_base(*bb).is_some()
-                {
-                    self.nominal_apply_bases_match(*ba, *bb)
-                } else {
-                    self.same_type_inner(*ba, *bb, seen)
-                };
+                let bases_match = self
+                    .nominal_apply_bases_match(*ba, *bb)
+                    .unwrap_or_else(|| self.same_type_inner(*ba, *bb, seen));
                 aa.len() == ab.len()
                     && bases_match
                     && aa
@@ -2700,6 +2711,49 @@ fn stable_text_component(text: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnifyError {
     Mismatch,
+}
+
+#[cfg(test)]
+mod copy_cache_tests {
+    use super::TypeCtx;
+
+    #[test]
+    fn copy_checks_use_the_current_bindings_and_impls_only() {
+        let mut types = TypeCtx::new();
+        types.set_copy_trait_enabled(true);
+        let int = types.i32();
+        let value = types.fresh_var(None);
+        let checkpoint = types.checkpoint();
+        types.unify(value, int).unwrap();
+        types.register_copy_impl_target(int);
+        types.with_copy_cache(|fixed| {
+            assert!(fixed.is_copy(value));
+            assert!(fixed.is_copy(value));
+            assert!(fixed.clone().copy_cache.is_empty());
+        });
+        assert!(types.copy_cache.is_empty());
+        types.rollback(checkpoint);
+        types.with_copy_cache(|fixed| {
+            assert!(!fixed.is_copy(value));
+            assert!(!fixed.is_copy(int));
+        });
+    }
+
+    #[test]
+    fn a_recursive_copy_bound_cannot_prove_its_own_premise() {
+        let mut types = TypeCtx::new();
+        types.set_copy_trait_enabled(true);
+        let var = types.fresh_var(None);
+        types.set_var_capabilities(var, true, false, false);
+        types.register_copy_impl_target(var);
+        let int = types.i32();
+        types.with_copy_cache(|fixed| {
+            assert!(!fixed.is_copy(int));
+            assert!(!fixed.is_copy(int));
+        });
+        types.register_copy_impl_target(int);
+        assert!(types.is_copy(int));
+    }
 }
 
 fn label_matches(label: &str, ty: &TypeKind) -> bool {

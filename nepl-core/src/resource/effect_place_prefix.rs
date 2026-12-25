@@ -1,43 +1,24 @@
 use alloc::vec::Vec;
 
-use super::model::{Place, PlaceProjection};
+use super::model::Place;
+pub(super) use super::place_utils::place_suffix_after_prefix;
 
 pub(super) fn replace_place_prefix(
     place: &Place,
     prefix: &Place,
     replacement: &Place,
 ) -> Option<Place> {
-    if !place_has_prefix(place, prefix) {
-        return None;
-    }
-    let suffix = place.projections[prefix.projections.len()..].to_vec();
+    let suffix = place.suffix_after(prefix)?;
     let mut out = replacement.clone();
-    let suffix_is_empty = suffix.is_empty();
-    out.projections.extend(suffix);
-    if !suffix_is_empty {
+    out.projections.extend_from_slice(suffix);
+    if !suffix.is_empty() {
         out.ty = place.ty;
     }
     Some(out)
 }
 
-pub(super) fn place_suffix_after_prefix(
-    place: &Place,
-    prefix: &Place,
-) -> Option<Vec<PlaceProjection>> {
-    if !place_has_prefix(place, prefix) {
-        return None;
-    }
-    Some(place.projections[prefix.projections.len()..].to_vec())
-}
-
 pub(super) fn place_has_prefix(place: &Place, prefix: &Place) -> bool {
-    place.root == prefix.root
-        && place.projections.len() >= prefix.projections.len()
-        && place
-            .projections
-            .iter()
-            .zip(&prefix.projections)
-            .all(|(projection, prefix_projection)| projection == prefix_projection)
+    place.suffix_after(prefix).is_some()
 }
 
 pub(super) fn groups_overlap(left: &[Place], right: &[Place]) -> bool {

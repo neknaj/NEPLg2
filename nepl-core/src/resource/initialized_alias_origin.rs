@@ -3,7 +3,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use super::model::{Place, PlaceRoot};
-use super::place_utils::{place_suffix_after_prefix, place_with_suffix};
+use super::place_utils::place_with_suffix;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct RawValueOrigins {
@@ -50,7 +50,7 @@ impl RawValueOrigins {
             .origins
             .iter()
             .filter_map(|entry| {
-                let suffix = place_suffix_after_prefix(&entry.place, source)?;
+                let suffix = entry.place.suffix_after(source)?;
                 if suffix.is_empty()
                     || !suffix.iter().all(|step| {
                         matches!(
@@ -63,7 +63,7 @@ impl RawValueOrigins {
                 {
                     return None;
                 }
-                let place = place_with_suffix(target, &suffix, entry.place.ty);
+                let place = place_with_suffix(target, suffix, entry.place.ty);
                 Some((place, entry.origin.clone()))
             })
             .collect::<Vec<_>>();
@@ -73,31 +73,31 @@ impl RawValueOrigins {
     }
 
     pub(super) fn origin_for(&self, place: &Place) -> Place {
-        let mut current = place.clone();
+        let mut current = None;
         for _ in 0..=self.origins.len() {
-            let Some(next) = self.step(&current) else {
+            let previous = current.as_ref().unwrap_or(place);
+            let Some(next) = self.step(previous) else {
                 break;
             };
-            if next == current {
+            if next == *previous {
                 break;
             }
-            current = next;
+            current = Some(next);
         }
-        current
+        current.unwrap_or_else(|| place.clone())
     }
 
     pub(super) fn origins_for(&self, place: &Place) -> Vec<Place> {
         let mut out = Vec::new();
-        let mut current = place.clone();
         for _ in 0..=self.origins.len() {
-            let Some(next) = self.step(&current) else {
+            let current = out.last().unwrap_or(place);
+            let Some(next) = self.step(current) else {
                 break;
             };
-            if next == current || out.iter().any(|existing| existing == &next) {
+            if next == *current || out.contains(&next) {
                 break;
             }
-            out.push(next.clone());
-            current = next;
+            out.push(next);
         }
         out
     }
@@ -105,10 +105,10 @@ impl RawValueOrigins {
     pub(super) fn places_with_origin(&self, origin: &Place) -> Vec<Place> {
         let mut out = Vec::new();
         for value_origin in &self.origins {
-            let Some(suffix) = place_suffix_after_prefix(origin, &value_origin.origin) else {
+            let Some(suffix) = origin.suffix_after(&value_origin.origin) else {
                 continue;
             };
-            let place = place_with_suffix(&value_origin.place, &suffix, origin.ty);
+            let place = place_with_suffix(&value_origin.place, suffix, origin.ty);
             if !out.iter().any(|existing| existing == &place) {
                 out.push(place);
             }
@@ -130,8 +130,8 @@ impl RawValueOrigins {
 
     pub(super) fn clear_prefix(&mut self, place: &Place) {
         self.origins.retain(|origin| {
-            place_suffix_after_prefix(&origin.place, place).is_none()
-                && place_suffix_after_prefix(&origin.origin, place).is_none()
+            origin.place.suffix_after(place).is_none()
+                && origin.origin.suffix_after(place).is_none()
         });
     }
 
@@ -158,10 +158,11 @@ impl RawValueOrigins {
         self.origins
             .iter()
             .filter_map(|origin| {
-                place_suffix_after_prefix(place, &origin.place)
-                    .map(|suffix| place_with_suffix(&origin.origin, &suffix, place.ty))
+                let suffix = place.suffix_after(&origin.place)?;
+                Some((&origin.origin, suffix))
             })
-            .min_by_key(|candidate| candidate.projections.len())
+            .min_by_key(|(base, suffix)| base.projections.len() + suffix.len())
+            .map(|(base, suffix)| place_with_suffix(base, suffix, place.ty))
     }
 
     fn set(&mut self, place: &Place, origin: &Place) {

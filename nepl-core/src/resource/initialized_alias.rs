@@ -83,8 +83,7 @@ impl RawCellAddressAliases {
             return;
         }
         let source_has_owner_alias = self.contains_marked_alias(source);
-        let source_origin = self.canonicalize_scalar(source);
-        let fact_copies = self.scalar_fact_copies_for_aliases(source, target);
+        let (source_origin, fact_copies) = self.scalar_facts_for_copy(source, target);
         self.clear(target);
         if source_has_owner_alias {
             self.ensure_marked(target);
@@ -97,8 +96,7 @@ impl RawCellAddressAliases {
         if source == target {
             return;
         }
-        let source_origin = self.canonicalize_scalar(source);
-        let fact_copies = self.scalar_fact_copies_for_aliases(source, target);
+        let (source_origin, fact_copies) = self.scalar_facts_for_copy(source, target);
         self.clear_scalar_metadata(target);
         self.copy_scalar_facts_to_fresh_target(source, target, source_origin, fact_copies);
     }
@@ -139,8 +137,7 @@ impl RawCellAddressAliases {
         if source == target {
             return;
         }
-        let source_origin = self.canonicalize_scalar(source);
-        let fact_copies = self.scalar_fact_copies_for_aliases(source, target);
+        let (source_origin, fact_copies) = self.scalar_facts_for_copy(source, target);
         let groups = address_groups::groups_with_replaced_prefix(&self.groups, source, target);
         let possible = self
             .possible_groups
@@ -164,19 +161,24 @@ impl RawCellAddressAliases {
             .record_stable_origin(target, &source_origin);
     }
 
+    fn scalar_facts_for_copy(&self, source: &Place, target: &Place) -> (Place, ScalarFactCopies) {
+        let aliases = self.scalar_aliases_for(source);
+        let copies = self.scalar_fact_copies_for_aliases(source, target, &aliases);
+        (Self::canonical_scalar(source, aliases), copies)
+    }
+
     pub(super) fn scalar_fact_copies_for_aliases(
         &self,
         source: &Place,
         target: &Place,
+        aliases: &[Place],
     ) -> ScalarFactCopies {
-        let mut sources = Vec::new();
-        push_unique_place(&mut sources, source);
-        for alias in self.scalar_aliases_for(source) {
-            push_unique_place(&mut sources, &alias);
-        }
         let mut copies = ScalarFactCopies::default();
-        for source in sources {
-            copies.extend_from(self, &source, target);
+        copies.extend_from(self, source, target);
+        for alias in aliases {
+            if alias != source {
+                copies.extend_from(self, alias, target);
+            }
         }
         copies
     }
@@ -399,9 +401,7 @@ impl RawCellAddressAliases {
                 continue;
             }
             push_unique_place(&mut out, &origin);
-            for alias in self.aliases_for(&origin) {
-                push_unique_place(&mut out, &alias);
-            }
+            address_groups::extend_aliases(&mut out, &self.groups, &origin);
         }
         out
     }
@@ -423,11 +423,11 @@ impl RawCellAddressAliases {
         let mut out = Vec::new();
         for group in &self.groups {
             for group_place in group {
-                let Some(suffix) = place_suffix_after_prefix(place, group_place) else {
+                let Some(suffix) = place.suffix_after(group_place) else {
                     continue;
                 };
                 for alias in group {
-                    push_unique_place(&mut out, &place_with_suffix(alias, &suffix, place.ty));
+                    push_unique_place(&mut out, &place_with_suffix(alias, suffix, place.ty));
                 }
             }
         }
@@ -623,7 +623,7 @@ impl RawCellAddressAliases {
             address_groups::clear(possible, place);
         }
         self.marked
-            .retain(|existing| place_suffix_after_prefix(existing, place).is_none());
+            .retain(|existing| existing.suffix_after(place).is_none());
         self.raw_view_origins.clear_prefix(place);
     }
 
@@ -644,7 +644,7 @@ impl RawCellAddressAliases {
         };
         for group in possible {
             for place in group {
-                let Some(suffix) = place_suffix_after_prefix(place, output) else {
+                let Some(suffix) = place.suffix_after(output) else {
                     continue;
                 };
                 let Some(super::model::PlaceProjection::EnumPayload { variant }) = suffix.first()
@@ -789,23 +789,18 @@ impl RawCellAddressAliases {
                 continue;
             }
             push_unique_place(&mut out, &origin);
-            for alias in self.aliases_for(&origin) {
-                push_unique_place(&mut out, &alias);
-            }
-            for reverse_origin in self.scalar_origins.places_with_origin(&origin) {
-                push_unique_place(&mut out, &reverse_origin);
-                for reverse_alias in self.aliases_for(&reverse_origin) {
-                    push_unique_place(&mut out, &reverse_alias);
-                }
-            }
+            address_groups::extend_aliases(&mut out, &self.groups, &origin);
+            self.extend_reverse_aliases(&mut out, &origin);
         }
-        for reverse_origin in self.scalar_origins.places_with_origin(place) {
-            push_unique_place(&mut out, &reverse_origin);
-            for reverse_alias in self.aliases_for(&reverse_origin) {
-                push_unique_place(&mut out, &reverse_alias);
-            }
-        }
+        self.extend_reverse_aliases(&mut out, place);
         out
+    }
+
+    fn extend_reverse_aliases(&self, out: &mut Vec<Place>, place: &Place) {
+        for origin in self.scalar_origins.places_with_origin(place) {
+            push_unique_place(out, &origin);
+            address_groups::extend_aliases(out, &self.groups, &origin);
+        }
     }
 
     fn union_group(&mut self, group: &[Place]) {
@@ -823,8 +818,7 @@ fn push_scalar_origin_linked_candidate(
     source_prefix: &Place,
     target_prefix: &Place,
 ) {
-    if place_suffix_after_prefix(source, source_prefix).is_some()
-        && place_suffix_after_prefix(target, target_prefix).is_some()
+    if source.suffix_after(source_prefix).is_some() && target.suffix_after(target_prefix).is_some()
     {
         push_unique_place(out, source);
     }

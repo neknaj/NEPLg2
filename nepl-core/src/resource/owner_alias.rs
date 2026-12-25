@@ -120,12 +120,12 @@ pub(super) fn aliased_owner_descendant_entries(
         ) {
             continue;
         }
-        if entry.place == *source || place_suffix_after_prefix(&entry.place, source).is_some() {
+        if entry.place.suffix_after(source).is_some() {
             continue;
         }
         for prefix_len in 0..=entry.place.projections.len() {
             let alias_prefix = place_prefix(&entry.place, prefix_len);
-            let suffix_after_alias = entry.place.projections[prefix_len..].to_vec();
+            let suffix_after_alias = &entry.place.projections[prefix_len..];
             for source_alias in raw_aliases.aliases_for(&alias_prefix) {
                 if same_owner_path(&source_alias, &alias_prefix) {
                     continue;
@@ -133,7 +133,7 @@ pub(super) fn aliased_owner_descendant_entries(
                 let Some(mut suffix) = place_suffix_after_prefix(&source_alias, source) else {
                     continue;
                 };
-                suffix.extend_from_slice(&suffix_after_alias);
+                suffix.extend_from_slice(suffix_after_alias);
                 if !place_has_raw_cell_projection(&entry.place)
                     && !projections_have_raw_cell_projection(&suffix)
                 {
@@ -147,9 +147,11 @@ pub(super) fn aliased_owner_descendant_entries(
 }
 
 fn place_prefix(place: &Place, prefix_len: usize) -> Place {
-    let mut out = place.clone();
-    out.projections.truncate(prefix_len);
-    out
+    Place {
+        root: place.root.clone(),
+        projections: place.projections[..prefix_len].to_vec(),
+        ty: place.ty,
+    }
 }
 
 fn same_owner_path(left: &Place, right: &Place) -> bool {
