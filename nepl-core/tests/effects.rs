@@ -1,6 +1,8 @@
 use nepl_core::ast::Effect;
 use nepl_core::diagnostic::Severity;
-use nepl_core::diagnostic_codes::DiagnosticCode;
+use nepl_core::diagnostic_codes::{
+    DiagnosticCode, ResourceCollectionSlotDiagnosticCode, ResourceDiagnosticCode,
+};
 use nepl_core::effects::{
     external_io_op_from_name, internal_effect_surface_fold, intrinsic_effect, nondet_op_from_name,
     raw_body_direct_callee_effects, raw_body_memory_operations, raw_callee_internal_effect,
@@ -119,17 +121,6 @@ fn assert_has_diag(result: Result<(), CoreError>, code: DiagnosticCode) {
             diags
         ),
         other => panic!("expected diagnostics, got {:?}", other),
-    }
-}
-
-fn assert_lacks_diag(result: Result<(), CoreError>, code: DiagnosticCode) {
-    if let Err(CoreError::Diagnostics(diags)) = result {
-        assert!(
-            !diags.iter().any(|d| d.code == code),
-            "unexpected diagnostic {:?}, got {:?}",
-            code,
-            diags
-        );
     }
 }
 
@@ -690,6 +681,41 @@ fn helper <(&RegionToken<i32>,i32)->()> (storage, offset):
 }
 
 #[test]
+fn collection_slot_borrow_reports_missing_type_argument_once() {
+    let source = r#"
+#entry helper
+#no_prelude
+#target wasm
+#import "core/mem/types" as *
+
+fn helper %fn &RegionToken i32 fn i32 unit \storage\offset:
+    let value:
+        #intrinsic "collection_slot_borrow_ref" <> (storage, offset)
+    ()
+"#;
+    let Err(CoreError::Diagnostics(diagnostics)) = check_source_with_canonical_mem_types(
+        source,
+        "alloc/collections/vec/borrow_boundary.nepl",
+        CompileTarget::Wasm,
+    ) else {
+        panic!("missing element type was accepted");
+    };
+    let errors: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 1, "{diagnostics:#?}");
+    assert_eq!(
+        errors[0].code,
+        DiagnosticCode::Type(
+            nepl_core::diagnostic_codes::TypeDiagnosticCode::IntrinsicTypeArgArityMismatch
+        )
+    );
+    assert!(errors[0].message.contains("collection_slot_borrow_ref"));
+    assert!(errors[0].message.contains("1 type argument, found 0"));
+}
+
+#[test]
 fn collection_slot_borrow_intrinsic_rejects_raw_pointer_anchor() {
     let src = r#"
 #entry helper
@@ -880,6 +906,99 @@ fn helper <(MemPtr<i32>,i32)->()> (ptr, offset):
     );
 }
 
+// この入力には実際の解放・移動命令がない。型検査を通過し、Resource IR が証拠の欠落だけを診断する。
+fn assert_missing_storage_proof(
+    result: Result<(), CoreError>,
+    expected: ResourceCollectionSlotDiagnosticCode,
+) {
+    let Err(CoreError::Diagnostics(diagnostics)) = result else {
+        panic!("expected a storage proof diagnostic, got {result:?}");
+    };
+    let errors: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.code)
+        .collect();
+    assert_eq!(
+        errors,
+        [DiagnosticCode::Resource(
+            ResourceDiagnosticCode::CollectionSlot(expected)
+        )],
+        "{diagnostics:#?}"
+    );
+}
+
+fn dealloc_source(element: &str) -> String {
+    format!(
+        r#"
+#entry helper
+#no_prelude
+#indent 4
+#target wasm
+#import "core/mem/types" as *
+
+struct LocalOwner:
+    value %i32
+
+fn helper %fn &RegionToken LocalOwner unit \storage:
+    #intrinsic "collection_slot_storage_dealloc" <{element}> (storage)
+"#
+    )
+}
+
+fn check_dealloc(element: &str) -> Result<(), CoreError> {
+    check_source_with_canonical_mem_types(
+        &dealloc_source(element),
+        "alloc/collections/vec/slot_boundary.nepl",
+        CompileTarget::Wasm,
+    )
+}
+
+#[test]
+fn collection_slot_storage_dealloc_rejects_false_copy_payload() {
+    use nepl_core::diagnostic_codes::TypeDiagnosticCode;
+
+    assert_missing_storage_proof(
+        check_dealloc("LocalOwner"),
+        ResourceCollectionSlotDiagnosticCode::StorageDeallocRequiresRawReleaseProof,
+    );
+    let source = dealloc_source("i32");
+    let Err(CoreError::Diagnostics(diagnostics)) = check_dealloc("i32") else {
+        panic!("mismatched element type was accepted");
+    };
+    let errors: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 1, "{diagnostics:#?}");
+    let error = errors[0];
+    assert_eq!(
+        error.code,
+        DiagnosticCode::Type(TypeDiagnosticCode::IntrinsicArgTypeMismatch)
+    );
+    let primary = error.primary.span;
+    assert_eq!(&source[primary.start as usize..primary.end as usize], "i32");
+    assert_eq!(primary.start as usize, source.rfind("i32").unwrap());
+    let anchor = error.secondary[0].span;
+    assert_eq!(
+        &source[anchor.start as usize..anchor.end as usize],
+        "storage"
+    );
+    assert!(error.message.contains("LocalOwner") && error.message.contains("i32"));
+}
+
+#[test]
+fn collection_slot_storage_dealloc_requires_one_element_type() {
+    use nepl_core::diagnostic_codes::TypeDiagnosticCode;
+
+    for types in ["", "LocalOwner, LocalOwner"] {
+        assert_has_diag(
+            check_dealloc(types),
+            DiagnosticCode::Type(TypeDiagnosticCode::IntrinsicTypeArgArityMismatch),
+        );
+    }
+}
+
 #[test]
 fn collection_slot_storage_dealloc_requires_owner_token_anchor() {
     let src = r#"
@@ -891,7 +1010,7 @@ fn collection_slot_storage_dealloc_requires_owner_token_anchor() {
 #import "core/mem/types" as *
 
 fn helper <(MemPtr<i32>)->()> (ptr):
-    #intrinsic "collection_slot_storage_dealloc" <> (ptr)
+    #intrinsic "collection_slot_storage_dealloc" <i32> (ptr)
 "#;
 
     assert_has_diag(
@@ -917,18 +1036,16 @@ fn collection_slot_storage_dealloc_accepts_borrowed_owner_token_anchor() {
 #import "core/mem/types" as *
 
 fn helper <(&RegionToken<i32>)->()> (ptr):
-    #intrinsic "collection_slot_storage_dealloc" <> (ptr)
+    #intrinsic "collection_slot_storage_dealloc" <i32> (ptr)
 "#;
 
-    assert_lacks_diag(
+    assert_missing_storage_proof(
         check_source_with_canonical_mem_types(
             src,
             "alloc/collections/vec/slot_boundary.nepl",
             CompileTarget::Wasm,
         ),
-        DiagnosticCode::Type(
-            nepl_core::diagnostic_codes::TypeDiagnosticCode::IntrinsicArgTypeMismatch,
-        ),
+        ResourceCollectionSlotDiagnosticCode::StorageDeallocRequiresRawReleaseProof,
     );
 }
 
@@ -943,7 +1060,7 @@ fn collection_slot_storage_dealloc_rejects_by_value_owner_token_anchor() {
 #import "core/mem/types" as *
 
 fn helper <(RegionToken<i32>)->()> (ptr):
-    #intrinsic "collection_slot_storage_dealloc" <> (ptr)
+    #intrinsic "collection_slot_storage_dealloc" <i32> (ptr)
 "#;
 
     assert_has_diag(
@@ -972,15 +1089,13 @@ fn helper <(&RegionToken<i32>,&RegionToken<i32>)->()> (old, new):
     #intrinsic "collection_slot_storage_relocate" <> (old, new)
 "#;
 
-    assert_lacks_diag(
+    assert_missing_storage_proof(
         check_source_with_canonical_mem_types(
             src,
             "alloc/collections/vec/slot_boundary.nepl",
             CompileTarget::Wasm,
         ),
-        DiagnosticCode::Type(
-            nepl_core::diagnostic_codes::TypeDiagnosticCode::IntrinsicArgTypeMismatch,
-        ),
+        ResourceCollectionSlotDiagnosticCode::StorageRelocateRequiresRawMoveProof,
     );
 }
 

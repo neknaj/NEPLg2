@@ -5,7 +5,9 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::ast::{Effect, Ident, Literal, PrefixExpr, PrefixItem, Symbol, Visibility};
+use crate::ast::{
+    Effect, Ident, IntrinsicExpr, Literal, PrefixExpr, PrefixItem, Symbol, Visibility,
+};
 use crate::backend_scalar_type::BackendScalarType;
 use crate::diagnostic_codes::{EffectDiagnosticCode, ResolveDiagnosticCode, TypeDiagnosticCode};
 use crate::effects::intrinsic_effect;
@@ -185,14 +187,51 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
+    fn validate_collection_slot_arity(
+        &mut self,
+        intrinsic: &IntrinsicExpr,
+        expected_types: usize,
+        expected_args: usize,
+    ) -> bool {
+        let found_types = intrinsic.type_args.len();
+        let found_args = intrinsic.args.len();
+        if found_types != expected_types {
+            self.diagnostics.push(type_error(
+                TypeDiagnosticCode::IntrinsicTypeArgArityMismatch,
+                format!(
+                    "`{}` expects {} type argument{}, found {}",
+                    intrinsic.name,
+                    expected_types,
+                    if expected_types == 1 { "" } else { "s" },
+                    found_types
+                ),
+                intrinsic.name_span,
+            ));
+        }
+        if found_args != expected_args {
+            self.diagnostics.push(type_error(
+                TypeDiagnosticCode::IntrinsicArgArityMismatch,
+                format!(
+                    "`{}` expects {} argument{}, found {}",
+                    intrinsic.name,
+                    expected_args,
+                    if expected_args == 1 { "" } else { "s" },
+                    found_args
+                ),
+                intrinsic.name_span,
+            ));
+        }
+        found_types == expected_types && found_args == expected_args
+    }
+
     fn validate_collection_slot_lifecycle_intrinsic(
         &mut self,
         primitive: CollectionSlotLifecyclePrimitive,
         type_args: &[TypeId],
         args: &[HirExpr],
-        span: Span,
-        capability_span: Span,
+        intrinsic: &IntrinsicExpr,
     ) {
+        let capability_span = intrinsic.name_span;
         if !self.collection_slot_lifecycle_boundary_allowed(primitive, capability_span) {
             self.diagnostics.push(type_error(
                 TypeDiagnosticCode::CollectionSlotLifecycleBoundaryRestricted,
@@ -201,28 +240,11 @@ impl<'a> BlockChecker<'a> {
             ));
         }
 
-        let expected_type_args = primitive.type_arg_count();
-        if type_args.len() != expected_type_args {
-            self.diagnostics.push(type_error(
-                TypeDiagnosticCode::IntrinsicTypeArgArityMismatch,
-                format!(
-                    "collection slot lifecycle intrinsic expects {} type arguments",
-                    expected_type_args
-                ),
-                span,
-            ));
-        }
-
-        let expected_args = primitive.argument_count();
-        if args.len() != expected_args {
-            self.diagnostics.push(type_error(
-                TypeDiagnosticCode::IntrinsicArgArityMismatch,
-                format!(
-                    "collection slot lifecycle intrinsic expects {} arguments",
-                    expected_args
-                ),
-                span,
-            ));
+        if !self.validate_collection_slot_arity(
+            intrinsic,
+            primitive.type_arg_count(),
+            primitive.argument_count(),
+        ) {
             return;
         }
 
@@ -233,7 +255,7 @@ impl<'a> BlockChecker<'a> {
                         self.validate_collection_storage_relocate_anchor_pair(
                             anchor_kind,
                             args,
-                            span,
+                            intrinsic.span,
                         );
                         return;
                     }
@@ -242,7 +264,7 @@ impl<'a> BlockChecker<'a> {
                             anchor_kind,
                             type_args,
                             args,
-                            span,
+                            intrinsic,
                         );
                         return;
                     }
@@ -260,13 +282,13 @@ impl<'a> BlockChecker<'a> {
                             anchor.span,
                         ));
                     }
-                    if primitive.has_slot_offset() || primitive.requires_storage_drop_traversal() {
-                        self.validate_collection_slot_lifecycle_anchor_value_type(
-                            anchor_kind,
-                            type_args,
-                            anchor.span,
-                        );
-                    }
+                    // Resource IR は解放時にも型引数で Copy を判定する。領域の要素型と一致する必要がある。
+                    self.validate_collection_slot_lifecycle_anchor_value_type(
+                        anchor_kind,
+                        intrinsic,
+                        type_args,
+                        anchor.span,
+                    );
                 }
                 None => {
                     self.diagnostics.push(type_error(
@@ -316,36 +338,14 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
-    fn collection_slot_borrow_intrinsic_type_id(
-        &mut self,
-        primitive: CollectionSlotBorrowPrimitive,
-        type_args: &[TypeId],
-        span: Span,
-    ) -> TypeId {
-        let expected_type_args = primitive.type_arg_count();
-        if type_args.len() != expected_type_args {
-            self.diagnostics.push(type_error(
-                TypeDiagnosticCode::IntrinsicTypeArgArityMismatch,
-                format!(
-                    "{} expects {} type arguments",
-                    primitive.intrinsic_name(),
-                    expected_type_args
-                ),
-                span,
-            ));
-            return self.ctx.unit();
-        }
-        self.ctx.reference(type_args[0], false)
-    }
-
     fn validate_collection_slot_borrow_intrinsic(
         &mut self,
         primitive: CollectionSlotBorrowPrimitive,
         type_args: &[TypeId],
         args: &[HirExpr],
-        span: Span,
-        capability_span: Span,
+        intrinsic: &IntrinsicExpr,
     ) {
+        let capability_span = intrinsic.name_span;
         if !self.collection_slot_borrow_boundary_allowed(primitive, capability_span) {
             self.diagnostics.push(type_error(
                 TypeDiagnosticCode::CollectionSlotLifecycleBoundaryRestricted,
@@ -354,28 +354,11 @@ impl<'a> BlockChecker<'a> {
             ));
         }
 
-        let expected_type_args = primitive.type_arg_count();
-        if type_args.len() != expected_type_args {
-            self.diagnostics.push(type_error(
-                TypeDiagnosticCode::IntrinsicTypeArgArityMismatch,
-                format!(
-                    "collection slot borrow intrinsic expects {} type arguments",
-                    expected_type_args
-                ),
-                span,
-            ));
-        }
-
-        let expected_args = primitive.argument_count();
-        if args.len() != expected_args {
-            self.diagnostics.push(type_error(
-                TypeDiagnosticCode::IntrinsicArgArityMismatch,
-                format!(
-                    "collection slot borrow intrinsic expects {} arguments",
-                    expected_args
-                ),
-                span,
-            ));
+        if !self.validate_collection_slot_arity(
+            intrinsic,
+            primitive.type_arg_count(),
+            primitive.argument_count(),
+        ) {
             return;
         }
 
@@ -397,6 +380,7 @@ impl<'a> BlockChecker<'a> {
                     }
                     self.validate_collection_slot_lifecycle_anchor_value_type(
                         anchor_kind,
+                        intrinsic,
                         type_args,
                         anchor.span,
                     );
@@ -483,12 +467,13 @@ impl<'a> BlockChecker<'a> {
         source_anchor: CollectionSlotLifecycleAnchor,
         type_args: &[TypeId],
         args: &[HirExpr],
-        span: Span,
+        intrinsic: &IntrinsicExpr,
     ) {
         self.validate_collection_slot_transform_range_anchor(
             source_anchor,
+            intrinsic,
             type_args,
-            args.first().map(|arg| arg.span).unwrap_or(span),
+            args.first().map(|arg| arg.span).unwrap_or(intrinsic.span),
             "collection slot transform range source storage must be a borrowed compiler owner token",
         );
         let Some(output_arg) = args.get(2) else {
@@ -504,6 +489,7 @@ impl<'a> BlockChecker<'a> {
         };
         self.validate_collection_slot_transform_range_anchor(
             output_anchor,
+            intrinsic,
             type_args,
             output_arg.span,
             "collection slot transform range output storage must be a borrowed compiler owner token",
@@ -536,6 +522,7 @@ impl<'a> BlockChecker<'a> {
     fn validate_collection_slot_transform_range_anchor(
         &mut self,
         anchor: CollectionSlotLifecycleAnchor,
+        intrinsic: &IntrinsicExpr,
         type_args: &[TypeId],
         span: Span,
         message: &'static str,
@@ -548,7 +535,9 @@ impl<'a> BlockChecker<'a> {
             ));
             return;
         }
-        self.validate_collection_slot_lifecycle_anchor_value_type(anchor, type_args, span);
+        self.validate_collection_slot_lifecycle_anchor_value_type(
+            anchor, intrinsic, type_args, span,
+        );
     }
 
     fn collection_slot_lifecycle_anchor(
@@ -588,17 +577,27 @@ impl<'a> BlockChecker<'a> {
     fn validate_collection_slot_lifecycle_anchor_value_type(
         &mut self,
         anchor: CollectionSlotLifecycleAnchor,
+        intrinsic: &IntrinsicExpr,
         type_args: &[TypeId],
         span: Span,
     ) {
-        let anchor_ty = anchor.value_ty();
-        for expected_ty in type_args {
-            if self.ctx.unify(anchor_ty, *expected_ty).is_err() {
-                self.diagnostics.push(type_error(
-                    TypeDiagnosticCode::IntrinsicArgTypeMismatch,
-                    "collection slot lifecycle type argument must match the target element type",
-                    span,
-                ));
+        let element = anchor.value_ty();
+        for (source, &declared) in intrinsic.type_args.iter().zip(type_args) {
+            if self.ctx.unify(element, declared).is_err() {
+                let expected = self.ctx.type_to_string(element);
+                let found = self.ctx.type_to_string(declared);
+                self.diagnostics.push(
+                    type_error(
+                        TypeDiagnosticCode::IntrinsicArgTypeMismatch,
+                        format!(
+                            "`{}` expects element type `{}`, found `{}`",
+                            intrinsic.name, expected, found
+                        ),
+                        source.span(),
+                    )
+                    .with_secondary_label(span, Some(format!("this storage holds `{}`", expected)))
+                    .with_help("use the element type of the storage as the type argument"),
+                );
             }
         }
     }
@@ -1530,12 +1529,11 @@ impl<'a> BlockChecker<'a> {
                         self.scalar_intrinsic_type_id(scalar_intrinsic.output_type())
                     } else if collection_slot_lifecycle_intrinsic.is_some() {
                         self.ctx.unit()
-                    } else if let Some(collection_slot_borrow) = collection_slot_borrow_intrinsic {
-                        self.collection_slot_borrow_intrinsic_type_id(
-                            collection_slot_borrow,
-                            &type_args,
-                            *sp,
-                        )
+                    } else if collection_slot_borrow_intrinsic.is_some() {
+                        match type_args.as_slice() {
+                            [item] => self.ctx.reference(*item, false),
+                            _ => self.ctx.unit(),
+                        }
                     } else {
                         self.diagnostics.push(type_error(
                             TypeDiagnosticCode::IntrinsicUnknown,
@@ -1586,8 +1584,7 @@ impl<'a> BlockChecker<'a> {
                             primitive,
                             &type_args,
                             &args,
-                            *sp,
-                            intrin.name_span,
+                            intrin,
                         );
                     }
 
@@ -1596,8 +1593,7 @@ impl<'a> BlockChecker<'a> {
                             primitive,
                             &type_args,
                             &args,
-                            *sp,
-                            intrin.name_span,
+                            intrin,
                         );
                     }
 

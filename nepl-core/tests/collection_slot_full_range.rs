@@ -325,7 +325,7 @@ fn caller <(&RegionToken<LocalOwner>,LocalOwner,LocalOwner)*>i32> (storage, firs
     cleanup_all storage 2
     let total_size <i32> region_size storage
     allocator::dealloc_raw raw0 total_size
-    #intrinsic "collection_slot_storage_dealloc" <> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> (storage)
     0
 "#
     )
@@ -369,7 +369,7 @@ fn caller <(&RegionToken<i32>)*>i32> (storage):
     cleanup_all storage 2
     let total_size <i32> region_size storage
     allocator::dealloc_raw raw0 total_size
-    #intrinsic "collection_slot_storage_dealloc" <> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <i32> (storage)
     0
 "#
 }
@@ -420,7 +420,7 @@ fn caller <(&RegionToken<LocalOwner>,LocalOwner,LocalOwner)*>i32> (storage, firs
     cleanup_all storage 2
     let total_size <i32> region_size storage
     allocator::dealloc_raw raw0 total_size
-    #intrinsic "collection_slot_storage_dealloc" <> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> (storage)
     0
 "#
 }
@@ -463,7 +463,7 @@ fn release_storage <(&RegionToken<LocalOwner>)*>()> (storage):
     let raw <i32> mem_ptr_addr data
     let total_size <i32> region_size storage
     allocator::dealloc_raw raw total_size
-    #intrinsic "collection_slot_storage_dealloc" <> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> (storage)
 
 fn cleanup_all <(&RegionToken<LocalOwner>,i32)*>i32> (storage, initialized_len):
     let data <MemPtr<LocalOwner>> region_ptr storage
@@ -547,7 +547,7 @@ fn release_storage <(&RegionToken<LocalOwner>)*>()> (storage):
     let raw <i32> mem_ptr_addr data
     let total_size <i32> region_size storage
     allocator::dealloc_raw raw total_size
-    #intrinsic "collection_slot_storage_dealloc" <> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> (storage)
 
 fn cleanup_collection <(OwnerCollection)*>i32> (collection):
     let storage <&RegionToken<LocalOwner>> field::get_ref &collection "storage"

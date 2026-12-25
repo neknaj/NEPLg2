@@ -162,6 +162,7 @@ impl CollectionSlotBorrowPrimitive {
         }
     }
 
+    #[cfg(test)]
     pub(crate) const fn intrinsic_name(self) -> &'static str {
         match self {
             Self::BorrowRef => "collection_slot_borrow_ref",
