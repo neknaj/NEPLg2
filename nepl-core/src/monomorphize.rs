@@ -1371,6 +1371,7 @@ mod tests {
                 doc: None,
                 name: String::from("main"),
                 origin_name: String::from("main"),
+                raw_memory_op: None,
                 func_ty,
                 params: Vec::new(),
                 result: i32_ty,

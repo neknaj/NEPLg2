@@ -56,6 +56,7 @@ fn ordinary_get_direct_call_is_not_field_projection() {
         doc: None,
         name: "get".to_string(),
         origin_name: "get".to_string(),
+        raw_memory_op: None,
         func_ty: function_type(&mut types, vec![pair_ty, str_ty], i32_ty),
         params: vec![
             HirParam {
@@ -108,6 +109,7 @@ fn ordinary_get_direct_call_is_not_field_projection() {
         doc: None,
         name: "main".to_string(),
         origin_name: "main".to_string(),
+        raw_memory_op: None,
         func_ty: function_type(&mut types, vec![], i32_ty),
         params: vec![],
         result: i32_ty,
@@ -182,6 +184,7 @@ fn transparent_raw_address_return_ignores_ordinary_get_call() {
         doc: None,
         name: "get".to_string(),
         origin_name: "get".to_string(),
+        raw_memory_op: None,
         func_ty: function_type(&mut types, vec![raw_ptr_ty, str_ty], i32_ty),
         params: vec![
             HirParam {
@@ -212,6 +215,7 @@ fn transparent_raw_address_return_ignores_ordinary_get_call() {
         doc: None,
         name: "project_raw".to_string(),
         origin_name: "project_raw".to_string(),
+        raw_memory_op: None,
         func_ty: function_type(&mut types, vec![raw_ptr_ty], i32_ty),
         params: vec![HirParam {
             name: "ptr".to_string(),
@@ -249,6 +253,7 @@ fn transparent_raw_address_return_ignores_ordinary_get_call() {
         doc: None,
         name: "main".to_string(),
         origin_name: "main".to_string(),
+        raw_memory_op: None,
         func_ty: function_type(&mut types, vec![raw_ptr_ty], i32_ty),
         params: vec![HirParam {
             name: "ptr".to_string(),

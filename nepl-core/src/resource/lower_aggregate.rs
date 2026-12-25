@@ -16,7 +16,7 @@ use super::lower::{
 use super::lower_aggregate_projection::{
     aggregate_field_projection, aggregate_field_projection_by_selector, reference_target_type,
 };
-use super::lower_raw_memory::{raw_memory_op_from_callee, raw_memory_op_from_intrinsic};
+use super::lower_raw_memory::raw_memory_op_from_intrinsic;
 use super::model::{Place, PlaceProjection, RawMemoryOp, ResourceOp};
 use super::place_utils::raw_memory_cell_place;
 
@@ -195,26 +195,10 @@ fn lower_raw_aggregate_field_source(
     ctx: &mut LoweringContext,
     env: &LoweringEnvironment,
 ) -> Option<Place> {
-    let address = raw_load_address_expr(base_expr)?;
+    let address = env.callee_effects.load_address(base_expr)?;
     let mut address_place = place_from_expr_skeleton(address, ctx);
     if matches!(&address_place.root, super::model::PlaceRoot::Unknown) {
         address_place = lower_expr_skeleton(address, ops, ctx, env);
     }
     Some(raw_memory_cell_place(&address_place, base_expr.ty).with_projection(projection, field_ty))
-}
-
-fn raw_load_address_expr(expr: &HirExpr) -> Option<&HirExpr> {
-    match &expr.kind {
-        HirExprKind::Intrinsic { name, args, .. }
-            if matches!(raw_memory_op_from_intrinsic(name), Some(RawMemoryOp::Load)) =>
-        {
-            args.first()
-        }
-        HirExprKind::Call { callee, args }
-            if matches!(raw_memory_op_from_callee(callee), Some(RawMemoryOp::Load)) =>
-        {
-            args.first()
-        }
-        _ => None,
-    }
 }

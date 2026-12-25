@@ -1093,13 +1093,16 @@ fn llvm_instruction_opcode(code: &str) -> Option<&str> {
 }
 
 fn raw_memory_internal_effect(name: &str) -> Option<InternalEffect> {
-    let operation = raw_memory_op_from_name(name)?;
+    raw_memory_op_from_name(name).map(raw_operation_effect)
+}
+
+pub(crate) fn raw_operation_effect(operation: RawMemoryOp) -> InternalEffect {
     match operation {
         RawMemoryOp::Alloc
         | RawMemoryOp::Dealloc
         | RawMemoryOp::Realloc
         | RawMemoryOp::MemorySize
-        | RawMemoryOp::MemoryGrow => Some(InternalEffect::InternalAlloc { operation }),
+        | RawMemoryOp::MemoryGrow => InternalEffect::InternalAlloc { operation },
         RawMemoryOp::Load
         | RawMemoryOp::Store
         | RawMemoryOp::LoadU8
@@ -1107,7 +1110,7 @@ fn raw_memory_internal_effect(name: &str) -> Option<InternalEffect> {
         | RawMemoryOp::BulkCopy
         | RawMemoryOp::BulkMove
         | RawMemoryOp::FillBytes
-        | RawMemoryOp::Fill => Some(InternalEffect::UnsafeMemory { operation }),
+        | RawMemoryOp::Fill => InternalEffect::UnsafeMemory { operation },
     }
 }
 

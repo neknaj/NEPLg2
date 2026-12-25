@@ -79,6 +79,7 @@ fn main_with_expr(types: &mut TypeCtx, params: Vec<HirParam>, expr: HirExpr) -> 
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: function_type(types, param_types, unit_ty),
             params,
             result: unit_ty,

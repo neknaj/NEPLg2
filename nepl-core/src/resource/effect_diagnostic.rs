@@ -49,6 +49,10 @@ pub enum ResourceEffectBoundaryDiagnostic {
         place: Place,
         span: Span,
     },
+    RawMemoryFunctionValueOutsideBoundary {
+        operation: RawMemoryOp,
+        span: Span,
+    },
     RawMemoryOutsideBoundary {
         function: String,
         operation: RawMemoryOp,
@@ -102,6 +106,7 @@ impl ResourceEffectBoundaryDiagnostic {
                 DiagnosticCode::Effect(EffectDiagnosticCode::PureCallsImpure)
             }
             ResourceEffectBoundaryDiagnostic::PrivateCacheOutsideBoundary { .. }
+            | ResourceEffectBoundaryDiagnostic::RawMemoryFunctionValueOutsideBoundary { .. }
             | ResourceEffectBoundaryDiagnostic::RawMemoryOutsideBoundary { .. }
             | ResourceEffectBoundaryDiagnostic::RawAddressViewOutsideBoundary { .. }
             | ResourceEffectBoundaryDiagnostic::RawAddressAliasOutsideBoundary { .. }

@@ -889,7 +889,12 @@ impl Parser {
                 signature,
             } => {
                 let span = self.next().unwrap().span;
-                let sig = parse_type_expr_str(&signature, span, &mut self.diagnostics)?;
+                let signature_span = Span::new(
+                    span.file_id,
+                    span.end.saturating_sub(signature.len() as u32).max(span.start),
+                    span.end,
+                );
+                let sig = parse_type_expr_str(&signature, signature_span, &mut self.diagnostics)?;
                 Some(Stmt::Directive(Directive::Extern {
                     vis,
                     module: module.to_string(),

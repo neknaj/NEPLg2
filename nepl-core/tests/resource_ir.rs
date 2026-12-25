@@ -5,7 +5,8 @@ use nepl_core::diagnostic_codes::{
 };
 use nepl_core::function_identity::FunctionValueIdentity;
 use nepl_core::hir::{
-    FuncRef, HirBlock, HirBody, HirExpr, HirExprKind, HirFunction, HirLine, HirModule, HirParam,
+    FuncRef, HirBlock, HirBody, HirExpr, HirExprKind, HirExtern, HirFunction, HirLine, HirModule,
+    HirParam,
 };
 use nepl_core::loader::Loader;
 use nepl_core::resource::{
@@ -214,6 +215,7 @@ fn resource_ir_lowering_tracks_locals_and_dump() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![i32_ty], i32_ty, Effect::Pure),
             params: vec![HirParam {
                 name: "arg".to_string(),
@@ -324,6 +326,7 @@ fn resource_ir_lowering_preserves_scope_local_declaration_order() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], i32_ty, Effect::Pure),
             params: vec![],
             result: i32_ty,
@@ -438,6 +441,7 @@ fn resource_ir_lowering_preserves_aggregate_and_branch_structure() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![i32_ty], unit_ty, Effect::Pure),
             params: vec![HirParam {
                 name: "arg".to_string(),
@@ -521,6 +525,7 @@ fn resource_ir_lowering_uses_declared_local_type_for_drop() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,
@@ -619,6 +624,7 @@ fn resource_ir_lowering_preserves_raw_memory_operations() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], i32_ty, Effect::Impure),
             params: vec![],
             result: i32_ty,
@@ -635,7 +641,7 @@ fn resource_ir_lowering_preserves_raw_memory_operations() {
                                     ty: i32_ty,
                                     kind: HirExprKind::Call {
                                         callee: FuncRef::User(
-                                            "alloc_raw".to_string(),
+                                            "acquire".to_string(),
                                             vec![],
                                             None,
                                         ),
@@ -698,7 +704,7 @@ fn resource_ir_lowering_preserves_raw_memory_operations() {
             span,
         }],
         entry: Some("main".to_string()),
-        externs: vec![],
+        externs: allocator_imports(&types, span),
         string_literals: vec![],
         traits: vec![],
         impls: vec![],
@@ -1034,6 +1040,7 @@ fn resource_ir_lowering_coverage_guards_borrow_and_deref_places() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![ref_ty], i32_ty, Effect::Pure),
             params: vec![HirParam {
                 name: "p".to_string(),
@@ -1184,6 +1191,7 @@ fn resource_ir_lowering_returns_concrete_unit_place_for_while() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,
@@ -1260,6 +1268,7 @@ fn resource_ir_effect_check_reports_raw_alloc_return_escape() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], i32_ty, Effect::Pure),
             params: vec![],
             result: i32_ty,
@@ -1269,7 +1278,7 @@ fn resource_ir_effect_check_reports_raw_alloc_return_escape() {
                     expr: HirExpr {
                         ty: i32_ty,
                         kind: HirExprKind::Call {
-                            callee: FuncRef::User("alloc_raw".to_string(), vec![], None),
+                            callee: FuncRef::User("acquire".to_string(), vec![], None),
                             args: vec![HirExpr {
                                 ty: i32_ty,
                                 kind: HirExprKind::LiteralI32(4),
@@ -1286,7 +1295,7 @@ fn resource_ir_effect_check_reports_raw_alloc_return_escape() {
             span,
         }],
         entry: Some("main".to_string()),
-        externs: vec![],
+        externs: allocator_imports(&types, span),
         string_literals: vec![],
         traits: vec![],
         impls: vec![],
@@ -3988,6 +3997,7 @@ fn resource_ir_effect_check_reports_unsafe_memory_in_pure_function() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,
@@ -4048,6 +4058,64 @@ fn resource_ir_effect_check_reports_unsafe_memory_in_pure_function() {
             ..
         } if function == "main" && *operation == RawMemoryOp::Store
     )));
+}
+
+#[test]
+fn resource_ir_effect_check_uses_the_resolved_memory_helper() {
+    let source = r#"
+#entry main
+#target core
+#indent 4
+#import "core/mem/raw" as raw
+
+fn store_i32 %fn i32 fn i32 unit \index\value:
+    unit
+
+fn main %impure fn void i32 \void:
+    store_i32 0 1
+    0
+"#;
+    let direct = source.replace("    store_i32 0 1", "    raw::store_i32 0 1");
+    let indirect = source.replace(
+        "    store_i32 0 1",
+        "    let action %fn i32 fn i32 unit @raw::store_i32\n    action 0 1",
+    );
+    let check = |input: &str, target| {
+        let mut loader = Loader::new(stdlib_root());
+        let loaded = loader
+            .load_inline(PathBuf::from("/virtual/entry.nepl"), input.to_string())
+            .expect("load definitions");
+        nepl_core::check_module_with_source_map(
+            loaded.module,
+            Some(&loaded.source_map),
+            CompileOptions {
+                target: Some(target),
+                verbose: false,
+                profile: Some(BuildProfile::Debug),
+                test_mode: false,
+            },
+        )
+    };
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        check(source, target).expect("the local function has no raw memory effects");
+        check(&indirect.replace("raw::", ""), target)
+            .expect("a reference to the local function is safe");
+        for input in [&direct, &indirect] {
+            let error = check(input, target).expect_err("unprivileged raw store");
+            let nepl_core::CoreError::Diagnostics(diagnostics) = error else {
+                panic!("{target:?}: expected diagnostics for {input}");
+            };
+            let diagnostic = diagnostics.iter()
+                .find(|d| d.code.as_str() == "resource.raw.memory_outside_boundary")
+                .unwrap_or_else(|| panic!("{target:?}: {diagnostics:?}"));
+            if input.contains('@') {
+                let span = diagnostic.primary.span;
+                assert_eq!(&input[span.start as usize..span.end as usize], "raw::store_i32");
+                assert!(diagnostic.message.contains("function value"));
+                assert!(diagnostic.helps.iter().any(|help| help.contains("MemPtr")));
+            }
+        }
+    }
 }
 
 #[test]
@@ -4669,6 +4737,7 @@ fn resource_ir_lowering_treats_compiler_field_load_as_field_read() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty,
             params: vec![pair_param],
             result: i32_ty,
@@ -4792,6 +4861,7 @@ fn resource_ir_lowering_projects_raw_aggregate_field_without_whole_load() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty,
             params: vec![raw_param],
             result: i32_ty,
@@ -4967,6 +5037,7 @@ fn resource_ir_lowering_preserves_call_targets_and_callback_places() {
         doc: None,
         name: "main".to_string(),
         origin_name: "main".to_string(),
+        raw_memory_op: None,
         func_ty: fn_ty,
         params: vec![HirParam {
             name: "arg".to_string(),
@@ -5044,6 +5115,7 @@ fn resource_ir_lowering_preserves_call_targets_and_callback_places() {
         doc: None,
         name: "callee".to_string(),
         origin_name: "callee".to_string(),
+        raw_memory_op: None,
         func_ty: fn_ty,
         params: vec![HirParam {
             name: "value".to_string(),
@@ -5262,6 +5334,7 @@ fn resource_ir_check_allows_repeated_copy_reads() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,
@@ -5369,6 +5442,7 @@ fn resource_ir_drop_plan_records_state_only_non_copy_local_at_scope_end() {
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty,
             params: vec![],
             result: unit_ty,
@@ -14346,6 +14420,7 @@ fn resource_ir_owner_check_uses_proven_region_token_identity_for_construct_exten
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], unit_ty, Effect::Impure),
             params: vec![],
             result: unit_ty,
@@ -14362,7 +14437,7 @@ fn resource_ir_owner_check_uses_proven_region_token_identity_for_construct_exten
                                     ty: i32_ty,
                                     kind: HirExprKind::Call {
                                         callee: FuncRef::User(
-                                            "alloc_raw".to_string(),
+                                            "acquire".to_string(),
                                             vec![],
                                             None,
                                         ),
@@ -14417,7 +14492,7 @@ fn resource_ir_owner_check_uses_proven_region_token_identity_for_construct_exten
             span,
         }],
         entry: Some("main".to_string()),
-        externs: vec![],
+        externs: allocator_imports(&types, span),
         string_literals: vec![],
         traits: vec![],
         impls: vec![],
@@ -35623,6 +35698,31 @@ fn resource_function<'a>(resource: &'a ResourceModule, name: &str) -> &'a Resour
         .expect("resource function should exist")
 }
 
+fn allocator_imports(types: &TypeCtx, span: Span) -> Vec<HirExtern> {
+    use nepl_core::runtime_helpers::{ALLOC_RUNTIME_ABI, DEALLOC_RUNTIME_ABI};
+
+    vec![
+        HirExtern {
+            module: "env".to_string(),
+            name: ALLOC_RUNTIME_ABI.to_string(),
+            local_name: "acquire".to_string(),
+            params: vec![types.i32()],
+            result: types.i32(),
+            effect: Effect::Pure,
+            span,
+        },
+        HirExtern {
+            module: "env".to_string(),
+            name: DEALLOC_RUNTIME_ABI.to_string(),
+            local_name: "release".to_string(),
+            params: vec![types.i32(), types.i32()],
+            result: types.unit(),
+            effect: Effect::Pure,
+            span,
+        },
+    ]
+}
+
 fn raw_owner_module(types: &mut TypeCtx, span: Span, dealloc_count: usize) -> HirModule {
     let unit_ty = types.unit();
     let i32_ty = types.i32();
@@ -35635,7 +35735,7 @@ fn raw_owner_module(types: &mut TypeCtx, span: Span, dealloc_count: usize) -> Hi
                 value: Box::new(HirExpr {
                     ty: i32_ty,
                     kind: HirExprKind::Call {
-                        callee: FuncRef::User("alloc_raw".to_string(), vec![], None),
+                        callee: FuncRef::User("acquire".to_string(), vec![], None),
                         args: vec![HirExpr {
                             ty: i32_ty,
                             kind: HirExprKind::LiteralI32(4),
@@ -35654,7 +35754,7 @@ fn raw_owner_module(types: &mut TypeCtx, span: Span, dealloc_count: usize) -> Hi
             expr: HirExpr {
                 ty: unit_ty,
                 kind: HirExprKind::Call {
-                    callee: FuncRef::User("dealloc_raw".to_string(), vec![], None),
+                    callee: FuncRef::User("release".to_string(), vec![], None),
                     args: vec![
                         HirExpr {
                             ty: i32_ty,
@@ -35679,6 +35779,7 @@ fn raw_owner_module(types: &mut TypeCtx, span: Span, dealloc_count: usize) -> Hi
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], unit_ty, Effect::Impure),
             params: vec![],
             result: unit_ty,
@@ -35691,7 +35792,7 @@ fn raw_owner_module(types: &mut TypeCtx, span: Span, dealloc_count: usize) -> Hi
             span,
         }],
         entry: Some("main".to_string()),
-        externs: vec![],
+        externs: allocator_imports(types, span),
         string_literals: vec![],
         traits: vec![],
         impls: vec![],
@@ -35761,6 +35862,7 @@ fn non_copy_read_module(
             doc: None,
             name: "main".to_string(),
             origin_name: "main".to_string(),
+            raw_memory_op: None,
             func_ty: types.function(vec![], vec![], unit_ty, Effect::Pure),
             params: vec![],
             result: unit_ty,

@@ -5,7 +5,6 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::ast::Effect;
-use crate::effects::raw_callee_internal_effect;
 use crate::function_identity::FunctionValueIdentity;
 use crate::hir::{
     FuncRef, HirBlock, HirBody, HirExpr, HirExprKind, HirFunction, HirMatchBindMode,
@@ -25,7 +24,7 @@ use super::lower_aggregate::{
 };
 use super::lower_call::{
     call_effect_skeleton, func_ref_base_name, function_value_effect, intrinsic_effect_skeleton,
-    lower_call_target, resource_effect_from_internal,
+    lower_call_target,
 };
 use super::lower_collection_slot::{
     push_collection_slot_borrow_intrinsic, push_collection_slot_lifecycle_intrinsic,
@@ -43,8 +42,7 @@ use super::lower_raw_address::{
     push_named_raw_address_semantics, push_transparent_raw_address_return_projection,
 };
 use super::lower_raw_memory::{
-    raw_memory_call_uses_direct_raw_address, raw_memory_op_from_callee,
-    raw_memory_op_from_intrinsic,
+    raw_memory_call_uses_direct_raw_address, raw_memory_op_from_intrinsic, CalleeEffects,
 };
 use super::lower_temporary_scope::push_line_temporary_scope;
 use super::model::{
@@ -71,7 +69,7 @@ pub fn lower_hir_module(module: &HirModule, types: &TypeCtx) -> ResourceModule {
 pub(super) struct LoweringEnvironment<'a> {
     drop_calls: DropCallIdentityIndex,
     function_effects: BTreeMap<String, Effect>,
-    function_effect_ops: BTreeMap<String, EffectOp>,
+    pub(super) callee_effects: CalleeEffects<'a>,
     functions: BTreeMap<String, &'a HirFunction>,
     pub(super) types: &'a TypeCtx,
     pub(super) string_literals: &'a [String],
@@ -81,7 +79,6 @@ impl<'a> LoweringEnvironment<'a> {
     pub(super) fn new(module: &'a HirModule, types: &'a TypeCtx) -> Self {
         let drop_calls = DropCallIdentityIndex::new(module);
         let mut function_effects = BTreeMap::new();
-        let mut function_effect_ops = BTreeMap::new();
         let mut functions = BTreeMap::new();
         for function in &module.functions {
             insert_effect(
@@ -97,17 +94,11 @@ impl<'a> LoweringEnvironment<'a> {
                 extern_fn.local_name.clone(),
                 extern_fn.effect,
             );
-            if let Some(effect) = raw_callee_internal_effect(&extern_fn.name) {
-                function_effect_ops.insert(
-                    extern_fn.local_name.clone(),
-                    resource_effect_from_internal(effect),
-                );
-            }
         }
         Self {
             drop_calls,
             function_effects,
-            function_effect_ops,
+            callee_effects: CalleeEffects::new(module),
             functions,
             types,
             string_literals: &module.string_literals,
@@ -121,30 +112,9 @@ impl<'a> LoweringEnvironment<'a> {
             .unwrap_or(Effect::Pure)
     }
 
-    pub(super) fn function_effect_op(&self, name: &str) -> Option<EffectOp> {
-        self.function_effect_ops.get(name).cloned()
-    }
-
-    pub(super) fn known_function_value_effect(&self, name: &str) -> Option<EffectOp> {
-        if let Some(effect) = raw_callee_internal_effect(name) {
-            Some(resource_effect_from_internal(effect))
-        } else if let Some(effect) = self.function_effect_op(name) {
-            Some(effect)
-        } else if self.function_effects.contains_key(name) {
-            Some(EffectOp::UserCall {
-                name: String::from(name),
-                effect: self.function_effect(name),
-            })
-        } else {
-            None
-        }
-    }
 
     fn known_function_value(&self, name: &str, ty: TypeId) -> Option<FunctionValueIdentity> {
-        if self.function_effects.contains_key(name)
-            || raw_callee_internal_effect(name).is_some()
-            || self.function_effect_ops.contains_key(name)
-        {
+        if self.function_effects.contains_key(name) {
             return Some(FunctionValueIdentity::new(
                 String::from(name),
                 None,
@@ -1133,7 +1103,7 @@ fn push_direct_call_skeleton(
         expr.span,
     );
     push_core_mem_owner_storage_origin(callee, &output, ops, env, expr.span);
-    if let Some(operation) = raw_memory_op_from_callee(callee)
+    if let Some(operation) = env.callee_effects.raw_memory_op(callee)
         .filter(|operation| raw_memory_call_uses_direct_raw_address(operation, args, env.types))
     {
         ops.push(ResourceOp::RawMemory {

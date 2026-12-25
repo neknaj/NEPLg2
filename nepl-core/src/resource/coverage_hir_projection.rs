@@ -14,7 +14,7 @@ use super::address_projection::{
 use super::coverage_hir_projection_aggregate::{
     aggregate_field_exists, aggregate_field_matches_selector, reference_target_type,
 };
-use super::lower_raw_memory::{raw_memory_op_from_callee, raw_memory_op_from_intrinsic};
+use super::lower_raw_memory::raw_memory_op_from_intrinsic;
 use super::model::RawMemoryOp;
 
 pub(super) fn get_field_intrinsic_owner<'a>(
@@ -70,27 +70,6 @@ pub(super) fn put_field_intrinsic<'a>(
         .then_some((owner, value))
 }
 
-pub(super) fn raw_load_address_expr(expr: &HirExpr) -> Option<&HirExpr> {
-    match &expr.kind {
-        HirExprKind::Intrinsic { name, args, .. }
-            if matches!(
-                raw_memory_op_from_intrinsic(name),
-                Some(RawMemoryOp::Load | RawMemoryOp::LoadU8)
-            ) =>
-        {
-            args.first()
-        }
-        HirExprKind::Call { callee, args }
-            if matches!(
-                raw_memory_op_from_callee(callee),
-                Some(RawMemoryOp::Load | RawMemoryOp::LoadU8)
-            ) =>
-        {
-            args.first()
-        }
-        _ => None,
-    }
-}
 
 pub(super) fn callee_projects_reference_address(
     callee: &FuncRef,

@@ -20,7 +20,7 @@ use super::coverage_hir_projection::{
 use super::coverage_hir_raw::should_count_raw_memory_call;
 use super::coverage_hir_scope::{HirCoverageContext, HirCoverageModuleIndex};
 use super::coverage_hir_transparent::transparent_raw_address_return_deref_projection_count;
-use super::lower_raw_memory::{raw_memory_op_from_callee, raw_memory_op_from_intrinsic};
+use super::lower_raw_memory::raw_memory_op_from_intrinsic;
 
 pub(super) fn hir_function_coverage(
     function: &HirFunction,
@@ -34,16 +34,6 @@ pub(super) fn hir_function_coverage(
         hir_block_coverage(&mut context, block, &mut counts, types, string_literals);
     }
     counts
-}
-
-pub(super) fn hir_expr_coverage(
-    expr: &HirExpr,
-    counts: &mut ResourceCoverageCounts,
-    types: &TypeCtx,
-    string_literals: &[String],
-) {
-    let mut context = HirCoverageContext::empty();
-    context.hir_expr_coverage(expr, counts, types, string_literals);
 }
 
 fn hir_block_coverage(
@@ -107,7 +97,7 @@ impl HirCoverageContext<'_> {
                 {
                     counts.drops += 1;
                 }
-                if raw_memory_op_from_callee(callee)
+                if self.callee_effects().raw_memory_op(callee)
                     .filter(|operation| should_count_raw_memory_call(operation, args, types))
                     .is_some()
                 {
@@ -184,7 +174,7 @@ impl HirCoverageContext<'_> {
                     if !matches!(owner.kind, HirExprKind::AddrOf(_)) {
                         counts.deref_projections += 1;
                     }
-                    hir_reference_owner_source_coverage(owner, counts, types, string_literals);
+                    hir_reference_owner_source_coverage(self, owner, counts, types, string_literals);
                     self.hir_expr_coverage(value, counts, types, string_literals);
                     return;
                 }
@@ -195,14 +185,14 @@ impl HirCoverageContext<'_> {
                     if !matches!(owner.kind, HirExprKind::AddrOf(_)) {
                         counts.deref_projections += 1;
                     }
-                    hir_reference_owner_source_coverage(owner, counts, types, string_literals);
+                    hir_reference_owner_source_coverage(self, owner, counts, types, string_literals);
                     return;
                 }
                 if let Some(owner) =
                     get_field_intrinsic_owner(name, args, expr.ty, types, string_literals)
                 {
                     counts.reads += 1;
-                    hir_field_projection_source_coverage(owner, counts, types, string_literals);
+                    hir_field_projection_source_coverage(self, owner, counts, types, string_literals);
                     return;
                 }
                 if intrinsic_projects_reference_field(name, args, expr.ty, types) {
@@ -211,7 +201,7 @@ impl HirCoverageContext<'_> {
                         if !matches!(owner.kind, HirExprKind::AddrOf(_)) {
                             counts.deref_projections += 1;
                         }
-                        hir_reference_owner_source_coverage(owner, counts, types, string_literals);
+                        hir_reference_owner_source_coverage(self, owner, counts, types, string_literals);
                     }
                     for arg in args.iter().skip(1) {
                         self.hir_expr_coverage(arg, counts, types, string_literals);
@@ -222,7 +212,7 @@ impl HirCoverageContext<'_> {
                     compiler_field_load_base_and_offset(name, args, expr.ty, types)
                 {
                     counts.reads += 1;
-                    hir_field_projection_source_coverage(base, counts, types, string_literals);
+                    hir_field_projection_source_coverage(self, base, counts, types, string_literals);
                     return;
                 }
                 if intrinsic_projects_reference_address(name, args, types) {
@@ -253,12 +243,12 @@ impl HirCoverageContext<'_> {
             }
             HirExprKind::AddrOf(inner) => {
                 counts.borrows += 1;
-                hir_place_expr_coverage(inner, counts, types, string_literals);
+                hir_place_expr_coverage(self, inner, counts, types, string_literals);
             }
             HirExprKind::Deref(inner) => {
                 counts.reads += 1;
                 counts.deref_projections += 1;
-                hir_place_expr_coverage(inner, counts, types, string_literals);
+                hir_place_expr_coverage(self, inner, counts, types, string_literals);
             }
         }
     }

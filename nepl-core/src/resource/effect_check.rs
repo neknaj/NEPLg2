@@ -458,8 +458,11 @@ impl ResourceEffectBoundaryEngine<'_> {
                 output,
                 identity,
                 value_kind,
+                effect,
+                span,
                 ..
             } => {
+                self.check_function_value_boundary(effect, *span);
                 function_aliases.set_alias(output, identity.clone(), *value_kind);
             }
             ResourceOp::Expr {
@@ -536,6 +539,9 @@ impl ResourceEffectBoundaryEngine<'_> {
                     }
                 }
             }
+            ResourceOp::FunctionValue { effect, span, .. } => {
+                self.check_function_value_boundary(effect, *span);
+            }
             ResourceOp::Call { .. }
             | ResourceOp::IndirectCall { .. }
             | ResourceOp::Expr { .. }
@@ -546,7 +552,6 @@ impl ResourceEffectBoundaryEngine<'_> {
             | ResourceOp::Move { .. }
             | ResourceOp::Drop { .. }
             | ResourceOp::EndScope { .. }
-            | ResourceOp::FunctionValue { .. }
             | ResourceOp::StorageOrigin { .. }
             | ResourceOp::CollectionSlotLifecycle { .. }
             | ResourceOp::CollectionStorageRelocate { .. }
@@ -629,6 +634,20 @@ impl ResourceEffectBoundaryEngine<'_> {
             | RawMemoryOp::LoadU8
             | RawMemoryOp::MemorySize
             | RawMemoryOp::MemoryGrow => {}
+        }
+    }
+
+    /// 関数値を取り出す箇所で操作の許可を検査する。
+    /// 関数の型は個別のメモリ操作を表現しない。取得時には操作を実行しないため、
+    /// 呼び出し回数とメモリの状態はここでは更新しない。
+    fn check_function_value_boundary(&mut self, effect: &EffectOp, span: Span) {
+        if let EffectOp::InternalAlloc { operation } | EffectOp::UnsafeMemory { operation } = effect {
+            self.diagnostics.push(
+                ResourceEffectBoundaryDiagnostic::RawMemoryFunctionValueOutsideBoundary {
+                    operation: *operation,
+                    span,
+                },
+            );
         }
     }
 

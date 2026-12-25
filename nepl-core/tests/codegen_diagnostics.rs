@@ -37,6 +37,7 @@ fn zero_arg_function(ctx: &mut TypeCtx, name: &str, result: TypeId, expr: HirExp
         doc: None,
         name: name.to_string(),
         origin_name: name.to_string(),
+        raw_memory_op: None,
         func_ty,
         params: Vec::new(),
         result,
@@ -66,6 +67,7 @@ fn one_arg_function(
         doc: None,
         name: name.to_string(),
         origin_name: name.to_string(),
+        raw_memory_op: None,
         func_ty,
         params: vec![HirParam {
             name: param_name.to_string(),

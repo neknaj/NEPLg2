@@ -23,18 +23,7 @@ pub(super) fn call_effect_skeleton(callee: &FuncRef, env: &LoweringEnvironment) 
                 }
             }
         }
-        FuncRef::User(name, _, _) => {
-            if let Some(effect) = raw_callee_internal_effect(name.as_str()) {
-                resource_effect_from_internal(effect)
-            } else if let Some(effect) = env.function_effect_op(name) {
-                effect
-            } else {
-                EffectOp::UserCall {
-                    name: name.clone(),
-                    effect: env.function_effect(name),
-                }
-            }
-        }
+        FuncRef::User(name, _, _) => function_value_effect(name, env),
         FuncRef::Trait {
             application,
             method,
@@ -47,7 +36,10 @@ pub(super) fn call_effect_skeleton(callee: &FuncRef, env: &LoweringEnvironment) 
 }
 
 pub(super) fn function_value_effect(name: &str, env: &LoweringEnvironment) -> EffectOp {
-    env.known_function_value_effect(name)
+    env.callee_effects
+        .get(name)
+        .cloned()
+        .map(resource_effect_from_internal)
         .unwrap_or_else(|| EffectOp::UserCall {
             name: String::from(name),
             effect: env.function_effect(name),

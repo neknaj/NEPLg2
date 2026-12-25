@@ -565,28 +565,22 @@ impl LexState {
                 vis = Visibility::Pub;
                 rest = rest.strip_prefix("pub").unwrap().trim_start();
             }
-            let parts: Vec<&str> = rest.split_whitespace().collect();
-            if parts.len() >= 4
-                && parts[0].starts_with('"')
-                && parts[1].starts_with('"')
-                && parts[2] == "fn"
-            {
-                let module = parts[0].trim_matches('"').to_string();
-                let name = parts[1].trim_matches('"').to_string();
-                let func = parts[3].to_string();
-                let sig_start = body.find('<').or_else(|| body.find('%'));
-                let sig = if let Some(idx) = sig_start {
-                    body[idx..].to_string()
-                } else {
-                    String::new()
-                };
+            let mut field = || {
+                let (word, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+                rest = tail.trim_start();
+                word
+            };
+            let (module, name, keyword, func) = (field(), field(), field(), field());
+            if module.starts_with('"') && name.starts_with('"') && keyword == "fn" && !func.is_empty() {
+                // 宣言の末尾をそのまま保持し、モジュール名や外部名に含まれる型記号と区別する。
+                let signature = rest.to_string();
                 self.tokens.push(Token {
                     kind: TokenKind::DirExtern {
                         vis,
-                        module,
-                        name,
-                        func,
-                        signature: sig,
+                        module: module.trim_matches('"').to_string(),
+                        name: name.trim_matches('"').to_string(),
+                        func: func.to_string(),
+                        signature,
                     },
                     span,
                 });

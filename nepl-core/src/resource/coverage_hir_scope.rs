@@ -7,11 +7,13 @@ use alloc::vec::Vec;
 use crate::hir::{FuncRef, HirFunction, HirModule};
 
 use super::drop_call_identity::DropCallIdentityIndex;
+use super::lower_raw_memory::CalleeEffects;
 
 pub(super) struct HirCoverageModuleIndex<'a> {
     functions: BTreeMap<&'a str, &'a HirFunction>,
     callable_names: BTreeSet<&'a str>,
     drop_calls: DropCallIdentityIndex,
+    callee_effects: CalleeEffects<'a>,
 }
 
 impl<'a> HirCoverageModuleIndex<'a> {
@@ -31,12 +33,13 @@ impl<'a> HirCoverageModuleIndex<'a> {
             functions,
             callable_names,
             drop_calls: DropCallIdentityIndex::new(module),
+            callee_effects: CalleeEffects::new(module),
         }
     }
 }
 
 pub(super) struct HirCoverageContext<'a> {
-    module_index: Option<&'a HirCoverageModuleIndex<'a>>,
+    module_index: &'a HirCoverageModuleIndex<'a>,
     local_scopes: Vec<BTreeSet<String>>,
 }
 
@@ -51,16 +54,13 @@ impl<'a> HirCoverageContext<'a> {
         }
 
         Self {
-            module_index: Some(module_index),
+            module_index,
             local_scopes: alloc::vec![root_scope],
         }
     }
 
-    pub(super) fn empty() -> Self {
-        Self {
-            module_index: None,
-            local_scopes: alloc::vec![BTreeSet::new()],
-        }
+    pub(super) fn callee_effects(&self) -> &CalleeEffects<'a> {
+        &self.module_index.callee_effects
     }
 
     pub(super) fn push_scope(&mut self) {
@@ -78,19 +78,15 @@ impl<'a> HirCoverageContext<'a> {
     }
 
     pub(super) fn var_is_callable_value_reference(&self, name: &str) -> bool {
-        !self.local_defined(name)
-            && self
-                .module_index
-                .is_some_and(|index| index.callable_names.contains(name))
+        !self.local_defined(name) && self.module_index.callable_names.contains(name)
     }
 
     pub(super) fn function(&self, name: &str) -> Option<&'a HirFunction> {
-        self.module_index?.functions.get(name).copied()
+        self.module_index.functions.get(name).copied()
     }
 
     pub(super) fn call_is_explicit_drop(&self, callee: &FuncRef) -> bool {
-        self.module_index
-            .is_some_and(|index| index.drop_calls.call_is_explicit_drop(callee))
+        self.module_index.drop_calls.call_is_explicit_drop(callee)
     }
 
     fn local_defined(&self, name: &str) -> bool {

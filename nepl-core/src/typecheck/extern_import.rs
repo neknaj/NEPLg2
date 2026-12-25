@@ -1,4 +1,13 @@
+use alloc::format;
+
+use crate::ast::Effect;
 use crate::compiler::CompileTarget;
+use crate::diagnostic::Diagnostic;
+use crate::diagnostic_codes::EffectDiagnosticCode;
+use crate::effects::{internal_effect_surface_fold, raw_callee_internal_effect, InternalEffect};
+use crate::span::Span;
+
+use super::diagnostics::effect_error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ExternImportModule {
@@ -27,6 +36,36 @@ impl ExternImportModule {
             }
         }
     }
+}
+
+/// 外部シンボルが要求する効果を宣言時に確認する。
+/// 関数値の型にも同じ制約を適用し、局所名による別名の影響を受けない。
+pub(super) fn check_declared_effect(
+    module: &str,
+    symbol: &str,
+    effect: Effect,
+    signature_span: Span,
+) -> Option<Diagnostic> {
+    if effect == Effect::Impure {
+        return None;
+    }
+    let operation = raw_callee_internal_effect(symbol)?;
+    if internal_effect_surface_fold(&operation) != Some(Effect::Impure) {
+        return None;
+    }
+    let reason = match operation {
+        InternalEffect::ExternalIo { .. } => "performs external I/O",
+        InternalEffect::Nondet { .. } => "can return different values for the same arguments",
+        _ => "accesses mutable state",
+    };
+    Some(
+        effect_error(
+            EffectDiagnosticCode::ExternRequiresImpure,
+            format!("external function `{module}::{symbol}` {reason} and cannot be declared pure"),
+            signature_span,
+        )
+        .with_help("Use `%impure fn` for this declaration and `impure fn` between its parameters."),
+    )
 }
 
 #[cfg(test)]

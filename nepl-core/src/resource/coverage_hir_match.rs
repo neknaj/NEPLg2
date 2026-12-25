@@ -17,7 +17,7 @@ pub(super) fn hir_match_scrutinee_coverage(
     string_literals: &[String],
 ) {
     if type_is_reference_to_enum(types, scrutinee.ty) {
-        hir_place_expr_coverage(scrutinee, counts, types, string_literals);
+        hir_place_expr_coverage(context, scrutinee, counts, types, string_literals);
     } else {
         context.hir_expr_coverage(scrutinee, counts, types, string_literals);
     }

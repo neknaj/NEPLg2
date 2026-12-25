@@ -139,6 +139,124 @@ fn source_capability_probe_span(file_id: FileId) -> Span {
 }
 
 #[test]
+fn ordinary_functions_with_runtime_names_keep_their_declared_effect() {
+    for name in ["load", "load_i32", "mem_grow", "alloc_raw", "fd_write", "random_get"] {
+        let source = format!(r#"
+#entry main
+#indent 4
+#target core
+
+fn {name} %fn i32 i32 \n:
+    n
+
+fn main %fn void i32 \void:
+    let f %fn i32 i32 @{name}
+    15 |> {name} |> f
+"#);
+        check_source(&source, CompileTarget::Wasm)
+            .unwrap_or_else(|err| panic!("{name}: {err:?}"));
+    }
+}
+
+#[test]
+fn ordinary_functions_with_runtime_names_can_borrow_arguments() {
+    let source = r#"
+#entry main
+#indent 4
+#target core
+
+fn store %impure fn &i32 impure fn i32 impure fn i32 unit \p\i\value:
+    unit
+
+fn main %impure fn void i32 \void:
+    let n 3
+    store &n 1 2
+    n
+"#;
+    check_source(source, CompileTarget::Wasm).expect("no raw store");
+}
+
+#[test]
+fn external_effect_uses_the_imported_symbol_even_if_renamed() {
+    for symbol in ["fd_write", "random_get"] {
+        let source = format!(r#"
+#entry main
+#indent 4
+#target core
+#extern "env" "{symbol}" fn send %fn i32 i32
+
+fn main %fn void i32 \void:
+    send 1
+"#);
+        let indirect = source.replace("    send 1", "    let f %fn i32 i32 @send\n    f 1");
+        for input in [&source, &indirect] {
+            let err = check_source(input, CompileTarget::Wasm).expect_err("effect must be explicit");
+            let CoreError::Diagnostics(diagnostics) = err else {
+                panic!("expected diagnostics for {input}");
+            };
+            let errors: Vec<_> = diagnostics.iter().filter(|d| d.severity == Severity::Error).collect();
+            assert_eq!(errors.len(), 1, "{input}\n{diagnostics:?}");
+            let error = errors[0];
+            assert_eq!(error.code.as_str(), "effect.extern.requires_impure");
+            assert!(error.message.contains(symbol));
+            assert!(error.helps.iter().any(|help| help.contains("%impure fn")));
+            let span = error.primary.span;
+            assert_eq!(&input[span.start as usize..span.end as usize], "%fn i32 i32");
+            let valid = input.replace("%fn ", "%impure fn ");
+            check_source(&valid, CompileTarget::Wasm).expect("impure declaration and caller");
+        }
+    }
+}
+
+#[test]
+fn extern_signature_span_excludes_the_header_and_trailing_comment() {
+    for (signature, valid_type) in [
+        ("%fn i32 i32", true),
+        ("<(i32)->i32>", true),
+        ("%fn i32", false),
+        ("<invalid>", false),
+    ] {
+        let input = format!(
+            "#target core\npub #extern \"環境%<\"   \"fd_write\" fn send\t {signature}   // 注記\r\n"
+        );
+        let diagnostics = if valid_type {
+            let err = check_source(&input, CompileTarget::Wasm).expect_err("effect must be explicit");
+            let CoreError::Diagnostics(diagnostics) = err else {
+                panic!("expected diagnostics for {input}");
+            };
+            diagnostics
+        } else {
+            parser::parse_tokens(FileId(0), lexer::lex(FileId(0), &input)).diagnostics
+        };
+        let error = diagnostics.iter().find(|d| d.severity == Severity::Error)
+            .unwrap_or_else(|| panic!("expected a diagnostic for {input}"));
+        if valid_type {
+            assert_eq!(error.code.as_str(), "effect.extern.requires_impure");
+        } else {
+            assert_eq!(error.code, DiagnosticCode::Parser(
+                nepl_core::diagnostic_codes::ParserDiagnosticCode::ExternSignatureInvalid,
+            ));
+        }
+        let span = error.primary.span;
+        assert_eq!(&input[span.start as usize..span.end as usize], signature);
+    }
+}
+
+#[test]
+fn an_external_alias_does_not_impose_its_namesakes_effect() {
+    let source = r#"
+#entry main
+#indent 4
+#target core
+#extern "env" "identity" fn fd_write %fn i32 i32
+
+fn main %fn void i32 \void:
+    fd_write 2
+"#;
+    check_source(source, CompileTarget::Wasm).expect("pure external identity");
+}
+
+#[test]
 fn internal_effect_classifies_raw_memory_and_surface_fold() {
     let alloc = raw_callee_internal_effect("alloc_raw").expect("alloc effect");
     assert!(matches!(

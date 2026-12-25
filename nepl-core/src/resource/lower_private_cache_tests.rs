@@ -29,6 +29,7 @@ fn private_cache_intrinsic_lowers_call_effect_at_expression_span_for_all_ops() {
                 doc: None,
                 name: "main".to_string(),
                 origin_name: "main".to_string(),
+                raw_memory_op: None,
                 func_ty: types.function(vec![], vec![], unit_ty, Effect::Impure),
                 params: vec![],
                 result: unit_ty,

@@ -28,7 +28,7 @@ use super::diagnostics::{resolve_error, resolve_warning, type_error};
 use super::driver_entry::resolve_entry_function;
 use super::driver_span::{span_key, top_level_definition_span};
 use super::env::{Binding, BindingKind, Env};
-use super::extern_import::ExternImportModule;
+use super::extern_import::{check_declared_effect, ExternImportModule};
 use super::materializer::materialize_public_surface_with_semantics_mvp;
 use super::model::{EnumInfo, RestrictedStructConstructor, StructConstructorPolicy, StructInfo};
 use super::public_signature::{
@@ -379,6 +379,9 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 type_params: _,
             } = ctx.get(ty)
             {
+                if let Some(diagnostic) = check_declared_effect(m, n, effect, signature.span()) {
+                    diagnostics.push(diagnostic);
+                }
                 env.insert_global(Binding {
                     name: func.name.clone(),
                     ty,

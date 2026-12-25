@@ -182,6 +182,7 @@ pub enum TypeDiagnosticCode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EffectDiagnosticCode {
+    ExternRequiresImpure,
     OverloadMismatch,
     PureCallsImpure,
     PureMutatesInput,
@@ -377,6 +378,7 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     DiagnosticCode::Type(TypeDiagnosticCode::IndirectCallRequiresFunctionValue),
     DiagnosticCode::Type(TypeDiagnosticCode::CallCaptureArityMismatch),
     DiagnosticCode::Type(TypeDiagnosticCode::VariableNotCallable),
+    DiagnosticCode::Effect(EffectDiagnosticCode::ExternRequiresImpure),
     DiagnosticCode::Effect(EffectDiagnosticCode::OverloadMismatch),
     DiagnosticCode::Type(TypeDiagnosticCode::OverloadTypeArgsMismatch),
     DiagnosticCode::Type(TypeDiagnosticCode::ArgumentMismatch),
@@ -1328,6 +1330,7 @@ impl TypeDiagnosticCode {
 impl EffectDiagnosticCode {
     const fn as_str(self) -> &'static str {
         match self {
+            EffectDiagnosticCode::ExternRequiresImpure => "effect.extern.requires_impure",
             EffectDiagnosticCode::OverloadMismatch => "effect.overload.mismatch",
             EffectDiagnosticCode::PureCallsImpure => "effect.pure.calls_impure",
             EffectDiagnosticCode::PureMutatesInput => "effect.pure.mutates_input",
@@ -1338,6 +1341,7 @@ impl EffectDiagnosticCode {
 
     const fn message(self) -> &'static str {
         match self {
+            EffectDiagnosticCode::ExternRequiresImpure => "external function requires an impure signature",
             EffectDiagnosticCode::OverloadMismatch => {
                 "overloaded functions must have the same effect"
             }

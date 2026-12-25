@@ -1972,6 +1972,7 @@ mod tests {
             doc: None,
             name: String::from(name),
             origin_name: String::from(name),
+            raw_memory_op: None,
             func_ty: types.function(Vec::new(), Vec::new(), i32_ty, ast::Effect::Pure),
             params: Vec::new(),
             result: i32_ty,
@@ -2667,6 +2668,7 @@ mod tests {
                 doc: None,
                 name: String::from("main"),
                 origin_name: String::from("main"),
+                raw_memory_op: None,
                 func_ty: ty,
                 params: Vec::new(),
                 result: ty,
@@ -2749,6 +2751,7 @@ mod tests {
                 doc: None,
                 name: String::from("main"),
                 origin_name: String::from("main"),
+                raw_memory_op: None,
                 func_ty: ty,
                 params: Vec::new(),
                 result: ty,
@@ -2810,6 +2813,7 @@ mod tests {
                 doc: None,
                 name: String::from("main"),
                 origin_name: String::from("main"),
+                raw_memory_op: None,
                 func_ty: ty,
                 params: Vec::new(),
                 result: ty,
@@ -2911,6 +2915,7 @@ mod tests {
                 doc: None,
                 name: String::from("main"),
                 origin_name: String::from("main"),
+                raw_memory_op: None,
                 func_ty: ty,
                 params: Vec::new(),
                 result: ty,
@@ -2983,6 +2988,7 @@ mod tests {
                 doc: None,
                 name: String::from("main"),
                 origin_name: String::from("main"),
+                raw_memory_op: None,
                 func_ty: ty,
                 params: Vec::new(),
                 result: ty,
@@ -3089,6 +3095,7 @@ mod tests {
                 doc: None,
                 name: String::from("main"),
                 origin_name: String::from("main"),
+                raw_memory_op: None,
                 func_ty: ty,
                 params: Vec::new(),
                 result: ty,
@@ -3275,6 +3282,7 @@ mod tests {
             doc: None,
             name: String::from("hof"),
             origin_name: String::from("hof"),
+            raw_memory_op: None,
             func_ty: hof_ty,
             params: vec![crate::hir::HirParam {
                 name: String::from("callback"),
@@ -4139,6 +4147,10 @@ fn resource_effect_boundary_diagnostic_span(
             span,
             ..
         }
+        | crate::resource::ResourceEffectBoundaryDiagnostic::RawMemoryFunctionValueOutsideBoundary {
+            span,
+            ..
+        }
         | crate::resource::ResourceEffectBoundaryDiagnostic::RawMemoryOutsideBoundary {
             span,
             ..
@@ -4185,7 +4197,11 @@ fn resource_effect_boundary_diagnostic_is_raw_boundary_allowed(
                 .map(|map| map.raw_memory_operation_boundary_allowed_at(span, *operation))
                 .unwrap_or(false)
         }
-        crate::resource::ResourceEffectBoundaryDiagnostic::RawMemoryOutsideBoundary {
+        crate::resource::ResourceEffectBoundaryDiagnostic::RawMemoryFunctionValueOutsideBoundary {
+            operation,
+            ..
+        }
+        | crate::resource::ResourceEffectBoundaryDiagnostic::RawMemoryOutsideBoundary {
             operation,
             ..
         } => {
@@ -4377,6 +4393,16 @@ fn resource_effect_boundary_diagnostic_to_error(
             ),
             *span,
         ),
+        crate::resource::ResourceEffectBoundaryDiagnostic::RawMemoryFunctionValueOutsideBoundary {
+            operation,
+            span,
+        } => Diagnostic::error_with_code(
+            code,
+            format!("cannot take a function value for raw memory operation `{}` here", operation),
+            *span,
+        )
+        .with_note("A function type does not carry permission to access raw memory. An indirect caller could bypass the check at the call site.")
+        .with_help("Use the typed API in `core/mem` and pass a function that operates on a `MemPtr` or a `RegionToken`."),
         crate::resource::ResourceEffectBoundaryDiagnostic::RawMemoryOutsideBoundary {
             function,
             operation,

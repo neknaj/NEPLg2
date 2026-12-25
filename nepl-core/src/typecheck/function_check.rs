@@ -311,6 +311,9 @@ pub(super) fn check_function(
         doc: f.doc.clone(),
         name: out_name,
         origin_name: f.name.name.clone(),
+        raw_memory_op: crate::effects::raw_memory_op_from_name(&f.name.name).filter(|&op| {
+            source_map.is_some_and(|map| map.raw_memory_operation_boundary_allowed_at(f.name.span, op))
+        }),
         func_ty: lifted_ty,
         params,
         result: result_ty,
