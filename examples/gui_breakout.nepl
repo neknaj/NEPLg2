@@ -545,10 +545,10 @@ fn breakout_has_once_flag %impure fn void bool \void:
 fn breakout_print_status %impure fn BreakoutModel unit \model:
     print "breakout ball x = "
     let ball_x %i32 breakout_ball_x &model
-    println_i32 ball_x
+    println ball_x
     print "breakout destroyed = "
     let destroyed %i32 breakout_destroyed &model
-    println_i32 destroyed
+    println destroyed
 
 fn breakout_run_once %impure fn BreakoutModel unit \model:
     let stepped %BreakoutModel breakout_tick model

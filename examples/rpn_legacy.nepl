@@ -114,7 +114,7 @@ fn print_result %impure fn i32 unit \val:
     print_style ok_style "ok";
     print_color AnsiColor::Gray ": result = ";
     print_style_start value_style;
-    print_i32 val;
+    print val;
     print_style_reset;
     print "\n";
 

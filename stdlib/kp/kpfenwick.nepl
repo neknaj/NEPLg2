@@ -47,9 +47,9 @@ pub #import "alloc/collections/fenwick/types" as @merge
 //:     let f4 %Fenwick unwrap_ok fenwick_add f3 3 4;
 //:     let a %i32 unwrap_ok fenwick_sum_range &f4 0 3;
 //:     let b %i32 unwrap_ok fenwick_sum_range &f4 1 4;
-//:     print_i32 a;
+//:     a |> print;
 //:     print " ";
-//:     println_i32 b;
+//:     b |> println;
 //:     fenwick_free f4
 //: ```
 

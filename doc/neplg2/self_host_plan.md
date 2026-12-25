@@ -238,7 +238,7 @@ node nodesrc/tests.js -i stdlib/neplg2 --no-tree -o tmp/neplg2-selfhost-placehol
 
 - `codegen/wasm/leb128.nepl` と `binary.nepl` を先に作る。
 - `ByteBuilder` を使い、raw pointer 直接操作を backend 内に閉じ込めない。
-- smoke fixture は `println_i32`、`stdout`、`if`、`function call`、`struct/enum`、`Result` の順に増やす。
+- smoke fixture は `println`（`i32`）、`stdout`、`if`、`function call`、`struct/enum`、`Result` の順に増やす。
 
 ### S6: CLI
 

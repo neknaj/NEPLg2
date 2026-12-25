@@ -106,7 +106,7 @@ fn print_stack_count_error %impure fn i32 unit \count:
     print " ";
     print_style_start msg_style;
     print "stack has ";
-    print_i32 count;
+    print count;
     print " values";
     print_style_reset;
     print "\n";
@@ -129,7 +129,7 @@ fn print_result %impure fn i32 unit \val:
     print_style ok_style "ok";
     print_color AnsiColor::Gray ": result = ";
     print_style_start value_style;
-    print_i32 val;
+    print val;
     print_style_reset;
     print "\n";
 
@@ -161,7 +161,7 @@ fn print_stack_prefix %impure fn &Stack i32 unit \stack:
         do:
             match stk::get stack j:
                 Option::Some elem:
-                    print_i32 elem;
+                    print elem;
                     print " ";
                 Option::None:
                     unit;
@@ -184,7 +184,7 @@ fn print_stack_line %impure fn &Stack i32 unit \stack:
                     unit;
             match stk::get stack j:
                 Option::Some elem:
-                    print_i32 elem;
+                    print elem;
                 Option::None:
                     unit;
             set j add j 1;
@@ -249,7 +249,7 @@ fn print_step_after %impure fn &Stack i32 impure fn i32 unit \stack\res:
     print_stack_prefix stack;
     let step_style %AnsiTextStyle ansi_color_style AnsiColor::Green;
     print_style_start step_style;
-    print_i32 res;
+    print res;
     print_style_reset;
 
     print "\n";

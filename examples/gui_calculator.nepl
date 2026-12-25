@@ -562,11 +562,11 @@ fn calculator_has_once_flag %impure fn void bool \void:
 fn calculator_print_status %impure fn CalculatorModel unit \model:
     print "calculator value = "
     let value %i32 calculator_model_value &model
-    println_i32 value
+    println value
     print "calculator op = "
     let op %CalculatorOp calculator_model_op &model
     let op_code %i32 calculator_op_debug_code op
-    println_i32 op_code
+    println op_code
 
 fn calculator_run_once %impure fn CalculatorModel unit \model:
     let mut current %CalculatorModel model

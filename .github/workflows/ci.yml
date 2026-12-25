@@ -50,6 +50,9 @@ jobs:
                   test -f dist/testinfo.html
                   test -f dist/metrics.html
 
+            - name: Check decimal output and partial writes in Wasm
+              run: node --test nodesrc/test_stdio_decimal.cts
+
             - name: Test terminal input and GUI rendering in Chrome
               run: |
                   node --test nodesrc/test_playground_terminal_io.cts web/test_playground.cts

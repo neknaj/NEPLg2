@@ -522,10 +522,10 @@ fn paint_has_once_flag %impure fn void bool \void:
 fn paint_print_status %impure fn PaintModel unit \model:
     print "paint strokes = "
     let count %i32 paint_count &model
-    println_i32 count
+    println count
     print "paint color = "
     let color %i32 paint_model_color_index &model
-    println_i32 color
+    println color
 
 fn paint_run_once %impure fn PaintModel unit \model:
     match paint_set_cell_result model 2 3:

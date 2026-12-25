@@ -427,7 +427,7 @@ self.onmessage = async (e) => {
       'f64_copysign', 'f64_eq', 'f64_ne', 'f64_lt', 'f64_le', 'f64_gt', 'f64_ge',
       'load', 'store', 'load_i32', 'store_i32', 'load_u8', 'store_u8',
       'alloc', 'dealloc', 'realloc',
-      'print', 'println', 'print_i32', 'println_i32', 'read_line', 'read_all',
+      'print', 'println', 'read_line', 'read_all',
       'cast', 'bitcast', 'from_i32', 'to_i32',
       'assert', 'assert_eq_i32', 'test_checked', 'test_fail',
       'vec_new', 'vec_push', 'vec_get', 'vec_len', 'vec_cap', 'vec_is_empty',

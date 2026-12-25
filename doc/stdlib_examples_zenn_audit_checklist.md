@@ -109,7 +109,7 @@
   - raw IO boundary の RegionToken / ByteBuf ownership drift
   - fs / io error の errno / empty string flattening
   - streamio scanner / writer の string error / sentinel / non-Result effect
-  - stdio `print_i32` の integer formatter 重複
+  - `print` と `println` が整数の十進変換を共有しているか。
   - raw memory / allocator / collection mutation API の pure signature
   - Diags by-value observer の owner close contract
 - stdlib collection / value modeling: 6 件

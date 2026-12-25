@@ -455,7 +455,7 @@ fn sci_has_once_flag %impure fn void bool \void:
 fn sci_print_status %impure fn ScientificCalculatorModel unit \model:
     print "scientific value = "
     let value %i32 sci_model_value &model
-    println_i32 value
+    println value
 
 fn sci_run_once %impure fn ScientificCalculatorModel unit \model:
     let mut current %ScientificCalculatorModel model

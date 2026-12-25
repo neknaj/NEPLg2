@@ -1472,7 +1472,7 @@ fn function_purity_check_pure_calls_impure() {
 
 // 副作用を持つ非純粋関数
 fn impure_print <(i32)*>i32> (x):
-    println_i32 x;
+    println x;
     x
 
 // 純粋関数から非純粋関数を呼び出す (エラーになるべき)
@@ -1501,7 +1501,7 @@ fn pure_mul <(i32, i32)->i32> (a, b):
 // 非純粋関数から純粋関数を呼び出す (これはOK)
 fn impure_caller <(i32)*>i32> (x):
     let res <i32> pure_mul x 10;
-    println_i32 res;
+    println res;
     res
 
 fn main <()*>i32> ():

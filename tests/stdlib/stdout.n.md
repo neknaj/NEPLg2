@@ -1,6 +1,7 @@
-# stdout.rs 由来の doctest
+# 標準出力
 
-このファイルは Rust テスト `stdout.rs` を .n.md 形式へ機械的に移植したものです。移植が難しい（複数ファイルや Rust 専用 API を使う）テストは `skip` として残しています。
+同じ出力先に文字列、整数、バイトを順に書き込み、改行の位置を含めて結果を比較する。
+
 ## stdout_concat_is_stable
 
 neplg2:test[normalize_newlines]
@@ -13,7 +14,7 @@ stdout: "a:12:b"
 
 fn main %impure fn void unit \void:
     print "a:";
-    print_i32 12;
+    print 12;
     print ":b";
     unit
 ```
@@ -35,7 +36,7 @@ fn main %impure fn void unit \void:
     unit
 ```
 
-## println_i32_appends_newline
+## println_integer_appends_newline
 
 neplg2:test[normalize_newlines]
 stdout: "12\n3"
@@ -46,9 +47,9 @@ stdout: "12\n3"
 #import "std/stdio" as *
 
 fn main %impure fn void unit \void:
-    print_i32 1;
-    println_i32 2;
-    print_i32 3;
+    print 1;
+    2 |> println;
+    print 3;
     unit
 ```
 

@@ -826,17 +826,17 @@ fn life_print_status %impure fn &LifeModel impure fn &BitSet unit \model\cells:
     let cell_size %i32 life_model_cell_size model
     match life_board_live_count cells cell_size:
         Result::Ok live_count:
-            println_i32 live_count
+            println live_count
         Result::Err _:
             println "unknown"
     print "life generation = "
     let generation %i32 life_model_generation model
-    println_i32 generation
+    println generation
     print "life cell size = "
-    println_i32 cell_size
+    println cell_size
     print "life board width = "
     let board_width %i32 life_board_width cell_size
-    println_i32 board_width
+    println board_width
 
 fn life_run_once %impure fn LifeModel impure fn BitSet unit \model\cells:
     match life_present_frame &model &cells:

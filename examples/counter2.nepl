@@ -31,5 +31,5 @@ fn main %impure fn void unit \void:
         do:
             print "\r\x1b[2K";
             print "count = ";
-            println_i32 x;
+            println x;
             set x add x 1;

@@ -43,9 +43,9 @@
 //:         |> v::push 4 |> unwrap_ok
 //:         |> v::push 5 |> unwrap_ok
 //:     let pref %PrefixI32 unwrap_ok prefix_build_vec_i32 data;
-//:     print_i32 unwrap_ok prefix_sum_i32 &pref 0 3;
+//:     &pref |> prefix_sum_i32 0 3 |> unwrap_ok |> print;
 //:     print " ";
-//:     println_i32 unwrap_ok prefix_sum_i32 &pref 1 5;
+//:     &pref |> prefix_sum_i32 1 5 |> unwrap_ok |> println;
 //:     prefix_free_i32 pref
 //: ```
 
@@ -135,6 +135,6 @@ pub fn prefix_sum_i32 %impure fn &PrefixI32 impure fn i32 impure fn i32 Result i
         else:
             diag_err prefix_diag_range
 
-//: prefix_free_i32: 累積和ハンドルの buffer owner を解放する
-pub fn prefix_free_i32 %fn PrefixI32 unit \pref:
+//: prefix_free_i32 は[累積和/るいせきわ]を[格納/かくのう]した Vec を[解放/かいほう]する。
+pub fn prefix_free_i32 %impure fn PrefixI32 unit \pref:
     vec::free field::get pref "data"

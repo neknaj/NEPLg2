@@ -36035,7 +36035,7 @@ fn resource_ir_compiler_accepts_stdio_string_temporaries() {
 #import "alloc/string/integer/format" as string_integer
 
 fn main <()*>()> ():
-    print_i32 12;
+    print 12;
     let text <str> string_integer::from_i32 34;
     print text;
     print text;

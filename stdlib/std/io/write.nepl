@@ -1,5 +1,5 @@
 //: # std/io/write
-//: [文字列/もじれつ]とバイト[列/れつ]をファイル[記述子/きじゅつし]へ[出力/しゅつりょく]する。
+//: [整数/せいすう]、[文字列/もじれつ]、バイト[列/れつ]をファイル[記述子/きじゅつし]へ[出力/しゅつりょく]する。
 //: [部分書/ぶぶんが]き[込/こ]みの[後/あと]に[失敗/しっぱい]した[場合/ばあい]も、ホストが[受理/じゅり]した[範囲/はんい]を[記録/きろく]する。
 
 #indent 4
@@ -11,6 +11,7 @@
 #import "alloc/string/storage" as string_storage
 #import "core/field" as *
 #import "core/math/i32" as *
+#import "core/math/i32/decimal" as decimal
 #import "core/math/bool" as *
 #import "core/mem" as *
 #import "core/mem/internal" as *
@@ -75,6 +76,24 @@ fn write_once %impure fn i32 impure fn &RegionToken u8 impure fn MemPtr u8 impur
                         else:
                             Result::Ok count
 
+//: ## write_remaining
+//: [受理済/じゅりず]みのバイト[数/すう]だけ[先頭/せんとう]を[進/すす]め、[残/のこ]りを[再送/さいそう]する。
+//: [呼/よ]び[出/だ]し[元/もと]は scratch の[先頭/せんとう] 12 バイトと[出力範囲/しゅつりょくはんい]が[重/かさ]ならないように[配置/はいち]する。
+fn write_remaining %impure fn i32 impure fn &RegionToken u8 impure fn MemPtr u8 impure fn i32 Result unit WriteFailure \fd\scratch\data\length:
+    let mut written 0
+    let mut active true
+    let mut result %Result unit WriteFailure Result::Ok unit
+    while and active lt written length:
+        do:
+            let start mem_ptr_add data written
+            match write_once fd scratch start sub length written:
+                Result::Ok n:
+                    set written add written n
+                Result::Err cause:
+                    set result Result::Err WriteFailure written cause
+                    set active false
+    result
+
 //: ## write_count
 //: [各回/かくかい]の[要求量/ようきゅうりょう]を[未送信/みそうしん]のバイト[数/すう]に[限定/げんてい]する。
 //: [各反復/かくはんぷく]で 1 バイト[以上/いじょう]を[出力/しゅつりょく]するか、エラーで[停止/ていし]する。[作業領域/さぎょうりょういき]は 12 バイトである。
@@ -88,18 +107,7 @@ fn write_count %impure fn i32 impure fn MemPtr u8 impure fn i32 Result unit Writ
                 Result::Err _:
                     Result::Err WriteFailure 0 WriteError::OutOfMemory
                 Result::Ok scratch:
-                    let mut written 0
-                    let mut active true
-                    let mut result %Result unit WriteFailure Result::Ok unit
-                    while and active lt written length:
-                        do:
-                            let start mem_ptr_add data written
-                            match write_once fd &scratch start sub length written:
-                                Result::Ok n:
-                                    set written add written n
-                                Result::Err cause:
-                                    set result Result::Err WriteFailure written cause
-                                    set active false
+                    let result write_remaining fd &scratch data length
                     let _ dealloc_region scratch
                     result
 
@@ -151,6 +159,48 @@ pub fn write_all %impure fn i32 impure fn i32 Result unit WriteError \fd\byte:
                     Result::Ok unit
                 Result::Err e:
                     Result::Err e
+
+//: ## write_decimal
+//: i32 を[十進表記/じっしんひょうき]で[出力/しゅつりょく]する。newline が true のときは[末尾/まつび]に LF を[付加/ふか]する。
+//: [作業領域/さぎょうりょういき]の[後半/こうはん] 12 バイトに、[最大/さいだい] 10 [桁/けた]の[数字/すうじ]と[負号/ふごう]、LF が[収/おさ]まる。
+//: [下位/かい]の[桁/けた]から[逆順/ぎゃくじゅん]に[格納/かくのう]し、[使用/しよう]した[範囲/はんい]をまとめて[渡/わた]す。
+pub fn write_decimal %impure fn i32 impure fn i32 impure fn bool Result unit WriteError \fd\value\newline:
+    match alloc_region<u8> 24:
+        Result::Err _:
+            Result::Err WriteError::OutOfMemory
+        Result::Ok scratch:
+            let base mem_ptr_addr region_ptr &scratch
+            let mut pos 24
+            if:
+                newline
+                then:
+                    set pos sub pos 1
+                    store_u8 add base pos 10
+                else:
+                    unit
+            let mut rest value
+            let mut more true
+            while more:
+                do:
+                    set pos sub pos 1
+                    store_u8 add base pos decimal::last_digit rest
+                    set rest decimal::drop_last rest
+                    set more ne rest 0
+            if:
+                lt value 0
+                then:
+                    set pos sub pos 1
+                    store_u8 add base pos '-'
+                else:
+                    unit
+            let data mem_ptr_add region_ptr &scratch pos
+            let result write_remaining fd &scratch data sub 24 pos
+            let _ dealloc_region scratch
+            match result:
+                Result::Ok _:
+                    Result::Ok unit
+                Result::Err e:
+                    Result::Err get e "cause"
 
 //: ## write_prefix
 //: [先頭/せんとう]から length バイトを[出力/しゅつりょく]する。バッファは[変更/へんこう]しない。

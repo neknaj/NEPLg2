@@ -16,13 +16,13 @@ stdout: "10\n20\n30\n"
 #import "core/result" as *
 
 fn main %impure fn void unit \void:
-    let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
+    let sc %StreamScanner ReadStream::Stdio |> open |> unwrap_ok;
     let a %i32 read &sc;
     let b %i32 read &sc;
     let c %i32 read &sc;
-    println_i32 a;
-    println_i32 b;
-    println_i32 c;
+    println a;
+    println b;
+    println c;
     close sc;
 ```
 
@@ -256,9 +256,9 @@ fn main %impure fn void unit \void:
         |> push 5 |> unwrap_ok
     let unique %UniqueSortedVecI32 unique_sorted_vec_i32 unique_data;
     let new_len %i32 unique_sorted_vec_i32_len &unique;
-    print_i32 cnt2;
+    print cnt2;
     print " ";
-    println_i32 new_len;
+    println new_len;
     free count_data;
 
     let mut i %i32 0;
@@ -269,7 +269,7 @@ fn main %impure fn void unit \void:
                 else unit
             match unique_sorted_vec_i32_get &unique i:
                 Option::Some value:
-                    print_i32 value
+                    print value
                 Option::None:
                     unit
             set i add i 1;

@@ -72,7 +72,7 @@
 | C03 | 未着手 | Vec の内部から公開モジュールを読み戻す循環を解く。 | vec/sort/common が vec を参照する。12 モジュールの相互依存と単独 import 後の動作を再検査する。 |
 | C04 | 未着手 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | 実装方針の調査では alloc/gui の通常モジュールから std への参照が 125 件。フレームの要求を std/gui に分離する。[Web プレビューの固定字形](gui_bitmap_text.md)は旧版との全画素の一致を確認した。フォントファイルから得た画像のホスト間比較は残る。 |
 | C05 | 未着手 | 診断文の生成を alloc で完結させ、出力先を std が選ぶ。 | 実装方針の調査で見つかった条件付き import を確認し、ホストのない構成で診断文を比較する。 |
-| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 |
+| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 整数と文字列を [print と println](../../stdlib/std/stdio/print.nepl) に統一した。[同じ入力の比較](compiler_performance_cache_design.md#整数の十進出力でホストを呼び出す回数)で、整数 1 万行を出力するホスト呼び出しは 12 万回から 1 万回に減った。 |
 | C07 | 一部対応 | JSON と HTML で日本語、結合文字、補助平面の文字を保持する。 | `stdlib/alloc/string/escape.nepl` の試作で AあB の 5 バイトを確認した。ライブラリの回帰テストへ組み込む。 |
 | C08 | 一部対応 | JSON の全出力経路で U+0000〜U+001F をエスケープする。 | 引用後に JSON.parse で 32 文字を復元した。[stdlib/nm/json_escape.nepl](../../stdlib/nm/json_escape.nepl) と通常の JSON 出力の統一が残る。 |
 | C09 | 未着手 | JsonValue::Bool の値を bool に限定する。 | [stdlib/alloc/encoding/json/types.nepl](../../stdlib/alloc/encoding/json/types.nepl) の Bool 2 を拒否し、真偽両方の構築、コピー、読み出し、直列化を検査する。 |

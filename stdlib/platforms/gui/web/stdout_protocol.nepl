@@ -24,7 +24,7 @@
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
-#import "std/stdio" as *
+#import "std/stdio/print" as *
 
 //: GuiWebTextAlign: stdout protocol の text alignment を[表/あらわ]す enum
 //:
@@ -114,7 +114,7 @@ pub fn gui_web_button_config_label_y_offset %fn &GuiWebButtonConfig i32 \config:
 //: - GUI color channel は `u8` だが、line protocol は ASCII integer field を使うため、境界で明示的に変換します。
 fn gui_web_stdout_print_u8 %impure fn u8 unit \value:
     let shown %i32 cast value
-    print_i32 shown
+    print shown
 
 fn gui_web_stdout_frame_begin_is_invalid %fn i32 fn i32 fn i32 bool \window_id\width\height:
     let invalid_window %bool lt window_id 0
@@ -159,11 +159,11 @@ pub fn gui_web_stdout_frame_begin %impure fn i32 impure fn i32 impure fn i32 imp
             Result::Err GuiError::InvalidGeometry
         else:
             print "NEPLG2_GUI_FRAME_BEGIN ";
-            print_i32 window_id;
+            print window_id;
             print " ";
-            print_i32 width;
+            print width;
             print " ";
-            print_i32 height;
+            print height;
             print " ";
             println title;
             Result::Ok unit
@@ -194,13 +194,13 @@ pub fn gui_web_stdout_fill_rect %impure fn GuiRect impure fn Rgba8888 Result uni
             let blue %u8 rgba8888_b &color
             let alpha %u8 rgba8888_a &color
             print "NEPLG2_GUI_FILL_RECT ";
-            print_i32 rect_x;
+            print rect_x;
             print " ";
-            print_i32 rect_y;
+            print rect_y;
             print " ";
-            print_i32 rect_width;
+            print rect_width;
             print " ";
-            print_i32 rect_height;
+            print rect_height;
             print " ";
             gui_web_stdout_print_u8 red;
             print " ";
@@ -231,15 +231,15 @@ pub fn gui_web_stdout_rgba_row_begin %impure fn GuiPoint impure fn i32 impure fn
             let origin_x %i32 gui_point_x &origin
             let origin_y %i32 gui_point_y &origin
             print "NEPLG2_GUI_RGBA_ROW ";
-            print_i32 origin_x;
+            print origin_x;
             print " ";
-            print_i32 origin_y;
+            print origin_y;
             print " ";
-            print_i32 sample_width;
+            print sample_width;
             print " ";
-            print_i32 cell_width;
+            print cell_width;
             print " ";
-            print_i32 cell_height;
+            print cell_height;
             Result::Ok unit
 
 //: gui_web_stdout_rgba_row_pixel: row payload に rgba8888 pixel を 1 つ追加する
@@ -287,11 +287,11 @@ pub fn gui_web_stdout_text_run %impure fn GuiPoint impure fn i32 impure fn GuiWe
             let blue %u8 rgba8888_b &color
             let alpha %u8 rgba8888_a &color
             print "NEPLG2_GUI_TEXT_RUN ";
-            print_i32 origin_x;
+            print origin_x;
             print " ";
-            print_i32 origin_y;
+            print origin_y;
             print " ";
-            print_i32 size;
+            print size;
             print " ";
             print align_label;
             print " ";
@@ -328,11 +328,11 @@ pub fn gui_web_stdout_text_i32 %impure fn GuiPoint impure fn i32 impure fn GuiWe
             let blue %u8 rgba8888_b &color
             let alpha %u8 rgba8888_a &color
             print "NEPLG2_GUI_TEXT_RUN ";
-            print_i32 origin_x;
+            print origin_x;
             print " ";
-            print_i32 origin_y;
+            print origin_y;
             print " ";
-            print_i32 size;
+            print size;
             print " ";
             print align_label;
             print " ";
@@ -344,7 +344,7 @@ pub fn gui_web_stdout_text_i32 %impure fn GuiPoint impure fn i32 impure fn GuiWe
             print " ";
             gui_web_stdout_print_u8 alpha;
             print " ";
-            println_i32 value;
+            println value;
             Result::Ok unit
 
 //: gui_web_stdout_action_rect: action hit target を 1 行で出力する
@@ -370,15 +370,15 @@ pub fn gui_web_stdout_action_rect %impure fn GuiRect impure fn ActionId Result u
                     let rect_height %i32 gui_rect_height &rect
                     let action_raw %i32 action_id_raw &action
                     print "NEPLG2_GUI_ACTION_RECT ";
-                    print_i32 rect_x;
+                    print rect_x;
                     print " ";
-                    print_i32 rect_y;
+                    print rect_y;
                     print " ";
-                    print_i32 rect_width;
+                    print rect_width;
                     print " ";
-                    print_i32 rect_height;
+                    print rect_height;
                     print " ";
-                    println_i32 action_raw;
+                    println action_raw;
                     Result::Ok unit
 
 //: gui_web_stdout_button_text_origin: button label の text origin を[計算/けいさん]する
@@ -464,9 +464,9 @@ pub fn gui_web_stdout_animation_timer %impure fn i32 impure fn i32 impure fn i32
             Result::Err GuiError::InvalidCommand
         else:
             print "NEPLG2_GUI_ANIMATE_MS ";
-            print_i32 window_id;
+            print window_id;
             print " ";
-            print_i32 timer_id;
+            print timer_id;
             print " ";
-            println_i32 interval_ms;
+            println interval_ms;
             Result::Ok unit

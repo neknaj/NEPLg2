@@ -7,7 +7,9 @@
 
 #indent 4
 
-#import "std/stdio" as *
+#import "std/stdio/print" as *
+#import "std/stdio/ansi/types" as *
+#import "std/stdio/ansi/code" as *
 
 //: clear_screen: 画面全体をクリアしてカーソルを左上に移動する
 pub fn clear_screen %impure fn void unit \void:
@@ -17,9 +19,9 @@ pub fn clear_screen %impure fn void unit \void:
 //: move_cursor: カーソルを (col, row) に移動する (1-indexed)
 pub fn move_cursor %impure fn i32 impure fn i32 unit \col\row:
     print "\x1b[";
-    print_i32 row;
+    print row;
     print ";";
-    print_i32 col;
+    print col;
     print "H";
     unit
 
@@ -48,7 +50,7 @@ pub fn clear_line %impure fn void unit \void:
 //: [目的/もくてき]:
 //: - 背景色を `AnsiColor` enum で受け取り、未定義 numeric color code を public API から排除します。
 pub fn set_bg_color %impure fn AnsiColor unit \color:
-    print ansi_background_color_code color;
+    ansi_background_color_code color |> print;
     unit
 
 //: set_fg_color: 前景色を設定する
@@ -56,7 +58,7 @@ pub fn set_bg_color %impure fn AnsiColor unit \color:
 //: [目的/もくてき]:
 //: - 前景色を `AnsiColor` enum で受け取り、`std/stdio/ansi` と同じ網羅的 `match` 変換を使います。
 pub fn set_fg_color %impure fn AnsiColor unit \color:
-    print ansi_color_code color;
+    ansi_color_code color |> print;
     unit
 
 //: reset_color: 前景色と背景色をリセットする

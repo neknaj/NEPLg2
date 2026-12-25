@@ -163,8 +163,21 @@ summary kind ごとにさらに絞り、未使用の branch / return / owner sta
 - `CompilerSession` は同一 source / VFS / profile / WAT comment mode の compiled output を小さな LRU 風 cache に保持する。これは同一 session の再compileでResource IR全体を再実行しないための応急的な出力cacheであり、typed public surface / Resource IR summary の semantic incremental cache を置き換えるものではない。
 - `PreparedProgram` は `ResourceSummaryCacheNamespaceKey` を保持する。これは target / profile / typed public signature hash / dependency public surface hash option から決定的に作る module-level namespace key であり、Resource IR summary value の再利用はまだ行わない。
 - `stdlib/alloc/string/integer/parse.nepl` の signed integer parse は、`str_slice` で一時 signed body を構築してから `to_u128_radix` の `Result` を再度 match する形をやめ、private digit parser を開始 index 指定で共有する。これは stdlib 実装を軽くするだけでなく、Resource IR の branch / match / owner-state exploration を減らす。
-- `stdlib/alloc/string/integer/format/i32_decimal.nepl` は、文字列確保を伴わない i32 decimal byte helper として `alloc/string/integer/format` 配下に置く。`std/stdio/print_i32` はこの helper を使い、stdout effect 以外の builder / raw memory graph を RPN print 経路へ持ち込まない。
+- `core/math/i32/decimal` は整数の符号を保ったまま商と剰余から各桁を求める。`std/stdio/print` の整数用の `print` と `println` は `std/io/write` を介して、符号、数字、必要な改行を一括で出力する。RPN の整数表示では文字列を構築しない。
 - Resource path-state replay では、branch / match 後に保持する alternatives と replay 対象 alternatives を所有権移動で渡し、丸ごと clone を避ける。重複排除を常時行う案は equality cost が高く、budget 超過時のみに留める。
+
+## 整数の十進出力でホストを呼び出す回数
+
+`println` は `i32` の各桁と改行を同じ領域に格納する。ホストが全バイトを受理すれば、1 行の出力に必要な `fd_write` は 1 回である。[部分書き込みの試験](../../nodesrc/test_stdio_decimal.cts)では、ホストが一部だけ受理した後の開始位置と、受理した長さが不正な場合のエラーも検査する。
+
+2026 年 12 月 25 日に、`edac20904` の Web コンパイラで両方のライブラリを release ビルドした。各プログラムは `-1234567890` と LF を 1 万回出力する。Node.js 24.14.1 で各 Wasm を毎回新しいインスタンスで実行し、交互に 2 回ずつ予備実行した後、11 回ずつ計測した。ホストは全バイトをバッファに複写する。いずれも出力は 120,000 バイトで、内容も一致した。コンパイル、インスタンス化、画面への描画は計測時間に含めていない。
+
+| 出力方法 | `fd_write` の回数 | 実行時間の中央値 | 終了時の線形メモリの大きさ | Wasm ファイル |
+| --- | ---: | ---: | ---: | ---: |
+| 1 バイトずつ出力する `println_i32 value` | 120,000 | 105.389 ms | 25,231,360 B | 7,232 B |
+| 1 行にまとめる `value |> println` | 10,000 | 9.362 ms | 2,424,832 B | 5,337 B |
+
+線形メモリの大きさは処理終了時の `memory.buffer.byteLength` である。各時点で使用中のデータ量とメモリの解放状況を知るには、アロケータでの計測が必要になる。
 
 ## RPN signed integer parse checkpoint
 

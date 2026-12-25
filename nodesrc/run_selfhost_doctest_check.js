@@ -149,7 +149,7 @@ function selfhostBatchHarnessSource(cases) {
     const calls = cases.map((testCase, index) => {
         const sourceLiteral = neplStringLiteral(testCase.source);
         return `    let c${index} %i32 selfhost_check_source ${sourceLiteral}
-    print_i32 c${index};
+    print c${index};
     print "\\n";`;
     }).join("\n");
     return `#entry main

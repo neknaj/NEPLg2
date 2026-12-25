@@ -8,9 +8,8 @@ fn string_len_literal_returns_3() {
 #indent 4
 #import "alloc/string" as *
 
-fn main <()*>i32> ():
-    let s "abc";
-    len s
+fn main %fn void i32 \void:
+    len "abc"
 "#;
 
     let v = run_main_i32(src);
@@ -24,9 +23,8 @@ fn string_from_i32_len_matches_digits() {
 #indent 4
 #import "alloc/string" as *
 
-fn main <()*>i32> ():
-    let s from_i32 1234;
-    len s
+fn main %fn void i32 \void:
+    1234 |> from_i32 |> len
 "#;
 
     let v = run_main_i32(src);
@@ -38,21 +36,25 @@ fn string_from_to_roundtrip() {
     let src = r#"
 #entry main
 #indent 4
-#import "alloc/string" as *
+#target core
+#import "alloc/string/integer/format" as *
+#import "alloc/string/integer/parse" as *
 #import "core/result" as *
+#import "core/test" as *
 
-fn main <()*>i32> ():
-    let s0 from_i32 0;
-    let s5 from_i32 5;
-    let s42 from_i32 42;
-    // Simple check: convert back and verify lengths match
-    let len0 len s0;
-    let len5 len s5;
-    let len42 len s42;
-    // Return sum of lengths; expect 1+1+2=4
-    add add len0 len5 len42
+fn roundtrip %fn i32 unit \value:
+    let restored value |> from_i32 |> to_i32 |> unwrap_ok
+    assert_eq_i32 value restored
+
+fn main %fn void i32 \void:
+    roundtrip 0
+    roundtrip 5
+    roundtrip 42
+    roundtrip -42
+    roundtrip -2147483648
+    roundtrip 2147483647
+    0
 "#;
 
-    let v = run_main_i32(src);
-    assert_eq!(v, 4);
+    assert_eq!(run_main_i32(src), 0);
 }

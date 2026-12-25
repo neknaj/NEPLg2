@@ -23,7 +23,7 @@ struct DropPayload:
 
 impl Drop for DropPayload:
     fn drop %impure fn &DropPayload unit \item:
-        print_i32 *field::get_ref item "value"
+        *field::get_ref item "value" |> print
 
 fn is_even_payload %fn &DropPayload bool \item:
     eq rem_s *field::get_ref item "value" 2 0
@@ -71,7 +71,7 @@ struct Item:
 
 impl Drop for Item:
     fn drop %impure fn &Item unit \item:
-        print_i32 *field::get_ref item "value"
+        *field::get_ref item "value" |> print
 
 fn reject %fn &Item bool \_:
     false

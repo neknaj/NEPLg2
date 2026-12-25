@@ -236,13 +236,13 @@ fn counter_print_status %impure fn ActionId impure fn CounterModel impure fn Gui
     print "counter action = "
     let typed_action %CounterAction counter_decode_action action
     let action_value %i32 counter_action_debug_code typed_action
-    println_i32 action_value
+    println action_value
     print "counter value = "
     let counter_value %i32 counter_model_value &model
-    println_i32 counter_value
+    println counter_value
     print "counter redraw target = "
     let redraw_target %i32 counter_effect_redraw_target effect
-    println_i32 redraw_target
+    println redraw_target
 
 fn counter_run_once %impure fn CounterModel unit \model:
     let action %ActionId counter_increment_action

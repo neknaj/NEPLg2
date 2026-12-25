@@ -42,7 +42,7 @@ fn main %impure fn void unit \void:
     while lt i 10:
         do:
             print "fib = ";
-            println_i32 a;
+            println a;
             let next add a b;
             set a b;
             set b next;

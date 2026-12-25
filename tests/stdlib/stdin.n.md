@@ -86,10 +86,10 @@ stdout: "1\n3\n"
 #import "core/result" as *
 
 fn main %impure fn void unit \void:
-    let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
+    let sc %StreamScanner ReadStream::Stdio |> open |> unwrap_ok;
     let a %i32 read &sc;
     let b %i32 read &sc;
     close sc;
-    println_i32 a;
-    println_i32 b;
+    println a;
+    println b;
 ```

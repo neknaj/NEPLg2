@@ -97,7 +97,7 @@ stdlib/
 |---|---|
 | `core/math` | i32 算術・比較の基本 API |
 | `core/option` / `core/result` | `Option` / `Result` と `match` 前提の失敗表現 |
-| `std/stdio` | `print` / `println` / `println_i32` など |
+| `std/stdio` | `print`・`println`（`str`、`i32`）、`print_byte`（下位 8 ビット） |
 | `std/streamio` | 高速入力や writer を含む stream I/O |
 | `std/test` | doctest / regression 用 assertion |
 | `alloc/collections/vec` | 可変長配列 |

@@ -17,14 +17,14 @@ fn kpread_to_stdio_stdout_i32() {
 #import "core/result" as *
 
 fn main <()*>()> ():
-    let sc <StreamScanner> unwrap_ok open ReadStream::Stdio;
+    let sc <StreamScanner> ReadStream::Stdio |> open |> unwrap_ok;
     let a <i32> read &sc;
     let b <i32> read &sc;
     let c <i32> read &sc;
     close sc;
-    println_i32 a;
-    println_i32 b;
-    println_i32 c;
+    println a;
+    println b;
+    println c;
 "#;
     let out = run_main_capture_stdout_with_stdin(src, b"10 20 30\n");
     assert_eq!(out, "10\n20\n30\n");

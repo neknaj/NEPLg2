@@ -40,11 +40,11 @@ pub #import "alloc/collections/disjoint_set/types" as @merge
 //:     let same02 %bool unwrap_ok dsu_same &d2 0 2;
 //:     let same03 %bool unwrap_ok dsu_same &d2 0 3;
 //:     let sz %i32 unwrap_ok dsu_size &d2 0;
-//:     print_i32 if same02 then 1 else 0;
+//:     print if same02 then 1 else 0;
 //:     print " ";
-//:     print_i32 if same03 then 1 else 0;
+//:     print if same03 then 1 else 0;
 //:     print " ";
-//:     println_i32 sz;
+//:     sz |> println;
 //:     dsu_free d2
 //: ```
 

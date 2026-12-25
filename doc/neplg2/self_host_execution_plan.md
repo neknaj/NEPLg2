@@ -367,7 +367,7 @@ docs only の場合も、web/compiler artifact と Node CLI の前提を崩し�
 | 1 | `selfhost/s5-byte-builder` | ByteBuilder API 使用方針 | byte builder doctest |
 | 2 | `selfhost/s5-leb128-section` | LEB128 と section writer | known byte output |
 | 3 | `selfhost/s5-wasm-layout` | value layout、locals、function type | layout fixture |
-| 4 | `selfhost/s5-wasm-smoke-i32` | `println_i32` / function call | wasm smoke |
+| 4 | `selfhost/s5-wasm-smoke-i32` | `println`（`i32`） / function call | wasm smoke |
 | 5 | `selfhost/s5-wasm-aggregate` | struct / enum / Result | Rust backend parity |
 
 ### S6: CLI

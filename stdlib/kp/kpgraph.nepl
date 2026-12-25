@@ -44,7 +44,7 @@
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void unit \void:
-//:     let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
+//:     let sc %StreamScanner ReadStream::Stdio |> open |> unwrap_ok;
 //:     let g %DenseGraph unwrap_ok dense_graph_read_undirected_1indexed &sc;
 //:     let dist %Vec i32 unwrap_ok dense_graph_bfs_dist &g 0;
 //:     let n %i32 dense_graph_len &g;
@@ -59,7 +59,7 @@
 //:                     x
 //:                 Option::None:
 //:                     -1
-//:             print_i32 d;
+//:             print d;
 //:             set i add i 1;
 //:     print "\n";
 //:     v::free dist;
@@ -118,8 +118,8 @@ pub fn dense_graph_new %impure fn i32 Result DenseGraph Diag \n:
         Result::Err d:
             err d
 
-//: dense_graph_free: graph owner を解放する
-pub fn dense_graph_free %fn DenseGraph unit \g:
+//: dense_graph_free: [隣接行列/りんせつぎょうれつ]の[記憶領域/きおくりょういき]を[解放/かいほう]する。
+pub fn dense_graph_free %impure fn DenseGraph unit \g:
     am::free field::get g "matrix"
 
 //: dense_graph_len: 頂点数を返す

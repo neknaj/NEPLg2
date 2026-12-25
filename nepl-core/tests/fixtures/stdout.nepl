@@ -5,6 +5,6 @@
 
 fn main %impure fn void unit \void:
     print "a:";
-    print_i32 12;
+    print 12;
     print ":b";
     unit

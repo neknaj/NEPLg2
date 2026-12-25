@@ -290,7 +290,7 @@ fn main %impure fn void i32 \void:
     close sc;
     print token;
     println "";
-    println_i32 value;
+    println value;
     0
 ```
 

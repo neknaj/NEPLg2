@@ -2563,7 +2563,7 @@ diag_code: effect.pure.calls_impure
 #import "core/field" as *
 
 fn put %impure fn i32 unit \x:
-    print_i32 x
+    print x
 
 fn bad %fn i32 i32 \x:
     put x

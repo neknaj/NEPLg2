@@ -42,7 +42,7 @@ stdout: "3"
 #import "std/stdio" as *
 
 fn main %impure fn void unit \void:
-    print_i32 cliarg_count;
+    cliarg_count |> print;
 ```
 
 ## cliarg_get_reads_injected_argv_values

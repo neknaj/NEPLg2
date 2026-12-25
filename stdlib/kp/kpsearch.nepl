@@ -39,11 +39,11 @@
 //:         |> push 3 |> unwrap_ok
 //:         |> push 7 |> unwrap_ok
 //:         |> push 9 |> unwrap_ok
-//:     print_i32 lower_bound_vec_i32 &data 2;
+//:     lower_bound_vec_i32 &data 2 |> print;
 //:     print " ";
-//:     print_i32 upper_bound_vec_i32 &data 3;
+//:     upper_bound_vec_i32 &data 3 |> print;
 //:     print " ";
-//:     println_i32 if contains_vec_i32 &data 3 then 1 else 0;
+//:     println if contains_vec_i32 &data 3 then 1 else 0;
 //:     free data
 //: ```
 
@@ -135,7 +135,7 @@ pub fn contains_vec_i32 %fn &Vec i32 fn i32 bool \items\x:
 //:         |> push 2 |> unwrap_ok
 //:         |> push 5 |> unwrap_ok
 //:         |> push 9 |> unwrap_ok
-//:     println_i32 count_equal_range_vec_i32 &values 2;
+//:     count_equal_range_vec_i32 &values 2 |> println;
 //:     free values
 //: ```
 pub fn count_equal_range_vec_i32 %fn &Vec i32 fn i32 i32 \items\x:
@@ -182,7 +182,7 @@ pub struct UniqueSortedVecI32:
 //:         |> push 5 |> unwrap_ok
 //:     let unique %UniqueSortedVecI32 unique_sorted_vec_i32 values;
 //:     let n %i32 unique_sorted_vec_i32_len &unique;
-//:     println_i32 n;
+//:     println n;
 //:     let mut i %i32 0;
 //:     while lt i n:
 //:         do:
@@ -191,7 +191,7 @@ pub struct UniqueSortedVecI32:
 //:                 else unit
 //:             match unique_sorted_vec_i32_get &unique i:
 //:                 Option::Some value:
-//:                     print_i32 value
+//:                     print value
 //:                 Option::None:
 //:                     unit
 //:             set i add i 1;

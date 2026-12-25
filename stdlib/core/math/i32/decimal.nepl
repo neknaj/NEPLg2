@@ -1,0 +1,143 @@
+//: # core/math/i32/decimal
+//: i32 の[十進表記/じっしんひょうき]を[文字列/もじれつ]に[変換/へんかん]せずに[調/しら]べる。
+//: [符号付/ふごうつ]きの[商/しょう]と[余/あま]りを[使/つか]うため、[最小値/さいしょうち]の[絶対値/ぜったいち]を i32 に[格納/かくのう]する[必要/ひつよう]がない。
+
+#indent 4
+
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+
+//: ## last_digit
+//: [一/いち]の[位/くらい]を ASCII で[返/かえ]す。10 で[割/わ]った[余/あま]りは −9 から 9 の[範囲/はんい]に[収/おさ]まる。
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/test" as *
+//:| #import "core/math/i32/decimal" as decimal
+//: fn main %fn void unit \void:
+//:     assert_eq_i32 48 decimal::last_digit 0;
+//:     assert_eq_i32 56 decimal::last_digit -2147483648;
+//:     assert_eq_i32 55 decimal::last_digit 2147483647
+//: ```
+pub fn last_digit %fn i32 i32 \value:
+    let digit rem_s value 10
+    if lt digit 0 sub '0' digit add '0' digit
+
+//: ## drop_last
+//: [一/いち]の[位/くらい]を[除/のぞ]いた[整数/せいすう]を[返/かえ]す。10 で[割/わ]った[商/しょう]を 0 の[方向/ほうこう]に[丸/まる]める。
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/test" as *
+//:| #import "core/math/i32/decimal" as decimal
+//: fn main %fn void unit \void:
+//:     assert_eq_i32 -214748364 decimal::drop_last -2147483648;
+//:     assert_eq_i32 0 decimal::drop_last -9;
+//:     assert_eq_i32 12 decimal::drop_last 123
+//: ```
+pub fn drop_last %fn i32 i32 \value:
+    div_s value 10
+
+//: ## len
+//: [負号/ふごう]を[含/ふく]むバイト[数/すう]を[返/かえ]す。0 も 1 [桁/けた]と[数/かぞ]え、[商/しょう]が 0 になるまで[上位/じょうい]の[桁/けた]を[数/かぞ]える。
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/test" as *
+//:| #import "core/math/i32/decimal" as decimal
+//: fn main %fn void unit \void:
+//:     assert_eq_i32 1 decimal::len 0;
+//:     assert_eq_i32 1 decimal::len 9;
+//:     assert_eq_i32 2 decimal::len 10;
+//:     assert_eq_i32 3 decimal::len 123
+//: ```
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/test" as *
+//:| #import "core/math/i32/decimal" as decimal
+//: fn main %fn void unit \void:
+//:     assert_eq_i32 3 decimal::len -42;
+//:     assert_eq_i32 11 decimal::len -2147483648;
+//:     assert_eq_i32 10 decimal::len 2147483647
+//: ```
+pub fn len %fn i32 i32 \value:
+    let mut size if lt value 0 2 1
+    let mut rest drop_last value
+    while ne rest 0:
+        do:
+            set size add size 1
+            set rest drop_last rest
+    size
+
+//: ## byte_at
+//: [先頭/せんとう]を 0 とし、[指定位置/していいち]の ASCII コードを[返/かえ]す。[範囲外/はんいがい]では 0 を[返/かえ]す。
+//: [指定位置/していいち]より[下位/かい]の[桁/けた]を[除/のぞ]く。[全桁/ぜんけた]を[順/じゅん]に[処理/しょり]する[場合/ばあい]は last_digit と drop_last を[使/つか]うと[桁数/けたすう]の[再計算/さいけいさん]を[省/はぶ]ける。
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/test" as *
+//:| #import "core/math/i32/decimal" as decimal
+//: fn main %fn void unit \void:
+//:     assert_eq_i32 45 decimal::byte_at -42 0;
+//:     assert_eq_i32 52 decimal::byte_at -42 1;
+//:     assert_eq_i32 50 decimal::byte_at -123 2;
+//:     assert_eq_i32 51 decimal::byte_at 123 2
+//: ```
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/test" as *
+//:| #import "core/math/i32/decimal" as decimal
+//: fn main %fn void unit \void:
+//:     assert_eq_i32 50 decimal::byte_at -2147483648 1;
+//:     assert_eq_i32 56 decimal::byte_at -2147483648 10;
+//:     assert_eq_i32 50 decimal::byte_at 2147483647 0;
+//:     assert_eq_i32 55 decimal::byte_at 2147483647 9
+//: ```
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/test" as *
+//:| #import "core/math/i32/decimal" as decimal
+//: fn main %fn void unit \void:
+//:     assert_eq_i32 48 decimal::byte_at 0 0;
+//:     assert_eq_i32 0 decimal::byte_at 0 1;
+//:     assert_eq_i32 0 decimal::byte_at 19 -1;
+//:     assert_eq_i32 0 decimal::byte_at -42 3;
+//:     assert_eq_i32 0 decimal::byte_at 10 2147483647
+//: ```
+pub fn byte_at %fn i32 fn i32 i32 \value\index:
+    let size len value
+    if:
+        or lt index 0 ge index size
+        then:
+            0
+        else:
+            if:
+                and eq index 0 lt value 0
+                then:
+                    '-'
+                else:
+                    let mut rest value
+                    let mut steps sub sub size index 1
+                    while gt steps 0:
+                        do:
+                            set rest drop_last rest
+                            set steps sub steps 1
+                    last_digit rest

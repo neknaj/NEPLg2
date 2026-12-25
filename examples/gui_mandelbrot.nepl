@@ -1168,16 +1168,16 @@ fn mandelbrot_run_responsive_contract_test %impure fn void unit \void:
 fn mandelbrot_print_status %impure fn MandelbrotModel unit \model:
     print "mandelbrot commands = "
     let command_count %i32 mandelbrot_command_count &model
-    println_i32 command_count
+    println command_count
     print "mandelbrot inside = "
     let inside_count %i32 mandelbrot_inside_rows 0 model
-    println_i32 inside_count
+    println inside_count
     print "mandelbrot width = "
     let width %i32 mandelbrot_frame_width &model
-    println_i32 width
+    println width
     print "mandelbrot height = "
     let height %i32 mandelbrot_grid_height &model
-    println_i32 height
+    println height
 
 fn mandelbrot_run_once %impure fn MandelbrotModel unit \model:
     match mandelbrot_present_frame model:

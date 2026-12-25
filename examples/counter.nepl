@@ -35,5 +35,5 @@ fn main %impure fn void unit \void:
     while lt x 5:
         do:
             print "count = ";
-            println_i32 x;
+            println x;
             set x add x 1;
