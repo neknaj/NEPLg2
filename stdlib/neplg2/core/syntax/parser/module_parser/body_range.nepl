@@ -20,6 +20,7 @@
 #import "core/option" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/token" as *
+#import "./delimiter" as *
 #import "../range" as *
 
 //: selfhost_parser_body_missing_index: declaration body scan の missing sentinel を[返/かえ]す
@@ -224,7 +225,7 @@ fn selfhost_parser_body_range_or_empty %fn &Vec SelfhostToken fn i32 fn i32 fn i
 //: - `first_expression` は最初の expression だけを `SelfhostExprPrefixList` に変換するための狭い range です。
 //: - `:` が見つからない、または body token がない場合は empty body evidence を返します。
 pub fn selfhost_parser_declaration_body_range %fn &Vec SelfhostToken fn i32 fn i32 SelfhostModuleDeclarationBody \tokens\n\decl_idx:
-    let colon_idx %i32 selfhost_parser_body_find_colon_loop tokens n decl_idx
+    let colon_idx %i32 selfhost_parser_body_find_colon_loop tokens n selfhost_parser_after_parameters tokens decl_idx
     if:
         lt colon_idx 0
         then:

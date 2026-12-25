@@ -1,0 +1,15 @@
+#indent 4
+
+//: # [構文/こうぶん][診断/しんだん]
+//: トークンが[占/し]める[範囲/はんい]に[診断/しんだん]を[付/つ]ける。
+
+#import "core/field" as field
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/token" as *
+
+//: [問題/もんだい]の[位置/いち]に[原因/げんいん]と[修正/しゅうせい][方法/ほうほう]を[示/しめ]す。
+pub fn selfhost_parser_diag_at %fn &SelfhostToken fn SelfhostParserDiagnosticCode fn str fn str SelfhostDiagnostic \token\code\message\label:
+    let span %SelfhostSourceSpan *field::get_ref token "span"
+    let diag %SelfhostDiagnostic selfhost_diag_error SelfhostDiagnosticCode::Parser code message
+    selfhost_diag_with_primary_label diag selfhost_diag_label_new span label

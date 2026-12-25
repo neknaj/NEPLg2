@@ -17,8 +17,6 @@ pub fn selfhost_parser_token_role_visibility %fn SelfhostParserTokenRole Selfhos
             SelfhostModuleDeclarationVisibility::Private
         SelfhostParserTokenRole::DedentToken:
             SelfhostModuleDeclarationVisibility::Private
-        SelfhostParserTokenRole::LegacySyntaxToken:
-            SelfhostModuleDeclarationVisibility::Private
         SelfhostParserTokenRole::RegularToken:
             SelfhostModuleDeclarationVisibility::Private
         SelfhostParserTokenRole::DeclarationNameHead:

@@ -1,0 +1,155 @@
+#indent 4
+
+//: # [括弧/かっこ]と[山括弧/やまかっこ]の[範囲/はんい]
+//: [宣言/せんげん]の[型/かた]パラメータ、[式/しき]と[型式/かたしき]のグループ、
+//: [組/く]み[込/こ]み[命令/めいれい]の[引数/ひきすう]を[区別/くべつ]する。
+//: [各/かく][範囲/はんい]の[終端/しゅうたん]は[閉/と]じ[括弧/かっこ]の[次/つぎ]のトークンを[指/さ]す。
+
+#import "alloc/collections/vec" as v
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/syntax/token" as *
+#import "./diagnostic" as *
+
+//: [同/おな]じ[区切/くぎ]り[記号/きごう]でも、[文脈/ぶんみゃく]によってコンマの[可否/かひ]が[異/こと]なる。
+enum Delimited:
+    Group
+    Arguments
+    Types
+    Parameters
+
+impl Clone for Delimited:
+    fn clone %fn &Delimited Delimited \self:
+        *self
+
+impl Copy for Delimited:
+    fn copy_mark %fn Delimited Delimited \self:
+        self
+
+//: [開/ひら]き[括弧/かっこ]に[対応/たいおう]する[閉/と]じ[括弧/かっこ]の[種類/しゅるい]を[判定/はんてい]する。
+fn uses_angles %fn Delimited bool \context:
+    match context:
+        Delimited::Types: true
+        Delimited::Parameters: true
+        _: false
+
+//: [閉/と]じ[括弧/かっこ]を[欠/か]く[範囲/はんい]の[始点/してん]を[示/しめ]す。
+fn unclosed %fn SelfhostToken fn Delimited SelfhostDiagnostic \open\context:
+    match context:
+        Delimited::Parameters:
+            selfhost_parser_diag_at &open SelfhostParserDiagnosticCode::LegacySyntaxToken "unterminated type parameter list" "close the list with '>' before the type annotation"
+        Delimited::Types:
+            selfhost_parser_diag_at &open SelfhostParserDiagnosticCode::UnclosedDelimiter "unterminated type argument list" "expected '>' before the arguments"
+        _:
+            selfhost_parser_diag_at &open SelfhostParserDiagnosticCode::UnclosedDelimiter "unclosed '('" "add a matching ')' before the end of this line"
+
+//: [通常/つうじょう]の[式/しき]と[引数/ひきすう][列/れつ]でコンマの[意味/いみ]を[区別/くべつ]する。
+fn check_comma %fn SelfhostToken fn Delimited fn bool Option SelfhostDiagnostic \token\context\empty:
+    match context:
+        Delimited::Group:
+            some selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::LegacySyntaxToken "a group contains a single expression" "use Tuple: to construct a tuple"
+        _:
+            if empty some selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::UnexpectedDelimiter "missing argument before ','" "supply an argument or remove this comma" none
+
+//: [組/く]み[込/こ]み[命令/めいれい]の[値/あたい][引数/ひきすう]は[空/から]の[場合/ばあい]も[丸括弧/まるかっこ]で[囲/かこ]む。
+fn arguments_after %fn &Vec SelfhostToken fn i32 fn SelfhostToken Result i32 SelfhostDiagnostic \tokens\idx\name:
+    match v::get tokens idx:
+        Option::Some token:
+            match token.kind:
+                TokenKind::LParen: delimited_end tokens idx token Delimited::Arguments
+                _: Result::Err selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::IntrinsicSyntax "expected '(' after the intrinsic name and type arguments" "use () for an intrinsic without value arguments"
+        Option::None:
+            Result::Err selfhost_parser_diag_at &name SelfhostParserDiagnosticCode::IntrinsicSyntax "missing intrinsic arguments" "append the argument list in parentheses"
+
+//: #intrinsic の[命令名/めいれいめい]、[省略/しょうりゃく][可能/かのう]な[型/かた][引数/ひきすう]、[値/あたい][引数/ひきすう]を[順/じゅん]に[読/よ]む。
+fn intrinsic_end %fn &Vec SelfhostToken fn i32 fn SelfhostToken Result i32 SelfhostDiagnostic \tokens\idx\directive:
+    match v::get tokens add idx 1:
+        Option::Some name:
+            match name.kind:
+                TokenKind::StringLiteral:
+                    let first add idx 2
+                    match v::get tokens first:
+                        Option::Some token:
+                            match token.kind:
+                                TokenKind::LAngle:
+                                    match delimited_end tokens first token Delimited::Types:
+                                        Result::Ok next: arguments_after tokens next name
+                                        Result::Err diag: Result::Err diag
+                                _: arguments_after tokens first name
+                        Option::None: arguments_after tokens first name
+                _: Result::Err selfhost_parser_diag_at &name SelfhostParserDiagnosticCode::IntrinsicSyntax "expected the intrinsic name as a string literal" "enclose the name in double quotes"
+        Option::None:
+            Result::Err selfhost_parser_diag_at &directive SelfhostParserDiagnosticCode::IntrinsicSyntax "missing intrinsic name" "write the name in double quotes after #intrinsic"
+
+//: [現在/げんざい]の[範囲/はんい]を[走査/そうさ]し、[内側/うちがわ]の[括弧/かっこ]は[対応/たいおう]する[終端/しゅうたん]まで[一度/いちど]に[進/すす]める。
+//: [各/かく]トークンの[処理/しょり]は O(1) であり、[再帰/さいき]の[深/ふか]さは[入/い]れ[子/こ]の[深/ふか]さに[等/ひと]しい。
+fn delimited_end %fn &Vec SelfhostToken fn i32 fn SelfhostToken fn Delimited Result i32 SelfhostDiagnostic \tokens\start\open\context:
+    let first add start 1
+    let mut i %i32 first
+    let mut empty %bool true
+    let mut closed %bool false
+    let mut failure %Option SelfhostDiagnostic none
+    while and not closed is_none failure:
+        do:
+            match v::get tokens i:
+                Option::None:
+                    set failure some unclosed open context
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::Newline: set failure some unclosed open context
+                        TokenKind::Eof: set failure some unclosed open context
+                        TokenKind::RParen:
+                            if:
+                                uses_angles context
+                                then: set failure some unclosed open context
+                                else:
+                                    if:
+                                        and empty gt i first
+                                        then: set failure some selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::UnexpectedDelimiter "missing argument after ','" "supply an argument or remove the trailing comma"
+                                        else: set closed true
+                        TokenKind::RAngle:
+                            if:
+                                uses_angles context
+                                then: set closed true
+                                else: set failure some selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::UnexpectedDelimiter "expected ')' to close this group" "replace '>' with ')'"
+                        TokenKind::Comma:
+                            set failure check_comma token context empty
+                            set empty true
+                            set i add i 1
+                        _:
+                            set empty false
+                            match next_inside tokens i token context:
+                                Result::Ok next: set i next
+                                Result::Err diag: set failure some diag
+    match failure:
+        Option::Some diag: Result::Err diag
+        Option::None: Result::Ok add i 1
+
+//: [型/かた][制約/せいやく]の[内部/ないぶ]では[入/い]れ[子/こ]の[型/かた][引数/ひきすう]を[許可/きょか]する。
+//: [通常/つうじょう]の[関数/かんすう][呼/よ]び[出/だ]しでは[引数/ひきすう]と[結果/けっか]の[型/かた]から[型/かた][引数/ひきすう]を[推論/すいろん]する。
+fn next_inside %fn &Vec SelfhostToken fn i32 fn SelfhostToken fn Delimited Result i32 SelfhostDiagnostic \tokens\i\token\context:
+    match token.kind:
+        TokenKind::LParen: delimited_end tokens i token Delimited::Group
+        TokenKind::LAngle:
+            if:
+                uses_angles context
+                then: delimited_end tokens i token Delimited::Types
+                else: Result::Err misplaced_angle token
+        TokenKind::DirIntrinsic: intrinsic_end tokens i token
+        _: Result::Ok add i 1
+
+//: [型/かた][注釈/ちゅうしゃく]または[型/かた]パラメータの[書/か]き[方/かた]を[示/しめ]す。
+pub fn misplaced_angle %fn SelfhostToken SelfhostDiagnostic \token:
+    selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::LegacySyntaxToken "unexpected '<' outside a type parameter list or intrinsic" "use % for a type annotation and omit type arguments on ordinary calls"
+
+//: [式/しき]の[先頭/せんとう]から[括弧/かっこ]の[対応/たいおう]を[検査/けんさ]し、[次/つぎ]の[位置/いち]を[返/かえ]す。
+//: [組/く]み[込/こ]み[命令/めいれい]は[命令名/めいれいめい]から[引数/ひきすう][列/れつ]までを[一/ひと]つの[式/しき]とする。
+pub fn expression_end %fn &Vec SelfhostToken fn i32 fn SelfhostToken Result i32 SelfhostDiagnostic \tokens\i\token:
+    next_inside tokens i token Delimited::Group
+
+//: [宣言/せんげん]の[型/かた]パラメータを[囲/かこ]む[山括弧/やまかっこ]の[終端/しゅうたん]を[返/かえ]す。
+pub fn parameters_end %fn &Vec SelfhostToken fn i32 fn SelfhostToken Result i32 SelfhostDiagnostic \tokens\i\open:
+    delimited_end tokens i open Delimited::Parameters

@@ -1,25 +1,13 @@
 #indent 4
 
-//: # prefix_expr
-//: NEPLg2.1 の prefix expression を、型検査前の flat token list として保持するモジュールです。
+//: # [前置式/ぜんちしき]の[構文/こうぶん][要素/ようそ]
+//: [構文/こうぶん][解析/かいせき]で[得/え]たトークン[範囲/はんい]から、[型/かた][検査/けんさ]に[渡/わた]す[要素/ようそ][列/れつ]を[作/つく]る。
+//: `add (mul 2 3) 4` では `add`、`(mul 2 3)`、`4` の[三/みっ]つが[外側/そとがわ]の[要素/ようそ]である。
+//: [丸括弧/まるかっこ]の[内側/うちがわ]の[式/しき]は `selfhost_expr_group_range` で[取得/しゅとく]できる。
 //:
-//: [目的/もくてき]:
-//: - NEPLg2.1 の関数呼び出しは前置記法で書かれますが、parser だけでは call boundary を決めません。
-//: - callable candidate、arity、expected type、generic、trait、no partial application の検査が揃ってから、checker が flat list を縮約します。
-//: - この module は、その縮約へ渡す入力境界として token index、source span、式中での役割を保持します。
-//:
-//: [契約/けいやく]:
-//: - `SelfhostExprPrefixList` は HIR ではありません。`SelfhostHirExprPayload::Call` のような解決済み call tree をここでは作りません。
-//: - `%T expr` は expression list 内で `TypeAnnotationMarker` から始まる token 列として保持します。`%` marker を捨てるのは type resolver 用の subrange を作る境界であり、この module の責務ではありません。
-//: - `void` は expression start ではありません。list 内に現れた場合も、値ではなく marker token として保持され、後続 checker が位置に応じて拒否します。
-//:
-//: [現状/げんじょう]:
-//: - parser body から expression range を切り出す処理は後続 slice で接続します。
-//: - この module は `SelfhostSyntaxRange` から prefix expression item list を作る純粋なデータ境界と、focused test 用の builder を提供します。
-//:
-//: [計算量/けいさんりょう]:
-//: - syntax range から list を作る処理は range 内 token 数を k として O(k) です。
-//: - list の len / get は Vec の index access なので O(1) です。
+//: `%T expr` の % と[負数/ふすう]の[符号/ふごう]は[独立/どくりつ]した[要素/ようそ]として[残/のこ]す。
+//: [型/かた][注釈/ちゅうしゃく]の[終端/しゅうたん]や[負数/ふすう]の[型/かた]は[名前/なまえ][解決/かいけつ]と[型/かた][検査/けんさ]で[決/き]まる。
+//: [一/ひと]つの[範囲/はんい]に[対/たい]して[要素/ようそ][列/れつ]を[構築/こうちく]する[時間/じかん]はトークン[数/すう]に[比例/ひれい]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: stdout: mlstr:
@@ -87,6 +75,8 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/delimiter" as delimiter
+#import "neplg2/core/syntax/parser/range" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/token" as *
 
@@ -127,6 +117,8 @@ pub enum SelfhostExprPrefixItemKind:
     MatchMarker
     BlockMarker
     TupleTypeMarker
+    Group
+    Intrinsic
 
 impl Clone for SelfhostExprPrefixItemKind:
     fn clone %fn &SelfhostExprPrefixItemKind SelfhostExprPrefixItemKind \self:
@@ -136,15 +128,11 @@ impl Copy for SelfhostExprPrefixItemKind:
     fn copy_mark %fn SelfhostExprPrefixItemKind SelfhostExprPrefixItemKind \self:
         self
 
-//: SelfhostExprPrefixItem: prefix expression item の token-derived payload
-//:
-//: [目的/もくてき]:
-//: - item kind、token index、source span を保存し、後続 checker が diagnostic で元位置を説明できるようにします。
-//: - source text や arena-local id は持たず、式縮約前の軽量で再利用しやすい入力値に留めます。
-//: - `-1` や `-1.5` のような負数 literal も、この module では `MinusMarker` と数値 literal item の 2 item として保持します。expected type と source text を持つ checker 境界だけが、2 item を 1 つの負数 argument として消費できます。
+//: [構文/こうぶん][要素/ようそ]の[種類/しゅるい]、[先頭/せんとう]の[位置/いち]、トークン[数/すう]、ソース[上/じょう]の[範囲/はんい]を[保持/ほじ]する。
 pub struct SelfhostExprPrefixItem:
     kind %SelfhostExprPrefixItemKind
     token_index %i32
+    token_count %i32
     span %SelfhostSourceSpan
 
 impl Clone for SelfhostExprPrefixItem:
@@ -385,6 +373,18 @@ pub fn selfhost_expr_prefix_item_kind_eq %fn SelfhostExprPrefixItemKind fn Selfh
                     true
                 _:
                     false
+        SelfhostExprPrefixItemKind::Group:
+            match b:
+                SelfhostExprPrefixItemKind::Group:
+                    true
+                _:
+                    false
+        SelfhostExprPrefixItemKind::Intrinsic:
+            match b:
+                SelfhostExprPrefixItemKind::Intrinsic:
+                    true
+                _:
+                    false
 
 //: selfhost_expr_prefix_build_error_kind_eq: build error kind が同じ分類か[返/かえ]す
 pub fn selfhost_expr_prefix_build_error_kind_eq %fn SelfhostExprPrefixBuildErrorKind fn SelfhostExprPrefixBuildErrorKind bool \a\b:
@@ -426,9 +426,9 @@ pub fn selfhost_expr_prefix_build_error_kind_eq %fn SelfhostExprPrefixBuildError
                 _:
                     false
 
-//: selfhost_expr_prefix_item_new: prefix expression item payload を[作/つく]る
+//: [一/ひと]つのトークンからなる[構文/こうぶん][要素/ようそ]を[作/つく]る。
 pub fn selfhost_expr_prefix_item_new %fn SelfhostExprPrefixItemKind fn i32 fn SelfhostSourceSpan SelfhostExprPrefixItem \kind\token_index\span:
-    SelfhostExprPrefixItem kind token_index span
+    SelfhostExprPrefixItem kind token_index 1 span
 
 //: selfhost_expr_prefix_build_error_new: build error payload を[作/つく]る
 pub fn selfhost_expr_prefix_build_error_new %fn SelfhostExprPrefixBuildErrorKind fn SelfhostSourceSpan SelfhostExprPrefixBuildError \kind\span:
@@ -558,23 +558,45 @@ pub fn selfhost_expr_prefix_list_get %fn &SelfhostExprPrefixList fn i32 Option S
 pub fn selfhost_expr_prefix_list_free %impure fn SelfhostExprPrefixList unit \list:
     v::free field::get list "items"
 
-//: selfhost_expr_prefix_list_from_range_loop: token range を flat prefix item list に[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - parser が保持する token range を、checker が呼び出し境界を縮約するための flat prefix item list へ変換します。
-//: - token kind から prefix item kind への変換だけを担当し、型や expected type を必要とする判断は後段へ残します。
-//:
-//: [契約/けいやく]:
-//: - `idx` から `end` までは同じ token table 上の半開区間です。
-//: - `Minus` token は `MinusMarker` として一 item だけ追加します。直後の numeric token と結合しないことが、この module の安定した契約です。
-//: - token が prefix expression item として扱えない場合は `InvalidToken` を返し、途中まで構築した buffer は解放します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(items)`: 入力 token range と同じ順序を保った flat prefix item buffer です。
-//: - `Err(error)`: token table 境界、無効 token、または buffer allocation の失敗です。
-//:
-//: [計算量/けいさんりょう]:
-//: - token range の長さ n に対して O(n) です。各 token で定数回の match と push だけを行います。
+//: [丸括弧/まるかっこ]の[内側/うちがわ]に[含/ふく]まれるトークン[範囲/はんい]を[返/かえ]す。
+//: [空/から]の[丸括弧/まるかっこ]は unit [値/ち]であり、[内部/ないぶ]に[式/しき]を[持/も]たない。
+pub fn selfhost_expr_group_range %fn &Vec SelfhostToken fn SelfhostExprPrefixItem SelfhostSyntaxRange \tokens\item:
+    match item.kind:
+        SelfhostExprPrefixItemKind::Group:
+            let first add item.token_index 1
+            let after sub add item.token_index item.token_count 1
+            selfhost_parser_syntax_range_from_indices tokens v::len tokens first after
+        _: SelfhostSyntaxRange::Empty
+
+//: [括弧/かっこ]で[囲/かこ]んだ[式/しき]と[組/く]み[込/こ]み[命令/めいれい]を[一/ひと]つの[要素/ようそ]として[記録/きろく]する。
+//: [閉/と]じ[括弧/かっこ]が[指定/してい][範囲/はんい]の[外側/そとがわ]にある[場合/ばあい]は[受理/じゅり]しない。
+fn delimited_item %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostToken fn SelfhostExprPrefixItemKind Option SelfhostExprPrefixItem \tokens\idx\end\token\kind:
+    match delimiter::expression_end tokens idx token:
+        Result::Err _diag: none
+        Result::Ok after:
+            if:
+                gt after end
+                then: none
+                else:
+                    match v::get tokens sub after 1:
+                        Option::None: none
+                        Option::Some last:
+                            match source_span_join_result token.span last.span:
+                                Result::Err _error: none
+                                Result::Ok span:
+                                    let count sub after idx
+                                    let actual if eq count 2 SelfhostExprPrefixItemKind::UnitValue kind
+                                    some SelfhostExprPrefixItem actual idx count span
+
+//: [先頭/せんとう]のトークンに[従/したが]って[一/ひと]つの[要素/ようそ]が[占/し]める[範囲/はんい]を[決定/けってい]する。
+fn prefix_item_at %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostToken Option SelfhostExprPrefixItem \tokens\idx\end\token:
+    match token.kind:
+        TokenKind::LParen: delimited_item tokens idx end token SelfhostExprPrefixItemKind::Group
+        TokenKind::DirIntrinsic: delimited_item tokens idx end token SelfhostExprPrefixItemKind::Intrinsic
+        _: selfhost_expr_prefix_item_from_token token idx
+
+//: [式/しき]の[要素/ようそ]を[出現/しゅつげん][順/じゅん]に[格納/かくのう]する。
+//: [不正/ふせい]なトークンや[確保/かくほ]の[失敗/しっぱい]を[検出/けんしゅつ]した[場合/ばあい]は[領域/りょういき]を[解放/かいほう]する。
 fn selfhost_expr_prefix_list_from_range_loop %impure fn &Vec SelfhostToken impure fn i32 impure fn i32 impure fn Vec SelfhostExprPrefixItem Result Vec SelfhostExprPrefixItem SelfhostExprPrefixBuildError \tokens\idx\end\out:
     if:
         ge idx end
@@ -583,9 +605,9 @@ fn selfhost_expr_prefix_list_from_range_loop %impure fn &Vec SelfhostToken impur
         else:
             match v::get tokens idx:
                 Option::Some token:
-                    match selfhost_expr_prefix_item_from_token token idx:
+                    match prefix_item_at tokens idx end token:
                         Option::Some item:
-                            selfhost_expr_prefix_list_push_and_continue tokens add idx 1 end out item
+                            selfhost_expr_prefix_list_push_and_continue tokens add idx item.token_count end out item
                         Option::None:
                             v::free out
                             Result::Err selfhost_expr_prefix_build_error_new SelfhostExprPrefixBuildErrorKind::InvalidToken token.span

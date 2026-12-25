@@ -97,23 +97,23 @@ full public surface hash は ordered typed input item schema、local MemoKey / M
 
 - セルフホスト版のモジュール検査に関数本体の型検査を接続する。`tests/compiler/pipe_overload.n.md` の先頭3例で選択した定義と型を確認し、4例目の曖昧な呼び出しを拒否する。
 - 処理系を直すたびに、標準ライブラリ、セルフホスト版、用例に残る回避策を同じ変更の範囲で調べる。対象のバグを再現する例を残し、選択した定義、型、実行結果、所有権検査を照合して、不要になった迂回だけを取り除く。型を確定するための情報や公開契約を示す注釈は残す。
-- セルフホスト版で `tests/compiler/shadowing.n.md` の `hoist_rejects_a_cycle`、`hoist_cannot_advance_a_mutable_initializer`、`hoist_cannot_copy_a_moved_value` を拒否する。受理例は初期化順と実行結果も Rust 版と照合する。
-- セルフホスト版で `tests/compiler/nested_generics.n.md` の正しい第1例を受理し、第3、4、8、10〜13例を拒否する。第2例の拒否理由と、受理例での型および値の参照先も調べる。
-- セルフホスト版で `tests/compiler/pipe_overload.n.md` の第5〜7例を受理し、第8例を拒否する際に診断の理由を照合する。`tests/compiler/type_wildcards.n.md` の第5例を受理し、第2、3、6、7、9例を拒否する。
+- セルフホスト版で `tests/compiler/shadowing.n.md` の第 21 例の `fn noshadow f` を受理し、第 14、18、22、24、26、30、31、33 例を拒否する。受理例の初期化順と実行結果も Rust 版と照合する。
+- セルフホスト版で `tests/compiler/nested_generics.n.md` の第 2、3、4、8、10〜13 例を拒否する。局所関数からの型と値の参照先を Rust 版と照合する。
+- セルフホスト版で `tests/compiler/pipe_overload.n.md` の第 8 例と `tests/compiler/type_wildcards.n.md` の第 2、3、6、7、9、10 例を拒否し、診断の理由と位置を照合する。
 - セルフホスト版の関数本体から借用検査へ参照の起点を渡す。`tests/compiler/borrow_return_paths.n.md`、`borrow_reborrow.n.md`、`borrow_parent.n.md`、`borrow_loop.n.md` の 16 例を受理し、28 例を対応する位置で拒否する。
 - 関数値の呼び出し先が未確定でも、戻り値の構造が引数と異なる場合に借用元を追跡する。再帰する借用経路について、解析が収束しないときに過小な要約で受理する経路を除く。
-- セルフホスト版で `tests/compiler/function_value_arguments.n.md` の第 1〜3、6、7、12 例と `tests/compiler/iterator_pipeline.n.md` を受理し、前者の第 16、18 例を拒否する。候補の定義、効果、拒否理由、実行結果も照合する。
+- セルフホスト版で `tests/compiler/function_value_arguments.n.md` の第 13〜18 例を拒否する。`iterator_pipeline.n.md` と併せて候補の定義、効果、拒否理由、実行結果を照合する。
 - 遅延変換の試作で、ループ内で構築する `Step` と状態の参照先が次の反復に残る条件を調べる。途中終了と借用の検査を保ち、`nodesrc/bench_iterator.cts` で状態の格納に必要な確保を比較する。
 - 暗黙の確保を伴う `.neplobj` の関数断片について、確保関数の再配置情報とリンク先の ABI の一致を検査する。再生成した場合と同じ確保関数を選択することを確認する。
-- `tests/compiler/numeric_integer.n.md` と `numeric_conversion.n.md` をセルフホスト版と追加のバックエンドで共有し、正常終了とトラップの発生条件を照合する。
-- セルフホスト版で `field_update.n.md`、`field_layout.n.md`、`field_escape.n.md` の 70 例を共有する。誤受理 37 例と組み込み命令の誤拒否を解消し、拒否理由と実行時の境界検査を確認する。
+- `tests/compiler/numeric_integer.n.md` と `numeric_conversion.n.md` をセルフホスト版と追加のバックエンドで実行し、値とトラップの発生条件を照合する。
+- セルフホスト版で `field_update.n.md`、`field_layout.n.md`、`field_escape.n.md` の 39 例の誤受理を解消し、拒否理由と実行時の境界検査を確認する。
 - `@get`、`@get_ref`、`@put` の型を式の使用位置で検査し、実行時のフィールド選択が成立しない場合に型診断を提示する。
 - フォントの解析テストを小さな入力に分割し、`alloc/gui` だけで輪郭から画素を生成する経路を検証する。同じ字形の反復と新しい字形の追加を分け、キャッシュの上限と出力の一致を調べる。
-- セルフホスト版で `linear enum` の型情報と所有権の移動を検査する。`tests/compiler/linear.n.md` の誤受理 30 例と誤拒否 5 例を解消し、診断位置と実行結果を照合する。
+- セルフホスト版で `linear enum` の型情報と所有権の移動を検査する。`tests/compiler/linear.n.md` の誤受理 31 例と第 36 例の誤拒否を解消し、診断位置と実行結果を照合する。
 - `StreamWriter` の未処理のエラーと出力先を検出する。利用例をパイプと型から選択する関数に移行する。
 - Linux のファイル属性取得とディレクトリ列挙を実装し、WASI と共通の入出力例で検査する。
 - LLVM 版で線形メモリを必要とするプログラムについて、配列長、確保量、範囲検査の上限を同じ設定から決定し、小容量の RAM で検査する。
 - RP2350 の実機で `examples/embedded/rp2350/README.md` の手順に従って起動し、USB CDC-ACM から送った 256 通りの入力への応答を電源再投入の前後で照合する。機種、対象コミット、結果を E09 に記載する。
 - WASI の `args_get` と `environ_get` に渡すポインタ配列の大きさを Resource IR で検査する。要素数の上限を確認しない乗算を配列の容量の根拠から除き、型検査済みの標準ライブラリと手書きの Resource IR の両方で確認する。
 - WASI と Linux で引数取得の実装を分ける。Linux では `__cli_copy_to_cstr` のエラー型の不一致と、`/proc/self/cmdline` を 64 KiB で打ち切る処理を解消する。
-- セルフホスト版で式のグループ化と組み込み命令の引数を解析する。`tests/compiler/numeric_integer.n.md` の 11 例の誤拒否を解消し、旧形式の型注釈や不整合な括弧を引き続き検出する。
+- セルフホスト版の引数検査のコンパイル時間を短縮し、`neplg2_grouped_argument.n.md` の 9 例を標準の制限時間内に検証する。

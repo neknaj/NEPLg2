@@ -1,6 +1,61 @@
 use nepl_core::ast::{Literal, PrefixItem, Stmt};
+use nepl_core::diagnostic_codes::{DiagnosticCode, ParserDiagnosticCode};
 use nepl_core::span::FileId;
 use nepl_core::{lexer, parser};
+
+#[test]
+fn missing_intrinsic_arguments_point_to_the_delimiter() {
+    for (args, location, token) in [
+        ("(,1)", 1, ","),
+        ("(,)", 1, ","),
+        ("(1,,3)", 3, ","),
+        ("(1, ,3)", 4, ","),
+        ("(1,)", 3, ")"),
+    ] {
+        let head = "#intrinsic \"store\" <i32> ";
+        let source = format!("{head}{args}\n");
+        let file = FileId(7);
+        let parsed = parser::parse_tokens(file, lexer::lex(file, &source));
+        let [diag] = parsed.diagnostics.as_slice() else {
+            panic!("{source}: {:?}", parsed.diagnostics);
+        };
+        assert_eq!(
+            diag.code,
+            DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected)
+        );
+        let span = diag.primary.span;
+        assert_eq!(span.start as usize, head.len() + location, "{source}");
+        assert_eq!(&source[span.start as usize..span.end as usize], token);
+        assert!(!diag.helps.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn empty_intrinsic_list_and_grouped_arguments_have_distinct_arities() {
+    for (syntax, count) in [
+        ("\"unreachable\" <> ()", 0),
+        ("\"unreachable\" ()", 0),
+        ("\"example\" (())", 1),
+        ("\"store\" <i32> (1, (add 2 3))", 2),
+    ] {
+        let source = format!("#intrinsic {syntax}\n");
+        let file = FileId(7);
+        let parsed = parser::parse_tokens(file, lexer::lex(file, &source));
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "{syntax}: {:?}",
+            parsed.diagnostics
+        );
+        let module = parsed.module.unwrap();
+        let [Stmt::Expr(expr)] = module.root.items.as_slice() else {
+            panic!("{syntax}: {:?}", module.root);
+        };
+        let [PrefixItem::Intrinsic(intrinsic, _)] = expr.items.as_slice() else {
+            panic!("{syntax}: {:?}", expr.items);
+        };
+        assert_eq!(intrinsic.args.len(), count, "{syntax}");
+    }
+}
 
 fn check_literals(input: &str) {
     let file = FileId(7);

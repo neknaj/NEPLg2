@@ -45,31 +45,12 @@ assert.match(
     /SelfhostParserDiagnosticCode::LegacySyntaxToken:[\s\S]*"parser\.syntax\.legacy_token"/,
     "legacy syntax diagnostic must have a stable reporter code",
 );
-assert.match(
-    parser,
-    /pub enum SelfhostParserTokenAction:[\s\S]*LegacySyntax[\s\S]*Regular/,
-    "parser loop action enum must distinguish legacy syntax tokens from ordinary regular tokens",
-);
-assert.match(
-    functionBlock(parser, "selfhost_parser_token_role"),
-    /TokenKind::LParen:\s*\n\s*SelfhostParserTokenRole::LegacySyntaxToken[\s\S]*TokenKind::RParen:\s*\n\s*SelfhostParserTokenRole::LegacySyntaxToken[\s\S]*TokenKind::LAngle:\s*\n\s*SelfhostParserTokenRole::LegacySyntaxToken[\s\S]*TokenKind::RAngle:\s*\n\s*SelfhostParserTokenRole::LegacySyntaxToken/,
-    "parentheses and angle brackets must be classified as legacy syntax by the current NEPLg2.1 parser boundary",
-);
-assert.match(
-    functionBlock(parser, "selfhost_parser_token_role_action"),
-    /SelfhostParserTokenRole::LegacySyntaxToken:\s*\n\s*SelfhostParserTokenAction::LegacySyntax/,
-    "legacy syntax roles must project to the parser loop legacy diagnostic action",
-);
-assert.match(
-    functionBlock(parser, "selfhost_parse_module_loop"),
-    /SelfhostParserTokenAction::LegacySyntax:[\s\S]*selfhost_parser_legacy_angle_is_declaration_header\s+tokens\s+idx[\s\S]*selfhost_parser_legacy_syntax_token_error\s+&token\s+ast/,
-    "module parser loop must admit declaration generic binders and diagnose other legacy syntax",
-);
-assert.match(
-    functionBlock(token, "selfhost_token_is_expr_start"),
-    /TokenKind::LParen:\s*\n\s*false[\s\S]*TokenKind::Percent:\s*\n\s*true/,
-    "current expression start classification must keep % annotations and reject parenthesized grouping",
-);
+// 括弧の妥当性は test_selfhost_delimiter_parity.cts と neplg2_parser.n.md で実行検査する。
+const starts = functionBlock(token, "selfhost_token_is_expr_start");
+for (const [kind, valid] of [["LParen", true], ["RParen", false], ["DirIntrinsic", true], ["Percent", true]]) {
+    const cases = new RegExp(`TokenKind::${kind}:\\s*(true|false)`);
+    assert.equal(cases.exec(starts)?.[1], String(valid), `unexpected expression start classification for ${kind}`);
+}
 assert.doesNotMatch(
     ast,
     /\bGenericParams\b/,
@@ -89,21 +70,6 @@ assert.match(
     parser,
     /pub enum SelfhostParserPrefixRangeTokenRole:[\s\S]*TypeAnnotationMarker[\s\S]*LambdaMarker[\s\S]*HeaderTerminator/,
     "module parser must classify tokens for prefix range extraction with a typed role enum",
-);
-assert.match(
-    functionBlock(parser, "selfhost_parser_header_type_annotation_range"),
-    /selfhost_parser_type_annotation_range_loop\s+tokens\s+n\s+add\s+decl_idx\s+1/,
-    "module parser must expose a dedicated % type annotation range boundary",
-);
-assert.match(
-    functionBlock(parser, "selfhost_parser_header_lambda_range"),
-    /selfhost_parser_lambda_header_range_loop\s+tokens\s+n\s+add\s+decl_idx\s+1/,
-    "module parser must expose a dedicated lambda header range boundary",
-);
-assert.match(
-    functionBlock(parser, "selfhost_parser_token_role_declaration_head_kind"),
-    /SelfhostParserTokenRole::LegacySyntaxToken:\s*\n\s*none/,
-    "declaration head projection must not promote legacy angle syntax to typed evidence",
 );
 assert.match(
     parserFixture,

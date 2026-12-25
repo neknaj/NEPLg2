@@ -118,20 +118,30 @@ fn main %impure fn void i32 \void:
             checks_exit_code shown
 ```
 
-## rejects_non_expression_start_and_legacy_grouping_token
+## グループと組み込み命令の範囲を保ち、範囲外の閉じ括弧を拒否する
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
 stdout: mlstr:
-    ##: Checked [ok,ok]
+    ##: Checked [ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok]
     ##: [0] ok
     ##: [1] ok
+    ##: [2] ok
+    ##: [3] ok
+    ##: [4] ok
+    ##: [5] ok
+    ##: [6] ok
+    ##: [7] ok
+    ##: [8] ok
+    ##: [9] ok
+    ##: [10] ok
 ```neplg2
 #entry main
 #target std
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "core/math" as *
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
@@ -158,11 +168,42 @@ fn check_source_error %impure fn str impure fn i32 impure fn i32 impure fn Selfh
         Result::Err _diag:
             Result::Err "lex failed"
 
+fn check_range %impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn SelfhostExprPrefixItemKind impure fn i32 impure fn i32 impure fn i32 impure fn i32 Result unit str \source\n\span_end\index\length\kind\first\width\start\after:
+    match lex_all source:
+        Result::Err _diag: Result::Err "lex failed"
+        Result::Ok tokens:
+            let range %SelfhostSyntaxRange selfhost_syntax_range_new_unchecked 0 n source_span_new_unchecked 0 0 span_end
+            match selfhost_expr_prefix_list_from_syntax_range &tokens range:
+                Result::Err _err:
+                    v::free tokens
+                    Result::Err "prefix build failed"
+                Result::Ok list:
+                    let size selfhost_expr_prefix_list_len &list
+                    let item selfhost_expr_prefix_list_get &list index
+                    selfhost_expr_prefix_list_free list
+                    v::free tokens
+                    match item:
+                        Option::None: Result::Err "missing item"
+                        Option::Some value:
+                            let shape and eq size length selfhost_expr_prefix_item_kind_eq value.kind kind
+                            let indices and eq value.token_index first eq value.token_count width
+                            let span and eq value.span.start start eq value.span.end after
+                            if and shape and indices span Result::Ok unit Result::Err "unexpected prefix range"
+
 fn main %impure fn void i32 \void:
     let checks0 checks_new
     let checks1 checks_push checks0 check_source_error "void" 1 4 SelfhostExprPrefixBuildErrorKind::MissingExpressionStart
-    let checks2 checks_push checks1 check_source_error "add (1)" 4 7 SelfhostExprPrefixBuildErrorKind::InvalidToken
-    let shown checks_print_report checks2
+    let checks2 checks_push checks1 check_source_error "add )" 2 5 SelfhostExprPrefixBuildErrorKind::InvalidToken
+    let checks3 checks_push checks2 check_source_error "add (1)" 3 7 SelfhostExprPrefixBuildErrorKind::InvalidToken
+    let checks4 checks_push checks3 check_range "add (1)" 4 7 1 2 SelfhostExprPrefixItemKind::Group 1 3 4 7
+    let checks5 checks_push checks4 check_range "add (mul 2 3) 4" 7 15 1 3 SelfhostExprPrefixItemKind::Group 1 5 4 13
+    let checks6 checks_push checks5 check_range "add (mul 2 3) 4" 7 15 2 3 SelfhostExprPrefixItemKind::IntLiteral 6 1 14 15
+    let checks7 checks_push checks6 check_range "()" 2 2 0 1 SelfhostExprPrefixItemKind::UnitValue 0 2 0 2
+    let checks8 checks_push checks7 check_range "#intrinsic \"unreachable\" <> ()" 6 30 0 1 SelfhostExprPrefixItemKind::Intrinsic 0 6 0 30
+    let checks9 checks_push checks8 check_range "#intrinsic \"store\" <i32> (16, (add 1 2))" 14 40 0 1 SelfhostExprPrefixItemKind::Intrinsic 0 14 0 40
+    let checks10 checks_push checks9 check_source_error "(1, 2)" 5 6 SelfhostExprPrefixBuildErrorKind::InvalidToken
+    let checks11 checks_push checks10 check_source_error "#intrinsic \"unreachable\" <> ()" 5 30 SelfhostExprPrefixBuildErrorKind::InvalidToken
+    let shown checks_print_report checks11
     checks_exit_code shown
 ```
 

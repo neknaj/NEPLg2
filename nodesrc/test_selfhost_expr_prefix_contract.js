@@ -35,11 +35,6 @@ function topLevelBlock(src, kind, name) {
 
 assert.match(
     source,
-    /# prefix_expr[\s\S]*call boundary を決めません[\s\S]*`SelfhostExprPrefixList` は HIR ではありません[\s\S]*計算量/,
-    "prefix expression module must document its parser/checker boundary, non-HIR contract, and complexity",
-);
-assert.match(
-    source,
     /pub enum SelfhostExprPrefixItemKind:[\s\S]*TypeAnnotationMarker[\s\S]*FunctionTypeMarker[\s\S]*AtMarker[\s\S]*NamedValue[\s\S]*IntLiteral[\s\S]*BlockMarker/,
     "expression prefix item kind enum must preserve the roles needed by later call reduction",
 );
@@ -78,11 +73,6 @@ for (const [token, role] of [
 }
 
 assert.match(
-    source,
-    /負数 literal[\s\S]*`MinusMarker` と数値 literal item の 2 item として保持/,
-    "negative numeric literals must stay as MinusMarker plus numeric item at the prefix-input boundary",
-);
-assert.match(
     exprStartSource,
     /TokenKind::Minus:\s*\n\s*true/,
     "minus must be an expression start so negative literals reach prefix input construction",
@@ -92,11 +82,8 @@ assert.match(
     /TokenKind::Minus:\s*\n\s*some SelfhostExprPrefixItemKind::MinusMarker/,
     "minus must map to a dedicated prefix marker instead of a named value or signed literal",
 );
-assert.match(
-    source,
-    /selfhost_expr_prefix_list_from_range_loop[\s\S]*selfhost_expr_prefix_item_from_token token idx[\s\S]*selfhost_expr_prefix_list_push_and_continue tokens add idx 1 end out item/,
-    "prefix builder must consume one raw token per item and leave negative literal consume-width to the checker",
-);
+const item = topLevelBlock(source, "struct", "SelfhostExprPrefixItem");
+assert.match(item, /token_count %i32/, "prefix items must preserve the token extent of a group");
 assert.doesNotMatch(
     source,
     /selfhost_expr_prefix_negative_literal_kind|selfhost_expr_prefix_negative_literal_item|add idx 2/,

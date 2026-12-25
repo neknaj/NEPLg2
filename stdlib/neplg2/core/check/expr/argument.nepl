@@ -831,7 +831,7 @@ fn selfhost_expr_argument_range_from_prefix %fn &SelfhostExprPrefixList fn i32 f
         Option::Some first_item:
             match selfhost_expr_prefix_list_get prefix sub item_count 1:
                 Option::Some last_item:
-                    let token_count %i32 add sub last_item.token_index first_item.token_index 1
+                    let token_count %i32 add sub last_item.token_index first_item.token_index last_item.token_count
                     let span %SelfhostSourceSpan source_span_new_unchecked first_item.span.file_id first_item.span.start last_item.span.end
                     Result::Ok selfhost_syntax_range_new_unchecked first_item.token_index token_count span
                 Option::None:

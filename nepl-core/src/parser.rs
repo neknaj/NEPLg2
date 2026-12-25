@@ -2123,17 +2123,36 @@ impl Parser {
         let mut elems = Vec::new();
         let mut saw_comma = false;
         loop {
-            let elem = self.parse_prefix_expr_until_tuple_delim()?;
-            elems.push(elem);
-            if self.consume_if(&TokenKind::Comma) {
-                saw_comma = true;
-                if self.check(&TokenKind::RParen) {
-                    let sp = self.peek_span().unwrap_or_else(Span::dummy);
-                    self.push_error_with_code(
+            let missing = self.check(&TokenKind::Comma);
+            if missing {
+                let span = self.peek_span().unwrap_or(lp_span);
+                self.diagnostics.push(
+                    self.error_with_code(
                         DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
-                        "trailing comma is not allowed in parenthesized expression",
-                        sp,
-                    );
+                        "missing expression before ','",
+                        span,
+                    )
+                    .with_help("supply the missing expression or remove this comma"),
+                );
+            } else {
+                elems.push(self.parse_prefix_expr_until_tuple_delim()?);
+            }
+            if self.consume_if(&TokenKind::Comma) {
+                saw_comma |= !missing;
+                if self.check(&TokenKind::RParen) {
+                    if !missing {
+                        let sp = self.peek_span().unwrap_or_else(Span::dummy);
+                        self.diagnostics.push(
+                            self.error_with_code(
+                                DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
+                                "missing expression after ','",
+                                sp,
+                            )
+                            .with_help(
+                                "supply an expression before ')' or remove the trailing comma",
+                            ),
+                        );
+                    }
                     let rp = self.next().unwrap().span;
                     let span = lp_span.join(rp).unwrap_or(lp_span);
                     return Some((elems, span, saw_comma));

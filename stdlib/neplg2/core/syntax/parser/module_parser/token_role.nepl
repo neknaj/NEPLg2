@@ -14,7 +14,6 @@ pub enum SelfhostParserTokenRole:
     SkipToken
     IndentToken
     DedentToken
-    LegacySyntaxToken
     RegularToken
     DeclarationNameHead
     DeclarationTypeLabelHead
@@ -72,15 +71,15 @@ pub fn selfhost_parser_token_role %fn TokenKind SelfhostParserTokenRole \kind:
         TokenKind::Pipe:
             SelfhostParserTokenRole::RegularToken
         TokenKind::LParen:
-            SelfhostParserTokenRole::LegacySyntaxToken
+            SelfhostParserTokenRole::RegularToken
         TokenKind::RParen:
-            SelfhostParserTokenRole::LegacySyntaxToken
+            SelfhostParserTokenRole::RegularToken
         TokenKind::Comma:
             SelfhostParserTokenRole::RegularToken
         TokenKind::LAngle:
-            SelfhostParserTokenRole::LegacySyntaxToken
+            SelfhostParserTokenRole::RegularToken
         TokenKind::RAngle:
-            SelfhostParserTokenRole::LegacySyntaxToken
+            SelfhostParserTokenRole::RegularToken
         TokenKind::Percent:
             SelfhostParserTokenRole::RegularToken
         TokenKind::Backslash:
@@ -221,8 +220,6 @@ pub fn selfhost_parser_token_role_action %fn SelfhostParserTokenRole SelfhostPar
             SelfhostParserTokenAction::Indent
         SelfhostParserTokenRole::DedentToken:
             SelfhostParserTokenAction::Dedent
-        SelfhostParserTokenRole::LegacySyntaxToken:
-            SelfhostParserTokenAction::LegacySyntax
         SelfhostParserTokenRole::WasmBlockDirective:
             SelfhostParserTokenAction::DirWasm
         SelfhostParserTokenRole::LlvmIrBlockDirective:
@@ -291,8 +288,6 @@ pub fn selfhost_parser_token_role_item_kind %fn SelfhostParserTokenRole Option S
             none
         SelfhostParserTokenRole::DedentToken:
             none
-        SelfhostParserTokenRole::LegacySyntaxToken:
-            none
         SelfhostParserTokenRole::RegularToken:
             none
         SelfhostParserTokenRole::DeclarationNameHead:
@@ -360,8 +355,6 @@ pub fn selfhost_parser_token_role_declaration_head_kind %fn SelfhostParserTokenR
         SelfhostParserTokenRole::IndentToken:
             none
         SelfhostParserTokenRole::DedentToken:
-            none
-        SelfhostParserTokenRole::LegacySyntaxToken:
             none
         SelfhostParserTokenRole::RegularToken:
             none

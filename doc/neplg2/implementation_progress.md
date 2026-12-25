@@ -112,10 +112,10 @@
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
 | F01 | 一部対応 | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | `ffafb68eb`。[nodesrc/test_selfhost_lexer_rust_parity.js](../../nodesrc/test_selfhost_lexer_rust_parity.js) で 3 例 80 トークンが一致した。無効なエスケープに対する診断を照合する。 |
-| F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | pipe_overload.n.md と type_wildcards.n.md の 18 例で 4 例を誤って拒否し 6 例を誤って受理した。[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例では 7 例を誤って拒否し 2 例を誤って受理した。選んだ定義と実行結果は未照合である。 |
-| F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) の 14 例で 8 例の判定が異なる。正しい第 1 例と拒否すべき 7 例を調べる。 |
-| F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例中、循環、可変変数依存、移動後の再利用の 3 例を誤って受理した。 |
-| F05 | 一部対応 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | [借用の共通入力](../../tests/compiler/borrow_loop.n.md)など 4 ファイルの 44 例に対し、セルフホスト版の `compiler_check` は受理すべき 16 例を受理し、拒否すべき 28 例も受理した。診断位置と生成コードの比較が残る。 [フィールドの操作](field_access.md)の共通入力 70 例では、セルフホスト版が 37 例を誤って受理し、組み込み命令を直接使う 1 例を誤って拒否した。 [線型値の共通入力](../../tests/compiler/linear.n.md) 53 例では誤受理 30 例、誤拒否 5 例を確認した。 |
+| F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | [括弧の共通入力](../../nodesrc/test_selfhost_delimiter_parity.cts) 19 例と[引数の検査](../../tests/stdlib/neplg2_grouped_argument.n.md) 9 例が期待と一致した。`compiler_check` は前置式と型ワイルドカードの 18 例中 8 例、[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例中 6 例を誤って受理した。定義の選択と実行結果の照合が残る。 |
+| F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [局所関数](../../tests/compiler/nested_generics.n.md)の 14 例で、セルフホスト版は第 2、3、4、8、10〜13 例を誤って受理した。型パラメータと自由変数の参照先を照合する。 |
+| F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [名前の有効範囲と初期化順序](../../tests/compiler/shadowing.n.md)の 33 例で、セルフホスト版は 8 例を誤って受理し、`fn noshadow f` を含む第 21 例を誤って拒否した。 |
+| F05 | 一部対応 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | セルフホスト版の `compiler_check` は[借用](../../tests/compiler/borrow_loop.n.md)の 44 例中 28 例、[フィールドの操作](field_access.md)の 70 例中 39 例を誤って受理した。[線型値](../../tests/compiler/linear.n.md)の 53 例では誤受理 31 例、誤拒否 1 例を確認した。診断位置と生成コードの比較が残る。 |
 
 ### G　エディタと検査基盤
 

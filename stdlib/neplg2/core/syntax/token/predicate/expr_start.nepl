@@ -21,7 +21,7 @@ pub fn selfhost_token_is_expr_start %fn SelfhostToken bool \token:
         TokenKind::Pipe:
             false
         TokenKind::LParen:
-            false
+            true
         TokenKind::RParen:
             false
         TokenKind::Comma:
@@ -135,7 +135,7 @@ pub fn selfhost_token_is_expr_start %fn SelfhostToken bool \token:
         TokenKind::DirExtern:
             false
         TokenKind::DirIntrinsic:
-            false
+            true
         TokenKind::DirPrelude:
             false
         TokenKind::DirNoPrelude:

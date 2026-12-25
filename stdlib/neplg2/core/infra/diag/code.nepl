@@ -75,6 +75,9 @@ pub enum SelfhostParserDiagnosticCode:
     RawBlockUnclosed
     InvalidDedent
     LegacySyntaxToken
+    UnclosedDelimiter
+    UnexpectedDelimiter
+    IntrinsicSyntax
     TokenIndex
     OutOfMemory
     ImportAliasExpected
@@ -192,6 +195,12 @@ pub fn selfhost_parser_diag_code_name %fn SelfhostParserDiagnosticCode str \code
             "parser.indent.invalid_dedent"
         SelfhostParserDiagnosticCode::LegacySyntaxToken:
             "parser.syntax.legacy_token"
+        SelfhostParserDiagnosticCode::UnclosedDelimiter:
+            "parser.syntax.unclosed_delimiter"
+        SelfhostParserDiagnosticCode::UnexpectedDelimiter:
+            "parser.syntax.unexpected_delimiter"
+        SelfhostParserDiagnosticCode::IntrinsicSyntax:
+            "parser.syntax.intrinsic"
         SelfhostParserDiagnosticCode::TokenIndex:
             "parser.token.index_unavailable"
         SelfhostParserDiagnosticCode::OutOfMemory:

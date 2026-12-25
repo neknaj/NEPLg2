@@ -1229,28 +1229,50 @@ fn selfhost_call_reduce_nested_named_candidates_with_source %impure fn &Vec Self
                             selfhost_checked_expr_tree_free checked_tree
                             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant head.span
 
-//: selfhost_call_reduce_argument_match_at_with_source_or_nested: item を direct argument または nested call として[検査/けんさ]する
-//:
-//: [目的/もくてき]:
-//: - prefix item が named value の場合だけ callable candidate を収集し、nested direct call として扱えるかを判定します。
-//: - named value 以外、または callable candidate がない named value は、通常の direct argument reducer へ渡します。
-//:
-//: [契約/けいやく]:
-//: - candidate 収集が失敗した場合は、arena owner を閉じたうえで candidate collect error を call reduction error へ写像します。
-//: - `item_index` が prefix 範囲外なら internal invariant として fail-closed します。
-//: - nested/direct の選択は source token と signature table に基づきます。複数候補は、`boundary` が要求する消費幅と expected type が borrowed matcher で一意に確認できる場合だけ選択します。
-//: - `OuterContinuation` は source-backed nested argument の一般 overload boundary です。`FinalRange` は pipe left など、範囲全体が1値にならなければならない境界です。どちらも候補ごとの source-backed owner reducer を投機実行しません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(owned_match)`: item 位置から始まる 1 実引数が検査済みです。
-//: - `Err(error)`: 候補収集失敗、曖昧候補、範囲外、または委譲先 reducer の失敗です。
-//:
-//: [計算量/けいさんりょう]:
-//: - named value では candidate 収集コストに加えて nested/direct reducer のコストがかかります。複数 nested 候補では、`FinalRange` は O(c * p)、`OuterContinuation` は O(c * (p + r)) の borrowed probe を行います。named value 以外では direct reducer のコストだけです。
+//: [括弧/かっこ]の[内側/うちがわ]を[独立/どくりつ]した[範囲/はんい]として[検査/けんさ]する。
+//: [外側/そとがわ]の[仮引数/かりひきすう]から[期待/きたい]される[型/かた]を[渡/わた]し、[全/すべ]ての[要素/ようそ]を[消費/しょうひ]する[候補/こうほ]を[選/えら]ぶ。
+//: [検査/けんさ][済/ず]みの[値/あたい]と[型/かた]を[保/たも]ち、[外側/そとがわ]の[引数/ひきすう][位置/いち]を[一/ひと]つ[進/すす]める。
+fn check_grouped_argument %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem Result SelfhostCallReduceArgumentMatchState SelfhostCallReduceError \tokens\source\arena\checked_tree\scope\value_types\signatures\candidate\param_count\param_idx\index\expected\item:
+    let range selfhost_expr_group_range tokens item
+    match selfhost_expr_prefix_list_from_syntax_range tokens range:
+        Result::Err error:
+            selfhost_type_arena_free arena
+            selfhost_checked_expr_tree_free checked_tree
+            match error.kind:
+                SelfhostExprPrefixBuildErrorKind::OutOfMemory:
+                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory error.span
+                _:
+                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem error.span
+        Result::Ok inner:
+            let n selfhost_expr_prefix_list_len &inner
+            let reduced selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree &inner scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange candidate param_count param_idx 0 n expected item
+            selfhost_expr_prefix_list_free inner
+            match reduced:
+                Result::Err error: Result::Err error
+                Result::Ok state:
+                    let consumed %SelfhostExprArgumentMatch field::get state "match_value"
+                    let value %SelfhostCheckedArgument field::get state "checked_argument"
+                    let next_arena %SelfhostTypeArena field::get state "arena"
+                    let next_tree %SelfhostCheckedExprTree field::get state "checked_tree"
+                    if:
+                        eq consumed.next_index n
+                        then:
+                            let next add index 1
+                            let argument selfhost_checked_argument_new value.kind index next value.value_type item.span
+                            Result::Ok selfhost_call_reduce_argument_match_state_new next_arena next_tree selfhost_expr_argument_match_new next argument
+                        else:
+                            selfhost_type_arena_free next_arena
+                            selfhost_checked_expr_tree_free next_tree
+                            Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadNoCandidate item.span
+
+//: [引数/ひきすう]が[括弧/かっこ]で[囲/かこ]まれていれば、[閉/と]じ[括弧/かっこ]を[境界/きょうかい]として[検査/けんさ]する。
+//: [名前/なまえ]で[始/はじ]まる[場合/ばあい]は[関数/かんすう]の[候補/こうほ]を[収集/しゅうしゅう]し、[型/かた]と[残/のこ]りの[引数/ひきすう]で[選択/せんたく]する。
 fn selfhost_call_reduce_argument_match_at_with_source_or_nested %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostNestedArgumentBoundary impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem Result SelfhostCallReduceArgumentMatchState SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\boundary\outer_candidate\outer_param_count\outer_param_idx\item_index\item_count\expected_type\head:
     match selfhost_expr_prefix_list_get prefix item_index:
         Option::Some item:
             match item.kind:
+                SelfhostExprPrefixItemKind::Group:
+                    check_grouped_argument tokens source arena checked_tree scope value_types signatures outer_candidate outer_param_count outer_param_idx item_index expected_type item
                 SelfhostExprPrefixItemKind::NamedValue:
                     match selfhost_callable_candidates_collect_for_head_item source tokens item scope signatures:
                         Result::Ok nested_candidates:
@@ -2097,7 +2119,7 @@ fn selfhost_call_reduce_pipe_rhs_range_from_prefix %fn &SelfhostExprPrefixList f
         Option::Some first_item:
             match selfhost_expr_prefix_list_get prefix sub item_count 1:
                 Option::Some last_item:
-                    let token_count %i32 add sub last_item.token_index first_item.token_index 1
+                    let token_count %i32 add sub last_item.token_index first_item.token_index last_item.token_count
                     let span %SelfhostSourceSpan source_span_new_unchecked first_item.span.file_id first_item.span.start last_item.span.end
                     Result::Ok selfhost_syntax_range_new_unchecked first_item.token_index token_count span
                 Option::None:

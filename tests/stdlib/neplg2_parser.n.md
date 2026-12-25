@@ -197,12 +197,12 @@ fn main %impure fn void i32 \void:
             checks_exit_code shown
 ```
 
-## rejects_legacy_grouping_and_angle_syntax
+## 式と型のグループ化、宣言の型パラメータ、組み込み命令の括弧を区別する
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
 stdout: mlstr:
-    ##: Checked [ok,ok,ok,ok,ok,ok,ok,ok,ok,ok]
+    ##: Checked [ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok]
     ##: [0] ok
     ##: [1] ok
     ##: [2] ok
@@ -213,6 +213,25 @@ stdout: mlstr:
     ##: [7] ok
     ##: [8] ok
     ##: [9] ok
+    ##: [10] ok
+    ##: [11] ok
+    ##: [12] ok
+    ##: [13] ok
+    ##: [14] ok
+    ##: [15] ok
+    ##: [16] ok
+    ##: [17] ok
+    ##: [18] ok
+    ##: [19] ok
+    ##: [20] ok
+    ##: [21] ok
+    ##: [22] ok
+    ##: [23] ok
+    ##: [24] ok
+    ##: [25] ok
+    ##: [26] ok
+    ##: [27] ok
+    ##: [28] ok
 ```neplg2
 #entry main
 #target std
@@ -241,9 +260,9 @@ fn expect_parse_err_code_span %impure fn Result SelfhostModuleAst SelfhostDiagno
                                 then:
                                     Result::Ok unit
                                 else:
-                                    Result::Err "legacy diagnostic primary label span mismatch"
+                                    Result::Err "parser diagnostic primary label span mismatch"
                         Option::None:
-                            Result::Err "expected legacy diagnostic primary label"
+                            Result::Err "expected parser diagnostic primary label"
                 Result::Err e:
                     Result::Err e
         Result::Ok ast:
@@ -262,8 +281,8 @@ fn main %impure fn void i32 \void:
     let checks0 checks_new
     let legacy_angle %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "fn add <(i32,i32)->i32> (a,b):\n    add a b\n"
     let checks1 checks_push checks0 expect_parse_err_code_span legacy_angle "parser.syntax.legacy_token" 7 8
-    let legacy_grouping %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "fn main %fn void i32 \\void:\n    (add 1 2)\n"
-    let checks2 checks_push checks1 expect_parse_err_code_span legacy_grouping "parser.syntax.legacy_token" 32 33
+    let grouping %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "fn main %fn void i32 \\void:\n    (add 1 2)\n"
+    let checks2 checks_push checks1 expect_parse_ok grouping
     let bounded_fn %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "fn clone_add <.T: Clone & HashKey> %fn .T .T \\x:\n    x\n"
     let checks3 checks_push checks2 expect_parse_ok bounded_fn
     let bounded_struct %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "struct Box<.T: Clone>:\n    value .T\n"
@@ -280,7 +299,90 @@ fn main %impure fn void i32 \void:
     let checks9 checks_push checks8 expect_parse_err_code_span unmatched_open "parser.syntax.legacy_token" 7 8
     let unmatched_close %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "fn add >:\n"
     let checks10 checks_push checks9 expect_parse_err_code_span unmatched_close "parser.syntax.legacy_token" 7 8
-    let shown checks_print_report checks10
+    let intrinsic_empty %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "#intrinsic \"unreachable\" <> ()\n"
+    let checks11 checks_push checks10 expect_parse_ok intrinsic_empty
+    let intrinsic_types %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "#intrinsic \"store\" <i32> (16, (add 1 2))\n"
+    let checks12 checks_push checks11 expect_parse_ok intrinsic_types
+    let intrinsic_no_types %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "#intrinsic \"unreachable\" ()\n"
+    let checks13 checks_push checks12 expect_parse_ok intrinsic_no_types
+    let grouped_type %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "fn apply %fn (fn i32 i32) (fn i32 i32) \\f:\n    f\n"
+    let checks14 checks_push checks13 expect_parse_ok grouped_type
+    let nested_groups %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "add (sub (add 4 3) 2) (mul 2 3)\n"
+    let checks15 checks_push checks14 expect_parse_ok nested_groups
+    let grouped_hole %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "let xs %Vec (.) unwrap_ok new\n"
+    let checks16 checks_push checks15 expect_parse_ok grouped_hole
+    let string_with_delimiters %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "print \"(,<>\"\n"
+    let checks17 checks_push checks16 expect_parse_ok string_with_delimiters
+    let call_types %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "add<i32> 1 2\n"
+    let checks18 checks_push checks17 expect_parse_err_code_span call_types "parser.syntax.legacy_token" 3 4
+    let call_binder %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "let xs<.T> new\n"
+    let checks19 checks_push checks18 expect_parse_err_code_span call_binder "parser.syntax.legacy_token" 6 7
+    let group_missing %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "add (sub 2 1\n"
+    let checks20 checks_push checks19 expect_parse_err_code_span group_missing "parser.syntax.unclosed_delimiter" 4 5
+    let group_extra %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "add 1 2)\n"
+    let checks21 checks_push checks20 expect_parse_err_code_span group_extra "parser.syntax.unexpected_delimiter" 7 8
+    let tuple_pair %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "(1, 2)\n"
+    let checks22 checks_push checks21 expect_parse_err_code_span tuple_pair "parser.syntax.legacy_token" 2 3
+    let intrinsic_trailing %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "#intrinsic \"store\" <i32> (1,)\n"
+    let checks23 checks_push checks22 expect_parse_err_code_span intrinsic_trailing "parser.syntax.unexpected_delimiter" 28 29
+    let intrinsic_missing_type_close %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "#intrinsic \"load\" <i32 (1)\n"
+    let checks24 checks_push checks23 expect_parse_err_code_span intrinsic_missing_type_close "parser.syntax.unclosed_delimiter" 18 19
+    let intrinsic_missing_args %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "#intrinsic \"load\" <i32> 16\n"
+    let checks25 checks_push checks24 expect_parse_err_code_span intrinsic_missing_args "parser.syntax.intrinsic" 24 26
+    let intrinsic_missing_name %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "#intrinsic load (1)\n"
+    let checks26 checks_push checks25 expect_parse_err_code_span intrinsic_missing_name "parser.syntax.intrinsic" 11 15
+    let nested_call_types %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "add (id<i32> 1) 2\n"
+    let checks27 checks_push checks26 expect_parse_err_code_span nested_call_types "parser.syntax.legacy_token" 7 8
+    let nested_tuple %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "#intrinsic \"store\" <i32> (1,(2,3))\n"
+    let checks28 checks_push checks27 expect_parse_err_code_span nested_tuple "parser.syntax.legacy_token" 30 31
+    let many_separators %Result SelfhostModuleAst SelfhostDiagnostic selfhost_parse_module_source "#intrinsic \"store\" <i32> (1,,3)\n"
+    let checks29 checks_push checks28 expect_parse_err_code_span many_separators "parser.syntax.unexpected_delimiter" 28 29
+    let shown checks_print_report checks29
+    checks_exit_code shown
+```
+
+## 型制約のコロンと型式の括弧を越えて仮引数と関数本体の範囲を特定する
+
+neplg2:test[stdio, normalize_newlines]
+exit_code: 0
+stdout: mlstr:
+    ##: Checked [ok,ok,ok,ok]
+    ##: [0] ok
+    ##: [1] ok
+    ##: [2] ok
+    ##: [3] ok
+```neplg2
+#entry main
+#target std
+#indent 4
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/parser/module_parser" as *
+#import "std/test" as *
+
+fn check_extent %fn SelfhostSyntaxRange fn i32 fn i32 fn i32 fn i32 Result unit str \syntax\first\count\start\end:
+    match syntax:
+        SelfhostSyntaxRange::Empty: Result::Err "missing syntax range"
+        SelfhostSyntaxRange::Range range:
+            let tokens and eq range.first_token first eq range.token_count count
+            let span and eq range.span.start start eq range.span.end end
+            if and tokens span Result::Ok unit Result::Err "unexpected syntax range"
+
+fn main %impure fn void i32 \void:
+    let source "fn apply <.T: Clone> %fn (fn .T .T) fn .T .T \\f\\x:\n    f x\n"
+    let ast unwrap_ok selfhost_parse_module_source source
+    let item unwrap selfhost_module_ast_get &ast 0
+    let header unwrap item.declaration
+    let body unwrap item.declaration_body
+    let checks0 checks_new
+    let checks1 checks_push checks0 check_extent header.type_annotation 8 14 21 44
+    let checks2 checks_push checks1 check_extent header.lambda_header 22 4 45 49
+    let checks3 checks_push checks2 check_extent body.envelope 29 3 55 58
+    let checks4 checks_push checks3 check_extent body.first_expression 29 2 55 58
+    selfhost_module_ast_free ast
+    let shown checks_print_report checks4
     checks_exit_code shown
 ```
 

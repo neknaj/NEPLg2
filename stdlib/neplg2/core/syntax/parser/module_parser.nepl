@@ -47,6 +47,7 @@ pub #import "./module_parser/token_role_header" as *
 pub #import "./module_parser/action" as *
 pub #import "./module_parser/diagnostic" as *
 pub #import "./module_parser/header_boundary" as *
+pub #import "./module_parser/delimiter" as *
 pub #import "./module_parser/item_kind" as *
 pub #import "./module_parser/prefix_range" as *
 pub #import "./module_parser/body_range" as *

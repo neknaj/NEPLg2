@@ -252,7 +252,9 @@ lexer は offside rule と directive を最初の authority として扱う。
 
 `void` は lexer で reserved keyword として分類する。通常 identifier として束縛しない。
 
-旧 angle type syntax や旧 grouping token は、移行診断のために token として保持してもよい。ただし、NEPLg2.1 parser の正規 grammar では使わない。
+[構文移行計画](neplg21_syntax_migration_plan.md)では、型注釈を `%` で始め、関数の仮引数を `\` で導入する。丸括弧は式と型式のグループ化に用いる。`(1, 2)` のようにグループにコンマを置く旧タプル記法は拒否する。タプルの構築には `Tuple:` を用いる。
+
+[区切り記号の解析](../../stdlib/neplg2/core/syntax/delimiter.nepl)は、`#intrinsic` の直後に文字列の命令名を要求する。命令名に続く型引数の山括弧は省略できる。値引数を囲む丸括弧は必須である。`()` は引数なし、`(())` は unit 値一つを表す。`#intrinsic "store" <i32> (16,,1)` では、両処理系が二つ目のコンマを指摘する。[共通の入力](../../nodesrc/test_selfhost_delimiter_parity.cts)では、各処理系の受理と拒否をあらかじめ定めた期待値と比較する。
 
 ## Parser
 
@@ -282,7 +284,11 @@ ParsedType:
 
 `%T expr` は expected type boundary として保持する。runtime operation ではない。
 
-現行 self-host 実装では、`stdlib/neplg2/core/syntax/ast/prefix_expr.nepl` が `SelfhostExprPrefixList` を提供する。これは `SelfhostSyntaxRange` から作る pre-HIR の flat expression item list であり、`%` type annotation marker、lambda marker、`@` marker、literal、identifier、control form marker を token index と span 付きで保持する。`SelfhostExprPrefixList` は HIR ではなく、`SelfhostHirExprPayload::Call` のような解決済み call tree を作らない。body parser は `module_parser/body_range.nepl` で declaration body envelope と first expression segment を `SelfhostSyntaxRange` として切り出す。`parser/body_segmenter.nepl` は body envelope を top-level segment 列へ分解し、flat prefix expression にできる `ExpressionLine` と nested body を持つ `BlockIntro` を型で分ける。`BlockIntro.body` は recursive segmenter の入力であり、`SelfhostExprPrefixList` へ直接渡さない。
+[SelfhostExprPrefixList](../../stdlib/neplg2/core/syntax/ast/prefix_expr.nepl) は、各要素の先頭トークン、トークン数、ソース上の範囲を保持する。`add (mul 2 3) 4` の外側には三つの要素がある。第 2 要素の `Group` が占める範囲には丸括弧を含む五つのトークンがあり、`selfhost_expr_group_range` はその内側の三つを返す。`Intrinsic` も命令名、型引数、値引数を合わせて一つの要素を構成する。
+
+[引数の検査](../../stdlib/neplg2/core/check/expr/call_reduce.nepl)は、括弧内の式に仮引数の型を伝える。二引数関数の `add` に対して `add (add 1) 2 3` を渡すと、内側の `add` は閉じ括弧までに二つ目の引数を取得できない。`add (1 2) 3` では内側の式の末尾に `2` が残る。どちらも[呼び出しの検査](../../tests/stdlib/neplg2_grouped_argument.n.md)で拒否する。
+
+`selfhost_pipeline_check_loaded_root` はモジュールの項目と宣言の整合性を検査する。関数本体を式ごとに検査する処理は、上記の呼び出し検査から直接利用できる。モジュールの検査成功だけでは、呼び出し先の選択、型の一致、所有権の移動、計算結果の正しさを確認できない。
 
 `fn void T` は parser/type resolver boundary で `params = []` へ正規化する。`void` は result type、type argument、expression、parameter name として受理しない。
 
@@ -835,7 +841,7 @@ Performance acceptance:
 - `syntax/ast/prefix_expr.nepl` は `SelfhostSyntaxRange` から `SelfhostExprPrefixList` を作る。expression prefix list は `%` marker を保持し、call boundary、expected type、overload、generic、trait、partial application の判断は Type checker へ渡す。
 - `module_parser/body_range.nepl` は declaration body block の envelope と first expression segment を `SelfhostSyntaxRange` として保持する。複数式 body や nested block は envelope を後段 segmenter が扱い、`first_expression` は初期 call reduction 入力のための bounded expression range として使う。
 - `syntax/parser/body_segmenter.nepl` は body envelope を `ExpressionLine` / `BlockIntro` の typed segment list へ分解する。`ExpressionLine.head` は `SelfhostExprPrefixList` の入力候補であり、`BlockIntro.body` は nested body envelope として再帰的に segmenter へ渡す。
-- 旧 `()` grouping、angle type、generic postfix は正規 grammar から外し、必要なら migration diagnostic に限定する。
+- 式や型式のグループ化と、旧タプル記法や旧型注釈を区別する。通常の関数呼び出しに後置する型引数は移行診断の対象とする。
 
 Issue slice:
 
@@ -3836,7 +3842,7 @@ type parameterとtype constructorの予約名集合は同じ13個の純粋なstr
 Rust checkerは最初のexpectedなし検査が失敗した場合、arm variant patternのqualified nameからexpected enum typeを導出し、diagnostic/type contextのcheckpointをrollbackしてscrutineeを再検査する。selfhost側もexact import/export originからarm-derived expected typeを作り、候補ごとにTypeArenaとchecked treeをforkしてgeneric state、arity、source-backed argument、trailing block、result inference、root node追加を一つのtransactionとして再試行する。候補固有不一致はrollbackし、成功1件だけをcommit、0件は`OverloadNoCandidate`、複数成功は`OverloadAmbiguous`とする。checked Match tree、arm body型統一、payload bind、網羅性、HIR / Resource輸送は後続境界である。
 ### Match generic declaration origin と宣言全体 range
 
-module parser は通常式に残る旧 angle 構文を拒否する一方、enum / struct / trait / impl / function の宣言keyword境界へ直結し、`.Ident`から始まってnested trait applicationを含めangleが釣り合うgeneric binderだけをresolverが検証するtoken evidenceとして通す。boundのsemantic妥当性はmodule parserで先取りせず後段へ残す。宣言位置にあるだけのconcrete angle、signature後のbinder、unmatched angleは許可しない。header range の終端計算も同じ contextual 判定を使い、generic binder と末尾 colon を欠落させない。
+[宣言の解析](../../stdlib/neplg2/core/syntax/parser/module_parser/delimiter.nepl)では、関数名、構造体名、列挙型名、トレイト名、または `impl` の直後に置く型パラメータを識別する。例えば `fn apply <.T: Clone> %fn (fn .T .T) fn .T .T \f\x:` では、最初のコロンが型制約、二つ目が本体の開始を表す。型注釈、仮引数、本体の範囲を求めるときは、型パラメータの閉じ山括弧までを読み飛ばす。型制約を満たすかどうかは後段で判定する。
 
 enum surface の declaration range は header と body envelope を unchecked に連結せず、同一file originかつ単調なspanとしてchecked joinする。variant member lookupはこの宣言全体rangeへのcontainmentを検証し、header/body origin不一致をtyped errorとして拒否する。
 

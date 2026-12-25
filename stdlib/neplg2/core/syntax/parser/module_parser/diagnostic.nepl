@@ -1,5 +1,4 @@
 #indent 4
-#import "core/field" as field
 #import "core/result" as *
 #import "neplg2/core/infra/diag" as *
 #import "neplg2/core/infra/span" as *
@@ -7,11 +6,7 @@
 #import "neplg2/core/syntax/lexer" as *
 #import "neplg2/core/syntax/token" as *
 
-//: selfhost_parser_diag_at: token span に primary label を持つ error diagnostic を[作/つく]る
-pub fn selfhost_parser_diag_at %fn &SelfhostToken fn SelfhostParserDiagnosticCode fn str fn str SelfhostDiagnostic \token\code\message\label:
-    let span %SelfhostSourceSpan *field::get_ref token "span"
-    let diag %SelfhostDiagnostic selfhost_diag_error SelfhostDiagnosticCode::Parser code message
-    selfhost_diag_with_primary_label diag selfhost_diag_label_new span label
+pub #import "../../diagnostic" as *
 
 //: selfhost_parser_oom_diag: parser 内部 allocation failure を diagnostic にする
 pub fn selfhost_parser_oom_diag %fn void SelfhostDiagnostic \void:
@@ -58,15 +53,5 @@ pub fn selfhost_parser_unclosed_raw_block_end_error %impure fn SelfhostModuleAst
 //: selfhost_parser_invalid_dedent_error: top-level の余分な Dedent を報告する
 pub fn selfhost_parser_invalid_dedent_error %impure fn &SelfhostToken impure fn SelfhostModuleAst Result SelfhostModuleAst SelfhostDiagnostic \token\ast:
     let diag %SelfhostDiagnostic selfhost_parser_diag_at token SelfhostParserDiagnosticCode::InvalidDedent "dedent appeared when no parser block was open" "this dedent has no matching indent"
-    selfhost_module_ast_free ast
-    Result::Err diag
-
-//: selfhost_parser_legacy_syntax_token_error: 現行 NEPLg2.1 source では使わない旧構文 token を報告する
-//:
-//: [目的/もくてき]:
-//: - lexer は移行診断や raw 境界のために括弧・角括弧 token を保持します。
-//: - module parser は通常 source の authority なので、旧 grouping / angle type syntax を AST item stream へ渡さず typed diagnostic として停止します。
-pub fn selfhost_parser_legacy_syntax_token_error %impure fn &SelfhostToken impure fn SelfhostModuleAst Result SelfhostModuleAst SelfhostDiagnostic \token\ast:
-    let diag %SelfhostDiagnostic selfhost_parser_diag_at token SelfhostParserDiagnosticCode::LegacySyntaxToken "legacy parenthesis or angle-bracket syntax is not part of current NEPLg2.1 source" "use % prefix type syntax and backslash lambda parameters"
     selfhost_module_ast_free ast
     Result::Err diag

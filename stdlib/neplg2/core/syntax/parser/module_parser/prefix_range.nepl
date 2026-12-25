@@ -7,6 +7,7 @@
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/token" as *
+#import "./delimiter" as *
 pub #import "../range" as *
 
 //: SelfhostParserPrefixRangeTokenRole: declaration header 内の prefix range 抽出に必要な token [役割/やくわり]
@@ -33,7 +34,7 @@ impl Copy for SelfhostParserPrefixRangeTokenRole:
 //: [契約/けいやく]:
 //: - `Percent` は type annotation range の開始です。
 //: - `Backslash` は lambda header range の開始であり、type annotation range の終了境界にもなります。
-//: - newline / offside / colon / legacy grouping token は declaration header 内 range の終端として扱います。
+//: - [型式/かたしき]を[囲/かこ]む[丸括弧/まるかっこ]を[型/かた][注釈/ちゅうしゃく]の[範囲/はんい]に[含/ふく]める。
 fn selfhost_parser_prefix_range_token_role %fn TokenKind SelfhostParserPrefixRangeTokenRole \kind:
     match kind:
         TokenKind::Indent:
@@ -51,9 +52,9 @@ fn selfhost_parser_prefix_range_token_role %fn TokenKind SelfhostParserPrefixRan
         TokenKind::Pipe:
             SelfhostParserPrefixRangeTokenRole::Regular
         TokenKind::LParen:
-            SelfhostParserPrefixRangeTokenRole::HeaderTerminator
+            SelfhostParserPrefixRangeTokenRole::Regular
         TokenKind::RParen:
-            SelfhostParserPrefixRangeTokenRole::HeaderTerminator
+            SelfhostParserPrefixRangeTokenRole::Regular
         TokenKind::Comma:
             SelfhostParserPrefixRangeTokenRole::Regular
         TokenKind::LAngle:
@@ -293,7 +294,7 @@ fn selfhost_parser_lambda_header_range_loop %fn &Vec SelfhostToken fn i32 fn i32
 //: - declaration keyword から同じ header 行の中を走査し、`%` から lambda marker または header 終端の直前までを範囲 evidence として切り出します。
 //: - parser は型式の木構造をここで決めません。後段 resolver がこの flat range を入力にして kind / arity に基づく type application reduction を行います。
 pub fn selfhost_parser_header_type_annotation_range %fn &Vec SelfhostToken fn i32 fn i32 SelfhostSyntaxRange \tokens\n\decl_idx:
-    selfhost_parser_type_annotation_range_loop tokens n add decl_idx 1
+    selfhost_parser_type_annotation_range_loop tokens n selfhost_parser_after_parameters tokens decl_idx
 
 //: selfhost_parser_header_lambda_range: declaration header 内の lambda header token 範囲を[返/かえ]す
 //:
@@ -301,4 +302,4 @@ pub fn selfhost_parser_header_type_annotation_range %fn &Vec SelfhostToken fn i3
 //: - `\a\b` や `\void` を、最終 HIR parameter list へ落とす前の flat token range として保持します。
 //: - `:` は header の block marker であり、lambda range には含めません。
 pub fn selfhost_parser_header_lambda_range %fn &Vec SelfhostToken fn i32 fn i32 SelfhostSyntaxRange \tokens\n\decl_idx:
-    selfhost_parser_lambda_header_range_loop tokens n add decl_idx 1
+    selfhost_parser_lambda_header_range_loop tokens n selfhost_parser_after_parameters tokens decl_idx

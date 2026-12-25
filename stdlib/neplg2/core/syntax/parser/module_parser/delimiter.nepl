@@ -1,0 +1,74 @@
+#indent 4
+
+//: # [宣言/せんげん]と[式/しき]の[境界/きょうかい]
+//: [宣言/せんげん]に[続/つづ]く[型/かた]パラメータと[式/しき]の[範囲/はんい]を[区別/くべつ]する。
+
+#import "alloc/collections/vec" as v
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/syntax/delimiter" as delimiter
+#import "neplg2/core/syntax/token" as *
+#import "./diagnostic" as *
+#import "./header_boundary" as *
+
+//: [宣言/せんげん]に[付/つ]く <.T> と[旧/きゅう][形式/けいしき]の[型/かた][注釈/ちゅうしゃく]を[区別/くべつ]する。
+fn parameters_end %fn &Vec SelfhostToken fn i32 fn SelfhostToken Result i32 SelfhostDiagnostic \tokens\i\token:
+    if:
+        selfhost_parser_generic_angle_anchor tokens i
+        then:
+            match v::get tokens add i 1:
+                Option::Some first:
+                    match first.kind:
+                        TokenKind::Dot: delimiter::parameters_end tokens i token
+                        _: Result::Err delimiter::misplaced_angle token
+                Option::None: Result::Err delimiter::misplaced_angle token
+        else: Result::Err delimiter::misplaced_angle token
+
+//: [式/しき]、[型式/かたしき]、[型/かた]パラメータ、[組/く]み[込/こ]み[命令/めいれい]の[範囲/はんい]を[検査/けんさ]する。
+//: [開始/かいし][位置/いち]から[読/よ]んだ[構文/こうぶん]の[直後/ちょくご]を[返/かえ]す。
+fn selfhost_parser_next_syntax %fn &Vec SelfhostToken fn i32 fn SelfhostToken Result i32 SelfhostDiagnostic \tokens\i\token:
+    match token.kind:
+        TokenKind::LAngle: parameters_end tokens i token
+        TokenKind::RParen: Result::Err selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::UnexpectedDelimiter "unmatched ')'" "remove this ')' or add its opening '('"
+        TokenKind::RAngle: Result::Err selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::LegacySyntaxToken "unmatched '>'" "remove this '>' or add the missing type parameter list"
+        _: delimiter::expression_end tokens i token
+
+//: [宣言/せんげん]やディレクティブの[位置/いち]を[保存/ほぞん]するため、トークン[列/れつ]を[変更/へんこう]せずに[対応/たいおう]を[検査/けんさ]する。
+pub fn selfhost_parser_validate_delimiters %fn &Vec SelfhostToken Result unit SelfhostDiagnostic \tokens:
+    let mut i %i32 0
+    let n v::len tokens
+    let mut failure %Option SelfhostDiagnostic none
+    while and lt i n is_none failure:
+        do:
+            match v::get tokens i:
+                Option::None:
+                    set failure some selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "the token index is outside the parser input"
+                Option::Some token:
+                    match selfhost_parser_next_syntax tokens i token:
+                        Result::Ok next: set i next
+                        Result::Err diag: set failure some diag
+    match failure:
+        Option::Some diag: Result::Err diag
+        Option::None: Result::Ok unit
+
+//: [型/かた][制約/せいやく]に[含/ふく]まれるコロンを[本体/ほんたい]の[開始/かいし][位置/いち]と[誤認/ごにん]しないように、
+//: [宣言/せんげん]の[型/かた]パラメータを[読/よ]み[終/お]えた[位置/いち]を[返/かえ]す。
+pub fn selfhost_parser_after_parameters %fn &Vec SelfhostToken fn i32 i32 \tokens\decl_idx:
+    let first add decl_idx 1
+    let start %i32 match v::get tokens decl_idx:
+        Option::Some decl:
+            match decl.kind:
+                TokenKind::KwImpl: first
+                _: add first 1
+        Option::None: first
+    match v::get tokens start:
+        Option::Some token:
+            match token.kind:
+                TokenKind::LAngle:
+                    match parameters_end tokens start token:
+                        Result::Ok after: after
+                        Result::Err _diag: first
+                _: first
+        Option::None: first
