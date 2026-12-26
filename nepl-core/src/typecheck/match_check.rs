@@ -3,6 +3,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use crate::ast::{MatchArm, MatchExpr, MatchPattern, Visibility};
+use crate::diagnostic::type_display::type_name;
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirExpr, HirExprKind, HirMatchArm, HirMatchBindMode, HirMatchPattern};
 use crate::span::Span;
@@ -15,11 +16,13 @@ use super::syntax_helpers::{parse_i32_literal, variant_member_tail};
 use super::{BlockChecker, ScalarMatchKind};
 
 impl<'a> BlockChecker<'a> {
-    pub(super) fn check_match_expr(&mut self, m: &MatchExpr) -> Option<(HirExpr, TypeId)> {
-        // Infer the expected scrutinee type from the arm variant names.
-        // e.g. `Result::Ok`, `Result::Err` → `Result<fresh_A, fresh_B>`
-        // This allows disambiguation of overloaded scrutinee calls when the enum base
-        // type is enough to select the right overload.
+    pub(super) fn check_match_expr(
+        &mut self,
+        m: &MatchExpr,
+        expected_result: Option<TypeId>,
+    ) -> Option<(HirExpr, TypeId)> {
+        // パターンが制約するのは照合対象の型である。match 全体の期待型は
+        // 各分岐の末尾の式にだけ伝え、照合対象の候補選択には使わない。
         let expected_scrut_ty = self.infer_expected_type_from_match_arms(&m.arms);
         let checkpoint = self.ctx.checkpoint();
         let diagnostics_len = self.diagnostics.len();
@@ -28,7 +31,10 @@ impl<'a> BlockChecker<'a> {
         let pending_trait_bound_checks_len = self.pending_trait_bound_checks.len();
         let mut tmp_stack = Vec::new();
         if let Some((scrut_expr, _)) = self.check_prefix(&m.scrutinee, 0, &mut tmp_stack, None) {
-            if let Some(result) = self.check_match_expr_from_scrutinee(m, scrut_expr.clone()) {
+            if let Some(result) =
+                self.check_match_expr_from_scrutinee(m, scrut_expr, expected_result)
+            {
+                self.ctx.commit(checkpoint);
                 return Some(result);
             }
         }
@@ -44,8 +50,10 @@ impl<'a> BlockChecker<'a> {
             if let Some((scrut_expr, _)) =
                 self.check_prefix(&m.scrutinee, 0, &mut tmp_stack, expected_scrut_ty)
             {
-                return self.check_match_expr_from_scrutinee(m, scrut_expr);
+                return self.check_match_expr_from_scrutinee(m, scrut_expr, expected_result);
             }
+        } else {
+            self.ctx.commit(checkpoint);
         }
         None
     }
@@ -54,11 +62,12 @@ impl<'a> BlockChecker<'a> {
         &mut self,
         m: &MatchExpr,
         scrut_expr: HirExpr,
+        expected_result: Option<TypeId>,
     ) -> Option<(HirExpr, TypeId)> {
         let scrut_ty = scrut_expr.ty;
         let resolved_ty = self.ctx.resolve(scrut_ty);
         if let Some((variants, bind_mode)) = self.match_enum_subject_for_type(resolved_ty) {
-            return self.check_enum_match_expr(m, scrut_expr, variants, bind_mode);
+            return self.check_enum_match_expr(m, scrut_expr, variants, bind_mode, expected_result);
         }
         let scalar = match self.ctx.get(resolved_ty) {
             TypeKind::I32 => Some(ScalarMatchKind::I32),
@@ -68,7 +77,7 @@ impl<'a> BlockChecker<'a> {
             _ => None,
         };
         if let Some(kind) = scalar {
-            return self.check_scalar_match_expr(m, scrut_expr, kind);
+            return self.check_scalar_match_expr(m, scrut_expr, kind, expected_result);
         }
         self.diagnostics.push(type_error(
             TypeDiagnosticCode::MatchScrutineeNotEnum,
@@ -142,11 +151,12 @@ impl<'a> BlockChecker<'a> {
         scrut_expr: HirExpr,
         variants: Vec<EnumVariantInfo>,
         subject_bind_mode: HirMatchBindMode,
+        expected_result: Option<TypeId>,
     ) -> Option<(HirExpr, TypeId)> {
         let mut seen = alloc::collections::BTreeSet::new();
         let mut saw_wildcard = false;
         let mut arms_hir = Vec::new();
-        let mut result_ty: Option<TypeId> = None;
+        let mut result_ty = None;
         for (idx, arm) in m.arms.iter().enumerate() {
             let (variant, bind) = match &arm.pattern {
                 MatchPattern::Variant { name, bind } => (name, bind),
@@ -168,10 +178,11 @@ impl<'a> BlockChecker<'a> {
                     }
                     saw_wildcard = true;
                     self.env.push_scope();
-                    let (blk, val_ty) = self.check_block(&arm.body, 0, false, None)?;
+                    let checked = self.check_block(&arm.body, 0, false, expected_result);
                     self.env.pop_scope();
+                    let (blk, val_ty) = checked?;
                     let body_ty = val_ty.unwrap_or(self.ctx.unit());
-                    self.check_match_arm_result_type(&mut result_ty, body_ty, arm.span);
+                    self.check_match_arm_result_type(&mut result_ty, body_ty, &blk);
                     arms_hir.push(HirMatchArm {
                         pattern: HirMatchPattern::Wildcard,
                         bind_local: None,
@@ -254,11 +265,11 @@ impl<'a> BlockChecker<'a> {
                 }
             }
             let bind_local = bind.as_ref().map(|b| self.env.local_name(&b.name, b.span));
-            let checked = self.check_block(&arm.body, 0, false, None);
+            let checked = self.check_block(&arm.body, 0, false, expected_result);
             self.env.pop_scope();
             let (blk, val_ty) = checked?;
             let body_ty = val_ty.unwrap_or(self.ctx.unit());
-            self.check_match_arm_result_type(&mut result_ty, body_ty, arm.span);
+            self.check_match_arm_result_type(&mut result_ty, body_ty, &blk);
             arms_hir.push(HirMatchArm {
                 pattern: HirMatchPattern::Variant(variant.name.clone()),
                 bind_local,
@@ -283,7 +294,7 @@ impl<'a> BlockChecker<'a> {
                 }
             }
         }
-        let rty = result_ty.unwrap_or(self.ctx.unit());
+        let rty = result_ty.map_or(self.ctx.unit(), |(ty, _)| ty);
         Some((
             HirExpr {
                 ty: rty,
@@ -302,13 +313,14 @@ impl<'a> BlockChecker<'a> {
         m: &MatchExpr,
         scrut_expr: HirExpr,
         kind: ScalarMatchKind,
+        expected_result: Option<TypeId>,
     ) -> Option<(HirExpr, TypeId)> {
         let mut seen_i32 = alloc::collections::BTreeSet::new();
         let mut seen_true = false;
         let mut seen_false = false;
         let mut saw_wildcard = false;
         let mut arms_hir = Vec::new();
-        let mut result_ty: Option<TypeId> = None;
+        let mut result_ty = None;
 
         for (idx, arm) in m.arms.iter().enumerate() {
             let hir_pattern = match self.scalar_match_pattern(kind, arm, idx + 1 == m.arms.len()) {
@@ -362,9 +374,9 @@ impl<'a> BlockChecker<'a> {
                 HirMatchPattern::Variant(_) => {}
             }
 
-            let (blk, val_ty) = self.check_block(&arm.body, 0, false, None)?;
+            let (blk, val_ty) = self.check_block(&arm.body, 0, false, expected_result)?;
             let body_ty = val_ty.unwrap_or(self.ctx.unit());
-            self.check_match_arm_result_type(&mut result_ty, body_ty, arm.span);
+            self.check_match_arm_result_type(&mut result_ty, body_ty, &blk);
             arms_hir.push(HirMatchArm {
                 pattern: hir_pattern,
                 bind_local: None,
@@ -389,7 +401,7 @@ impl<'a> BlockChecker<'a> {
                 m.span,
             ));
         }
-        let rty = result_ty.unwrap_or(self.ctx.unit());
+        let rty = result_ty.map_or(self.ctx.unit(), |(ty, _)| ty);
         Some((
             HirExpr {
                 ty: rty,
@@ -534,26 +546,45 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
-    pub(super) fn check_match_arm_result_type(
+    fn check_match_arm_result_type(
         &mut self,
-        result_ty: &mut Option<TypeId>,
-        body_ty: TypeId,
-        span: Span,
+        result: &mut Option<(TypeId, Span)>,
+        ty: TypeId,
+        body: &crate::hir::HirBlock,
     ) {
-        if let Some(t) = *result_ty {
-            if let Err(_) = self.ctx.unify(t, body_ty) {
-                self.diagnostics.push(type_error(
+        let span = body
+            .lines
+            .last()
+            .filter(|line| !line.drop_result)
+            .map_or(body.span, |line| line.expr.span);
+        // 全分岐が終了すれば match 自身も never になる。値を返す分岐が
+        // 存在すれば、そのうち先頭の式を後続の分岐との比較に用いる。
+        let Some((first, first_span)) = *result else {
+            *result = Some((ty, span));
+            return;
+        };
+        if matches!(
+            self.ctx.get_ref(self.ctx.resolve_id(first)),
+            TypeKind::Never
+        ) {
+            *result = Some((ty, span));
+            return;
+        }
+        if self.ctx.unify(first, ty).is_err() {
+            let expected = type_name(self.ctx, first);
+            let actual = type_name(self.ctx, ty);
+            self.diagnostics.push(
+                type_error(
                     TypeDiagnosticCode::MatchArmsMismatch,
-                    alloc::format!(
-                        "match arms have incompatible types: {} and {}",
-                        self.ctx.type_to_string(t),
-                        self.ctx.type_to_string(body_ty)
-                    ),
+                    alloc::format!("this match arm returns `{actual}`, expected `{expected}`"),
                     span,
-                ));
-            }
-        } else {
-            *result_ty = Some(body_ty);
+                )
+                .with_secondary_label(
+                    first_span,
+                    Some(alloc::format!("this arm returns `{expected}`")),
+                )
+                .with_help("make the last expression of each returning arm produce the same type"),
+            );
         }
     }
 }

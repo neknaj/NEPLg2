@@ -223,6 +223,14 @@ enum TypeExpectationSource {
 
 `(make 7) |> pair true` では、`pair` の第 2 引数に `bool` を渡すことから第 1 引数の型を求める。`discard` が任意の型を受け取って `i32` を返す場合、`(make 7) |> discard` から `make` の結果型は決まらない。[回帰テスト](../../nepl-core/tests/overload/grouped_arguments.rs)はこの場合に曖昧さを報告し、内側の明示的な注釈が外側と矛盾する場合には呼び出しを拒否することを確認する。
 
+## `match` の分岐に対する期待型
+
+`keep match slot: …` の `keep` が `i32` を要求する場合、各分岐の末尾にある式を `i32` として検査する。`match` の照合対象と、分岐内の途中の文にはこの制約を適用しない。照合対象の候補はパターンが示す列挙型から絞り込む。
+
+`#intrinsic "unreachable"` のように値を返さない式は、どの結果型とも両立する。HIR ではこの式の型を `never` として保持する。すべての分岐が `never` なら `match` 全体も `never` となる。値を返す分岐があれば、そのうち最初の式を基準に他の分岐の結果型を検査する。型が異なる場合は両方の式の位置と型を提示する。
+
+[型検査](../../nepl-core/tests/overload/match_results.rs)では宣言順、列挙型、数値、真偽値、ワイルドカード、入れ子とパイプを組み合わせる。[Wasm と LLVM の共通例](../../tests/compiler/overload_match_results.n.md)には、先頭の分岐が `never` で後続の 2 分岐の型が異なる例を含む。
+
 ## セルフホストへの反映
 
 self-host compiler では、Rust 実装の flat な `pending_ascription` tuple をそのまま移植しない。`neplg2/core/check` または `neplg2/core/ty` 側で `TypeExpectation` 相当の typed model を先に用意し、式 checking と inference を別 entry として設計する。

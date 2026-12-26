@@ -1,4 +1,6 @@
 mod harness;
+#[path = "overload/match_results.rs"]
+mod match_results;
 #[path = "overload/diagnostic.rs"]
 mod diagnostic;
 #[path = "overload/function_values.rs"]

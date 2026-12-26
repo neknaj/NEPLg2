@@ -693,6 +693,32 @@ impl<'a> BlockChecker<'a> {
         for (idx, item) in expr.items.iter().enumerate() {
             // std::eprintln!("  Item: {:?}", item);
             let next_is_pipe = matches!(expr.items.get(idx + 1), Some(PrefixItem::Pipe(_)));
+            // 括弧と match は外側の引数位置から結果の期待型を引き継ぐ。
+            // パイプの先頭では最終結果の型から各段の入力型を求める。
+            let nested_expected = if matches!(item, PrefixItem::Group(..) | PrefixItem::Match(..)) {
+                let pipe_source = next_is_pipe
+                    && !is_local_pending_ascription(stack, pending_ascription, base_depth);
+                if pipe_source && stack.len() == pipe_base_depth(stack, base_depth) {
+                    let expected = pending_ascription
+                        .filter(|e| e.base_depth() == stack.len())
+                        .map(|e| e.target());
+                    pipe_inputs
+                        .get_or_insert_with(|| self.pipe_input_types(&expr.items[idx + 1..], expected))
+                        .last()
+                        .copied()
+                        .flatten()
+                } else {
+                    let expected = pending_ascription.filter(|_| !pipe_source);
+                    expected
+                        .filter(|e| e.base_depth() == stack.len())
+                        .map(|e| e.target())
+                        .or_else(|| self.infer_expected_from_outer_consumer(
+                            stack, stack.len(), base_depth, 0, expected,
+                        ))
+                }
+            } else {
+                None
+            };
             match item {
                 PrefixItem::Literal(lit, span) => {
                     let (ty, hir) = match lit {
@@ -1600,7 +1626,7 @@ impl<'a> BlockChecker<'a> {
                         Some(TypeExpectation::explicit_ascription(ty, stack.len(), *span));
                 }
                 PrefixItem::Match(mexpr, _sp) => {
-                    if let Some((hexpr, ty)) = self.check_match_expr(mexpr) {
+                    if let Some((hexpr, ty)) = self.check_match_expr(mexpr, nested_expected) {
                         stack.push(StackEntry {
                             ty,
                             expr: hexpr,
@@ -1641,30 +1667,8 @@ impl<'a> BlockChecker<'a> {
                     last_expr = Some(stack.last().unwrap().expr.clone());
                 }
                 PrefixItem::Group(inner, _sp) => {
-                    // 括弧は式の範囲を定める。期待型は括弧の外側の引数位置から引き継ぐ。
-                    // パイプの先頭では、最終結果の型を各段の入力型に変換してから使う。
-                    let pipe_source = next_is_pipe
-                        && !is_local_pending_ascription(stack, pending_ascription, base_depth);
-                    let group_expected = if pipe_source && stack.len() == pipe_base_depth(stack, base_depth) {
-                        let expected = pending_ascription
-                            .filter(|e| e.base_depth() == stack.len())
-                            .map(|e| e.target());
-                        pipe_inputs
-                            .get_or_insert_with(|| self.pipe_input_types(&expr.items[idx + 1..], expected))
-                            .last()
-                            .copied()
-                            .flatten()
-                    } else {
-                        let expected = pending_ascription.filter(|_| !pipe_source);
-                        expected
-                            .filter(|e| e.base_depth() == stack.len())
-                            .map(|e| e.target())
-                            .or_else(|| self.infer_expected_from_outer_consumer(
-                                stack, stack.len(), base_depth, 0, expected,
-                            ))
-                    };
                     let mut group_stack = Vec::new();
-                    if let Some((hexpr, _)) = self.check_prefix(inner, 0, &mut group_stack, group_expected) {
+                    if let Some((hexpr, _)) = self.check_prefix(inner, 0, &mut group_stack, nested_expected) {
                         stack.push(StackEntry {
                             ty: hexpr.ty,
                             expr: hexpr,

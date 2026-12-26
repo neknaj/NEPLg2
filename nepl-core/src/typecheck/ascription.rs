@@ -53,6 +53,11 @@ impl<'a> BlockChecker<'a> {
         expectation: TypeExpectation,
     ) {
         if let Some(top) = stack.last_mut() {
+            // 値を返さない式は任意の結果型と両立する。分岐の到達可能性を
+            // Resource IR に伝えるため、式自身の型には never を保持する。
+            if matches!(self.ctx.get_ref(self.ctx.resolve_id(top.ty)), TypeKind::Never) {
+                return;
+            }
             let target = expectation.target();
             let span = expectation.diagnostic_span(top.expr.span);
             let contextual_type = self.char_literal_context_type(top, target);
