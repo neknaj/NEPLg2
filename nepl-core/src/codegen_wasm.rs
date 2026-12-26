@@ -40,6 +40,7 @@ mod aggregate;
 mod command;
 mod enum_helpers;
 mod local_map;
+mod string_bounds;
 mod string_data;
 
 use aggregate::aggregate_field_layout;
@@ -151,7 +152,9 @@ pub fn export_neplobj_direct_call_fragments_for_wasm(
         .iter()
         .map(|function| (function.name.as_str(), function))
         .collect::<BTreeMap<_, _>>();
-    let strings = lower_strings(&module.string_literals);
+    let Ok(strings) = lower_strings(&module.string_literals) else {
+        return Vec::new();
+    };
     let sig_map = BTreeMap::new();
     let mut fragments = Vec::new();
     for request in requests {
@@ -528,7 +531,21 @@ pub(crate) fn generate_wasm_for_target(
             .collect::<Vec<_>>();
         wasm_log!("wasm codegen functions(new*): {:?}", names);
     }
-    let strings = lower_strings(&module.string_literals);
+    let strings = lower_strings(&module.string_literals).map_err(|index| {
+        vec![codegen_error(
+            format!(
+                "string literal {} ({} bytes) exceeds the Wasm static data limit",
+                index + 1,
+                module.string_literals[index].len(),
+            ),
+            Span::dummy(),
+            DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm(
+                crate::diagnostic_codes::WasmDiagnosticCode::StringDataTooLarge,
+            )),
+        )
+        .with_note("String headers, UTF-8 bytes and alignment padding must fit below byte 2,147,483,640.")
+        .with_help("Reduce the total size of string literals or read large data in smaller chunks at run time.")]
+    })?;
 
     // Build imports / function list (builtins first)
     let mut imports: Vec<ImportLower> = Vec::new();

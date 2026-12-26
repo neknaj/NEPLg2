@@ -90,3 +90,52 @@ fn main %fn void i32 \void:
                         Option::None:
                             1
 ```
+
+## byte_index_keeps_identical_offsets_on_separate_sources
+
+同じ添字を含む二つの検査結果を生成順と逆順に読み出す。NUL を含む文字列でもバイト長を用いる。
+
+neplg2:test
+ret: 1
+```neplg2
+#entry main
+#target core
+#import "alloc/string/byte_index" as *
+#import "core/option" as *
+#import "core/math" as *
+
+fn main %fn void i32 \void:
+    let first checked_string_byte_index "A\x00X" 2
+    let second checked_string_byte_index "あ" 2
+    match second:
+        Option::None: 0
+        Option::Some right:
+            let last string_byte_at_checked right
+            match first:
+                Option::None: 0
+                Option::Some left:
+                    if and (eq last 130) (eq string_byte_at_checked left 88) 1 0
+```
+
+## byte_index_excludes_empty_and_extreme_offsets
+
+空文字列の先頭と、符号付き 32 ビット整数の両端を拒否する。
+
+neplg2:test
+ret: 1
+```neplg2
+#entry main
+#target core
+#import "alloc/string/byte_index" as *
+#import "core/option" as *
+#import "core/math" as *
+
+fn rejected %fn str fn i32 bool \s\offset:
+    match checked_string_byte_index s offset:
+        Option::None: true
+        Option::Some _: false
+
+fn main %fn void i32 \void:
+    let low sub (sub 0 2147483647) 1
+    if and (rejected "" 0) (and (rejected "abc" low) (rejected "abc" 2147483647)) 1 0
+```

@@ -308,6 +308,7 @@ pub enum WasmDiagnosticCode {
     FieldSelectorUnsupported,
     FieldValueTypeUnsupported,
     LoweredSignatureMissing,
+    StringDataTooLarge,
     NeplObjDirectCallLinkInvalid,
     ValidationFailed,
 }
@@ -665,6 +666,9 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     )),
     DiagnosticCode::Backend(BackendDiagnosticCode::Wasm(
         WasmDiagnosticCode::LoweredSignatureMissing,
+    )),
+    DiagnosticCode::Backend(BackendDiagnosticCode::Wasm(
+        WasmDiagnosticCode::StringDataTooLarge,
     )),
     DiagnosticCode::Backend(BackendDiagnosticCode::Wasm(
         WasmDiagnosticCode::NeplObjDirectCallLinkInvalid,
@@ -1713,6 +1717,7 @@ impl WasmDiagnosticCode {
                 "backend.wasm.field_value_type_unsupported"
             }
             WasmDiagnosticCode::LoweredSignatureMissing => "backend.wasm.lowered_signature_missing",
+            WasmDiagnosticCode::StringDataTooLarge => "backend.wasm.string_data_too_large",
             WasmDiagnosticCode::NeplObjDirectCallLinkInvalid => {
                 "backend.wasm.neplobj_direct_call_link_invalid"
             }
@@ -1760,6 +1765,7 @@ impl WasmDiagnosticCode {
             WasmDiagnosticCode::FieldValueTypeUnsupported => {
                 "unsupported field value type for codegen"
             }
+            WasmDiagnosticCode::StringDataTooLarge => "Wasm string data exceeds the addressable range",
             WasmDiagnosticCode::LoweredSignatureMissing => {
                 "missing lowered wasm function signature"
             }
