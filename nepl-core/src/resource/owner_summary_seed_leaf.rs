@@ -15,15 +15,25 @@ use super::owner_summary_raw_consumption::{
 use super::place_utils::type_can_seed_raw_address_alias;
 use super::summary::OwnerReturnSummaryIndex;
 
+pub(super) struct ParameterLeaf {
+    pub(super) leaf: OwnerLeafPlace,
+    pub(super) return_only: bool,
+}
+
 pub(super) fn owner_seed_leaf_places(
     types: &TypeCtx,
     function: &ResourceFunction,
     summaries: &OwnerReturnSummaryIndex<'_>,
-    _parameter_index: usize,
     base: &Place,
-) -> Vec<OwnerLeafPlace> {
-    let mut leaves = if type_can_seed_structural_owner_leaf(types, base) {
+) -> Vec<ParameterLeaf> {
+    let mut leaves: Vec<ParameterLeaf> = if type_can_seed_structural_owner_leaf(types, base) {
         owner_leaf_places(types, base)
+            .into_iter()
+            .map(|leaf| ParameterLeaf {
+                leaf,
+                return_only: false,
+            })
+            .collect()
     } else {
         Vec::new()
     };
@@ -44,11 +54,14 @@ pub(super) fn owner_seed_leaf_places(
             returns_raw_owner
         };
         if (consumes_raw_owner || returns_seedable_raw_owner)
-            && !leaves
-                .iter()
-                .any(|existing| existing.place == leaf.place && existing.suffix == leaf.suffix)
+            && !leaves.iter().any(|existing| {
+                existing.leaf.place == leaf.place && existing.leaf.suffix == leaf.suffix
+            })
         {
-            leaves.push(leaf);
+            leaves.push(ParameterLeaf {
+                leaf,
+                return_only: !consumes_raw_owner,
+            });
         }
     }
     leaves

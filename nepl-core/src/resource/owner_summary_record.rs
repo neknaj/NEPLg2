@@ -232,6 +232,8 @@ pub(super) fn push_unique_owner_projection_source(
 }
 
 pub(super) struct OwnerParameterStorageSource {
+    /// 整数が戻り値に現れる可能性だけを根拠に、仮の領域を割り当てた。
+    pub(super) return_only: bool,
     pub(super) storage: StorageId,
     pub(super) source: OwnerProjectionSource,
     pub(super) place: Place,
@@ -362,6 +364,7 @@ mod tests {
             ty: TypeId(4),
         };
         let storage_sources = vec![OwnerParameterStorageSource {
+            return_only: false,
             storage: StorageId(7),
             source: source.clone(),
             place: Place::local("parameter".into(), TypeId(4)),

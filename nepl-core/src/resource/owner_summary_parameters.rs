@@ -57,13 +57,15 @@ pub(super) fn seed_owner_summary_parameters(
                 place: leaf.place,
             });
         }
-        for leaf in owner_seed_leaf_places(types, function, summaries, index, &param.place) {
+        for seed in owner_seed_leaf_places(types, function, summaries, &param.place) {
+            let leaf = seed.leaf;
             owners.allocate(&leaf.place);
             raw_aliases.mark(&leaf.place);
             storage_origins.mark_owned(&leaf.place);
             if let Some(OwnerState::Live { storage, .. }) = owners.state(&leaf.place) {
                 parameter_storage_sources.push(OwnerParameterStorageSource {
                     storage,
+                    return_only: seed.return_only,
                     source: OwnerProjectionSource {
                         parameter_index: index,
                         suffix: leaf.suffix,

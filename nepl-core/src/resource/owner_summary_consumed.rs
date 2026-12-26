@@ -40,7 +40,14 @@ fn state_consumes_parameter_owner(
     state: Option<OwnerState>,
     source: &OwnerParameterStorageSource,
 ) -> bool {
+    // 非正の整数をアドレスの候補から除外した経路では、仮の領域が消える。
+    // 分岐の合流時にも、この絞り込みだけでは呼び出し元の領域を消費しない。
     match state {
+        Some(OwnerState::NoFreeObligation | OwnerState::MaybeFreed { .. })
+            if source.return_only =>
+        {
+            false
+        }
         Some(OwnerState::Moved | OwnerState::Freed | OwnerState::NoFreeObligation) => true,
         Some(OwnerState::MaybeFreed {
             storage: Some(storage),

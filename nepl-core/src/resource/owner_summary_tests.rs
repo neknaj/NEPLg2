@@ -32,10 +32,24 @@ fn recursive_index_arithmetic_does_not_extend_owner_paths() {
 #entry main
 #indent 4
 #target wasm
-#import "neplg2/core/syntax/lexer/byte" as *
+#import "core/math" as *
+#import "core/str" as *
+#import "core/option" as *
+
+fn next_index %fn str fn i32 fn i32 i32 \source\n\idx:
+    if ge idx n:
+        then idx
+        else:
+            match byte_at source idx:
+                Option::Some ch:
+                    if eq ch ' ':
+                        then next_index source n add idx 1
+                        else idx
+                Option::None:
+                    idx
 
 fn main %fn void i32 \void:
-    lex_skip_trivia "  //ok\n  a" 10 0
+    next_index "  a" 3 0
 
 "#;
     let mut loader = Loader::new(stdlib_root());
@@ -57,7 +71,7 @@ fn main %fn void i32 \void:
     let skip = resource
         .functions
         .iter()
-        .find(|function| function.origin_name == "lex_skip_trivia")
+        .find(|function| function.origin_name == "next_index")
         .unwrap();
     let mut summaries = Vec::new();
     let mut names = SummaryNameIndex::from_entries(&summaries);
@@ -67,11 +81,69 @@ fn main %fn void i32 \void:
         let (summary, _, _) = function_owner_return_summary(skip, &types, &index);
         assert!(summary.projection_markers.is_empty(), "{summary:#?}");
         if !update_owner_return_summary_with_index(&mut summaries, &mut names, summary) {
+            assert_eq!(summaries.len(), 1, "{summaries:#?}");
             assert_eq!(summaries[0].parameter_indices, [2]);
             return;
         }
     }
     panic!("recursive index did not converge: {summaries:#?}");
+}
+
+#[test]
+fn integer_or_literal_return_does_not_consume_the_integer_argument() {
+    for body in ["if lt 0 end 1 end", "if lt 0 end end 1"] {
+        let source = alloc::format!(
+            r#"
+#target core
+#entry main
+#no_prelude
+#import "core/math" as *
+
+fn choose %fn str fn i32 i32 \source\end:
+    {body}
+
+struct Bounds:
+    end %i32
+
+fn inner %fn Bounds i32 \bounds:
+    choose "" sub bounds.end 1
+
+fn main %fn void i32 \void:
+    inner Bounds 4
+"#
+        );
+        let loaded = Loader::new(stdlib_root())
+            .load_inline(stdlib_root().join("integer_argument.nepl"), source)
+            .unwrap();
+        let checked = crate::typecheck::typecheck(
+            &loaded.module,
+            CompileTarget::Wasm,
+            BuildProfile::Release,
+            Some(&loaded.source_map),
+        );
+        let mut types = checked.types;
+        let mono = crate::monomorphize::monomorphize(&mut types, checked.module.unwrap());
+        let module = lower_hir_module(&mono.module, &types);
+        let choose = module
+            .functions
+            .iter()
+            .find(|f| f.origin_name == "choose")
+            .unwrap();
+        let index =
+            SummaryNameIndex::from_entries::<super::super::summary::OwnerReturnSummary>(&[]);
+        let (summary, _, _) =
+            function_owner_return_summary(choose, &types, &index.as_summary_index(&[]));
+        assert!(
+            summary.consumed_parameter_indices.is_empty(),
+            "{body}: {summary:#?}"
+        );
+        let report = check_resource_owner_obligations(&module, &types);
+        assert!(
+            report.diagnostics.is_empty(),
+            "{body}: {summary:#?}\n{:#?}",
+            report.diagnostics
+        );
+    }
 }
 
 #[test]

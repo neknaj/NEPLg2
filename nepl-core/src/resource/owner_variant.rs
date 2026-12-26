@@ -248,28 +248,31 @@ impl PendingVariantOwnerEffects {
                 continue;
             }
             let target = summary_projection_place(result, &entry.target_suffix, entry.target_ty);
-            let source_identity = available
-                .get(index)
-                .and_then(|availability| availability.source_identity.as_ref());
-            if let Some(source_identity) = source_identity {
+            let availability = &available[index];
+            if let (Some(source_identity), Some(source)) =
+                (&availability.source_identity, &availability.source)
+            {
                 let applied_candidates =
                     mutually_exclusive_applied_targets(&applied_targets, source_identity, &target);
-                if applied_candidates.into_iter().any(|applied_target| {
-                    copy_exclusive_applied_target(
-                        owners,
-                        raw_aliases,
-                        raw_views,
-                        storage_origins,
-                        &applied_target,
-                        &target,
-                    )
-                }) {
-                    if available[index].source.is_some() {
-                        applied_targets
-                            .entry(source_identity.clone())
-                            .or_default()
-                            .push(target);
-                    }
+                // 排他的な入力の各射影は同じ領域を指しても別々の移動元である。
+                // その射影を既に移動した場合に限り、移動先の記録を別の出力経路へ引き継ぐ。
+                if !applied_candidates.is_empty()
+                    && !engine.has_transferable_owner(owners, raw_aliases, source)
+                    && applied_candidates.into_iter().any(|applied_target| {
+                        copy_exclusive_applied_target(
+                            owners,
+                            raw_aliases,
+                            raw_views,
+                            storage_origins,
+                            &applied_target,
+                            &target,
+                        )
+                    })
+                {
+                    applied_targets
+                        .entry(source_identity.clone())
+                        .or_default()
+                        .push(target);
                     continue;
                 }
             }
@@ -284,9 +287,9 @@ impl PendingVariantOwnerEffects {
                 span,
             );
             if let Some(source) = applied_source {
-                let source_identity = available
-                    .get(index)
-                    .and_then(|availability| availability.source_identity.clone())
+                let source_identity = availability
+                    .source_identity
+                    .clone()
                     .unwrap_or_else(|| AppliedOwnerSourceKey::Place(source.clone()));
                 record_source(source);
                 applied_targets

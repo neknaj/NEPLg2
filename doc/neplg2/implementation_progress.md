@@ -5,7 +5,7 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 64 件のうち 37 件を検証済み（57.8%）。残り 27 件。**
+**全 65 件のうち 38 件を検証済み（58.5%）。残り 27 件。**
 
 ### 当初の計画
 
@@ -27,10 +27,10 @@
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 1 | 1 | 0 | 0 | 0 | 100.0% |
 | C　標準ライブラリと利用例 | 3 | 2 | 1 | 0 | 0 | 66.7% |
-| D　Resource IR と所有権 | 2 | 2 | 0 | 0 | 0 | 100.0% |
+| D　Resource IR と所有権 | 3 | 3 | 0 | 0 | 0 | 100.0% |
 | E　コンパイルと実行 | 1 | 0 | 1 | 0 | 0 | 0.0% |
 | F　セルフホスト版 | 1 | 1 | 0 | 0 | 0 | 100.0% |
-| 小計 | 8 | 6 | 2 | 0 | 0 | 75.0% |
+| 小計 | 9 | 7 | 2 | 0 | 0 | 77.8% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -111,6 +111,7 @@
 | D06 | 検証済み | 非 Copy 要素の移動後の再利用、二重解放、借用中の解放を検出する。 | [resource_ir.rs](../../nepl-core/tests/resource_ir.rs) で実際の非 Copy 要素の移動、再初期化、解放を照合した。[move_check.n.md](../../tests/compiler/move_check.n.md) で分岐後の診断を区別し、[region_release.n.md](../../tests/compiler/region_release.n.md) で最後の読み出し後の解放だけを受理した。 [戻り値](../../tests/compiler/borrow_return_paths.n.md)、[再借用](../../tests/compiler/borrow_reborrow.n.md)、[親の参照](../../tests/compiler/borrow_parent.n.md)、[ループ](../../tests/compiler/borrow_loop.n.md)の 44 例で参照を利用できる範囲を照合した。 [フィールドに保存した参照](../../tests/compiler/field_escape.n.md)の 22 例は、再借用、関数の引数への書き込み、交換後の参照先を含む。 [組み込み関数の検査](../../nepl-core/tests/effects.rs)で解放時の要素型の不一致を拒否し、[初期化範囲の検査](../../nepl-core/tests/collection_slot_full_range.rs)でループによる解放の範囲を照合した。[再帰型](../../nepl-core/tests/repro_recursive.rs)では `Vec` 全体を構造体と列挙型に移動して取り出せる。[所有者を含む型](../../tests/compiler/owned_struct.n.md)の `Copy` 実装、二重格納、借用からの解放を拒否した。 [入出力での所有権移動](resource_return_aliases.md#文字列とバイト列を含む列挙型)では、列挙型に含まれる文字列の共有と `ByteBuf` の移動を区別した。未読の入力と出力失敗の計 4 経路で未解放のバッファは 0 件だった。 |
 | D07 | 検証済み | Rust 版が線型値の未処理、上書き、二重使用を検出し、関数や複合型を介した引き渡しを受理する。 | [線型型](linear_types.md)の[共通入力](../../tests/compiler/linear.n.md)のうち正常終了 21 例と拒否 32 例を両バックエンドに適用した。正常終了時の戻り値の比較を含む 127 件が通過した。[所有権の移動](../../nepl-core/tests/resource_ir/owner_discard.rs)では分岐やループで更新した列挙型の解放と解放漏れを区別し、パイプと関数値を介した転送を検査する。[呼び出し結果を返す分岐](resource_return_aliases.md#呼び出しの結果を別の関数から返す)では、関数内で確保した値の引き渡しと、追記に失敗して解放した経路を区別する。 |
 | D08 | 検証済み | コレクションの要素を借用している間は、同じ領域に対する移動や更新を拒否する。 | [借用範囲の検査](../../nepl-core/src/resource/borrow_slot.rs)では、関数を経由する操作も借用元とバイト範囲で照合する。[回帰テスト](../../nepl-core/tests/resource_ir/collection_queries.rs)では、直接呼び出し、別の関数を経由した呼び出し、関数値のいずれでも借用中の移動を拒否し、隣接する要素の操作と最終参照後の移動を受理した。反復回数が 0 と確定する場合と上限が不明な場合も区別した。 |
+| D09 | 検証済み | 整数の返却と領域の消費を区別し、入れ子の列挙型では各経路の解放義務を保存する。 | [整数の条件分岐](../../nepl-core/src/resource/owner_summary_tests.rs)で、添字を返す関数の引数に誤って解放義務を課す問題を修正した。[戻り値が入れ子の Result となる場合](resource_return_aliases.md#入れ子の列挙型に所有者を移動する)は、外側のどちらの分岐で解放を省いても検出する。 |
 
 ### E　コンパイルと実行
 

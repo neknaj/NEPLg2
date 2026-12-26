@@ -1,4 +1,5 @@
 use super::*;
+use nepl_core::resource::ResourceOwnerCheckReport;
 
 /// 呼び出し元では、成功した経路だけで値を読む。
 fn checked_load(body: &str) -> Vec<ResourceCheckDiagnostic> {
@@ -274,4 +275,63 @@ fn initialization_at_call_time_satisfies_the_callees_read() {
             let result %i32 0"#,
     );
     assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+}
+
+/// 呼び出し側と関数内で別々の分岐を選び、同一の所有値を二重の Result に格納する。
+fn nested_return_owners(on_ok: &str, on_err: &str) -> ResourceOwnerCheckReport {
+    let source = format!(
+        r#"#target wasm
+#entry main
+#no_prelude
+#import "alloc/collections/vec" as v
+#import "core/result" as *
+
+fn wrap <.T, .E> %fn Result .T .E fn bool Result Result .T .E Result .T .E \value\success:
+    if success (Result::Ok value) (Result::Err value)
+
+fn release %impure fn Result Vec i32 Vec i32 unit \result:
+    match result:
+        Result::Ok payload:
+            v::free payload
+        Result::Err payload:
+            v::free payload
+
+fn main %impure fn bool impure fn bool i32 \inner\outer:
+    let payload %Vec i32 unwrap_ok v::new
+    let carried %Result Vec i32 Vec i32 if inner (Result::Ok payload) (Result::Err payload)
+    match wrap carried outer:
+        Result::Ok value:
+            {on_ok}
+        Result::Err value:
+            {on_err}
+    0
+"#
+    );
+    let (module, types) = monomorphize_resource_source(&source);
+    check_resource_owner_obligations(&lower_hir_module(&module, &types), &types)
+}
+
+#[test]
+fn nested_return_moves_the_owner_through_each_pair_of_variants() {
+    let report = nested_return_owners("release value", "release value");
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+}
+
+#[test]
+fn nested_return_requires_cleanup_for_both_outer_variants() {
+    for (ok, err) in [
+        ("release value", "let _ value"),
+        ("let _ value", "release value"),
+    ] {
+        let report = nested_return_owners(ok, err);
+        assert!(
+            report.diagnostics.iter().any(|d| matches!(
+                d,
+                ResourceOwnerDiagnostic::OwnerLeaked { .. }
+                    | ResourceOwnerDiagnostic::OwnerMaybeLeaked { .. }
+            )),
+            "{:#?}",
+            report.diagnostics
+        );
+    }
 }

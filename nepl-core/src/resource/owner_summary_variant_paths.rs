@@ -1320,6 +1320,7 @@ mod tests {
         let mut owners = OwnerTable::default();
         owners.allocate(&parameter);
         let sources = [OwnerParameterStorageSource {
+            return_only: false,
             storage: StorageId(0),
             source: OwnerProjectionSource {
                 parameter_index: 2,
@@ -1391,6 +1392,7 @@ mod tests {
             ty: owner_ty,
         };
         let sources = [OwnerParameterStorageSource {
+            return_only: false,
             storage: StorageId(0),
             source: source.clone(),
             place: projected.clone(),
@@ -1459,6 +1461,7 @@ mod tests {
             ty: owner_ty,
         };
         let sources = [OwnerParameterStorageSource {
+            return_only: false,
             storage: StorageId(0),
             source: source.clone(),
             place: projected.clone(),
@@ -1717,6 +1720,7 @@ mod tests {
             ty: owner_ty,
         };
         let sources = [OwnerParameterStorageSource {
+            return_only: false,
             storage: StorageId(0),
             source: source.clone(),
             place: parameter.clone(),
@@ -1833,16 +1837,19 @@ mod tests {
         };
         let storage_sources = [
             OwnerParameterStorageSource {
+                return_only: false,
                 storage: StorageId(0),
                 source: returned_source,
                 place: returned.clone(),
             },
             OwnerParameterStorageSource {
+                return_only: false,
                 storage: StorageId(1),
                 source: consumed_root_source,
                 place: consumed_root.clone(),
             },
             OwnerParameterStorageSource {
+                return_only: false,
                 storage: StorageId(2),
                 source: consumed_projection_source,
                 place: consumed_projection.clone(),
