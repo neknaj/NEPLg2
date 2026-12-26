@@ -87,7 +87,7 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| C01 | 検証済み | 整数の比較だけで alloc/string を読み込む依存を解消する。 | [core/traits/eq の依存先](stdlib_string_operations.md)に含まれる alloc のモジュールは 42 から 0 になった。[整数と文字列の実行検査](../../nodesrc/test_core_str.cts)はホスト関数を渡さずに比較し、49,999 バイトの入力と UTF-8 の文字境界を検査する。 |
+| C01 | 検証済み | 整数の比較だけで alloc/string を読み込む依存を解消する。 | [等値比較の依存先](stdlib_string_operations.md)は自身を含めて 100 件から 45 件、さらに 13 件に減少した。`alloc` に属するモジュールは 42 件から 0 件になった。[整数・文字列](../../nodesrc/test_core_str.cts)と [StdErrorKind・浮動小数点数](../../nodesrc/test_std_error_eq.cts)の実行検査でホスト関数を使用せず、UTF-8 の文字境界、49,999 バイトの入力、`NaN` と 11 種類のエラーの全組み合わせを検査する。 |
 | C02 | 検証済み | 配置の計算とヒープ確保を分離し、core の循環を解く。 | [単独 import の検査](../../nepl-core/tests/neplg2.rs)で、配置計算と値の操作を含む 6 モジュールが `core/mem/allocator` と `core/mem/raw` を読み込まないことを確認した。`core/field`、`core/option` からの逆向きの依存を除き、10 モジュールの循環を解消した。 |
 | C03 | 検証済み | Vec の内部から公開モジュールを読み戻す循環を解く。 | ソート実装から `vec` への直接の参照を 8 件から 0 件に減らし、12 モジュールの循環を解消した。[依存経路](../../nodesrc/test_stdlib_layers.cts)と[各実装の単独読み込み](../../nodesrc/test_vec_sort_imports.cts)を検査した。利用側は [`vec` のみを読み込む例](../../tests/stdlib/sort_simple.n.md)と[並べ替え後の値と再利用](../../tests/stdlib/sort.n.md)を実行した。 |
 | C04 | 未着手 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | 実装方針の調査では alloc/gui の通常モジュールから std への参照が 125 件。フレームの要求を std/gui に分離する。[Web プレビューの固定字形](gui_bitmap_text.md)は旧版との全画素の一致を確認した。フォントファイルから得た画像のホスト間比較は残る。 |

@@ -43,6 +43,12 @@ for (const entry of ["core/math/i32/decimal", "core/str", "core/traits/eq"]) {
     });
 }
 
+test("等値比較は数値変換、ビット演算、128 ビット整数、浮動小数点演算を読み込まない", () => {
+    for (const [, route] of dependencies("core/traits/eq")) {
+        assert.doesNotMatch(route, /core\/math\/(?:convert|int128|i32\/bitwise|f(?:32|64)\/(?:binary|unary))\b/, route);
+    }
+});
+
 test("診断文の生成は core と alloc で完結する", () => {
     for (const [name, route] of dependencies("alloc/diag/diag")) {
         assert.match(name, /^(?:core|alloc)\//, route);

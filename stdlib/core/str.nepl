@@ -4,7 +4,8 @@
 
 #indent 4
 #import "core/mem/raw" as raw
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/bool" as *
 #import "core/option" as *
 

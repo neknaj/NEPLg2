@@ -18,7 +18,8 @@
 //:     mem_size
 //: ```
 
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/bool" as *
 
 #if[target=llvm]

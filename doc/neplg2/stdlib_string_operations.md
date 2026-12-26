@@ -2,7 +2,7 @@
 
 `str` を読む操作は [core/str](../../stdlib/core/str.nepl) に置く。たとえば `eq` は長さが違えば直ちに `false` を返し、長さが等しければ先頭から順にバイトを比較する。[Eq の実装](../../stdlib/core/traits/eq.nepl) も同じ操作を呼び出す。長い共通接頭部を比較するときも、呼び出しスタックの使用量は一定である。
 
-[実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1) に従い、条件付き import を含め、コメント内の用例を除いて `core/traits/eq` の依存先を調べた。自身を含むモジュールの数は 100 から 45 へ、そのうち `alloc` に属するものは 42 から 0 へ減った。[依存関係の検査](../../nodesrc/test_stdlib_layers.cts) は、文字列の比較にヒープ確保やホストの入出力が必要になる変更を検出する。[実行検査](../../nodesrc/test_core_str.cts) はホスト関数を渡さずに Wasm を実行し、整数と文字列の比較、49,999 バイトの入力、UTF-8 の文字境界と検索位置を照合する。
+[実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1) に従い、条件付き import を含め、コメント内の用例を除いて `core/traits/eq` の依存先を調べた。自身を含むモジュールの数は 100 から 45 へ、そのうち `alloc` に属するものは 42 から 0 へ減った。さらに数値演算の import を比較とアドレス計算に必要な範囲に限定した。`StdErrorKind` の [等値比較](../../nodesrc/test_std_error_eq.cts) を含む現在の構成では計 13 モジュールを読み込む。[依存関係の検査](../../nodesrc/test_stdlib_layers.cts) は、文字列の比較にヒープ確保やホストの入出力が必要になる変更を検出する。[実行検査](../../nodesrc/test_core_str.cts) はホスト関数を渡さずに Wasm を実行し、整数と文字列の比較、49,999 バイトの入力、UTF-8 の文字境界と検索位置を照合する。
 
 ## 型で選ぶ操作と単位を指定する操作
 

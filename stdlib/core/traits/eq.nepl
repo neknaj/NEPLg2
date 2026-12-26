@@ -5,7 +5,13 @@
 
 #indent 4
 
-#import "core/math" as math
+#import "core/math/bool" as bool
+#import "core/math/i32/compare" as i32
+#import "core/math/u8/compare" as u8
+#import "core/math/i64/compare" as i64
+#import "core/math/f32/compare" as f32
+#import "core/math/f64/compare" as f64
+#import "core/result" as *
 #import "core/str" as text
 
 //: `Eq` の[実装/じっそう]は 2 [値/ち]が[等/ひと]しいかを[判定/はんてい]する。
@@ -33,32 +39,93 @@ pub fn eq <.T: Eq> %fn .T fn .T bool \a\b:
 
 //: `ne` は `Eq::eq` の[結果/けっか]を[反転/はんてん]する。[比較/ひかく]の[回数/かいすう]は 1 [回/かい]である。
 pub fn ne <.T: Eq> %fn .T fn .T bool \a\b:
-    math::not Eq::eq a b
+    bool::not Eq::eq a b
 
 impl Eq for bool:
     fn eq %fn bool fn bool bool \a\b:
-        math::eq a b
+        bool::eq a b
 
 impl Eq for i32:
     fn eq %fn i32 fn i32 bool \a\b:
-        math::eq a b
+        i32::eq a b
 
 impl Eq for u8:
     fn eq %fn u8 fn u8 bool \a\b:
-        math::eq a b
+        u8::eq a b
 
 impl Eq for i64:
     fn eq %fn i64 fn i64 bool \a\b:
-        math::eq a b
+        i64::eq a b
 
 impl Eq for f32:
     fn eq %fn f32 fn f32 bool \a\b:
-        math::eq a b
+        f32::eq a b
 
 impl Eq for f64:
     fn eq %fn f64 fn f64 bool \a\b:
-        math::eq a b
+        f64::eq a b
 
 impl Eq for str:
     fn eq %fn str fn str bool \a\b:
         text::eq a b
+
+//: 同じ種類の `StdErrorKind` は等しい。[宣言/せんげん][順/じゅん]に依存しない。比較に必要な時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "core/traits/eq" as *
+//: fn main %fn void i32 \void:
+//:     let missing StdErrorKind::KeyNotFound
+//:     if (eq missing missing) (if (ne missing StdErrorKind::IndexOutOfBounds) 0 1) 2
+//: ```
+impl Eq for StdErrorKind:
+    fn eq %fn StdErrorKind fn StdErrorKind bool \a\b:
+        match a:
+            StdErrorKind::Failure:
+                match b:
+                    StdErrorKind::Failure: true
+                    _: false
+            StdErrorKind::OutOfMemory:
+                match b:
+                    StdErrorKind::OutOfMemory: true
+                    _: false
+            StdErrorKind::EmptyCollection:
+                match b:
+                    StdErrorKind::EmptyCollection: true
+                    _: false
+            StdErrorKind::IndexOutOfBounds:
+                match b:
+                    StdErrorKind::IndexOutOfBounds: true
+                    _: false
+            StdErrorKind::KeyNotFound:
+                match b:
+                    StdErrorKind::KeyNotFound: true
+                    _: false
+            StdErrorKind::CapacityExceeded:
+                match b:
+                    StdErrorKind::CapacityExceeded: true
+                    _: false
+            StdErrorKind::InvalidOperation:
+                match b:
+                    StdErrorKind::InvalidOperation: true
+                    _: false
+            StdErrorKind::InvalidUtf8:
+                match b:
+                    StdErrorKind::InvalidUtf8: true
+                    _: false
+            StdErrorKind::ParseError:
+                match b:
+                    StdErrorKind::ParseError: true
+                    _: false
+            StdErrorKind::IoError:
+                match b:
+                    StdErrorKind::IoError: true
+                    _: false
+            StdErrorKind::Other:
+                match b:
+                    StdErrorKind::Other: true
+                    _: false
