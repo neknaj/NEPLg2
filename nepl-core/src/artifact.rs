@@ -1449,64 +1449,69 @@ impl NeplMetaArtifact {
         }
         let requested_names = requested_materializer_export_names(import_clause)?;
         let export_entries = match requested_names {
-            MaterializerExportNames::All => export_surface.local_exports.clone(),
+            MaterializerExportNames::All => export_surface.local_exports.iter().collect(),
             MaterializerExportNames::Named(names) => {
                 let mut out = Vec::new();
                 for requested in names {
-                    let Some(entry) = export_surface
-                        .local_exports
-                        .iter()
-                        .find(|entry| entry.exported_name == requested)
-                    else {
+                    let before = out.len();
+                    out.extend(
+                        export_surface
+                            .local_exports
+                            .iter()
+                            .filter(|entry| entry.exported_name == requested),
+                    );
+                    if out.len() == before {
                         return Err(NeplMetaMaterializerProjectionReject::ExportedNameMissing {
                             name: requested,
                         });
-                    };
-                    out.push(entry.clone());
+                    }
                 }
                 out
             }
         };
-        let mut projected = Vec::new();
+        // 公開名は種別ごとに一件にまとまる。同じ名前の関数には複数の
+        // 型付き宣言があるため、公開名に一致する宣言をすべて取り出す。
+        let mut selected = BTreeMap::new();
         for export in export_entries {
             if export.origin_module_path != module_surface.canonical_module_path {
                 return Err(
                     NeplMetaMaterializerProjectionReject::ExportOriginModuleMismatch {
-                        exported_name: export.exported_name,
-                        origin_module_path: export.origin_module_path,
+                        exported_name: export.exported_name.clone(),
+                        origin_module_path: export.origin_module_path.clone(),
                     },
                 );
             }
-            let expected_entry_kind = export.kind.typed_public_signature_kind();
-            let Some(entry) = self.public_surface.entries.iter().find(|entry| {
-                entry.exported
-                    && entry.kind == expected_entry_kind
-                    && entry.name == export.origin_name
-            }) else {
-                return Err(
-                    NeplMetaMaterializerProjectionReject::ExportedSurfaceMissing {
-                        exported_name: export.exported_name,
-                        origin_name: export.origin_name,
-                    },
-                );
-            };
-            if export.exported_name != entry.name {
+            if export.exported_name != export.origin_name {
                 return Err(
                     NeplMetaMaterializerProjectionReject::ExportAliasUnsupported {
-                        exported_name: export.exported_name,
-                        origin_name: entry.name.clone(),
+                        exported_name: export.exported_name.clone(),
+                        origin_name: export.origin_name.clone(),
                     },
                 );
+            }
+            let key = (
+                export.kind.typed_public_signature_kind(),
+                export.origin_name.as_str(),
+            );
+            selected.insert(key, false);
+        }
+        let mut projected = Vec::new();
+        for entry in &self.public_surface.entries {
+            if entry.exported {
+                let Some(found) = selected.get_mut(&(entry.kind, entry.name.as_str())) else {
+                    continue;
+                };
+                *found = true;
             }
             projected.push(entry.clone());
         }
-        for entry in self
-            .public_surface
-            .entries
-            .iter()
-            .filter(|entry| !entry.exported)
-        {
-            projected.push(entry.clone());
+        if let Some(((_, name), _)) = selected.into_iter().find(|(_, found)| !*found) {
+            return Err(
+                NeplMetaMaterializerProjectionReject::ExportedSurfaceMissing {
+                    exported_name: String::from(name),
+                    origin_name: String::from(name),
+                },
+            );
         }
         Ok(TypedPublicSurfaceTable::new(projected))
     }
