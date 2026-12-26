@@ -66,8 +66,12 @@ function hashStdlibFiles(root, files) {
     return `fnv1a64:${hash.toString(16).padStart(16, '0')}`;
 }
 
+function resolveStdlibRoot(stdlibRootDir) {
+    return path.resolve(stdlibRootDir || process.env.NEPL_STDLIB_ROOT || 'stdlib');
+}
+
 function loadStdlibVfsFromFs(stdlibRootDir, options = {}) {
-    const root = path.resolve(stdlibRootDir || path.resolve(process.cwd(), 'stdlib'));
+    const root = resolveStdlibRoot(stdlibRootDir);
     const missing = options.missing || 'throw';
     const cached = stdlibVfsCache.get(root);
     if (cached) return cached;
@@ -90,7 +94,7 @@ function loadStdlibVfsFromFs(stdlibRootDir, options = {}) {
 }
 
 function newestStdlibMtimeMs(stdlibRootDir, options = {}) {
-    const root = path.resolve(stdlibRootDir || path.resolve(process.cwd(), 'stdlib'));
+    const root = resolveStdlibRoot(stdlibRootDir);
     const missing = options.missing || 'throw';
     const cached = stdlibNewestMtimeCache.get(root);
     if (cached !== undefined) return cached;
@@ -114,7 +118,7 @@ function newestStdlibMtimeMs(stdlibRootDir, options = {}) {
 }
 
 function stdlibContentHashFromFs(stdlibRootDir, options = {}) {
-    const root = path.resolve(stdlibRootDir || path.resolve(process.cwd(), 'stdlib'));
+    const root = resolveStdlibRoot(stdlibRootDir);
     const missing = options.missing || 'throw';
     const cached = stdlibContentHashCache.get(root);
     if (cached !== undefined) return cached;
@@ -165,6 +169,7 @@ function stdlibVfsCacheSizeForTests() {
 }
 
 module.exports = {
+    resolveStdlibRoot,
     loadStdlibVfsFromFs,
     newestStdlibMtimeMs,
     stdlibContentHashFromFs,

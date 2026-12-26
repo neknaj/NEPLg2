@@ -99,7 +99,7 @@ jobs:
               run: node --test nodesrc/test_pages_test_reports.cts nodesrc/test_implementation_progress.cts
 
             - name: Check compiler session and worker recovery
-              run: node --test nodesrc/test_run_test_compiler_trap.cts nodesrc/test_tests_worker_results.cts
+              run: node --test nodesrc/test_run_test_compiler_trap.cts nodesrc/test_run_test_stdlib_root.cts nodesrc/test_tests_worker_results.cts
 
             - name: Source policy regressions
               run: node nodesrc/run_source_policy_regressions.js --warn-only

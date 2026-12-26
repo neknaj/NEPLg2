@@ -19,6 +19,7 @@ const { loadCompilerFromCandidates, loadCompilerFromDist, invalidateCompiler, co
 const { wasmerRunMountArgs } = require('./wasmer_args');
 const {
     loadStdlibVfsFromFs,
+    resolveStdlibRoot,
     stdlibOverrideIsNewerThanArtifact,
 } = require('./stdlib_vfs_cache');
 
@@ -518,13 +519,13 @@ function collectVfsSources(entrySource, testFile) {
 }
 
 function selectStdlibVfsMode(meta, forceStdlibVfs = false) {
-    if (forceStdlibVfs || process.env.NEPL_RUN_TEST_FORCE_STDLIB_VFS === '1') {
+    if (forceStdlibVfs || process.env.NEPL_STDLIB_ROOT || process.env.NEPL_RUN_TEST_FORCE_STDLIB_VFS === '1') {
         return 'forced';
     }
     const artifactPath = meta && (meta.wasmPath || meta.jsPath);
     const artifactHash = meta && meta.bundledStdlibHash ? meta.bundledStdlibHash : null;
     const needsOverride = stdlibOverrideIsNewerThanArtifact(
-        path.resolve(process.cwd(), 'stdlib'),
+        resolveStdlibRoot(),
         artifactPath,
         { missing: 'empty', artifactHash },
     );
@@ -550,7 +551,10 @@ function vfsHasStdlibOverlay(vfs) {
 function loadStdlibVfsForCompile(metrics = null) {
     const start = Date.now();
     try {
-        return loadStdlibVfsFromFs(path.resolve(process.cwd(), 'stdlib'), { missing: 'empty' });
+        return loadStdlibVfsFromFs(resolveStdlibRoot(), { missing: process.env.NEPL_STDLIB_ROOT ? 'throw' : 'empty' });
+    } catch (error) {
+        if (metrics) metrics.stdlib_vfs_error = true;
+        throw error;
     } finally {
         if (metrics) {
             metrics.stdlib_vfs_ms = (metrics.stdlib_vfs_ms || 0) + (Date.now() - start);
@@ -1089,6 +1093,9 @@ async function runSingle(req, preloaded, onProgress = null) {
             });
         }
 
+        if (compileMetrics.stdlib_vfs_error) {
+            return finish({ ok: false, id, status: 'error', phase: 'load', error: compileError });
+        }
         if (meta.compilerTrapped) {
             return finish({
                 ok: false,

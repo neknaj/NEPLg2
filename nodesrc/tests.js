@@ -11,6 +11,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { resolveStdlibRoot } = require('./stdlib_vfs_cache');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
@@ -1686,8 +1687,9 @@ async function main() {
 
     let allCases = [];
     const scanInputs = effectiveInputs.slice();
-    if (effectiveIncludeStdlib && !scanInputs.some((p) => path.resolve(p) === path.resolve('stdlib'))) {
-        scanInputs.push('stdlib');
+    const stdlibRoot = resolveStdlibRoot();
+    if (effectiveIncludeStdlib && !scanInputs.some((p) => path.resolve(p) === stdlibRoot)) {
+        scanInputs.push(path.relative(process.cwd(), stdlibRoot) || '.');
     }
     for (const p of scanInputs) {
         allCases.push(...collectTestsFromPath(p));

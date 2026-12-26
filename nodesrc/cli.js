@@ -16,7 +16,7 @@ const { candidateDistDirs } = require('./util_paths');
 const { findCompilerDistDir } = require('./compiler_loader');
 const { buildEntriesFromAst } = require('./search');
 const { runCases: runPlaygroundEditorCases } = require('./playground_editor_test_runner');
-const { loadStdlibVfsFromFs: loadCachedStdlibVfsFromFs } = require('./stdlib_vfs_cache');
+const { loadStdlibVfsFromFs: loadCachedStdlibVfsFromFs, resolveStdlibRoot } = require('./stdlib_vfs_cache');
 const DISCORD_WEBHOOK_USERNAME = 'NEPLg2 dev report';
 
 let parserModuleCache = null;
@@ -366,7 +366,7 @@ function compileWithLocalStdlib(api, {
     entryPath = '/virtual/entry.nepl',
     source,
     vfs = {},
-    stdlibRootDir = path.resolve(process.cwd(), 'stdlib'),
+    stdlibRootDir = resolveStdlibRoot(),
     profile = 'debug',
 }) {
     const stdlibVfs = loadStdlibVfsFromFs(stdlibRootDir);
