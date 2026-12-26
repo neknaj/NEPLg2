@@ -48,7 +48,7 @@ stdout: "pipe bytes\n"
 fn main %impure fn void i32 \void:
     let output %WriteStream WriteStream::Stdio
     let bytes0 %ByteBuf stream_bytes_from_str "pipe bytes\n"
-    match bytes0 |> write output:
+    match output |> write bytes0:
         Result::Ok out:
             match flush out:
                 Result::Ok _:
@@ -124,7 +124,7 @@ fn main %impure fn void i32 \void:
 ## io_read_rejects_write_target_at_compile_time
 
 neplg2:test[compile_fail]
-diag_codes: type.annotation.mismatch
+diag_code: type.trait_bound.unsatisfied
 ```neplg2
 #entry main
 #indent 4
@@ -142,7 +142,7 @@ fn main %impure fn void i32 \void:
 ## io_write_rejects_read_target_at_compile_time
 
 neplg2:test[compile_fail]
-diag_codes: type.overload.no_match
+diag_code: type.trait_bound.unsatisfied
 ```neplg2
 #entry main
 #indent 4

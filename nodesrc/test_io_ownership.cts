@@ -35,18 +35,20 @@ function check(body: string, requests: number[]) {
     assert.equal(observed.frees, observed.requests.length);
 }
 
-test("未読の ByteInputStream を閉じると入力バッファを解放する", () => {
-    check(`    match close open bytes:
-        Result::Ok _:
-            17
-        Result::Err _:
-            1
+for (const input of ["open bytes", "(ReadStream::Bytes bytes)"]) {
+    test(`未読の入力を閉じるとバッファを解放する ${input}`, () => {
+        check(`    match close ${input}:
+            Result::Ok _:
+                17
+            Result::Err _:
+                1
 `, []);
-});
+    });
+}
 
 for (const [target, requests] of [
     ["write WriteStream::Fs bytes", []],
-    ["bytes |> write WriteStream::Stdio", [1]],
+    ["WriteStream::Stdio |> write bytes", [1]],
     ["write WriteStream::Stderr bytes", [2]],
 ] as const) {
     test(`書き込み失敗時にバッファを解放する ${target}`, () => {

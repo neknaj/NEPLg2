@@ -122,11 +122,8 @@ stdout: "line1\nline2"
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn read_stdin_bytes %impure fn void Result ByteBuf StdErrorKind \void:
-    read StdinStream unit
-
 fn main %impure fn void i32 \void:
-    match read_stdin_bytes:
+    match %Result ByteBuf StdErrorKind read StdinStream unit:
         Result::Ok bytes:
             match write StdoutStream unit bytes:
                 Result::Ok out:
@@ -155,11 +152,8 @@ stdout: "text via read"
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn read_stdin_text %impure fn void Result str StdErrorKind \void:
-    read StdinStream unit
-
 fn main %impure fn void i32 \void:
-    match read_stdin_text:
+    match %Result str StdErrorKind read StdinStream unit:
         Result::Ok text:
             match write StdoutStream unit text:
                 Result::Ok out:

@@ -92,4 +92,22 @@
 
 [引数の初期状態](../../nepl-core/src/resource/owner_summary_parameters.rs)を設定するとき、`Copy` の値自体が領域を参照できるという型情報だけから解放義務を生成しない。領域を所有する型の内部のアドレスは引き続き追跡する。呼び出し元の確保処理に由来する実際の移動と返却は関数の要約を使って検査する。[直接の呼び出しと転送関数の比較](../../nepl-core/tests/resource_ir/owner_discard.rs)では、文字列とバイト列をそれぞれ渡し、解放処理を省いたバイト列を拒否することも確かめる。
 
-`open bytes` は `ByteBuf` を複製せずに `ByteInputStream` へ移動する。`read` で消費するか、読まない場合は `close` で解放する。`write` が `ByteBuf` を受け取る場合、出力先が未対応の場合も、ホスト関数が失敗した場合も、バッファを解放してからエラーを返す。[実行時の検査](../../nodesrc/test_io_ownership.cts)は、未読の入力、未対応の出力、標準出力と標準エラー出力への書き込み失敗を対象に、確保したアドレスと長さを解放時の値と照合する。
+### 入力ストリームの消費とバッファの解放
+
+[`std/io`](../../stdlib/std/io.nepl) と [`std/streamio`](../../stdlib/std/streamio.nepl) は [`alloc/io/traits`](../../stdlib/alloc/io/traits.nepl) の入出力関数を再公開する。`open bytes` は `ByteBuf` を複製せずに [`ByteInputStream`](../../stdlib/std/streamio/input.nepl) へ移動する。`ReadStream::Bytes bytes` もバッファの所有権を受け取る。どちらの入力も `read` または `close` で一度だけ消費する。
+
+| 呼び出し | 選択するメソッド | バッファの所有権 |
+|---|---|---|
+| `let r %Result ByteBuf StdErrorKind read input` | `ByteReader::read` | `Ok` が入力の `ByteBuf` を保持する。呼び出し元で使用後に解放するか、別の処理へ移動する。 |
+| `let r %Result str StdErrorKind read input` | `TextReader::read` | UTF-8 を検査して独立した文字列を生成する。成否にかかわらず入力の `ByteBuf` を解放する。 |
+| `close input` | `Close::close` | 未読の `ByteBuf` を解放する。 |
+
+バッファを保持したまま文字列を取得する場合は [`from_utf8 &bytes start end`](../../stdlib/alloc/io/bytebuf.nepl) を用いる。この操作は `ByteBuf` の指定範囲を借用する。
+
+### 出力先と値の受け渡し
+
+`write out value` は `out |> write value` とも書ける。[出力先と値の型が同じ場合](compiler_diagnostics_redesign_plan.md)も第 1 引数が出力先である。`value` が `str` なら `TextWriter::write`、`ByteBuf` なら `ByteWriter::write` を呼ぶ。成功時は出力先を `Ok` に格納し、失敗時は `Err` に `StdErrorKind` を格納する。`writeln` は文字列の書き込みに成功した場合に限り、返された出力先に LF を書き込む。改行の出力に失敗した場合も、先に書き込んだ文字列は出力済みである。
+
+標準出力と標準エラー出力への `ByteBuf` の書き込みでは、成否にかかわらず入力の領域を解放する。未対応の出力先を指定した場合も解放する。[実行時の検査](../../nodesrc/test_io_ownership.cts)は、未読の入力、未対応の出力、標準出力と標準エラー出力への書き込み失敗を対象に、確保したアドレスと長さを解放時の値と照合する。
+
+[`StreamWriter`](../../stdlib/std/streamio/writer.nepl) は未出力分を保持できる。`flush_result` や `close_result` の失敗時には `StreamWriterError` を受け取る。[`recover e`](../../stdlib/std/streamio/writer/state.nepl) が `Some writer` を返した場合は、未出力分から書き込みを再開できる。再試行しない場合はエラーを `discard e` に渡して領域を解放する。[部分書き込みと再試行](io_write.md)では、出力済みのバイト列と未出力分の境界を説明する。

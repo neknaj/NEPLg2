@@ -14,13 +14,13 @@ stderr: "diagnostic\n"
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    match write_str_result StdoutStream unit "artifact\n":
+    match write StdoutStream unit "artifact\n":
         Result::Ok out:
-            match flush_result out:
+            match flush out:
                 Result::Ok _:
-                    match write_str_result StderrStream unit "diagnostic\n":
+                    match write StderrStream unit "diagnostic\n":
                         Result::Ok err:
-                            match flush_result err:
+                            match flush err:
                                 Result::Ok _:
                                     0
                                 Result::Err _e:

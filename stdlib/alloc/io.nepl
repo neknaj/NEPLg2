@@ -10,6 +10,7 @@
 //: - 実装本体は `io/bytebuf`、`io/bytebuilder`、`io/traits` が所有します。
 //:
 //: neplg2:test
+//: ret: 0
 //: ```neplg2
 //:| #entry main
 //:| #target std
@@ -23,18 +24,18 @@
 //:     total %i32
 //:
 //: impl ByteWriter for CountSink:
-//:     fn write_bytes %impure fn CountSink impure fn ByteBuf Result CountSink StdErrorKind \sink\bytes:
+//:     fn write %impure fn CountSink impure fn ByteBuf Result CountSink StdErrorKind \sink\bytes:
 //:         let n %i32 io_bytebuf_len_ref &bytes;
 //:         io_bytebuf_free bytes;
 //:         Result::Ok CountSink add get sink "total" n
 //:
 //: fn main %impure fn void i32 \void:
 //:     let bytes0 %ByteBuf io_bytebuf_from_str "AB";
-//:     match io_write_bytes (CountSink 3) bytes0:
+//:     match write (CountSink 3) bytes0:
 //:         Result::Ok sink1:
 //:             if eq get sink1 "total" 5 0 1
 //:         Result::Err _e:
-//:             0
+//:             2
 //: ```
 
 #indent 4

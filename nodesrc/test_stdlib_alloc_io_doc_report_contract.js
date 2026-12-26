@@ -44,7 +44,6 @@ function assertReportDoc(code, declarationNeedle, reportName) {
 const bytebuf = source("stdlib/alloc/io/bytebuf.nepl");
 const builderTypes = source("stdlib/alloc/io/bytebuilder/types.nepl");
 const traits = source("stdlib/alloc/io/traits.nepl");
-const documentationContract = source("nodesrc/test_stdlib_documentation_contract.js");
 
 for (const [declaration, reportName] of [
     ["pub fn io_bytebuf_empty %fn void ByteBuf \\void:", "io_bytebuf_empty_doc"],
@@ -73,12 +72,12 @@ for (const [declaration, reportName] of [
     ["trait TextWriter:", "text_writer_write_str_doc"],
     ["trait Flush:", "flush_trait_doc"],
     ["trait Close:", "close_trait_doc"],
-    ["pub fn io_read_all_bytes <.T: ByteReader> %impure fn .T Result ByteBuf StdErrorKind \\stream:", "io_read_all_bytes_doc"],
-    ["pub fn io_write_bytes <.T: ByteWriter> %impure fn .T impure fn ByteBuf Result .T StdErrorKind \\stream\\bytes:", "io_write_bytes_doc"],
-    ["pub fn io_read_all_text <.T: TextReader> %impure fn .T Result str StdErrorKind \\stream:", "io_read_all_text_doc"],
-    ["pub fn io_write_str <.T: TextWriter> %impure fn .T impure fn str Result .T StdErrorKind \\stream\\text:", "io_write_str_doc"],
-    ["pub fn io_flush <.T: Flush> %impure fn .T Result .T StdErrorKind \\stream:", "io_flush_doc"],
-    ["pub fn io_close <.T: Close> %impure fn .T Result unit StdErrorKind \\stream:", "io_close_doc"],
+    ["pub fn read <.T: ByteReader> %impure fn .T Result ByteBuf StdErrorKind \\stream:", "io_read_all_bytes_doc"],
+    ["pub fn write <.T: ByteWriter> %impure fn .T impure fn ByteBuf Result .T StdErrorKind \\stream\\bytes:", "io_write_bytes_doc"],
+    ["pub fn read <.T: TextReader> %impure fn .T Result str StdErrorKind \\stream:", "io_read_all_text_doc"],
+    ["pub fn write <.T: TextWriter> %impure fn .T impure fn str Result .T StdErrorKind \\stream\\text:", "io_write_str_doc"],
+    ["pub fn flush <.T: Flush> %impure fn .T Result .T StdErrorKind \\stream:", "io_flush_doc"],
+    ["pub fn close <.T: Close> %impure fn .T Result unit StdErrorKind \\stream:", "io_close_doc"],
 ]) {
     assertReportDoc(traits, declaration, reportName);
 }
@@ -106,29 +105,16 @@ for (const snippet of [
     assertIncludes(builderTypes, snippet, `ByteBuilder pointer docs must pin borrowed pointer contract: ${snippet}`);
 }
 
-for (const snippet of [
-    "失敗時は `StdErrorKind` を `Result::Err`",
-    "default implementation は未対応 stream として `StdErrorKind::IoError`",
-    "trait module は raw memory を[扱/あつか]わず",
-    "静的に解決される trait dispatch",
-    "helper は text を raw byte pointer として公開しません",
-    "silent no-op は trait contract ではありません",
+for (const [capability, operation] of [
+    ["ByteReader", "read"], ["TextReader", "read"], ["ByteWriter", "write"],
+    ["TextWriter", "write"], ["Flush", "flush"], ["Close", "close"],
 ]) {
-    assertIncludes(traits, snippet, `io/traits docs must pin effect and typed error boundary: ${snippet}`);
-}
-
-assert.doesNotMatch(
-    traits,
-    /trait\s+[A-Za-z_][A-Za-z0-9_]*:\s*\n\s+\/\/:/,
-    "trait body doc comments are not valid NEPLg2 syntax; method contracts must live on the trait declaration docs",
-);
-
-for (const snippet of [
-    "let traitBlockIndent = null",
-    "startsTraitDeclaration",
-    "if (traitBlockIndent !== null && !startsTraitDeclaration)",
-]) {
-    assertIncludes(documentationContract, snippet, `documentation contract must not count trait body methods as independently documentable declarations: ${snippet}`);
+    const declaration = traits.split(`trait ${capability}:\n`)[1].split("\n\n")[0];
+    assert.match(declaration, new RegExp(`^    //: [^\\n]+\\n    fn ${operation} %impure fn Self `));
+    const doc = precedingDoc(traits, `trait ${capability}:`);
+    assertIncludes(doc, "`StdErrorKind`", `${capability} must document the error type`);
+    assertIncludes(doc, "`Result::Err`", `${capability} must document error propagation`);
+    assertIncludes(doc, `impl ${capability}`, `${capability} must describe its implementation requirement`);
 }
 
 console.log("stdlib alloc/io doc report contract passed");

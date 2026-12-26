@@ -34,9 +34,16 @@
 |---|---|---|
 | `@read<i32, bool>` | `read` に指定した型引数の個数 | 各定義の型引数の個数を示す。個数を合わせるか、型引数を省略して推論する。 |
 | `@read<str>` | どの定義の trait 制約も満たさない `str` | 各定義の位置に、その定義が要求する trait と型を示す。候補の一つの制約をすべて満たす型を選ぶ。 |
-| `write ReadStream::Stdio "x"` | 読み込み用の第 1 引数 | `WriteStream` を受け取る定義を示す。第 1 引数に `WriteStream::Stdio` などを指定する。 |
+| `let text %Result str StdErrorKind read WriteStream::Stdio` | `read` が入力元に要求する `TextReader` | `WriteStream` は出力用である。標準入力から文字列を読むには `ReadStream::Stdio` を指定する。 |
+| `write ReadStream::Stdio "x"` | `write` が出力先に要求する `TextWriter` | `ReadStream` は入力用である。標準出力に文字列を書くには `WriteStream::Stdio` を指定する。 |
 
-最後の例では、引数順が逆の候補も調べる。`ReadStream` は書き込める値に必要な trait を実装していないため、文字列だけを変更しても呼び出せない。先行引数の制約は、不一致の引数から得た不完全な型情報を破棄してから検査する。型が未確定の制約は候補を除外する根拠にしない。
+[入出力の向きを誤った例](../../tests/stdlib/io.n.md)では、いずれも `type.trait_bound.unsatisfied` を報告する。`read` では期待する結果型 `Result str StdErrorKind` が、`write` では書き込む値 `"x"` の型 `str` が、[必要な trait](../../stdlib/alloc/io/traits.nepl) を決める。出力先に指定した `ReadStream` は `TextWriter` の制約を満たさない。
+
+入力元が `TextReader` と `ByteReader` の両方を実装し、結果の型を特定できない場合は `type.overload.ambiguous` となる。`let text %Result str StdErrorKind read input` のように結果型を指定すれば文字列を読み取れる。バイト列を取得するには `Result ByteBuf StdErrorKind` を指定する。
+
+`write` と `writeln` は第 1 引数を出力先とする。例えば `impl TextWriter for str` の場合も、`write "T" "V"` と `"T" |> write "V"` はともに出力先 `"T"` に `"V"` を渡す。[入出力の選択例](../../tests/stdlib/io_trait_overloads.n.md)で結果型の指定と引数の順序を検査する。
+
+候補を絞り込む際は、不一致の引数から得た不完全な型情報を破棄してから、先行する引数の制約を検査する。型が未確定の制約は候補を除外する根拠にしない。
 
 [型付き呼び出しの検査](../../nepl-core/tests/overload/trait_arguments.rs)と[引数の診断](../../nepl-core/tests/overload/diagnostic.rs)で宣言順を入れ替える。[Playground の検査](../../web/test_playground.cts)は画面幅 320 px と 1,140 px で、主診断、該当範囲、各定義への参照、訂正方法を照合する。
 

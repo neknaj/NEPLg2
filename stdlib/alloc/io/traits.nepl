@@ -1,9 +1,7 @@
-//: # io/traits
-//: target 非依存の stream abstraction
-//:
-//: [目的/もくてき]:
-//: - byte stream / text stream の読書き能力を trait として分離します。
-//: - `std/streamio` や `std/io` が共通入口を構築できるようにします。
+//: # ストリームの[入出力/にゅうしゅつりょく]
+//: `read` の[結果型/けっかがた]と `write` の[引数型/ひきすうがた]で `ByteBuf` と `str` を[区別/くべつ]する。
+//: [各/かく]ストリームは[提供/ていきょう]する[操作/そうさ]に[対応/たいおう]する trait だけを[実装/じっそう]する。
+//: [失敗/しっぱい]は `Result::Err` で[返/かえ]す。このモジュールは OS の[機能/きのう]に[依存/いぞん]しない。
 
 #indent 4
 
@@ -29,15 +27,15 @@
 //:     total %i32
 //:
 //: impl ByteWriter for CountSink:
-//:     fn write_bytes %impure fn CountSink impure fn ByteBuf Result CountSink StdErrorKind \sink\bytes:
+//:     fn write %impure fn CountSink impure fn ByteBuf Result CountSink StdErrorKind \sink\bytes:
 //:         let n %i32 io_bytebuf_len_ref &bytes;
 //:         io_bytebuf_free bytes;
 //:         let total %i32 get sink "total"
-//:         Result<CountSink, StdErrorKind>::Ok CountSink add total n
+//:         Result::Ok CountSink add total n
 //:
 //: fn main %impure fn void i32 \void:
 //:     let bytes0 %ByteBuf io_bytebuf_from_str "AB";
-//:     let checks match io_write_bytes (CountSink 3) bytes0:
+//:     let checks match (CountSink 3) |> write bytes0:
 //:         Result::Ok sink1:
 //:             let total %i32 get sink1 "total"
 //:             checks_push checks_new assert_eq_i32 5 total
@@ -48,21 +46,17 @@
 //: ```
 
 //: ## ByteReader
-//: [生/なま]の[バイト列/ばいとれつ]を[読/よ]み[出/だ]す[能力/のうりょく]
-//:
-//: ### [目的/もくてき]
-//: - platform 依存の read 処理を trait 実装に[閉/と]じ、利用側は `Result ByteBuf StdErrorKind` だけを[扱/あつか]います。
+//: [入力/にゅうりょく]を[末尾/まつび]まで[読/よ]み、[呼/よ]び[出/だ]し[側/がわ]へ `ByteBuf` の[所有権/しょゆうけん]を[移/うつ]す。
 //:
 //: ### [契約/けいやく]
-//: - `read_all_bytes` は成功時に caller が所有する `ByteBuf` を `Result::Ok` で[返/かえ]します。
-//: - 失敗時は `StdErrorKind` を `Result::Err` で[返/かえ]し、null や sentinel buffer で失敗を[表/あらわ]しません。
-//: - この trait module は raw memory を[扱/あつか]わず、具体的な fd / file / buffer 実装へ委譲します。
+//: `Result ByteBuf StdErrorKind` を[指定/してい]するとバイト[列/れつ]の[読/よ]み[出/だ]しを[選択/せんたく]する。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - default implementation は未対応 stream として `StdErrorKind::IoError` を[返/かえ]します。
+//: `impl ByteReader` には `read` の[定義/ていぎ]が[必要/ひつよう]である。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。default branch は O(1) です。
+//: [使用/しよう]するストリームの[実装/じっそう]に[依存/いぞん]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -78,12 +72,12 @@
 //:     value %i32
 //:
 //: impl ByteReader for ByteReaderFixture:
-//:     fn read_all_bytes %impure fn ByteReaderFixture Result ByteBuf StdErrorKind \stream:
+//:     fn read %impure fn ByteReaderFixture Result ByteBuf StdErrorKind \stream:
 //:         io_bytebuf_from_str_result "R"
 //:
 //: fn main %impure fn void i32 \void:
 //:     let reader %ByteReaderFixture ByteReaderFixture 0
-//:     let text %str match ByteReader::read_all_bytes reader:
+//:     let text %str match ByteReader::read reader:
 //:         Result::Err _e:
 //:             ""
 //:         Result::Ok bytes:
@@ -99,25 +93,22 @@
 //:     test_report_exit_code shown
 //: ```
 trait ByteReader:
-    fn read_all_bytes %impure fn Self Result ByteBuf StdErrorKind \stream:
+    //: [入力/にゅうりょく]を[末尾/まつび]まで[読/よ]み、[呼/よ]び[出/だ]し[側/がわ]へ `ByteBuf` の[所有権/しょゆうけん]を[移/うつ]す。
+    fn read %impure fn Self Result ByteBuf StdErrorKind \stream:
         Result::Err StdErrorKind::IoError
 
 //: ## ByteWriter
-//: [生/なま]の[バイト列/ばいとれつ]を[書/か]き[込/こ]む[能力/のうりょく]
-//:
-//: ### [目的/もくてき]
-//: - byte buffer の所有権消費と stream state の更新を trait 実装に[閉/と]じます。
+//: `ByteBuf` を[受/う]け[取/と]り、[全/すべ]てのバイトを[出力/しゅつりょく]する。
 //:
 //: ### [契約/けいやく]
-//: - `write_bytes` は成功時に更新後の stream owner を `Result::Ok` で[返/かえ]します。
-//: - 実装は受け取った `ByteBuf` owner を成功/失敗の契約に従って閉じるか、error payload で戻す必要があります。
-//: - 失敗は `StdErrorKind` の `Result::Err` で[表/あらわ]し、silent no-op にしません。
+//: [成功/せいこう][時/じ]はストリームを[返/かえ]す。[失敗/しっぱい][時/じ]にも[入力/にゅうりょく]バッファを[消費/しょうひ]する。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - default implementation は未対応 stream として `StdErrorKind::IoError` を[返/かえ]します。
+//: `impl ByteWriter` には `write` の[定義/ていぎ]が[必要/ひつよう]である。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。default branch は O(1) です。
+//: [使用/しよう]するストリームの[実装/じっそう]に[依存/いぞん]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -135,7 +126,7 @@ trait ByteReader:
 //:     total %i32
 //:
 //: impl ByteWriter for ByteWriterFixture:
-//:     fn write_bytes %impure fn ByteWriterFixture impure fn ByteBuf Result ByteWriterFixture StdErrorKind \stream\bytes:
+//:     fn write %impure fn ByteWriterFixture impure fn ByteBuf Result ByteWriterFixture StdErrorKind \stream\bytes:
 //:         let n %i32 io_bytebuf_len_ref &bytes
 //:         io_bytebuf_free bytes
 //:         let total %i32 get stream "total"
@@ -145,7 +136,7 @@ trait ByteReader:
 //: fn main %impure fn void i32 \void:
 //:     let bytes %ByteBuf io_bytebuf_from_str "AB"
 //:     let writer %ByteWriterFixture ByteWriterFixture 3
-//:     let ok %i32 match ByteWriter::write_bytes writer bytes:
+//:     let ok %i32 match ByteWriter::write writer bytes:
 //:         Result::Ok _stream:
 //:             1
 //:         Result::Err _e:
@@ -157,25 +148,23 @@ trait ByteReader:
 //:     test_report_exit_code shown
 //: ```
 trait ByteWriter:
-    fn write_bytes %impure fn Self impure fn ByteBuf Result Self StdErrorKind \stream\bytes:
+    //: `ByteBuf` を[受/う]け[取/と]り、[全/すべ]てのバイトを[出力/しゅつりょく]する。
+    fn write %impure fn Self impure fn ByteBuf Result Self StdErrorKind \stream\bytes:
+        io_bytebuf_free bytes
         Result::Err StdErrorKind::IoError
 
 //: ## TextReader
-//: text として[全体/ぜんたい]を[読/よ]み[出/だ]す[能力/のうりょく]
-//:
-//: ### [目的/もくてき]
-//: - byte transport と text conversion の詳細を trait 実装へ[閉/と]じ、利用側には `Result str StdErrorKind` を[見/み]せます。
+//: UTF-8 の[文字列/もじれつ]を[読/よ]み[出/だ]す。
 //:
 //: ### [契約/けいやく]
-//: - `read_all_text` は成功時に `Result::Ok text` を[返/かえ]します。
-//: - invalid UTF-8 や I/O 失敗などは `StdErrorKind` の enum 値として `Result::Err` に[載/の]せます。
-//: - text の absence や failure を empty string で[表/あらわ]してはいけません。
+//: `Result str StdErrorKind` を[指定/してい]すると[文字列/もじれつ]の[読/よ]み[出/だ]しを[選択/せんたく]する。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - default implementation は未対応 stream として `StdErrorKind::IoError` を[返/かえ]します。
+//: `impl TextReader` には `read` の[定義/ていぎ]が[必要/ひつよう]である。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。default branch は O(1) です。
+//: [使用/しよう]するストリームの[実装/じっそう]に[依存/いぞん]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -190,12 +179,12 @@ trait ByteWriter:
 //:     value %i32
 //:
 //: impl TextReader for TextReaderFixture:
-//:     fn read_all_text %impure fn TextReaderFixture Result str StdErrorKind \stream:
+//:     fn read %impure fn TextReaderFixture Result str StdErrorKind \stream:
 //:         Result::Ok "text"
 //:
 //: fn main %impure fn void i32 \void:
 //:     let reader %TextReaderFixture TextReaderFixture 0
-//:     let text %str match TextReader::read_all_text reader:
+//:     let text %str match TextReader::read reader:
 //:         Result::Ok s:
 //:             s
 //:         Result::Err _e:
@@ -207,25 +196,22 @@ trait ByteWriter:
 //:     test_report_exit_code shown
 //: ```
 trait TextReader:
-    fn read_all_text %impure fn Self Result str StdErrorKind \stream:
+    //: UTF-8 の[文字列/もじれつ]を[読/よ]み[出/だ]す。
+    fn read %impure fn Self Result str StdErrorKind \stream:
         Result::Err StdErrorKind::IoError
 
 //: ## TextWriter
-//: text を[書/か]き[込/こ]む[能力/のうりょく]
-//:
-//: ### [目的/もくてき]
-//: - text output の host / stream 依存処理を trait 実装に[閉/と]じます。
+//: [文字列/もじれつ]を[出力/しゅつりょく]する。
 //:
 //: ### [契約/けいやく]
-//: - `write_str` は成功時に更新後の stream owner を `Result::Ok` で[返/かえ]します。
-//: - 失敗時は `StdErrorKind` を `Result::Err` で[返/かえ]します。
-//: - text は `str` として受け取り、trait layer は raw byte pointer を公開しません。
+//: [成功/せいこう][時/じ]はストリームを[返/かえ]す。`write` は[改行/かいぎょう]を[追加/ついか]しない。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - default implementation は未対応 stream として `StdErrorKind::IoError` を[返/かえ]します。
+//: `impl TextWriter` には `write` の[定義/ていぎ]が[必要/ひつよう]である。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。default branch は O(1) です。
+//: [使用/しよう]するストリームの[実装/じっそう]に[依存/いぞん]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -241,13 +227,13 @@ trait TextReader:
 //:     called %i32
 //:
 //: impl TextWriter for TextWriterFixture:
-//:     fn write_str %impure fn TextWriterFixture impure fn str Result TextWriterFixture StdErrorKind \stream\text:
+//:     fn write %impure fn TextWriterFixture impure fn str Result TextWriterFixture StdErrorKind \stream\text:
 //:         let next %TextWriterFixture TextWriterFixture 1
 //:         Result::Ok next
 //:
 //: fn main %impure fn void i32 \void:
 //:     let writer %TextWriterFixture TextWriterFixture 0
-//:     let called %i32 match TextWriter::write_str writer "hello":
+//:     let called %i32 match TextWriter::write writer "hello":
 //:         Result::Ok _stream:
 //:             1
 //:         Result::Err _e:
@@ -259,25 +245,22 @@ trait TextReader:
 //:     test_report_exit_code shown
 //: ```
 trait TextWriter:
-    fn write_str %impure fn Self impure fn str Result Self StdErrorKind \stream\text:
+    //: [文字列/もじれつ]を[出力/しゅつりょく]する。
+    fn write %impure fn Self impure fn str Result Self StdErrorKind \stream\text:
         Result::Err StdErrorKind::IoError
 
 //: ## Flush
-//: [保留中/ほりゅうちゅう]の[出力/しゅつりょく]を[外部/がいぶ]へ[反映/はんえい]する[能力/のうりょく]
-//:
-//: ### [目的/もくてき]
-//: - buffering を持つ stream の presentation / writeback 境界を、明示的な `impure` operation として[表/あらわ]します。
+//: [保留/ほりゅう][中/ちゅう]の[出力/しゅつりょく]を[送信/そうしん]する。
 //:
 //: ### [契約/けいやく]
-//: - `flush` は成功時に更新後の stream owner を `Result::Ok` で[返/かえ]します。
-//: - flush が未対応または失敗した場合は `StdErrorKind` を `Result::Err` で[返/かえ]します。
-//: - silent no-op は trait contract ではありません。best-effort にする backend は別途その contract を[記述/きじゅつ]します。
+//: [成功/せいこう][時/じ]は[次/つぎ]の[出力/しゅつりょく]に[使用/しよう]できるストリームを[返/かえ]す。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - default implementation は未対応 stream として `StdErrorKind::IoError` を[返/かえ]します。
+//: `impl Flush` には `flush` の[定義/ていぎ]が[必要/ひつよう]である。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。default branch は O(1) です。
+//: [使用/しよう]するストリームの[実装/じっそう]に[依存/いぞん]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -311,25 +294,22 @@ trait TextWriter:
 //:     test_report_exit_code shown
 //: ```
 trait Flush:
+    //: [保留/ほりゅう][中/ちゅう]の[出力/しゅつりょく]を[送信/そうしん]する。
     fn flush %impure fn Self Result Self StdErrorKind \stream:
         Result::Err StdErrorKind::IoError
 
 //: ## Close
-//: stream を[閉/と]じる[能力/のうりょく]
-//:
-//: ### [目的/もくてき]
-//: - descriptor / handle / buffer を持つ stream の終了境界を trait として[表/あらわ]します。
+//: ストリームを[閉/と]じる。
 //:
 //: ### [契約/けいやく]
-//: - `close` は成功時に `Result::Ok unit` を[返/かえ]し、stream owner は消費済みです。
-//: - 失敗時は `StdErrorKind` を `Result::Err` で[返/かえ]します。
-//: - close 後に同じ stream owner を再利用してはいけません。
+//: [成否/せいひ]にかかわらずストリームを[消費/しょうひ]する。[所有/しょゆう]する[資源/しげん]の[解放/かいほう]は[実装/じっそう]が[担当/たんとう]する。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - default implementation は未対応 stream として `StdErrorKind::IoError` を[返/かえ]します。
+//: `impl Close` には `close` の[定義/ていぎ]が[必要/ひつよう]である。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。default branch は O(1) です。
+//: [使用/しよう]するストリームの[実装/じっそう]に[依存/いぞん]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -361,24 +341,22 @@ trait Flush:
 //:     test_report_exit_code shown
 //: ```
 trait Close:
+    //: ストリームを[閉/と]じる。
     fn close %impure fn Self Result unit StdErrorKind \stream:
         Result::Err StdErrorKind::IoError
 
-//: io_read_all_bytes: `ByteReader` 実装から bytes を[読/よ]む public helper
-//:
-//: ### [目的/もくてき]
-//: - trait method 呼び出しを public helper として[提供/ていきょう]し、call site の型制約を `ByteReader` に[閉/と]じます。
+//: ## read (`ByteReader`)
+//: [入力/にゅうりょく]を[末尾/まつび]まで[読/よ]み、[呼/よ]び[出/だ]し[側/がわ]へ `ByteBuf` の[所有権/しょゆうけん]を[移/うつ]す。
 //:
 //: ### [契約/けいやく]
-//: - 成功/失敗の条件は対象 stream の `ByteReader::read_all_bytes` 実装に従います。
-//: - 戻り値の `Result::Ok` payload は caller が所有する `ByteBuf` です。
-//: - helper 自体は raw memory を[扱/あつか]わず、静的に解決される trait dispatch に委譲します。
+//: `Result ByteBuf StdErrorKind` を[指定/してい]するとバイト[列/れつ]の[読/よ]み[出/だ]しを[選択/せんたく]する。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `ByteReader::read_all_bytes stream` をそのまま呼びます。
+//: [引数/ひきすう]と[戻/もど]り[値/ち]の[型/かた]から `ByteReader::read` を[静的/せいてき]に[選択/せんたく]する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。helper 自体の追加処理は O(1) です。
+//: メソッドの[呼/よ]び[出/だ]しに[要/よう]する[追加/ついか][領域/りょういき]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -394,12 +372,12 @@ trait Close:
 //:     value %i32
 //:
 //: impl ByteReader for ReadBytesFixture:
-//:     fn read_all_bytes %impure fn ReadBytesFixture Result ByteBuf StdErrorKind \stream:
+//:     fn read %impure fn ReadBytesFixture Result ByteBuf StdErrorKind \stream:
 //:         io_bytebuf_from_str_result "B"
 //:
 //: fn main %impure fn void i32 \void:
 //:     let reader %ReadBytesFixture ReadBytesFixture 0
-//:     let text %str match io_read_all_bytes reader:
+//:     let text %str match read reader:
 //:         Result::Ok bytes:
 //:             match io_bytebuf_to_str_result bytes:
 //:                 Result::Ok s:
@@ -414,24 +392,21 @@ trait Close:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_read_all_bytes <.T: ByteReader> %impure fn .T Result ByteBuf StdErrorKind \stream:
-    ByteReader::read_all_bytes stream
+pub fn read <.T: ByteReader> %impure fn .T Result ByteBuf StdErrorKind \stream:
+    ByteReader::read stream
 
-//: io_write_bytes: `ByteWriter` 実装へ `ByteBuf` owner を[書/か]き[込/こ]む public helper
-//:
-//: ### [目的/もくてき]
-//: - stream-specific byte write を `ByteWriter` trait 境界へ委譲します。
+//: ## write (`ByteWriter`)
+//: `ByteBuf` を[受/う]け[取/と]り、[全/すべ]てのバイトを[出力/しゅつりょく]する。
 //:
 //: ### [契約/けいやく]
-//: - 成功時は更新後の stream owner を `Result::Ok` で[返/かえ]します。
-//: - `bytes` owner の扱いは trait 実装の契約に従います。単なる raw pointer と length へ分解して public helper から扱いません。
-//: - 失敗は `StdErrorKind` の `Result::Err` として明示します。
+//: [成功/せいこう][時/じ]はストリームを[返/かえ]す。[失敗/しっぱい][時/じ]にも[入力/にゅうりょく]バッファを[消費/しょうひ]する。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `ByteWriter::write_bytes stream bytes` をそのまま呼びます。
+//: [引数/ひきすう]と[戻/もど]り[値/ち]の[型/かた]から `ByteWriter::write` を[静的/せいてき]に[選択/せんたく]する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。helper 自体の追加処理は O(1) です。
+//: メソッドの[呼/よ]び[出/だ]しに[要/よう]する[追加/ついか][領域/りょういき]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -449,7 +424,7 @@ pub fn io_read_all_bytes <.T: ByteReader> %impure fn .T Result ByteBuf StdErrorK
 //:     total %i32
 //:
 //: impl ByteWriter for WriteBytesFixture:
-//:     fn write_bytes %impure fn WriteBytesFixture impure fn ByteBuf Result WriteBytesFixture StdErrorKind \stream\bytes:
+//:     fn write %impure fn WriteBytesFixture impure fn ByteBuf Result WriteBytesFixture StdErrorKind \stream\bytes:
 //:         let n %i32 io_bytebuf_len_ref &bytes
 //:         io_bytebuf_free bytes
 //:         let total %i32 get stream "total"
@@ -459,7 +434,7 @@ pub fn io_read_all_bytes <.T: ByteReader> %impure fn .T Result ByteBuf StdErrorK
 //: fn main %impure fn void i32 \void:
 //:     let bytes %ByteBuf io_bytebuf_from_str "XY"
 //:     let writer %WriteBytesFixture WriteBytesFixture 2
-//:     let total %i32 match io_write_bytes writer bytes:
+//:     let total %i32 match write writer bytes:
 //:         Result::Ok stream:
 //:             get stream "total"
 //:         Result::Err _e:
@@ -470,23 +445,21 @@ pub fn io_read_all_bytes <.T: ByteReader> %impure fn .T Result ByteBuf StdErrorK
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_write_bytes <.T: ByteWriter> %impure fn .T impure fn ByteBuf Result .T StdErrorKind \stream\bytes:
-    ByteWriter::write_bytes stream bytes
+pub fn write <.T: ByteWriter> %impure fn .T impure fn ByteBuf Result .T StdErrorKind \stream\bytes:
+    ByteWriter::write stream bytes
 
-//: io_read_all_text: `TextReader` 実装から text を[読/よ]む public helper
-//:
-//: ### [目的/もくてき]
-//: - text read の failure を empty string へ潰さず、`Result str StdErrorKind` として[扱/あつか]います。
+//: ## read (`TextReader`)
+//: UTF-8 の[文字列/もじれつ]を[読/よ]み[出/だ]す。
 //:
 //: ### [契約/けいやく]
-//: - 成功/失敗の条件は対象 stream の `TextReader::read_all_text` 実装に従います。
-//: - invalid UTF-8 や I/O 失敗は `StdErrorKind` enum として[表/あらわ]します。
+//: `Result str StdErrorKind` を[指定/してい]すると[文字列/もじれつ]の[読/よ]み[出/だ]しを[選択/せんたく]する。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `TextReader::read_all_text stream` をそのまま呼びます。
+//: [引数/ひきすう]と[戻/もど]り[値/ち]の[型/かた]から `TextReader::read` を[静的/せいてき]に[選択/せんたく]する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。helper 自体の追加処理は O(1) です。
+//: メソッドの[呼/よ]び[出/だ]しに[要/よう]する[追加/ついか][領域/りょういき]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -501,12 +474,12 @@ pub fn io_write_bytes <.T: ByteWriter> %impure fn .T impure fn ByteBuf Result .T
 //:     value %i32
 //:
 //: impl TextReader for ReadTextFixture:
-//:     fn read_all_text %impure fn ReadTextFixture Result str StdErrorKind \stream:
+//:     fn read %impure fn ReadTextFixture Result str StdErrorKind \stream:
 //:         Result::Ok "hello"
 //:
 //: fn main %impure fn void i32 \void:
 //:     let reader %ReadTextFixture ReadTextFixture 0
-//:     let text %str match io_read_all_text reader:
+//:     let text %str match read reader:
 //:         Result::Ok s:
 //:             s
 //:         Result::Err _e:
@@ -517,24 +490,21 @@ pub fn io_write_bytes <.T: ByteWriter> %impure fn .T impure fn ByteBuf Result .T
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_read_all_text <.T: TextReader> %impure fn .T Result str StdErrorKind \stream:
-    TextReader::read_all_text stream
+pub fn read <.T: TextReader> %impure fn .T Result str StdErrorKind \stream:
+    TextReader::read stream
 
-//: io_write_str: `TextWriter` 実装へ text を[書/か]き[込/こ]む public helper
-//:
-//: ### [目的/もくてき]
-//: - text output の effect を `TextWriter` trait 境界へ委譲します。
+//: ## write (`TextWriter`)
+//: [文字列/もじれつ]を[出力/しゅつりょく]する。
 //:
 //: ### [契約/けいやく]
-//: - 成功時は更新後の stream owner を `Result::Ok` で[返/かえ]します。
-//: - 失敗時は `StdErrorKind` を `Result::Err` で[返/かえ]します。
-//: - helper は text を raw byte pointer として公開しません。
+//: [成功/せいこう][時/じ]はストリームを[返/かえ]す。`write` は[改行/かいぎょう]を[追加/ついか]しない。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `TextWriter::write_str stream text` をそのまま呼びます。
+//: [引数/ひきすう]と[戻/もど]り[値/ち]の[型/かた]から `TextWriter::write` を[静的/せいてき]に[選択/せんたく]する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。helper 自体の追加処理は O(1) です。
+//: メソッドの[呼/よ]び[出/だ]しに[要/よう]する[追加/ついか][領域/りょういき]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -550,13 +520,13 @@ pub fn io_read_all_text <.T: TextReader> %impure fn .T Result str StdErrorKind \
 //:     called %i32
 //:
 //: impl TextWriter for WriteTextFixture:
-//:     fn write_str %impure fn WriteTextFixture impure fn str Result WriteTextFixture StdErrorKind \stream\text:
+//:     fn write %impure fn WriteTextFixture impure fn str Result WriteTextFixture StdErrorKind \stream\text:
 //:         let next %WriteTextFixture WriteTextFixture 1
 //:         Result::Ok next
 //:
 //: fn main %impure fn void i32 \void:
 //:     let writer %WriteTextFixture WriteTextFixture 0
-//:     let called %i32 match io_write_str writer "hello":
+//:     let called %i32 match write writer "hello":
 //:         Result::Ok stream:
 //:             get stream "called"
 //:         Result::Err _e:
@@ -567,23 +537,21 @@ pub fn io_read_all_text <.T: TextReader> %impure fn .T Result str StdErrorKind \
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_write_str <.T: TextWriter> %impure fn .T impure fn str Result .T StdErrorKind \stream\text:
-    TextWriter::write_str stream text
+pub fn write <.T: TextWriter> %impure fn .T impure fn str Result .T StdErrorKind \stream\text:
+    TextWriter::write stream text
 
-//: io_flush: `Flush` 実装の flush boundary を[呼/よ]ぶ public helper
-//:
-//: ### [目的/もくてき]
-//: - buffering stream の反映処理を明示的な `impure` helper として[呼/よ]びます。
+//: ## flush (`Flush`)
+//: [保留/ほりゅう][中/ちゅう]の[出力/しゅつりょく]を[送信/そうしん]する。
 //:
 //: ### [契約/けいやく]
-//: - 成功時は更新後の stream owner を `Result::Ok` で[返/かえ]します。
-//: - 未対応や失敗は `StdErrorKind` の `Result::Err` として[返/かえ]します。
+//: [成功/せいこう][時/じ]は[次/つぎ]の[出力/しゅつりょく]に[使用/しよう]できるストリームを[返/かえ]す。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `Flush::flush stream` をそのまま呼びます。
+//: [引数/ひきすう]と[戻/もど]り[値/ち]の[型/かた]から `Flush::flush` を[静的/せいてき]に[選択/せんたく]する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。helper 自体の追加処理は O(1) です。
+//: メソッドの[呼/よ]び[出/だ]しに[要/よう]する[追加/ついか][領域/りょういき]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -605,7 +573,7 @@ pub fn io_write_str <.T: TextWriter> %impure fn .T impure fn str Result .T StdEr
 //:
 //: fn main %impure fn void i32 \void:
 //:     let stream0 %FlushHelperFixture FlushHelperFixture 0
-//:     let flushed %i32 match io_flush stream0:
+//:     let flushed %i32 match flush stream0:
 //:         Result::Ok stream:
 //:             get stream "flushed"
 //:         Result::Err _e:
@@ -616,23 +584,21 @@ pub fn io_write_str <.T: TextWriter> %impure fn .T impure fn str Result .T StdEr
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_flush <.T: Flush> %impure fn .T Result .T StdErrorKind \stream:
+pub fn flush <.T: Flush> %impure fn .T Result .T StdErrorKind \stream:
     Flush::flush stream
 
-//: io_close: `Close` 実装の close boundary を[呼/よ]ぶ public helper
-//:
-//: ### [目的/もくてき]
-//: - stream owner の終了を `Result unit StdErrorKind` として明示的に[扱/あつか]います。
+//: ## close (`Close`)
+//: ストリームを[閉/と]じる。
 //:
 //: ### [契約/けいやく]
-//: - 成功時は `Result::Ok unit` を[返/かえ]し、stream owner は消費済みです。
-//: - 失敗時は `StdErrorKind` を `Result::Err` で[返/かえ]します。
+//: [成否/せいひ]にかかわらずストリームを[消費/しょうひ]する。[所有/しょゆう]する[資源/しげん]の[解放/かいほう]は[実装/じっそう]が[担当/たんとう]する。
+//: [失敗/しっぱい][時/じ]は `StdErrorKind` を `Result::Err` で[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `Close::close stream` をそのまま呼びます。
+//: [引数/ひきすう]と[戻/もど]り[値/ち]の[型/かた]から `Close::close` を[静的/せいてき]に[選択/せんたく]する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - trait 実装に依存します。helper 自体の追加処理は O(1) です。
+//: メソッドの[呼/よ]び[出/だ]しに[要/よう]する[追加/ついか][領域/りょういき]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -652,7 +618,7 @@ pub fn io_flush <.T: Flush> %impure fn .T Result .T StdErrorKind \stream:
 //:
 //: fn main %impure fn void i32 \void:
 //:     let stream0 %CloseHelperFixture CloseHelperFixture 0
-//:     let closed %i32 match io_close stream0:
+//:     let closed %i32 match close stream0:
 //:         Result::Ok _:
 //:             1
 //:         Result::Err _e:
@@ -663,5 +629,14 @@ pub fn io_flush <.T: Flush> %impure fn .T Result .T StdErrorKind \stream:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_close <.T: Close> %impure fn .T Result unit StdErrorKind \stream:
+pub fn close <.T: Close> %impure fn .T Result unit StdErrorKind \stream:
     Close::close stream
+
+//: ## writeln
+//: [文字列/もじれつ]と LF を[順/じゅん]に[出力/しゅつりょく]する。[本文/ほんぶん]の[出力/しゅつりょく]に[失敗/しっぱい]した[場合/ばあい]は LF を[書/か]かずにエラーを[返/かえ]す。
+pub fn writeln <.T: TextWriter> %impure fn .T impure fn str Result .T StdErrorKind \stream\text:
+    match TextWriter::write stream text:
+        Result::Ok next:
+            TextWriter::write next "\n"
+        Result::Err e:
+            Result::Err e

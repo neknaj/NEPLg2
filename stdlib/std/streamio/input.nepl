@@ -1,9 +1,7 @@
-//: # streamio/input
-//: stdin / in-memory input stream adapter
-//:
-//: ### [目的/もくてき]
-//: - `alloc/io` の reader trait 群に stdin、text buffer、byte buffer を接続します。
-//: - output adapter と分け、input stream の owner 境界と read overload をこの module に閉じます。
+//: # [標準入力/ひょうじゅんにゅうりょく]とメモリ[上/じょう]のストリーム
+//: `read` はストリームを[消費/しょうひ]する。バイト[列/れつ]には `Result ByteBuf StdErrorKind` を、
+//: [文字列/もじれつ]には `Result str StdErrorKind` を[結果型/けっかがた]に[指定/してい]する。
+//: [未読/みどく]のバッファは `close` で[解放/かいほう]する。
 //:
 //: neplg2:test
 //: ret: 2
@@ -26,6 +24,7 @@
 
 #import "alloc/diag/error" as *
 #import "alloc/io" as *
+pub #import "alloc/io/traits" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "std/stdio" as *
@@ -80,101 +79,48 @@ pub struct ByteInputStream:
 pub fn open %fn ByteBuf ByteInputStream \bytes:
     ByteInputStream bytes
 
+//: [標準入力/ひょうじゅんにゅうりょく]のバイト[列/れつ]を[末尾/まつび]まで[読/よ]む。
 impl ByteReader for StdinStream:
-    fn read_all_bytes %impure fn StdinStream Result ByteBuf StdErrorKind \_stream:
+    fn read %impure fn StdinStream Result ByteBuf StdErrorKind \_stream:
         stdio_read_all_bytes_result
 
+//: [標準入力/ひょうじゅんにゅうりょく]を UTF-8 として[読/よ]む。
 impl TextReader for StdinStream:
-    fn read_all_text %impure fn StdinStream Result str StdErrorKind \_stream:
+    fn read %impure fn StdinStream Result str StdErrorKind \_stream:
         stdio_read_all_text_result
 
+//: [文字列/もじれつ]の UTF-8 [表現/ひょうげん]を[複製/ふくせい]する。
 impl ByteReader for TextInputStream:
-    fn read_all_bytes %impure fn TextInputStream Result ByteBuf StdErrorKind \stream:
+    fn read %impure fn TextInputStream Result ByteBuf StdErrorKind \stream:
         io_bytebuf_from_str_result get stream "text"
 
+//: [保持/ほじ]する[文字列/もじれつ]をそのまま[返/かえ]す。
 impl TextReader for TextInputStream:
-    fn read_all_text %impure fn TextInputStream Result str StdErrorKind \stream:
+    fn read %impure fn TextInputStream Result str StdErrorKind \stream:
         Result::Ok get stream "text"
 
+//: [共有/きょうゆう]する[文字列/もじれつ]の[領域/りょういき]は[保持/ほじ]する。
 impl Close for TextInputStream:
     fn close %impure fn TextInputStream Result unit StdErrorKind \_stream:
         Result::Ok unit
 
+//: バッファの[所有権/しょゆうけん]を[移/うつ]す。バイト[列/れつ]の[複製/ふくせい]は[行/おこな]わない。
 impl ByteReader for ByteInputStream:
-    fn read_all_bytes %impure fn ByteInputStream Result ByteBuf StdErrorKind \stream:
+    fn read %impure fn ByteInputStream Result ByteBuf StdErrorKind \stream:
         Result::Ok get stream "bytes"
 
+//: UTF-8 の[検査/けんさ]と[変換/へんかん]の[後/あと]、バッファを[解放/かいほう]する。
 impl TextReader for ByteInputStream:
-    fn read_all_text %impure fn ByteInputStream Result str StdErrorKind \stream:
+    fn read %impure fn ByteInputStream Result str StdErrorKind \stream:
         text_bytebuf_to_utf8_str_result get stream "bytes"
 
+//: [未読/みどく]のバッファを[解放/かいほう]する。
 impl Close for ByteInputStream:
     fn close %impure fn ByteInputStream Result unit StdErrorKind \stream:
         io_bytebuf_free get stream "bytes"
         Result::Ok unit
 
+//: [標準入力/ひょうじゅんにゅうりょく]のファイル[記述子/きじゅつし]はホストが[管理/かんり]する。
 impl Close for StdinStream:
     fn close %impure fn StdinStream Result unit StdErrorKind \_stream:
         Result::Ok unit
-
-//: ## StreamReadableResult
-//: input stream を[指定/してい]した[型/かた]として[読/よ]み[出/だ]す[能力/のうりょく]
-trait StreamReadableResult:
-    fn read_from_stdin %impure fn StdinStream Result Self StdErrorKind \_stream:
-        Result::Err StdErrorKind::InvalidOperation
-
-    fn read_from_text_stream %impure fn TextInputStream Result Self StdErrorKind \_stream:
-        Result::Err StdErrorKind::InvalidOperation
-
-    fn read_from_byte_stream %impure fn ByteInputStream Result Self StdErrorKind \_stream:
-        Result::Err StdErrorKind::InvalidOperation
-
-impl StreamReadableResult for ByteBuf:
-    fn read_from_stdin %impure fn StdinStream Result ByteBuf StdErrorKind \stream:
-        io_read_all_bytes stream
-
-    fn read_from_text_stream %impure fn TextInputStream Result ByteBuf StdErrorKind \stream:
-        io_read_all_bytes stream
-
-    fn read_from_byte_stream %impure fn ByteInputStream Result ByteBuf StdErrorKind \stream:
-        io_read_all_bytes stream
-
-impl StreamReadableResult for str:
-    fn read_from_stdin %impure fn StdinStream Result str StdErrorKind \stream:
-        io_read_all_text stream
-
-    fn read_from_text_stream %impure fn TextInputStream Result str StdErrorKind \stream:
-        io_read_all_text stream
-
-    fn read_from_byte_stream %impure fn ByteInputStream Result str StdErrorKind \stream:
-        io_read_all_text stream
-
-//: ## read
-//: `StdinStream` を[指定/してい]した[型/かた]として[読/よ]む
-pub fn read <.T: StreamReadableResult> %impure fn StdinStream Result .T StdErrorKind \stream:
-    StreamReadableResult::read_from_stdin stream
-
-//: ## read
-//: in-memory text stream を[指定/してい]した[型/かた]として[読/よ]む
-pub fn read <.T: StreamReadableResult> %impure fn TextInputStream Result .T StdErrorKind \stream:
-    StreamReadableResult::read_from_text_stream stream
-
-//: ## read
-//: in-memory byte stream を[指定/してい]した[型/かた]として[読/よ]む
-pub fn read <.T: StreamReadableResult> %impure fn ByteInputStream Result .T StdErrorKind \stream:
-    StreamReadableResult::read_from_byte_stream stream
-
-//: ## close
-//: `StdinStream` を[閉/と]じる
-pub fn close %impure fn StdinStream Result unit StdErrorKind \stream:
-    io_close stream
-
-//: ## close
-//: `TextInputStream` を[閉/と]じる
-pub fn close %impure fn TextInputStream Result unit StdErrorKind \stream:
-    io_close stream
-
-//: ## close
-//: [未読/みどく]のバッファを[解放/かいほう]し、`ByteInputStream` を[閉/と]じる。
-pub fn close %impure fn ByteInputStream Result unit StdErrorKind \stream:
-    io_close stream
