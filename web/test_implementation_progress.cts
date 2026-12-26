@@ -1,0 +1,150 @@
+// 実際の判定表からページを生成し、一覧と詳細にある全リンクの遷移先を照合する。
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+const assert: typeof import("node:assert/strict") = require("node:assert/strict");
+const fs: typeof import("node:fs") = require("node:fs");
+const path: typeof import("node:path") = require("node:path");
+const { test }: typeof import("node:test") = require("node:test");
+const { chromium }: typeof import("playwright-core") = require("playwright-core");
+const { reportFor, renderHtml } = require("../nodesrc/implementation_progress.cts");
+const { createProgressServer } = require("../nodesrc/implementation_progress_server.cts");
+const { buildIndex } = require("../nodesrc/issues.js");
+
+type Progress = {
+    items: {
+        id: string; goal: string; evidence: string; files: Record<string, string>;
+        entries: { hash: string; subject: string }[];
+    }[];
+    groups: { total: { total: number } }[];
+    legacy: { unresolved: { href: string }[] };
+};
+
+function progressPage(): string {
+    const root = path.resolve(__dirname, "..");
+    const source = fs.readFileSync(path.join(root, "doc/neplg2/implementation_progress.md"), "utf8");
+    const template = fs.readFileSync(path.join(root, "nodesrc/implementation_progress.html"), "utf8");
+    const report = reportFor(source.replaceAll("\r\n", "\n"), buildIndex(path.join(root, "issues")).issues);
+    return renderHtml(template, report, path.join(root, "tmp/implementation_progress.html"));
+}
+
+test("当初計画と追加項目を同じ一覧で参照し、判定根拠の文書と節を開く", async t => {
+    const html = progressPage();
+    const server: Server = createProgressServer(() => html);
+    await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    t.after(() => server.close());
+    const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const browser = await chromium.launch(process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(url);
+    const audit = await page.evaluate(() => {
+        function element<T extends HTMLElement = HTMLElement>(selector: string): T {
+            const node = document.querySelector<T>(selector);
+            if (!node) throw Error(selector);
+            return node;
+        }
+        const report: Progress = JSON.parse(element("#data").textContent!);
+        const grids = Array.from(document.querySelectorAll("#plans table"), table => table.querySelectorAll(".cell").length);
+        const allRows = element<HTMLTableSectionElement>("#items");
+        const targets = new Set<string>();
+        const mismatches: string[] = [];
+        let linkCount = 0;
+        const commits = new Set<string>();
+        element("#expand").click();
+        for (const cell of document.querySelectorAll<HTMLButtonElement>("#plans .cell")) {
+            cell.click();
+            const id = element("#selectedId").textContent;
+            const item = report.items.find(x => x.id === id);
+            if (!item || !cell.title.startsWith(item.id)) throw Error(cell.title);
+            const expected = Array.from((item.goal + "\n" + item.evidence).matchAll(/\[([^\]\n]+)\]\(([^)\n]+)\)/g));
+            for (const selector of ["footer", "#items tr[data-id=" + id + "]"]) {
+                const links = element(selector).querySelectorAll<HTMLAnchorElement>("a:not(.revision)");
+                if (links.length !== expected.length) mismatches.push(item.id + " " + selector);
+                links.forEach((link, i) => {
+                    const match = expected[i];
+                    if (!match || link.textContent !== match[1].replaceAll("`", "") ||
+                        link.getAttribute("href") !== (item.files[match[2]] || match[2])) {
+                        mismatches.push(item.id + " " + link.outerHTML);
+                    }
+                    if (link.origin === location.origin) targets.add(link.href);
+                });
+            }
+            for (const entry of item.entries) {
+                const ref = "#commit-" + entry.hash;
+                const link = element<HTMLAnchorElement>('#records a[href="' + ref + '"]');
+                if (commits.has(ref)) continue;
+                commits.add(ref);
+                link.click();
+                const dialog = element<HTMLDialogElement>("#revisionDialog");
+                if (!dialog.open || element("#subject").textContent !== entry.subject ||
+                    element("#fullHash").textContent !== entry.hash) mismatches.push(item.id + " " + ref);
+                dialog.close();
+            }
+            for (const [, prefix] of item.evidence.matchAll(/`([0-9a-f]{7,40})`/g)) {
+                const record = item.entries.find(entry => entry.hash.startsWith(prefix));
+                if (!record) throw Error(item.id + " " + prefix);
+                element('#evidence a[href="#commit-' + record.hash + '"]');
+            }
+            linkCount += expected.length;
+        }
+        for (const item of report.legacy.unresolved) {
+            if (!item.href) throw Error("Issue の参照先がない。");
+            targets.add(new URL(item.href, location.href).href);
+        }
+        element("#plans h2:last-of-type button").click();
+        const added = allRows.rows.length;
+        element("#reset").click();
+        const total = allRows.rows.length;
+        const badges = allRows.querySelectorAll(".addition").length;
+        element("#older").click();
+        const legacy = allRows.rows.length;
+        element("#addedMap .cell").click();
+        return {
+            grids, expected: report.groups.map(group => group.total.total), added, total, badges,
+            legacy, issueCount: report.legacy.unresolved.length, restored: allRows.rows.length,
+            mismatches, targets: Array.from(targets), linkCount, commits: commits.size,
+        };
+    });
+    assert.deepEqual(audit.mismatches, []);
+    assert.deepEqual(audit.grids, audit.expected);
+    assert.equal(audit.added, audit.grids[1]);
+    assert.equal(audit.badges, audit.added);
+    assert.equal(audit.total, audit.grids[0] + audit.grids[1]);
+    assert.equal(audit.legacy, audit.issueCount);
+    assert.equal(audit.restored, audit.total);
+    assert.ok(audit.linkCount > 0);
+    const documents = new Set<string>();
+    let sections = 0;
+    for (const href of audit.targets) {
+        const dest = new URL(href);
+        if (dest.hash) {
+            assert.ok((await page.goto(href))?.ok() ?? page.url() === href, href);
+            assert.equal(await page.locator(":target").getAttribute("id", { timeout: 3000 }),
+                decodeURIComponent(dest.hash.slice(1)), href);
+            sections++;
+        }
+        dest.hash = "";
+        if (!documents.has(dest.href)) {
+            const response = await page.request.get(dest.href);
+            assert.equal(response.status(), 200, dest.href);
+            await response.dispose();
+            documents.add(dest.href);
+        }
+    }
+    t.diagnostic("文書リンク " + audit.linkCount + " 件、節 " + sections + " 件、Issue " + audit.issueCount + " 件、コミット " + audit.commits + " 件");
+    await page.goto(url);
+    for (const width of [1280, 960, 720, 420, 320]) {
+        await page.setViewportSize({ width, height: 820 });
+        assert.deepEqual(await page.evaluate(() =>
+            Array.from(document.querySelectorAll("body, aside, #workspace, #list"))
+                .filter(node => node.scrollWidth > node.clientWidth + 1)
+                .map(node => node.id || node.tagName)), [], "幅 " + width);
+    }
+    assert.deepEqual(errors, []);
+});

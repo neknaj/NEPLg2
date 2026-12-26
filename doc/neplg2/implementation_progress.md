@@ -175,6 +175,8 @@ node nodesrc/implementation_progress.cts --html tmp/implementation_progress.html
 node nodesrc/implementation_progress.cts --json
 ```
 
+Chrome で `node --test web/test_implementation_progress.cts` を実行すると、全項目の一覧と詳細にあるリンク、文書内の参照先、履歴、項目の区分と画面幅による表示を検査する。検査用の HTTP サーバーは実行時に空きポートを選択し、終了時に停止する。
+
 HTML は一つのファイルで閲覧できる。左欄では、[進捗表の初版](https://github.com/neknaj/NEPLg2/commit/8c32a8ea6997e0ca444801fcfd226c0cef18a67b)に掲載した 56 件を「当初の計画」、以後に登録した項目を「追加項目」として別々に集計する。初版の ID は固定し、根拠の追記や判定の変更後も区分を維持する。各表の行は分野、列は項目番号を示す。右欄には両区分をまとめて表示し、追加項目に「追加」と記す。マスを選択すると該当する行と判定の根拠を表示する。状態や分野で絞り込んでも全体の分母は一定に保つ。再生成時に [Issue 台帳](../../issues/README.md)の各ファイルから従来の集計も更新する。根拠のファイルへのリンクには、HTML の出力先からの相対パスを用いる。
 
 `node nodesrc/implementation_progress.cts --serve` は HTML を生成し、[この PC の進捗ページ](http://127.0.0.1:4173/)を配信する。配信対象は進捗ページと、生成時に根拠として指定したリポジトリ内のファイルに限る。配信中に `--html tmp/implementation_progress.html` で再生成すると、ページの再読み込みで更新内容を確認できる。
