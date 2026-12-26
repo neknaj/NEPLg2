@@ -47,7 +47,7 @@ impl<'a> BlockChecker<'a> {
         expected_result: Option<TypeId>,
     ) -> Option<TypeId> {
         if self.is_unresolved_overloaded_callable_entry(entry) {
-            return self.overloaded_argument_expectation(entry, 0, expected_result);
+            return self.next_parameter_type(entry, &[], expected_result);
         }
         let (params, result, effect) = self.function_signature_for_entry(entry)?;
         params.first()?;

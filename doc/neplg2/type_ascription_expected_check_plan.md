@@ -215,6 +215,14 @@ enum TypeExpectationSource {
 - annotation mismatch を後段の文字列診断で取り繕わない。
 - 一時的な compile-time shortcut を final design として残さない。
 
+## 先行引数と括弧内の期待型
+
+`sub two (cast 1)` の `two` が `u8` なら、`sub` の第 1 引数が `i32` の候補は一致しない。第 2 引数に残る型が `u8` だけなら、括弧内の `cast` にも `u8` を渡す。括弧は式の範囲を定める。括弧の有無や宣言の順序は候補選択の条件に含めない。
+
+[型の推論](../../nepl-core/src/typecheck/call_expectations.rs)では、引数ごとの型と結果の期待型から各候補を独立に検査する。未注釈の文字リテラルは `char`、`i32`、`u8` のいずれにもなり得るため、その時点の仮の型を候補の除外に使わない。
+
+`(make 7) |> pair true` では、`pair` の第 2 引数に `bool` を渡すことから第 1 引数の型を求める。`discard` が任意の型を受け取って `i32` を返す場合、`(make 7) |> discard` から `make` の結果型は決まらない。[回帰テスト](../../nepl-core/tests/overload/grouped_arguments.rs)はこの場合に曖昧さを報告し、内側の明示的な注釈が外側と矛盾する場合には呼び出しを拒否することを確認する。
+
 ## セルフホストへの反映
 
 self-host compiler では、Rust 実装の flat な `pending_ascription` tuple をそのまま移植しない。`neplg2/core/check` または `neplg2/core/ty` 側で `TypeExpectation` 相当の typed model を先に用意し、式 checking と inference を別 entry として設計する。

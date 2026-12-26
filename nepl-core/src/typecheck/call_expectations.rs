@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 use crate::ast::{Literal, PrefixItem, Symbol};
 use crate::types::{TypeId, TypeKind};
 
+use super::model::EntryOrigin;
 use super::{BlockChecker, StackEntry};
 
 impl BlockChecker<'_> {
@@ -112,19 +113,33 @@ impl BlockChecker<'_> {
             let next = (pos + 1..end)
                 .find(|&i| self.stack_entry_is_open_call(&stack[i]))
                 .unwrap_or(end);
-            let known = stack[pos + 1..next]
-                .iter()
-                .enumerate()
-                .map(|(i, arg)| (i, arg.ty))
-                .collect::<Vec<_>>();
+            let previous = &stack[pos + 1..next];
             if !entry.type_args.is_empty() {
                 return None;
             }
-            let signatures = entry.call_signatures();
-            result = self.project_argument_type(&signatures, known.len(), result, &known, None);
+            result = self.next_parameter_type(entry, previous, result);
             pos = next;
         }
         result
+    }
+
+    /// 先行する引数と結果型の両方に適合する定義に共通の仮引数型を求める。
+    /// 文字リテラルは仮引数に応じて整数にもなるので、型が未指定の間は
+    /// 候補を除外する根拠に使わない。次の引数の位置には含める。
+    pub(super) fn next_parameter_type(
+        &mut self,
+        entry: &StackEntry,
+        previous: &[StackEntry],
+        expected: Option<TypeId>,
+    ) -> Option<TypeId> {
+        let signatures = entry.call_signatures();
+        let known = previous
+            .iter()
+            .enumerate()
+            .filter(|(_, arg)| !matches!(arg.origin, EntryOrigin::CharLiteral))
+            .map(|(i, arg)| (i, arg.ty))
+            .collect::<Vec<_>>();
+        self.project_argument_type(&signatures, previous.len(), expected, &known, None)
     }
 
     pub(super) fn project_argument_type(

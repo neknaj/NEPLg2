@@ -84,19 +84,6 @@ impl<'a> BlockChecker<'a> {
         })
     }
 
-    /// Only the argument shape shared by all viable consumers can constrain
-    /// a nested call. Instantiate each signature separately so that a rejected
-    /// result cannot bind variables in the next candidate or the caller.
-    pub(super) fn overloaded_argument_expectation(
-        &mut self,
-        entry: &StackEntry,
-        user_arg_idx: usize,
-        expected_result: Option<TypeId>,
-    ) -> Option<TypeId> {
-        let signatures = entry.call_signatures();
-        self.project_argument_type(&signatures, user_arg_idx, expected_result, &[], None)
-    }
-
     pub(super) fn merge_expected_argument_type(
         &mut self,
         left: TypeId,
@@ -221,7 +208,7 @@ impl<'a> BlockChecker<'a> {
             .filter(|expectation| expectation.base_depth() == j)
             .map(|expectation| expectation.target());
         if self.is_unresolved_overloaded_callable_entry(&stack[j]) {
-            return self.overloaded_argument_expectation(&stack[j], user_arg_idx, expected_result);
+            return self.next_parameter_type(&stack[j], &stack[j + 1..inner_pos], expected_result);
         }
         let (params, result, _) = self.function_signature_for_entry(&stack[j])?;
         let parameter = *params.get(user_arg_idx)?;

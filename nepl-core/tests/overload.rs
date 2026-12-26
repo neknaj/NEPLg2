@@ -1,6 +1,8 @@
 mod harness;
 #[path = "overload/function_values.rs"]
 mod function_values;
+#[path = "overload/grouped_arguments.rs"]
+mod grouped_arguments;
 #[path = "overload/pipe_chain.rs"]
 mod pipe_chain;
 use harness::run_main_i32;
