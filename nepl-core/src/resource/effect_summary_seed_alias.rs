@@ -5,10 +5,10 @@ use super::effect_summary_seed::ParameterReturnSummaries;
 use super::function_alias::FunctionAliasTable;
 use super::model::{AggregateKind, Place, PlaceProjection};
 use super::place_utils::{
-    construct_aggregate_field_place, place_with_suffix, push_unique_place, reference_target_place,
-    replace_place_prefix,
+    construct_aggregate_field_place, place_with_suffix, projection_result_type, push_unique_place,
+    reference_target_place, replace_place_prefix,
 };
-use crate::types::TypeCtx;
+use crate::types::{TypeCtx, TypeId, TypeKind};
 
 #[derive(Clone)]
 pub(super) struct ParameterSeedAliases<'a> {
@@ -46,14 +46,56 @@ impl<'a> ParameterSeedAliases<'a> {
     }
 
     fn each_source(&self, place: &Place, mut visit: impl FnMut(Place)) {
-        if place.suffix_after(self.parameter).is_some() {
-            visit(place.clone());
-        }
-        for entry in &self.entries {
-            if let Some(suffix) = place.suffix_after(&entry.alias) {
-                visit(place_with_suffix(&entry.source, suffix, place.ty));
+        let mut project = |alias: &Place, base: &Place| {
+            let Some(suffix) = place.suffix_after(alias) else {
+                return;
+            };
+            if let Some(ty) = self.projected_type(base, suffix, place.ty) {
+                visit(place_with_suffix(base, suffix, ty));
             }
+        };
+        project(self.parameter, self.parameter);
+        for entry in &self.entries {
+            project(&entry.alias, &entry.source);
         }
+    }
+
+    /// 別名の由来をたどる際は、射影を適用する側の型を用いる。
+    /// 分岐で合流した値のうち、具体型に存在しないフィールドや列挙型の
+    /// ペイロードを除外する。型が未確定の位置と生メモリの参照は候補に残す。
+    fn projected_type(
+        &self,
+        base: &Place,
+        suffix: &[PlaceProjection],
+        fallback: TypeId,
+    ) -> Option<TypeId> {
+        let Some(types) = self.types else {
+            return Some(fallback);
+        };
+        let mut ty = base.ty;
+        for projection in suffix {
+            let resolved = types.resolve_named_type_id(ty);
+            let mut head = resolved;
+            if let TypeKind::Apply { base, .. } = types.get_ref(head) {
+                head = types.resolve_named_type_id(*base);
+            }
+            if matches!(types.get_ref(head), TypeKind::Var(_) | TypeKind::Named(_))
+                || matches!(projection, PlaceProjection::StorageOffset(_))
+                || matches!(projection, PlaceProjection::Deref)
+                    && !matches!(types.get_ref(head), TypeKind::Reference(_, _))
+            {
+                return Some(fallback);
+            }
+            ty = projection_result_type(types, resolved, projection)?;
+        }
+        let resolved = types.resolve_named_type_id(ty);
+        if matches!(
+            types.get_ref(resolved),
+            TypeKind::Var(_) | TypeKind::Named(_)
+        ) {
+            return Some(fallback);
+        }
+        Some(ty)
     }
 
     /// 引数の一部を取り出す場合も、その部分を含む構造体全体を移す場合も対応を保つ。
@@ -66,7 +108,12 @@ impl<'a> ParameterSeedAliases<'a> {
         });
         for entry in &self.entries {
             if entry.alias.projections.len() > source.projections.len() {
-                if let Some(alias) = replace_place_prefix(&entry.alias, source, target) {
+                if let Some(mut alias) = replace_place_prefix(&entry.alias, source, target) {
+                    let suffix = &alias.projections[target.projections.len()..];
+                    let Some(ty) = self.projected_type(target, suffix, alias.ty) else {
+                        continue;
+                    };
+                    alias.ty = ty;
                     copies.push(ParameterSeedAlias {
                         alias,
                         source: entry.source.clone(),
@@ -188,3 +235,7 @@ impl<'a> ParameterSeedAliases<'a> {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "effect_summary_seed_alias_tests.rs"]
+mod tests;
