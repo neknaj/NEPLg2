@@ -365,6 +365,68 @@ fn check_success_keeps_stderr_empty_without_verbose() {
 }
 
 #[test]
+fn check_bootstrap_replaces_an_incompatible_or_unreadable_proof() {
+    use nepl_core::resource::ResourceSummaryProofArtifact as Proof;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let source = write_source(
+        &temp,
+        "answer.nepl",
+        "#no_prelude\npub fn answer %fn void i32 \\void: 7\n",
+    );
+    let directory = temp.path().join("proofs");
+    let check = |bootstrap: bool| {
+        let mut command = cli_command();
+        command
+            .env("NEPL_DISABLE_CHECK_CACHE", "1")
+            .env_remove("NEPL_DISABLE_PROOF_CACHE")
+            .env_remove("NEPL_RESOURCE_PER_FUNCTION_TIMING")
+            .env_remove("NEPL_RESOURCE_OP_TIMING")
+            .env("NEPL_PROOF_CACHE_DIR", &directory)
+            .env_remove("NEPL_BOOTSTRAP_PROOF_CACHE");
+        if bootstrap {
+            command.env("NEPL_BOOTSTRAP_PROOF_CACHE", "1");
+        }
+        let output = command
+            .args(["--check", "--target", "core", "--input"])
+            .arg(&source)
+            .output()
+            .expect("run nepl-cli");
+        assert_success(&output);
+    };
+    check(false);
+    assert!(!directory.exists());
+    check(true);
+    let path = fs::read_dir(&directory)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let initial = fs::read(&path).unwrap();
+    let header = Proof::header_from_neplproof_bytes(&initial).unwrap();
+    fs::write(
+        &source,
+        "#no_prelude\npub fn answer %fn void bool \\void: true\n",
+    )
+    .unwrap();
+    check(false);
+    assert_eq!(fs::read(&path).unwrap(), initial);
+    check(true);
+    let updated = fs::read(&path).unwrap();
+    let current = Proof::header_from_neplproof_bytes(&updated).unwrap();
+    assert_ne!(
+        current.resource_summary_namespace_hash,
+        header.resource_summary_namespace_hash
+    );
+    let proof = Proof::from_neplproof_bytes_with_expected_header(&updated, current).unwrap();
+    assert!(proof.counts().total_entries() > 0);
+    fs::write(&path, b"incomplete").unwrap();
+    check(true);
+    assert_eq!(fs::read(&path).unwrap(), updated);
+}
+
+#[test]
 fn check_uses_explicit_stdlib_root() {
     let temp = tempfile::tempdir().expect("tempdir");
     let custom_stdlib = custom_stdlib_with_extra(&temp);

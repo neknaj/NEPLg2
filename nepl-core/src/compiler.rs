@@ -1100,10 +1100,11 @@ impl ResourceSummaryCacheNamespaceKey {
 const RESOURCE_SUMMARY_CACHE_NAMESPACE_KEY_VERSION: &str =
     "neplg2-resource-summary-cache-namespace-v3";
 const RESOURCE_SUMMARY_PROOF_HEADER_HASH_VERSION: &str = "neplg2-resource-summary-proof-header-v1";
+// 要約や検査の成立条件を変えるときは、表現形式が同じでも証明の版を更新する。
 const RESOURCE_SUMMARY_PROOF_COMPILER_IDENTITY_INPUT: &str = concat!(
     "neplg2-compiler:",
     env!("CARGO_PKG_VERSION"),
-    ":resource-summary-proof-v6"
+    ":resource-summary-proof-v7"
 );
 const RESOURCE_SUMMARY_PRIVATE_EFFECT_POLICY_VERSION: &str = "neplg2-private-effect-policy-v2";
 
@@ -1192,9 +1193,16 @@ pub fn resource_summary_source_capability_policy_set_hash(
     let mut hash = 0xcbf29ce484222325;
     resource_summary_cache_hash_str(&mut hash, RESOURCE_SUMMARY_PROOF_HEADER_HASH_VERSION);
     resource_summary_cache_hash_str(&mut hash, "source-capability-policy-set");
+    // ファイルの登録順は import の順序によって変わる。権限の集合は
+    // パスと各ファイルの権限の組を同じ順序に並べて比較する。
+    let mut policies = Vec::new();
     for (file_id, path) in source_map.iter_paths() {
         let policy_hash = source_map.source_capability_policy_hash_for_file(file_id)?;
-        resource_summary_cache_hash_str(&mut hash, path.as_str());
+        policies.push((path.as_str(), policy_hash));
+    }
+    policies.sort_unstable();
+    for (path, policy_hash) in policies {
+        resource_summary_cache_hash_str(&mut hash, path);
         resource_summary_cache_hash_u64(&mut hash, policy_hash);
     }
     Some(hash)

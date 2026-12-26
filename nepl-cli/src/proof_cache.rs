@@ -15,7 +15,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use nepl_core::{
     resource::{ResourceSummaryProofArtifact, ResourceSummaryValueCacheStats},
-    BuildProfile, CompileTarget, ResourceSummaryProofArtifactPreseedReport,
+    BuildProfile, CompileTarget, ResourceSummaryProofArtifactCacheOptions,
+    ResourceSummaryProofArtifactPreseedReport,
 };
 
 const NEPL_PROOF_CACHE_SCHEMA: &str = "neplproof-cache-v1";
@@ -58,8 +59,7 @@ impl ResourceProofCacheProbe {
         let read_stage = proof_cache_stage_start();
         let preseed_bytes = fs::read(&path).ok();
         proof_cache_stage_finish("proof_cache_read", read_stage);
-        let bootstrap_on_miss =
-            preseed_bytes.is_none() && std::env::var_os(NEPL_BOOTSTRAP_PROOF_CACHE_ENV).is_some();
+        let bootstrap_on_miss = std::env::var_os(NEPL_BOOTSTRAP_PROOF_CACHE_ENV).is_some();
         proof_cache_stage_finish("proof_cache_new", stage);
         Some(Self {
             path,
@@ -68,22 +68,23 @@ impl ResourceProofCacheProbe {
         })
     }
 
-    pub(crate) fn has_preseed_bytes(&self) -> bool {
-        self.preseed_bytes.is_some()
-    }
-
-    pub(crate) fn preseed_bytes(&self) -> Option<&[u8]> {
-        self.preseed_bytes.as_deref()
-    }
-
-    /// Whether the caller should run an initial proof-collecting check.
-    ///
-    /// Empty Resource summary caches add overhead to one-shot cold checks. For
-    /// that reason the cache is bootstrapped only when the user or benchmark
-    /// explicitly asks for it, while existing proof bytes use the fail-closed
-    /// `OnlyAfterAcceptedPreseed` path.
-    pub(crate) fn should_bootstrap_on_miss(&self) -> bool {
-        self.bootstrap_on_miss
+    /// ファイルの有無だけでは証明を利用できるか判断できない。初期生成を
+    /// 要求された場合、ヘッダーや形式の不一致で読み込めない証明も再生成する。
+    pub(crate) fn check_options(&self) -> Option<ResourceSummaryProofArtifactCacheOptions<'_>> {
+        match self.preseed_bytes.as_deref() {
+            Some(bytes) => {
+                let options = ResourceSummaryProofArtifactCacheOptions::preseed_bytes(bytes, None);
+                Some(if self.bootstrap_on_miss {
+                    options
+                } else {
+                    options.only_after_accepted_preseed()
+                })
+            }
+            None if self.bootstrap_on_miss => {
+                Some(ResourceSummaryProofArtifactCacheOptions::none())
+            }
+            None => None,
+        }
     }
 
     /// Returns whether the proof artifact should be rewritten after a check.

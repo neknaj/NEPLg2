@@ -19,7 +19,6 @@ use nepl_core::{
     loader::{Loader, SourceMap},
     resource::ResourceSummaryValueCache,
     BuildProfile, CompilationArtifact, CompilationArtifactOptions, CompileOptions, CompileTarget,
-    ResourceSummaryProofArtifactCacheOptions,
 };
 use nepl_gui_native::NativeFontResourceHost;
 use proof_cache::ResourceProofCacheProbe;
@@ -714,19 +713,11 @@ fn execute_inner(cli: Cli) -> Result<i32> {
             )
         });
         cli_stage_finish("proof_cache_probe", stage);
-        let use_proof_cache = proof_cache
+        if let Some(proof_options) = proof_cache
             .as_ref()
-            .is_some_and(|cache| cache.has_preseed_bytes() || cache.should_bootstrap_on_miss());
-        if use_proof_cache {
+            .and_then(ResourceProofCacheProbe::check_options)
+        {
             let mut resource_summary_value_cache = ResourceSummaryValueCache::new();
-            let proof_options = match proof_cache
-                .as_ref()
-                .and_then(ResourceProofCacheProbe::preseed_bytes)
-            {
-                Some(bytes) => ResourceSummaryProofArtifactCacheOptions::preseed_bytes(bytes, None)
-                    .only_after_accepted_preseed(),
-                None => ResourceSummaryProofArtifactCacheOptions::none(),
-            };
             let stage = cli_stage_start();
             let check_result =
                 check_module_with_source_map_resource_summary_value_cache_and_neplproof(
