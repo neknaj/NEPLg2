@@ -1,27 +1,35 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use nepl_core::nm::render_document_markdown;
 use nepl_language::{
-    analyze_loaded_semantics, default_stdlib_root, load_inline_module_with_provider,
-    EditorDiagnostic, NameDefinitionInfo, SemanticExpressionInfo, SemanticsAnalysis, TextRange,
+    default_stdlib_root, EditorDiagnostic, NameDefinitionInfo, SemanticExpressionInfo,
+    SemanticsAnalysis, TextRange,
 };
 use serde_json::{json, Value};
+
+#[cfg(test)]
+mod document_tests;
+mod documents;
+use documents::{handle_document_notification, with_document, DocumentState};
 
 #[derive(Default)]
 struct ServerState {
     root_path: Option<PathBuf>,
     stdlib_root: Option<PathBuf>,
-    open_documents: BTreeMap<String, DocumentState>,
+    related_information: bool,
+    open_documents: BTreeMap<PathBuf, DocumentState>,
 }
 
-#[derive(Clone)]
-struct DocumentState {
-    text: String,
-    analysis: SemanticsAnalysis,
+impl ServerState {
+    fn uri_for_path(&self, path: &Path) -> String {
+        self.open_documents
+            .get(path)
+            .map(|document| document.uri.clone())
+            .unwrap_or_else(|| path_to_uri(path))
+    }
 }
 
 fn main() -> Result<()> {
@@ -58,29 +66,34 @@ fn handle_message(state: &mut ServerState, writer: &mut dyn Write, message: Valu
             write_result(writer, id, Value::Null)?;
         }
         Some("exit") => {}
-        Some("textDocument/didOpen") => {
-            handle_did_open(state, writer, params)?;
-        }
-        Some("textDocument/didChange") => {
-            handle_did_change(state, writer, params)?;
-        }
-        Some("textDocument/didSave") => {
-            handle_did_save(state, writer, params)?;
+        Some(
+            method @ ("textDocument/didOpen"
+            | "textDocument/didChange"
+            | "textDocument/didSave"
+            | "textDocument/didClose"),
+        ) => {
+            handle_document_notification(state, writer, method, &params)?;
         }
         Some("textDocument/hover") => {
-            let result = handle_hover(state, params)?;
+            let (line, character) = text_position(&params)?;
+            let result = with_document(state, &params, |analysis| {
+                find_hover(analysis, line, character).unwrap_or(Value::Null)
+            })?;
             write_result(writer, id, result)?;
         }
         Some("textDocument/definition") => {
-            let result = handle_definition(state, params)?;
+            let (line, character) = text_position(&params)?;
+            let result = with_document(state, &params, |analysis| {
+                find_definition(state, analysis, line, character).unwrap_or(Value::Null)
+            })?;
             write_result(writer, id, result)?;
         }
         Some("textDocument/semanticTokens/full") => {
-            let result = handle_semantic_tokens(state, params)?;
+            let result = with_document(state, &params, build_semantic_tokens)?;
             write_result(writer, id, result)?;
         }
         Some("textDocument/inlayHint") => {
-            let result = handle_inlay_hints(state, params)?;
+            let result = with_document(state, &params, build_inlay_hints)?;
             write_result(writer, id, result)?;
         }
         Some("$/setTrace") => {}
@@ -112,6 +125,10 @@ fn handle_initialize(
     state.root_path = root_uri
         .and_then(uri_to_path)
         .or_else(|| root_path.map(PathBuf::from));
+    state.related_information = params
+        .pointer("/capabilities/textDocument/publishDiagnostics/relatedInformation")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     state.stdlib_root = initialization_options
         .get("stdlibRoot")
         .and_then(Value::as_str)
@@ -121,7 +138,7 @@ fn handle_initialize(
 
     let result = json!({
         "capabilities": {
-            "textDocumentSync": 1,
+            "textDocumentSync": { "openClose": true, "change": 1, "save": true },
             "hoverProvider": true,
             "definitionProvider": true,
             "inlayHintProvider": true,
@@ -158,90 +175,7 @@ fn handle_initialize(
     Ok(())
 }
 
-fn handle_did_open(state: &mut ServerState, writer: &mut dyn Write, params: Value) -> Result<()> {
-    let doc = params
-        .get("textDocument")
-        .ok_or_else(|| anyhow!("missing textDocument"))?;
-    let uri = doc
-        .get("uri")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("missing uri"))?
-        .to_string();
-    let text = doc
-        .get("text")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("missing text"))?
-        .to_string();
-    update_document(state, writer, uri, text)
-}
-
-fn handle_did_change(state: &mut ServerState, writer: &mut dyn Write, params: Value) -> Result<()> {
-    let uri = params
-        .get("textDocument")
-        .and_then(|value| value.get("uri"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("missing uri"))?
-        .to_string();
-    let text = params
-        .get("contentChanges")
-        .and_then(Value::as_array)
-        .and_then(|changes| changes.last())
-        .and_then(|change| change.get("text"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("missing changed text"))?
-        .to_string();
-    update_document(state, writer, uri, text)
-}
-
-fn handle_did_save(state: &mut ServerState, writer: &mut dyn Write, params: Value) -> Result<()> {
-    let uri = params
-        .get("textDocument")
-        .and_then(|value| value.get("uri"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("missing uri"))?
-        .to_string();
-    let text = if let Some(text) = params.get("text").and_then(Value::as_str) {
-        text.to_string()
-    } else if let Some(document) = state.open_documents.get(&uri) {
-        document.text.clone()
-    } else {
-        let path = uri_to_path(&uri).ok_or_else(|| anyhow!("unsupported uri: {uri}"))?;
-        fs::read_to_string(path)?
-    };
-    update_document(state, writer, uri, text)
-}
-
-fn handle_hover(state: &mut ServerState, params: Value) -> Result<Value> {
-    let (document, line, character) = lookup_document_and_position(state, &params)?;
-    let hover = find_hover(document, line, character);
-    Ok(hover.unwrap_or(Value::Null))
-}
-
-fn handle_definition(state: &mut ServerState, params: Value) -> Result<Value> {
-    let (document, line, character) = lookup_document_and_position(state, &params)?;
-    let location = find_definition(document, line, character);
-    Ok(location.unwrap_or(Value::Null))
-}
-
-fn handle_semantic_tokens(state: &mut ServerState, params: Value) -> Result<Value> {
-    let document = lookup_document(state, &params)?;
-    Ok(build_semantic_tokens(&document.analysis))
-}
-
-fn handle_inlay_hints(state: &mut ServerState, params: Value) -> Result<Value> {
-    let document = lookup_document(state, &params)?;
-    Ok(build_inlay_hints(&document.analysis))
-}
-
-fn lookup_document_and_position<'a>(
-    state: &'a ServerState,
-    params: &Value,
-) -> Result<(&'a DocumentState, usize, usize)> {
-    let uri = params
-        .get("textDocument")
-        .and_then(|value| value.get("uri"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("missing uri"))?;
+fn text_position(params: &Value) -> Result<(usize, usize)> {
     let position = params
         .get("position")
         .or_else(|| params.get("range").and_then(|value| value.get("start")))
@@ -254,86 +188,11 @@ fn lookup_document_and_position<'a>(
         .get("character")
         .and_then(Value::as_u64)
         .ok_or_else(|| anyhow!("missing character"))? as usize;
-    let document = state
-        .open_documents
-        .get(uri)
-        .ok_or_else(|| anyhow!("document not opened: {uri}"))?;
-    Ok((document, line, character))
+    Ok((line, character))
 }
 
-fn lookup_document<'a>(state: &'a ServerState, params: &Value) -> Result<&'a DocumentState> {
-    let uri = params
-        .get("textDocument")
-        .and_then(|value| value.get("uri"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("missing uri"))?;
-    state
-        .open_documents
-        .get(uri)
-        .ok_or_else(|| anyhow!("document not opened: {uri}"))
-}
-
-fn update_document(
-    state: &mut ServerState,
-    writer: &mut dyn Write,
-    uri: String,
-    text: String,
-) -> Result<()> {
-    let path = uri_to_path(&uri).ok_or_else(|| anyhow!("unsupported uri: {uri}"))?;
-    let analysis = analyze_document(state, &path, &text)
-        .with_context(|| format!("analyze document failed: {}", path.display()))?;
-    let diagnostics = analysis
-        .diagnostics
-        .iter()
-        .map(editor_diagnostic_to_lsp)
-        .collect::<Vec<_>>();
-    state
-        .open_documents
-        .insert(uri.clone(), DocumentState { text, analysis });
-    write_notification(
-        writer,
-        "textDocument/publishDiagnostics",
-        json!({
-            "uri": uri,
-            "diagnostics": diagnostics
-        }),
-    )
-}
-
-fn analyze_document(
-    state: &ServerState,
-    entry_path: &Path,
-    source: &str,
-) -> Result<SemanticsAnalysis> {
-    let stdlib_root = state
-        .stdlib_root
-        .clone()
-        .or_else(|| find_repo_root(entry_path).map(default_stdlib_root))
-        .ok_or_else(|| anyhow!("failed to resolve stdlib root"))?;
-
-    let entry_path = entry_path.to_path_buf();
-    let provider_entry_path = entry_path.clone();
-    let entry_source = source.to_string();
-    let mut provider = move |path: &PathBuf| -> Result<String, nepl_core::loader::LoaderError> {
-        if *path == provider_entry_path {
-            return Ok(entry_source.clone());
-        }
-        fs::read_to_string(path).map_err(|error| {
-            nepl_core::loader::LoaderError::Io(format!("{}: {}", path.display(), error))
-        })
-    };
-
-    let loaded = load_inline_module_with_provider(
-        stdlib_root,
-        entry_path.clone(),
-        source.to_string(),
-        &mut provider,
-    )?;
-    Ok(analyze_loaded_semantics(source, &loaded))
-}
-
-fn find_hover(document: &DocumentState, line: usize, character: usize) -> Option<Value> {
-    let hint = document.analysis.token_hints.iter().find(|hint| {
+fn find_hover(document: &SemanticsAnalysis, line: usize, character: usize) -> Option<Value> {
+    let hint = document.token_hints.iter().find(|hint| {
         range_contains_position(
             hint.ref_range.as_ref().or(hint.expression_range.as_ref()),
             line,
@@ -382,16 +241,20 @@ fn render_hover_doc(definition: &NameDefinitionInfo) -> Option<String> {
     definition.doc.clone()
 }
 
-fn find_definition(document: &DocumentState, line: usize, character: usize) -> Option<Value> {
+fn find_definition(
+    state: &ServerState,
+    document: &SemanticsAnalysis,
+    line: usize,
+    character: usize,
+) -> Option<Value> {
     let hint = document
-        .analysis
         .token_hints
         .iter()
         .find(|hint| range_contains_position(hint.ref_range.as_ref(), line, character))?;
     let definition = hint.resolved_definition.as_ref()?;
     let path = definition.range.path.as_ref()?;
     Some(json!({
-        "uri": path_to_uri(path),
+        "uri": state.uri_for_path(path),
         "range": text_range_to_lsp(&definition.range)
     }))
 }
@@ -476,6 +339,7 @@ fn build_inlay_hints(analysis: &SemanticsAnalysis) -> Value {
     let hints = analysis
         .expressions
         .iter()
+        .filter(|expr| expr.range.file_id == 0)
         .filter(|expr| should_emit_type_hint(expr))
         .map(expression_type_hint_to_lsp)
         .collect::<Vec<_>>();
@@ -547,7 +411,7 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
         return None;
     }
     let raw = uri.trim_start_matches("file://");
-    let decoded = percent_decode(raw);
+    let decoded = percent_decode(raw)?;
     if cfg!(windows) && decoded.starts_with('/') && decoded.as_bytes().get(2) == Some(&b':') {
         Some(PathBuf::from(&decoded[1..]))
     } else {
@@ -564,22 +428,22 @@ fn path_to_uri(path: &Path) -> String {
     }
 }
 
-fn percent_decode(input: &str) -> String {
-    let mut out = String::new();
+fn percent_decode(input: &str) -> Option<String> {
+    let mut out = Vec::with_capacity(input.len());
     let bytes = input.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
-                out.push((hi * 16 + lo) as char);
+                out.push(hi * 16 + lo);
                 i += 3;
                 continue;
             }
         }
-        out.push(bytes[i] as char);
+        out.push(bytes[i]);
         i += 1;
     }
-    out
+    String::from_utf8(out).ok()
 }
 
 fn percent_encode(input: &str) -> String {

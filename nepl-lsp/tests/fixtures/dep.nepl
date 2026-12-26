@@ -1,0 +1,4 @@
+#no_prelude
+//: 保存済みの値
+pub fn dep_value %fn void i32 \void:
+    7

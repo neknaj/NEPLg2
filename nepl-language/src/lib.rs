@@ -10,7 +10,7 @@ use nepl_core::ast::{
     Block, Directive, FnBody, FnDef, Module, PrefixExpr, PrefixItem, Stmt,
     TraitRef, TypeExpr, TypeParam,
 };
-use nepl_core::compiler::BuildProfile;
+use nepl_core::compiler::{parse_target_name, BuildProfile};
 use nepl_core::diagnostic::{Diagnostic, Severity};
 use nepl_core::diagnostic_codes::{DiagnosticCode, LoaderDiagnosticCode};
 use nepl_core::hir::HirModule;
@@ -28,10 +28,14 @@ use nepl_core::typecheck::typecheck;
 use nepl_core::types::TypeCtx;
 use nepl_core::CompileTarget;
 
+mod document;
+pub use document::CheckedDocument;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextPosition {
     pub byte: u32,
     pub line: usize,
+    /// LSP の既定の位置表現に合わせた行頭からの UTF-16 符号単位数。
     pub column: usize,
 }
 
@@ -52,6 +56,13 @@ pub struct EditorDiagnostic {
     pub notes: Vec<String>,
     pub helps: Vec<String>,
     pub range: TextRange,
+    pub secondary: Vec<EditorLabel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditorLabel {
+    pub range: TextRange,
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -336,17 +347,30 @@ pub fn analyze_semantics(source: &str) -> SemanticsAnalysis {
 }
 
 pub fn analyze_loaded_semantics(source: &str, loaded: &LoadResult) -> SemanticsAnalysis {
-    let file_id = FileId(0);
-    let lex_result = lex(file_id, source);
-    let tokens = lex_result.tokens.clone();
-    let token_infos = tokens_to_editor(source, Some(&loaded.source_map), &tokens);
+    analyze_loaded_in_scope(source, loaded, AnalysisScope::Full)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AnalysisScope {
+    Full,
+    Entry,
+}
+
+fn analyze_loaded_in_scope(
+    source: &str,
+    loaded: &LoadResult,
+    scope: AnalysisScope,
+) -> SemanticsAnalysis {
+    let lex_result = lex(FileId(0), source);
+    let token_infos = tokens_to_editor(source, Some(&loaded.source_map), &lex_result.tokens);
     analyze_semantics_from_loaded(
         source,
         Some(&loaded.source_map),
-        tokens,
+        lex_result.tokens,
         token_infos,
         &loaded.module,
         lex_result.diagnostics,
+        scope,
     )
 }
 
@@ -358,11 +382,6 @@ fn analyze_semantics_from_parts(
     module: Option<Module>,
     diagnostics: Vec<Diagnostic>,
 ) -> SemanticsAnalysis {
-    let mut all_diags = diagnostics;
-    let mut has_error = all_diags
-        .iter()
-        .any(|d| matches!(d.severity, Severity::Error));
-
     let Some(module) = module else {
         let token_classifications = build_lexical_token_classifications(&tokens)
             .iter()
@@ -373,7 +392,7 @@ fn analyze_semantics_from_parts(
         return SemanticsAnalysis {
             ok: false,
             tokens: token_infos,
-            diagnostics: diagnostics_to_editor(source, source_map, &all_diags),
+            diagnostics: diagnostics_to_editor(source, source_map, &diagnostics),
             expressions: Vec::new(),
             token_semantics: Vec::new(),
             token_hints: Vec::new(),
@@ -385,38 +404,14 @@ fn analyze_semantics_from_parts(
         };
     };
 
-    let resolve_trace = NameResolutionTrace::analyze(&module, source_map, true);
-    let name_resolution = name_resolution_to_editor(source, source_map, true, &[], &resolve_trace);
-    let syntax_ranges = collect_syntax_ranges(&module);
-    let token_classifications =
-        build_token_classifications(&tokens, &syntax_ranges, &resolve_trace);
-
-    let (target, mut target_diags) = resolve_target_for_analysis(&module);
-    has_error |= target_diags
-        .iter()
-        .any(|d| matches!(d.severity, Severity::Error));
-    all_diags.append(&mut target_diags);
-
-    let tc = typecheck(&module, target, BuildProfile::Debug, source_map);
-    has_error |= tc
-        .diagnostics
-        .iter()
-        .any(|d| matches!(d.severity, Severity::Error));
-    all_diags.extend(tc.diagnostics.clone());
-
-    build_semantics_output(
+    analyze_semantics_from_loaded(
         source,
         source_map,
+        tokens,
         token_infos,
-        &tokens,
-        &resolve_trace,
-        name_resolution,
-        tc.module.as_ref(),
-        &tc.types,
-        diagnostics_to_editor(source, source_map, &all_diags),
-        !has_error,
-        syntax_ranges,
-        token_classifications,
+        &module,
+        diagnostics,
+        AnalysisScope::Full,
     )
 }
 
@@ -427,6 +422,7 @@ fn analyze_semantics_from_loaded(
     token_infos: Vec<TokenInfo>,
     module: &Module,
     diagnostics: Vec<Diagnostic>,
+    scope: AnalysisScope,
 ) -> SemanticsAnalysis {
     let mut all_diags = diagnostics;
     let mut has_error = all_diags
@@ -434,8 +430,10 @@ fn analyze_semantics_from_loaded(
         .any(|d| matches!(d.severity, Severity::Error));
 
     let resolve_trace = NameResolutionTrace::analyze(module, source_map, true);
-    let name_resolution = name_resolution_to_editor(source, source_map, true, &[], &resolve_trace);
-    let syntax_ranges = collect_syntax_ranges(module);
+    let mut syntax_ranges = collect_syntax_ranges(module);
+    if scope == AnalysisScope::Entry {
+        syntax_ranges.retain(|range| range.span.file_id == FileId(0));
+    }
     let token_classifications =
         build_token_classifications(&tokens, &syntax_ranges, &resolve_trace);
 
@@ -458,7 +456,7 @@ fn analyze_semantics_from_loaded(
         token_infos,
         &tokens,
         &resolve_trace,
-        name_resolution,
+        scope,
         tc.module.as_ref(),
         &tc.types,
         diagnostics_to_editor(source, source_map, &all_diags),
@@ -474,7 +472,7 @@ fn build_semantics_output(
     token_infos: Vec<TokenInfo>,
     tokens: &[Token],
     resolve_trace: &NameResolutionTrace,
-    name_resolution: NameResolutionAnalysis,
+    scope: AnalysisScope,
     hir_module: Option<&HirModule>,
     types: &TypeCtx,
     diagnostics: Vec<EditorDiagnostic>,
@@ -482,6 +480,10 @@ fn build_semantics_output(
     syntax_ranges: Vec<SyntaxRangeTrace>,
     mut token_classifications: Vec<TokenClassificationTrace>,
 ) -> SemanticsAnalysis {
+    // 開いている文書だけを表示する場合も、参照先を選ぶ段階では全定義を使う。
+    // 依存先の全参照と説明文の展開は、全体の索引を求められた場合に限る。
+    let name_resolution = (scope == AnalysisScope::Full)
+        .then(|| name_resolution_to_editor(source, source_map, true, &[], resolve_trace));
     let syntax_range_infos = syntax_ranges
         .iter()
         .map(|range| syntax_range_to_editor(source, source_map, range))
@@ -504,7 +506,7 @@ fn build_semantics_output(
             syntax_ranges: syntax_range_infos,
             token_classifications: token_classification_infos,
             functions: Vec::new(),
-            name_resolution: Some(name_resolution),
+            name_resolution,
             token_resolution: Vec::new(),
         };
     };
@@ -512,6 +514,9 @@ fn build_semantics_output(
     let mut exprs = Vec::<SemanticExprTrace>::new();
     let mut functions = Vec::new();
     for function in &hir_module.functions {
+        if scope == AnalysisScope::Entry && function.span.file_id != FileId(0) {
+            continue;
+        }
         functions.push(SemanticFunctionInfo {
             name: function.name.clone(),
             range: range_from_span(source, source_map, function.span),
@@ -573,7 +578,7 @@ fn build_semantics_output(
         syntax_ranges: syntax_range_infos,
         token_classifications: token_classification_infos,
         functions,
-        name_resolution: Some(name_resolution),
+        name_resolution,
         token_resolution,
     }
 }
@@ -648,6 +653,14 @@ fn diagnostics_to_editor(
             notes: diagnostic.notes.clone(),
             helps: diagnostic.helps.clone(),
             range: range_from_span(source, source_map, diagnostic.primary.span),
+            secondary: diagnostic
+                .secondary
+                .iter()
+                .map(|label| EditorLabel {
+                    range: range_from_span(source, source_map, label.span),
+                    message: label.message.clone(),
+                })
+                .collect(),
         })
         .collect()
 }
@@ -890,17 +903,15 @@ fn range_from_span(source: &str, source_map: Option<&SourceMap>, span: Span) -> 
 fn line_col_in_text(source: &str, byte: u32) -> (usize, usize) {
     let mut line = 0usize;
     let mut column = 0usize;
-    let mut offset = 0u32;
-    for ch in source.bytes() {
-        if offset == byte {
-            return (line, column);
+    for (offset, ch) in source.char_indices() {
+        if offset >= byte as usize {
+            break;
         }
-        offset += 1;
-        if ch == b'\n' {
+        if ch == '\n' {
             line += 1;
             column = 0;
         } else {
-            column += 1;
+            column += ch.len_utf16();
         }
     }
     (line, column)
@@ -1687,15 +1698,6 @@ fn resolve_target_for_analysis(module: &Module) -> (CompileTarget, Vec<Diagnosti
 
 fn loader_error(code: LoaderDiagnosticCode, message: impl Into<String>, span: Span) -> Diagnostic {
     Diagnostic::error_with_code(DiagnosticCode::Loader(code), message, span)
-}
-
-fn parse_target_name(target: &str) -> Option<CompileTarget> {
-    match target {
-        "wasm" | "core" => Some(CompileTarget::Wasm),
-        "wasi" | "std" => Some(CompileTarget::Wasi),
-        "llvm" => Some(CompileTarget::Llvm),
-        _ => None,
-    }
 }
 
 pub fn default_stdlib_root(repo_root: impl AsRef<Path>) -> PathBuf {
