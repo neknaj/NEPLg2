@@ -417,21 +417,14 @@ fn raw_alias_subsumes(
     }
     // 値全体を同じ型のまま移すと、対応する部分も同じ経路で移る。
     // 異なるフィールドを結ぶ関係と、経路が片側だけ延びる関係は個別に保持する。
-    if general.parameter_ty == general.return_ty && specific.parameter_ty == specific.return_ty {
-        if let (Some(left), Some(right)) = (
-            specific
-                .parameter_projection
-                .strip_prefix(general.parameter_projection.as_slice()),
-            specific
-                .return_projection
-                .strip_prefix(general.return_projection.as_slice()),
-        ) {
-            if !left.is_empty() && left == right && !left.iter().any(|projection| {
-                matches!(projection, PlaceProjection::StorageOffset(offset) if !matches!(offset, ResourceOffset::Known(_)))
-            }) {
-                return true;
-            }
-        }
+    if general.parameter_ty == general.return_ty
+        && specific.parameter_ty == specific.return_ty
+        && same_fixed_projection_suffix(
+            specific.parameter_projection.strip_prefix(general.parameter_projection.as_slice()),
+            specific.return_projection.strip_prefix(general.return_projection.as_slice()),
+        )
+    {
+        return true;
     }
     general.parameter_ty == specific.parameter_ty
         && general.return_ty == specific.return_ty
@@ -440,6 +433,22 @@ fn raw_alias_subsumes(
             &specific.parameter_projection,
         )
         && raw_address_projections_subsume(&general.return_projection, &specific.return_projection)
+}
+
+/// 入力と出力の位置が同じフィールドや定数オフセットだけ延びた場合、
+/// 部分の対応は全体の対応から導ける。
+pub(super) fn same_fixed_projection_suffix(
+    source: Option<&[PlaceProjection]>,
+    target: Option<&[PlaceProjection]>,
+) -> bool {
+    let (Some(left), Some(right)) = (source, target) else {
+        return false;
+    };
+    !left.is_empty()
+        && left == right
+        && !left.iter().any(|projection| {
+            matches!(projection, PlaceProjection::StorageOffset(offset) if !matches!(offset, ResourceOffset::Known(_)))
+        })
 }
 
 fn raw_address_projections_subsume(

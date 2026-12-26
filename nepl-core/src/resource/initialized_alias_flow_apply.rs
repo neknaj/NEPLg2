@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use super::function_alias::FunctionAliasTable;
 use super::initialized_alias::RawCellAddressAliases;
-use super::initialized_alias_flow::RawCellAddressReturnSummaryIndex;
+use super::initialized_alias_flow::{same_fixed_projection_suffix, RawCellAddressReturnSummaryIndex};
 use super::initialized_alias_flow_projection::substitute_summary_projection_offsets;
 use super::model::{AggregateKind, Place, PlaceProjection, ResourceCallTarget, ResourceOffset};
 use super::place_utils::{construct_aggregate_field_place, projected_place_with_concrete_type};
@@ -80,7 +80,7 @@ pub(super) fn direct_return_mappings(
     };
     let mut mappings = Vec::with_capacity(summary.aliases.len());
     collect_mappings(raw_aliases, output, args, summary, types, &mut mappings);
-    classify_mappings(mappings, false)
+    classify_mappings(mappings, false, types)
 }
 
 pub(super) fn indirect_return_mappings(
@@ -99,7 +99,7 @@ pub(super) fn indirect_return_mappings(
             collect_mappings(raw_aliases, output, args, summary, types, &mut mappings);
         }
     }
-    classify_mappings(mappings, functions.len() > 1)
+    classify_mappings(mappings, functions.len() > 1, types)
 }
 
 /// すべての対応を呼び出し前の引数から求める。ある戻り値のフィールドを
@@ -159,9 +159,18 @@ fn collect_mappings(
 fn classify_mappings(
     mut mappings: Vec<ReturnMapping>,
     multiple_callees: bool,
+    types: &TypeCtx,
 ) -> Vec<ReturnMapping> {
     mappings.sort_unstable();
-    mappings.dedup();
+    // 型引数とアクセス先を確定すると、別々の要約が同じ対応を示す場合がある。
+    // 全経路で成立する対応は、一部の経路での同じ対応も含む。
+    mappings.dedup_by(|next, kept| {
+        if next.source != kept.source || next.target != kept.target {
+            return false;
+        }
+        kept.conditional &= next.conditional;
+        true
+    });
     for index in 0..mappings.len() {
         let mapping = &mappings[index];
         let target = &mapping.target.projections;
@@ -175,10 +184,26 @@ fn classify_mappings(
             other != index
                 && (candidate.target.projections.starts_with(target)
                     || target.starts_with(&candidate.target.projections))
+                && !same_projected_transfer(mapping, candidate, types)
         });
         mappings[index].conditional |= multiple_callees || uncertain_offset || overlaps;
     }
     mappings
+}
+
+/// 入出力の型と経路が一致するとき、値全体の対応とそのフィールドの
+/// 対応は同じ転送を表す。未知のオフセットと異なる入力の対応は分ける。
+fn same_projected_transfer(a: &ReturnMapping, b: &ReturnMapping, types: &TypeCtx) -> bool {
+    let (parent, child) = if a.target.projections.len() < b.target.projections.len() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    same_fixed_projection_suffix(
+        child.source.suffix_after(&parent.source),
+        child.target.suffix_after(&parent.target),
+    ) && types.same_type(parent.source.ty, parent.target.ty)
+        && types.same_type(child.source.ty, child.target.ty)
 }
 
 fn apply_mappings(aliases: &mut RawCellAddressAliases, mappings: Vec<ReturnMapping>) -> bool {

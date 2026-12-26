@@ -1228,15 +1228,26 @@ assertNotContains(
     'FieldAccessorKind::from_core_field_member_name',
     'coverage_hir_projection.rs must not classify coverage from ordinary core/field method names',
 );
+assertContains(coverageHir, 'self.callee_effects().raw_memory_op(callee)', 'coverage_hir.rs');
+assertContains(lower, 'env.callee_effects.raw_memory_op(callee)', 'lower.rs');
+assertContains(coverageHirPlace, 'context.callee_effects().load_address(expr)', 'coverage_hir_place.rs');
+assertContains(lowerAggregate, 'env.callee_effects.load_address(base_expr)', 'lower_aggregate.rs');
+for (const [name, source] of [
+    ['coverage_hir_projection.rs', coverageHirProjection],
+    ['lower_aggregate.rs', lowerAggregate],
+]) {
+    assertNotContains(source, 'raw_load_address_expr(', name);
+    assertNotContains(source, 'raw_memory_op_from_callee(', name);
+}
+const loadAddress = braceBlock(lowerRawMemory, 'fn load_address', 'lower_raw_memory.rs');
+assertContains(loadAddress, 'raw_memory_op_from_intrinsic(name)', 'intrinsic load address');
+assertContains(loadAddress, 'self.raw_memory_op(callee)', 'callee load address');
+assertContains(loadAddress, 'RawMemoryOp::Load => args.first()', 'aggregate load address');
+assertNotContains(loadAddress, 'RawMemoryOp::LoadU8', 'aggregate load address');
 assertContains(
-    coverageHirProjection,
-    'raw_memory_op_from_intrinsic(name),\n                Some(RawMemoryOp::Load | RawMemoryOp::LoadU8)',
-    'coverage_hir_projection.rs raw load coverage classifier',
-);
-assertContains(
-    coverageHirProjection,
-    'raw_memory_op_from_callee(callee),\n                Some(RawMemoryOp::Load | RawMemoryOp::LoadU8)',
-    'coverage_hir_projection.rs raw load coverage classifier',
+    braceBlock(lowerRawMemory, 'fn raw_memory_call_uses_direct_raw_address', 'lower_raw_memory.rs'),
+    'RawMemoryOp::LoadU8',
+    'byte loads must still count as direct memory operations',
 );
 assertContains(
     coverageHirProjection,
@@ -1449,11 +1460,28 @@ assertContains(
     'pub(super) fn raw_address_offset_from_return_expr',
     'lower_raw_address_return_util.rs',
 );
-assertContains(
-    lowerRawMemory,
-    'pub(super) fn raw_memory_op_from_name',
-    'lower_raw_memory.rs',
+const calleeEffects = braceBlock(lowerRawMemory, 'fn new(module:', 'lower_raw_memory.rs');
+assertMatches(
+    calleeEffects,
+    /function\.raw_memory_op[\s\S]*effects\.insert\(function\.name\.as_str\(\), raw_operation_effect\(op\)\)/,
+    'the selected function definition must supply the operation',
 );
+assertMatches(
+    calleeEffects,
+    /raw_callee_internal_effect\(&external\.name\)[\s\S]*effects\.insert\(external\.local_name\.as_str\(\), effect\)/,
+    'external operations must use the linked symbol before lookup by local name',
+);
+assertNotContains(calleeEffects, 'raw_callee_internal_effect(&external.local_name)', 'external effects');
+const calleeOperation = braceBlock(lowerRawMemory, 'fn raw_memory_op(', 'lower_raw_memory.rs');
+assertContains(calleeOperation, 'FuncRef::Builtin(name) => raw_memory_op_from_name(name)', 'builtin operations');
+assertContains(calleeOperation, 'FuncRef::User(name, _, _) => match self.get(name)?', 'selected operations');
+assertContains(calleeOperation, 'FuncRef::Trait { .. } => None', 'unresolved trait operations');
+assert(
+    calleeOperation.match(/raw_memory_op_from_name\(/g)?.length === 1,
+    'only a builtin may be classified by its spelling',
+);
+assertNotContains(lowerRawMemory, 'fn raw_memory_op_from_name(', 'lower_raw_memory.rs');
+assertNotContains(lowerRawMemory, 'fn raw_memory_op_from_callee(', 'lower_raw_memory.rs');
 assertNotContains(
     initializedAliasFlowValueProjection,
     'type_is_result_enum',

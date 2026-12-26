@@ -278,6 +278,61 @@ fn raw_alias_subsumption_keeps_cross_field_and_unknown_offset_relations() {
 }
 
 #[test]
+fn instantiated_return_mappings_preserve_only_consistent_aliases() {
+    use crate::resource::initialized_alias_flow_apply::direct_return_mappings;
+
+    let mut types = TypeCtx::new();
+    let int = types.i32();
+    let input = types.tuple(vec![int, int]);
+    let result = types.tuple(vec![int, int]);
+    let project = |index| PlaceProjection::TupleField {
+        index,
+        offset_bytes: index * 4,
+    };
+    let whole = alias_path(input, vec![], vec![]);
+    let mut conditional = alias_path(result, vec![], vec![]);
+    conditional.conditional = true;
+    let target = ResourceCallTarget::User {
+        name: String::from("forward"),
+        type_args: vec![],
+    };
+    let map = |aliases| {
+        let summaries = [RawCellAddressReturnSummary {
+            function: String::from("forward"),
+            parameters: vec![place("x", input)],
+            aliases,
+        }];
+        direct_return_mappings(
+            None,
+            &place("out", result),
+            &target,
+            &[place("input", input)],
+            &RawCellAddressReturnSummaryIndex::new(&summaries),
+            &types,
+        )
+    };
+    let duplicate = map(vec![conditional.clone(), whole.clone()]);
+    assert_eq!(duplicate.len(), 1);
+    assert!(!duplicate[0].conditional);
+    assert!(map(vec![conditional])[0].conditional);
+
+    for (source, destination, uncertain) in [
+        (project(0), project(0), false),
+        (project(0), project(1), true),
+        (
+            PlaceProjection::StorageOffset(ResourceOffset::Unknown),
+            PlaceProjection::StorageOffset(ResourceOffset::Unknown),
+            true,
+        ),
+    ] {
+        let field = alias_path(int, vec![source], vec![destination]);
+        let mappings = map(vec![whole.clone(), field]);
+        assert_eq!(mappings.len(), 2);
+        assert!(mappings.iter().all(|mapping| mapping.conditional == uncertain));
+    }
+}
+
+#[test]
 fn raw_alias_offsets_never_capture_a_caller_temporary_with_the_same_number() {
     use crate::resource::initialized_alias::RawCellAddressAliases;
     use crate::resource::initialized_alias_flow_projection::substitute_summary_projection_offsets;

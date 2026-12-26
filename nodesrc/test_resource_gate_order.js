@@ -46,7 +46,8 @@ for (const gate of [
     'run_resource_lowering_coverage_gate(&lowering_coverage, diagnostics)',
     'crate::resource::check_resource_initialized_moves_with_summary_cache(',
     'crate::resource::check_resource_initialized_moves(&resource, types)',
-    'run_resource_cell_gate(&initialized_moves, diagnostics)',
+    'run_resource_cell_gate(&initialized_moves, types, diagnostics)',
+    'crate::resource::check_linear_uses(&resource, types)',
     'crate::resource::compute_resource_drop_elaboration_plan(&resource, &initialized_moves)',
     'run_resource_drop_elaboration_plan_gate(',
     'crate::resource::check_resource_borrow_lifetimes(&resource, types)',
@@ -61,16 +62,28 @@ for (const gate of [
 }
 
 assert(
-    !body.includes('run_resource_cell_gate(&initialized_moves, diagnostics, source_map)'),
+    !/run_resource_cell_gate\s*\([^)]*\bsource_map\b/.test(body),
     'Resource cell gate must not receive SourceMap because raw-memory-boundary suppression belongs to the effect boundary gate',
 );
 assert(
-    !body.includes('run_resource_owner_obligation_gate(&owner_obligations, diagnostics, source_map)'),
+    !/run_resource_owner_obligation_gate\s*\([^)]*\bsource_map\b/.test(body),
     'Resource owner obligation gate must not receive SourceMap because raw-memory-boundary suppression belongs to the effect boundary gate',
 );
 assert(
     !body.includes('crate::resource::check_resource_effect_boundaries(&resource)'),
     'Resource effect boundary gate must use typed effect summaries from TypeCtx instead of falling back to untyped Resource IR effects',
+);
+
+const cellGate = extractFunctionBody(source, 'run_resource_cell_gate');
+assert(
+    cellGate.includes('resource_cell_diagnostic_to_error(diagnostic, types)'),
+    'cell diagnostics must use the checked types to describe the failing operation',
+);
+const linearCheck = body.indexOf('crate::resource::check_linear_uses(&resource, types)');
+assert(
+    body.indexOf('run_resource_cell_gate(') < linearCheck
+        && linearCheck < body.indexOf('run_resource_drop_elaboration_plan_gate('),
+    'linear uses must be checked after initialization and before drop elaboration',
 );
 
 const compilerRelative = source

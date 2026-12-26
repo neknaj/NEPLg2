@@ -21,6 +21,24 @@ fn checkpoint_rolls_back_bindings_and_temporary_arena_entries() {
 }
 
 #[test]
+fn concrete_bindings_reuse_existing_type_ids_in_both_directions() {
+    let mut ctx = TypeCtx::new();
+    let scalar = ctx.i32();
+    let pair = ctx.tuple(vec![scalar, scalar]);
+    for concrete in [scalar, pair] {
+        let variable = ctx.fresh_var(None);
+        let checkpoint = ctx.checkpoint();
+        ctx.unify(variable, concrete).unwrap();
+        assert_eq!(ctx.resolve_id(variable), concrete);
+        ctx.rollback(checkpoint);
+        assert_eq!(ctx.resolve_id(variable), variable);
+
+        ctx.unify(concrete, variable).unwrap();
+        assert_eq!(ctx.resolve_id(variable), concrete);
+    }
+}
+
+#[test]
 fn checkpoint_commit_keeps_bindings_and_closes_snapshot_scope() {
     let mut ctx = TypeCtx::new();
     let var = ctx.fresh_var(None);
@@ -94,6 +112,13 @@ fn checkpoint_rolls_back_nominal_stable_identity_state() {
     );
 
     assert!(ctx.nominal_stable_identity(temporary).is_some());
+    let inferred = ctx.fresh_var(None);
+    ctx.unify(temporary, inferred).unwrap();
+    assert_eq!(ctx.resolve_id(inferred), temporary);
+    assert_eq!(
+        ctx.nominal_stable_identity(inferred),
+        ctx.nominal_stable_identity(temporary)
+    );
 
     ctx.rollback(checkpoint);
 

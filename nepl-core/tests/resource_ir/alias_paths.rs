@@ -20,6 +20,9 @@ enum Side:
     Left
     Right
 
+fn pass_through %fn MemPtr Token MemPtr Token \value:
+    value
+
 fn choose_ptr %fn bool fn MemPtr Token fn MemPtr Token MemPtr Token \flag\p\other:
 {body}
 
@@ -70,6 +73,21 @@ fn an_alias_keeps_the_same_address_through_branches_and_matches() {
             format!("    if flag:\n        then:\n            {value}\n        else:\n            {value}"),
             format!(
                 "    let side if flag Side::Left Side::Right\n    match side:\n        Side::Left:\n            {value}\n        Side::Right:\n            {value}"
+            ),
+        ] {
+            assert_eq!(check_alias_paths(&body), expected, "{body}");
+        }
+    }
+}
+
+#[test]
+fn forwarding_the_same_pointer_keeps_its_address_and_its_raw_field_together() {
+    for (value, expected) in [("p", vec![CellState::Moved]), ("other", vec![])] {
+        for body in [
+            format!("    if flag:\n        then pass_through {value}\n        else {value}"),
+            format!("    if flag:\n        then pass_through {value}\n        else pass_through {value}"),
+            format!(
+                "    let side if flag Side::Left Side::Right\n    match side:\n        Side::Left:\n            pass_through {value}\n        Side::Right:\n            {value}"
             ),
         ] {
             assert_eq!(check_alias_paths(&body), expected, "{body}");

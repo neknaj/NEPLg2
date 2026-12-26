@@ -1819,8 +1819,7 @@ impl TypeCtx {
                         return Err(UnifyError::Mismatch);
                     }
                 }
-                let other_cloned = other.clone();
-                self.bind_var_value(ra, &other_cloned);
+                self.bind_var(ra, rb);
                 Ok(rb)
             }
             (other, TypeKind::Var(vb)) => {
@@ -1832,8 +1831,7 @@ impl TypeCtx {
                         return Err(UnifyError::Mismatch);
                     }
                 }
-                let other_cloned = other.clone();
-                self.bind_var_value(rb, &other_cloned);
+                self.bind_var(rb, ra);
                 Ok(ra)
             }
             (TypeKind::Unit, TypeKind::Unit) => Ok(self.unit),
@@ -2115,6 +2113,8 @@ impl TypeCtx {
         }
     }
 
+    /// 型変数は既存の型を参照する。名義型の定義と分岐内の具体型に
+    /// 同じ TypeId を保ち、ロールバック時は束縛だけを復元する。
     fn bind_var(&mut self, var: TypeId, target: TypeId) {
         let target = self.resolve_id(target);
         if target == var {
@@ -2124,29 +2124,6 @@ impl TypeCtx {
         if let TypeKind::Var(tv) = &mut self.arena[var.0] {
             tv.binding = Some(target);
         }
-    }
-
-    fn bind_var_value(&mut self, var: TypeId, value: &TypeKind) {
-        self.record_arena_update(var);
-        self.arena[var.0] = TypeKind::Var(TypeVar {
-            label: match value {
-                TypeKind::Var(tv) => tv.label.clone(),
-                _ => None,
-            },
-            binding: Some(self.store(value.clone())),
-            copy_cap: match value {
-                TypeKind::Var(tv) => tv.copy_cap,
-                _ => false,
-            },
-            clone_cap: match value {
-                TypeKind::Var(tv) => tv.clone_cap,
-                _ => false,
-            },
-            drop_cap: match value {
-                TypeKind::Var(tv) => tv.drop_cap,
-                _ => false,
-            },
-        });
     }
 
     pub fn apply(&mut self, base: TypeId, args: Vec<TypeId>) -> TypeId {
