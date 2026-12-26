@@ -43,6 +43,12 @@ for (const entry of ["core/math/i32/decimal", "core/str", "core/traits/eq"]) {
     });
 }
 
+test("診断文の生成は core と alloc で完結する", () => {
+    for (const [name, route] of dependencies("alloc/diag/diag")) {
+        assert.match(name, /^(?:core|alloc)\//, route);
+    }
+});
+
 test("Vec の実装から再公開元へ戻る import 経路がない", () => {
     const entry = "alloc/collections/vec";
     for (const [name, route] of dependencies(entry)) {

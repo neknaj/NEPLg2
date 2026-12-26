@@ -5,19 +5,19 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 59 件のうち 27 件を検証済み（45.8%）。残り 32 件。**
+**全 59 件のうち 28 件を検証済み（47.5%）。残り 31 件。**
 
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 5 | 5 | 0 | 0 | 0 | 100.0% |
 | B　名前解決と型検査 | 9 | 6 | 2 | 0 | 1 | 66.7% |
-| C　標準ライブラリと利用例 | 13 | 7 | 2 | 4 | 0 | 53.8% |
+| C　標準ライブラリと利用例 | 13 | 8 | 2 | 3 | 0 | 61.5% |
 | D　Resource IR と所有権 | 7 | 6 | 1 | 0 | 0 | 85.7% |
 | E　コンパイルと実行 | 9 | 1 | 5 | 1 | 2 | 11.1% |
 | F　セルフホスト版 | 5 | 0 | 3 | 2 | 0 | 0.0% |
 | G　エディタと検査基盤 | 6 | 1 | 1 | 3 | 1 | 16.7% |
 | H　形式証明 | 5 | 1 | 0 | 4 | 0 | 20.0% |
-| 全体 | 59 | 27 | 14 | 14 | 4 | 45.8% |
+| 全体 | 59 | 28 | 14 | 13 | 4 | 47.5% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -73,7 +73,7 @@
 | C02 | 検証済み | 配置の計算とヒープ確保を分離し、core の循環を解く。 | [単独 import の検査](../../nepl-core/tests/neplg2.rs)で、配置計算と値の操作を含む 6 モジュールが `core/mem/allocator` と `core/mem/raw` を読み込まないことを確認した。`core/field`、`core/option` からの逆向きの依存を除き、10 モジュールの循環を解消した。 |
 | C03 | 検証済み | Vec の内部から公開モジュールを読み戻す循環を解く。 | ソート実装から `vec` への直接の参照を 8 件から 0 件に減らし、12 モジュールの循環を解消した。[依存経路](../../nodesrc/test_stdlib_layers.cts)と[各実装の単独読み込み](../../nodesrc/test_vec_sort_imports.cts)を検査した。利用側は [`vec` のみを読み込む例](../../tests/stdlib/sort_simple.n.md)と[並べ替え後の値と再利用](../../tests/stdlib/sort.n.md)を実行した。 |
 | C04 | 未着手 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | 実装方針の調査では alloc/gui の通常モジュールから std への参照が 125 件。フレームの要求を std/gui に分離する。[Web プレビューの固定字形](gui_bitmap_text.md)は旧版との全画素の一致を確認した。フォントファイルから得た画像のホスト間比較は残る。 |
-| C05 | 未着手 | 診断文の生成を alloc で完結させ、出力先を std が選ぶ。 | 実装方針の調査で見つかった条件付き import を確認し、ホストのない構成で診断文を比較する。 |
+| C05 | 検証済み | 診断文の生成を alloc で完結させ、出力先を std が選ぶ。 | [診断文の整形](../../stdlib/alloc/diag/diag.nepl)の依存先は `core` と `alloc` だけになった。標準出力への書き込みは [`std/diag`](../../stdlib/std/diag.nepl) が担当する。[同じ診断 2 件](../../nodesrc/test_diag_output.cts)で、ホスト関数なしで生成した文字列と標準出力の UTF-8 表現を照合した。 |
 | C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 整数と文字列を [print と println](../../stdlib/std/stdio/print.nepl) に統一した。[同じ入力の比較](compiler_performance_cache_design.md#整数の十進出力でホストを呼び出す回数)で、整数 1 万行を出力するホスト呼び出しは 12 万回から 1 万回に減った。 [セルフホストの利用例](../../tests/stdlib/selfhost_req.n.md)では `Vec u8` とハッシュ表の構築にパイプを使い、同じハッシュ値を持つキーを区別する。 [文字列操作](stdlib_string_operations.md)は比較を eq、長さを len に統一し、JSON の quote は追記先の有無を引数型から判定する。 |
 | C07 | 検証済み | JSON と HTML で日本語、結合文字、補助平面の文字を保持する。 | [JSON と HTML の出力](../../nodesrc/test_text_escape.cts)で日本語、結合文字、補助平面の文字を照合した。両形式が使う [append_escaped](../../stdlib/alloc/string/escape.nepl) は、置換する ASCII 文字の前後で入力を分割する。 |
 | C08 | 検証済み | JSON の全出力経路で U+0000〜U+001F をエスケープする。 | [JSON の引用処理](../../stdlib/alloc/encoding/json/escape.nepl)を通常の出力、nm、セルフホスト版の診断、テスト報告で共有する。[復号検査](../../nodesrc/test_text_escape.cts)で 32 種類の制御文字、引用符、逆斜線を照合した。 |

@@ -1,19 +1,7 @@
-//: diag: `Diag` / `Diags` の[文字列化/もじれつか]と[表示/ひょうじ]を[担/にな]うライブラリ
-//:
-//: [目的/もくてき]:
-//: - `alloc/diag/error` で[定義/ていぎ]した `Diag` / `Diags` を[人間/にんげん]が[読/よ]める[文字列/もじれつ]へ[変換/へんかん]します。
-//: - std target では[標準/ひょうじゅん][出力/しゅつりょく]へ[流/なが]す helper も[提供/ていきょう]します。
-//:
-//: [実装/じっそう]:
-//: - [重大度/じゅうだいど]・error kind・message・span・note・help を[順番/じゅんばん]に[連結/れんけつ]して[組/く]み[立/た]てます。
-//: - `Diag` の note/help は[未整形/みせいけい] fragment なので、この renderer が prefix と[改行/かいぎょう]を[付/つ]けます。
-//:
-//: [注意/ちゅうい]:
-//: - ここは stringify/rendering の[暫定/ざんてい] helper です。
-//: - reboot [途中/とちゅう]では `Stringify` / `Debug` trait へ[整理/せいり]する[予定/よてい]ですが、[現時点/げんじてん]ではこのモジュールで[共通/きょうつう][表示/ひょうじ]を[担/にな]います。
-//:
-//: [計算量/けいさんりょう]:
-//: - [文字列/もじれつ][連結/れんけつ]ぶんだけ O(n) です。
+//: # alloc/diag/diag
+//: [診断/しんだん]の[種別/しゅべつ]、メッセージ、[位置/いち]、[補足/ほそく]、[修正案/しゅうせいあん]、[入力元/にゅうりょくもと]を[順/じゅん]に[文字列/もじれつ]にする。
+//: [出力先/しゅつりょくさき]に[依存/いぞん]せず、ホストのない[環境/かんきょう]でも[使用/しよう]できる。
+//: [標準出力/ひょうじゅんしゅつりょく]に[表示/ひょうじ]するときは `std/diag` を[使/つか]う。
 
 #indent 4
 
@@ -24,8 +12,6 @@
 #import "core/result" as *
 #import "alloc/string" as *
 #import "alloc/collections/vec" as v
-#if[target=std]
-#import "std/stdio" as *
 #import "core/field" as *
 
 //: kind_str: `Diag` の kind を[人間/にんげん]向けの[短/みじか]い[識別子/しきべつし]へ[変換/へんかん]する
@@ -265,145 +251,3 @@ pub fn diags_to_string_loop %fn &Vec Diag fn i32 fn i32 fn str str \items\n\i\ac
                     diags_to_string_loop items n add i 1 next
                 Option::None:
                     acc
-
-#if[target=std]
-//: diag_print: `Diag` 1 [件/けん]を stdout へ[表示/ひょうじ]する
-//:
-//: ### [契約/けいやく]
-//: - `diag_to_string` の[結果/けっか]を `print` に[渡/わた]します。
-//: - stdio [副作用/ふくさよう]はこの helper に[閉/と]じ、診断 data の[構築/こうちく]や kind [判定/はんてい]とは[分離/ぶんり]します。
-//:
-//: ### [現在/げんざい]の[実装/じっそう]
-//: - by-value `Diag` を[文字列化/もじれつか]してから `std/stdio.print` を[呼/よ]びます。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [時間/じかん]: O(n)
-//: - [空間/くうかん]: O(n)
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "warn[warn]: careful\ntest_report name=\"diag_print_doc\" count=0 failed=0\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "alloc/diag/error" as *
-//:| #import "alloc/diag/diag" as *
-//:| #import "std/test" as *
-//: fn main %impure fn void i32 \void:
-//:     diag_print diag_warn "careful"
-//:     let report test_report_new "diag_print_doc"
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn diag_print %impure fn Diag unit \d:
-    let s %str diag_to_string d;
-    print s
-
-#if[target=std]
-//: diag_println: `Diag` 1 [件/けん]を stdout へ[表示/ひょうじ]して[改行/かいぎょう]を[追加/ついか]する
-//:
-//: ### [契約/けいやく]
-//: - `diag_to_string` の[結果/けっか]を `println` に[渡/わた]します。
-//: - `diag_to_string` 自体が末尾[改行/かいぎょう]を[持/も]つため、現行 stdout は diagnostic の[後/あと]に[空行/くうぎょう]を 1 [行/ぎょう][含/ふく]みます。
-//:
-//: ### [現在/げんざい]の[実装/じっそう]
-//: - by-value `Diag` を[文字列化/もじれつか]し、`std/stdio.println` を[呼/よ]びます。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [時間/じかん]: O(n)
-//: - [空間/くうかん]: O(n)
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "warn[warn]: careful\n\ntest_report name=\"diag_println_doc\" count=0 failed=0\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "alloc/diag/error" as *
-//:| #import "alloc/diag/diag" as *
-//:| #import "std/test" as *
-//: fn main %impure fn void i32 \void:
-//:     diag_println diag_warn "careful"
-//:     let report test_report_new "diag_println_doc"
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn diag_println %impure fn Diag unit \d:
-    let s %str diag_to_string d;
-    println s
-
-#if[target=std]
-//: diags_print: `Diags` を stdout へ[表示/ひょうじ]して owner を[閉/と]じる
-//:
-//: ### [契約/けいやく]
-//: - by-value `diags_to_string` で[診断群/しんだんぐん]を[文字列化/もじれつか]し、その[結果/けっか]を `print` に[渡/わた]します。
-//: - `Diags` owner は `diags_to_string` の by-value overload で[解放/かいほう]されます。
-//: - stdio [副作用/ふくさよう]は std target のこの helper に[閉/と]じます。
-//:
-//: ### [現在/げんざい]の[実装/じっそう]
-//: - `diags_to_string ds` の[戻/もど]り[値/ち]を `std/stdio.print` へ[渡/わた]します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [時間/じかん]: O(m)
-//: - [空間/くうかん]: O(m)
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "error[Failure]: bad\ntest_report name=\"diags_print_doc\" count=0 failed=0\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "alloc/diag/error" as *
-//:| #import "alloc/diag/diag" as *
-//:| #import "core/result" as *
-//:| #import "std/test" as *
-//: fn main %impure fn void i32 \void:
-//:     let ds %Diags diags_one diag_error StdErrorKind::Failure "bad"
-//:     diags_print ds
-//:     let report test_report_new "diags_print_doc"
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn diags_print %impure fn Diags unit \ds:
-    let s %str diags_to_string ds;
-    print s
-
-#if[target=std]
-//: diags_println: `Diags` を stdout へ[表示/ひょうじ]して[改行/かいぎょう]を[追加/ついか]する
-//:
-//: ### [契約/けいやく]
-//: - by-value `diags_to_string` で[文字列化/もじれつか]し、`println` へ[渡/わた]します。
-//: - `Diags` owner は `diags_to_string` の by-value overload で[解放/かいほう]されます。
-//: - `diags_to_string` の[結果/けっか]は末尾[改行/かいぎょう]を[持/も]つため、現行 stdout は[最後/さいご]に[空行/くうぎょう]を 1 [行/ぎょう][含/ふく]みます。
-//:
-//: ### [現在/げんざい]の[実装/じっそう]
-//: - `diags_to_string ds` の[戻/もど]り[値/ち]を `std/stdio.println` へ[渡/わた]します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [時間/じかん]: O(m)
-//: - [空間/くうかん]: O(m)
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "error[Failure]: bad\n\ntest_report name=\"diags_println_doc\" count=0 failed=0\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "alloc/diag/error" as *
-//:| #import "alloc/diag/diag" as *
-//:| #import "core/result" as *
-//:| #import "std/test" as *
-//: fn main %impure fn void i32 \void:
-//:     let ds %Diags diags_one diag_error StdErrorKind::Failure "bad"
-//:     diags_println ds
-//:     let report test_report_new "diags_println_doc"
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn diags_println %impure fn Diags unit \ds:
-    let s %str diags_to_string ds;
-    println s

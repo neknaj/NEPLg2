@@ -6,7 +6,7 @@
 //:
 //: [注意/ちゅうい]:
 //: - ここは互換 import path のための facade です。新しい処理本体は submodule に[置/お]きます。
-//: - `Diag` は renderer ではなく構造化診断値であり、表示は `alloc/diag/diag` が[担当/たんとう]します。
+//: - `Diag` の[文字列化/もじれつか]は `alloc/diag/diag`、[標準出力/ひょうじゅんしゅつりょく]への[表示/ひょうじ]は `std/diag` が[担当/たんとう]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0

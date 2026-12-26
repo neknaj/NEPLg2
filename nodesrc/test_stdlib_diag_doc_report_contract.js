@@ -42,6 +42,7 @@ function assertReportDoc(code, declarationNeedle, reportName) {
 }
 
 const renderer = source("stdlib/alloc/diag/diag.nepl");
+const output = source("stdlib/std/diag.nepl");
 const diag = source("stdlib/alloc/diag/error/diag.nepl");
 const diags = source("stdlib/alloc/diag/error/diags.nepl");
 
@@ -62,6 +63,9 @@ const rendererDocs = [
         "pub fn diags_to_string_loop %fn &Vec Diag fn i32 fn i32 fn str str \\items\\n\\i\\acc:",
         "diags_to_string_loop_doc",
     ],
+];
+
+const outputDocs = [
     [
         "pub fn diag_print %impure fn Diag unit \\d:",
         "diag_print_doc",
@@ -82,6 +86,11 @@ const rendererDocs = [
 
 for (const [declaration, reportName] of rendererDocs) {
     assertReportDoc(renderer, declaration, reportName);
+}
+
+for (const [declaration, reportName] of outputDocs) {
+    const doc = assertReportDoc(output, declaration, reportName);
+    assertIncludes(doc, '#import "std/diag" as *', reportName);
 }
 
 const diagDocs = [
@@ -128,7 +137,7 @@ for (const snippet of [
     "error kind の[権威/けんい]は `DiagKind` / `StdErrorKind` enum",
     "message や kind [文字列/もじれつ]には[依存/いぞん]しません",
 ]) {
-    assertIncludes([renderer, diag, diags].join("\n"), snippet, `diag docs must keep enum authority separated from display strings: ${snippet}`);
+    assertIncludes([renderer, output, diag, diags].join("\n"), snippet, `diag docs must keep enum authority separated from display strings: ${snippet}`);
 }
 
 assert.match(
@@ -156,13 +165,13 @@ assert.match(
 for (const snippet of [
     "stdio [副作用/ふくさよう]はこの helper に[閉/と]じ",
     "stdio [副作用/ふくさよう]は std target のこの helper に[閉/と]じます",
-    "owner cleanup を[伴/ともな]うため、この overload は `impure fn`",
 ]) {
-    assertIncludes(renderer, snippet, `diagnostic renderer docs must pin IO and owner-cleanup effect boundaries: ${snippet}`);
+    assertIncludes(output, snippet, `diagnostic output docs must pin IO boundaries: ${snippet}`);
 }
+assertIncludes(renderer, "owner cleanup を[伴/ともな]うため、この overload は `impure fn`", "renderer must document owner cleanup");
 
 assert.doesNotMatch(
-    [renderer, diag, diags].join("\n"),
+    [renderer, output, diag, diags].join("\n"),
     /message(?:文字列)?を.*(?:error|エラー).*(?:権威|authority)|"None".*(?:権威|authority)/u,
     "diag docs must not make display strings or the None label the diagnostic authority",
 );

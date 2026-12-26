@@ -169881,3 +169881,9 @@ Rust の単体テスト 1,003 件、Resource IR 統合テスト 537 件が通過
 - [C09](doc/neplg2/implementation_progress.md) の `JsonValue::Bool` を `bool` に限定した。`plan.md` にある式ごとの型を列挙型の構築時に検査する。JSON の内部表現は `plan.md` に規定がない。従来の `JsonValue::Bool 0` と `JsonValue::Bool 1` に相当する式には `false` と `true` を渡す。整数は `JsonValue::Number` が保持する。
 - [型付き JSON](tests/stdlib/json_typed_values.n.md)の 10 例について、Wasm と LLVM で実行 6 件ずつ、コンパイル時の拒否 4 件ずつ、実行結果の照合 6 件が通過した。真偽値のコピー、`Number 1` と `Bool true` の区別、`Vec JsonValue` に交互に並べた真偽値と数値の読み出しと直列化を含む。
 - `trunk build` 後にエディタ 13 件、JSON と所有権の文書テスト 26 件の成功を JSON で確認した。配列とオブジェクトの追記時の複製、確保失敗時の処理は C10 と C11 に残る。
+
+## 2026-12-26　診断文の整形と出力
+
+- [C05](doc/neplg2/implementation_progress.md) の `alloc/diag/diag` から `std/stdio` の条件付き読み込みを除いた。`plan.md` の永続的な `str` で結果を返す。`Diag` と `Diags` の文字列化は `core` と `alloc` のみで完結する。`plan.md` に診断関数の配置の規定はない。
+- `diag_print`、`diag_println`、`diags_print`、`diags_println` を使う場合は `std/diag` を読み込む。末尾の改行、診断順、値で渡した `Diags` の解放を維持した。出力の成否を扱う場合は、整形した文字列を `std/io/write` の `write_all` に渡す。
+- ホスト関数のない Wasm と標準出力を接続した Wasm で日本語、位置、補足、修正案、入力元を含む 2 件の診断を同じ期待値と照合した。診断の文書テスト 15 件、依存先と文書の検査 9 件、TypeScript の型検査が通過した。`trunk build` 後のエディタ検査の JSON は成功 13 件、失敗 0 件だった。

@@ -1,0 +1,148 @@
+//: # std/diag
+//: `alloc/diag/diag` で[整形/せいけい]した[診断/しんだん]を[標準出力/ひょうじゅんしゅつりょく]に[書/か]き[込/こ]む。
+//: `print` と `println` は[出力/しゅつりょく]の[成否/せいひ]を[返/かえ]さない。
+//: [出力先/しゅつりょくさき]を[指定/してい]して[失敗/しっぱい]を[扱/あつか]うときは、[整形後/せいけいご]の[文字列/もじれつ]を `std/io/write` の `write_all` に[渡/わた]す。
+
+#indent 4
+
+#import "alloc/diag/error" as *
+#import "alloc/diag/diag" as *
+#import "std/stdio/print" as *
+
+//: diag_print: `Diag` 1 [件/けん]を stdout へ[表示/ひょうじ]する
+//:
+//: ### [契約/けいやく]
+//: - `diag_to_string` の[結果/けっか]を `print` に[渡/わた]します。
+//: - stdio [副作用/ふくさよう]はこの helper に[閉/と]じ、診断 data の[構築/こうちく]や kind [判定/はんてい]とは[分離/ぶんり]します。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: - by-value `Diag` を[文字列化/もじれつか]してから `std/stdio/print の print` を[呼/よ]びます。
+//:
+//: ### [計算量/けいさんりょう]
+//: - [時間/じかん]: O(n)
+//: - [空間/くうかん]: O(n)
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "warn[warn]: careful\ntest_report name=\"diag_print_doc\" count=0 failed=0\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "alloc/diag/error" as *
+//:| #import "std/diag" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     diag_print diag_warn "careful"
+//:     let report test_report_new "diag_print_doc"
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn diag_print %impure fn Diag unit \d:
+    let s %str diag_to_string d;
+    print s
+
+//: diag_println: `Diag` 1 [件/けん]を stdout へ[表示/ひょうじ]して[改行/かいぎょう]を[追加/ついか]する
+//:
+//: ### [契約/けいやく]
+//: - `diag_to_string` の[結果/けっか]を `println` に[渡/わた]します。
+//: - `diag_to_string` 自体が末尾[改行/かいぎょう]を[持/も]つため、現行 stdout は diagnostic の[後/あと]に[空行/くうぎょう]を 1 [行/ぎょう][含/ふく]みます。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: - by-value `Diag` を[文字列化/もじれつか]し、`std/stdio/print の println` を[呼/よ]びます。
+//:
+//: ### [計算量/けいさんりょう]
+//: - [時間/じかん]: O(n)
+//: - [空間/くうかん]: O(n)
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "warn[warn]: careful\n\ntest_report name=\"diag_println_doc\" count=0 failed=0\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "alloc/diag/error" as *
+//:| #import "std/diag" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     diag_println diag_warn "careful"
+//:     let report test_report_new "diag_println_doc"
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn diag_println %impure fn Diag unit \d:
+    let s %str diag_to_string d;
+    println s
+
+//: diags_print: `Diags` を stdout へ[表示/ひょうじ]して owner を[閉/と]じる
+//:
+//: ### [契約/けいやく]
+//: - by-value `diags_to_string` で[診断群/しんだんぐん]を[文字列化/もじれつか]し、その[結果/けっか]を `print` に[渡/わた]します。
+//: - `Diags` owner は `diags_to_string` の by-value overload で[解放/かいほう]されます。
+//: - stdio [副作用/ふくさよう]は std target のこの helper に[閉/と]じます。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: - `diags_to_string ds` の[戻/もど]り[値/ち]を `std/stdio/print の print` へ[渡/わた]します。
+//:
+//: ### [計算量/けいさんりょう]
+//: - [時間/じかん]: O(m)
+//: - [空間/くうかん]: O(m)
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "error[Failure]: bad\ntest_report name=\"diags_print_doc\" count=0 failed=0\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "alloc/diag/error" as *
+//:| #import "std/diag" as *
+//:| #import "core/result" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let ds %Diags diags_one diag_error StdErrorKind::Failure "bad"
+//:     diags_print ds
+//:     let report test_report_new "diags_print_doc"
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn diags_print %impure fn Diags unit \ds:
+    let s %str diags_to_string ds;
+    print s
+
+//: diags_println: `Diags` を stdout へ[表示/ひょうじ]して[改行/かいぎょう]を[追加/ついか]する
+//:
+//: ### [契約/けいやく]
+//: - by-value `diags_to_string` で[文字列化/もじれつか]し、`println` へ[渡/わた]します。
+//: - `Diags` owner は `diags_to_string` の by-value overload で[解放/かいほう]されます。
+//: - `diags_to_string` の[結果/けっか]は末尾[改行/かいぎょう]を[持/も]つため、現行 stdout は[最後/さいご]に[空行/くうぎょう]を 1 [行/ぎょう][含/ふく]みます。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: - `diags_to_string ds` の[戻/もど]り[値/ち]を `std/stdio/print の println` へ[渡/わた]します。
+//:
+//: ### [計算量/けいさんりょう]
+//: - [時間/じかん]: O(m)
+//: - [空間/くうかん]: O(m)
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "error[Failure]: bad\n\ntest_report name=\"diags_println_doc\" count=0 failed=0\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "alloc/diag/error" as *
+//:| #import "std/diag" as *
+//:| #import "core/result" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let ds %Diags diags_one diag_error StdErrorKind::Failure "bad"
+//:     diags_println ds
+//:     let report test_report_new "diags_println_doc"
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn diags_println %impure fn Diags unit \ds:
+    let s %str diags_to_string ds;
+    println s
