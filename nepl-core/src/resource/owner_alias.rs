@@ -25,7 +25,7 @@ pub(super) fn resolve_owner_alias_place(
     }
     // Descendant owner states make the aggregate a concrete ownership root.
     // Raw-address aliases are only a fallback for read temporaries without local owner state.
-    if !owners.descendant_entries(place).is_empty() {
+    if owners.has_descendant(place) {
         return place.clone();
     }
     let aliases = raw_aliases.aliases_for(place);

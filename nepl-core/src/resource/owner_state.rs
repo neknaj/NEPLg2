@@ -5,14 +5,15 @@ use super::model::{
     OwnerState, OwnerStateEntry, OwnerStorageExtent, Place, PlaceProjection, StorageId,
 };
 use super::owner_storage_ids::StorageIds;
-use super::place_utils::{
-    place_suffix_after_prefix, places_are_mutually_exclusive_enum_paths, replace_place_prefix,
-    should_track,
-};
+use super::place_utils::{places_are_mutually_exclusive_enum_paths, should_track};
+
+mod index;
+use index::OwnerIndex;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct OwnerTable {
     owners: Vec<OwnerStateEntry>,
+    index: OwnerIndex,
     pub(super) storage_ids: StorageIds,
 }
 
@@ -31,10 +32,7 @@ impl OwnerTable {
     }
 
     pub(super) fn state(&self, place: &Place) -> Option<OwnerState> {
-        self.owners
-            .iter()
-            .find(|entry| same_owner_place(&entry.place, place))
-            .map(|entry| entry.state.clone())
+        self.index.locate(&self.owners, place).ok().map(|i| self.owners[i].state.clone())
     }
 
     pub(super) fn live_extent(&self, place: &Place) -> Option<OwnerStorageExtent> {
@@ -71,24 +69,23 @@ impl OwnerTable {
         if !should_track(place) {
             return;
         }
-        if let Some(entry) = self
-            .owners
-            .iter_mut()
-            .find(|entry| same_owner_place(&entry.place, place))
-        {
-            entry.place = place.clone();
-            entry.state = state;
-        } else {
-            self.owners.push(OwnerStateEntry {
-                place: place.clone(),
-                state,
-            });
+        match self.index.locate(&self.owners, place) {
+            Ok(index) => {
+                // 射影の終点の型は再代入後の値に従う。索引に使う位置は同じである。
+                self.owners[index].place.ty = place.ty;
+                self.owners[index].state = state;
+            }
+            Err(position) => {
+                self.owners.push(OwnerStateEntry { place: place.clone(), state });
+                self.index.inserted(&self.owners, position);
+            }
         }
     }
 
     /// 再代入前の値に属する移動・解放の記録だけを解除する。
     /// ポインタの参照先は、ポインタ自体の更新後も同じ領域を指し得る。
     pub(super) fn forget_replaced_value(&mut self, target: &Place) {
+        let old_len = self.owners.len();
         self.owners.retain(|entry| {
             if !matches!(entry.state, OwnerState::Moved | OwnerState::Freed)
                 || entry.place.root != target.root
@@ -100,6 +97,9 @@ impl OwnerTable {
                 None => true,
             }
         });
+        if self.owners.len() != old_len {
+            self.index.rebuild(&self.owners);
+        }
     }
 
     pub(super) fn live_entries(&self) -> Vec<OwnerStateEntry> {
@@ -117,32 +117,29 @@ impl OwnerTable {
             .collect()
     }
 
+    fn entries_under(
+        &self,
+        prefix: &Place,
+        include: impl Fn(&OwnerStateEntry) -> bool,
+    ) -> Vec<OwnerStateEntry> {
+        let mut positions = self.index.under(&self.owners, prefix)
+            .filter(|&index| include(&self.owners[index]))
+            .collect::<Vec<_>>();
+        positions.sort_unstable();
+        positions.into_iter().map(|i| self.owners[i].clone()).collect()
+    }
+
     pub(super) fn live_entries_under(&self, prefix: &Place) -> Vec<OwnerStateEntry> {
-        self.owners
-            .iter()
-            .filter(|entry| {
-                (entry.place == *prefix
-                    || place_suffix_after_prefix(&entry.place, prefix).is_some())
-                    && matches!(
-                        entry.state,
-                        OwnerState::Live { .. }
-                            | OwnerState::Reserved { .. }
-                            | OwnerState::MaybeFreed { .. }
-                    )
-            })
-            .cloned()
-            .collect()
+        self.entries_under(prefix, |entry| owner_state_is_transferable_or_reserved(&entry.state))
     }
 
     pub(super) fn descendant_entries(&self, prefix: &Place) -> Vec<OwnerStateEntry> {
-        self.owners
-            .iter()
-            .filter(|entry| {
-                !same_owner_place(&entry.place, prefix)
-                    && replace_place_prefix(&entry.place, prefix, prefix).is_some()
-            })
-            .cloned()
-            .collect()
+        self.entries_under(prefix, |entry| entry.place.projections.len() > prefix.projections.len())
+    }
+
+    pub(super) fn has_descendant(&self, prefix: &Place) -> bool {
+        self.index.under(&self.owners, prefix)
+            .any(|i| self.owners[i].place.projections.len() > prefix.projections.len())
     }
 
     pub(super) fn sibling_enum_payload_places(
@@ -150,52 +147,37 @@ impl OwnerTable {
         scrutinee: &Place,
         selected_variant: &str,
     ) -> Vec<Place> {
-        self.owners
-            .iter()
-            .filter_map(|entry| {
-                let suffix = place_suffix_after_prefix(&entry.place, scrutinee)?;
-                let Some(PlaceProjection::EnumPayload { variant }) = suffix.first() else {
-                    return None;
-                };
-                if variant == selected_variant {
-                    None
-                } else {
-                    Some(entry.place.clone())
-                }
-            })
-            .collect()
+        let mut positions = self.index.under(&self.owners, scrutinee)
+            .filter(|&i| matches!(
+                self.owners[i].place.projections.get(scrutinee.projections.len()),
+                Some(PlaceProjection::EnumPayload { variant }) if variant != selected_variant
+            ))
+            .collect::<Vec<_>>();
+        positions.sort_unstable();
+        positions.into_iter().map(|i| self.owners[i].place.clone()).collect()
     }
 
     pub(super) fn has_transferable_owner(&self, place: &Place) -> bool {
-        self.state(place).is_some_and(|state| {
-            matches!(
-                state,
-                OwnerState::Live { .. } | OwnerState::MaybeFreed { .. }
-            )
-        }) || self.descendant_entries(place).iter().any(|entry| {
-            matches!(
-                entry.state,
-                OwnerState::Live { .. } | OwnerState::MaybeFreed { .. }
-            )
+        self.index.under(&self.owners, place).any(|i| {
+            matches!(self.owners[i].state, OwnerState::Live { .. } | OwnerState::MaybeFreed { .. })
         })
     }
 
     pub(super) fn has_tracked_state_under(&self, place: &Place) -> bool {
-        self.state(place).is_some() || !self.descendant_entries(place).is_empty()
+        self.index.under(&self.owners, place).next().is_some()
     }
 
     pub(super) fn merge_paths(paths: &[OwnerTable]) -> Self {
         let mut out = OwnerTable::default();
         out.storage_ids = StorageIds::for_merge(paths.iter().map(|path| &path.storage_ids));
-        let mut places = Vec::new();
-        for path in paths {
-            for entry in &path.owners {
-                push_unique_owner_place(&mut places, &entry.place);
+        // 最初に出現した順に全経路を統合する。位置の重複判定には出力の索引を使う。
+        for entry in paths.iter().flat_map(|path| path.entries()) {
+            let place = &entry.place;
+            if out.index.locate(&out.owners, place).is_ok() {
+                continue;
             }
-        }
-        for place in places {
             let mut states = paths.iter().filter_map(|path| {
-                path.state_for_variant_merge(&place).map(|state| (&path.storage_ids, state))
+                path.state_for_variant_merge(place).map(|state| (&path.storage_ids, state))
             });
             if let Some((path, state)) = states.next() {
                 let mut merged = out.storage_ids.import(path, state);
@@ -203,7 +185,7 @@ impl OwnerTable {
                     let state = out.storage_ids.import(path, state);
                     merged = merge_owner_states(merged, state, &mut out.storage_ids);
                 }
-                out.set_state(&place, merged);
+                out.set_state(place, merged);
             }
         }
         out
@@ -278,39 +260,7 @@ impl OwnerTable {
     }
 
     fn has_sibling_enum_payload_state(&self, place: &Place) -> bool {
-        place
-            .projections
-            .iter()
-            .enumerate()
-            .any(|(index, projection)| {
-                let PlaceProjection::EnumPayload { variant } = projection else {
-                    return false;
-                };
-                self.owners.iter().any(|entry| {
-                    entry.place.root == place.root
-                        && entry.place.projections.len() > index
-                        && entry.place.projections[..index] == place.projections[..index]
-                        && matches!(
-                            &entry.place.projections[index],
-                            PlaceProjection::EnumPayload {
-                                variant: sibling
-                            } if sibling != variant
-                        )
-                })
-            })
-    }
-}
-
-fn same_owner_place(left: &Place, right: &Place) -> bool {
-    left.root == right.root && left.projections == right.projections
-}
-
-fn push_unique_owner_place(places: &mut Vec<Place>, place: &Place) {
-    if !places
-        .iter()
-        .any(|existing| same_owner_place(existing, place))
-    {
-        places.push(place.clone());
+        self.index.has_sibling(&self.owners, place)
     }
 }
 

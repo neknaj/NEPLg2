@@ -359,15 +359,33 @@ pub fn aggregate_fields_with_offsets(types: &TypeCtx, ty: TypeId) -> Vec<FieldLa
     aggregate_fields_with_offsets_mapped(types, ty, &BTreeMap::new())
 }
 
+/// 所有権検査で射影先の型だけを求めるときは、他のフィールドの配置を計算しない。
+pub(crate) fn aggregate_field_type(types: &TypeCtx, ty: TypeId, index: usize) -> Option<TypeId> {
+    with_aggregate_fields(types, ty, &BTreeMap::new(), |fields, mapping| {
+        fields.get(index).map(|&field| mapped_type_id(types, field, mapping))
+    })
+}
+
 fn aggregate_fields_with_offsets_mapped(
     types: &TypeCtx,
     ty: TypeId,
     mapping: &BTreeMap<TypeId, TypeId>,
 ) -> Vec<FieldLayout> {
+    with_aggregate_fields(types, ty, mapping, |fields, mapping| {
+        fields_with_offsets(types, fields, mapping)
+    })
+}
+
+fn with_aggregate_fields<R: Default>(
+    types: &TypeCtx,
+    ty: TypeId,
+    mapping: &BTreeMap<TypeId, TypeId>,
+    query: impl FnOnce(&[TypeId], &BTreeMap<TypeId, TypeId>) -> R,
+) -> R {
     let ty = mapped_type_id(types, ty, mapping);
     match types.get_ref(ty) {
-        TypeKind::Struct { fields, .. } => fields_with_offsets(types, fields, mapping),
-        TypeKind::Tuple { items } => fields_with_offsets(types, items, mapping),
+        TypeKind::Struct { fields, .. } => query(fields, mapping),
+        TypeKind::Tuple { items } => query(items, mapping),
         TypeKind::Apply { base, args } => {
             let base = types.resolve_named_type_id(*base);
             match types.get_ref(base) {
@@ -377,13 +395,13 @@ fn aggregate_fields_with_offsets_mapped(
                     ..
                 } => {
                     let nested_mapping = extend_type_mapping(types, mapping, type_params, args);
-                    fields_with_offsets(types, fields, &nested_mapping)
+                    query(fields, &nested_mapping)
                 }
-                TypeKind::Tuple { items } => fields_with_offsets(types, items, mapping),
-                _ => Vec::new(),
+                TypeKind::Tuple { items } => query(items, mapping),
+                _ => R::default(),
             }
         }
-        _ => Vec::new(),
+        _ => R::default(),
     }
 }
 
@@ -403,4 +421,39 @@ fn fields_with_offsets(
         offset += storage_size_bytes_mapped(types, *field, mapping);
     }
     out
+}
+
+#[cfg(test)]
+mod field_type_tests {
+    use super::*;
+    use alloc::vec;
+
+    #[test]
+    fn type_only_lookup_agrees_with_layout_for_every_field() {
+        let mut types = TypeCtx::new();
+        let element = types.fresh_var(Some("T".into()));
+        let byte = types.u8();
+        let word = types.i32();
+        let pair = types.register_named(
+            "Pair".into(),
+            TypeKind::Struct {
+                name: "Pair".into(),
+                type_params: vec![element],
+                fields: vec![byte, element],
+                field_names: vec!["tag".into(), "value".into()],
+            },
+        );
+        let alias = types.register_named("Alias".into(), TypeKind::Named("Pair".into()));
+        let bytes = types.apply(pair, vec![byte]);
+        let words = types.apply(alias, vec![word]);
+        let tuple = types.tuple(vec![bytes, words]);
+        for ty in [word, tuple, pair, alias, bytes, words] {
+            let fields = aggregate_fields_with_offsets(&types, ty);
+            for index in 0..=fields.len() {
+                assert_eq!(aggregate_field_type(&types, ty, index), fields.get(index).map(|f| f.ty));
+            }
+        }
+        assert_eq!(aggregate_field_type(&types, bytes, 1), Some(byte));
+        assert_eq!(aggregate_field_type(&types, words, 1), Some(word));
+    }
 }

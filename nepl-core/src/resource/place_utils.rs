@@ -3,7 +3,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::layout::{aggregate_fields_with_offsets, extend_type_mapping, mapped_type_id};
+use crate::layout::{aggregate_field_type, extend_type_mapping, mapped_type_id};
 use crate::resource_primitives::{type_is_raw_pointer, type_preserves_raw_address_identity};
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
@@ -437,9 +437,8 @@ pub(super) fn projection_result_type(
 ) -> Option<TypeId> {
     match projection {
         PlaceProjection::Field { index, .. } | PlaceProjection::TupleField { index, .. } => {
-            aggregate_fields_with_offsets(types, base_ty)
-                .get(*index)
-                .map(|field| normalize_projection_type(types, field.ty))
+            aggregate_field_type(types, base_ty, *index)
+                .map(|ty| normalize_projection_type(types, ty))
         }
         PlaceProjection::EnumPayload { variant } => enum_payload_type(types, base_ty, variant),
         PlaceProjection::Deref => reference_target_type(types, base_ty),

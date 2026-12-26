@@ -1,6 +1,6 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 
-use crate::layout::{aggregate_fields_with_offsets, extend_type_mapping, mapped_type_id};
+use crate::layout::{extend_type_mapping, mapped_type_id};
 use crate::resource_primitives::type_is_owner_token;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
@@ -22,11 +22,9 @@ fn type_contains_owner_token_mapped(
         return false;
     }
     let contains = match types.get_ref(mapped) {
-        TypeKind::Struct { .. } | TypeKind::Tuple { .. } => {
-            aggregate_fields_with_offsets(types, mapped)
-                .into_iter()
-                .any(|field| type_contains_owner_token_mapped(types, field.ty, mapping, seen))
-        }
+        TypeKind::Struct { fields, .. } | TypeKind::Tuple { items: fields } => fields
+            .iter()
+            .any(|&field| type_contains_owner_token_mapped(types, field, mapping, seen)),
         TypeKind::Enum { variants, .. } => variants.iter().any(|variant| {
             variant.payload.is_some_and(|payload| {
                 type_contains_owner_token_mapped(types, payload, mapping, seen)
@@ -68,13 +66,11 @@ fn apply_contains_owner_token(
 ) -> bool {
     let base = types.resolve_named_type_id(base);
     match types.get_ref(base) {
-        TypeKind::Struct { type_params, .. } => {
+        TypeKind::Struct { type_params, fields, .. } => {
             let nested_mapping = extend_type_mapping(types, mapping, type_params, args);
-            aggregate_fields_with_offsets(types, base)
-                .into_iter()
-                .any(|field| {
-                    type_contains_owner_token_mapped(types, field.ty, &nested_mapping, seen)
-                })
+            fields.iter().any(|&field| {
+                type_contains_owner_token_mapped(types, field, &nested_mapping, seen)
+            })
         }
         TypeKind::Enum {
             type_params,
@@ -88,9 +84,9 @@ fn apply_contains_owner_token(
                 })
             })
         }
-        TypeKind::Tuple { .. } => aggregate_fields_with_offsets(types, base)
-            .into_iter()
-            .any(|field| type_contains_owner_token_mapped(types, field.ty, mapping, seen)),
+        TypeKind::Tuple { items } => items
+            .iter()
+            .any(|&field| type_contains_owner_token_mapped(types, field, mapping, seen)),
         _ => type_contains_owner_token_mapped(types, base, mapping, seen),
     }
 }
