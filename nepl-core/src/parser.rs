@@ -1655,13 +1655,14 @@ impl Parser {
 
         let (trait_ref, target_ty) = if self.consume_if(&TokenKind::KwFor) {
             let target = self.parse_type_expr()?;
-            let trait_ref = match Self::type_expr_to_trait_ref(first_ty, kw_span) {
+            let target_span = first_ty.span();
+            let trait_ref = match Self::type_expr_to_trait_ref(first_ty) {
                 Some(tr) => Some(tr),
                 _ => {
                     self.push_error_with_code(
                         DiagnosticCode::Parser(ParserDiagnosticCode::IdentifierExpected),
                         "expected trait name before 'for'",
-                        kw_span,
+                        target_span,
                     );
                     None
                 }
@@ -3782,7 +3783,11 @@ impl Parser {
         })
     }
 
-    fn type_expr_to_trait_ref(expr: TypeExpr, span: Span) -> Option<TraitRef> {
+    fn type_expr_to_trait_ref(expr: TypeExpr) -> Option<TraitRef> {
+        let span = match expr.as_unspanned() {
+            TypeExpr::Apply(base, _) => base.span(),
+            _ => expr.span(),
+        };
         match expr.into_unspanned() {
             TypeExpr::Named(name) => Some(TraitRef {
                 name: Ident { name, span },

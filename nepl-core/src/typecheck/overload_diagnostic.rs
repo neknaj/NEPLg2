@@ -13,6 +13,7 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
 use super::overload_candidate::{OverloadAmbiguityReason, OverloadCandidateStats, MAX_CANDIDATES};
+use super::signature::type_contains_unbound_var;
 use super::type_expectation::TypeExpectation;
 use super::StackEntry;
 
@@ -43,18 +44,12 @@ impl CallSite<'_> {
         for candidate in candidates.iter().take(MAX_CANDIDATES) {
             diagnostic = self.label_candidate(diagnostic, candidate.binding);
             if let TypeKind::Function { result, .. } = self.ctx.get(candidate.binding.ty) {
-                if matches!(
-                    self.ctx.get(self.ctx.resolve_id(result)),
-                    TypeKind::Unit
-                        | TypeKind::I32
-                        | TypeKind::U8
-                        | TypeKind::F32
-                        | TypeKind::Char
-                        | TypeKind::Str
-                        | TypeKind::Bool
-                ) {
+                // 呼び出し側で記述できる具体型だけを訂正候補に含める。
+                if !type_contains_unbound_var(self.ctx, result)
+                    && !matches!(self.ctx.get_ref(self.ctx.resolve_id(result)), TypeKind::Never)
+                {
                     let name = type_name(self.ctx, result);
-                    if !results.contains(&name) {
+                    if !name.contains('…') && !results.contains(&name) {
                         results.push(name);
                     }
                 }

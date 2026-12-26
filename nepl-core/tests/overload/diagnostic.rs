@@ -295,3 +295,111 @@ fn a_matching_prefix_must_satisfy_its_known_bounds() {
         definitions.reverse();
     }
 }
+
+#[test]
+fn trait_method_errors_show_concrete_parameter_types_and_both_locations() {
+    for (implementation, code, marker) in [
+        (
+            "",
+            TypeDiagnosticCode::ImplMissingTraitMethod,
+            "Mapper",
+        ),
+        (
+            "    fn convert %fn bool fn i32 bool \\flag\\_: flag\n",
+            TypeDiagnosticCode::ImplMethodSignatureMismatch,
+            "fn bool fn i32 bool",
+        ),
+        (
+            "    fn convert %fn bool fn bool i32 \\_\\_: 1\n",
+            TypeDiagnosticCode::ImplMethodSignatureMismatch,
+            "fn bool fn bool i32",
+        ),
+    ] {
+        let src = format!(
+            r#"#entry main
+#target core
+#no_prelude
+
+trait Mapper<.T>:
+    fn empty %fn Self bool \_: false
+    fn convert %fn Self fn .T .T \_\value: value
+
+impl Mapper<i32> for bool:
+    fn empty %fn bool bool \_: false
+{implementation}
+fn main %fn void i32 \void: 0
+"#
+        );
+        for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+            let diagnostics = diagnostics_for_src_with_target(&src, target);
+            let errors: Vec<_> = diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .collect();
+            assert_eq!(errors.len(), 1, "{diagnostics:#?}");
+            let error = errors[0];
+            assert_eq!(error.code, DiagnosticCode::Type(code), "{error:?}");
+            assert!(
+                error.message.contains("Mapper") && error.message.contains("convert"),
+                "{error:?}"
+            );
+            let marked = &src[error.primary.span.start as usize..error.primary.span.end as usize];
+            if code == TypeDiagnosticCode::ImplMissingTraitMethod {
+                assert_eq!(marked, "Mapper", "{error:?}");
+            } else {
+                assert_eq!(marked.trim_start_matches('%'), marker, "{error:?}");
+            }
+            assert_eq!(error.secondary.len(), 1);
+            let required = &error.secondary[0];
+            assert_eq!(required.span.start as usize, src.find("convert").unwrap());
+            assert!(
+                required
+                    .message
+                    .as_ref()
+                    .unwrap()
+                    .contains("fn convert %fn bool fn i32 i32"),
+                "{error:?}"
+            );
+            assert!(error.helps[0].contains("%fn bool fn i32 i32"), "{error:?}");
+        }
+    }
+}
+
+#[test]
+fn ambiguous_result_suggests_concrete_applications_that_resolve_the_call() {
+    let src = r#"#entry main
+#target core
+#no_prelude
+#import "core/result" as *
+
+fn read %fn i32 Result bool i32 \_: Result::Ok true
+fn read %fn i32 Result i32 i32 \n: Result::Ok n
+
+fn main %fn void i32 \void:
+    match read 1:
+        Result::Ok _:
+            0
+        Result::Err _:
+            1
+"#;
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        let messages = diagnostics_for_src_with_target(src, target);
+        let error = messages
+            .iter()
+            .find(|d| d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous))
+            .unwrap_or_else(|| panic!("{messages:#?}"));
+        assert!(error.helps[0].contains("`%Result bool i32`"), "{error:?}");
+        assert!(error.helps[0].contains("`%Result i32 i32`"), "{error:?}");
+        for answer in ["bool", "i32"] {
+            let fixed = src.replace(
+                "match read 1",
+                &format!("match %Result {answer} i32 read 1"),
+            );
+            let messages = diagnostics_for_src_with_target(&fixed, target);
+            assert!(
+                !messages.iter().any(|d| d.severity == Severity::Error),
+                "{messages:#?}"
+            );
+        }
+    }
+}

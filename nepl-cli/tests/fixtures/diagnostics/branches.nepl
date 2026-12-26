@@ -1,0 +1,12 @@
+#entry main
+#target core
+#no_prelude
+// 診断対象の直前に UTF-8 の複数バイト文字を配置する。
+
+fn main %fn void i32 \void:
+    if:
+        true
+        then:
+            12;
+        else:
+            37

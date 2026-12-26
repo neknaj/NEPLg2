@@ -1,0 +1,14 @@
+#entry main
+#target core
+#no_prelude
+// 診断対象の直前に UTF-8 の複数バイト文字を配置する。
+
+trait Mapper<.T>:
+    fn empty %fn Self bool \_: false
+    fn convert %fn Self fn .T .T \_\value: value
+
+impl Mapper<i32> for bool:
+    fn empty %fn bool bool \_: false
+    fn convert %fn bool fn bool i32 \_\_: 1
+
+fn main %fn void i32 \void: 0

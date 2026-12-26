@@ -1,0 +1,15 @@
+#entry main
+#target core
+#no_prelude
+// 診断対象の直前に UTF-8 の複数バイト文字を配置する。
+#import "core/result" as *
+
+fn read %fn i32 Result bool i32 \_: Result::Ok true
+fn read %fn i32 Result i32 i32 \n: Result::Ok n
+
+fn main %fn void i32 \void:
+    match read 1:
+        Result::Ok _:
+            0
+        Result::Err _:
+            1

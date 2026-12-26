@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use crate::ast::*;
 use crate::compiler::{BuildProfile, CompileTarget};
+use crate::diagnostic::type_display::type_name;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::{ResolveDiagnosticCode, TypeDiagnosticCode};
 use crate::hir::*;
@@ -24,7 +25,7 @@ use super::compiler_memory_type::compiler_memory_type_definition_allowed;
 use super::copy_capability::{
     mark_owner_backed_aggregate_constructor_policies, target_contains_owner_backed_aggregate,
 };
-use super::diagnostics::{resolve_error, resolve_warning, type_error};
+use super::diagnostics::{resolve_error, resolve_warning, type_error, with_trait_requirement};
 use super::driver_entry::resolve_entry_function;
 use super::driver_span::{span_key, top_level_definition_span};
 use super::env::{Binding, BindingKind, Env};
@@ -968,7 +969,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         format!(
                             "cannot implement `{}` for linear type `{}`",
                             trait_name,
-                            crate::diagnostic::type_display::type_name(&ctx, target_ty)
+                            type_name(&ctx, target_ty)
                         ),
                         i.target_ty.span(),
                     )
@@ -1597,16 +1598,33 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             }
             f_labels.insert(String::from("Self"), target_ty);
 
-            let mut seen_methods = BTreeSet::new();
+            let mut mapping = BTreeMap::new();
+            mapping.insert(
+                ctx.resolve_id(trait_info.self_ty),
+                ctx.resolve_id(target_ty),
+            );
+            for (tp, arg) in trait_info
+                .type_params
+                .iter()
+                .zip(trait_application.args.iter())
+            {
+                insert_substitution_mapping(&ctx, &mut mapping, *tp, *arg);
+            }
+            let mut seen_methods = BTreeMap::new();
             for m in &i.methods {
-                if !seen_methods.insert(m.name.name.clone()) {
-                    diagnostics.push(type_error(
-                        TypeDiagnosticCode::ImplDuplicateMethod,
-                        "duplicate method in impl",
-                        m.name.span,
-                    ));
+                if let Some(&previous) = seen_methods.get(&m.name.name) {
+                    diagnostics.push(
+                        type_error(
+                            TypeDiagnosticCode::ImplDuplicateMethod,
+                            format!("`{}` is defined twice in this implementation", m.name.name),
+                            m.name.span,
+                        )
+                        .with_secondary_label(previous, Some(String::from("first definition")))
+                        .with_help("keep one definition of this method in the impl block"),
+                    );
                     continue;
                 }
+                seen_methods.insert(m.name.name.clone(), m.name.span);
                 if !m.type_params.is_empty() {
                     diagnostics.push(type_error(
                         TypeDiagnosticCode::TraitMethodTypeParamsUnsupported,
@@ -1618,37 +1636,36 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 let trait_sig = match trait_info.methods.get(&m.name.name) {
                     Some(sig) => *sig,
                     None => {
-                        diagnostics.push(type_error(
-                            TypeDiagnosticCode::ImplMethodNotInTrait,
-                            format!(
-                                "method '{}' not found in trait '{}'",
-                                m.name.name, trait_name
-                            ),
-                            m.name.span,
-                        ));
+                        diagnostics.push(
+                            type_error(
+                                TypeDiagnosticCode::ImplMethodNotInTrait,
+                                format!("`{trait_name}` does not declare a method named `{}`", m.name.name),
+                                m.name.span,
+                            )
+                            .with_secondary_label(trait_info.span, Some(format!("`{trait_name}` is declared here")))
+                            .with_help("check the method name or define a separate function outside this impl block"),
+                        );
                         continue;
                     }
                 };
-                let mut mapping = BTreeMap::new();
-                mapping.insert(
-                    ctx.resolve_id(trait_info.self_ty),
-                    ctx.resolve_id(target_ty),
-                );
-                for (tp, arg) in trait_info
-                    .type_params
-                    .iter()
-                    .zip(trait_application.args.iter())
-                {
-                    insert_substitution_mapping(&ctx, &mut mapping, *tp, *arg);
-                }
                 let expected_sig = ctx.substitute(trait_sig, &mapping);
                 let mut method_labels = f_labels.clone();
                 let actual_sig = type_from_expr(&mut ctx, &mut method_labels, &m.signature);
                 if !ctx.same_type(expected_sig, actual_sig) {
-                    diagnostics.push(type_error(
-                        TypeDiagnosticCode::ImplMethodSignatureMismatch,
-                        "impl method signature does not match trait",
-                        m.name.span,
+                    let name = &m.name.name;
+                    let required = type_name(&ctx, expected_sig);
+                    let actual = type_name(&ctx, actual_sig);
+                    diagnostics.push(with_trait_requirement(
+                        type_error(
+                            TypeDiagnosticCode::ImplMethodSignatureMismatch,
+                            format!("`{trait_name}::{name}` expects `{required}`, found `{actual}`"),
+                            m.signature.span(),
+                        )
+                        .with_help(format!("use `%{required}` as the signature of `{name}`")),
+                        &module.root.items,
+                        trait_info.span,
+                        name,
+                        &required,
                     ));
                     continue;
                 }
@@ -1704,17 +1721,25 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 });
             }
 
-            for trait_method in trait_info.methods.keys() {
-                if !seen_methods.contains(trait_method) {
-                    diagnostics.push(type_error(
-                        TypeDiagnosticCode::ImplMissingTraitMethod,
-                        format!(
-                            "missing method '{}' for trait '{}'",
-                            trait_method, trait_name
-                        ),
-                        i.span,
-                    ));
+            for (method, &signature) in &trait_info.methods {
+                if seen_methods.contains_key(method) {
+                    continue;
                 }
+                let expected = ctx.substitute(signature, &mapping);
+                let required = type_name(&ctx, expected);
+                let target = type_name(&ctx, target_ty);
+                diagnostics.push(with_trait_requirement(
+                    type_error(
+                        TypeDiagnosticCode::ImplMissingTraitMethod,
+                        format!("the implementation of `{trait_name}` for `{target}` is missing `{method}`"),
+                        trait_ref.name.span,
+                    )
+                    .with_help(format!("add `fn {method} %{required}` and its body to this impl block")),
+                    &module.root.items,
+                    trait_info.span,
+                    method,
+                    &required,
+                ));
             }
 
             final_impls.push(HirImpl {

@@ -46,6 +46,13 @@
 候補を絞り込む際は、不一致の引数から得た不完全な型情報を破棄してから、先行する引数の制約を検査する。型が未確定の制約は候補を除外する根拠にしない。
 
 [型付き呼び出しの検査](../../nepl-core/tests/overload/trait_arguments.rs)と[引数の診断](../../nepl-core/tests/overload/diagnostic.rs)で宣言順を入れ替える。[Playground の検査](../../web/test_playground.cts)は画面幅 320 px と 1,140 px で、主診断、該当範囲、各定義への参照、訂正方法を照合する。
+### trait のメソッドと戻り値で選択するオーバーロード
+
+`impl Mapper<i32> for bool` で `convert` が欠けている場合は `Mapper` を指す。実装したメソッドの型が異なる場合は、そのシグネチャを指す。どちらの場合も trait 側の `convert` の位置を併記し、`Self` と型引数を置換した `fn convert %fn bool fn i32 i32` を示す。
+
+戻り値で候補を識別できる場合は、型引数がすべて決まった型を修正案に含める。例えば `read` の戻り値の候補が `Result bool i32` と `Result i32 i32` であれば、`let answer %Result bool i32 read 1` と記述できる。
+
+[CLI](../../nepl-cli/tests/cli_output.rs) と [Web 版](../../nodesrc/test_structured_diagnostics.cts)は同じ入力を使用する。Web API は行・列を 0 から数える。両者の診断位置、対応する宣言、修正案を LF と CRLF を含む例で照合する。
 
 ## 目的
 

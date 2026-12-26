@@ -929,3 +929,62 @@ fn run_wasi_std_fs_read_dir_returns_stable_directory_entries() {
         output_text(&output.stdout)
     );
 }
+
+#[test]
+fn check_reports_the_conflicting_source_sites_and_a_concrete_repair() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    for (name, source, code, site, related, repair) in [
+        (
+            "missing.nepl",
+            include_str!("fixtures/diagnostics/missing.nepl"),
+            "type.impl.missing_trait_method",
+            ":10:6",
+            ":8:8",
+            "add `fn convert %fn bool fn i32 i32`",
+        ),
+        (
+            "signature.nepl",
+            include_str!("fixtures/diagnostics/signature.nepl"),
+            "type.impl.method_signature_mismatch",
+            ":12:17",
+            ":8:8",
+            "use `%fn bool fn i32 i32`",
+        ),
+        (
+            "ambiguous.nepl",
+            include_str!("fixtures/diagnostics/ambiguous.nepl"),
+            "type.overload.ambiguous",
+            ":11:11",
+            ":7:4",
+            "`%Result bool i32` or `%Result i32 i32`",
+        ),
+        (
+            "branches.nepl",
+            include_str!("fixtures/diagnostics/branches.nepl"),
+            "type.if.branches_mismatch",
+            ":10:15",
+            ":12:13",
+            "remove the final `;`",
+        ),
+    ] {
+        let source = write_source(&temp, name, source);
+        let output = cli_command()
+            .args(["--check", "-i"])
+            .arg(source)
+            .output()
+            .expect("run nepl-cli");
+        let stderr = output_text(&output.stderr);
+        assert!(!output.status.success(), "{name}");
+        assert!(output.stdout.is_empty(), "{name}");
+        assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
+        for part in [
+            format!("error[{code}]"),
+            format!("{name}{site}"),
+            format!("{name}{related}"),
+            repair.to_string(),
+        ] {
+            assert!(stderr.contains(&part), "missing {part} in {stderr}");
+        }
+        assert_no_internal_debug_stderr(&output);
+    }
+}
