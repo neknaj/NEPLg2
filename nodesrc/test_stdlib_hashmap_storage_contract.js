@@ -132,7 +132,7 @@ assert.match(
 
 assert.match(
     allocStorageSection,
-    /vec::filled\s+cap\s+HashMapBucketState::Empty[\s\S]*vec::filled\s+cap\s+none[\s\S]*vec::filled\s+cap\s+none[\s\S]*ok\s+HashMapStorage<\.K,\.V>\s+states\s+keys\s+values/,
+    /vec::filled\s+cap\s+HashMapBucketState::Empty[\s\S]*vec::filled\s+cap\s+none[\s\S]*vec::filled\s+cap\s+none[\s\S]*ok\s+HashMapStorage\s+states\s+keys\s+values/,
     'HashMap storage allocation must initialize all state/key/value slots',
 );
 
@@ -192,25 +192,25 @@ assert.match(
 
 assert.match(
     rehashErrSection,
-    /HashMapUpdateError<\.K,\.V,\.H>\s+\(HashMap<\.K,\.V,\.H>\s+count0\s+old_cap\s+tombstones0\s+old_storage\s+hasher\)\s+d/,
+    /HashMapUpdateError\s+\(HashMap\s+count0\s+old_cap\s+tombstones0\s+old_storage\s+hasher\)\s+d/,
     'HashMap rehash allocation failure must return the consumed owner in the error payload',
 );
 
 assert.doesNotMatch(
     rehashErrSection,
-    /hashmap_free_storage<\.K,\.V>\s+old_storage/,
+    /hashmap_free_storage(?:<\.K,\.V>)?\s+old_storage/,
     'HashMap rehash allocation failure must not destroy the old owner before returning Err',
 );
 
 assert.match(
     rehashSection,
-    /Result::Ok\s+new_storage:[\s\S]*hashmap_free_storage<\.K,\.V>\s+old_storage/,
+    /Result::Ok\s+new_storage:[\s\S]*hashmap_free_storage\s+old_storage/,
     'HashMap rehash success must release the old storage after moving live entries',
 );
 
 assert.match(
     insertSection,
-    /fn\s+insert\s+<\.K:\s*HashKey&Copy,\.V:\s*Copy,\.H:\s*Hasher<\.K>&Copy>\s+<\(HashMap<\.K,\.V,\.H>,\.K,\.V\)\*>Result<HashMap<\.K,\.V,\.H>,\s*HashMapUpdateError<\.K,\.V,\.H>>>[\s\S]*let\s+storage\s+<HashMapStorage<\.K,\.V>>\s+field::get\s+ready\s+"storage"[\s\S]*Result::Ok\s+HashMap<\.K,\.V,\.H>[\s\S]*storage\s+hasher/,
+    /fn\s+insert\s+<\.K:\s*HashKey&Copy,\.V:\s*Copy,\.H:\s*Hasher<\.K>&Copy>\s+<\(HashMap<\.K,\.V,\.H>,\.K,\.V\)\*>Result<HashMap<\.K,\.V,\.H>,\s*HashMapUpdateError<\.K,\.V,\.H>>>[\s\S]*let\s+storage\s+<HashMapStorage<\.K,\.V>>\s+field::get\s+ready\s+"storage"[\s\S]*Result::Ok\s+HashMap\s+count0\s+cap0\s+tombstones0\s+storage\s+hasher/,
     'HashMap insert must transfer storage owner from the consumed map into the returned map',
 );
 
@@ -222,13 +222,13 @@ assert.doesNotMatch(
 
 assert.match(
     removeSection,
-    /fn\s+remove\s+<\.K:\s*HashKey&Copy,\.V:\s*Copy,\.H:\s*Hasher<\.K>&Copy>\s+<\(HashMap<\.K,\.V,\.H>,\.K\)\*>Result<HashMap<\.K,\.V,\.H>,\s*HashMapUpdateError<\.K,\.V,\.H>>>[\s\S]*HashMapUpdateError<\.K,\.V,\.H>\s+\(HashMap<\.K,\.V,\.H>\s+count0\s+cap0\s+tombstones0\s+storage\s+hasher\)\s+diag_key_not_found/,
+    /fn\s+remove\s+<\.K:\s*HashKey&Copy,\.V:\s*Copy,\.H:\s*Hasher<\.K>&Copy>\s+<\(HashMap<\.K,\.V,\.H>,\.K\)\*>Result<HashMap<\.K,\.V,\.H>,\s*HashMapUpdateError<\.K,\.V,\.H>>>[\s\S]*HashMapUpdateError\s+\(HashMap\s+count0\s+cap0\s+tombstones0\s+storage\s+hasher\)\s+diag_key_not_found/,
     'HashMap remove-missing must return the consumed owner instead of destroying storage internally',
 );
 
 assert.doesNotMatch(
     removeSection,
-    /then:[\s\S]*hashmap_free_storage<\.K,\.V>\s+storage[\s\S]*diag_key_not_found/,
+    /then:[\s\S]*hashmap_free_storage(?:<\.K,\.V>)?\s+storage[\s\S]*diag_key_not_found/,
     'HashMap remove-missing must not free the consumed owner before reporting the error',
 );
 
@@ -258,7 +258,7 @@ assert.match(
 
 assert.match(
     freeSection,
-    /let\s+storage\s+<HashMapStorage<\.K,\.V>>\s+field::get\s+hm\s+"storage"[\s\S]*hashmap_free_storage<\.K,\.V>\s+storage/,
+    /let\s+storage\s+<HashMapStorage<\.K,\.V>>\s+field::get\s+hm\s+"storage"[\s\S]*hashmap_free_storage\s+storage/,
     'HashMap.free must release the typed storage owner',
 );
 

@@ -131,7 +131,7 @@ assert.match(
 
 assert.match(
     allocStorageSection,
-    /vec::filled\s+cap\s+HashSetBucketState::Empty[\s\S]*vec::filled\s+cap\s+none[\s\S]*ok\s+HashSetStorage<\.T>\s+states\s+keys/,
+    /vec::filled\s+cap\s+HashSetBucketState::Empty[\s\S]*vec::filled\s+cap\s+none[\s\S]*ok\s+HashSetStorage\s+states\s+keys/,
     'HashSet storage allocation must initialize all state/key slots',
 );
 
@@ -191,25 +191,25 @@ assert.match(
 
 assert.match(
     rehashErrSection,
-    /HashSetUpdateError<\.T,\.H>\s+\(HashSet<\.T,\.H>\s+count0\s+old_cap\s+tombstones0\s+old_storage\s+hasher\)\s+d/,
+    /HashSetUpdateError\s+\(HashSet\s+count0\s+old_cap\s+tombstones0\s+old_storage\s+hasher\)\s+d/,
     'HashSet rehash allocation failure must return the consumed owner in the error payload',
 );
 
 assert.doesNotMatch(
     rehashErrSection,
-    /hashset_free_storage<\.T>\s+old_storage/,
+    /hashset_free_storage(?:<\.T>)?\s+old_storage/,
     'HashSet rehash allocation failure must not destroy the old owner before returning Err',
 );
 
 assert.match(
     rehashSection,
-    /Result::Ok\s+new_storage:[\s\S]*hashset_free_storage<\.T>\s+old_storage/,
+    /Result::Ok\s+new_storage:[\s\S]*hashset_free_storage\s+old_storage/,
     'HashSet rehash success must release the old storage after moving live keys',
 );
 
 assert.match(
     insertSection,
-    /fn\s+insert\s+<\.T:\s*HashKey&Copy,\.H:\s*Hasher<\.T>&Copy>\s+<\(HashSet<\.T,\.H>,\.T\)\*>Result<HashSet<\.T,\.H>,\s*HashSetUpdateError<\.T,\.H>>>[\s\S]*let\s+storage\s+<HashSetStorage<\.T>>\s+field::get\s+ready\s+"storage"[\s\S]*Result::Ok\s+HashSet<\.T,\.H>[\s\S]*storage\s+hasher/,
+    /fn\s+insert\s+<\.T:\s*HashKey&Copy,\.H:\s*Hasher<\.T>&Copy>\s+<\(HashSet<\.T,\.H>,\.T\)\*>Result<HashSet<\.T,\.H>,\s*HashSetUpdateError<\.T,\.H>>>[\s\S]*let\s+storage\s+<HashSetStorage<\.T>>\s+field::get\s+ready\s+"storage"[\s\S]*Result::Ok\s+HashSet\s+count0\s+cap0\s+tombstones0\s+storage\s+hasher/,
     'HashSet insert must transfer storage owner from the consumed set into the returned set',
 );
 
@@ -221,13 +221,13 @@ assert.doesNotMatch(
 
 assert.match(
     removeSection,
-    /fn\s+remove\s+<\.T:\s*HashKey&Copy,\.H:\s*Hasher<\.T>&Copy>\s+<\(HashSet<\.T,\.H>,\.T\)\*>Result<HashSet<\.T,\.H>,\s*HashSetUpdateError<\.T,\.H>>>[\s\S]*HashSetUpdateError<\.T,\.H>\s+\(HashSet<\.T,\.H>\s+count0\s+cap0\s+tombstones0\s+storage\s+hasher\)\s+diag_key_not_found/,
+    /fn\s+remove\s+<\.T:\s*HashKey&Copy,\.H:\s*Hasher<\.T>&Copy>\s+<\(HashSet<\.T,\.H>,\.T\)\*>Result<HashSet<\.T,\.H>,\s*HashSetUpdateError<\.T,\.H>>>[\s\S]*HashSetUpdateError\s+\(HashSet\s+count0\s+cap0\s+tombstones0\s+storage\s+hasher\)\s+diag_key_not_found/,
     'HashSet remove-missing must return the consumed owner instead of destroying storage internally',
 );
 
 assert.doesNotMatch(
     removeSection,
-    /then:[\s\S]*hashset_free_storage<\.T>\s+storage[\s\S]*diag_key_not_found/,
+    /then:[\s\S]*hashset_free_storage(?:<\.T>)?\s+storage[\s\S]*diag_key_not_found/,
     'HashSet remove-missing must not free the consumed owner before reporting the error',
 );
 
@@ -251,7 +251,7 @@ assert.match(
 
 assert.match(
     freeSection,
-    /let\s+storage\s+<HashSetStorage<\.T>>\s+field::get\s+hs\s+"storage"[\s\S]*hashset_free_storage<\.T>\s+storage/,
+    /let\s+storage\s+<HashSetStorage<\.T>>\s+field::get\s+hs\s+"storage"[\s\S]*hashset_free_storage\s+storage/,
     'HashSet.free must release the typed storage owner',
 );
 

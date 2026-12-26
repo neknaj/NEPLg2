@@ -27,17 +27,17 @@
 //: ## new
 //: [既定/きてい][容量/ようりょう]の[空/から] stack を[作/つく]る
 pub fn new <.T: Copy> %impure fn void Result Stack .T Diag \void:
-    with_capacity<.T> 8
+    with_capacity 8
 
 //: ## with_capacity
 //: [容量/ようりょう]を[指定/してい]して[空/から] stack を[作/つく]る
 pub fn with_capacity <.T: Copy> %impure fn i32 Result Stack .T Diag \cap:
     let cap0 %i32 stack_normalize_capacity cap
-    match stack_alloc_slots<.T> cap0:
+    match stack_alloc_slots cap0:
         Result::Err d:
             err d
         Result::Ok items:
-            ok Stack<.T> 0 cap0 items
+            ok Stack 0 cap0 items
 
 //: ## push
 //: [末尾/まつび]へ[積/つ]む
@@ -49,17 +49,17 @@ pub fn push <.T: Copy> %impure fn Stack .T impure fn .T Result Stack .T StackPus
         eq len0 cap0
         then:
             let new_cap %i32 mul cap0 2
-            match stack_alloc_slots<.T> new_cap:
+            match stack_alloc_slots new_cap:
                 Result::Err d:
-                    Result::Err StackPushError<.T> (Stack<.T> len0 cap0 items) d
+                    Result::Err StackPushError (Stack len0 cap0 items) d
                 Result::Ok new_items:
-                    stack_copy_live_slots<.T> &items &new_items len0
-                    stack_store_slot<.T> &new_items len0 some item
+                    stack_copy_live_slots &items &new_items len0
+                    stack_store_slot &new_items len0 some item
                     vec_cleanup::free items
-                    Result::Ok Stack<.T> add len0 1 new_cap new_items
+                    Result::Ok Stack add len0 1 new_cap new_items
         else:
-            stack_store_slot<.T> &items len0 some item
-            Result::Ok Stack<.T> add len0 1 cap0 items
+            stack_store_slot &items len0 some item
+            Result::Ok Stack add len0 1 cap0 items
 
 //: ## pop_top
 //: [末尾/まつび]を[取/と]り[出/だ]し、[更新後/こうしんご]の stack と[値/あたい]を[返/かえ]す
@@ -70,14 +70,14 @@ pub fn pop_top <.T: Copy> %impure fn Stack .T StackPop .T \stk:
     if:
         eq len0 0
         then:
-            let next_st %Stack .T Stack<.T> 0 cap0 items
-            StackPop<.T> next_st none
+            let next_st %Stack .T Stack 0 cap0 items
+            StackPop next_st none
         else:
             let next_len %i32 sub len0 1
-            let item %Option .T stack_item_at<.T> &items next_len
-            stack_store_slot<.T> &items next_len none
-            let next_st %Stack .T Stack<.T> next_len cap0 items
-            StackPop<.T> next_st item
+            let item %Option .T stack_item_at &items next_len
+            stack_store_slot &items next_len none
+            let next_st %Stack .T Stack next_len cap0 items
+            StackPop next_st item
 
 //: ## pop_top2
 //: [末尾/まつび]から 2 要素をまとめて[取/と]り[出/だ]し、[更新後/こうしんご]の stack と[値/あたい]を[返/かえ]す
@@ -126,17 +126,17 @@ pub fn pop_top2 <.T: Copy> %impure fn Stack .T StackPop2 .T \stk:
     if:
         lt len0 2
         then:
-            let next_st %Stack .T Stack<.T> len0 cap0 items
-            StackPop2<.T> next_st none none
+            let next_st %Stack .T Stack len0 cap0 items
+            StackPop2 next_st none none
         else:
             let top_index %i32 sub len0 1
             let lower_index %i32 sub len0 2
-            let top_item %Option .T stack_item_at<.T> &items top_index
-            let lower_item %Option .T stack_item_at<.T> &items lower_index
-            stack_store_slot<.T> &items top_index none
-            stack_store_slot<.T> &items lower_index none
-            let next_st %Stack .T Stack<.T> lower_index cap0 items
-            StackPop2<.T> next_st lower_item top_item
+            let top_item %Option .T stack_item_at &items top_index
+            let lower_item %Option .T stack_item_at &items lower_index
+            stack_store_slot &items top_index none
+            stack_store_slot &items lower_index none
+            let next_st %Stack .T Stack lower_index cap0 items
+            StackPop2 next_st lower_item top_item
 
 //: ## stack_pop_item
 //: `StackPop` を[借用/しゃくよう]し、[取/と]り[出/だ]した[値/あたい]を[読/よ]む
@@ -243,9 +243,9 @@ pub fn stack_pop2_stack <.T: Copy> %fn StackPop2 .T Stack .T \p:
 //: ## pop
 //: stack を[消費/しょうひ]して[末尾/まつび]の[値/あたい]だけを[返/かえ]す
 pub fn pop <.T: Copy> %impure fn Stack .T Option .T \stk:
-    let p %StackPop .T pop_top<.T> stk
-    let item %Option .T stack_pop_item<.T> &p
-    free<.T> stack_pop_stack<.T> p
+    let p %StackPop .T pop_top stk
+    let item %Option .T stack_pop_item &p
+    free stack_pop_stack p
     item
 
 //: ## peek
@@ -258,7 +258,7 @@ pub fn peek <.T: Copy> %fn &Stack .T Option .T \stk:
             none
         else:
             let items %&Vec Option .T field::get_ref stk "items"
-            stack_item_at<.T> items sub len0 1
+            stack_item_at items sub len0 1
 
 //: ## get
 //: `Stack` を[移動/いどう]せずに index の[値/あたい]を[読/よ]む
@@ -275,7 +275,7 @@ pub fn get <.T: Copy> %fn &Stack .T fn i32 Option .T \stk\idx:
                     none
                 else:
                     let items %&Vec Option .T field::get_ref stk "items"
-                    stack_item_at<.T> items idx
+                    stack_item_at items idx
 
 //: ## len
 //: `Stack` を[移動/いどう]せずに[要素数/ようそすう]を[返/かえ]す
@@ -285,15 +285,15 @@ pub fn len <.T> %fn &Stack .T i32 \stk:
 //: ## is_empty
 //: `Stack` を[移動/いどう]せずに[空/から]かどうかを[返/かえ]す
 pub fn is_empty <.T> %fn &Stack .T bool \stk:
-    eq len<.T> stk 0
+    eq len stk 0
 
 //: ## clear
 //: [内容/ないよう]を[空/から]にする
 pub fn clear <.T: Copy> %impure fn Stack .T Stack .T \stk:
     let cap0 %i32 *field::get_ref &stk "cap"
     let items %Vec Option .T field::get stk "items"
-    stack_clear_slots_loop<.T> &items cap0 0
-    Stack<.T> 0 cap0 items
+    stack_clear_slots_loop &items cap0 0
+    Stack 0 cap0 items
 
 //: ## free
 //: stack が[所有/しょゆう]する Copy-only backing storage を[解放/かいほう]する

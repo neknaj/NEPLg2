@@ -51,8 +51,8 @@ pub fn stack_clear_slots_loop <.T: Copy> %impure fn &Vec Option .T impure fn i32
     if:
         lt i cap
         then:
-            stack_store_slot<.T> items i none
-            stack_clear_slots_loop<.T> items cap add i 1
+            stack_store_slot items i none
+            stack_clear_slots_loop items cap add i 1
         else:
             unit
 
@@ -61,9 +61,9 @@ pub fn stack_copy_live_slots <.T: Copy> %impure fn &Vec Option .T impure fn &Vec
     let mut i %i32 0
     while lt i len:
         do:
-            match stack_item_at<.T> src i:
+            match stack_item_at src i:
                 Option::Some item:
-                    stack_store_slot<.T> dst i some item
+                    stack_store_slot dst i some item
                 Option::None:
                     unit
             set i add i 1

@@ -66,7 +66,7 @@
 //:     ok
 //: ```
 pub fn new <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn .H Result HashSet .T .H Diag \hasher:
-    hashset_new_with_capacity<.T,.H> hasher 16
+    hashset_new_with_capacity hasher 16
 
 //: ## with_capacity
 //: [指定/してい]した[初期容量/しょきようりょう]で `HashSet .T .H` を[作/つく]る
@@ -92,7 +92,7 @@ pub fn new <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn .H Result HashSet .
 //:     ok
 //: ```
 pub fn with_capacity <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn .H impure fn i32 Result HashSet .T .H Diag \hasher\requested:
-    hashset_new_with_capacity<.T,.H> hasher requested
+    hashset_new_with_capacity hasher requested
 
 //: ## insert
 //: [要素/ようそ]を[追加/ついか]する
@@ -123,7 +123,7 @@ pub fn with_capacity <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn .H impure
 //:     ok
 //: ```
 pub fn insert <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn HashSet .T .H impure fn .T Result HashSet .T .H HashSetUpdateError .T .H \hs\key:
-    match hashset_prepare_insert<.T,.H> hs key:
+    match hashset_prepare_insert hs key:
         Result::Err e:
             Result::Err e
         Result::Ok ready:
@@ -132,24 +132,24 @@ pub fn insert <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn HashSet .T .H im
             let tombstones0 %i32 *field::get_ref &ready "tombstones"
             let hasher %.H *field::get_ref &ready "hasher"
             let storage %HashSetStorage .T field::get ready "storage"
-            match hashset_find_present<.T,.H> &storage cap0 hasher key:
+            match hashset_find_present &storage cap0 hasher key:
                 Option::Some _existing:
-                    Result::Ok HashSet<.T,.H> count0 cap0 tombstones0 storage hasher
+                    Result::Ok HashSet count0 cap0 tombstones0 storage hasher
                 Option::None:
-                    match hashset_find_insert_slot<.T,.H> &storage cap0 hasher key:
+                    match hashset_find_insert_slot &storage cap0 hasher key:
                         Option::Some slot:
                             let slot_idx %i32 field::get slot "index"
                             let slot_state %HashSetInsertSlotState field::get slot "state"
-                            hashset_store_full<.T> &storage slot_idx key
+                            hashset_store_full &storage slot_idx key
                             let next_tombstones %i32:
                                 match slot_state:
                                     HashSetInsertSlotState::EmptySlot:
                                         tombstones0
                                     HashSetInsertSlotState::TombstoneSlot:
                                         sub tombstones0 1
-                            Result::Ok HashSet<.T,.H> add count0 1 cap0 next_tombstones storage hasher
+                            Result::Ok HashSet add count0 1 cap0 next_tombstones storage hasher
                         Option::None:
-                            Result::Err HashSetUpdateError<.T,.H> (HashSet<.T,.H> count0 cap0 tombstones0 storage hasher) diag_capacity_exceeded
+                            Result::Err HashSetUpdateError (HashSet count0 cap0 tombstones0 storage hasher) diag_capacity_exceeded
 
 //: ## contains
 //: [要素/ようそ]の[存在/そんざい]を[確/たし]かめる
@@ -181,7 +181,7 @@ pub fn contains <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn &HashSet .T .H fn .T 
     let cap0 %i32 *field::get_ref hs "cap"
     let hasher %.H *field::get_ref hs "hasher"
     let storage %&HashSetStorage .T field::get_ref hs "storage"
-    match hashset_find_present<.T,.H> storage cap0 hasher key:
+    match hashset_find_present storage cap0 hasher key:
         Option::Some _idx:
             true
         Option::None:
@@ -222,12 +222,12 @@ pub fn remove <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn HashSet .T .H im
     let tombstones0 %i32 *field::get_ref &hs "tombstones"
     let hasher %.H *field::get_ref &hs "hasher"
     let storage %HashSetStorage .T field::get hs "storage"
-    match hashset_find_present<.T,.H> &storage cap0 hasher key:
+    match hashset_find_present &storage cap0 hasher key:
         Option::None:
-            Result::Err HashSetUpdateError<.T,.H> (HashSet<.T,.H> count0 cap0 tombstones0 storage hasher) diag_key_not_found
+            Result::Err HashSetUpdateError (HashSet count0 cap0 tombstones0 storage hasher) diag_key_not_found
         Option::Some idx:
-            hashset_store_tombstone<.T> &storage idx
-            Result::Ok HashSet<.T,.H> sub count0 1 cap0 add tombstones0 1 storage hasher
+            hashset_store_tombstone &storage idx
+            Result::Ok HashSet sub count0 1 cap0 add tombstones0 1 storage hasher
 
 //: ## len
 //: [要素数/ようそすう]を[返/かえ]す
@@ -285,4 +285,4 @@ pub fn len <.T,.H> %fn &HashSet .T .H i32 \hs:
 //: ```
 pub fn free <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn HashSet .T .H unit \hs:
     let storage %HashSetStorage .T field::get hs "storage"
-    hashset_free_storage<.T> storage
+    hashset_free_storage storage

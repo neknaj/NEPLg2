@@ -145,7 +145,7 @@ pub struct HashSet<.T,.H>:
 //: fn main %impure fn void i32 \void:
 //:     let hs %HashSet i32 DefaultHash32 unwrap_ok new DefaultHash32;
 //:     let d0 %Diag diag_key_not_found;
-//:     let e %HashSetUpdateError i32 DefaultHash32 HashSetUpdateError<i32,DefaultHash32> hs d0;
+//:     let e %HashSetUpdateError i32 DefaultHash32 HashSetUpdateError hs d0;
 //:     0
 //: ```
 pub struct HashSetUpdateError<.T,.H>:
@@ -170,7 +170,7 @@ pub struct HashSetUpdateError<.T,.H>:
 //: fn main %impure fn void i32 \void:
 //:     let hs %HashSet i32 DefaultHash32 unwrap_ok new DefaultHash32;
 //:     let d0 %Diag diag_key_not_found;
-//:     let e %HashSetUpdateError i32 DefaultHash32 HashSetUpdateError<i32,DefaultHash32> hs d0;
+//:     let e %HashSetUpdateError i32 DefaultHash32 HashSetUpdateError hs d0;
 //:     0
 //: ```
 pub fn hashset_update_error_diag <.T,.H> %fn &HashSetUpdateError .T .H Diag \e:
@@ -197,7 +197,7 @@ pub fn hashset_update_error_diag <.T,.H> %fn &HashSetUpdateError .T .H Diag \e:
 //: fn main %impure fn void i32 \void:
 //:     let hs %HashSet i32 DefaultHash32 unwrap_ok new DefaultHash32;
 //:     let d0 %Diag diag_key_not_found;
-//:     let e %HashSetUpdateError i32 DefaultHash32 HashSetUpdateError<i32,DefaultHash32> hs d0;
+//:     let e %HashSetUpdateError i32 DefaultHash32 HashSetUpdateError hs d0;
 //:     0
 //: ```
 pub fn hashset_update_error_owner <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn HashSetUpdateError .T .H HashSet .T .H \e:

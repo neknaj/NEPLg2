@@ -128,4 +128,4 @@ pub fn hashset_alloc_storage <.T: Copy> %impure fn i32 Result HashSetStorage .T 
                     vec::free states
                     diag_err diag_out_of_memory
                 Result::Ok keys:
-                    ok HashSetStorage<.T> states keys
+                    ok HashSetStorage states keys

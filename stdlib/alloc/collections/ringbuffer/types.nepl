@@ -46,9 +46,9 @@ pub struct RingBuffer<.T>:
 //: #import "alloc/diag/error" as *
 //: #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let rb %RingBuffer i32 unwrap_ok new<i32>;
+//:     let rb %RingBuffer i32 unwrap_ok new;
 //:     let d0 %Diag diag_out_of_memory;
-//:     let error_payload %RingBufferPushError i32 RingBufferPushError<i32> rb d0;
+//:     let error_payload %RingBufferPushError i32 RingBufferPushError rb d0;
 //:     0
 //: ```
 pub struct RingBufferPushError<.T>:
@@ -70,9 +70,9 @@ pub struct RingBufferPushError<.T>:
 //: #import "alloc/diag/error" as *
 //: #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let rb %RingBuffer i32 unwrap_ok new<i32>;
+//:     let rb %RingBuffer i32 unwrap_ok new;
 //:     let d0 %Diag diag_out_of_memory;
-//:     let error_payload %RingBufferPushError i32 RingBufferPushError<i32> rb d0;
+//:     let error_payload %RingBufferPushError i32 RingBufferPushError rb d0;
 //:     0
 //: ```
 pub fn ringbuffer_push_error_diag <.T> %fn &RingBufferPushError .T Diag \e:
@@ -96,9 +96,9 @@ pub fn ringbuffer_push_error_diag <.T> %fn &RingBufferPushError .T Diag \e:
 //: #import "alloc/diag/error" as *
 //: #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let rb %RingBuffer i32 unwrap_ok new<i32>;
+//:     let rb %RingBuffer i32 unwrap_ok new;
 //:     let d0 %Diag diag_out_of_memory;
-//:     let error_payload %RingBufferPushError i32 RingBufferPushError<i32> rb d0;
+//:     let error_payload %RingBufferPushError i32 RingBufferPushError rb d0;
 //:     0
 //: ```
 pub fn ringbuffer_push_error_buffer <.T: Copy> %fn RingBufferPushError .T RingBuffer .T \e:

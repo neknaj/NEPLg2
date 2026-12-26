@@ -157,4 +157,4 @@ pub fn hashmap_alloc_storage <.K: Copy,.V: Copy> %impure fn i32 Result HashMapSt
                             vec::free keys
                             diag_err diag_out_of_memory
                         Result::Ok values:
-                            ok HashMapStorage<.K,.V> states keys values
+                            ok HashMapStorage states keys values

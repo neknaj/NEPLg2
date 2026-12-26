@@ -18,6 +18,7 @@ const oldPostfixCalls = [
     ["map/set cleanup", /\bfree<(?:CleanupPayload,\s*i32|i32,\s*CleanupPayload|i32,\s*CleanupPayload,\s*DefaultHash32|NonCopyHashKey,\s*DefaultHash32|i32,\s*StatefulHasher|NonCopyHashKey,\s*i32,\s*DefaultHash32|i32,\s*i32,\s*StatefulHasher)>/],
     ["map insert cleanup", /\binsert<(?:i32,\s*CleanupPayload|i32,\s*CleanupPayload,\s*DefaultHash32)>/],
     ["list transform owner accessor", /\blist_transform_error_list<CleanupPayload>/],
+    ["Vec storage constructor", /\bVecStorage<[^>\r\n]+>::Empty\b/],
     ["storage borrowed view", /\b(?:key_slots|value_slots|hashmap_storage_keys|hashmap_storage_values|hashset_storage_keys)<[^>\r\n]+>/],
     ["bloom cleanup", /\b(?:free|clear)<i32,\s*StatefulHasher>/],
 ];

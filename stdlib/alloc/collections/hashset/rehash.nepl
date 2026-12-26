@@ -34,9 +34,9 @@ pub fn hashset_rehash_to <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn HashS
     let hasher %.H *field::get_ref &hs "hasher"
     let old_storage %HashSetStorage .T field::get hs "storage"
     let new_cap %i32 hashset_normalize_capacity requested_cap
-    match hashset_alloc_storage<.T> new_cap:
+    match hashset_alloc_storage new_cap:
         Result::Err d:
-            Result::Err HashSetUpdateError<.T,.H> (HashSet<.T,.H> count0 old_cap tombstones0 old_storage hasher) d
+            Result::Err HashSetUpdateError (HashSet count0 old_cap tombstones0 old_storage hasher) d
         Result::Ok new_storage:
             let states hashset_storage_states &old_storage
             let keys hashset_storage_keys &old_storage
@@ -46,11 +46,11 @@ pub fn hashset_rehash_to <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn HashS
                 do:
                     match hashset_state_at states i:
                         HashSetBucketState::Full:
-                            match hashset_key_at<.T> keys i:
+                            match hashset_key_at keys i:
                                 Option::None:
                                     unit
                                 Option::Some key:
-                                    match hashset_insert_entry_into_storage<.T,.H> &new_storage new_cap hasher key:
+                                    match hashset_insert_entry_into_storage &new_storage new_cap hasher key:
                                         Result::Ok _unit:
                                             unit
                                         Result::Err _d:
@@ -63,11 +63,11 @@ pub fn hashset_rehash_to <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn HashS
             if:
                 failed
                 then:
-                    hashset_free_storage<.T> new_storage
-                    Result::Err HashSetUpdateError<.T,.H> (HashSet<.T,.H> count0 old_cap tombstones0 old_storage hasher) diag_capacity_exceeded
+                    hashset_free_storage new_storage
+                    Result::Err HashSetUpdateError (HashSet count0 old_cap tombstones0 old_storage hasher) diag_capacity_exceeded
                 else:
-                    hashset_free_storage<.T> old_storage
-                    Result::Ok HashSet<.T,.H> count0 new_cap 0 new_storage hasher
+                    hashset_free_storage old_storage
+                    Result::Ok HashSet count0 new_cap 0 new_storage hasher
 
 //: hashset_prepare_insert: key [追加/ついか]前に必要な grow / rehash を[行/おこな]う
 //:
@@ -79,7 +79,7 @@ pub fn hashset_prepare_insert <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn 
     let tombstones0 %i32 *field::get_ref &hs "tombstones"
     let hasher %.H *field::get_ref &hs "hasher"
     let storage %&HashSetStorage .T field::get_ref &hs "storage"
-    match hashset_find_present<.T,.H> storage cap0 hasher key:
+    match hashset_find_present storage cap0 hasher key:
         Option::Some _idx:
             Result::Ok hs
         Option::None:
@@ -95,7 +95,7 @@ pub fn hashset_prepare_insert <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn 
                         should_grow
                         then grow_cap
                         else cap0
-                    hashset_rehash_to<.T,.H> hs target_cap
+                    hashset_rehash_to hs target_cap
                 else:
                     Result::Ok hs
 
@@ -105,8 +105,8 @@ pub fn hashset_prepare_insert <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn 
 //: - 公開 API 名の overload 解決に依存せず、容量正規化と storage 初期化を 1 [箇所/かしょ]に[集約/しゅうやく]します。
 pub fn hashset_new_with_capacity <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn .H impure fn i32 Result HashSet .T .H Diag \hasher\requested:
     let cap0 %i32 hashset_normalize_capacity requested
-    match hashset_alloc_storage<.T> cap0:
+    match hashset_alloc_storage cap0:
         Result::Err d:
             err d
         Result::Ok storage:
-            ok HashSet<.T,.H> 0 cap0 0 storage hasher
+            ok HashSet 0 cap0 0 storage hasher

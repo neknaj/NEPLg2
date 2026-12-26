@@ -49,6 +49,7 @@ stdout: "test_report name=\"bloom_filter_clear_and_invalid_len\" count=2 failed=
 #import "alloc/diag/error" as *
 #import "core/math" as *
 #import "core/result" as *
+#import "core/option" as *
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
@@ -60,7 +61,18 @@ fn main %impure fn void i32 \void:
     free bf1
     let ok0 %bool if seen false true;
     let bad %Result BloomFilter i32 DefaultHash32 Diag new DefaultHash32 0;
-    let ok1 %bool is_err bad;
+    let ok1 %bool:
+        match bad:
+            Result::Ok unexpected:
+                free unexpected
+                false
+            Result::Err d:
+                match diag_std_error_kind d:
+                    Option::Some kind:
+                        match kind:
+                            StdErrorKind::CapacityExceeded: true
+                            _: false
+                    Option::None: false
     let report:
         test_report_new "bloom_filter_clear_and_invalid_len"
         |> test_report_push assert "clear removes inserted item" ok0

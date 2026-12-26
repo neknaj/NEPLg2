@@ -222,9 +222,9 @@ pub fn heap_copy_live_slots <.T: Copy> %impure fn &Vec Option .T impure fn &Vec 
     let mut i %i32 0
     while lt i len0:
         do:
-            match heap_item_at<.T> src i:
+            match heap_item_at src i:
                 Option::Some item:
-                    heap_store_slot<.T> dst i some item
+                    heap_store_slot dst i some item
                 Option::None:
-                    heap_store_slot<.T> dst i none
+                    heap_store_slot dst i none
             set i add i 1

@@ -128,13 +128,12 @@ impl Hasher<i32> for StatefulHasher:
     fn hash32 %fn StatefulHasher fn i32 i32 \_h\key:
         key
 
-fn use_hasher_twice <.K: HashKey,.H: Hasher<.K>> %fn .H i32 \h:
-    let a %.H h
-    let b %.H h
-    0
+fn use_hasher_twice <.K: HashKey,.H: Hasher<.K>> %fn .H fn .K fn .K i32 \h\first\second:
+    let _first_hash %i32 hash_with h first
+    hash_with h second
 
 fn main %fn void i32 \void:
-    use_hasher_twice StatefulHasher @id
+    use_hasher_twice (StatefulHasher @id) 1 2
 ```
 
 ## hashmap_accepts_hashkey_impl

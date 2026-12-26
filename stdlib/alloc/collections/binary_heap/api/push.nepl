@@ -53,16 +53,16 @@ pub fn push <.T: Ord&Copy> %impure fn BinaryHeap .T impure fn .T Result BinaryHe
         eq len0 cap0
         then:
             let grown_cap %i32 mul cap0 2
-            match heap_alloc_slots<.T> grown_cap:
+            match heap_alloc_slots grown_cap:
                 Result::Err e:
-                    Result::Err BinaryHeapPushError<.T> (BinaryHeap<.T> len0 cap0 items) e
+                    Result::Err BinaryHeapPushError (BinaryHeap len0 cap0 items) e
                 Result::Ok next_items:
-                    heap_copy_live_slots<.T> &items &next_items len0
-                    heap_store_slot<.T> &next_items len0 some item
-                    heap_sift_up<.T> &next_items len0
+                    heap_copy_live_slots &items &next_items len0
+                    heap_store_slot &next_items len0 some item
+                    heap_sift_up &next_items len0
                     vec::free items
-                    Result::Ok BinaryHeap<.T> add len0 1 grown_cap next_items
+                    Result::Ok BinaryHeap add len0 1 grown_cap next_items
         else:
-            heap_store_slot<.T> &items len0 some item
-            heap_sift_up<.T> &items len0
-            Result::Ok BinaryHeap<.T> add len0 1 cap0 items
+            heap_store_slot &items len0 some item
+            heap_sift_up &items len0
+            Result::Ok BinaryHeap add len0 1 cap0 items

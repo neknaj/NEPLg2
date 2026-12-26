@@ -105,27 +105,27 @@ assert.match(
 );
 assert.match(
     basicCode,
-    /Result::Err\s+e:[\s\S]*vec::vec_push_error_vec\s+e[\s\S]*(?:Result::Err<List<\.T>,\s*ListPushError<\.T>>|Result::Err)\s+ListPushError<\.T>\s+\(List<\.T>\s+returned_items\)\s+\(list_diag_from_vec_error\s+error\)/,
+    /Result::Err\s+e:[\s\S]*vec::vec_push_error_vec\s+e[\s\S]*Result::Err\s+ListPushError\s+\(List\s+returned_items\)\s+\(list_diag_from_vec_error\s+error\)/,
     'List.cons Vec.push failure must return the consumed List owner in ListPushError',
 );
 assert.doesNotMatch(
     basicCode,
-    /Result::Err\s+e:[\s\S]{0,260}vec::free\s+returned_items[\s\S]{0,120}diag_err<List<\.T>>/,
+    /Result::Err\s+e:[\s\S]{0,260}vec::free\s+returned_items[\s\S]{0,120}diag_err\b/,
     'List.cons failure must not destroy the returned Vec owner and collapse the failure to Diag only',
 );
 assert.match(
     basicCode,
-    /fn\s+tail\s+<\.T:\s*Copy>\s+<\(List<\.T>\)\*>Option<List<\.T>>>[\s\S]*vec::pop\s+items[\s\S]*some(?:<List<\.T>>)?\s+List<\.T>\s+next_items/,
+    /fn\s+tail\s+<\.T:\s*Copy>\s+<\(List<\.T>\)\*>Option<List<\.T>>>[\s\S]*vec::pop\s+items[\s\S]*some\s+List\s+next_items/,
     'List.tail must be impure and remove the logical head by returning the Vec.pop owner',
 );
 assert.match(
     basicCode,
-    /fn\s+reverse\s+<\.T:\s*Copy>\s+<\(List<\.T>\)\*>List<\.T>>[\s\S]*list_reverse_items<\.T>\s+&items\s+0\s+sub\s+n\s+1[\s\S]*List<\.T>\s+items/,
+    /fn\s+reverse\s+<\.T:\s*Copy>\s+<\(List<\.T>\)\*>List<\.T>>[\s\S]*list_reverse_items\s+&items\s+0\s+sub\s+n\s+1[\s\S]*List\s+items/,
     'List.reverse must reverse storage in place without raw node relinking',
 );
 assert.match(
     basicCode,
-    /fn\s+free\s+<\.T:\s*Copy>\s+<\(List<\.T>\)\*>(?:\(\)|unit)>[\s\S]*list_free_items<\.T>\s+lst/,
+    /fn\s+free\s+<\.T:\s*Copy>\s+<\(List<\.T>\)\*>(?:\(\)|unit)>[\s\S]*list_free_items\s+lst/,
     'List.free must close the Copy-only Vec<T> owner',
 );
 assert.match(
@@ -155,12 +155,12 @@ assert.doesNotMatch(
 );
 assert.match(
     transformCode,
-    /fn\s+map\s+<\.T:\s*Copy,\.U:\s*Copy>\s+<\(List<\.T>,\s*\(\.T\)->\.U\)\*>Result<List<\.U>,\s*ListTransformError<\.T>>>[\s\S]*vec::with_capacity\s+n[\s\S]*(?:Result::Err<List<\.U>,\s*ListTransformError<\.T>>|Result::Err)\s+ListTransformError<\.T>\s+\(List<\.T>\s+items\)[\s\S]*vec::push\s+out\s+mapped[\s\S]*vec::free\s+out[\s\S]*(?:Result::Err<List<\.U>,\s*ListTransformError<\.T>>|Result::Err)\s+ListTransformError<\.T>\s+\(List<\.T>\s+items\)[\s\S]*vec::free\s+items[\s\S]*(?:Result::Ok<List<\.U>,\s*ListTransformError<\.T>>|Result::Ok)\s+List<\.U>\s+out/,
+    /fn\s+map\s+<\.T:\s*Copy,\.U:\s*Copy>\s+<\(List<\.T>,\s*\(\.T\)->\.U\)\*>Result<List<\.U>,\s*ListTransformError<\.T>>>[\s\S]*vec::with_capacity\s+n[\s\S]*Result::Err\s+ListTransformError\s+\(List\s+items\)[\s\S]*vec::push\s+out\s+mapped[\s\S]*vec::free\s+out[\s\S]*Result::Err\s+ListTransformError\s+\(List\s+items\)[\s\S]*vec::free\s+items[\s\S]*Result::Ok\s+List\s+out/,
     'List.map must return an owner-preserving ListTransformError on failure and close the input storage owner only on success',
 );
 assert.match(
     transformCode,
-    /fn\s+filter\s+<\.T:\s*Copy>\s+<\(List<\.T>,\s*\(\.T\)->bool\)\*>Result<List<\.T>,\s*ListTransformError<\.T>>>[\s\S]*vec::with_capacity\s+n[\s\S]*(?:Result::Err<List<\.T>,\s*ListTransformError<\.T>>|Result::Err)\s+ListTransformError<\.T>\s+\(List<\.T>\s+items\)[\s\S]*vec::push\s+out\s+value[\s\S]*vec::free\s+out[\s\S]*(?:Result::Err<List<\.T>,\s*ListTransformError<\.T>>|Result::Err)\s+ListTransformError<\.T>\s+\(List<\.T>\s+items\)[\s\S]*vec::free\s+items[\s\S]*(?:Result::Ok<List<\.T>,\s*ListTransformError<\.T>>|Result::Ok)\s+List<\.T>\s+out/,
+    /fn\s+filter\s+<\.T:\s*Copy>\s+<\(List<\.T>,\s*\(\.T\)->bool\)\*>Result<List<\.T>,\s*ListTransformError<\.T>>>[\s\S]*vec::with_capacity\s+n[\s\S]*Result::Err\s+ListTransformError\s+\(List\s+items\)[\s\S]*vec::push\s+out\s+value[\s\S]*vec::free\s+out[\s\S]*Result::Err\s+ListTransformError\s+\(List\s+items\)[\s\S]*vec::free\s+items[\s\S]*Result::Ok\s+List\s+out/,
     'List.filter must return an owner-preserving ListTransformError on failure and close the input storage owner only on success',
 );
 assert.doesNotMatch(

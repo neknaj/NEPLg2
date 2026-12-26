@@ -31,7 +31,7 @@
 //:| #target std
 //:| #import "alloc/collections/vec/sort/merge/api" as *
 //: fn main %impure fn void i32 \void:
-//:     sort_merge_buffer_get<i32>
+//:     sort_merge_buffer_get
 //:     0
 //: ```
 fn sort_merge_buffer_get <.T: Copy> %fn MemPtr .T fn i32 .T \buf\idx:
@@ -49,7 +49,7 @@ fn sort_merge_buffer_get <.T: Copy> %fn MemPtr .T fn i32 .T \buf\idx:
 //:| #target std
 //:| #import "alloc/collections/vec/sort/merge/api" as *
 //: fn main %impure fn void i32 \void:
-//:     sort_merge_buffer_set<i32>
+//:     sort_merge_buffer_set
 //:     0
 //: ```
 fn sort_merge_buffer_set <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn .T unit \buf\idx\val:
@@ -69,7 +69,7 @@ fn sort_merge_buffer_set <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn
 //:| #target std
 //:| #import "alloc/collections/vec/sort/merge/api" as *
 //: fn main %impure fn void i32 \void:
-//:     sort_merge_range_data<i32>
+//:     sort_merge_range_data
 //:     0
 //: ```
 fn sort_merge_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn MemPtr .T impure fn i32 impure fn i32 unit \data_ptr\buf\l\r:

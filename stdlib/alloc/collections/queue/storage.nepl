@@ -43,8 +43,8 @@ pub fn queue_clear_slots_loop <.T: Copy> %impure fn &Vec Option .T impure fn i32
     if:
         lt i cap
         then:
-            queue_store_slot<.T> items i none
-            queue_clear_slots_loop<.T> items cap add i 1
+            queue_store_slot items i none
+            queue_clear_slots_loop items cap add i 1
         else:
             unit
 
@@ -54,9 +54,9 @@ pub fn queue_copy_live_slots <.T: Copy> %impure fn &Vec Option .T impure fn &Vec
     while lt i len:
         do:
             let src_idx %i32 rem_u add head i cap
-            match queue_item_at<.T> src src_idx:
+            match queue_item_at src src_idx:
                 Option::Some item:
-                    queue_store_slot<.T> dst i some item
+                    queue_store_slot dst i some item
                 Option::None:
                     unit
             set i add i 1

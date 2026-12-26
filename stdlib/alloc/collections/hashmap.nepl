@@ -67,7 +67,7 @@ pub #import "alloc/collections/hashmap/api" as @merge
 //:         Result::Ok v:
 //:             v
 //:         Result::Err e:
-//:             let hm %HashMap Point str DefaultHash32 hashmap_update_error_owner<Point,str,DefaultHash32> e;
+//:             let hm %HashMap Point str DefaultHash32 hashmap_update_error_owner e;
 //:             free hm;
 //:             #intrinsic "unreachable" <> ()
 //: fn main %impure fn void i32 \void:

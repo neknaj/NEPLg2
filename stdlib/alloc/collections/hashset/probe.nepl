@@ -24,7 +24,7 @@
 //: ### [実装/じっそう]
 //: - hasher の `hash32` を unsigned remainder として capacity に[収/おさ]めます。
 pub fn hashset_bucket_index <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn i32 fn .H fn .T i32 \cap\hasher\key:
-    rem_u hash_with<.T,.H> hasher key cap
+    rem_u hash_with hasher key cap
 
 //: hashset_next_slot: linear probing の[次/つぎ]の index を[返/かえ]す
 //:
@@ -55,7 +55,7 @@ pub fn hashset_next_slot %fn i32 fn i32 i32 \idx\cap:
 pub fn hashset_find_present <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn &HashSetStorage .T fn i32 fn .H fn .T Option i32 \storage\cap\hasher\key:
     let states hashset_storage_states storage
     let keys hashset_storage_keys storage
-    let start %i32 hashset_bucket_index<.T,.H> cap hasher key
+    let start %i32 hashset_bucket_index cap hasher key
     let mut cur %i32 start
     let mut found %Option i32 none
     let mut done %bool false
@@ -68,12 +68,12 @@ pub fn hashset_find_present <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn &HashSetS
                 HashSetBucketState::Tombstone:
                     set cur hashset_next_slot cur cap
                 HashSetBucketState::Full:
-                    match hashset_key_at<.T> keys cur:
+                    match hashset_key_at keys cur:
                         Option::None:
                             set cur hashset_next_slot cur cap
                         Option::Some existing:
                             if:
-                                hashkey_eq<.T> existing key
+                                hashkey_eq existing key
                                 then:
                                     set found some cur
                                     set done true
@@ -89,7 +89,7 @@ pub fn hashset_find_present <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn &HashSetS
 //: - capacity 周回で empty に[到達/とうたつ]できない場合は、slot 0 などの仮値を書かず `None` を[返/かえ]します。
 pub fn hashset_find_insert_slot <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn &HashSetStorage .T fn i32 fn .H fn .T Option HashSetInsertSlot \storage\cap\hasher\key:
     let states hashset_storage_states storage
-    let start %i32 hashset_bucket_index<.T,.H> cap hasher key
+    let start %i32 hashset_bucket_index cap hasher key
     let mut cur %i32 start
     let mut first_tomb %Option i32 none
     let mut result_idx %Option i32 none
@@ -130,10 +130,10 @@ pub fn hashset_find_insert_slot <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn &Hash
 //: - 既存 key を新しい empty storage へ[再配置/さいはいち]します。
 //: - insert slot が得られない場合は table 不変条件の破れとして `Diag` を[返/かえ]し、呼び出し側が owner を保った error に変換します。
 pub fn hashset_insert_entry_into_storage <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn &HashSetStorage .T impure fn i32 impure fn .H impure fn .T Result unit Diag \storage\cap\hasher\key:
-    match hashset_find_insert_slot<.T,.H> storage cap hasher key:
+    match hashset_find_insert_slot storage cap hasher key:
         Option::Some slot:
             let idx %i32 field::get slot "index"
-            hashset_store_full<.T> storage idx key
+            hashset_store_full storage idx key
             Result::Ok unit
         Option::None:
             Result::Err diag_capacity_exceeded

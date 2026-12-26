@@ -146,7 +146,7 @@ pub struct HashMap<.K,.V,.H>:
 //: fn main %impure fn void i32 \void:
 //:     let hm %HashMap i32 i32 DefaultHash32 unwrap_ok new DefaultHash32;
 //:     let d0 %Diag diag_key_not_found;
-//:     let e %HashMapUpdateError i32 i32 DefaultHash32 HashMapUpdateError<i32,i32,DefaultHash32> hm d0;
+//:     let e %HashMapUpdateError i32 i32 DefaultHash32 HashMapUpdateError hm d0;
 //:     0
 //: ```
 pub struct HashMapUpdateError<.K,.V,.H>:
@@ -171,7 +171,7 @@ pub struct HashMapUpdateError<.K,.V,.H>:
 //: fn main %impure fn void i32 \void:
 //:     let hm %HashMap i32 i32 DefaultHash32 unwrap_ok new DefaultHash32;
 //:     let d0 %Diag diag_key_not_found;
-//:     let e %HashMapUpdateError i32 i32 DefaultHash32 HashMapUpdateError<i32,i32,DefaultHash32> hm d0;
+//:     let e %HashMapUpdateError i32 i32 DefaultHash32 HashMapUpdateError hm d0;
 //:     0
 //: ```
 pub fn hashmap_update_error_diag <.K,.V,.H> %fn &HashMapUpdateError .K .V .H Diag \e:
@@ -198,7 +198,7 @@ pub fn hashmap_update_error_diag <.K,.V,.H> %fn &HashMapUpdateError .K .V .H Dia
 //: fn main %impure fn void i32 \void:
 //:     let hm %HashMap i32 i32 DefaultHash32 unwrap_ok new DefaultHash32;
 //:     let d0 %Diag diag_key_not_found;
-//:     let e %HashMapUpdateError i32 i32 DefaultHash32 HashMapUpdateError<i32,i32,DefaultHash32> hm d0;
+//:     let e %HashMapUpdateError i32 i32 DefaultHash32 HashMapUpdateError hm d0;
 //:     0
 //: ```
 pub fn hashmap_update_error_owner <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %fn HashMapUpdateError .K .V .H HashMap .K .V .H \e:

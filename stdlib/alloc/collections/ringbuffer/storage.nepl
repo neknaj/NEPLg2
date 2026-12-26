@@ -43,8 +43,8 @@ pub fn ringbuffer_clear_slots_loop <.T: Copy> %impure fn &Vec Option .T impure f
     if:
         lt i cap
         then:
-            ringbuffer_store_slot<.T> items i none
-            ringbuffer_clear_slots_loop<.T> items cap add i 1
+            ringbuffer_store_slot items i none
+            ringbuffer_clear_slots_loop items cap add i 1
         else:
             unit
 
@@ -54,9 +54,9 @@ pub fn ringbuffer_copy_live_slots <.T: Copy> %impure fn &Vec Option .T impure fn
     while lt i len:
         do:
             let src_idx %i32 rem_u add head i cap
-            match ringbuffer_item_at<.T> src src_idx:
+            match ringbuffer_item_at src src_idx:
                 Option::Some item:
-                    ringbuffer_store_slot<.T> dst i some item
+                    ringbuffer_store_slot dst i some item
                 Option::None:
                     unit
             set i add i 1

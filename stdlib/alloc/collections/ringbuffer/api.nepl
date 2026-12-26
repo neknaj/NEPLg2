@@ -40,17 +40,17 @@
 //:     if ok 1 0
 //: ```
 pub fn new <.T: Copy> %impure fn void Result RingBuffer .T Diag \void:
-    with_capacity<.T> 8
+    with_capacity 8
 
 //: ## with_capacity
 //: [初期/しょき][容量/ようりょう]を[指定/してい]して[作成/さくせい]する
 pub fn with_capacity <.T: Copy> %impure fn i32 Result RingBuffer .T Diag \initial_cap:
     let cap0 %i32 ringbuffer_normalize_capacity initial_cap
-    match ringbuffer_alloc_slots<.T> cap0:
+    match ringbuffer_alloc_slots cap0:
         Result::Err d:
             err d
         Result::Ok items:
-            ok RingBuffer<.T> 0 cap0 0 items
+            ok RingBuffer 0 cap0 0 items
 
 //: ## len
 //: buffer owner を[消費/しょうひ]せず[要素数/ようそすう]を[返/かえ]す
@@ -65,7 +65,7 @@ pub fn cap <.T> %fn &RingBuffer .T i32 \rb:
 //: ## is_empty
 //: buffer owner を[消費/しょうひ]せず[空/から]かどうかを[返/かえ]す
 pub fn is_empty <.T> %fn &RingBuffer .T bool \rb:
-    eq len<.T> rb 0
+    eq len rb 0
 
 //: ## push
 //: [末尾/まつび]へ[追加/ついか]する
@@ -78,18 +78,18 @@ pub fn push <.T: Copy> %impure fn RingBuffer .T impure fn .T Result RingBuffer .
         eq len0 cap0
         then:
             let new_cap %i32 mul cap0 2
-            match ringbuffer_alloc_slots<.T> new_cap:
+            match ringbuffer_alloc_slots new_cap:
                 Result::Err d:
-                    Result::Err RingBufferPushError<.T> (RingBuffer<.T> len0 cap0 head0 items) d
+                    Result::Err RingBufferPushError (RingBuffer len0 cap0 head0 items) d
                 Result::Ok new_items:
-                    ringbuffer_copy_live_slots<.T> &items &new_items cap0 head0 len0
-                    ringbuffer_store_slot<.T> &new_items len0 some item
+                    ringbuffer_copy_live_slots &items &new_items cap0 head0 len0
+                    ringbuffer_store_slot &new_items len0 some item
                     vec::free items
-                    Result::Ok RingBuffer<.T> add len0 1 new_cap 0 new_items
+                    Result::Ok RingBuffer add len0 1 new_cap 0 new_items
         else:
             let tail %i32 ringbuffer_tail_index head0 len0 cap0
-            ringbuffer_store_slot<.T> &items tail some item
-            Result::Ok RingBuffer<.T> add len0 1 cap0 head0 items
+            ringbuffer_store_slot &items tail some item
+            Result::Ok RingBuffer add len0 1 cap0 head0 items
 
 //: ## pop_front
 //: [先頭/せんとう]を[取/と]り[出/だ]し、[更新後/こうしんご]の buffer と[値/あたい]を[返/かえ]す
@@ -101,22 +101,22 @@ pub fn pop_front <.T: Copy> %impure fn RingBuffer .T RingBufferPop .T \rb:
     if:
         eq len0 0
         then:
-            let next_rb %RingBuffer .T RingBuffer<.T> 0 cap0 head0 items
-            RingBufferPop<.T> next_rb none
+            let next_rb %RingBuffer .T RingBuffer 0 cap0 head0 items
+            RingBufferPop next_rb none
         else:
-            let item %Option .T ringbuffer_item_at<.T> &items head0
-            ringbuffer_store_slot<.T> &items head0 none
+            let item %Option .T ringbuffer_item_at &items head0
+            ringbuffer_store_slot &items head0 none
             let next_len %i32 sub len0 1
             let next_head %i32 ringbuffer_next_index head0 cap0
-            let next_rb %RingBuffer .T RingBuffer<.T> next_len cap0 next_head items
-            RingBufferPop<.T> next_rb item
+            let next_rb %RingBuffer .T RingBuffer next_len cap0 next_head items
+            RingBufferPop next_rb item
 
 //: ## pop
 //: buffer を[消費/しょうひ]して[先頭/せんとう]の[値/あたい]だけを[返/かえ]す
 pub fn pop <.T: Copy> %impure fn RingBuffer .T Option .T \rb:
-    let p %RingBufferPop .T pop_front<.T> rb
-    let item %Option .T ringbuffer_pop_item<.T> &p
-    free<.T> ringbuffer_pop_buffer<.T> p
+    let p %RingBufferPop .T pop_front rb
+    let item %Option .T ringbuffer_pop_item &p
+    free ringbuffer_pop_buffer p
     item
 
 //: ## peek
@@ -130,15 +130,15 @@ pub fn peek <.T: Copy> %fn &RingBuffer .T Option .T \rb:
         else:
             let head0 %i32 *field::get_ref rb "head"
             let items %&Vec Option .T field::get_ref rb "items"
-            ringbuffer_item_at<.T> items head0
+            ringbuffer_item_at items head0
 
 //: ## clear
 //: [内容/ないよう]を[空/から]にする
 pub fn clear <.T: Copy> %impure fn RingBuffer .T RingBuffer .T \rb:
     let cap0 %i32 *field::get_ref &rb "cap"
     let items %Vec Option .T field::get rb "items"
-    ringbuffer_clear_slots_loop<.T> &items cap0 0
-    RingBuffer<.T> 0 cap0 0 items
+    ringbuffer_clear_slots_loop &items cap0 0
+    RingBuffer 0 cap0 0 items
 
 //: ## free
 //: buffer が[所有/しょゆう]する Copy-only backing storage を[解放/かいほう]する

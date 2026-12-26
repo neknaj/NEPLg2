@@ -140,10 +140,10 @@ pub fn heap_right %fn i32 i32 \idx:
 //:     test_report_exit_code shown
 //: ```
 pub fn heap_swap_slots <.T: Copy> %impure fn &Vec Option .T impure fn i32 impure fn i32 unit \items\a\b:
-    let av %Option .T heap_item_at<.T> items a
-    let bv %Option .T heap_item_at<.T> items b
-    heap_store_slot<.T> items a bv
-    heap_store_slot<.T> items b av
+    let av %Option .T heap_item_at items a
+    let bv %Option .T heap_item_at items b
+    heap_store_slot items a bv
+    heap_store_slot items b av
 
 //: ## heap_sift_up
 //: start slot の値を parent と比較しながら max-heap invariant へ[戻/もど]す
@@ -192,14 +192,14 @@ pub fn heap_sift_up <.T: Ord&Copy> %impure fn &Vec Option .T impure fn i32 unit 
     while and lt 0 idx not done:
         do:
             let parent %i32 heap_parent idx
-            match heap_item_at<.T> items parent:
+            match heap_item_at items parent:
                 Option::Some pv:
-                    match heap_item_at<.T> items idx:
+                    match heap_item_at items idx:
                         Option::Some cv:
                             if:
                                 lt pv cv
                                 then:
-                                    heap_swap_slots<.T> items parent idx
+                                    heap_swap_slots items parent idx
                                     set idx parent
                                 else:
                                     set done true
@@ -260,11 +260,11 @@ pub fn heap_sift_down <.T: Ord&Copy> %impure fn &Vec Option .T impure fn i32 imp
                 then:
                     set done true
                 else:
-                    match heap_item_at<.T> items idx:
+                    match heap_item_at items idx:
                         Option::None:
                             set done true
                         Option::Some current:
-                            match heap_item_at<.T> items left:
+                            match heap_item_at items left:
                                 Option::None:
                                     set done true
                                 Option::Some left_value:
@@ -272,7 +272,7 @@ pub fn heap_sift_down <.T: Ord&Copy> %impure fn &Vec Option .T impure fn i32 imp
                                     if:
                                         lt right len0
                                         then:
-                                            match heap_item_at<.T> items right:
+                                            match heap_item_at items right:
                                                 Option::Some right_value:
                                                     if:
                                                         lt current left_value
@@ -280,16 +280,16 @@ pub fn heap_sift_down <.T: Ord&Copy> %impure fn &Vec Option .T impure fn i32 imp
                                                             if:
                                                                 lt left_value right_value
                                                                 then:
-                                                                    heap_swap_slots<.T> items idx right
+                                                                    heap_swap_slots items idx right
                                                                     set idx right
                                                                 else:
-                                                                    heap_swap_slots<.T> items idx left
+                                                                    heap_swap_slots items idx left
                                                                     set idx left
                                                         else:
                                                             if:
                                                                 lt current right_value
                                                                 then:
-                                                                    heap_swap_slots<.T> items idx right
+                                                                    heap_swap_slots items idx right
                                                                     set idx right
                                                                 else:
                                                                     set done true
@@ -297,7 +297,7 @@ pub fn heap_sift_down <.T: Ord&Copy> %impure fn &Vec Option .T impure fn i32 imp
                                                     if:
                                                         lt current left_value
                                                         then:
-                                                            heap_swap_slots<.T> items idx left
+                                                            heap_swap_slots items idx left
                                                             set idx left
                                                         else:
                                                             set done true
@@ -305,7 +305,7 @@ pub fn heap_sift_down <.T: Ord&Copy> %impure fn &Vec Option .T impure fn i32 imp
                                             if:
                                                 lt current left_value
                                                 then:
-                                                    heap_swap_slots<.T> items idx left
+                                                    heap_swap_slots items idx left
                                                     set idx left
                                                 else:
                                                     set done true

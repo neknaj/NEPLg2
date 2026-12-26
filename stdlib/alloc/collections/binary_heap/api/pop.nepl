@@ -61,28 +61,28 @@ pub fn pop_max <.T: Ord&Copy> %impure fn BinaryHeap .T BinaryHeapPop .T \hp:
     if:
         eq len0 0
         then:
-            let next_hp %BinaryHeap .T BinaryHeap<.T> 0 cap0 items
-            BinaryHeapPop<.T> next_hp none
+            let next_hp %BinaryHeap .T BinaryHeap 0 cap0 items
+            BinaryHeapPop next_hp none
         else:
-            let root %Option .T heap_item_at<.T> &items 0
+            let root %Option .T heap_item_at &items 0
             if:
                 eq len0 1
                 then:
-                    heap_store_slot<.T> &items 0 none
-                    let next_hp %BinaryHeap .T BinaryHeap<.T> 0 cap0 items
-                    BinaryHeapPop<.T> next_hp root
+                    heap_store_slot &items 0 none
+                    let next_hp %BinaryHeap .T BinaryHeap 0 cap0 items
+                    BinaryHeapPop next_hp root
                 else:
                     let last_idx %i32 sub len0 1
-                    let last %Option .T heap_item_at<.T> &items last_idx
-                    heap_store_slot<.T> &items last_idx none
+                    let last %Option .T heap_item_at &items last_idx
+                    heap_store_slot &items last_idx none
                     match last:
                         Option::Some value:
-                            heap_store_slot<.T> &items 0 some value
+                            heap_store_slot &items 0 some value
                         Option::None:
-                            heap_store_slot<.T> &items 0 none
-                    heap_sift_down<.T> &items last_idx 0
-                    let next_hp %BinaryHeap .T BinaryHeap<.T> last_idx cap0 items
-                    BinaryHeapPop<.T> next_hp root
+                            heap_store_slot &items 0 none
+                    heap_sift_down &items last_idx 0
+                    let next_hp %BinaryHeap .T BinaryHeap last_idx cap0 items
+                    BinaryHeapPop next_hp root
 
 //: ## binary_heap_pop_item
 //: `BinaryHeapPop` を[借用/しゃくよう]し、[取/と]り[出/だ]した[値/あたい]を[読/よ]む
@@ -191,7 +191,7 @@ pub fn binary_heap_pop_heap <.T: Copy> %fn BinaryHeapPop .T BinaryHeap .T \p:
 //:             0
 //: ```
 pub fn pop <.T: Ord&Copy> %impure fn BinaryHeap .T Option .T \hp:
-    let p %BinaryHeapPop .T pop_max<.T> hp
-    let item %Option .T binary_heap_pop_item<.T> &p
-    free<.T> binary_heap_pop_heap<.T> p
+    let p %BinaryHeapPop .T pop_max hp
+    let item %Option .T binary_heap_pop_item &p
+    free binary_heap_pop_heap p
     item

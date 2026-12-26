@@ -69,7 +69,7 @@ pub enum VecStorage<.T>:
 //:| #target std
 //:| #import "alloc/collections/vec" as *
 //: fn main %impure fn void i32 \void:
-//:     let _buffer %OwnedBuffer i32 OwnedBuffer<i32> 0 0 0 VecStorage::Empty;
+//:     let _buffer %OwnedBuffer i32 OwnedBuffer 0 0 0 VecStorage::Empty;
 //:     0
 //: ```
 pub struct OwnedBuffer<.T>:

@@ -404,7 +404,9 @@ diag_code: resolve.identifier.undefined
 #import "alloc/collections/vec" as *
 
 fn main %fn void i32 \void:
-    vec_free_storage VecStorage<i32>::Empty
+    let storage %VecStorage i32 VecStorage::Empty
+    vec_free_storage storage;
+    0
 ```
 
 ## stack_free_rejects_non_copy_payload

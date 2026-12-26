@@ -33,7 +33,7 @@
 //:     if ok 1 0
 //: ```
 pub fn new <.T: Copy> %impure fn void Result BinaryHeap .T Diag \void:
-    with_capacity<.T> 8
+    with_capacity 8
 
 //: ## with_capacity
 //: [初期/しょき][容量/ようりょう]を[指定/してい]して heap を[作/つく]る
@@ -56,8 +56,8 @@ pub fn new <.T: Copy> %impure fn void Result BinaryHeap .T Diag \void:
 //: ```
 pub fn with_capacity <.T: Copy> %impure fn i32 Result BinaryHeap .T Diag \cap:
     let cap0 %i32 heap_normalize_capacity cap
-    match heap_alloc_slots<.T> cap0:
+    match heap_alloc_slots cap0:
         Result::Ok items:
-            ok BinaryHeap<.T> 0 cap0 items
+            ok BinaryHeap 0 cap0 items
         Result::Err e:
             err e

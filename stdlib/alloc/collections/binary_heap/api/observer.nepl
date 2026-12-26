@@ -98,7 +98,7 @@ pub fn cap <.T> %fn &BinaryHeap .T i32 \hp:
 //:     test_report_exit_code shown
 //: ```
 pub fn is_empty <.T> %fn &BinaryHeap .T bool \hp:
-    eq len<.T> hp 0
+    eq len hp 0
 
 //: ## peek
 //: heap を[移動/いどう]せずに[最大/さいだい][要素/ようそ]を[読/よ]む
@@ -131,4 +131,4 @@ pub fn peek <.T: Copy> %fn &BinaryHeap .T Option .T \hp:
         then none
         else:
             let items %&Vec Option .T field::get_ref hp "items"
-            heap_item_at<.T> items 0
+            heap_item_at items 0

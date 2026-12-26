@@ -42,7 +42,7 @@
 //:     if ok 1 0
 //: ```
 pub fn new <.T: Copy> %impure fn void Result Deque .T Diag \void:
-    with_capacity<.T> 8
+    with_capacity 8
 
 //: ## with_capacity
 //: [初期/しょき][容量/ようりょう]を[指定/してい]して deque を[作/つく]る
@@ -63,11 +63,11 @@ pub fn new <.T: Copy> %impure fn void Result Deque .T Diag \void:
 //: ```
 pub fn with_capacity <.T: Copy> %impure fn i32 Result Deque .T Diag \cap:
     let cap0 %i32 deque_normalize_capacity cap
-    match deque_alloc_slots<.T> cap0:
+    match deque_alloc_slots cap0:
         Result::Err d:
             err d
         Result::Ok items:
-            ok Deque<.T> 0 cap0 0 items
+            ok Deque 0 cap0 0 items
 
 //: ## len
 //: `Deque` を[移動/いどう]せずに[要素数/ようそすう]を[返/かえ]す
@@ -82,7 +82,7 @@ pub fn cap <.T> %fn &Deque .T i32 \dq:
 //: ## is_empty
 //: `Deque` を[移動/いどう]せずに[空/から]かどうかを[返/かえ]す
 pub fn is_empty <.T> %fn &Deque .T bool \dq:
-    eq len<.T> dq 0
+    eq len dq 0
 
 //: ## push_front
 //: [先頭/せんとう]へ[追加/ついか]する
@@ -98,18 +98,18 @@ pub fn push_front <.T: Copy> %impure fn Deque .T impure fn .T Result Deque .T De
         eq len0 cap0
         then:
             let new_cap %i32 mul cap0 2
-            match deque_alloc_slots<.T> new_cap:
+            match deque_alloc_slots new_cap:
                 Result::Err d:
-                    Result::Err DequePushError<.T> (Deque<.T> len0 cap0 head0 items) d
+                    Result::Err DequePushError (Deque len0 cap0 head0 items) d
                 Result::Ok new_items:
-                    deque_store_slot<.T> &new_items 0 some item
-                    deque_copy_live_slots<.T> &items &new_items cap0 head0 len0 1
+                    deque_store_slot &new_items 0 some item
+                    deque_copy_live_slots &items &new_items cap0 head0 len0 1
                     vec::free items
-                    Result::Ok Deque<.T> add len0 1 new_cap 0 new_items
+                    Result::Ok Deque add len0 1 new_cap 0 new_items
         else:
             let head1 %i32 deque_prev_index head0 cap0
-            deque_store_slot<.T> &items head1 some item
-            Result::Ok Deque<.T> add len0 1 cap0 head1 items
+            deque_store_slot &items head1 some item
+            Result::Ok Deque add len0 1 cap0 head1 items
 
 //: ## push_back
 //: [末尾/まつび]へ[追加/ついか]する
@@ -125,18 +125,18 @@ pub fn push_back <.T: Copy> %impure fn Deque .T impure fn .T Result Deque .T Deq
         eq len0 cap0
         then:
             let new_cap %i32 mul cap0 2
-            match deque_alloc_slots<.T> new_cap:
+            match deque_alloc_slots new_cap:
                 Result::Err d:
-                    Result::Err DequePushError<.T> (Deque<.T> len0 cap0 head0 items) d
+                    Result::Err DequePushError (Deque len0 cap0 head0 items) d
                 Result::Ok new_items:
-                    deque_copy_live_slots<.T> &items &new_items cap0 head0 len0 0
-                    deque_store_slot<.T> &new_items len0 some item
+                    deque_copy_live_slots &items &new_items cap0 head0 len0 0
+                    deque_store_slot &new_items len0 some item
                     vec::free items
-                    Result::Ok Deque<.T> add len0 1 new_cap 0 new_items
+                    Result::Ok Deque add len0 1 new_cap 0 new_items
         else:
             let tail %i32 deque_tail_index head0 len0 cap0
-            deque_store_slot<.T> &items tail some item
-            Result::Ok Deque<.T> add len0 1 cap0 head0 items
+            deque_store_slot &items tail some item
+            Result::Ok Deque add len0 1 cap0 head0 items
 
 //: ## pop_front
 //: [先頭/せんとう]を[取/と]り[出/だ]し、[更新後/こうしんご]の deque と[値/あたい]を[返/かえ]す
@@ -148,15 +148,15 @@ pub fn pop_front <.T: Copy> %impure fn Deque .T DequePop .T \dq:
     if:
         eq len0 0
         then:
-            let next_dq %Deque .T Deque<.T> 0 cap0 head0 items
-            DequePop<.T> next_dq none
+            let next_dq %Deque .T Deque 0 cap0 head0 items
+            DequePop next_dq none
         else:
-            let item %Option .T deque_item_at<.T> &items head0
-            deque_store_slot<.T> &items head0 none
+            let item %Option .T deque_item_at &items head0
+            deque_store_slot &items head0 none
             let next_len %i32 sub len0 1
             let next_head %i32 deque_next_index head0 cap0
-            let next_dq %Deque .T Deque<.T> next_len cap0 next_head items
-            DequePop<.T> next_dq item
+            let next_dq %Deque .T Deque next_len cap0 next_head items
+            DequePop next_dq item
 
 //: ## pop_back
 //: [末尾/まつび]を[取/と]り[出/だ]し、[更新後/こうしんご]の deque と[値/あたい]を[返/かえ]す
@@ -168,15 +168,15 @@ pub fn pop_back <.T: Copy> %impure fn Deque .T DequePop .T \dq:
     if:
         eq len0 0
         then:
-            let next_dq %Deque .T Deque<.T> 0 cap0 head0 items
-            DequePop<.T> next_dq none
+            let next_dq %Deque .T Deque 0 cap0 head0 items
+            DequePop next_dq none
         else:
             let back %i32 deque_back_index head0 len0 cap0
-            let item %Option .T deque_item_at<.T> &items back
-            deque_store_slot<.T> &items back none
+            let item %Option .T deque_item_at &items back
+            deque_store_slot &items back none
             let next_len %i32 sub len0 1
-            let next_dq %Deque .T Deque<.T> next_len cap0 head0 items
-            DequePop<.T> next_dq item
+            let next_dq %Deque .T Deque next_len cap0 head0 items
+            DequePop next_dq item
 
 //: ## deque_pop_item
 //: `DequePop` を[借用/しゃくよう]し、[取/と]り[出/だ]した[値/あたい]を[読/よ]む
@@ -199,7 +199,7 @@ pub fn peek_front <.T: Copy> %fn &Deque .T Option .T \dq:
         else:
             let head0 %i32 *field::get_ref dq "head"
             let items %&Vec Option .T field::get_ref dq "items"
-            deque_item_at<.T> items head0
+            deque_item_at items head0
 
 //: ## peek_back
 //: `Deque` を[移動/いどう]せずに[末尾/まつび]を[読/よ]む
@@ -214,15 +214,15 @@ pub fn peek_back <.T: Copy> %fn &Deque .T Option .T \dq:
             let head0 %i32 *field::get_ref dq "head"
             let back %i32 deque_back_index head0 len0 cap0
             let items %&Vec Option .T field::get_ref dq "items"
-            deque_item_at<.T> items back
+            deque_item_at items back
 
 //: ## clear
 //: [内容/ないよう]を[空/から]にする
 pub fn clear <.T: Copy> %impure fn Deque .T Deque .T \dq:
     let cap0 %i32 *field::get_ref &dq "cap"
     let items %Vec Option .T field::get dq "items"
-    deque_clear_slots_loop<.T> &items cap0 0
-    Deque<.T> 0 cap0 0 items
+    deque_clear_slots_loop &items cap0 0
+    Deque 0 cap0 0 items
 
 //: ## free
 //: deque が[所有/しょゆう]する Copy-only backing storage を[解放/かいほう]する

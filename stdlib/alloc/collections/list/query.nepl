@@ -23,7 +23,7 @@ pub fn len <.T> %fn &List .T i32 \lst:
 
 //: is_empty: list を[借用/しゃくよう]して[空/から]かどうかを[返/かえ]す
 pub fn is_empty <.T> %fn &List .T bool \lst:
-    eq len<.T> lst 0
+    eq len lst 0
 
 //: get: list を[借用/しゃくよう]して[指定位置/していいち]の[要素/ようそ]を[返/かえ]す
 //:
@@ -41,7 +41,7 @@ pub fn get <.T: Copy> %fn &List .T fn i32 Option .T \lst\idx:
 
 //: head: list を[借用/しゃくよう]して[先頭/せんとう][要素/ようそ]を[返/かえ]す
 pub fn head <.T: Copy> %fn &List .T Option .T \lst:
-    get<.T> lst 0
+    get lst 0
 
 //: fold: list を[借用/しゃくよう]して[左/ひだり]から[畳/たた]み[込/こ]む
 pub fn fold <.T: Copy,.U> %fn &List .T fn .U fn fn .U fn .T .U .U \lst\acc\f:

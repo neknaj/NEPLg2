@@ -34,9 +34,9 @@ pub fn hashmap_rehash_to <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %impure
     let hasher %.H *field::get_ref &hm "hasher"
     let old_storage %HashMapStorage .K .V field::get hm "storage"
     let new_cap %i32 hashmap_normalize_capacity requested_cap
-    match hashmap_alloc_storage<.K,.V> new_cap:
+    match hashmap_alloc_storage new_cap:
         Result::Err d:
-            Result::Err HashMapUpdateError<.K,.V,.H> (HashMap<.K,.V,.H> count0 old_cap tombstones0 old_storage hasher) d
+            Result::Err HashMapUpdateError (HashMap count0 old_cap tombstones0 old_storage hasher) d
         Result::Ok new_storage:
             let states hashmap_storage_states &old_storage
             let keys hashmap_storage_keys &old_storage
@@ -47,15 +47,15 @@ pub fn hashmap_rehash_to <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %impure
                 do:
                     match hashmap_state_at states i:
                         HashMapBucketState::Full:
-                            match hashmap_key_at<.K> keys i:
+                            match hashmap_key_at keys i:
                                 Option::None:
                                     unit
                                 Option::Some key:
-                                    match hashmap_value_at<.V> values i:
+                                    match hashmap_value_at values i:
                                         Option::None:
                                             unit
                                         Option::Some value:
-                                            match hashmap_insert_entry_into_storage<.K,.V,.H> &new_storage new_cap hasher key value:
+                                            match hashmap_insert_entry_into_storage &new_storage new_cap hasher key value:
                                                 Result::Ok _unit:
                                                     unit
                                                 Result::Err _d:
@@ -68,11 +68,11 @@ pub fn hashmap_rehash_to <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %impure
             if:
                 failed
                 then:
-                    hashmap_free_storage<.K,.V> new_storage
-                    Result::Err HashMapUpdateError<.K,.V,.H> (HashMap<.K,.V,.H> count0 old_cap tombstones0 old_storage hasher) diag_capacity_exceeded
+                    hashmap_free_storage new_storage
+                    Result::Err HashMapUpdateError (HashMap count0 old_cap tombstones0 old_storage hasher) diag_capacity_exceeded
                 else:
-                    hashmap_free_storage<.K,.V> old_storage
-                    Result::Ok HashMap<.K,.V,.H> count0 new_cap 0 new_storage hasher
+                    hashmap_free_storage old_storage
+                    Result::Ok HashMap count0 new_cap 0 new_storage hasher
 
 //: hashmap_prepare_insert: key [追加/ついか]前に必要な grow / rehash を[行/おこな]う
 //:
@@ -84,7 +84,7 @@ pub fn hashmap_prepare_insert <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %i
     let tombstones0 %i32 *field::get_ref &hm "tombstones"
     let hasher %.H *field::get_ref &hm "hasher"
     let storage %&HashMapStorage .K .V field::get_ref &hm "storage"
-    match hashmap_find_present<.K,.V,.H> storage cap0 hasher key:
+    match hashmap_find_present storage cap0 hasher key:
         Option::Some _idx:
             Result::Ok hm
         Option::None:
@@ -100,7 +100,7 @@ pub fn hashmap_prepare_insert <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %i
                         should_grow
                         then grow_cap
                         else cap0
-                    hashmap_rehash_to<.K,.V,.H> hm target_cap
+                    hashmap_rehash_to hm target_cap
                 else:
                     Result::Ok hm
 
@@ -110,8 +110,8 @@ pub fn hashmap_prepare_insert <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %i
 //: - 公開 API 名の overload 解決に依存せず、容量正規化と storage 初期化を 1 [箇所/かしょ]に[集約/しゅうやく]します。
 pub fn hashmap_new_with_capacity <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %impure fn .H impure fn i32 Result HashMap .K .V .H Diag \hasher\requested:
     let cap0 %i32 hashmap_normalize_capacity requested
-    match hashmap_alloc_storage<.K,.V> cap0:
+    match hashmap_alloc_storage cap0:
         Result::Err d:
             err d
         Result::Ok storage:
-            ok HashMap<.K,.V,.H> 0 cap0 0 storage hasher
+            ok HashMap 0 cap0 0 storage hasher

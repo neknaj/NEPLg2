@@ -43,8 +43,8 @@ pub fn deque_clear_slots_loop <.T: Copy> %impure fn &Vec Option .T impure fn i32
     if:
         lt i cap
         then:
-            deque_store_slot<.T> items i none
-            deque_clear_slots_loop<.T> items cap add i 1
+            deque_store_slot items i none
+            deque_clear_slots_loop items cap add i 1
         else:
             unit
 
@@ -55,9 +55,9 @@ pub fn deque_copy_live_slots <.T: Copy> %impure fn &Vec Option .T impure fn &Vec
         do:
             let src_idx %i32 rem_u add head i cap
             let dst_idx %i32 add dst_start i
-            match deque_item_at<.T> src src_idx:
+            match deque_item_at src src_idx:
                 Option::Some item:
-                    deque_store_slot<.T> dst dst_idx some item
+                    deque_store_slot dst dst_idx some item
                 Option::None:
                     unit
             set i add i 1
