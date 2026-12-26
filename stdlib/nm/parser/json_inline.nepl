@@ -10,6 +10,7 @@
 //: - gloss の sub list は slash delimiter を scanner helper で探しながら逐次 JSON string として出力します。
 //:
 //: [注意/ちゅうい]:
+//: - リンクの[記法/きほう]は[本文/ほんぶん]に[残/のこ]し、ラベルの[中/なか]のルビを[処理/しょり]する。インラインコードは[記号/きごう]も[含/ふく]めて[保持/ほじ]する。
 //: - 閉じていない marker は通常 text として扱い、部分的な JSON object は生成しません。
 //:
 //: [計算量/けいさんりょう]:
@@ -26,6 +27,21 @@
 //:     let j %str nm_inline_to_json "a [b/r] $x$"
 //:     if and starts_with j "[{\"t\":\"text\"" gt len j 0 0 1
 //: ```
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "alloc/string" as *
+//:| #import "nm/parser/json_inline" as *
+//:| #import "core/math" as *
+//:
+//: fn main %impure fn void i32 \void:
+//:     let text %str "[03 [値/あたい]](a.n.md)"
+//:     let expected %str "[{\"t\":\"text\",\"s\":\"[03 \"},{\"t\":\"ruby\",\"base\":\"値\",\"ruby\":\"あたい\"},{\"t\":\"text\",\"s\":\"](a.n.md)\"}]"
+//:     if eq nm_inline_to_json text expected 0 1
+//: ```
 
 #indent 4
 
@@ -34,6 +50,7 @@
 #import "alloc/string/scanner" as scanner
 #import "core/math" as *
 #import "core/option" as *
+#import "core/field" as *
 #import "alloc/encoding/json/escape" as json
 #import "./scanner" as scan
 
@@ -182,21 +199,14 @@ pub fn nm_inline_to_json_into %fn StringBuilder fn str StringBuilder \out\s:
                             set text_start endpos
                         else:
                             set i add i 1
+                '`':
+                    let close %i32 scanner::str_find_byte_range s add i 1 n '`';
+                    set i if ge close 0 add close 1 add i 1
                 '[':
-                    let close %i32 scanner::str_find_byte_range s add i 1 n ']';
-                    let slash %i32:
-                        if:
-                            ge close 0
-                            then scanner::str_find_byte_range s add i 1 close '/'
-                            else -1
-                    let mut next_is_paren %bool false;
-                    if:
-                        and ge close 0 lt add close 1 n
-                        then set next_is_paren string_byte_eq s add close 1 '('
-                        else unit
-                    if:
-                        and ge close 0 and ge slash 0 not next_is_paren
-                        then:
+                    match scan::nm_find_ruby s i:
+                        Option::Some ruby:
+                            let slash %i32 get ruby "slash";
+                            let close %i32 get ruby "close";
                             let had_text %bool lt text_start i;
                             set sb nm_json_append_text_range sb s text_start i has;
                             if had_text then set has true else unit;
@@ -204,7 +214,7 @@ pub fn nm_inline_to_json_into %fn StringBuilder fn str StringBuilder \out\s:
                             set has true;
                             set i add close 1;
                             set text_start i
-                        else:
+                        Option::None:
                             set i add i 1
                 '{':
                     let close %i32 scanner::str_find_byte_range s add i 1 n '}';

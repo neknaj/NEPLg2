@@ -10,6 +10,7 @@
 //: - [本文/ほんぶん]、ルビ、[数式/すうしき]を `html::escape` に[渡/わた]し、HTML の[構文/こうぶん]に[関/かか]わる[文字/もじ]を[変換/へんかん]する。
 //:
 //: [注意/ちゅうい]:
+//: - リンクの[記法/きほう]は[本文/ほんぶん]に[残/のこ]し、ラベルの[中/なか]のルビを[処理/しょり]する。インラインコードは[記号/きごう]も[含/ふく]めて[保持/ほじ]する。
 //: - math segment は元の delimiter を含めて通します。数式 renderer への semantic validation はここでは行いません。
 //: - marker が閉じていない場合は通常 text として扱い、部分的な HTML tag は生成しません。
 //:
@@ -28,6 +29,35 @@
 //:     let h %str nm_inline_to_html "a [b/r] <x>"
 //:     if and starts_with h "a <ruby" ends_with h "&lt;x&gt;" 0 1
 //: ```
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "alloc/string" as *
+//:| #import "nm/html_inline" as *
+//:| #import "core/math" as *
+//:
+//: fn main %impure fn void i32 \void:
+//:     let text %str "[03 [値/あたい]と[型/かた]](a.n.md)"
+//:     let expected %str "[03 <ruby class=\"nm-ruby\"><rb>値</rb><rt>あたい</rt></ruby>と<ruby class=\"nm-ruby\"><rb>型</rb><rt>かた</rt></ruby>](a.n.md)"
+//:     if eq nm_inline_to_html text expected 0 1
+//: ```
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "alloc/string" as *
+//:| #import "nm/html_inline" as *
+//:| #import "core/math" as *
+//:
+//: fn main %impure fn void i32 \void:
+//:     let text %str "[I/O](a) [a [b]] [a\\/b] \\[a/b] `[a/b]` [missing/close"
+//:     if eq nm_inline_to_html text text 0 1
+//: ```
 
 #indent 4
 
@@ -36,6 +66,7 @@
 #import "alloc/string/scanner" as scanner
 #import "core/math" as *
 #import "core/option" as *
+#import "core/field" as *
 
 #import "./html_escape" as html
 #import "./parser/scanner" as scan
@@ -89,21 +120,14 @@ pub fn nm_inline_to_html %fn str str \s:
                             set text_start endpos
                         else:
                             set i add i 1
+                '`':
+                    let close %i32 scanner::str_find_byte_range s add i 1 n '`';
+                    set i if ge close 0 add close 1 add i 1
                 '[':
-                    let close %i32 scanner::str_find_byte_range s add i 1 n ']';
-                    let slash %i32:
-                        if:
-                            ge close 0
-                            then scanner::str_find_byte_range s add i 1 close '/'
-                            else -1
-                    let mut next_is_paren %bool false;
-                    if:
-                        and ge close 0 lt add close 1 n
-                        then set next_is_paren string_byte_eq s add close 1 '('
-                        else unit
-                    if:
-                        and ge close 0 and ge slash 0 not next_is_paren
-                        then:
+                    match scan::nm_find_ruby s i:
+                        Option::Some ruby:
+                            let slash %i32 get ruby "slash";
+                            let close %i32 get ruby "close";
                             set sb sb |> html::escape s text_start i;
                             set sb sb_append sb "<ruby class=\"nm-ruby\"><rb>";
                             set sb sb |> html::escape s add i 1 slash;
@@ -112,7 +136,7 @@ pub fn nm_inline_to_html %fn str str \s:
                             set sb sb_append sb "</rt></ruby>";
                             set i add close 1;
                             set text_start i
-                        else:
+                        Option::None:
                             set i add i 1
                 '{':
                     let close %i32 scanner::str_find_byte_range s add i 1 n '}';

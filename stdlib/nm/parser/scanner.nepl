@@ -216,6 +216,73 @@ pub fn nm_find_math_end %fn str fn i32 fn i32 i32 \s\start\delim:
                             set j add j 1
     found
 
+//: NmRubyRange: ルビの[区切/くぎ]りと[閉/と]じ[括弧/かっこ]のバイト[位置/いち]
+pub struct NmRubyRange:
+    slash %i32
+    close %i32
+
+//: nm_find_ruby: [指定/してい]した `[` の[位置/いち]からルビを[探/さが]す
+//:
+//: - ルビの[親文字/おやもじ]と[読/よ]みは[文字列/もじれつ]として[扱/あつか]う。[次/つぎ]の `[` が[先/さき]に[現/あらわ]れたら、[内側/うちがわ]のルビは[呼/よ]び[出/だ]し[側/がわ]で[改/あらた]めて[調/しら]べる。
+//: - リンクのラベル、エスケープされた[記号/きごう]、[閉/と]じていない[括弧/かっこ]をルビに[含/ふく]めない。[元/もと]の[文字列/もじれつ]は[保持/ほじ]する。
+//: - [調/しら]べたバイト[数/すう]を k とすると、[時間/じかん]は O(k)、[追加/ついか]の[領域/りょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "nm/parser/scanner" as *
+//:| #import "core/option" as *
+//:| #import "core/field" as *
+//:| #import "core/math" as *
+//: fn main %impure fn void i32 \void:
+//:     match nm_find_ruby "値[型/かた]" 3:
+//:         Option::None:
+//:             1
+//:         Option::Some ruby:
+//:             let ok %bool and eq get ruby "slash" 7 eq get ruby "close" 14
+//:             if ok 0 2
+//: ```
+pub fn nm_find_ruby %fn str fn i32 Option NmRubyRange \s\open:
+    let mut start %i32 open;
+    let mut escaped %bool false;
+    while and gt start 0 string_byte_eq s sub start 1 '\\':
+        do:
+            set start sub start 1;
+            set escaped not escaped
+    if:
+        or escaped not string_byte_eq s open '['
+        then Option::None
+        else:
+            let n %i32 len s;
+            let mut i %i32 add open 1;
+            let mut slash %i32 -1;
+            let mut done %bool false;
+            let mut found %Option NmRubyRange Option::None;
+            while and lt i n not done:
+                do:
+                    let ch %i32 nm_scanner_byte_or_end s i;
+                    match ch:
+                        '\\':
+                            set i add i 1
+                        '[':
+                            set done true
+                        '`':
+                            set done true
+                        '/':
+                            if lt slash 0 then set slash i else unit
+                        ']':
+                            set done true;
+                            if:
+                                and ge slash 0 not string_byte_eq s add i 1 '('
+                                then set found Option::Some NmRubyRange slash i
+                                else unit
+                        _:
+                            unit
+                    set i add i 1
+            found
+
 //: nm_find_gloss_slash: gloss body の top-level slash を探す
 //:
 //: [目的/もくてき]:
