@@ -181,6 +181,7 @@ impl<'a> BlockChecker<'a> {
                         defined: true,
                         span: f.name.span,
                         kind: BindingKind::Func {
+                            is_enum_variant: false,
                             def_id: DefId::from_span(f.name.span),
                             symbol,
                             effect,

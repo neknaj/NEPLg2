@@ -33,6 +33,8 @@ pub(super) enum BindingKind {
     /// Shadowed variables need distinct names after nested functions are lifted.
     Var(Option<String>),
     Func {
+        /// 列挙型の構築子は修飾名を保持し、短い名前を型宣言の競合判定から除く。
+        is_enum_variant: bool,
         def_id: Option<DefId>,
         symbol: String,
         effect: Effect,
@@ -47,6 +49,41 @@ pub(super) enum BindingKind {
 }
 
 impl Binding {
+    /// 修飾名と短い名前で同じバリアントを選択する。関数の実体を持たないため、
+    /// 両方の呼び出しを HIR の EnumConstruct へ変換する。
+    pub(super) fn enum_constructors(
+        owner: &str,
+        variant: &str,
+        ty: TypeId,
+        arity: usize,
+        visibility: Visibility,
+        span: Span,
+        def_id: Option<DefId>,
+    ) -> [Self; 2] {
+        let symbol = alloc::format!("{owner}::{variant}");
+        let constructor = |name| Self {
+            name,
+            ty,
+            visibility,
+            mutable: false,
+            no_shadow: false,
+            defined: true,
+            span,
+            kind: BindingKind::Func {
+                is_enum_variant: true,
+                def_id,
+                symbol: symbol.clone(),
+                effect: Effect::Pure,
+                arity,
+                builtin: None,
+                field_accessor: None,
+                type_param_bounds: BoundEnv::new(),
+                inherited_type_args: Vec::new(),
+            },
+        };
+        [constructor(variant.into()), constructor(symbol.clone())]
+    }
+
     pub(super) fn hir_name(&self) -> &str {
         match &self.kind {
             BindingKind::Var(Some(local)) => local,
@@ -56,6 +93,10 @@ impl Binding {
 }
 
 impl BindingKind {
+    pub(super) fn is_enum_variant(&self) -> bool {
+        matches!(self, BindingKind::Func { is_enum_variant: true, .. })
+    }
+
     pub(super) fn is_var(&self) -> bool {
         matches!(self, BindingKind::Var(_))
     }
@@ -243,7 +284,10 @@ impl Env {
         let mut found = false;
         for &i in scope.callable_indices.get(name).into_iter().flatten() {
             let binding = &mut scope.callables[i];
-            if !binding.kind.is_callable() || !same_function_signature(ctx, binding.ty, ty) {
+            if binding.kind.is_enum_variant()
+                || !binding.kind.is_callable()
+                || !same_function_signature(ctx, binding.ty, ty)
+            {
                 continue;
             }
             found = true;
@@ -308,7 +352,8 @@ impl Env {
             .and_then(|scope| scope.values.iter().rev().find(|b| b.name == name))
     }
 
-    pub(super) fn lookup_any_defined(&self, name: &str) -> Option<&Binding> {
+    /// バリアントの短い名前は呼び出し時の候補であり、型宣言の名前を占有しない。
+    pub(super) fn lookup_declared_item(&self, name: &str) -> Option<&Binding> {
         // When resolving identifiers for reading, skip hoisted bindings
         // that are not yet defined. This prevents the RHS of a hoisted
         // `let` from accidentally seeing the placeholder binding.
@@ -318,7 +363,12 @@ impl Env {
                 .iter()
                 .rev()
                 .find(|b| b.name == name && b.defined)
-                .or_else(|| scope.callables_named(name).rev().find(|b| b.defined))
+                .or_else(|| {
+                    scope
+                        .callables_named(name)
+                        .rev()
+                        .find(|b| b.defined && !b.kind.is_enum_variant())
+                })
             {
                 return Some(b);
             }

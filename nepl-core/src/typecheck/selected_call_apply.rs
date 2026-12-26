@@ -308,8 +308,13 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
+        let constructor_name = if binding.kind.is_enum_variant() {
+            &selected_symbol
+        } else {
+            name
+        };
         match self.apply_constructor_function(
-            name,
+            constructor_name,
             &args,
             &c_params,
             &resolved_args,

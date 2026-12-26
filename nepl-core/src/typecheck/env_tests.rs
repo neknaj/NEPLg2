@@ -11,6 +11,7 @@ fn function(name: &str, ty: TypeId, file: u32, start: u32) -> Binding {
         defined: true,
         span: Span::new(FileId(file), start, start + 1),
         kind: BindingKind::Func {
+            is_enum_variant: false,
             def_id: None,
             symbol: String::from(name),
             effect: Effect::Pure,
@@ -47,7 +48,7 @@ fn replacing_a_declaration_keeps_other_files_and_signatures_in_order() {
     assert_eq!(positions(&env, "get"), [30, 40, 50]);
     assert_eq!(positions(&env, "len"), [20]);
     assert!(positions(&env, "missing").is_empty());
-    assert_eq!(env.lookup_any_defined("get").unwrap().span.start, 50);
+    assert_eq!(env.lookup_declared_item("get").unwrap().span.start, 50);
     assert_eq!(env.lookup_all_callables_by_symbol("get").len(), 2);
 
     let names = [String::from("get"), String::from("len")];
@@ -69,7 +70,7 @@ fn callable_lookup_respects_local_scopes_and_ignores_placeholders() {
     placeholder.defined = false;
     env.insert_local(placeholder).unwrap();
     assert_eq!(positions(&env, "f"), [10]);
-    assert_eq!(env.lookup_any_defined("f").unwrap().span.start, 10);
+    assert_eq!(env.lookup_declared_item("f").unwrap().span.start, 10);
     env.insert_local(function("f", ty, 1, 30)).unwrap();
     assert_eq!(positions(&env, "f"), [30, 10]);
     let current = env.lookup_all_any_defined("f");
@@ -77,4 +78,44 @@ fn callable_lookup_respects_local_scopes_and_ignores_placeholders() {
     assert_eq!(current[0].span.start, 30);
     env.pop_scope();
     assert_eq!(positions(&env, "f"), [10]);
+}
+
+#[test]
+fn variant_aliases_do_not_hide_declared_items_or_lose_their_owner() {
+    let mut types = TypeCtx::new();
+    let ty = types.function(vec![], vec![types.i32()], types.i32(), Effect::Pure);
+    let span = Span::new(FileId(1), 20, 21);
+    for function_first in [true, false] {
+        let mut env = Env::new();
+        if function_first {
+            env.insert_global(function("Item", ty, 1, 10));
+        }
+        for binding in Binding::enum_constructors(
+            "Boxed",
+            "Item",
+            ty,
+            1,
+            Visibility::Pub,
+            span,
+            DefId::from_span(span),
+        ) {
+            env.insert_global(binding);
+        }
+        if !function_first {
+            assert!(env.lookup_declared_item("Item").is_none());
+            assert!(!env.qualify_same_signature_func_symbols("Item", ty, &types));
+            env.insert_global(function("Item", ty, 1, 10));
+        }
+        assert_eq!(env.lookup_declared_item("Item").unwrap().span.start, 10);
+        assert_eq!(env.lookup_all_callables("Item").len(), 2);
+        assert!(env.qualify_same_signature_func_symbols("Item", ty, &types));
+        for name in ["Boxed::Item", "Item"] {
+            let bindings = env.lookup_all_callables(name);
+            let constructor = bindings.iter().find(|b| b.kind.is_enum_variant()).unwrap();
+            assert!(matches!(
+                &constructor.kind,
+                BindingKind::Func { symbol, .. } if symbol == "Boxed::Item"
+            ));
+        }
+    }
 }

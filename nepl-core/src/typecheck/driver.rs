@@ -392,6 +392,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     defined: true,
                     span: *span,
                     kind: BindingKind::Func {
+                        is_enum_variant: false,
                         def_id: DefId::from_span(func.span),
                         symbol: func.name.clone(),
                         effect,
@@ -517,7 +518,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             Stmt::EnumDef(e) => {
                 if enums.contains_key(&e.name.name)
                     || structs.contains_key(&e.name.name)
-                    || env.lookup_any_defined(&e.name.name).is_some()
+                    || env.lookup_declared_item(&e.name.name).is_some()
                 {
                     diagnostics.push(resolve_error(
                         ResolveDiagnosticCode::ItemNameConflict,
@@ -586,7 +587,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     },
                 );
 
-                // Register variants as global functions
                 for v in vars.iter() {
                     let mut params = Vec::new();
                     if let Some(pty) = v.payload {
@@ -599,53 +599,23 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     };
                     let func_ty = ctx.function(tps.clone(), params.clone(), ret_ty, Effect::Pure);
 
-                    // Simple name (e.g. "Some")
-                    env.insert_global(Binding {
-                        name: v.name.clone(),
-                        ty: func_ty,
-                        visibility: e.vis,
-                        mutable: false,
-                        no_shadow: false,
-                        defined: true,
-                        span: e.name.span,
-                        kind: BindingKind::Func {
-                            def_id: DefId::from_span(e.name.span),
-                            symbol: v.name.clone(),
-                            effect: Effect::Pure,
-                            arity: params.len(),
-                            builtin: None,
-                            field_accessor: None,
-                            type_param_bounds: BoundEnv::new(),
-                            inherited_type_args: Vec::new(),
-                        },
-                    });
-
-                    // Qualified name (e.g. "Option::Some")
-                    env.insert_global(Binding {
-                        name: format!("{}::{}", e.name.name, v.name),
-                        ty: func_ty,
-                        visibility: e.vis,
-                        mutable: false,
-                        no_shadow: false,
-                        defined: true,
-                        span: e.name.span,
-                        kind: BindingKind::Func {
-                            def_id: DefId::from_span(e.name.span),
-                            symbol: format!("{}::{}", e.name.name, v.name),
-                            effect: Effect::Pure,
-                            arity: params.len(),
-                            builtin: None,
-                            field_accessor: None,
-                            type_param_bounds: BoundEnv::new(),
-                            inherited_type_args: Vec::new(),
-                        },
-                    });
+                    for binding in Binding::enum_constructors(
+                        &e.name.name,
+                        &v.name,
+                        func_ty,
+                        params.len(),
+                        e.vis,
+                        e.name.span,
+                        DefId::from_span(e.name.span),
+                    ) {
+                        env.insert_global(binding);
+                    }
                 }
             }
             Stmt::StructDef(s) => {
                 if structs.contains_key(&s.name.name)
                     || enums.contains_key(&s.name.name)
-                    || env.lookup_any_defined(&s.name.name).is_some()
+                    || env.lookup_declared_item(&s.name.name).is_some()
                 {
                     diagnostics.push(resolve_error(
                         ResolveDiagnosticCode::ItemNameConflict,
@@ -723,6 +693,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     defined: true,
                     span: s.name.span,
                     kind: BindingKind::Func {
+                        is_enum_variant: false,
                         def_id: DefId::from_span(s.name.span),
                         symbol: s.name.name.clone(),
                         effect: Effect::Pure,
@@ -851,6 +822,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     defined: true,
                     span: Span::dummy(),
                     kind: BindingKind::Func {
+                        is_enum_variant: false,
                         def_id: None,
                         symbol: vname.clone(),
                         effect: Effect::Pure,
@@ -1108,6 +1080,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 defined: true,
                 span: Span::dummy(),
                 kind: BindingKind::Func {
+                    is_enum_variant: false,
                     def_id: None,
                     symbol: name.clone(),
                     effect: Effect::Pure,
@@ -1270,6 +1243,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     defined: true,
                     span: f.name.span,
                     kind: BindingKind::Func {
+                        is_enum_variant: false,
                         def_id: DefId::from_span(f.name.span),
                         symbol,
                         effect,
@@ -1313,7 +1287,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
         let mut target_infos = Vec::new();
         for target in targets {
-            let (symbol, effect, arity, builtin, field_accessor, bounds) =
+            let (symbol, effect, arity, builtin, field_accessor, bounds, is_enum_variant) =
                 match &target.kind {
                     BindingKind::Func {
                         symbol,
@@ -1330,6 +1304,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         *builtin,
                         *field_accessor,
                         type_param_bounds.clone(),
+                        target.kind.is_enum_variant(),
                     ),
                     _ => continue,
                 };
@@ -1341,9 +1316,12 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 builtin,
                 field_accessor,
                 bounds,
+                is_enum_variant,
             ));
         }
-        for (ty, symbol, effect, arity, builtin, field_accessor, bounds) in target_infos {
+        for (ty, symbol, effect, arity, builtin, field_accessor, bounds, is_enum_variant) in
+            target_infos
+        {
             if let Some(prev) = find_same_signature_func_in_file(
                 &env,
                 &alias.name.name,
@@ -1395,6 +1373,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 defined: true,
                 span: alias.name.span,
                 kind: BindingKind::Func {
+                    is_enum_variant,
                     def_id: DefId::from_span(alias.name.span),
                     symbol,
                     effect,

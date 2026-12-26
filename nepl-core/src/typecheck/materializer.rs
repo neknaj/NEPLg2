@@ -1,7 +1,6 @@
 extern crate alloc;
 
 use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -924,15 +923,19 @@ fn stage_enum_surface(
             .ctx
             .function(type_params.clone(), params, ret_ty, Effect::Pure);
         let arity = if variant.payload.is_some() { 1 } else { 0 };
-        let simple = constructor_binding(variant.name.clone(), func_ty, arity, origin_span);
-        reject_non_callable_name_conflict(env, staged_bindings, entry, &simple)?;
-        reject_non_callable_name_conflict(env, &bindings, entry, &simple)?;
-        bindings.push(simple);
-        let qualified_name = format!("{}::{}", entry.name, variant.name);
-        let qualified = constructor_binding(qualified_name, func_ty, arity, origin_span);
-        reject_non_callable_name_conflict(env, staged_bindings, entry, &qualified)?;
-        reject_non_callable_name_conflict(env, &bindings, entry, &qualified)?;
-        bindings.push(qualified);
+        for constructor in Binding::enum_constructors(
+            &entry.name,
+            &variant.name,
+            func_ty,
+            arity,
+            Visibility::Pub,
+            origin_span,
+            None,
+        ) {
+            reject_non_callable_name_conflict(env, staged_bindings, entry, &constructor)?;
+            reject_non_callable_name_conflict(env, &bindings, entry, &constructor)?;
+            bindings.push(constructor);
+        }
     }
     Ok(EnumMaterializeOutcome::Staged {
         name: entry.name.clone(),
@@ -1547,6 +1550,7 @@ fn constructor_binding(name: String, ty: TypeId, arity: usize, origin_span: Span
         defined: true,
         span: origin_span,
         kind: BindingKind::Func {
+            is_enum_variant: false,
             def_id: None,
             symbol: name,
             effect: Effect::Pure,
@@ -1744,6 +1748,7 @@ fn stage_callable_surface(
         defined: true,
         span: origin_span,
         kind: BindingKind::Func {
+            is_enum_variant: false,
             def_id: None,
             symbol,
             effect: effect_from_public(surface.effect),
@@ -2443,7 +2448,27 @@ mod tests {
         assert!(enums.contains_key("MaybeItem"));
         assert!(traits.contains_key("Show"));
         assert_eq!(env.lookup_all_callables("Item").len(), 1);
-        assert_eq!(env.lookup_all_callables("MaybeItem::Some").len(), 1);
+        for (name, expected_symbol, arity) in [
+            ("Some", "MaybeItem::Some", 1),
+            ("MaybeItem::Some", "MaybeItem::Some", 1),
+            ("None", "MaybeItem::None", 0),
+            ("MaybeItem::None", "MaybeItem::None", 0),
+        ] {
+            let bindings = env.lookup_all_callables(name);
+            assert_eq!(bindings.len(), 1);
+            let BindingKind::Func {
+                is_enum_variant: true,
+                symbol,
+                arity: actual_arity,
+                def_id: None,
+                ..
+            } = &bindings[0].kind
+            else {
+                panic!("expected a materialized enum constructor for {name}");
+            };
+            assert_eq!(symbol, expected_symbol);
+            assert_eq!(*actual_arity, arity);
+        }
         assert_eq!(env.lookup_all_callables("take_item").len(), 1);
         let take_item = env.lookup_all_callables("take_item")[0];
         let TypeKind::Function { params, .. } = ctx.get(take_item.ty) else {
