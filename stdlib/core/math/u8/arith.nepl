@@ -25,9 +25,9 @@
 
 #indent 4
 
-//: add_u8 は a と b の[和/わ]の[下位/かい] 8 ビットを[返/かえ]す。
+//: add は a と b の[和/わ]の[下位/かい] 8 ビットを[返/かえ]す。
 //: [表現/ひょうげん][範囲/はんい]を[超/こ]えてもトラップは[生/しょう]じない。
-pub fn add_u8 %fn u8 fn u8 u8 \a\b:
+pub fn add %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:
         local.get $a
@@ -37,16 +37,16 @@ pub fn add_u8 %fn u8 fn u8 u8 \a\b:
         i32.and
     #if[target=llvm]
     #llvmir:
-        define i32 @add_u8(i32 %a, i32 %b) {
+        define i32 @add(i32 %a, i32 %b) {
         entry:
             %sum = add i32 %a, %b
             %0 = and i32 %sum, 255
             ret i32 %0
         }
 
-//: sub_u8 は a と b の[差/さ]の[下位/かい] 8 ビットを[返/かえ]す。
+//: sub は a と b の[差/さ]の[下位/かい] 8 ビットを[返/かえ]す。
 //: a から b を[引/ひ]く。[例/れい]として 0 から 1 を[引/ひ]くと 255 になる。
-pub fn sub_u8 %fn u8 fn u8 u8 \a\b:
+pub fn sub %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:
         local.get $a
@@ -56,16 +56,16 @@ pub fn sub_u8 %fn u8 fn u8 u8 \a\b:
         i32.and
     #if[target=llvm]
     #llvmir:
-        define i32 @sub_u8(i32 %a, i32 %b) {
+        define i32 @sub(i32 %a, i32 %b) {
         entry:
             %dif = sub i32 %a, %b
             %0 = and i32 %dif, 255
             ret i32 %0
         }
 
-//: mul_u8 は a と b の[積/せき]の[下位/かい] 8 ビットを[返/かえ]す。
+//: mul は a と b の[積/せき]の[下位/かい] 8 ビットを[返/かえ]す。
 //: [表現/ひょうげん][範囲/はんい]を[超/こ]えてもトラップは[生/しょう]じない。
-pub fn mul_u8 %fn u8 fn u8 u8 \a\b:
+pub fn mul %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:
         local.get $a
@@ -75,16 +75,16 @@ pub fn mul_u8 %fn u8 fn u8 u8 \a\b:
         i32.and
     #if[target=llvm]
     #llvmir:
-        define i32 @mul_u8(i32 %a, i32 %b) {
+        define i32 @mul(i32 %a, i32 %b) {
         entry:
             %prd = mul i32 %a, %b
             %0 = and i32 %prd, 255
             ret i32 %0
         }
 
-//: div_u_u8 は a と b を[符号/ふごう]なしの[整数/せいすう]として[扱/あつか]い、a を b で[割/わ]った[商/しょう]を 0 [方向/ほうこう]に[丸/まる]めて[返/かえ]す。
+//: div_u は a と b を[符号/ふごう]なしの[整数/せいすう]として[扱/あつか]い、a を b で[割/わ]った[商/しょう]を 0 [方向/ほうこう]に[丸/まる]めて[返/かえ]す。
 //: b が 0 のときはトラップを[生/しょう]じる。
-pub fn div_u_u8 %fn u8 fn u8 u8 \a\b:
+pub fn div_u %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:
         local.get $a
@@ -92,7 +92,7 @@ pub fn div_u_u8 %fn u8 fn u8 u8 \a\b:
         i32.div_u
     #if[target=llvm]
     #llvmir:
-        define i32 @div_u_u8(i32 %a, i32 %b) {
+        define i32 @div_u(i32 %a, i32 %b) {
         entry:
             %zero = icmp eq i32 %b, 0
             br i1 %zero, label %trap, label %compute
@@ -104,9 +104,9 @@ pub fn div_u_u8 %fn u8 fn u8 u8 \a\b:
             ret i32 %0
         }
 
-//: rem_u_u8 は a と b を[符号/ふごう]なしの[整数/せいすう]として[扱/あつか]い、a を b で[割/わ]った[余/あま]りを[返/かえ]す。
+//: rem_u は a と b を[符号/ふごう]なしの[整数/せいすう]として[扱/あつか]い、a を b で[割/わ]った[余/あま]りを[返/かえ]す。
 //: b が 0 のときはトラップを[生/しょう]じる。
-pub fn rem_u_u8 %fn u8 fn u8 u8 \a\b:
+pub fn rem_u %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:
         local.get $a
@@ -114,7 +114,7 @@ pub fn rem_u_u8 %fn u8 fn u8 u8 \a\b:
         i32.rem_u
     #if[target=llvm]
     #llvmir:
-        define i32 @rem_u_u8(i32 %a, i32 %b) {
+        define i32 @rem_u(i32 %a, i32 %b) {
         entry:
             %zero = icmp eq i32 %b, 0
             br i1 %zero, label %trap, label %compute
@@ -125,23 +125,3 @@ pub fn rem_u_u8 %fn u8 fn u8 u8 \a\b:
             %0 = urem i32 %a, %b
             ret i32 %0
         }
-
-//: add は u8 の[引数/ひきすう]を add_u8 に[渡/わた]し、[結果/けっか]を[返/かえ]す。
-pub fn add %fn u8 fn u8 u8 \a\b:
-    add_u8 a b
-
-//: sub は u8 の[引数/ひきすう]を sub_u8 に[渡/わた]し、[結果/けっか]を[返/かえ]す。
-pub fn sub %fn u8 fn u8 u8 \a\b:
-    sub_u8 a b
-
-//: mul は u8 の[引数/ひきすう]を mul_u8 に[渡/わた]し、[結果/けっか]を[返/かえ]す。
-pub fn mul %fn u8 fn u8 u8 \a\b:
-    mul_u8 a b
-
-//: div_u は u8 の[引数/ひきすう]を div_u_u8 に[渡/わた]し、[結果/けっか]を[返/かえ]す。
-pub fn div_u %fn u8 fn u8 u8 \a\b:
-    div_u_u8 a b
-
-//: rem_u は u8 の[引数/ひきすう]を rem_u_u8 に[渡/わた]し、[結果/けっか]を[返/かえ]す。
-pub fn rem_u %fn u8 fn u8 u8 \a\b:
-    rem_u_u8 a b

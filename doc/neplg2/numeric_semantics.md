@@ -2,6 +2,12 @@
 
 NEPL の標準ライブラリは、整数演算と数値変換の境界で [WebAssembly の数値演算規則](https://webassembly.github.io/spec/core/exec/numerics.html)に従う。同じ式を LLVM で実行した場合にも、正常時の値とトラップの発生条件を一致させる。ここでいうトラップは、その演算で実行を停止することを指す。
 
+## 整数の幅は引数型から決定する
+
+[`u8` の算術](../../stdlib/core/math/u8/arith.nepl)と[比較](../../stdlib/core/math/u8/compare.nepl)は `i32` と同じ名前を用いる。例えば `x |> add y` の両引数が `u8` なら `255 + 1` は 0 になる。両引数が `i32` なら同じ和は 256 になる。型の異なる値を加算するときは、演算に使用する型を選択し、必要な値を `cast` で変換する。関数値を取得する場合は `let combine %fn u8 fn u8 u8 @add` と記述できる。
+
+型だけで符号の解釈が決まらない演算は `div_s` と `div_u` のように区別する。`u8` には符号なしの商、剰余、大小比較がある。[Wasm と LLVM の検査](../../tests/stdlib/u8_overload.n.md)では全 65,536 組の結果を `i32` の演算と照合する。[Wasm の独立した検査](../../nodesrc/test_u8_overload.cts)では JavaScript で期待値を計算し、除数が 0 の全 256 組について商と剰余の両方でトラップを確認する。
+
 ## 下位 32 ビットが一致しても、符号付きの大小関係は変わり得る
 
 [i32 の加減算と乗算](../../stdlib/core/math/i32/arith.nepl)は結果の下位 32 ビットを返す。[WebAssembly の整数乗算](https://webassembly.github.io/spec/core/exec/numerics.html#op-imul)と、`nsw` や `nuw` を指定しない [LLVM の mul](https://releases.llvm.org/21.1.0/docs/LangRef.html#mul-instruction)はこの結果を与える。例えば 4 バイトの要素を並べると、次の境界で必要なバイト数と乗算結果が異なる。
