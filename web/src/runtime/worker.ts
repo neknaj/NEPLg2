@@ -1,4 +1,4 @@
-import { WASI } from './wasi.js';
+import { WASI, WasiExit } from './wasi.js';
 import { VFS } from './vfs.js';
 import type { CompilerAssetUrls } from './compiler-assets.js';
 import {
@@ -1459,6 +1459,10 @@ self.onmessage = async (event: MessageEvent<IncomingMessage>) => {
             await executeNeplg2(message);
         }
     } catch (error: any) {
+        if (error instanceof WasiExit) {
+            postWorkerMessage({ type: 'exit', code: error.code });
+            return;
+        }
         const isCompilerInitFailure = error instanceof CompilerInitializationError;
         const phase = isCompilerInitFailure
             ? 'compiler-init'

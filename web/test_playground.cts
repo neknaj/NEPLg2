@@ -72,6 +72,8 @@ async function compareTerminal(page: Page) {
 async function openPlayground(page: Page, url: string) {
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.locator(".terminal-content .xterm").waitFor();
+    // Service Worker による再読み込み後、端末の生成から操作対象の登録まで待つ。
+    await page.waitForFunction(() => window.panelManager?.getFocusedTerminalRuntime()?.terminal.screen != null);
     await page.evaluate(async () => {
         window.playgroundScreen = window.panelManager.getFocusedTerminalRuntime().terminal.screen;
         await document.fonts.ready;
@@ -120,6 +122,40 @@ async function editCommand(page: Page) {
     await keys.press("Enter");
     const text = await terminalText(page);
     assert.ok(text.startsWith("[nepl][/]> echo " + data + "aXc\n" + data + "aXc\n"), text);
+}
+
+async function checkCommandExit(page: Page) {
+    const results = await page.evaluate(async () => {
+        type Session = {
+            compile_source_with_vfs_and_profile(path: string, text: string, files: object, profile: string): Uint8Array;
+            free(): void;
+        };
+        const api: { CompilerSession: new () => Session } = Reflect.get(window, "wasmBindings");
+        const compiler = new api.CompilerSession();
+        const answers: { type: string; code?: number; phase?: string }[] = [];
+        try {
+            for (const value of ["0", "7", '#intrinsic "unreachable" <> ()']) {
+                const source = "#entry main\n#target std\n#no_prelude\nfn main %fn void i32 \\void:\n    " + value + "\n";
+                const bin = compiler.compile_source_with_vfs_and_profile("/exit.nepl", source, {}, "release");
+                const worker = new Worker("./dist_ts/runtime/worker.js", { type: "module" });
+                try {
+                    answers.push(await new Promise((resolve, reject) => {
+                        worker.onmessage = ({ data }) => resolve(data);
+                        worker.onerror = event => reject(new Error(event.message));
+                        worker.postMessage({ type: "run-wasm", bin, args: [], env: {}, vfsData: {}, sab: null, guiSab: null });
+                    }));
+                } finally {
+                    worker.terminate();
+                }
+            }
+        } finally {
+            compiler.free();
+        }
+        return answers;
+    });
+    assert.deepEqual(results.slice(0, 2), [{ type: "exit", code: 0 }, { type: "exit", code: 7 }]);
+    assert.equal(results[2].type, "error");
+    assert.equal(results[2].phase, "runtime");
 }
 
 async function checkRepl(page: Page) {
@@ -238,6 +274,7 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     await t.test("frame size, focus, minimize, restore and partial redraw", () => checkGui(page));
     await t.test("header and terminal remain accessible at narrow widths", () => checkCompactLayout(page));
     await t.test("WASI stdin handles interactive lines, paste and EOF", () => checkRepl(page));
+    await t.test("WASI exit status is distinct from a trap", () => checkCommandExit(page));
     await t.test("output and cursor match tmux", () => compareTerminal(page));
     assert.deepEqual(errors, []);
 });

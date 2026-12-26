@@ -1,5 +1,10 @@
 import { VFS } from './vfs.js';
 
+/** WASI の明示的な終了を Wasm のトラップと区別する。 */
+export class WasiExit {
+    constructor(readonly code: number) {}
+}
+
 export abstract class WASI {
     args: string[];
     env: Map<string, string>;
@@ -91,6 +96,6 @@ export abstract class WASI {
     }
 
     proc_exit(rval: number) {
-        throw new Error(`Exited with code ${rval}`);
+        throw new WasiExit(rval);
     }
 }

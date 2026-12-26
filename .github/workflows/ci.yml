@@ -50,8 +50,8 @@ jobs:
                   test -f dist/testinfo.html
                   test -f dist/metrics.html
 
-            - name: Check decimal output and partial writes in Wasm
-              run: node --test nodesrc/test_stdio_decimal.cts
+            - name: Check overloads, UTF-8 strings and formatted output in Wasm
+              run: node --test nodesrc/test_stdio_decimal.cts nodesrc/test_core_str.cts nodesrc/test_text_escape.cts nodesrc/test_stdlib_layers.cts nodesrc/test_overload_arity.cts nodesrc/test_wasi_command.cts
 
             - name: Test terminal input and GUI rendering in Chrome
               run: |

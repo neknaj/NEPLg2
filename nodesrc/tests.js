@@ -359,6 +359,7 @@ async function runAllLegacy(cases, jobs, distHint, options = {}) {
                 stdin: c.stdin || '',
                 argv: Array.isArray(c.argv) ? c.argv : [],
                 expected_ret: Object.prototype.hasOwnProperty.call(c, 'expected_ret') ? c.expected_ret : null,
+                expected_exit_code: c.expected_exit_code ?? null,
                 distHint,
             };
             const r = await runSingle(req, loaded);
@@ -535,6 +536,7 @@ async function runAllThreadPool(cases, jobs, distHint, options = {}) {
                     stdin: c.stdin || '',
                     argv: Array.isArray(c.argv) ? c.argv : [],
                     expected_ret: Object.prototype.hasOwnProperty.call(c, 'expected_ret') ? c.expected_ret : null,
+                    expected_exit_code: c.expected_exit_code ?? null,
                     distHint,
                 },
             });

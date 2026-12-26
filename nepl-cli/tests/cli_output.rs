@@ -678,6 +678,26 @@ fn test_subcommand_hides_internal_debug_without_verbose() {
 }
 
 #[test]
+fn wasi_command_reports_status_without_writing_it_to_stdout() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    for (target, code) in [("std", 7), ("wasix", 23), ("wasi", 0)] {
+        let text = format!(
+            "#entry main\n#target {target}\n#no_prelude\nfn main %fn void i32 \\void:\n    {code}\n"
+        );
+        let input = write_source(&temp, "status.nepl", &text);
+        let output = cli_command()
+            .current_dir(temp.path())
+            .args(["--run", "-i"])
+            .arg(input)
+            .output()
+            .expect("run NEPL command");
+        assert_eq!(output.status.code(), Some(code), "{target} {output:?}");
+        assert!(output.stdout.is_empty(), "{target} {output:?}");
+        assert_clean_stderr(&output);
+    }
+}
+
+#[test]
 fn run_wasi_fd_write_supports_stderr() {
     let temp = tempfile::tempdir().expect("tempdir");
     let source = write_source(&temp, "stderr.nepl", stderr_fd_write_source());

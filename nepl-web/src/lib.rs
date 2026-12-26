@@ -8,6 +8,7 @@ use nepl_core::ast::{
     TraitRef, TypeExpr, TypeParam,
 };
 use nepl_core::compiler::{
+    parse_target_name,
     compile_nepl_meta_artifact_with_source_identity,
     compile_module_with_source_map_artifact_options_public_interface_artifacts_resource_summary_value_cache_and_neplproof,
     compile_module_with_source_map_artifact_options_public_interface_artifacts_resource_summary_value_cache_neplproof_and_stage_timings,
@@ -2057,15 +2058,6 @@ fn resolve_target_for_analysis(module: &nepl_core::ast::Module) -> (CompileTarge
     }
 
     (found.map(|(t, _)| t).unwrap_or(CompileTarget::Wasm), diags)
-}
-
-fn parse_target_name(target: &str) -> Option<CompileTarget> {
-    match target {
-        "wasm" | "core" => Some(CompileTarget::Wasm),
-        "wasi" | "std" => Some(CompileTarget::Wasi),
-        "llvm" => Some(CompileTarget::Llvm),
-        _ => None,
-    }
 }
 
 fn loader_error(code: LoaderDiagnosticCode, message: impl Into<String>, span: Span) -> Diagnostic {

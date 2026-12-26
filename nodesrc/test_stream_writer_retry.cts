@@ -101,7 +101,7 @@ function run(program: Program, host: { read?: Host, write?: Host }): number {
     const unused = () => assert.fail("unexpected file operation");
     const instance: WebAssembly.Instance = new WebAssembly.Instance(program, {
         wasi_snapshot_preview1: {
-            fd_read: transfer("read"), fd_write: transfer("write"),
+            fd_read: transfer("read"), fd_write: transfer("write"), proc_exit: unused,
             path_open: unused, path_filestat_get: unused, fd_readdir: unused, fd_close: unused,
         },
     });

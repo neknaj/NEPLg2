@@ -522,10 +522,14 @@ struct TestArgs {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    execute(cli)
+    let status = execute(cli)?;
+    if status != 0 {
+        std::process::exit(status);
+    }
+    Ok(())
 }
 
-fn execute(cli: Cli) -> Result<()> {
+fn execute(cli: Cli) -> Result<i32> {
     let worker = std::thread::Builder::new()
         .name("nepl-cli-compiler".to_string())
         .stack_size(CLI_COMPILER_STACK_SIZE)
@@ -550,11 +554,11 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send + 'static)) -> Stri
     }
 }
 
-fn execute_inner(cli: Cli) -> Result<()> {
+fn execute_inner(cli: Cli) -> Result<i32> {
     let _execute_stage = CliStageGuard::new("execute_inner");
     nepl_core::log::set_verbose(cli.verbose);
     if let Some(Command::Test(args)) = cli.command {
-        return run_tests(args, cli.verbose, cli.stdlib_root.as_deref());
+        return run_tests(args, cli.verbose, cli.stdlib_root.as_deref()).map(|()| 0);
     }
     if cli.lib {
         return Err(anyhow::anyhow!(
@@ -605,7 +609,7 @@ fn execute_inner(cli: Cli) -> Result<()> {
             cli_stage_finish("exact_check_preload_hit_probe", stage);
             cli_verbose!(cli.verbose, "DEBUG: pre-load exact --check cache hit");
             println!("Check successful");
-            return Ok(());
+            return Ok(0);
         }
         cli_stage_finish("exact_check_preload_hit_probe", stage);
     }
@@ -687,7 +691,7 @@ fn execute_inner(cli: Cli) -> Result<()> {
         if exact_check_manifest_hit {
             cli_verbose!(cli.verbose, "DEBUG: exact --check cache hit");
             println!("Check successful");
-            return Ok(());
+            return Ok(0);
         }
         let stage = cli_stage_start();
         let proof_cache = input_path.as_ref().and_then(|path| {
@@ -760,7 +764,7 @@ fn execute_inner(cli: Cli) -> Result<()> {
                         cli_stage_finish("exact_check_store", stage);
                     }
                     println!("Check successful");
-                    return Ok(());
+                    return Ok(0);
                 }
                 Err(CoreError::Diagnostics(diags)) => {
                     render_diagnostics(&diags, &source_map);
@@ -782,7 +786,7 @@ fn execute_inner(cli: Cli) -> Result<()> {
                     cli_stage_finish("exact_check_store", stage);
                 }
                 println!("Check successful");
-                return Ok(());
+                return Ok(0);
             }
             Err(CoreError::Diagnostics(diags)) => {
                 render_diagnostics(&diags, &source_map);
@@ -834,7 +838,7 @@ fn execute_inner(cli: Cli) -> Result<()> {
         if emits.contains(&Emit::LlvmMin) {
             write_bytes(&output_path(&base, Emit::LlvmMin), minify_ll_text(&ir).as_bytes())?;
         }
-        return Ok(());
+        return Ok(0);
     }
 
     cli_verbose!(cli.verbose, "DEBUG: Calling compile_module");
@@ -897,11 +901,14 @@ fn execute_inner(cli: Cli) -> Result<()> {
             wasm_args,
             cli.gui_font_resource_root.as_deref(),
         )?;
+        if matches!(run_target, CompileTarget::Wasi | CompileTarget::Wasix) {
+            return Ok(result);
+        }
         if result != 0 {
             println!("Program exited with {result}");
         }
     }
-    Ok(())
+    Ok(0)
 }
 
 struct CliStageGuard {
@@ -1405,6 +1412,13 @@ fn run_wasm_bytes(
         }
     }
     if matches!(target, CompileTarget::Wasi | CompileTarget::Wasix) {
+        linker.func_wrap(
+            "wasi_snapshot_preview1",
+            "proc_exit",
+            |code: i32| -> Result<(), wasmi::core::Trap> {
+                Err(wasmi::core::Trap::i32_exit(code))
+            },
+        )?;
         linker.func_wrap(
             "nepl_gui_native",
             "font_resource_open",
@@ -2154,17 +2168,26 @@ fn run_wasm_bytes(
     let instance = instance_pre
         .start(&mut store)
         .context("failed to start module")?;
-    let result = if let Ok(main) = instance.get_typed_func::<(), i32>(&store, "main") {
-        main.call(&mut store, ()).context("failed to execute main")
+    let call = if let Some(start) = matches!(target, CompileTarget::Wasi | CompileTarget::Wasix)
+        .then(|| instance.get_typed_func::<(), ()>(&store, "_start").ok())
+        .flatten()
+    {
+        start.call(&mut store, ()).map(|()| 0)
+    } else if let Ok(main) = instance.get_typed_func::<(), i32>(&store, "main") {
+        main.call(&mut store, ())
     } else if let Ok(main_unit) = instance.get_typed_func::<(), ()>(&store, "main") {
-        main_unit
-            .call(&mut store, ())
-            .context("failed to execute main")?;
-        Ok(0)
+        main_unit.call(&mut store, ()).map(|()| 0)
     } else {
-        Err(anyhow::anyhow!(
+        return Err(anyhow::anyhow!(
             "exported main function missing or has wrong type"
-        ))
+        ));
+    };
+    let result = match call {
+        Ok(code) => Ok(code),
+        Err(trap) => trap
+            .i32_exit_status()
+            .ok_or(trap)
+            .context("failed to execute main"),
     };
     let _ = flush_stdout_buffer(store.data_mut());
     restore_host_tty(store.data());

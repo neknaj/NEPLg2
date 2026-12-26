@@ -182,7 +182,7 @@ function resolveRuntimeImports(extraImports, context) {
     return extraImports && typeof extraImports === 'object' ? extraImports : {};
 }
 
-function runWasiBytesWithImports(wasmBytes, stdinText, argv = [], extraImports = {}) {
+function runWasiBytesWithImports(wasmBytes, stdinText, argv = [], extraImports = {}, command = false) {
     const wasmPath = mkTmpPath('nepl-doctest') + '.wasm';
     const stdinPath = mkTmpPath('wasi-stdin');
     const stdoutPath = mkTmpPath('wasi-stdout');
@@ -201,6 +201,7 @@ function runWasiBytesWithImports(wasmBytes, stdinText, argv = [], extraImports =
 
     const wasi = new WASI({
         version: 'preview1',
+        returnOnExit: true,
         args: [wasmPath, ...(Array.isArray(argv) ? argv.map((v) => String(v)) : [])],
         env: {},
         preopens: {
@@ -214,6 +215,8 @@ function runWasiBytesWithImports(wasmBytes, stdinText, argv = [], extraImports =
     let trapped = false;
     let trapError = null;
     let returnValue = null;
+    let exitCode = null;
+    let runnerFailed = false;
     let memory = null;
     const runtimeContext = {
         getMemory: () => memory,
@@ -250,7 +253,11 @@ function runWasiBytesWithImports(wasmBytes, stdinText, argv = [], extraImports =
             },
         });
         memory = instance.exports.memory || null;
-        if (typeof instance.exports.main === 'function') {
+        // 終了コードを検査するときはホストから _start を一度だけ呼び出す。
+        // ret の検査には NEPL の値を返す main が必要になる。
+        if (command && typeof instance.exports._start === 'function') {
+            exitCode = wasi.start(instance);
+        } else if (typeof instance.exports.main === 'function') {
             if (typeof wasi.initialize === 'function' && instance.exports.memory) {
                 const initExports = { memory: instance.exports.memory };
                 if (typeof instance.exports._initialize === 'function') {
@@ -260,10 +267,11 @@ function runWasiBytesWithImports(wasmBytes, stdinText, argv = [], extraImports =
             }
             returnValue = instance.exports.main();
         } else {
-            returnValue = wasi.start(instance);
+            exitCode = wasi.start(instance);
         }
     } catch (e) {
-        trapped = true;
+        trapped = e instanceof WebAssembly.RuntimeError;
+        runnerFailed = !trapped;
         trapError = e;
     }
 
@@ -284,6 +292,8 @@ function runWasiBytesWithImports(wasmBytes, stdinText, argv = [], extraImports =
         trapError: trapError ? formatError(trapError) : null,
         stdout: out,
         stderr: err,
+        runnerFailed,
+        exitCode,
         returnValue,
         memory,
     };
@@ -295,13 +305,13 @@ function runWasixBytesWithTtyFallback(wasmBytes, stdinText, argv = [], fallbackR
             tty_get: () => 1,
             tty_set: () => 1,
         },
-    });
+    }, true);
     const out = {
         ...result,
         runner: 'node-wasi-wasix-tty-fallback',
         fallbackReason,
     };
-    if (out.trapped && fallbackReason) {
+    if ((out.trapped || out.runnerFailed) && fallbackReason) {
         const detail = out.trapError || 'program trapped';
         out.trapError = `${fallbackReason}; Node WASI fallback failed: ${detail}`;
     }
@@ -361,15 +371,12 @@ function runWasmerWasixBytes(wasmBytes, stdinText, argv = []) {
             resolve(result);
         };
 
-        child.stdout.on('data', (chunk) => {
-            stdout += chunk.toString('utf8');
-        });
-        child.stderr.on('data', (chunk) => {
-            stderr += chunk.toString('utf8');
-        });
+        child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+        child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
         child.on('error', (e) => {
             finish({
-                trapped: true,
+                trapped: false,
+                runnerFailed: true,
                 trapError: formatError(e),
                 spawnErrorCode: e && e.code ? String(e.code) : null,
                 stdout,
@@ -381,13 +388,19 @@ function runWasmerWasixBytes(wasmBytes, stdinText, argv = []) {
             });
         });
         child.on('close', (code) => {
+            // Wasmer は proc_exit の値もプロセスの終了コードに使う。
+            // 実行時のトラップには RuntimeError と Wasm の呼び出し位置が付く。
+            const trapped = code !== 0 && /(?:^|\n)RuntimeError: [^\n]+\n\s+at .+\[\d+\]:0x[0-9a-f]+/i.test(stderr);
+            const failure = code === null || (code !== 0 && !trapped &&
+                /^(?:RuntimeError:|error: (?:failed to (?:run|instantiate|compile)|Unable to resolve|unknown import))/im.test(stderr));
             finish({
-                trapped: code !== 0,
-                trapError: code === 0 ? null : `wasmer exit code=${code}\n${stderr.trim()}`.trim(),
+                trapped,
+                runnerFailed: failure,
+                trapError: trapped || failure ? `wasmer exit code=${code}\n${stderr.trim()}`.trim() : null,
                 spawnErrorCode: null,
                 stdout,
                 stderr,
-                exitCode: typeof code === 'number' ? code : null,
+                exitCode: trapped || failure ? null : code,
                 returnValue: null,
                 memory: null,
                 runner: 'wasmer',
@@ -401,7 +414,8 @@ function runWasmerWasixBytes(wasmBytes, stdinText, argv = []) {
         const timer = setTimeout(() => {
             try { child.kill('SIGKILL'); } catch {}
             finish({
-                trapped: true,
+                trapped: false,
+                runnerFailed: true,
                 trapError: `wasmer timeout after ${timeoutMs}ms`,
                 spawnErrorCode: null,
                 stdout,
@@ -428,14 +442,15 @@ async function runWasixBytes(wasmBytes, stdinText, argv = []) {
     return wasmerResult;
 }
 
-async function runTargetBytes(source, wasmBytes, stdinText, argv = [], extraImports = {}) {
+async function runTargetBytes(source, wasmBytes, stdinText, argv = [], extraImports = {}, expectExit = false) {
     const target = detectTarget(source);
     if (target === 'wasix') {
         return await runWasixBytes(wasmBytes, stdinText, argv);
     }
-    if (extraImports && (typeof extraImports === 'function' || Object.keys(extraImports).length > 0)) {
+    const command = expectExit && (target === 'std' || target === 'wasi');
+    if (command || (extraImports && (typeof extraImports === 'function' || Object.keys(extraImports).length > 0))) {
         return {
-            ...runWasiBytesWithImports(wasmBytes, stdinText, argv, extraImports),
+            ...runWasiBytesWithImports(wasmBytes, stdinText, argv, extraImports, command),
             runner: 'node-wasi',
         };
     }
@@ -1069,7 +1084,8 @@ async function runSingle(req, preloaded, onProgress = null) {
         const runtimeImports = typeof req.runtimeImportsFactory === 'function'
             ? req.runtimeImportsFactory
             : {};
-        const runRes = await runTargetBytes(source, wasmU8, stdinText, argv, runtimeImports);
+        const expectExit = req.expected_exit_code != null && expectedRet == null;
+        const runRes = await runTargetBytes(source, wasmU8, stdinText, argv, runtimeImports, expectExit);
         timing.run_ms = Date.now() - runStart;
         notifyPhaseProgress(onProgress, {
             id,
@@ -1077,17 +1093,17 @@ async function runSingle(req, preloaded, onProgress = null) {
             event: 'end',
             elapsed_ms: Date.now() - t0,
             phase_ms: timing.run_ms,
-            ok: !runRes.trapped,
+            ok: !runRes.trapped && !runRes.runnerFailed,
         });
         const decodedReturn = decodeExpectedReturn(
             expectedRet,
             runRes.returnValue,
             runRes.memory,
         );
-        const decodedExitCode = decodeExitCode(runRes.returnValue);
+        const decodedExitCode = decodeExitCode(runRes.exitCode ?? runRes.returnValue);
 
         if (hasTag(tags, 'should_panic')) {
-            const ok = runRes.trapped;
+            const ok = runRes.trapped && !runRes.runnerFailed;
             return finish({
                 ok,
                 id,
@@ -1097,7 +1113,7 @@ async function runSingle(req, preloaded, onProgress = null) {
                 stderr: runRes.stderr,
                 return_value: decodedReturn,
                 exit_code: decodedExitCode,
-                error: ok ? null : 'expected should_panic, but program finished without trap',
+                error: ok ? null : (runRes.trapError || 'expected should_panic, but program finished without trap'),
                 runtime: {
                     trapped: runRes.trapped,
                     trapError: runRes.trapError,
@@ -1108,7 +1124,9 @@ async function runSingle(req, preloaded, onProgress = null) {
             });
         }
 
-        const ok = !runRes.trapped;
+        const command = runRes.runner === 'wasmer' || runRes.runner === 'node-wasi-wasix-tty-fallback';
+        const unexpectedExit = (command || expectExit) && decodedExitCode !== (req.expected_exit_code ?? 0);
+        const ok = !runRes.trapped && !runRes.runnerFailed && !unexpectedExit;
         return finish({
             ok,
             id,
@@ -1118,7 +1136,9 @@ async function runSingle(req, preloaded, onProgress = null) {
             stderr: runRes.stderr,
             return_value: decodedReturn,
             exit_code: decodedExitCode,
-            error: ok ? null : (runRes.trapError || 'program trapped'),
+            error: ok ? null : (runRes.trapError || (unexpectedExit
+                ? `exit code mismatch: expected ${req.expected_exit_code ?? 0}, got ${decodedExitCode}`
+                : 'program trapped')),
             runtime: {
                 trapped: runRes.trapped,
                 trapError: runRes.trapError,

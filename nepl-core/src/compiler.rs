@@ -5651,10 +5651,11 @@ fn emit_wasm(
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let cg = codegen_wasm::generate_wasm_with_neplobj_direct_call_fragments(
+    let cg = codegen_wasm::generate_wasm_for_target(
         types,
         hir_module,
         neplobj_direct_call_fragments,
+        target,
     );
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("wasm_codegen", stage_start);
@@ -6018,7 +6019,8 @@ fn resolve_target(
     Ok(found.map(|(t, _)| t).unwrap_or(CompileTarget::Wasm))
 }
 
-fn parse_target_name(name: &str) -> Option<CompileTarget> {
+/// ソースの #target を解析する。Web の意味解析とコンパイルで同じ別名を受理する。
+pub fn parse_target_name(name: &str) -> Option<CompileTarget> {
     match name {
         "wasm" | "core" => Some(CompileTarget::Wasm),
         "wasi" | "std" => Some(CompileTarget::Wasi),

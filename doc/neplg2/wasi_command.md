@@ -1,0 +1,25 @@
+# WASI コマンドの終了コードと NEPL の返り値
+
+`#target std`、`#target wasi`、`#target wasix` のモジュールは、NEPL の入口を `main` として公開し、WASI コマンド用に引数も返り値も持たない `_start` を公開する。例えば `main` が `7` を返すと、ホストから直接呼び出した `main` は `7` を返し、`_start` は `wasi_snapshot_preview1.proc_exit(7)` で実行を終了する。どちらの呼び出しも標準出力には何も書かない。
+
+## 何を終了コードとみなすか
+
+[コード生成](../../nepl-core/src/codegen_wasm/command.rs)は、Wasm の値型に変換する前の NEPL の返り値型を参照する。`bool` も `i32` も Wasm では `i32` になるため、Wasm 上のシグネチャだけで判定すると、真を返したプログラムが終了コード 1 で失敗する。
+
+| NEPL の入口の結果 | ホストが `_start` を呼んだときの動作 |
+|---|---|
+| `i32` の 0 | 呼び出し元へ戻る。終了コードは 0 になる。 |
+| `i32` の非ゼロ値 | 値を `proc_exit` に渡す。ホストが返った場合は `unreachable` で停止する。 |
+| `unit` | 入口をそのまま `_start` として公開する。 |
+| その他の返り値 | 入口を一度呼び、返り値を破棄する。 |
+| 実行中のトラップ | 呼び出しが中断する。終了コードは得られない。 |
+
+`#target core` と `#target wasm` はこの変換の対象外である。WASI の関数を追加せず、従来の入口の返り値を保持する。WASI コマンドでは引数を必要とする入口を拒否する。引数列は標準ライブラリを介して取得する。
+
+## どの入口を検査するか
+
+[文書テスト](../../tests/compiler/wasi_entry.n.md)の `exit_code` はコマンドの終了コードを指定する。`ret` は `main` を直接呼び出せる実行環境で NEPL の返り値を検査する。例えば `proc_exit 9` の後に `2` を返す式があっても、実行はそこに到達しない。1 回の検査で両方の入口を実行すると、出力やファイルの更新も 2 回生じる。各検査では目的に応じた入口を 1 回だけ呼び出す。
+
+[Node.js の実行処理](../../nodesrc/run_test.js)は [wasi.start](https://nodejs.org/api/wasi.html#wasistartinstance) で終了コードを取得する。[CLI](../../nepl-cli/src/main.rs) と [Web Worker](../../web/src/runtime/worker.ts) は `proc_exit` による終了と Wasm のトラップを区別する。Wasmer のコマンドを起動する場合はプロセスの終了コードを取得する。移植性を要する検査では 0〜255 を用いる。
+
+Wasmer の標準エラー出力にはプログラムの出力と実行環境の診断が混在する。現行の検査器は `RuntimeError` と Wasm の呼び出し位置を組み合わせてトラップを識別する。同じ形式の文字列をプログラムが出力した場合には判別できない。[Wasm の直接検査](../../nodesrc/test_wasi_command.cts)は `proc_exit` の引数、呼び出し回数、明示した外部関数との重複、入口の型を独立に照合する。

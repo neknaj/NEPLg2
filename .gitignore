@@ -1,5 +1,6 @@
 /target
 /nepl-web/target
+/nepl-cli/target/neplg2/
 /dist
 /web/dist
 /web/dist_ts

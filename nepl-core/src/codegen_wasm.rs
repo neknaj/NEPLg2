@@ -37,6 +37,7 @@ use crate::typecheck::materialized_callable_symbol_for_link_symbol;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 mod aggregate;
+mod command;
 mod enum_helpers;
 mod local_map;
 mod string_data;
@@ -509,6 +510,15 @@ pub fn generate_wasm_with_neplobj_direct_call_fragments(
     module: &HirModule,
     neplobj_direct_call_fragments: &[crate::artifact::NeplObjDirectCallFragmentArtifact],
 ) -> Result<CodegenResult, Vec<Diagnostic>> {
+    generate_wasm_for_target(ctx, module, neplobj_direct_call_fragments, CompileTarget::Wasm)
+}
+
+pub(crate) fn generate_wasm_for_target(
+    ctx: &TypeCtx,
+    module: &HirModule,
+    neplobj_direct_call_fragments: &[crate::artifact::NeplObjDirectCallFragmentArtifact],
+    target: CompileTarget,
+) -> Result<CodegenResult, Vec<Diagnostic>> {
     if crate::log::is_verbose() {
         let names = module
             .functions
@@ -575,23 +585,28 @@ pub fn generate_wasm_with_neplobj_direct_call_fragments(
         functions.push(FuncLower::user(f, sig));
     }
 
+    let command = command::prepare(ctx, module, target, &functions, &mut imports)?;
+
+    // 通常の呼び出しと .neplobj の再配置で、起動に必要な import を含む同じ索引を使う。
+    let mut name_to_index = BTreeMap::new();
+    let next_index = imports.len() as u32;
+    let names = imports.iter().map(|i| &i.name).chain(functions.iter().map(|f| &f.name));
+    for (idx, name) in names.enumerate() {
+        if name_to_index.insert(name.clone(), idx as u32).is_some()
+            && !neplobj_direct_call_fragments.is_empty()
+        {
+            let reject = NeplObjWasmDirectCallLinkPlanReject::DuplicateFunctionSymbol {
+                symbol: name.clone(),
+            };
+            return Err(vec![neplobj_link_plan_reject_diagnostic(reject)]);
+        }
+    }
     let neplobj_link_tokens = if neplobj_direct_call_fragments.is_empty() {
         Vec::new()
     } else {
-        plan_neplobj_direct_call_fragments_for_wasm(ctx, module, neplobj_direct_call_fragments)
+        plan_fragment_indices(name_to_index.clone(), neplobj_direct_call_fragments)
             .map_err(|reject| vec![neplobj_link_plan_reject_diagnostic(reject)])?
     };
-
-    // Map names to indices
-    let mut name_to_index = BTreeMap::new();
-    let mut next_index: u32 = 0;
-    for imp in &imports {
-        name_to_index.insert(imp.name.clone(), next_index);
-        next_index += 1;
-    }
-    for (idx, f) in functions.iter().enumerate() {
-        name_to_index.insert(f.name.clone(), next_index + idx as u32);
-    }
     for token in &neplobj_link_tokens {
         name_to_index.insert(
             token.materialized_symbol.clone(),
@@ -735,10 +750,22 @@ pub fn generate_wasm_with_neplobj_direct_call_fragments(
     if let Some(entry) = &module.entry {
         if let Some(idx) = name_to_index.get(entry) {
             export_section.export("main", ExportKind::Func, *idx);
-            if entry != "main" {
+            if entry != "main" && entry != "_start" {
                 export_section.export(entry, ExportKind::Func, *idx);
             }
-            export_section.export("_start", ExportKind::Func, *idx);
+            let start = if let Some(adapter) = command {
+                let ty = sig_map.get(&(Vec::new(), Vec::new())).copied().unwrap_or_else(|| {
+                    let index = type_section.len();
+                    type_section.ty().function([], []);
+                    index
+                });
+                func_section.function(ty);
+                code_section.function(&adapter.wrapper(*idx));
+                total_function_slots
+            } else {
+                *idx
+            };
+            export_section.export("_start", ExportKind::Func, start);
         }
     }
 
@@ -937,7 +964,13 @@ pub fn plan_neplobj_direct_call_fragments_for_wasm(
     module: &HirModule,
     fragments: &[crate::artifact::NeplObjDirectCallFragmentArtifact],
 ) -> Result<Vec<NeplObjWasmDirectCallLinkPlanToken>, NeplObjWasmDirectCallLinkPlanReject> {
-    let mut name_to_index = wasm_base_function_index_map(ctx, module)?;
+    plan_fragment_indices(wasm_base_function_index_map(ctx, module)?, fragments)
+}
+
+fn plan_fragment_indices(
+    mut name_to_index: BTreeMap<String, u32>,
+    fragments: &[crate::artifact::NeplObjDirectCallFragmentArtifact],
+) -> Result<Vec<NeplObjWasmDirectCallLinkPlanToken>, NeplObjWasmDirectCallLinkPlanReject> {
     let mut planned = Vec::new();
     let mut next_index = name_to_index.len() as u32;
     for fragment in fragments {

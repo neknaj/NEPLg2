@@ -57,7 +57,20 @@ struct WasiState {
     next_fd: i32,
 }
 
+fn register_proc_exit<T: 'static>(linker: &mut Linker<T>) {
+    linker
+        .func_wrap(
+            "wasi_snapshot_preview1",
+            "proc_exit",
+            |code: i32| -> Result<(), wasmi::core::Trap> {
+                Err(wasmi::core::Trap::i32_exit(code))
+            },
+        )
+        .unwrap();
+}
+
 fn register_wasi_directory_import_stubs<T: 'static>(linker: &mut Linker<T>) {
+    register_proc_exit(linker);
     linker
         .func_wrap(
             "wasi_snapshot_preview1",
@@ -138,6 +151,7 @@ pub fn run_main_i32(src: &str) -> i32 {
     let engine = Engine::default();
     let module = Module::new(&engine, &*wasm).expect("module");
     let mut linker = Linker::new(&engine);
+    register_proc_exit(&mut linker);
     // Minimal env for legacy stdio (if present)
     linker
         .func_wrap("env", "print_i32", |x: i32| {
