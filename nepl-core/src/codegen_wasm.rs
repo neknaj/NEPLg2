@@ -37,6 +37,8 @@ use crate::typecheck::materialized_callable_symbol_for_link_symbol;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 mod aggregate;
+mod aggregate_frame;
+mod closed_values;
 mod command;
 mod enum_helpers;
 mod local_map;
@@ -44,6 +46,7 @@ mod string_bounds;
 mod string_data;
 
 use aggregate::aggregate_field_layout;
+use aggregate_frame::Allocation;
 use enum_helpers::{enum_match_type, enum_variant_tag};
 use local_map::LocalMap;
 use string_data::{lower_strings, StringDataLayout};
@@ -211,9 +214,14 @@ pub(crate) fn export_neplobj_direct_call_fragments_for_wasm_with_declarations(
         };
         let (name_map, index_to_symbol) =
             neplobj_wasm_placeholder_name_map_for_relocations(&direct_call_targets);
-        let Ok(stream) =
-            lower_user_instruction_stream(ctx, function, &name_map, &sig_map, &strings, None)
-        else {
+        let Ok(stream) = lower_user_instruction_stream(
+            ctx,
+            function,
+            &name_map,
+            &sig_map,
+            &strings,
+            Allocation::Heap(None),
+        ) else {
             continue;
         };
         let Some((function_body_bytes, direct_call_relocations)) =
@@ -785,9 +793,19 @@ pub(crate) fn generate_wasm_for_target(
 
     let mut code_section = CodeSection::new();
     let allocator = allocator_symbol(ctx, module).and_then(|name| name_to_index.get(name).copied());
+    let scoped = allocator.is_none()
+        && imports.is_empty()
+        && neplobj_direct_call_fragments.is_empty()
+        && closed_values::eligible(ctx, module.entry.as_deref(), &functions);
     for f in &functions {
-        let alloc_index = allocator.filter(|index| name_to_index.get(&f.name) != Some(index));
-        let body = lower_body(ctx, f, &name_to_index, &sig_map, &strings, alloc_index)
+        let allocation = if scoped {
+            Allocation::Scoped {
+                entry: module.entry.as_ref() == Some(&f.name),
+            }
+        } else {
+            Allocation::Heap(allocator.filter(|index| name_to_index.get(&f.name) != Some(index)))
+        };
+        let body = lower_body(ctx, f, &name_to_index, &sig_map, &strings, allocation)
             .map_err(|d| vec![d])?;
         code_section.function(&body);
     }
@@ -1440,10 +1458,10 @@ fn lower_body<'a>(
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
     strings: &StringDataLayout,
-    alloc_index: Option<u32>,
+    allocation: Allocation,
 ) -> LowerResult<Function> {
     match func.body {
-        FuncBodyLower::User(f) => lower_user(ctx, f, name_map, sig_map, strings, alloc_index),
+        FuncBodyLower::User(f) => lower_user(ctx, f, name_map, sig_map, strings, allocation),
     }
 }
 
@@ -1463,9 +1481,9 @@ fn lower_user(
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
     strings: &StringDataLayout,
-    alloc_index: Option<u32>,
+    allocation: Allocation,
 ) -> LowerResult<Function> {
-    let stream = lower_user_instruction_stream(ctx, func, name_map, sig_map, strings, alloc_index)?;
+    let stream = lower_user_instruction_stream(ctx, func, name_map, sig_map, strings, allocation)?;
     Ok(encode_wasm_function_body(stream))
 }
 
@@ -1475,15 +1493,14 @@ fn lower_user_instruction_stream(
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
     strings: &StringDataLayout,
-    alloc_index: Option<u32>,
+    allocation: Allocation,
 ) -> LowerResult<LoweredUserWasmInstructionStream> {
     let mut locals = LocalMap::new();
     for p in &func.params {
         locals.register_param(p.name.clone(), valtype(&ctx.get(ctx.resolve_id(p.ty))));
     }
-    locals.set_alloc_helper_idx(alloc_index);
-
     let mut insts: Vec<Instruction<'static>> = Vec::new();
+    let entry_base = locals.begin_allocations(allocation, &mut insts);
 
     match &func.body {
         HirBody::Block(block) => {
@@ -1545,6 +1562,9 @@ fn lower_user_instruction_stream(
         }
     }
 
+    if let Some(base) = entry_base {
+        aggregate_frame::restore(base, 0, &mut insts);
+    }
     Ok(LoweredUserWasmInstructionStream {
         used_inline_allocator: locals.used_inline_allocator,
         local_decls: locals.local_decls(),
@@ -2188,12 +2208,14 @@ fn gen_expr(
             //     br 0     ;; continue
             //   end
             // end
+            locals.begin_iteration(insts);
             insts.push(Instruction::Block(wasm_encoder::BlockType::Empty));
             insts.push(Instruction::Loop(wasm_encoder::BlockType::Empty));
             gen_expr(ctx, cond, name_map, sig_map, strings, locals, insts)?;
             insts.push(Instruction::I32Eqz);
             insts.push(Instruction::BrIf(1));
             gen_expr(ctx, body, name_map, sig_map, strings, locals, insts)?;
+            locals.end_iteration(insts);
             insts.push(Instruction::Br(0));
             insts.push(Instruction::End);
             insts.push(Instruction::End);
@@ -2889,6 +2911,9 @@ fn gen_expr(
         HirExprKind::Set { name, value } => {
             if let Some(idx) = locals.lookup(name) {
                 gen_expr(ctx, value, name_map, sig_map, strings, locals, insts)?;
+                if locals.tracking_iteration() && is_aggregate_storage_type(ctx, value.ty) {
+                    locals.track_assignment(idx, storage_size_bytes(ctx, value.ty));
+                }
                 if valtype(&ctx.get(value.ty)).is_some() {
                     insts.push(Instruction::LocalSet(idx));
                 }

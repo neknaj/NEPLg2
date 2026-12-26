@@ -15,6 +15,7 @@ pub(super) struct LocalMap {
     decls: Vec<ValType>,
     alloc_helper_idx: Option<u32>,
     pub(super) used_inline_allocator: bool,
+    pub(super) loops: super::aggregate_frame::LoopScopes,
 }
 
 impl LocalMap {
@@ -26,6 +27,7 @@ impl LocalMap {
             decls: Vec::new(),
             alloc_helper_idx: None,
             used_inline_allocator: false,
+            loops: Default::default(),
         }
     }
 

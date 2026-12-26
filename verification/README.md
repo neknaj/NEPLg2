@@ -64,3 +64,22 @@ Verus の結果は `4 verified, 0 errors` である。[実行検査](../tests/st
 各ブロックのヘッダーが正しく、空きリストの区間がアドレス順に並び、互いに重ならないことを前提とする。モデルと実装の対応は手作業で記述した。リスト全体の不変条件、所有権の移動、ホストによるメモリ拡張の成否はこの算術モデルの対象外である。
 
 [ヒープ境界の実行検査](../nodesrc/test_allocator_bounds.cts)は拡張失敗時の線形メモリを全バイト比較する。[空き領域の再利用](../tests/stdlib/allocator_coalesce.n.md)は先頭側と後続側の解放順、三つのブロックの結合、分割不能な端数、ページ末尾での再確保を Wasm 版と LLVM 版で検査する。
+
+## Wasm の反復間で保持する集成型
+
+[コード生成器](../nepl-core/src/codegen_wasm/aggregate_frame.rs)は、ループに入る直前のヒープ終端を基点とする。反復中に更新した外側の変数について、次の反復で必要な値を基点から順に配置する。変数が複数ある場合、元の領域と次の領域は重なることがある。例えば `a` と `b` の値を交換するとき、`a` の領域から順に上書きすると一方の値を失う。全変数の退避が完了してから転送する。
+
+[バイト列のモデル](aggregate_frame.rs)では、[Wasm の `memory.copy`](https://webassembly.github.io/spec/core/exec/instructions.html#exec-memory-copy) が命令開始時のバイト列を転送すると仮定する。退避時はそれぞれのコピーで直前のメモリを読み、元の領域の保存を帰納的に証明する。各値のバイト数は 0 以上、各格納領域は 4 バイトの倍数とする。領域の重複と転送順序に制限を設けず、次の性質を検証する。
+
+- 各変数の格納領域と転送元・転送先は、呼び出し側が確保した範囲内に収まる。
+- 各変数を移動した後の値は、移動前の値と全バイトが一致する。基点に先行するバイトは変化しない。
+- 変数が一つで転送元が基点以降にあるときは、退避を省いても値を保持する。基点より前から始まる値は全体が基点以前に収まると仮定する。
+
+対象は、確保が成功し、終端が 32 ビットのアドレスで表せる場合である。[対象プログラムの判定](../nepl-core/src/codegen_wasm/closed_values.rs)、生存する変数の選定、命令列への変換は証明の範囲外である。[Wasm 実行検査](../nodesrc/test_wasm_aggregate_frames.cts)で入れ子のループ、間接呼び出し、外部へ返す値、線形メモリを直接読む例を扱う。
+
+```sh
+verus --crate-type=lib --edition=2021 verification/aggregate_frame.rs
+node --test nodesrc/test_wasm_aggregate_frames.cts
+```
+
+Verus の検証結果は `10 verified, 0 errors` である。
