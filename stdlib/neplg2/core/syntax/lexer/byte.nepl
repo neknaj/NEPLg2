@@ -3,9 +3,8 @@
 //: # lexer/byte
 //: byte offset ベースの基本走査 helper を[定義/ていぎ]します。
 
-#import "alloc/string/byte_index" as string_byte_index
+#import "core/str" as string
 #import "core/math" as *
-#import "core/option" as *
 
 //: lex_byte_or_end: 指定 byte offset の byte、または EOF sentinel を[返/かえ]す
 //:
@@ -19,11 +18,7 @@
 //: [計算量/けいさんりょう]:
 //: - byte lookup 1 回なので O(1) です。
 pub fn lex_byte_or_end %fn str fn i32 i32 \source\idx:
-    match string_byte_index::checked_string_byte_at source idx:
-        Option::Some b:
-            b
-        Option::None:
-            -1
+    string::byte_at_or source idx -1
 
 //: lex_is_digit: ASCII decimal digit byte か[返/かえ]す
 //:
@@ -53,98 +48,52 @@ pub fn lex_is_ident_start %fn i32 bool \ch:
 pub fn lex_is_ident_continue %fn i32 bool \ch:
     or lex_is_ident_start ch lex_is_digit ch
 
-//: lex_skip_line_comment: comment の[終/お]わり、または EOF offset を[返/かえ]す
-pub fn lex_skip_line_comment %fn str fn i32 fn i32 i32 \source\n\idx:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            match ch:
-                '\n':
-                    idx
-                _:
-                    lex_skip_line_comment source n add idx 1
+//: [指定/してい][位置/いち]から[最初/さいしょ]の LF の[位置/いち]を[求/もと]める。[末尾/まつび]まで LF がないときは n を[返/かえ]す。
+pub fn lex_find_lf %fn str fn i32 fn i32 i32 \source\n\idx:
+    let mut pos idx
+    while and lt pos n ne lex_byte_or_end source pos '\n':
+        do:
+            set pos add pos 1
+    pos
 
-//: lex_is_doc_comment_at: doc comment prefix が指定 offset にあるか[返/かえ]す
+//: [空白/くうはく]、タブ、CR を[除/のぞ]き、[同/おな]じ[行/ぎょう]の[次/つぎ]の[文字/もじ]または LF の[位置/いち]を[返/かえ]す。
+//: [行頭/ぎょうとう]のインデント、[指令/しれい]の[引数/ひきすう]、トークン[間/かん]の[空白/くうはく]に[共通/きょうつう]の[走査/そうさ]である。
+pub fn lex_skip_horizontal %fn str fn i32 fn i32 i32 \source\n\idx:
+    let mut pos idx
+    let mut scanning true
+    while and scanning lt pos n:
+        do:
+            let ch lex_byte_or_end source pos
+            set scanning or eq ch ' ' or eq ch '\t' eq ch '\r'
+            if scanning then set pos add pos 1 else unit
+    pos
+
+//: `//:` と `///` をドキュメントコメントとする。`////` は[通常/つうじょう]のコメントである。
 pub fn lex_is_doc_comment_at %fn str fn i32 fn i32 bool \source\n\idx:
+    let remaining sub n idx
     if:
-        lt n add idx 3
+        lt remaining 3
         then:
             false
         else:
-            let c0 %i32 lex_byte_or_end source idx
-            let c1 %i32 lex_byte_or_end source add idx 1
-            let c2 %i32 lex_byte_or_end source add idx 2
-            if:
-                and eq c0 '/' and eq c1 '/' eq c2 ':'
-                then:
-                    true
-                else:
-                    if:
-                        and eq c0 '/' and eq c1 '/' eq c2 '/'
-                        then:
-                            if:
-                                lt add idx 3 n
-                                then:
-                                    not eq lex_byte_or_end source add idx 3 '/'
-                                else:
-                                    true
-                        else:
-                            false
+            or (string::starts_with_at source idx "//:") and (string::starts_with_at source idx "///") (or eq remaining 3 ne (lex_byte_or_end source add idx 3) '/')
 
-//: lex_skip_trivia: horizontal whitespace と line comment を[読/よ]み[飛/と]ばす
-//:
-//: [注意/ちゅうい]:
-//: - newline は token として[残/のこ]すため、ここでは[飛/と]ばしません。
-//: - doc comment は token として[残/のこ]すため、通常 comment とは分けます。
+//: [空白/くうはく]と[通常/つうじょう]のコメントを[除/のぞ]く。LF とドキュメントコメントはトークンの[生成/せいせい]に[使/つか]う。
+//: [時間/じかん]は[読/よ]み[飛/と]ばすバイト[数/すう]に[比例/ひれい]し、[呼/よ]び[出/だ]しの[深/ふか]さは[一定/いってい]である。
 pub fn lex_skip_trivia %fn str fn i32 fn i32 i32 \source\n\idx:
+    let pos lex_skip_horizontal source n idx
     if:
-        ge idx n
+        and ge sub n pos 2 string::starts_with_at source pos "//"
         then:
-            idx
+            if lex_is_doc_comment_at source n pos pos lex_find_lf source n add pos 2
         else:
-            let ch %i32 lex_byte_or_end source idx
-            match ch:
-                '\t':
-                    lex_skip_trivia source n add idx 1
-                '\r':
-                    lex_skip_trivia source n add idx 1
-                ' ':
-                    lex_skip_trivia source n add idx 1
-                '/':
-                    if:
-                        lt add idx 1 n
-                        then:
-                            let next %i32 lex_byte_or_end source add idx 1
-                            if:
-                                eq next '/'
-                                then:
-                                    if:
-                                        lex_is_doc_comment_at source n idx
-                                        then:
-                                            idx
-                                        else:
-                                            lex_skip_trivia source n lex_skip_line_comment source n add idx 2
-                                else:
-                                    idx
-                        else:
-                            idx
-                _:
-                    idx
+            pos
 
-//: lex_ident_end: identifier の end offset を[返/かえ]す
+//: [識別子/しきべつし]の[先頭/せんとう]を[確認/かくにん]した[後/あと]、[英数字/えいすうじ]とアンダースコアが[連続/れんぞく]する[範囲/はんい]の[終端/しゅうたん]を[返/かえ]す。
+//: [時間/じかん]は[長/なが]さに[比例/ひれい]し、[呼/よ]び[出/だ]しの[深/ふか]さは[一定/いってい]である。
 pub fn lex_ident_end %fn str fn i32 fn i32 i32 \source\n\idx:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            if:
-                lex_is_ident_continue ch
-                then:
-                    lex_ident_end source n add idx 1
-                else:
-                    idx
+    let mut pos idx
+    while and lt pos n lex_is_ident_continue lex_byte_or_end source pos:
+        do:
+            set pos add pos 1
+    pos

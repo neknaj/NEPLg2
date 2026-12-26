@@ -17,7 +17,87 @@ function normalizeToken(token: RustToken): Token {
     return tok(token.kind, token.span.start, token.span.end, "value" in token ? String(token.value) : null);
 }
 
+// 同じ長さ・接頭辞の識別子と、予約語を含む識別子を交互に並べる。
+// 期待値は仕様上の綴りと種類から構築し、どちらの処理系にも依存しない。
+function keywords() {
+    const words = [
+        ["fn", "KwFn"], ["let", "KwLet"], ["mut", "KwMut"], ["noshadow", "KwNoShadow"],
+        ["set", "KwSet"], ["if", "KwIf"], ["while", "KwWhile"], ["cond", "KwCond"],
+        ["then", "KwThen"], ["else", "KwElse"], ["do", "KwDo"], ["struct", "KwStruct"],
+        ["enum", "KwEnum"], ["match", "KwMatch"], ["trait", "KwTrait"], ["impl", "KwImpl"],
+        ["for", "KwFor"], ["pub", "KwPub"], ["block", "KwBlock"], ["Tuple", "KwTuple"],
+        ["mlstr", "KwMlstr"], ["unit", "UnitLiteral"], ["void", "VoidMarker"],
+        ["true", "BoolLiteral"], ["false", "BoolLiteral"],
+    ] as const;
+    let source = "";
+    const expected: Token[] = [];
+    function add(word: string, kind = "Ident") {
+        const start = source.length;
+        source += word;
+        expected.push(tok(kind, start, source.length, kind === "Ident" || kind === "BoolLiteral" ? word : null));
+        source += " ";
+    }
+    for (const [word, kind] of words) {
+        add(word.slice(0, -1) + "_");
+        add(word, kind);
+        add(word + "2");
+    }
+    add("tuple");
+    add("TRue");
+    add("_");
+    expected.push(tok("Newline", source.length, source.length));
+    source += "\n";
+    expected.push(tok("Eof", source.length, source.length));
+    return { id: "keywords_and_identifiers", source, expected };
+}
+
+// 基数の接頭辞を伴う表記は、無効な桁があっても単一の引数として保持する。
+function prefixedIntegers() {
+    const literals = [
+        "0b101010", "0B0", "0o52", "0O0", "0x2a", "0X2A",
+        "0b", "0O", "0x", "0b102", "0o8", "0xZ", "0x01_", "0b1suffix", "0x80000000",
+    ];
+    const source = "add " + literals.join(" ") + "\n";
+    const expected = [tok("Ident", 0, 3, "add")];
+    let start = 4;
+    for (const word of literals) {
+        expected.push(tok("IntLiteral", start, start + word.length, word));
+        start += word.length + 1;
+    }
+    expected.push(tok("Newline", source.length - 1, source.length - 1));
+    expected.push(tok("Eof", source.length, source.length));
+    return { id: "prefixed_integers", source, expected };
+}
+
+// 許可されたエスケープと Unicode スカラー値の両端を、復号後の値とともに検査する。
+function quotedLiterals() {
+    const literals = [
+        ['"あ\\n\\r\\t\\\\\\"\\0\\xFF𠮷"', "StringLiteral", 'あ\n\r\t\\"\0ÿ𠮷'],
+        ["'\\b'", "CharLiteral", "8"],
+        ["'\\f'", "CharLiteral", "12"],
+        ["'\\''", "CharLiteral", "39"],
+        ["'\\x00'", "CharLiteral", "0"],
+        ["'\\u{0}'", "CharLiteral", "0"],
+        ["'\\u{10FFFF}'", "CharLiteral", "1114111"],
+        ["'𠮷'", "CharLiteral", "134071"],
+    ] as const;
+    let source = "";
+    const expected: Token[] = [];
+    for (const [word, kind, value] of literals) {
+        const start = Buffer.byteLength(source);
+        source += word;
+        expected.push(tok(kind, start, Buffer.byteLength(source), value));
+        source += " ";
+    }
+    const end = Buffer.byteLength(source);
+    expected.push(tok("Newline", end, end), tok("Eof", end, end));
+    return { id: "quoted_literals", source, expected };
+}
+
 const fixtures = [
+    quotedLiterals(),
+    keywords(),
+    prefixedIntegers(),
     {
         id: 'directives_keywords_literals',
         source: `#target core
@@ -169,7 +249,46 @@ fn main %fn void i32 \\void:
     },
 ];
 
-const errors: { id: string, source: string, error: Entry }[] = [];
+// 指定した部分だけを診断範囲とする。UTF-8 バイト数は両処理系から独立に求める。
+function diagnostic(id: string, kind: string, before: string, marked: string, after = "") {
+    const start = Buffer.byteLength(before);
+    const end = start + Buffer.byteLength(marked);
+    return { id, source: before + marked + after, error: { kind, start, end } };
+}
+
+const invalidString = "lexer.string.invalid_escape";
+const invalidChar = "lexer.char.invalid";
+const errors = [
+    ...["é", "あ", "𠮷"].flatMap(ch => [
+        diagnostic("string_escape_" + ch, invalidString, 'x "文', "\\" + ch, '" 42\n'),
+        diagnostic("char_escape_" + ch, invalidChar, "x '", "\\" + ch, "' 42\n"),
+        diagnostic("char_extra_" + ch, invalidChar, "'甲", ch, "' 42\n"),
+        diagnostic("unknown_" + ch, "lexer.token.unknown", "x ", ch, " 42\n"),
+    ]),
+    diagnostic("string_backspace", invalidString, '"', "\\b", '"'),
+    diagnostic("string_form_feed", invalidString, '"', "\\f", '"'),
+    diagnostic("string_single_quote", invalidString, '"', "\\'", '"'),
+    diagnostic("string_hex", invalidString, '"', "\\x", 'G1"'),
+    diagnostic("string_unicode", invalidString, '"', "\\u", '{0}"'),
+    diagnostic("string_end", "lexer.string.unterminated", "x ", '"あ'),
+    diagnostic("string_line", "lexer.string.unterminated", "x ", '"あ', '\n"b"\n'),
+    diagnostic("string_escape_end", "lexer.string.unterminated", "", '"x\\', '\r\n"b"'),
+    diagnostic("char_end", invalidChar, "", "'"),
+    diagnostic("char_line", invalidChar, "", "'あ", "\r\n'c'"),
+    diagnostic("char_empty", invalidChar, "'", "'"),
+    diagnostic("char_extra", invalidChar, "'a", "b", "c"),
+    diagnostic("char_escape_end", invalidChar, "'", "\\"),
+    diagnostic("char_escape_extra", invalidChar, "", "'\\n", "b'"),
+    diagnostic("char_hex_missing", invalidChar, "'", "\\x", "'"),
+    diagnostic("char_hex_first", invalidChar, "'", "\\xあ", "a'"),
+    diagnostic("char_hex_second", invalidChar, "'", "\\xA𠮷", "'"),
+    diagnostic("unicode_brace", invalidChar, "'", "\\u", "0'"),
+    diagnostic("unicode_empty", invalidChar, "'", "\\u{", "}'"),
+    diagnostic("unicode_digit", invalidChar, "'", "\\u{0あ", "}'"),
+    diagnostic("unicode_digits", invalidChar, "'", "\\u{1234567", "8}'"),
+    diagnostic("unicode_surrogate", invalidChar, "'", "\\u{D800}", "'"),
+    diagnostic("unicode_overflow", invalidChar, "'", "\\u{110000}", "'"),
+];
 
 function probe(sources: string[]) {
     // テスト用のホスト関数へ、トークン名または診断コードと半開区間を順に渡す。

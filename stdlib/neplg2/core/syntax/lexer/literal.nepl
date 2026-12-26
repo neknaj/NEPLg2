@@ -1,241 +1,169 @@
+//: # lexer/literal
+//: [数値/すうち]、[文字列/もじれつ]、[文字/もじ]リテラルの[範囲/はんい]を UTF-8 のバイト[単位/たんい]で[決定/けってい]する。
+//: [引用符/いんようふ]とエスケープの[誤/あやま]りは[字句解析/じくかいせき]で[検出/けんしゅつ]し、[数値/すうち]の[範囲/はんい]は[型検査/かたけんさ]で[検証/けんしょう]する。
 #indent 4
 
-//: # lexer/literal
-//: numeric / string / char literal の終端走査を[定義/ていぎ]します。
-//:
-//: [目的/もくてき]:
-//: - selfhost lexer が source text を token stream へ分けるとき、literal ごとの byte range を決めます。
-//: - integer literal は prefix の種類ごとに digit 判定を分け、checker が 1 token の spelling を semantic payload へ変換できるようにします。
-//: - string / char literal は closing quote の位置だけを決め、escape の意味値検査は後段の literal payload checker に残します。
-//:
-//: [契約/けいやく]:
-//: - ここで返す offset は byte offset です。char index や source 全体と別の単位を混ぜてはいけません。
-//: - `0x` / `0X` は hex、`0b` / `0B` は binary、`0o` / `0O` は octal の integer token として同一 token に含めます。
-//: - invalid digit に到達した場合はその手前で token を切ります。digit の意味値検査と overflow 検査は `check/expr/literal_payload` が enum error として扱います。
-//:
-//: [計算量/けいさんりょう]:
-//: - 各 scanner は対象 literal spelling の長さ n に対して O(n) です。
-
 #import "core/math" as *
+#import "core/result" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/escape" as *
 #import "neplg2/core/syntax/lexer/byte" as *
+#import "neplg2/core/syntax/lexer/diagnostic" as *
+#import "neplg2/core/syntax/lexer/token_build" as *
+#import "neplg2/core/syntax/token" as *
 
-//: lex_is_hex_digit: ASCII hexadecimal digit byte か[返/かえ]す
+//: lex_digits_end
 //:
-//: [目的/もくてき]:
-//: - hex integer literal と char escape の scanner が共有する byte-level 判定です。
+//: [目的/もくてき]
+//: - [数値/すうち]の[表記/ひょうき]に[応/おう]じた[判定/はんてい][関数/かんすう]で[本文/ほんぶん]を[走査/そうさ]する。
 //:
-//: [戻/もど]り[値/ち]:
-//: - `true`: `0..9`、`a..f`、`A..F` の ASCII byte です。
-//: - `false`: それ以外の byte または EOF sentinel です。
+//: [契約/けいやく]
+//: - `start` は `0x`、`0b`、`0o` などの[接頭辞/せっとうじ]を[除/のぞ]く[数字/すうじ][列/れつ]の[開始/かいし][位置/いち]である。
+//: - [数字/すうじ]がない[場合/ばあい]は `start` を[返/かえ]し、[値/あたい]の[検査/けんさ]は[後段/こうだん]で[行/おこな]う。
 //:
-//: [計算量/けいさんりょう]:
-//: - 比較だけなので O(1) です。
-pub fn lex_is_hex_digit %fn i32 bool \ch:
-    let digit %bool lex_is_digit ch
-    let lower %bool and ge ch 'a' le ch 'f'
-    let upper %bool and ge ch 'A' le ch 'F'
-    or digit or lower upper
+//: [戻/もど]り[値/ち]
+//: - `accept` が[偽/ぎ]を[返/かえ]す[最初/さいしょ]のバイトの[位置/いち]、または[末尾/まつび]の[位置/いち]を[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: - 1 バイトの[判定/はんてい]が O(1) のとき、[数字/すうじ] k [桁/けた]に[対/たい]し[時間/じかん] O(k)、[追加/ついか][領域/りょういき] O(1) である。
+pub fn lex_digits_end %fn str fn i32 fn i32 fn (fn i32 bool) i32 \source\n\start\accept:
+    let mut pos start
+    let mut scanning true
+    while and scanning lt pos n:
+        do:
+            set scanning accept lex_byte_or_end source pos
+            if scanning then set pos add pos 1 else unit
+    pos
 
-//: lex_is_binary_digit: ASCII binary digit byte か[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `0b` / `0B` integer literal の scanner が、token に含めてよい digit を判定します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `true`: `0` または `1` の ASCII byte です。
-//: - `false`: それ以外の byte または EOF sentinel です。
-//:
-//: [計算量/けいさんりょう]:
-//: - 比較だけなので O(1) です。
-pub fn lex_is_binary_digit %fn i32 bool \ch:
-    or eq ch '0' eq ch '1'
-
-//: lex_is_octal_digit: ASCII octal digit byte か[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `0o` / `0O` integer literal の scanner が、token に含めてよい digit を判定します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `true`: `0..7` の ASCII byte です。
-//: - `false`: それ以外の byte または EOF sentinel です。
-//:
-//: [計算量/けいさんりょう]:
-//: - 比較だけなので O(1) です。
-pub fn lex_is_octal_digit %fn i32 bool \ch:
-    and ge ch '0' le ch '7'
-
-//: lex_hex_int_end: hexadecimal integer literal の end offset を[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `0x` / `0X` prefix の直後から hex digit が続く範囲を走査します。
-//:
-//: [契約/けいやく]:
-//: - `idx` は digit body の先頭 byte offset です。prefix を含めた start ではありません。
-//: - 空 body の場合は `idx` をそのまま返します。空 digit の拒否は checker の `I32Invalid` に委譲します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - 最初の非 hex digit または EOF の byte offset です。
-//:
-//: [計算量/けいさんりょう]:
-//: - digit 数 n に対して O(n) です。
-pub fn lex_hex_int_end %fn str fn i32 fn i32 i32 \source\n\idx:
+//: 10 [進数/しんすう]では[整数/せいすう][部/ぶ]の[直後/ちょくご]に `.` がある[場合/ばあい]だけ[小数/しょうすう][部/ぶ]を[走査/そうさ]する。
+//: [小数点/しょうすうてん]を[検索/けんさく]するための[再走査/さいそうさ]を[行/おこな]わずにトークンの[種類/しゅるい]を[決定/けってい]する。
+fn decimal_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\start:
+    let whole lex_digits_end source n (add start 1) @lex_is_digit
     if:
-        ge idx n
+        and lt whole n eq (lex_byte_or_end source whole) '.'
         then:
-            idx
+            let end lex_digits_end source n (add whole 1) @lex_is_digit
+            selfhost_token_new TokenKind::FloatLiteral file_id start end
         else:
-            let ch %i32 lex_byte_or_end source idx
-            if:
-                lex_is_hex_digit ch
-                then:
-                    lex_hex_int_end source n add idx 1
-                else:
-                    idx
+            selfhost_token_new TokenKind::IntLiteral file_id start whole
 
-//: lex_binary_int_end: binary integer literal の end offset を[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `0b` / `0B` prefix の直後から binary digit が続く範囲を走査します。
-//:
-//: [契約/けいやく]:
-//: - `idx` は digit body の先頭 byte offset です。
-//: - 空 body はここでは拒否せず、checker の `I32Invalid` に委譲します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - 最初の非 binary digit または EOF の byte offset です。
-//:
-//: [計算量/けいさんりょう]:
-//: - digit 数 n に対して O(n) です。
-pub fn lex_binary_int_end %fn str fn i32 fn i32 i32 \source\n\idx:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            if:
-                lex_is_binary_digit ch
-                then:
-                    lex_binary_int_end source n add idx 1
-                else:
-                    idx
-
-//: lex_octal_int_end: octal integer literal の end offset を[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `0o` / `0O` prefix の直後から octal digit が続く範囲を走査します。
-//:
-//: [契約/けいやく]:
-//: - `idx` は digit body の先頭 byte offset です。
-//: - 空 body はここでは拒否せず、checker の `I32Invalid` に委譲します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - 最初の非 octal digit または EOF の byte offset です。
-//:
-//: [計算量/けいさんりょう]:
-//: - digit 数 n に対して O(n) です。
-pub fn lex_octal_int_end %fn str fn i32 fn i32 i32 \source\n\idx:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            if:
-                lex_is_octal_digit ch
-                then:
-                    lex_octal_int_end source n add idx 1
-                else:
-                    idx
-
-//: lex_number_end_loop: decimal integer / float literal の end offset を[返/かえ]す
-pub fn lex_number_end_loop %fn str fn i32 fn i32 fn bool i32 \source\n\idx\seen_dot:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            if:
-                lex_is_digit ch
-                then:
-                    lex_number_end_loop source n add idx 1 seen_dot
-                else:
-                    match ch:
-                        '.':
-                            if:
-                                seen_dot
-                                then:
-                                    idx
-                                else:
-                                    lex_number_end_loop source n add idx 1 true
-                        _:
-                            idx
-
-//: lex_range_has_dot: byte range に `.` が含まれるか[返/かえ]す
-pub fn lex_range_has_dot %fn str fn i32 fn i32 bool \source\idx\end:
-    if:
-        ge idx end
-        then:
+//: [先頭/せんとう]が[数字/すうじ]の[範囲/はんい]を[整数/せいすう]または[浮動小数点数/ふどうしょうすうてんすう]として[分類/ぶんるい]する。
+//: `0x`、`0b`、`0o` と[各/かく][大文字/おおもじ][表記/ひょうき]は[数字/すうじ][列/れつ]と[同/おな]じトークンに[含/ふく]める。
+pub fn lex_number_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\start:
+    let next add start 1
+    let marker if (and lt next n eq (lex_byte_or_end source start) '0') (lex_byte_or_end source next) -1
+    let prefixed match marker:
+        'x':
+            true
+        'X':
+            true
+        'b':
+            true
+        'B':
+            true
+        'o':
+            true
+        'O':
+            true
+        _:
             false
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            if:
-                eq ch '.'
-                then:
-                    true
-                else:
-                    lex_range_has_dot source add idx 1 end
-
-//: lex_string_end: closing quote の offset を[返/かえ]す
-//:
-//: [注意/ちゅうい]:
-//: - 見つからない場合は -1 を[返/かえ]します。
-//: - `\"` は string 内の escaped quote として[扱/あつか]います。
-pub fn lex_string_end %fn str fn i32 fn i32 i32 \source\n\idx:
     if:
-        ge idx n
+        prefixed
         then:
-            -1
+            let end lex_digits_end source n (add next 1) @lex_is_ident_continue
+            selfhost_token_new TokenKind::IntLiteral file_id start end
         else:
-            let ch %i32 lex_byte_or_end source idx
-            match ch:
+            decimal_token source n file_id start
+
+//: [文字列/もじれつ]を[行末/ぎょうまつ]まで[走査/そうさ]し、[最初/さいしょ]の[不正/ふせい]なエスケープを[報告/ほうこく]する。
+//: [閉/と]じる[引用符/いんようふ]がなければ、[行末/ぎょうまつ]の LF または CRLF を[除/のぞ]いた[範囲/はんい]を[示/しめ]す。
+//: [本文/ほんぶん]のバイト[数/すう]を n とすると[時間/じかん]は O(n)、[呼/よ]び[出/だ]しの[深/ふか]さは O(1) である。
+pub fn lex_string_token %fn str fn i32 fn i32 fn i32 Result SelfhostToken LexDiagnostic \source\n\file_id\start:
+    let mut pos add start 1
+    let mut invalid_end -1
+    let mut scanning true
+    while scanning:
+        do:
+            match literal_byte source pos n:
+                -1:
+                    set scanning false
                 '"':
-                    idx
+                    set scanning false
                 '\\':
-                    if:
-                        ge add idx 1 n
-                        then:
-                            -1
-                        else:
-                            lex_string_end source n add idx 2
+                    match decode_escape source pos n EscapeSyntax::String:
+                        Result::Ok decoded:
+                            set pos decoded.next
+                        Result::Err e:
+                            set scanning false
+                            match e.kind:
+                                EscapeErrorKind::Incomplete:
+                                    set pos e.next
+                                _:
+                                    set invalid_end e.next
                 _:
-                    lex_string_end source n add idx 1
-
-//: lex_char_end: char literal の closing quote offset を[返/かえ]す
-//:
-//: [注意/ちゅうい]:
-//: - 見つからない場合は -1 を[返/かえ]します。
-//: - `\'` は char 内の escaped quote として[扱/あつか]います。
-//: - 1 scalar かどうかの検査は parser / literal lowering の責務です。
-pub fn lex_char_end %fn str fn i32 fn i32 i32 \source\n\idx:
+                    set pos add pos 1
     if:
-        ge idx n
+        ge invalid_end 0
         then:
-            -1
+            let span source_span_new_unchecked file_id pos invalid_end
+            Result::Err lex_diag_new SelfhostLexerDiagnosticCode::StringInvalidEscape span "invalid escape in string literal"
         else:
-            let ch %i32 lex_byte_or_end source idx
-            match ch:
-                '\'':
-                    idx
-                '\\':
+            if:
+                eq (literal_byte source pos n) '"'
+                then:
+                    Result::Ok selfhost_token_new TokenKind::StringLiteral file_id start add pos 1
+                else:
+                    let span source_span_new_unchecked file_id start pos
+                    Result::Err lex_diag_new SelfhostLexerDiagnosticCode::StringUnterminated span "unterminated string literal"
+
+//: [文字/もじ]リテラルの[誤/あやま]りを[原因/げんいん]ごとに[区別/くべつ]する。
+fn char_escape_message %fn EscapeErrorKind str \kind:
+    match kind:
+        EscapeErrorKind::Incomplete:
+            "unterminated char escape"
+        EscapeErrorKind::Unsupported:
+            "invalid escape in char literal"
+        EscapeErrorKind::InvalidHex:
+            "invalid hex char escape"
+        EscapeErrorKind::InvalidUnicode:
+            "invalid unicode char escape"
+        EscapeErrorKind::TooManyDigits:
+            "unicode char escape is too large"
+        EscapeErrorKind::InvalidScalar:
+            "unicode char escape is not a scalar value"
+
+//: [文字/もじ]リテラルの[診断/しんだん]は、[誤/あやま]りのある[部分/ぶぶん]の[半開区間/はんかいくかん]を[記録/きろく]する。
+fn invalid_char %fn i32 fn i32 fn i32 fn str Result SelfhostToken LexDiagnostic \file_id\start\end\message:
+    let span source_span_new_unchecked file_id start end
+    Result::Err lex_diag_new SelfhostLexerDiagnosticCode::CharInvalid span message
+
+//: [文字/もじ]リテラルは Unicode スカラー[値/ち]を 1 [個/こ]だけ[含/ふく]む。
+//: [閉/と]じる[引用符/いんようふ]の[位置/いち]に 2 [文字目/もじめ]があれば、その 1 [文字/もじ]を[示/しめ]す。
+pub fn lex_char_token %fn str fn i32 fn i32 fn i32 Result SelfhostToken LexDiagnostic \source\n\file_id\start:
+    let pos add start 1
+    match literal_byte source pos n:
+        -1:
+            invalid_char file_id start pos "unterminated char literal"
+        '\'':
+            invalid_char file_id pos (add pos 1) "empty char literal"
+        '\\':
+            match decode_escape source pos n EscapeSyntax::Char:
+                Result::Err e:
+                    invalid_char file_id pos e.next char_escape_message e.kind
+                Result::Ok decoded:
                     if:
-                        ge add idx 1 n
+                        eq (literal_byte source decoded.next n) '\''
                         then:
-                            -1
+                            Result::Ok selfhost_token_new TokenKind::CharLiteral file_id start add decoded.next 1
                         else:
-                            lex_char_end source n add idx 2
-                '\n':
-                    -1
+                            invalid_char file_id start decoded.next "unterminated char literal"
+        _:
+            let next scalar_end source pos n
+            match literal_byte source next n:
+                -1:
+                    invalid_char file_id start next "unterminated char literal"
+                '\'':
+                    Result::Ok selfhost_token_new TokenKind::CharLiteral file_id start add next 1
                 _:
-                    lex_char_end source n add idx 1
+                    invalid_char file_id next (scalar_end source next n) "char literal must contain one character"

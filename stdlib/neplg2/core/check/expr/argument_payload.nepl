@@ -176,80 +176,74 @@ pub fn selfhost_checked_argument_typed_expression %fn i32 fn i32 fn SelfhostType
 pub fn selfhost_checked_argument_unit_value %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan SelfhostCheckedArgument \start_index\next_index\value_type\span:
     selfhost_checked_argument_new SelfhostCheckedArgumentKind::UnitValue start_index next_index value_type span
 
-//: selfhost_checked_argument_bool_literal: bool literal argument を[作/つく]る
+//: selfhost_checked_argument_literal: [真偽値/しんぎち]リテラルの[引数/ひきすう]を[構築/こうちく]する
 //:
-//: [目的/もくてき]:
-//: - source-backed checker が `true` / `false` の lexeme を意味値へ解析した後、その値を checked payload として保存します。
-//: - HIR lowering はこの値だけを使い、token buffer や source text を再読しません。
+//: [目的/もくてき]
+//: - `true` または `false` から[得/え]た[真偽値/しんぎち]を `BoolLiteral` に[格納/かくのう]する。
 //:
-//: [契約/けいやく]:
-//: - caller は token kind が `BoolLiteral` で、lexeme が正当な bool literal として解析済みであることを保証します。
+//: [契約/けいやく]
+//: - [呼/よ]び[出/だ]し[側/がわ]で[字句/じく]が `true` または `false` であることを[確認/かくにん]する。
+//: - `value_type` は `bool` と[照合済/しょうごうず]みの[型/かた] ID である。
 //:
-//: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。
-pub fn selfhost_checked_argument_bool_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn bool SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
+//: [計算量/けいさんりょう]
+//: - ソースを[再読/さいどく]せず、O(1) で[構築/こうちく]する。
+pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn bool SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
     selfhost_checked_argument_new SelfhostCheckedArgumentKind::BoolLiteral value start_index next_index value_type span
 
-//: selfhost_checked_argument_i32_literal: i32 literal argument を[作/つく]る
+//: selfhost_checked_argument_literal: [整数/せいすう]リテラルの[引数/ひきすう]を[構築/こうちく]する
 //:
-//: [目的/もくてき]:
-//: - source-backed checker が整数 token を i32 の意味値へ解析した後、その値を checked payload として保存します。
-//: - numeric defaulting や suffix 解決を lowering へ持ち込まず、型検査済みの `i32` argument として扱います。
+//: [目的/もくてき]
+//: - 2、8、10、16 [進/しん]の[表記/ひょうき]を `i32` に[変換/へんかん]した[結果/けっか]を `I32Literal` に[格納/かくのう]する。
 //:
-//: [契約/けいやく]:
-//: - caller は token kind が `IntLiteral` で、現在の checkpoint が扱う i32 literal spelling として解析済みであることを保証します。
-//: - 10 進 / `0x` / `0X` 16 進 / `0b` / `0B` 2 進 / `0o` / `0O` 8 進の表記差は constructor へ入る前に semantic `i32` へ正規化されます。
-//: - suffix / float defaulting はこの constructor へ入る前に拒否または別 payload に分解します。
+//: [契約/けいやく]
+//: - [基数/きすう]、[符号/ふごう]、[各桁/かくけた]と[表現域/ひょうげんいき]の[検査/けんさ]は[呼/よ]び[出/だ]し[側/がわ]で[行/おこな]う。
+//: - `value_type` は `i32` と[照合済/しょうごうず]みの[型/かた] ID である。
 //:
-//: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。
-pub fn selfhost_checked_argument_i32_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn i32 SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
+//: [計算量/けいさんりょう]
+//: - ソースを[再読/さいどく]せず、O(1) で[構築/こうちく]する。
+pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn i32 SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
     selfhost_checked_argument_new SelfhostCheckedArgumentKind::I32Literal value start_index next_index value_type span
 
-//: selfhost_checked_argument_f32_literal: f32 literal argument を[作/つく]る
+//: selfhost_checked_argument_literal: [浮動小数点数/ふどうしょうすうてんすう]リテラルの[引数/ひきすう]を[構築/こうちく]する
 //:
-//: [目的/もくてき]:
-//: - source-backed checker が浮動小数 token を f32 の意味値へ解析した後、その値を checked payload として保存します。
-//: - Rust 実装の現行 surface では float literal は `f32` HIR literal へ下がるため、selfhost 側でもこの境界で f32 として固定します。
+//: [目的/もくてき]
+//: - 10 [進/しん][表記/ひょうき]から[得/え]た `f32` の[値/あたい]を `F32Literal` に[格納/かくのう]する。
 //:
-//: [契約/けいやく]:
-//: - caller は token kind が `FloatLiteral` で、現在の checkpoint が扱う 10 進浮動小数 spelling として解析済みであることを保証します。
-//: - `value_type` は `f32` 型と照合済みでなければなりません。`f64` defaulting や suffix 解決はこの constructor の責務ではありません。
-//: - `value` は raw lexeme ではなく semantic `f32` です。lowering が source text を再読して parse し直す設計へ戻してはいけません。
+//: [契約/けいやく]
+//: - [丸/まる]めを[含/ふく]む[数値/すうち][変換/へんかん]は[呼/よ]び[出/だ]し[側/がわ]で[行/おこな]う。
+//: - `value_type` は `f32` と[照合済/しょうごうず]みの[型/かた] ID である。
 //:
-//: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。
-pub fn selfhost_checked_argument_f32_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn f32 SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
+//: [計算量/けいさんりょう]
+//: - ソースを[再読/さいどく]せず、O(1) で[構築/こうちく]する。
+pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn f32 SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
     selfhost_checked_argument_new SelfhostCheckedArgumentKind::F32Literal value start_index next_index value_type span
 
-//: selfhost_checked_argument_char_literal: char literal argument を[作/つく]る
+//: selfhost_checked_argument_literal: [文字/もじ]リテラルの[引数/ひきすう]を[構築/こうちく]する
 //:
-//: [目的/もくてき]:
-//: - source-backed checker が char literal spelling を Unicode scalar value へ解析した後、その `char` 値を checked payload として保存します。
-//: - Rust 実装の現 checkpoint と同じく、後続 HIR lowering はこの `char` を i32-backed literal payload へ変換します。ただし、その変換は lowering 境界で明示的に行い、source text を再読しません。
+//: [目的/もくてき]
+//: - Unicode スカラー[値/ち] 1 [個/こ]を `CharLiteral` に[格納/かくのう]する。
 //:
-//: [契約/けいやく]:
-//: - caller は token kind が `CharLiteral` で、lexeme が 1 個の Unicode scalar value または対応済み char escape として解析済みであることを保証します。
-//: - `value_type` は `char` 型と照合済みでなければなりません。char の code point を `i32` 型の literal と混同してはいけません。
+//: [契約/けいやく]
+//: - エスケープの[復号/ふくごう]を[完了/かんりょう]した `char` を[渡/わた]す。[符号位置/ふごういち]を `i32` で[渡/わた]すと `I32Literal` が[選択/せんたく]される。
+//: - `value_type` は `char` と[照合済/しょうごうず]みの[型/かた] ID である。
 //:
-//: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。
-pub fn selfhost_checked_argument_char_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn char SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
+//: [計算量/けいさんりょう]
+//: - ソースを[再読/さいどく]せず、O(1) で[構築/こうちく]する。
+pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn char SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
     selfhost_checked_argument_new SelfhostCheckedArgumentKind::CharLiteral value start_index next_index value_type span
 
-//: selfhost_checked_argument_str_literal: string literal argument を[作/つく]る
+//: selfhost_checked_argument_literal: [文字列/もじれつ]リテラルの[引数/ひきすう]を[構築/こうちく]する
 //:
-//: [目的/もくてき]:
-//: - source-backed checker が string literal の token spelling から意味値を取り出した後、その値を checked payload として保存します。
-//: - checker が quote 除去と対応済み escape decode を完了した string literal だけを受け取り、raw quoted lexeme を HIR へ渡す退行を防ぎます。
+//: [目的/もくてき]
+//: - [引用符/いんようふ]を[除/のぞ]いてエスケープを[復号/ふくごう]した[文字列/もじれつ]を `StrLiteral` に[格納/かくのう]する。
 //:
-//: [契約/けいやく]:
-//: - `value` は引用符を含まず、対応済み escape を decode 済みの semantic string value です。`"a\\n"` の payload は raw spelling ではなく改行を含む文字列です。
-//: - caller は string literal では受理しない escape spelling や malformed escape を typed error として拒否してから、この constructor を呼びます。
+//: [契約/けいやく]
+//: - [不正/ふせい]なエスケープは[呼/よ]び[出/だ]し[側/がわ]で[拒否/きょひ]し、[復号後/ふくごうご]の[値/あたい]だけを[渡/わた]す。
+//: - `value_type` は `str` と[照合済/しょうごうず]みの[型/かた] ID である。
 //:
-//: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。string body の検査や slice は caller 側で完了しています。
-pub fn selfhost_checked_argument_str_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn str SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
+//: [計算量/けいさんりょう]
+//: - ソースを[再読/さいどく]せず、O(1) で[構築/こうちく]する。
+pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn str SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
     selfhost_checked_argument_new SelfhostCheckedArgumentKind::StrLiteral value start_index next_index value_type span
 
 //: selfhost_checked_argument_named_value: `NamedValue` argument を[作/つく]る

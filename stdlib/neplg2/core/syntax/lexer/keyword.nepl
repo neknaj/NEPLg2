@@ -1,198 +1,105 @@
 #indent 4
 
 //: # lexer/keyword
-//: identifier lexeme の keyword 分類を[定義/ていぎ]します。
+//: [識別子/しきべつし]の[範囲/はんい]を[元/もと]のソース[上/じょう]で[比較/ひかく]し、[予約語/よやくご]を[識別/しきべつ]する。
+//: [部分/ぶぶん][文字列/もじれつ]を[生成/せいせい]せず、トークンには[種類/しゅるい]と[範囲/はんい]だけを[記録/きろく]する。
 
 #import "core/str" as string
-#import "alloc/string/slice" as string_slice
 #import "core/math" as *
-#import "core/option" as *
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/syntax/lexer/byte" as *
 #import "neplg2/core/syntax/lexer/token_build" as *
 
-//: lex_keyword_match_key: keyword 候補の先頭 2 byte を scalar `match` 用の key にする
-//:
-//: [目的/もくてき]:
-//: - NEPLg2 の `match` は現時点で `str` pattern を直接扱わないため、identifier lexeme を i32 key に正規化します。
-//: - 呼び出し側は key の arm で候補を選んだあと、必ず `eq` で実文字列を検証してから分類します。
-//:
-//: [注意/ちゅうい]:
-//: - 先に byte length bucket で 2 byte 以上の候補に絞ってから呼びます。
-//: - key 値は lexer の内部実装です。同じ prefix の非 keyword は equality check で `None` に戻します。
-pub fn lex_keyword_match_key %fn str i32 \lexeme:
-    let first %i32 lex_byte_or_end lexeme 0
-    let second %i32 lex_byte_or_end lexeme 1
-    add mul first 256 second
+//: [候補/こうほ]と[半開区間/はんかいくかん] `[start, end)` の[全/すべ]てのバイトが[一致/いっち]したときだけ[予約語/よやくご]とする。
+fn keyword %fn str fn i32 fn i32 fn str fn TokenKind TokenKind \source\start\end\word\kind:
+    if string::range_eq source start end word kind TokenKind::Ident
 
-//: lex_keyword_kind_if_eq: key arm の keyword 候補を実文字列で検証する
-//:
-//: [目的/もくてき]:
-//: - key の衝突で別 identifier が同じ arm に入っても、`eq` が一致した場合だけ keyword として扱います。
-pub fn lex_keyword_kind_if_eq %fn str fn str fn TokenKind Option TokenKind \lexeme\expected\kind:
-    match string::eq lexeme expected:
-        true:
-            Option::Some kind
-        false:
-            Option::None
-
-//: lex_keyword_kind_len2: 2 byte keyword の分類
-//:
-//: [実装/じっそう]:
-//: - `lex_keyword_kind` で長さ 2 に絞った lexeme を、先頭 2 byte key の `match` で候補選択します。
-//: - arm body では必ず実文字列を検証し、prefix だけが同じ identifier は `None` にします。
-pub fn lex_keyword_kind_len2 %fn str Option TokenKind \lexeme:
-    match lex_keyword_match_key lexeme:
-        26222:
-            lex_keyword_kind_if_eq lexeme "fn" TokenKind::KwFn
-        26982:
-            lex_keyword_kind_if_eq lexeme "if" TokenKind::KwIf
-        25711:
-            lex_keyword_kind_if_eq lexeme "do" TokenKind::KwDo
-        _:
-            Option::None
-
-//: lex_keyword_kind_len3: 3 byte keyword の分類
-//:
-//: [実装/じっそう]:
-//: - `lex_keyword_kind` で長さ 3 に絞った lexeme を、先頭 2 byte key の `match` で候補選択します。
-//: - arm body では必ず実文字列を検証し、prefix だけが同じ identifier は `None` にします。
-pub fn lex_keyword_kind_len3 %fn str Option TokenKind \lexeme:
-    match lex_keyword_match_key lexeme:
-        27749:
-            lex_keyword_kind_if_eq lexeme "let" TokenKind::KwLet
-        28021:
-            lex_keyword_kind_if_eq lexeme "mut" TokenKind::KwMut
-        29541:
-            lex_keyword_kind_if_eq lexeme "set" TokenKind::KwSet
-        26223:
-            lex_keyword_kind_if_eq lexeme "for" TokenKind::KwFor
-        28789:
-            lex_keyword_kind_if_eq lexeme "pub" TokenKind::KwPub
-        _:
-            Option::None
-
-//: lex_keyword_kind_len4: 4 byte keyword の分類
-//:
-//: [実装/じっそう]:
-//: - `lex_keyword_kind` で長さ 4 に絞った lexeme を、先頭 2 byte key の `match` で候補選択します。
-//: - `else` と `enum`、`then` と `true` のような同じ長さの prefix 近接候補も、実文字列検証で最終判定します。
-//: - `unit` は NEPLg2.1 の unit 型・unit 値、`void` は 0 引数関数 marker を表す keyword であり、どちらも通常 identifier としては扱いません。
-pub fn lex_keyword_kind_len4 %fn str Option TokenKind \lexeme:
-    match lex_keyword_match_key lexeme:
-        25455:
-            lex_keyword_kind_if_eq lexeme "cond" TokenKind::KwCond
-        29800:
-            lex_keyword_kind_if_eq lexeme "then" TokenKind::KwThen
-        25964:
-            lex_keyword_kind_if_eq lexeme "else" TokenKind::KwElse
-        25966:
-            lex_keyword_kind_if_eq lexeme "enum" TokenKind::KwEnum
-        26989:
-            lex_keyword_kind_if_eq lexeme "impl" TokenKind::KwImpl
-        29810:
-            lex_keyword_kind_if_eq lexeme "true" TokenKind::BoolLiteral
-        30062:
-            lex_keyword_kind_if_eq lexeme "unit" TokenKind::UnitLiteral
-        30319:
-            lex_keyword_kind_if_eq lexeme "void" TokenKind::VoidMarker
-        _:
-            Option::None
-
-//: lex_keyword_kind_len5: 5 byte keyword の分類
-//:
-//: [実装/じっそう]:
-//: - `lex_keyword_kind` で長さ 5 に絞った lexeme を、先頭 2 byte key の `match` で候補選択します。
-//: - arm body では必ず実文字列を検証し、prefix だけが同じ identifier は `None` にします。
-pub fn lex_keyword_kind_len5 %fn str Option TokenKind \lexeme:
-    match lex_keyword_match_key lexeme:
-        30568:
-            lex_keyword_kind_if_eq lexeme "while" TokenKind::KwWhile
-        28001:
-            lex_keyword_kind_if_eq lexeme "match" TokenKind::KwMatch
-        25196:
-            lex_keyword_kind_if_eq lexeme "block" TokenKind::KwBlock
-        21621:
-            lex_keyword_kind_if_eq lexeme "Tuple" TokenKind::KwTuple
-        28012:
-            lex_keyword_kind_if_eq lexeme "mlstr" TokenKind::KwMlstr
-        29810:
-            lex_keyword_kind_if_eq lexeme "trait" TokenKind::KwTrait
-        26209:
-            lex_keyword_kind_if_eq lexeme "false" TokenKind::BoolLiteral
-        _:
-            Option::None
-
-//: lex_keyword_kind_len6: 6 byte keyword の分類
-//:
-//: [実装/じっそう]:
-//: - `lex_keyword_kind` で長さ 6 に絞った lexeme を、先頭 2 byte key の `match` で候補選択します。
-//: - `struct` のような長さ 6 の keyword を key arm 単位で実文字列検証します。
-pub fn lex_keyword_kind_len6 %fn str Option TokenKind \lexeme:
-    match lex_keyword_match_key lexeme:
-        29556:
-            lex_keyword_kind_if_eq lexeme "struct" TokenKind::KwStruct
-        _:
-            Option::None
-
-//: lex_keyword_kind_len8: 8 byte keyword の分類
-//:
-//: [実装/じっそう]:
-//: - `lex_keyword_kind` で長さ 8 に絞った lexeme を、先頭 2 byte key の `match` で候補選択します。
-//: - 現在は `noshadow` のみですが、他の 8 byte keyword を追加する場合も arm 単位で増やします。
-pub fn lex_keyword_kind_len8 %fn str Option TokenKind \lexeme:
-    match lex_keyword_match_key lexeme:
-        28271:
-            lex_keyword_kind_if_eq lexeme "noshadow" TokenKind::KwNoShadow
-        _:
-            Option::None
-
-//: lex_keyword_kind: identifier lexeme が keyword なら token kind を[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - 固定 keyword table を `match` の arm として表し、追加や削除を table 単位でレビューしやすくします。
-//:
-//: [実装/じっそう]:
-//: - まず byte length で候補を絞り、各 bucket で `lex_keyword_match_key` による scalar `match` を行います。
-//: - 各 arm で `lex_keyword_kind_if_eq` により key 衝突を除外します。
-//:
-//: [計算量/けいさんりょう]:
-//: - lexeme 長を n として O(n) 時間、追加領域は O(1) です。
-pub fn lex_keyword_kind %fn str Option TokenKind \lexeme:
-    match string::len lexeme:
+//: [識別子/しきべつし]の[長/なが]さと[先頭/せんとう]の 1〜2 バイトから[候補/こうほ]を 1 [個/こ]に[絞/しぼ]る。
+//: [予約語/よやくご]は[最長/さいちょう] 8 バイトである。[走査/そうさ][後/ご]の[判定/はんてい][時間/じかん]と[追加/ついか][領域/りょういき]は O(1) である。
+fn lex_keyword_kind %fn str fn i32 fn i32 TokenKind \source\start\end:
+    match sub end start:
         2:
-            lex_keyword_kind_len2 lexeme
+            match lex_byte_or_end source start:
+                'd':
+                    keyword source start end "do" TokenKind::KwDo
+                'f':
+                    keyword source start end "fn" TokenKind::KwFn
+                'i':
+                    keyword source start end "if" TokenKind::KwIf
+                _:
+                    TokenKind::Ident
         3:
-            lex_keyword_kind_len3 lexeme
+            match lex_byte_or_end source start:
+                'f':
+                    keyword source start end "for" TokenKind::KwFor
+                'l':
+                    keyword source start end "let" TokenKind::KwLet
+                'm':
+                    keyword source start end "mut" TokenKind::KwMut
+                'p':
+                    keyword source start end "pub" TokenKind::KwPub
+                's':
+                    keyword source start end "set" TokenKind::KwSet
+                _:
+                    TokenKind::Ident
         4:
-            lex_keyword_kind_len4 lexeme
+            match lex_byte_or_end source start:
+                'c':
+                    keyword source start end "cond" TokenKind::KwCond
+                'e':
+                    match lex_byte_or_end source add start 1:
+                        'l':
+                            keyword source start end "else" TokenKind::KwElse
+                        'n':
+                            keyword source start end "enum" TokenKind::KwEnum
+                        _:
+                            TokenKind::Ident
+                'i':
+                    keyword source start end "impl" TokenKind::KwImpl
+                't':
+                    match lex_byte_or_end source add start 1:
+                        'h':
+                            keyword source start end "then" TokenKind::KwThen
+                        'r':
+                            keyword source start end "true" TokenKind::BoolLiteral
+                        _:
+                            TokenKind::Ident
+                'u':
+                    keyword source start end "unit" TokenKind::UnitLiteral
+                'v':
+                    keyword source start end "void" TokenKind::VoidMarker
+                _:
+                    TokenKind::Ident
         5:
-            lex_keyword_kind_len5 lexeme
+            match lex_byte_or_end source start:
+                'T':
+                    keyword source start end "Tuple" TokenKind::KwTuple
+                'b':
+                    keyword source start end "block" TokenKind::KwBlock
+                'f':
+                    keyword source start end "false" TokenKind::BoolLiteral
+                'm':
+                    match lex_byte_or_end source add start 1:
+                        'a':
+                            keyword source start end "match" TokenKind::KwMatch
+                        'l':
+                            keyword source start end "mlstr" TokenKind::KwMlstr
+                        _:
+                            TokenKind::Ident
+                't':
+                    keyword source start end "trait" TokenKind::KwTrait
+                'w':
+                    keyword source start end "while" TokenKind::KwWhile
+                _:
+                    TokenKind::Ident
         6:
-            lex_keyword_kind_len6 lexeme
+            keyword source start end "struct" TokenKind::KwStruct
         8:
-            lex_keyword_kind_len8 lexeme
+            keyword source start end "noshadow" TokenKind::KwNoShadow
         _:
-            Option::None
-
-//: lex_consume_temp_str: lexer 内部の一時 str owner を終端する
-//:
-//: [目的/もくてき]:
-//: - keyword 判定用に切り出した一時文字列を `SelfhostToken` へ保存しないため、判定後に所有境界を閉じます。
-pub fn lex_consume_temp_str %fn str unit \s:
-    string::len s
-    unit
-
-//: lex_ident_or_keyword_token: identifier 範囲を keyword なら keyword token へ分類する
-//:
-//: [目的/もくてき]:
-//: - keyword 判定には一時 `str` を使いますが、token buffer には owner を持たない range-only token だけを保存します。
-pub fn lex_ident_or_keyword_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\file_id\start\end:
-    let lexeme %str string_slice::str_slice source start end
-    let kind %TokenKind match lex_keyword_kind lexeme:
-        Option::Some keyword:
-            keyword
-        Option::None:
             TokenKind::Ident
-    lex_consume_temp_str lexeme;
-    lex_token_slice kind source file_id start end
+
+//: [字句/じく][解析/かいせき]で[確定/かくてい]した[範囲/はんい]から[識別子/しきべつし]または[予約語/よやくご]のトークンを[作成/さくせい]する。
+pub fn lex_ident_or_keyword_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\file_id\start\end:
+    let kind lex_keyword_kind source start end
+    selfhost_token_new kind file_id start end

@@ -105,18 +105,18 @@ assertEnumVariants(lexer, "SelfhostLexerDirectiveKind", directiveVariants);
 
 assert.doesNotMatch(
     lexer,
-    /\bfn\s+lex_token_pending_raw_mode\s+<\(SelfhostToken\)->i32>/,
+    /\bfn\s+lex_token_pending_raw_mode\s+%fn\s+SelfhostToken\s+i32\b/,
     "raw block pending mode must not be encoded as i32",
 );
-assert.doesNotMatch(lexer, /\bfn\s+lex_raw_kind\s+<\(i32\)->TokenKind>/, "raw mode kind mapping must be typed");
+assert.doesNotMatch(lexer, /\bfn\s+lex_raw_kind\s+%fn\s+i32\s+TokenKind\b/, "raw mode kind mapping must be typed");
 assert.doesNotMatch(
     lexer,
-    /\bfn\s+lex_raw_token\s+<\(str,i32,i32,i32,i32\)->SelfhostToken>/,
+    /\bfn\s+lex_raw_token\s+%fn\s+str(?:\s+fn\s+i32){4}\s+SelfhostToken\b/,
     "raw token construction must accept SelfhostLexerRawMode",
 );
 assert.doesNotMatch(lexer, /\bgt\s+(?:raw_mode|pending_raw_mode)\s+0\b/, "raw mode activity must not use numeric comparison");
-assert.doesNotMatch(lexer, /\blet\s+token_pending\s+<i32>/, "token pending raw mode must be typed");
-assert.doesNotMatch(lexer, /\blet\s+next_pending\s+<i32>/, "next pending raw mode must be typed");
+assert.doesNotMatch(lexer, /\blet\s+token_pending\s+%i32\b/, "token pending raw mode must be typed");
+assert.doesNotMatch(lexer, /\blet\s+next_pending\s+%i32\b/, "next pending raw mode must be typed");
 assert.doesNotMatch(
     lexer,
     /\blex_all_loop\b[^\n]*\b(?:raw_mode|pending_raw_mode)\b[^\n]*\s0\s*$/,
@@ -124,15 +124,14 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(
     lexerCode,
-    /\bfield::get\s+stack\s+"data"\b|\bget\s+stack\s+"data"\b/,
+    /\bfield::get\s+stack\s+"data"|\bget\s+stack\s+"data"/,
     "self-host lexer must not read Vec.data directly; use Vec owner APIs instead",
 );
 
-const stackDropTop = functionBlock(lexer, "lex_stack_drop_top");
 assert.match(
-    stackDropTop,
+    lexerCode,
     /\bdrop_last\s+stack\b/,
-    "lex_stack_drop_top must drop the indent stack top through the public Vec owner API",
+    "the indentation loop must drop the last stack entry through the public Vec owner API",
 );
 
 assertFunctionCoversEnum(lexer, "lex_raw_mode_is_active", "SelfhostLexerRawMode", rawModeVariants);

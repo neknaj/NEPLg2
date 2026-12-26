@@ -1,7 +1,7 @@
-#indent 4
-
 //: # lexer/tokenize
-//: token stream 全体の構築と offside loop を[定義/ていぎ]します。
+//: [行頭/ぎょうとう]でインデントを[比較/ひかく]し、[字句/じく]と[同/おな]じトークン[列/れつ]に `Indent` と `Dedent` を[挿入/そうにゅう]する。
+//: [空行/くうぎょう]やコメントだけの[行/ぎょう]はインデントを[変更/へんこう]しない。
+#indent 4
 
 #import "alloc/collections/vec" as *
 #import "core/str" as string
@@ -12,14 +12,13 @@
 #import "neplg2/core/infra/diag" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/syntax/token" as *
+#import "neplg2/core/syntax/lexer/byte" as *
 #import "neplg2/core/syntax/lexer/diagnostic" as *
-#import "neplg2/core/syntax/lexer/error" as *
 #import "neplg2/core/syntax/lexer/indent" as *
 #import "neplg2/core/syntax/lexer/next" as *
 #import "neplg2/core/syntax/lexer/raw_mode" as *
-#import "neplg2/core/syntax/lexer/token_build" as *
 
-//: lex_push: token を token buffer へ[追加/ついか]する
+//: トークンを[列/れつ]に[追加/ついか]する。[確保/かくほ][失敗/しっぱい][時/じ]は[列/れつ]を[解放/かいほう]し、[追加/ついか]できなかったトークンの[範囲/はんい]を[診断/しんだん]に[記録/きろく]する。
 pub fn lex_push %impure fn Vec SelfhostToken impure fn SelfhostToken Result Vec SelfhostToken LexDiagnostic \tokens\token:
     match push tokens token:
         Result::Ok out:
@@ -30,70 +29,124 @@ pub fn lex_push %impure fn Vec SelfhostToken impure fn SelfhostToken Result Vec 
             let span %SelfhostSourceSpan field::get token "span"
             Result::Err lex_diag_new SelfhostLexerDiagnosticCode::OutOfMemory span "lexer token buffer allocation failed"
 
-//: lex_push_structural: `Indent` / `Dedent` / EOF などの structural token を[追加/ついか]する
-pub fn lex_push_structural %impure fn Vec SelfhostToken impure fn TokenKind impure fn i32 impure fn i32 Result Vec SelfhostToken LexDiagnostic \tokens\kind\file_id\offset:
-    lex_push tokens lex_structural_token kind file_id offset
+//: `Indent`、`Dedent`、`Eof` など、[長/なが]さ 0 のトークンを[指定/してい]した[位置/いち]に[追加/ついか]する。
+pub fn lex_push %impure fn Vec SelfhostToken impure fn TokenKind impure fn i32 impure fn i32 Result Vec SelfhostToken LexDiagnostic \tokens\kind\file_id\offset:
+    tokens |> lex_push selfhost_token_new kind source_span_empty_unchecked file_id offset
+
+//: [次/つぎ]の[処理/しょり][位置/いち]とトークン[列/れつ]、インデントのスタックを[保持/ほじ]する。
+//: [行頭/ぎょうとう]の[検査/けんさ]と[字句/じく]の[取得/しゅとく]を[分/わ]け、[各行/かくぎょう]のインデントを 1 [回/かい]だけ[検査/けんさ]する。
+struct LexCursor:
+    idx %i32
+    tokens %Vec SelfhostToken
+    stack %Vec i32
+    indent_unit %i32
+    at_line_start %bool
+    line_checked %bool
+    raw_mode %SelfhostLexerRawMode
+    raw_base %i32
+    pending_raw_mode %SelfhostLexerRawMode
 
 //: lex_fail_indent: indent stack と token buffer を[解放/かいほう]して indent diagnostic を[返/かえ]す
-pub fn lex_fail_indent %impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn i32 impure fn str Result Vec SelfhostToken LexDiagnostic \tokens\stack\file_id\offset\message:
+fn lex_fail_indent %impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn i32 impure fn str Result LexCursor LexDiagnostic \tokens\stack\file_id\offset\message:
     free tokens
     free stack
     Result::Err lex_diag_new SelfhostLexerDiagnosticCode::IndentLevelMismatch source_span_empty_unchecked file_id offset message
 
 
-//: lex_finish_eof: EOF 前に残った indent level を Dedent で[閉/と]じる
-pub fn lex_finish_eof %impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn i32 Result Vec SelfhostToken LexDiagnostic \tokens\stack\file_id\offset:
-    let stack_len %i32 len &stack
-    if:
-        gt stack_len 1
-        then:
-            let next_stack %Vec i32 lex_stack_drop_top stack
-            match lex_push_structural tokens TokenKind::Dedent file_id offset:
-                Result::Ok out:
-                    lex_finish_eof out next_stack file_id offset
+//: [閉/と]じた[階層/かいそう]ごとに `Dedent` を 1 [個/こ][追加/ついか]する。[確保/かくほ][失敗/しっぱい][時/じ]は[直/ただ]ちに[終了/しゅうりょう]する。
+fn lex_dedents %impure fn Vec SelfhostToken impure fn i32 impure fn i32 impure fn i32 Result Vec SelfhostToken LexDiagnostic \tokens\file_id\offset\dedents:
+    let mut current %Result Vec SelfhostToken LexDiagnostic Result::Ok tokens
+    let mut remaining dedents
+    while gt remaining 0:
+        do:
+            set current match current:
                 Result::Err diag:
-                    free next_stack
+                    set remaining 0
                     Result::Err diag
-        else:
-            free stack
-            lex_push_structural tokens TokenKind::Eof file_id offset
+                Result::Ok out:
+                    set remaining sub remaining 1
+                    lex_push out TokenKind::Dedent file_id offset
+    current
 
-//: lex_dedent_to: current line の indent level に合うまで Dedent を[生成/せいせい]する
-pub fn lex_dedent_to %impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn i32 impure fn bool impure fn SelfhostLexerRawMode impure fn i32 impure fn SelfhostLexerRawMode Result Vec SelfhostToken LexDiagnostic \source\n\file_id\idx\tokens\stack\indent_unit\target_width\at_line_start\raw_mode\raw_base\pending_raw_mode:
-    match lex_stack_top_result &stack file_id idx:
+//: EOF で[残/のこ]りの[階層/かいそう]を[閉/と]じる。スタック[先頭/せんとう]の[幅/はば] 0 は[階層数/かいそうすう]から[除/のぞ]く。
+fn lex_finish_eof %impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn i32 Result Vec SelfhostToken LexDiagnostic \tokens\stack\file_id\offset:
+    let dedents sub (len &stack) 1
+    free stack
+    match lex_dedents tokens file_id offset dedents:
+        Result::Err diag:
+            Result::Err diag
+        Result::Ok out:
+            lex_push out TokenKind::Eof file_id offset
+
+//: [行頭/ぎょうとう]の[幅/はば]と[一致/いっち]する[階層/かいそう]までスタックを[戻/もど]す。
+//: [該当/がいとう]する[階層/かいそう]がなければ、[行頭/ぎょうとう]を[位置/いち]とする[診断/しんだん]を[返/かえ]す。
+fn lex_dedent_to %impure fn i32 impure fn i32 impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn i32 Result LexCursor LexDiagnostic \file_id\idx\tokens\initial\indent_unit\target_width:
+    let mut stack initial
+    let mut top lex_stack_top_result &stack file_id idx
+    let mut dedents 0
+    let mut scanning true
+    while scanning:
+        do:
+            set top match top:
+                Result::Err diag:
+                    set scanning false
+                    Result::Err diag
+                Result::Ok width:
+                    if:
+                        gt width target_width
+                        then:
+                            set stack drop_last stack
+                            set dedents add dedents 1
+                            lex_stack_top_result &stack file_id idx
+                        else:
+                            set scanning false
+                            Result::Ok width
+    match top:
         Result::Err diag:
             free tokens
             free stack
             Result::Err diag
-        Result::Ok current:
+        Result::Ok width:
             if:
-                eq current target_width
+                eq width target_width
                 then:
-                    lex_all_loop source n file_id idx tokens stack indent_unit at_line_start true raw_mode raw_base pending_raw_mode
+                    match lex_dedents tokens file_id idx dedents:
+                        Result::Ok out:
+                            Result::Ok LexCursor idx out stack indent_unit true true SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
+                        Result::Err diag:
+                            free stack
+                            Result::Err diag
                 else:
-                    if:
-                        lt current target_width
-                        then:
-                            lex_fail_indent tokens stack file_id idx "indentation level does not match any previous indent"
-                        else:
-                            let next_stack %Vec i32 lex_stack_drop_top stack
-                            match lex_push_structural tokens TokenKind::Dedent file_id idx:
-                                Result::Ok out:
-                                    lex_dedent_to source n file_id idx out next_stack indent_unit target_width at_line_start raw_mode raw_base pending_raw_mode
-                                Result::Err diag:
-                                    free next_stack
-                                    Result::Err diag
+                    lex_fail_indent tokens stack file_id idx "indentation level does not match any previous indent"
+
+//: [新/あたら]しいインデントの[幅/はば]をスタックに[保存/ほぞん]し、[行頭/ぎょうとう]に `Indent` を[追加/ついか]する。
+//: raw block の[内部/ないぶ]では[基準/きじゅん][幅/はば]を[超/こ]える[空白/くうはく]を[本文/ほんぶん]に[含/ふく]める。
+fn lex_enter_indent %impure fn i32 impure fn i32 impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn i32 impure fn SelfhostLexerRawMode Result LexCursor LexDiagnostic \file_id\idx\tokens\stack\indent_unit\width\mode:
+    match push stack width:
+        Result::Ok next_stack:
+            match lex_push tokens TokenKind::Indent file_id idx:
+                Result::Ok out:
+                    let base if lex_raw_mode_is_active mode width 0
+                    Result::Ok LexCursor idx out next_stack indent_unit true true mode base SelfhostLexerRawMode::None
+                Result::Err diag:
+                    free next_stack
+                    Result::Err diag
+        Result::Err e:
+            let returned_stack %Vec i32 vec_push_error_vec e
+            free returned_stack
+            free tokens
+            Result::Err lex_diag_new SelfhostLexerDiagnosticCode::OutOfMemory source_span_empty_unchecked file_id idx "lexer indent stack allocation failed"
 
 //: lex_line_start: 行頭の offside rule と raw block state を[処理/しょり]する
-pub fn lex_line_start %impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn SelfhostLexerRawMode impure fn i32 impure fn SelfhostLexerRawMode Result Vec SelfhostToken LexDiagnostic \source\n\file_id\idx\tokens\stack\indent_unit\raw_mode\raw_base\pending_raw_mode:
-    let content_start %i32 lex_line_content_start source n idx
+fn lex_line_start %impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn SelfhostLexerRawMode impure fn i32 impure fn SelfhostLexerRawMode Result LexCursor LexDiagnostic \source\n\file_id\idx\tokens\stack\indent_unit\raw_mode\raw_base\pending_raw_mode:
+    let content_start %i32 lex_skip_horizontal source n idx
     if:
         lex_line_is_blank_or_comment source n content_start
         then:
             let next lex_after_newline source n lex_line_end source n idx
-            lex_all_loop source n file_id next tokens stack indent_unit true false raw_mode raw_base pending_raw_mode
+            Result::Ok LexCursor next tokens stack indent_unit true false raw_mode raw_base pending_raw_mode
         else:
-            let indent_width %i32 lex_line_indent_width source n idx indent_unit 0
+            let indent_width %i32 lex_line_indent_width source idx content_start indent_unit
             let next_indent_unit %i32 lex_indent_directive_unit source n content_start indent_unit
             match lex_stack_top_result &stack file_id idx:
                 Result::Err diag:
@@ -110,19 +163,7 @@ pub fn lex_line_start %impure fn str impure fn i32 impure fn i32 impure fn i32 i
                                     lex_fail_indent tokens stack file_id idx "expected indented raw block"
                                 else:
                                     let expected_base %i32 add current indent_unit
-                                    match push stack expected_base:
-                                        Result::Ok next_stack:
-                                            match lex_push_structural tokens TokenKind::Indent file_id idx:
-                                                Result::Ok out:
-                                                    lex_all_loop source n file_id idx out next_stack next_indent_unit true true pending_raw_mode expected_base SelfhostLexerRawMode::None
-                                                Result::Err diag:
-                                                    free next_stack
-                                                    Result::Err diag
-                                        Result::Err e:
-                                            let returned_stack %Vec i32 vec_push_error_vec e
-                                            free returned_stack
-                                            free tokens
-                                            Result::Err lex_diag_new SelfhostLexerDiagnosticCode::OutOfMemory source_span_empty_unchecked file_id idx "lexer indent stack allocation failed"
+                                    lex_enter_indent file_id idx tokens stack next_indent_unit expected_base pending_raw_mode
                         else:
                             if:
                                 lex_raw_mode_is_active raw_mode
@@ -130,9 +171,9 @@ pub fn lex_line_start %impure fn str impure fn i32 impure fn i32 impure fn i32 i
                                     if:
                                         lt indent_width raw_base
                                         then:
-                                            lex_dedent_to source n file_id idx tokens stack next_indent_unit indent_width true SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
+                                            lex_dedent_to file_id idx tokens stack next_indent_unit indent_width
                                         else:
-                                            lex_all_loop source n file_id idx tokens stack next_indent_unit true true raw_mode raw_base SelfhostLexerRawMode::None
+                                            Result::Ok LexCursor idx tokens stack next_indent_unit true true raw_mode raw_base SelfhostLexerRawMode::None
                                 else:
                                     if:
                                         gt indent_width current
@@ -140,83 +181,99 @@ pub fn lex_line_start %impure fn str impure fn i32 impure fn i32 impure fn i32 i
                                             if:
                                                 lex_indent_aligned indent_width next_indent_unit
                                                 then:
-                                                    match push stack indent_width:
-                                                        Result::Ok next_stack:
-                                                            match lex_push_structural tokens TokenKind::Indent file_id idx:
-                                                                Result::Ok out:
-                                                                    lex_all_loop source n file_id idx out next_stack next_indent_unit true true SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
-                                                                Result::Err diag:
-                                                                    free next_stack
-                                                                    Result::Err diag
-                                                        Result::Err e:
-                                                            let returned_stack %Vec i32 vec_push_error_vec e
-                                                            free returned_stack
-                                                            free tokens
-                                                            Result::Err lex_diag_new SelfhostLexerDiagnosticCode::OutOfMemory source_span_empty_unchecked file_id idx "lexer indent stack allocation failed"
+                                                    lex_enter_indent file_id idx tokens stack next_indent_unit indent_width SelfhostLexerRawMode::None
                                                 else:
                                                     lex_fail_indent tokens stack file_id idx "indentation is not aligned to #indent width"
                                         else:
                                             if:
                                                 lt indent_width current
                                                 then:
-                                                    lex_dedent_to source n file_id idx tokens stack next_indent_unit indent_width true SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
+                                                    lex_dedent_to file_id idx tokens stack next_indent_unit indent_width
                                                 else:
-                                                    lex_all_loop source n file_id idx tokens stack next_indent_unit true true SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
+                                                    Result::Ok LexCursor idx tokens stack next_indent_unit true true SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
 
-//: lex_all_loop: EOF まで token を[集/あつ]め、offside structural token を[挿入/そうにゅう]する
-pub fn lex_all_loop %impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn bool impure fn bool impure fn SelfhostLexerRawMode impure fn i32 impure fn SelfhostLexerRawMode Result Vec SelfhostToken LexDiagnostic \source\n\file_id\idx\tokens\stack\indent_unit\at_line_start\line_checked\raw_mode\raw_base\pending_raw_mode:
+//: 1 [回/かい]の[反復/はんぷく]で[行頭/ぎょうとう]を[検査/けんさ]するか、トークンを 1 [個/こ][追加/ついか]する。
+fn lex_step %impure fn str impure fn i32 impure fn i32 impure fn LexCursor Result LexCursor LexDiagnostic \source\n\file_id\cursor:
+    let idx cursor.idx
+    let indent_unit cursor.indent_unit
+    let at_line_start cursor.at_line_start
+    let line_checked cursor.line_checked
+    let raw_mode cursor.raw_mode
+    let raw_base cursor.raw_base
+    let pending_raw_mode cursor.pending_raw_mode
+    let tokens cursor.tokens
+    let stack cursor.stack
     if:
-        and at_line_start ge idx n
+        and at_line_start not line_checked
         then:
-            lex_finish_eof tokens stack file_id idx
+            lex_line_start source n file_id idx tokens stack indent_unit raw_mode raw_base pending_raw_mode
         else:
             if:
-                and at_line_start not line_checked
+                and at_line_start lex_raw_mode_is_active raw_mode
                 then:
-                    lex_line_start source n file_id idx tokens stack indent_unit raw_mode raw_base pending_raw_mode
+                    let raw_token %SelfhostToken lex_raw_token source n file_id idx raw_mode
+                    match lex_push tokens raw_token:
+                        Result::Ok out:
+                            Result::Ok LexCursor selfhost_token_end raw_token out stack indent_unit false true raw_mode raw_base pending_raw_mode
+                        Result::Err diag:
+                            free stack
+                            Result::Err diag
                 else:
-                    if:
-                        and at_line_start lex_raw_mode_is_active raw_mode
-                        then:
-                            let raw_token %SelfhostToken lex_raw_token source n file_id idx raw_mode
-                            match lex_push tokens raw_token:
-                                Result::Ok out:
-                                    lex_all_loop source n file_id selfhost_token_end raw_token out stack indent_unit false true raw_mode raw_base pending_raw_mode
-                                Result::Err diag:
-                                    free stack
-                                    Result::Err diag
-                        else:
-                            let token %SelfhostToken lex_next source n file_id idx
+                    match lex_next source n file_id idx:
+                        Result::Err diag:
+                            free tokens
+                            free stack
+                            Result::Err diag
+                        Result::Ok token:
                             if:
-                                selfhost_token_is_error token
+                                selfhost_token_is_eof token
                                 then:
-                                    free tokens
-                                    free stack
-                                    Result::Err lex_error_for_token token
+                                    match lex_push tokens TokenKind::Newline file_id lex_newline_start source n:
+                                        Result::Ok out:
+                                            Result::Ok LexCursor n out stack indent_unit true false raw_mode raw_base pending_raw_mode
+                                        Result::Err diag:
+                                            free stack
+                                            Result::Err diag
                                 else:
-                                    if:
-                                        selfhost_token_is_eof token
-                                        then:
-                                            match lex_push_structural tokens TokenKind::Newline file_id lex_newline_start source n:
-                                                Result::Ok out:
-                                                    lex_finish_eof out stack file_id n
-                                                Result::Err diag:
-                                                    free stack
-                                                    Result::Err diag
-                                        else:
-                                            match lex_push tokens token:
-                                                Result::Ok out:
-                                                    let token_pending %SelfhostLexerRawMode lex_token_pending_raw_mode token
-                                                    let next_pending %SelfhostLexerRawMode if lex_raw_mode_is_active token_pending token_pending pending_raw_mode
-                                                    if:
-                                                        selfhost_token_is_newline token
-                                                        then:
-                                                            lex_all_loop source n file_id lex_after_newline source n selfhost_token_end token out stack indent_unit true false raw_mode raw_base next_pending
-                                                        else:
-                                                            lex_all_loop source n file_id selfhost_token_end token out stack indent_unit false false raw_mode raw_base next_pending
-                                                Result::Err diag:
-                                                    free stack
-                                                    Result::Err diag
+                                    match lex_push tokens token:
+                                        Result::Ok out:
+                                            let token_pending %SelfhostLexerRawMode lex_token_pending_raw_mode token
+                                            let next_pending %SelfhostLexerRawMode if lex_raw_mode_is_active token_pending token_pending pending_raw_mode
+                                            if:
+                                                selfhost_token_is_newline token
+                                                then:
+                                                    Result::Ok LexCursor lex_after_newline source n selfhost_token_end token out stack indent_unit true false raw_mode raw_base next_pending
+                                                else:
+                                                    Result::Ok LexCursor selfhost_token_end token out stack indent_unit false false raw_mode raw_base next_pending
+                                        Result::Err diag:
+                                            free stack
+                                            Result::Err diag
+
+//: [入力/にゅうりょく]の[長/なが]さやトークン[数/すう]に[依存/いぞん]せず、[呼/よ]び[出/だ]しの[深/ふか]さを[一定/いってい]に[保/たも]つ。
+//: [最終行/さいしゅうぎょう]に LF がない[場合/ばあい]も `Newline` を[挿入/そうにゅう]してから[終了/しゅうりょう]する。
+fn lex_all_loop %impure fn str impure fn i32 impure fn Vec SelfhostToken impure fn Vec i32 Result Vec SelfhostToken LexDiagnostic \source\file_id\tokens\stack:
+    let n string::len source
+    let mut current %Result LexCursor LexDiagnostic Result::Ok LexCursor 0 tokens stack 4 true false SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
+    let mut running true
+    while running:
+        do:
+            set current match current:
+                Result::Err diag:
+                    set running false
+                    Result::Err diag
+                Result::Ok cursor:
+                    if:
+                        and cursor.at_line_start ge cursor.idx n
+                        then:
+                            set running false
+                            Result::Ok cursor
+                        else:
+                            lex_step source n file_id cursor
+    match current:
+        Result::Err diag:
+            Result::Err diag
+        Result::Ok cursor:
+            lex_finish_eof cursor.tokens cursor.stack file_id n
 
 //: lex_all_with_file_id: source text 全体を指定 file_id の token stream へ[変換/へんかん]する
 //:
@@ -231,7 +288,7 @@ pub fn lex_all_with_file_id %impure fn str impure fn i32 Result Vec SelfhostToke
                 Result::Ok stack0:
                     match push stack0 0:
                         Result::Ok stack:
-                            lex_all_loop source string::len source file_id 0 tokens stack 4 true false SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
+                            lex_all_loop source file_id tokens stack
                         Result::Err e:
                             let returned_stack %Vec i32 vec_push_error_vec e
                             free returned_stack

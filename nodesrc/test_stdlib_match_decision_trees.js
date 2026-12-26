@@ -115,50 +115,22 @@ assertHasLiteralMatch({
 assertLiteralMatch({
     file: 'stdlib/neplg2/core/syntax/lexer/keyword.nepl',
     name: 'lex_keyword_kind',
-    scrutinee: 'string::len lexeme',
+    scrutinee: 'sub end start',
     literals: [2, 3, 4, 5, 6, 8],
 });
 
-assertScalarKeyMatch({
+assertLiteralMatch({
     file: 'stdlib/neplg2/core/syntax/lexer/keyword.nepl',
-    name: 'lex_keyword_kind_len2',
-    scrutinee: /\bmatch\s+lex_keyword_match_key\s+lexeme:/,
-    literals: [26222, 26982, 25711],
+    name: 'lex_keyword_kind',
+    scrutinee: 'lex_byte_or_end source start',
+    literals: ["'d'", "'f'", "'i'", "'l'", "'m'", "'p'", "'s'", "'c'", "'e'", "'t'", "'u'", "'v'", "'T'", "'b'", "'w'"],
 });
 
-assertScalarKeyMatch({
+assertLiteralMatch({
     file: 'stdlib/neplg2/core/syntax/lexer/keyword.nepl',
-    name: 'lex_keyword_kind_len3',
-    scrutinee: /\bmatch\s+lex_keyword_match_key\s+lexeme:/,
-    literals: [27749, 28021, 29541, 26223, 28789],
-});
-
-assertScalarKeyMatch({
-    file: 'stdlib/neplg2/core/syntax/lexer/keyword.nepl',
-    name: 'lex_keyword_kind_len4',
-    scrutinee: /\bmatch\s+lex_keyword_match_key\s+lexeme:/,
-    literals: [25455, 29800, 25964, 25966, 26989, 29810],
-});
-
-assertScalarKeyMatch({
-    file: 'stdlib/neplg2/core/syntax/lexer/keyword.nepl',
-    name: 'lex_keyword_kind_len5',
-    scrutinee: /\bmatch\s+lex_keyword_match_key\s+lexeme:/,
-    literals: [30568, 28001, 25196, 21621, 28012, 29810, 26209],
-});
-
-assertScalarKeyMatch({
-    file: 'stdlib/neplg2/core/syntax/lexer/keyword.nepl',
-    name: 'lex_keyword_kind_len6',
-    scrutinee: /\bmatch\s+lex_keyword_match_key\s+lexeme:/,
-    literals: [29556],
-});
-
-assertScalarKeyMatch({
-    file: 'stdlib/neplg2/core/syntax/lexer/keyword.nepl',
-    name: 'lex_keyword_kind_len8',
-    scrutinee: /\bmatch\s+lex_keyword_match_key\s+lexeme:/,
-    literals: [28271],
+    name: 'lex_keyword_kind',
+    scrutinee: 'lex_byte_or_end source add start 1',
+    literals: ["'l'", "'n'", "'h'", "'r'", "'a'"],
 });
 
 assertScalarKeyMatch({

@@ -33,8 +33,7 @@ assert.notEqual(pipeCandidatesEnd, -1, "pipe candidate reducer must remain befor
 const pipeCandidates = source.slice(pipeCandidatesStart, pipeCandidatesEnd);
 
 function assertLiteralPayloadDoc(name, requiredParts) {
-    const marker = `//: ${name}:`;
-    const markerIndex = literalPayload.indexOf(marker);
+    const markerIndex = literalPayload.search(new RegExp(`^//: ${name}(?=:|\\r?$)`, "m"));
     assert.notEqual(markerIndex, -1, `${name} must have a named doc comment`);
     const fnIndex = literalPayload.indexOf(`fn ${name} `, markerIndex);
     assert.notEqual(fnIndex, -1, `${name} doc comment must be immediately before its function declaration`);
@@ -357,19 +356,29 @@ assertContainsInOrder(source, [
     "CharMultipleScalars",
     "pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError",
 ], "literal argument payload creation must live in its own source-backed check/expr module with typed failures");
+for (const [type, variant] of [
+    ["bool", "BoolLiteral"], ["i32", "I32Literal"], ["f32", "F32Literal"],
+    ["char", "CharLiteral"], ["str", "StrLiteral"],
+]) {
+    const declaration = `pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn ${type} SelfhostCheckedArgument`;
+    const body = `selfhost_checked_argument_new SelfhostCheckedArgumentKind::${variant} value start_index next_index value_type span`;
+    const start = argumentPayload.indexOf(declaration);
+    assert.notEqual(start, -1, `missing literal constructor for ${type}`);
+    assert.equal(argumentPayload.slice(start).split("\n", 2)[1].trim(), body);
+}
 assert.match(
     source,
-    /selfhost_literal_argument_bool_from_lexeme[\s\S]*string::eq lexeme "true"[\s\S]*string::eq lexeme "false"[\s\S]*selfhost_checked_argument_bool_literal/,
+    /selfhost_literal_argument_bool_from_lexeme[\s\S]*string::eq lexeme "true"[\s\S]*string::eq lexeme "false"[\s\S]*selfhost_checked_argument_literal/,
     "bool literal arguments must store semantic bool payloads in checked arguments",
 );
 assert.match(
     source,
-    /SelfhostLiteralI32RadixPlan[\s\S]*selfhost_literal_argument_i32_radix_plan_from_lexeme[\s\S]*or eq prefix_second 'x' eq prefix_second 'X'[\s\S]*selfhost_literal_i32_radix_plan_new 16[\s\S]*or eq prefix_second 'b' eq prefix_second 'B'[\s\S]*selfhost_literal_i32_radix_plan_new 2[\s\S]*or eq prefix_second 'o' eq prefix_second 'O'[\s\S]*selfhost_literal_i32_radix_plan_new 8[\s\S]*selfhost_literal_argument_i32_unsupported_radix_marker[\s\S]*I32RadixUnsupported[\s\S]*selfhost_literal_argument_i32_body_from_plan[\s\S]*string::to_i32_radix body plan\.radix[\s\S]*selfhost_checked_argument_i32_literal/,
+    /SelfhostLiteralI32RadixPlan[\s\S]*selfhost_literal_argument_i32_radix_plan_from_lexeme[\s\S]*or eq prefix_second 'x' eq prefix_second 'X'[\s\S]*selfhost_literal_i32_radix_plan_new 16[\s\S]*or eq prefix_second 'b' eq prefix_second 'B'[\s\S]*selfhost_literal_i32_radix_plan_new 2[\s\S]*or eq prefix_second 'o' eq prefix_second 'O'[\s\S]*selfhost_literal_i32_radix_plan_new 8[\s\S]*selfhost_literal_argument_i32_unsupported_radix_marker[\s\S]*I32RadixUnsupported[\s\S]*selfhost_literal_argument_i32_body_from_plan[\s\S]*string::to_i32_radix body plan\.radix[\s\S]*selfhost_checked_argument_literal/,
     "i32 literal arguments must normalize decimal, hex, binary, and octal spelling to semantic i32 payloads without rereading source during HIR lowering",
 );
 assert.match(
     source,
-    /selfhost_literal_argument_f32_from_lexeme[\s\S]*string::to_f32 lexeme[\s\S]*SelfhostLiteralArgumentErrorKind::F32Invalid[\s\S]*SelfhostExprPrefixItemKind::FloatLiteral:[\s\S]*selfhost_checked_argument_f32_literal/,
+    /selfhost_literal_argument_f32_from_lexeme[\s\S]*string::to_f32 lexeme[\s\S]*SelfhostLiteralArgumentErrorKind::F32Invalid[\s\S]*SelfhostExprPrefixItemKind::FloatLiteral:[\s\S]*selfhost_checked_argument_literal/,
     "f32 literal arguments must normalize float spelling to semantic f32 payloads without rereading source during HIR lowering",
 );
 assertLiteralPayloadDoc("selfhost_literal_argument_negative_checked_with_source", [
@@ -387,7 +396,7 @@ assert.match(
 );
 assert.match(
     literalPayload,
-    /pub fn selfhost_literal_argument_negative_checked_with_source[\s\S]*SelfhostExprPrefixItemKind::IntLiteral:[\s\S]*selfhost_literal_argument_negative_numeric_lexeme_from_source source operand_item signed_item\.span SelfhostLiteralArgumentErrorKind::I32Invalid[\s\S]*selfhost_checked_argument_i32_literal start_index next_index value_type signed_item\.span value[\s\S]*SelfhostExprPrefixItemKind::FloatLiteral:[\s\S]*selfhost_literal_argument_negative_numeric_lexeme_from_source source operand_item signed_item\.span SelfhostLiteralArgumentErrorKind::F32Invalid[\s\S]*selfhost_checked_argument_f32_literal start_index next_index value_type signed_item\.span value/,
+    /pub fn selfhost_literal_argument_negative_checked_with_source[\s\S]*SelfhostExprPrefixItemKind::IntLiteral:[\s\S]*selfhost_literal_argument_negative_numeric_lexeme_from_source source operand_item signed_item\.span SelfhostLiteralArgumentErrorKind::I32Invalid[\s\S]*selfhost_checked_argument_literal start_index next_index value_type signed_item\.span value[\s\S]*SelfhostExprPrefixItemKind::FloatLiteral:[\s\S]*selfhost_literal_argument_negative_numeric_lexeme_from_source source operand_item signed_item\.span SelfhostLiteralArgumentErrorKind::F32Invalid[\s\S]*selfhost_checked_argument_literal start_index next_index value_type signed_item\.span value/,
     "negative numeric literal payload creation must preserve typed i32/f32 payload paths",
 );
 assert.doesNotMatch(
@@ -395,25 +404,37 @@ assert.doesNotMatch(
     /selfhost_literal_argument_i32_from_lexeme[\s\S]*(?:string::starts_with_at lexeme [0-9]+ "i32"|byte_at lexeme add [^\n]+(?:'i'|'u'|'f'))/,
     "i32 literal payload parsing must not scan past the numeric token to recover suffix syntax",
 );
-assert.match(
-    source,
-    /selfhost_literal_argument_string_value_from_lexeme[\s\S]*selfhost_literal_argument_lexeme_contains_byte_loop lexeme '\\\\' 1 sub n 1[\s\S]*selfhost_literal_argument_string_escaped_value_from_lexeme lexeme n span[\s\S]*string::str_slice_result lexeme 1 sub n 1[\s\S]*SelfhostLiteralArgumentErrorKind::StringSliceFailed[\s\S]*selfhost_checked_argument_str_literal/,
-    "string literal arguments must store decoded semantic string values and keep escape decode before HIR lowering",
-);
-assert.match(
-    source,
-    /selfhost_literal_argument_string_simple_escape[\s\S]*'n':[\s\S]*'r':[\s\S]*'t':[\s\S]*'\\\\':[\s\S]*'"':[\s\S]*'0':[\s\S]*StringEscapeUnsupported[\s\S]*selfhost_literal_argument_string_hex_escape[\s\S]*StringEscapeMalformed[\s\S]*char_from_i32_result[\s\S]*selfhost_literal_argument_string_decode_loop/,
-    "string escape decode must keep the Rust string escape set separate from char-only escapes",
-);
-assert.match(
-    source,
-    /selfhost_literal_argument_char_value_from_lexeme[\s\S]*selfhost_literal_argument_char_escape_from_lexeme[\s\S]*string::str_next_char_result lexeme 1[\s\S]*CharMultipleScalars[\s\S]*SelfhostExprPrefixItemKind::CharLiteral:[\s\S]*selfhost_checked_argument_char_literal/,
-    "char literal arguments must store semantic char payloads and reject malformed or multi-scalar literals as typed errors",
-);
+const escapeDecoder = readRepoFile(repoRoot, "stdlib/neplg2/core/syntax/escape.nepl");
+const literalLexer = readRepoFile(repoRoot, "stdlib/neplg2/core/syntax/lexer/literal.nepl");
+for (const client of [literalLexer, literalPayload]) {
+    assert.match(client, /#import "neplg2\/core\/syntax\/escape" as \*/);
+    for (const syntax of ["String", "Char"]) {
+        assert.match(client, new RegExp(`\\bdecode_escape [^\\n]*EscapeSyntax::${syntax}\\b`),
+            `lexer and checker must share escape decoding for ${syntax}`);
+    }
+}
+assertContainsInOrder(escapeDecoder, [
+    "pub fn decode_escape ", "'n':", "'r':", "'t':", "'0':", "'\\\\':", "'\"':", "'x':",
+    "EscapeSyntax::String:", "EscapeErrorKind::Unsupported", "EscapeSyntax::Char:",
+    "'b':", "'f':", "'\\'':", "'u':", "unicode_escape source next end",
+], "string and char literals must share simple escapes and keep char-only escapes separate");
+assertContainsInOrder(literalPayload, [
+    "fn decode_string_body ", "decode_escape source pos end EscapeSyntax::String", "string::string_builder_free buffer",
+    "StringEscapeUnsupported", "StringEscapeMalformed", "string::try_append buffer decoded.value",
+    "append_segment next source decoded.next pos span", "string::try_build buffer",
+    "fn string_value ", "decode_string_body source span start end first", "string::str_slice_result source start end",
+    "StringSliceFailed", "selfhost_checked_argument_literal",
+], "quoted strings must be decoded from source spans and release the builder after a malformed escape");
+assertContainsInOrder(literalPayload, [
+    "fn char_value ", "decode_escape source start end EscapeSyntax::Char", "CharMultipleScalars",
+    "CharEscapeUnsupported", "CharInvalidScalar", "string::str_next_char_result source start",
+    "CharMultipleScalars", "SelfhostExprPrefixItemKind::CharLiteral:", "selfhost_checked_argument_literal",
+], "char literal arguments must contain a single decoded scalar");
+for (const name of ["quoted_range_valid", "next_escape", "append_segment", "decode_string_body", "string_value", "char_value"]) {
+    assertLiteralPayloadDoc(name, ["[目的/もくてき]", "[契約/けいやく]", "[戻/もど]り[値/ち]", "[計算量/けいさんりょう]"]);
+}
 for (const name of [
     "selfhost_literal_argument_error_new",
-    "selfhost_literal_char_decode_new",
-    "selfhost_literal_string_decode_new",
     "selfhost_literal_argument_bool_from_lexeme",
     "selfhost_literal_i32_radix_plan_new",
     "selfhost_literal_argument_i32_unsupported_radix_marker",
@@ -421,26 +442,7 @@ for (const name of [
     "selfhost_literal_argument_i32_body_from_plan",
     "selfhost_literal_argument_i32_from_lexeme",
     "selfhost_literal_argument_f32_from_lexeme",
-    "selfhost_literal_argument_lexeme_contains_byte_loop",
-    "selfhost_literal_argument_string_quotes_valid",
-    "selfhost_literal_argument_string_builder_error",
-    "selfhost_literal_argument_string_append_decode",
-    "selfhost_literal_argument_string_simple_escape",
-    "selfhost_literal_argument_string_hex_escape",
-    "selfhost_literal_argument_string_escape_from_lexeme",
-    "selfhost_literal_argument_string_decode_loop",
-    "selfhost_literal_argument_string_escaped_value_from_lexeme",
-    "selfhost_literal_argument_string_value_from_lexeme",
-    "selfhost_literal_argument_hex_digit_value",
-    "selfhost_literal_argument_char_quotes_valid",
-    "selfhost_literal_argument_char_decode_from_code",
-    "selfhost_literal_argument_char_simple_escape",
-    "selfhost_literal_argument_char_hex_escape",
-    "selfhost_literal_argument_char_unicode_digits_loop",
-    "selfhost_literal_argument_char_unicode_escape",
-    "selfhost_literal_argument_char_escape_from_lexeme",
-    "selfhost_literal_argument_char_value_from_lexeme",
-    "selfhost_literal_argument_checked_from_lexeme",
+    "checked_literal",
     "selfhost_literal_argument_checked_with_source",
 ]) {
     assertLiteralPayloadDoc(name, ["[目的/もくてき]", "[計算量/けいさんりょう]"]);
@@ -451,24 +453,7 @@ for (const name of [
     "selfhost_literal_argument_i32_body_from_plan",
     "selfhost_literal_argument_i32_from_lexeme",
     "selfhost_literal_argument_f32_from_lexeme",
-    "selfhost_literal_argument_string_quotes_valid",
-    "selfhost_literal_argument_string_append_decode",
-    "selfhost_literal_argument_string_simple_escape",
-    "selfhost_literal_argument_string_hex_escape",
-    "selfhost_literal_argument_string_escape_from_lexeme",
-    "selfhost_literal_argument_string_decode_loop",
-    "selfhost_literal_argument_string_escaped_value_from_lexeme",
-    "selfhost_literal_argument_string_value_from_lexeme",
-    "selfhost_literal_argument_hex_digit_value",
-    "selfhost_literal_argument_char_quotes_valid",
-    "selfhost_literal_argument_char_decode_from_code",
-    "selfhost_literal_argument_char_simple_escape",
-    "selfhost_literal_argument_char_hex_escape",
-    "selfhost_literal_argument_char_unicode_digits_loop",
-    "selfhost_literal_argument_char_unicode_escape",
-    "selfhost_literal_argument_char_escape_from_lexeme",
-    "selfhost_literal_argument_char_value_from_lexeme",
-    "selfhost_literal_argument_checked_from_lexeme",
+    "checked_literal",
     "selfhost_literal_argument_checked_with_source",
 ]) {
     assertLiteralPayloadDoc(name, ["[戻/もど]り[値/ち]"]);
@@ -480,19 +465,7 @@ for (const name of [
     "selfhost_literal_argument_i32_radix_plan_from_lexeme",
     "selfhost_literal_argument_i32_body_from_plan",
     "selfhost_literal_argument_f32_from_lexeme",
-    "selfhost_literal_argument_lexeme_contains_byte_loop",
-    "selfhost_literal_char_decode_new",
-    "selfhost_literal_string_decode_new",
-    "selfhost_literal_argument_string_builder_error",
-    "selfhost_literal_argument_string_append_decode",
-    "selfhost_literal_argument_string_hex_escape",
-    "selfhost_literal_argument_string_escape_from_lexeme",
-    "selfhost_literal_argument_string_decode_loop",
-    "selfhost_literal_argument_char_hex_escape",
-    "selfhost_literal_argument_char_unicode_digits_loop",
-    "selfhost_literal_argument_char_unicode_escape",
-    "selfhost_literal_argument_char_escape_from_lexeme",
-    "selfhost_literal_argument_checked_from_lexeme",
+    "checked_literal",
 ]) {
     assertLiteralPayloadDoc(name, ["[契約/けいやく]"]);
 }

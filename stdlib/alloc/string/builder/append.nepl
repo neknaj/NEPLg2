@@ -35,6 +35,35 @@ fn append_result %fn Result ByteBuilder ByteBuilderError Result StringBuilder St
 pub fn try_append %fn StringBuilder fn str Result StringBuilder StdErrorKind \sb\s:
     byte_builder_push_str (string_builder_into_byte_builder sb) s |> append_result
 
+//: 1 [文字/もじ]を UTF-8 の 1〜4 バイトに[変換/へんかん]して[追記/ついき]する。[償却/しょうきゃく][時間/じかん]は O(1) である。
+//: [文字/もじ]リテラルには `%char` または `%i32` を[指定/してい]する。`%i32 'A'` と[指定/してい]すると[整数/せいすう]の[十進/じっしん][表記/ひょうき] `65` を[追記/ついき]する。
+//: [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は `sb` を[解放/かいほう]して `StdErrorKind` を[返/かえ]す。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"try_append_char_doc\" count=1 failed=0\nassertion index=0 status=ok kind=str_eq label=\"char append\" expected=\"AZ\" actual=\"AZ\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let text %str:
+//:         string_builder_empty
+//:         |> try_append %char 'A' |> unwrap_ok
+//:         |> try_append %char 'Z' |> unwrap_ok
+//:         |> try_build |> unwrap_ok
+//:     let report:
+//:         test_report_new "try_append_char_doc"
+//:         |> test_report_push assert_str_eq "char append" "AZ" text
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn try_append %fn StringBuilder fn char Result StringBuilder StdErrorKind \sb\c:
+    byte_builder_push_char_utf8 (string_builder_into_byte_builder sb) c |> append_result
+
 //: [整数/せいすう]を 10 [進/しん][表記/ひょうき]で[直接/ちょくせつ][書/か]き[込/こ]む。[符号/ふごう]を[含/ふく]めて[最大/さいだい] 11 バイトで、[失敗/しっぱい][時/じ]は sb を[解放/かいほう]する。
 pub fn try_append %fn StringBuilder fn i32 Result StringBuilder StdErrorKind \sb\value:
     byte_builder_push_decimal (string_builder_into_byte_builder sb) value |> append_result
@@ -75,22 +104,6 @@ pub fn sb_append_result %fn StringBuilder fn str Result StringBuilder str \sb\s:
         Result::Ok next:
             Result::Ok next
         Result::Err kind:
-            Result::Err string_builder_error kind
-
-//: sb_append_char_result: builder に char を UTF-8 として追加する
-//:
-//: [目的/もくてき]:
-//: - 1 つの `char` を UTF-8 bytes に encode し、builder の末尾へ追加します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)。capacity grow が発生した場合は allocator / realloc に依存します。
-pub fn sb_append_char_result %fn StringBuilder fn char Result StringBuilder str \sb\c:
-    match byte_builder_push_char_utf8 string_builder_into_byte_builder sb c:
-        Result::Ok bytes:
-            Result::Ok string_builder_from_byte_builder bytes
-        Result::Err e:
-            let kind %StdErrorKind byte_builder_error_kind &e
-            byte_builder_error_free e
             Result::Err string_builder_error kind
 
 //: sb_append_ascii_result: builder に ASCII char を 1 byte として追加する
@@ -137,49 +150,6 @@ pub fn sb_append_byte_result %fn StringBuilder fn i32 Result StringBuilder str \
                     let kind %StdErrorKind byte_builder_error_kind &e
                     byte_builder_error_free e
                     Result::Err string_builder_error kind
-
-//: sb_append_char: builder に char を UTF-8 として追加する互換 API
-//:
-//: ### [目的/もくてき]
-//: - allocation error を扱わない既存 call site 向けに、`char` 追加後の builder を直接返します。
-//:
-//: ### [契約/けいやく]
-//: - `sb` owner を消費し、成功時は `c` を UTF-8 bytes として末尾へ追加した builder owner を返します。
-//: - 失敗時は `sb_append_char_result` が入力 owner を閉じ、この helper は allocation を持たない空 builder を返します。
-//:
-//: ### [現在/げんざい]の[実装/じっそう]
-//: - `sb_append_char_result` の `Result` を `match` し、`Result::Err` を空 builder fallback に畳みます。
-//:
-//: ### [計算量/けいさんりょう]
-//: - 通常は O(1) です。grow が発生した場合は既存 byte 数に応じた再確保 cost が加わります。
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "test_report name=\"sb_append_char_doc\" count=1 failed=0\nassertion index=0 status=ok kind=str_eq label=\"char append\" expected=\"AZ\" actual=\"AZ\" message=\"\"\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "alloc/string/builder" as *
-//:| #import "std/test" as *
-//: fn main %impure fn void i32 \void:
-//:     let text %str:
-//:         string_builder_new
-//:         |> sb_append_char 'A'
-//:         |> sb_append_char 'Z'
-//:         |> sb_build
-//:     let report:
-//:         test_report_new "sb_append_char_doc"
-//:         |> test_report_push assert_str_eq "char append" "AZ" text
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn sb_append_char %fn StringBuilder fn char StringBuilder \sb\c:
-    match sb_append_char_result sb c:
-        Result::Ok next:
-            next
-        Result::Err _e:
-            string_builder_empty
 
 //: sb_append_ascii: builder に ASCII char を 1 byte として追加する互換 API
 //:

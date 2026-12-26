@@ -564,7 +564,7 @@ fn main %impure fn void i32 \void:
             checks_exit_code shown
 ```
 
-## reports_unterminated_char
+## reports_first_extra_char
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -592,7 +592,7 @@ fn main %impure fn void i32 \void:
     match lex_all "'abc":
         Result::Ok tokens:
             free tokens
-            let checks1 checks_push checks0 Result::Err "unterminated char was accepted"
+            let checks1 checks_push checks0 Result::Err "char with multiple scalars was accepted"
             let shown checks_print_report checks1
             checks_exit_code shown
         Result::Err diag:
@@ -601,8 +601,8 @@ fn main %impure fn void i32 \void:
             let checks1:
                 checks0
                 |> checks_push check_str_eq "lexer.char.invalid" code_name
-                |> checks_push check_eq_i32 0 field::get span "start"
-                |> checks_push check_eq_i32 4 field::get span "end"
+                |> checks_push check_eq_i32 2 field::get span "start"
+                |> checks_push check_eq_i32 3 field::get span "end"
             let shown checks_print_report checks1
             checks_exit_code shown
 ```

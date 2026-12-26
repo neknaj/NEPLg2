@@ -155,12 +155,17 @@ fn byte_builder_text %impure fn void Result str str \void:
                                             Result::Ok text
 
 fn main %impure fn void i32 \void:
+    let hira %char 'あ'
     let text %str:
-        string_builder_new
-        |> sb_append_char 'A'
-        |> sb_append_char 'あ'
+        string_builder_empty
+        |> try_append %char 'A' |> unwrap_ok
+        |> try_append hira |> unwrap_ok
+        |> try_append %char '𠮷' |> unwrap_ok
+        |> try_append ":" |> unwrap_ok
+        |> try_append %i32 'A' |> unwrap_ok
+        |> try_append -42 |> unwrap_ok
         |> sb_append_ascii '!'
-        |> sb_build
+        |> try_build |> unwrap_ok
     let bytes_check %Result unit str match byte_builder_text:
         Result::Err e:
             Result::Err e
@@ -168,8 +173,27 @@ fn main %impure fn void i32 \void:
             check_str_eq "Aあ" out
     let checks:
         checks_new
-        |> checks_push assert_str_eq "char stream" "Aあ!" text
+        |> checks_push assert_str_eq "char stream" "Aあ𠮷:65-42!" text
         |> checks_push bytes_check
     let shown checks_print_report checks
     checks_exit_code shown
+```
+
+## string_builder_literal_requires_type
+
+`'A'` は `char` と `i32` のいずれの引数にも適合する。追記する内容を一意に決定するには型注釈を要する。
+
+neplg2:test[compile_fail]
+diag_code: type.overload.ambiguous
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "alloc/string/builder" as *
+#import "core/result" as *
+
+fn main %fn void i32 \void:
+    let out string_builder_empty |> try_append 'A' |> unwrap_ok
+    string_builder_free out
+    0
 ```

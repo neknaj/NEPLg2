@@ -1,3 +1,5 @@
+//: # [診断/しんだん]コード
+//: [処理/しょり][段階/だんかい]ごとに[診断/しんだん]を[分類/ぶんるい]し、[機械/きかい][処理/しょり]に[使/つか]う[識別子/しきべつし]を[定義/ていぎ]する。
 #indent 4
 
 #import "core/traits/copy" as *
@@ -56,6 +58,7 @@ impl Copy for SelfhostLoaderDiagnosticCode:
 pub enum SelfhostLexerDiagnosticCode:
     TokenUnknown
     CharInvalid
+    StringInvalidEscape
     StringUnterminated
     IndentLevelMismatch
     OutOfMemory
@@ -176,6 +179,8 @@ pub fn selfhost_lexer_diag_code_name %fn SelfhostLexerDiagnosticCode str \code:
             "lexer.token.unknown"
         SelfhostLexerDiagnosticCode::CharInvalid:
             "lexer.char.invalid"
+        SelfhostLexerDiagnosticCode::StringInvalidEscape:
+            "lexer.string.invalid_escape"
         SelfhostLexerDiagnosticCode::StringUnterminated:
             "lexer.string.unterminated"
         SelfhostLexerDiagnosticCode::IndentLevelMismatch:

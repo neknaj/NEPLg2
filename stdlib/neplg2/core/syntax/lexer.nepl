@@ -1,3 +1,9 @@
+//: # lexer
+//: [検証/けんしょう][済/ず]みの UTF-8 ソースからトークン[列/れつ]を[生成/せいせい]する。
+//: [種類/しゅるい]と[範囲/はんい]を[保持/ほじ]し、[予約語/よやくご]や[数値/すうち]の[識別/しきべつ]には[元/もと]のバイト[列/れつ]を[使/つか]う。
+//: `lex_all_with_file_id` は[各/かく]トークンと[診断/しんだん]に[同/おな]じファイル ID を[記録/きろく]する。
+//: [成功/せいこう]した[場合/ばあい]は[呼/よ]び[出/だ]し[側/がわ]がトークン[列/れつ]を[解放/かいほう]する。
+
 #indent 4
 
 pub #import "./lexer/diagnostic" as *
@@ -11,17 +17,3 @@ pub #import "./lexer/raw_mode" as *
 pub #import "./lexer/next" as *
 pub #import "./lexer/error" as *
 pub #import "./lexer/tokenize" as *
-
-//: # lexer
-//: NEPLg2.0 self-host compiler の byte lexer [基盤/きばん] facade
-//:
-//: [目的/もくてき]:
-//: - UTF-8 検証済み source text を、parser が[扱/あつか]う `SelfhostToken` の[列/れつ]へ[変換/へんかん]する lexer API を公開します。
-//: - 実装は `syntax/lexer/*` に責務ごとに分け、root file を巨大な実装置き場にしません。
-//:
-//: [設計/せっけい]:
-//: - byte 走査、literal、directive、keyword、raw mode、offside loop、diagnostic 変換を別 file に分離します。
-//: - raw mode と directive は enum と match で扱い、追加時に静的検査と source policy で更新漏れが見える形を保ちます。
-//:
-//: [注意/ちゅうい]:
-//: - 複数 file を[扱/あつか]う loader からは `lex_all_with_file_id` を[呼/よ]び、token と diagnostic の span に同じ file_id を[通/とお]します。

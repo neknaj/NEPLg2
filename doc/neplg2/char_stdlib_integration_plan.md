@@ -86,7 +86,7 @@ NEPLg2 に `'a'` 形式の char literal と `char` primitive type を追加す�
 
 | API | 目的 |
 |---|---|
-| `sb_append_char_result(sb, c) -> Result<StringBuilder,str>` | char を UTF-8 encode して append。 |
+| `try_append %fn StringBuilder fn char Result StringBuilder StdErrorKind` | `char` を UTF-8 に変換して追記し、確保に失敗するとビルダーを解放する。 |
 | `sb_append_ascii_result(sb, c) -> Result<StringBuilder,str>` | ASCII char だけを 1 byte として append。 |
 | `byte_builder_push_char_utf8(builder, c)` | UTF-8 bytes を `ByteBuilder` へ追加。 |
 | `byte_builder_push_ascii(builder, c)` | ASCII char だけを 1 byte 追加。 |
@@ -150,7 +150,7 @@ char support 実装後、次の順で decimal character code を char literal �
 
 ### Stage 4: builder 連携
 
-- `sb_append_char_result`、`byte_builder_push_char_utf8`、ASCII push helper を追加する。
+- `try_append` は `str`、`char`、`i32` の引数型により、文字列、Unicode スカラー値、十進整数の追記を選択する。`char` の UTF-8 への変換は `byte_builder_push_char_utf8` が担う。
 - JSON / HTML escape など、文字を追加する API を builder へ寄せる。
 
 ### Stage 5: 既存コード移行

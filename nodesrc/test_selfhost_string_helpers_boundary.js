@@ -4,23 +4,23 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readTokenSource } = require('./selfhost_token_sources');
-const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
 
 const repoRoot = path.resolve(__dirname, '..');
 
 function read(rel) {
-    return legacyTypeSyntaxView(fs.readFileSync(path.join(repoRoot, rel), 'utf8'));
+    return fs.readFileSync(path.join(repoRoot, rel), 'utf8');
 }
 
 const stringSrc = read('stdlib/alloc/string.nepl');
 const stringSearchSrc = fs.readFileSync(path.join(repoRoot, 'stdlib/core/str.nepl'), 'utf8');
 assert.match(stringSearchSrc, /\bpub\s+fn\s+starts_with_at\s+%fn\s+str\s+fn\s+i32\s+fn\s+str\s+bool\b/);
-const tokenSrc = legacyTypeSyntaxView(readTokenSource(repoRoot));
+const tokenSrc = readTokenSource(repoRoot);
+const keywordSrc = read('stdlib/neplg2/core/syntax/lexer/keyword.nepl');
 const lexerSrc = [
     'stdlib/neplg2/core/syntax/lexer.nepl',
     'stdlib/neplg2/core/syntax/lexer/indent.nepl',
     'stdlib/neplg2/core/syntax/lexer/directive.nepl',
-    'stdlib/neplg2/core/syntax/lexer/keyword.nepl',
+    'stdlib/neplg2/core/syntax/lexer/tokenize.nepl',
 ].map(read).join('\n');
 const importSpecSrc = read('stdlib/neplg2/core/module/import_spec.nepl');
 const moduleGraphSrc = read('stdlib/neplg2/core/module/graph.nepl');
@@ -70,50 +70,56 @@ assert.doesNotMatch(
 
 assert.match(
     tokenSrc,
-    /struct\s+SelfhostToken:[\s\S]*kind\s+<TokenKind>[\s\S]*span\s+<SelfhostSourceSpan>/,
+    /struct\s+SelfhostToken:[\s\S]*kind\s+%TokenKind\b[\s\S]*span\s+%SelfhostSourceSpan\b/,
     'SelfhostToken must keep only copyable token identity and source span',
 );
 
 assert.doesNotMatch(
     tokenSrc,
-    /struct\s+SelfhostToken:[\s\S]*\n\s+lexeme\s+<str>/,
+    /struct\s+SelfhostToken:[\s\S]*\n\s+lexeme\s+%str\b/,
     'SelfhostToken must not store owned lexeme strings in Vec<SelfhostToken>',
 );
 
 assert.match(
     tokenSrc,
-    /fn\s+selfhost_token_lexeme\s+<\(str,SelfhostToken\)->str>[\s\S]*string_slice::str_slice\s+source\s+field::get\s+span\s+"start"\s+field::get\s+span\s+"end"/,
+    /fn\s+selfhost_token_lexeme\s+%fn\s+str\s+fn\s+SelfhostToken\s+str\b[\s\S]*string_slice::str_slice\s+source\s+field::get\s+span\s+"start"\s+field::get\s+span\s+"end"/,
     'token lexeme extraction must slice from source text at the owner boundary',
 );
 
 assert.match(
-    lexerSrc,
-    /fn\s+lex_ident_or_keyword_token\s+<\(str,i32,i32,i32\)->SelfhostToken>[\s\S]*let\s+lexeme\s+<str>\s+string_slice::str_slice\s+source\s+start\s+end[\s\S]*lex_consume_temp_str\s+lexeme;[\s\S]*lex_token_slice\s+kind\s+source\s+file_id\s+start\s+end/,
-    'identifier keyword classification must consume temporary lexeme strings and store only token ranges',
+    keywordSrc,
+    /\bstring::range_eq\s+source\s+start\s+end\s+word\b/,
+    'keyword recognition must compare the complete source range',
 );
 
 assert.doesNotMatch(
-    lexerSrc,
-    /selfhost_token_new\s+kind\s+source_span_new\s+file_id\s+start\s+end\s+string_slice::str_slice/,
-    'lexer must not pass owned source slices into SelfhostToken construction',
+    keywordSrc,
+    /\b(?:str_slice|lex_consume_temp_str)\b|#import\s+"alloc\/string/,
+    'keyword recognition must not allocate temporary lexemes',
+);
+
+assert.match(
+    keywordSrc,
+    /\bselfhost_token_new\s+kind\s+file_id\s+start\s+end\b/,
+    'identifier tokens must store only their kind and source range',
 );
 
 assert.match(
     lexerSrc,
-    /fn\s+lex_stack_drop_top\s+<\(Vec<i32>\)\*>Vec<i32>>\s+\(stack\):\s*[\r\n]+\s*drop_last\s+stack\b/,
-    'lex_stack_drop_top must drop the indent stack top through the public Vec owner API',
+    /\bdrop_last\s+stack\b/,
+    'dedentation must use the public Vec owner API',
 );
 
 assert.doesNotMatch(
     lexerSrc,
-    /\b(?:field::get|get)\s+stack\s+"data"\b/,
-    'lex_stack_drop_top must not depend on the transitional Vec.data storage field',
+    /\b(?:field::get|get)\s+stack\s+"data"/,
+    'dedentation must not depend on the transitional Vec.data storage field',
 );
 
 assert.doesNotMatch(
     lexerSrc,
-    /Vec<i32>\s+sub\s+stack_len\s+1\s+stack_cap\s+stack_data/,
-    'lex_stack_drop_top must not use the obsolete four-field Vec constructor',
+    /Vec(?:<i32>|\s+i32)?\s+sub\s+stack_len\s+1\s+stack_cap\s+stack_data/,
+    'dedentation must not use the obsolete four-field Vec constructor',
 );
 
 assert.match(
@@ -124,25 +130,25 @@ assert.match(
 
 assert.match(
     importSpecSrc,
-    /struct\s+SelfhostImportSpec:[\s\S]*item_index\s+<i32>[\s\S]*path_start\s+<i32>[\s\S]*path_end\s+<i32>[\s\S]*alias_start\s+<i32>[\s\S]*alias_end\s+<i32>/,
+    /struct\s+SelfhostImportSpec:[\s\S]*item_index\s+%i32\b[\s\S]*path_start\s+%i32\b[\s\S]*path_end\s+%i32\b[\s\S]*alias_start\s+%i32\b[\s\S]*alias_end\s+%i32\b/,
     'SelfhostImportSpec must store copy-only lexeme ranges instead of owned path/alias strings',
 );
 
 assert.doesNotMatch(
     importSpecSrc,
-    /struct\s+SelfhostImportSpec:[\s\S]*\n\s+(path|alias)\s+<str>/,
+    /struct\s+SelfhostImportSpec:[\s\S]*\n\s+(path|alias)\s+%str\b/,
     'SelfhostImportSpec must not store owned str fields in Vec<SelfhostImportSpec>',
 );
 
 assert.match(
     importSpecSrc,
-    /fn\s+selfhost_import_spec_path\s+<\(str,SelfhostImportSpec\)->str>[\s\S]*string_slice::str_slice\s+lexeme\s+spec\.path_start\s+spec\.path_end/,
+    /fn\s+selfhost_import_spec_path\s+%fn\s+str\s+fn\s+SelfhostImportSpec\s+str\b[\s\S]*string_slice::str_slice\s+lexeme\s+spec\.path_start\s+spec\.path_end/,
     'import spec path extraction must slice from the source lexeme at the owner boundary',
 );
 
 assert.match(
     importSpecSrc,
-    /fn\s+selfhost_import_spec_alias\s+<\(str,SelfhostImportSpec\)->str>[\s\S]*string_slice::str_slice\s+lexeme\s+spec\.alias_start\s+spec\.alias_end/,
+    /fn\s+selfhost_import_spec_alias\s+%fn\s+str\s+fn\s+SelfhostImportSpec\s+str\b[\s\S]*string_slice::str_slice\s+lexeme\s+spec\.alias_start\s+spec\.alias_end/,
     'import spec alias extraction must slice from the source lexeme at the owner boundary',
 );
 
@@ -160,7 +166,7 @@ assert.match(
 
 assert.match(
     moduleGraphSrc,
-    /fn\s+selfhost_module_graph_visit_import_records\s+<\(&SelfhostVirtualFileSystem,str,&Vec<SelfhostImportRecord>/,
+    /fn\s+selfhost_module_graph_visit_import_records\s+%impure\s+fn\s+&SelfhostVirtualFileSystem\s+impure\s+fn\s+str\s+impure\s+fn\s+&Vec\s+SelfhostImportRecord\b/,
     'module graph import traversal must use source-scanned import records',
 );
 
@@ -172,7 +178,7 @@ assert.doesNotMatch(
 
 assert.match(
     stdlibMapSrc,
-    /fn\s+selfhost_module_path_resolve_import_spec\s+<\(&SelfhostModulePathMap,str,str,SelfhostImportSpec\)/,
+    /fn\s+selfhost_module_path_resolve_import_spec\s+%impure\s+fn\s+&SelfhostModulePathMap\s+impure\s+fn\s+str\s+impure\s+fn\s+str\s+impure\s+fn\s+SelfhostImportSpec\b/,
     'stdlib path map import-spec resolver must receive the source lexeme for range-only specs',
 );
 

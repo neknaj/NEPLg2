@@ -1,0 +1,222 @@
+//: # syntax/escape
+//: [字句解析/じくかいせき]とリテラルの[値/あたい]の[復号/ふくごう]で、エスケープの[文法/ぶんぽう]と[消費/しょうひ]するバイト[数/すう]を[共有/きょうゆう]する。
+//: [入力/にゅうりょく]は[検証済/けんしょうず]みの UTF-8 であり、[失敗/しっぱい][時/じ]も Unicode スカラー[値/ち]の[境界/きょうかい]を[返/かえ]す。
+#indent 4
+
+#import "core/char" as *
+#import "core/math" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "core/traits/copy" as *
+
+//: [文字/もじ]リテラルだけが `\b`、`\f`、`\'`、`\u{...}` を[受理/じゅり]する。
+pub enum EscapeSyntax:
+    String
+    Char
+
+//: [構文/こうぶん]の[誤/あやま]りと、Unicode スカラー[値/ち]の[範囲外/はんいがい]を[区別/くべつ]する。
+pub enum EscapeErrorKind:
+    Incomplete
+    Unsupported
+    InvalidHex
+    InvalidUnicode
+    TooManyDigits
+    InvalidScalar
+
+impl Clone for EscapeErrorKind:
+    fn clone %fn &EscapeErrorKind EscapeErrorKind \self:
+        *self
+
+impl Copy for EscapeErrorKind:
+    fn copy_mark %fn EscapeErrorKind EscapeErrorKind \self:
+        self
+
+//: `next` は[診断/しんだん]に[含/ふく]める[最後/さいご]の[文字/もじ]の[直後/ちょくご]を[指/さ]す。
+pub struct EscapeError:
+    kind %EscapeErrorKind
+    next %i32
+
+impl Clone for EscapeError:
+    fn clone %fn &EscapeError EscapeError \self:
+        *self
+
+impl Copy for EscapeError:
+    fn copy_mark %fn EscapeError EscapeError \self:
+        self
+
+//: [復号/ふくごう]した 1 [文字/もじ]と[次/つぎ]の[読/よ]み[取/と]り[位置/いち]を[保持/ほじ]する。
+pub struct DecodedEscape:
+    value %char
+    next %i32
+
+impl Clone for DecodedEscape:
+    fn clone %fn &DecodedEscape DecodedEscape \self:
+        *self
+
+impl Copy for DecodedEscape:
+    fn copy_mark %fn DecodedEscape DecodedEscape \self:
+        self
+
+//: [引数/ひきすう] `pos` が[指/さ]す UTF-8 の 1 [文字/もじ]を[進/すす]む。[終端/しゅうたん]では `end` を[返/かえ]す。
+//: [読/よ]み[取/と]る[長/なが]さは[最大/さいだい] 4 バイトである。
+pub fn scalar_end %fn str fn i32 fn i32 i32 \source\pos\end:
+    let mut i if lt pos end add pos 1 end
+    while and lt i end not text::is_char_boundary source i:
+        do:
+            set i add i 1
+    i
+
+//: [引用符/いんようふ]で[囲/かこ]むリテラルは[物理行/ぶつりぎょう]をまたがない。
+//: [入力/にゅうりょく]の[終端/しゅうたん]、LF、CRLF の[先頭/せんとう]では -1 を[返/かえ]す。
+pub fn literal_byte %fn str fn i32 fn i32 i32 \source\pos\end:
+    if:
+        ge pos end
+        then:
+            -1
+        else:
+            let ch text::byte_at_or source pos -1
+            match ch:
+                '\n':
+                    -1
+                '\r':
+                    let next add pos 1
+                    if or ge next end eq (text::byte_at_or source next -1) '\n' -1 ch
+                _:
+                    ch
+
+//: [目的/もくてき]
+//: - ASCII の 16 [進/しん][数字/すうじ]を[整数/せいすう]に[変換/へんかん]する。
+//:
+//: [戻/もど]り[値/ち]
+//: - `0` から `15` までの[値/あたい]、または[無効/むこう]なバイトを[示/しめ]す -1 である。
+//:
+//: [計算量/けいさんりょう]
+//: - [比較/ひかく]と[減算/げんざん]による O(1) の[処理/しょり]である。
+fn hex_digit %fn i32 i32 \ch:
+    if:
+        and ge ch '0' le ch '9'
+        then:
+            sub ch '0'
+        else:
+            if:
+                and ge ch 'a' le ch 'f'
+                then:
+                    add 10 sub ch 'a'
+                else:
+                    if and ge ch 'A' le ch 'F' add 10 sub ch 'A' -1
+
+//: サロゲートと `0x10FFFF` を[超/こ]える[値/あたい]を[拒否/きょひ]する。
+fn decoded_scalar %fn i32 fn i32 Result DecodedEscape EscapeError \value\next:
+    match char_from_i32_result value:
+        Result::Ok ch:
+            Result::Ok DecodedEscape ch next
+        Result::Err _:
+            Result::Err EscapeError EscapeErrorKind::InvalidScalar next
+
+//: `\xHH` の 2 [桁/けた]を[検査/けんさ]し、[最初/さいしょ]の[無効/むこう]な[文字/もじ]までを[診断/しんだん]に[含/ふく]める。
+fn hex_escape %fn str fn i32 fn i32 Result DecodedEscape EscapeError \source\pos\end:
+    let first literal_byte source pos end
+    let second literal_byte source (add pos 1) end
+    let hi hex_digit first
+    let lo hex_digit second
+    if:
+        or lt first 0 lt second 0
+        then:
+            Result::Err EscapeError EscapeErrorKind::InvalidHex pos
+        else:
+            if:
+                or lt hi 0 lt lo 0
+                then:
+                    let invalid if lt hi 0 pos add pos 1
+                    Result::Err EscapeError EscapeErrorKind::InvalidHex scalar_end source invalid end
+                else:
+                    decoded_scalar (or shl hi 4 lo) add pos 2
+
+//: `\u{...}` は 1 [桁/けた]から 6 [桁/けた]の 16 [進/しん][数字/すうじ]を[受理/じゅり]する。
+//: 7 [桁目/けため]で[停止/ていし]するため、[読/よ]み[取/と]るバイト[数/すう]と[補助領域/ほじょりょういき]は[一定/いってい]である。
+fn unicode_escape %fn str fn i32 fn i32 Result DecodedEscape EscapeError \source\pos\end:
+    if:
+        ne (literal_byte source pos end) '{'
+        then:
+            Result::Err EscapeError EscapeErrorKind::InvalidUnicode pos
+        else:
+            let start add pos 1
+            let mut i start
+            let mut value 0
+            let mut digit hex_digit literal_byte source i end
+            while and ge digit 0 lt (sub i start) 6:
+                do:
+                    set value add (shl value 4) digit
+                    set i add i 1
+                    set digit hex_digit literal_byte source i end
+            let ch literal_byte source i end
+            if:
+                ge digit 0
+                then:
+                    Result::Err EscapeError EscapeErrorKind::TooManyDigits add i 1
+                else:
+                    if:
+                        and eq ch '}' gt i start
+                        then:
+                            decoded_scalar value add i 1
+                        else:
+                            let next if or lt ch 0 eq ch '}' i scalar_end source i end
+                            Result::Err EscapeError EscapeErrorKind::InvalidUnicode next
+
+//: [目的/もくてき]
+//: - `start` のバックスラッシュから[始/はじ]まるエスケープを[復号/ふくごう]する。
+//:
+//: [契約/けいやく]
+//: - `end` は[入力/にゅうりょく]またはリテラル[本文/ほんぶん]の[終端/しゅうたん]である。
+//: - [文字列/もじれつ]の[不正/ふせい]な `\x` の[診断/しんだん]は、[後続/こうぞく]の[文字/もじ]を[含/ふく]めない。
+//:
+//: [戻/もど]り[値/ち]
+//: - [成功/せいこう][時/じ]は 1 [文字/もじ]と[終端/しゅうたん]、[失敗/しっぱい][時/じ]は[原因/げんいん]と[診断/しんだん][範囲/はんい]の[終端/しゅうたん]を[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: - エスケープの[最大長/さいだいちょう]は[一定/いってい]であり、O(1) である。
+pub fn decode_escape %fn str fn i32 fn i32 fn EscapeSyntax Result DecodedEscape EscapeError \source\start\end\syntax:
+    let pos add start 1
+    let ch literal_byte source pos end
+    let next add pos 1
+    match ch:
+        -1:
+            Result::Err EscapeError EscapeErrorKind::Incomplete pos
+        'n':
+            Result::Ok DecodedEscape '\n' next
+        'r':
+            Result::Ok DecodedEscape '\r' next
+        't':
+            Result::Ok DecodedEscape '\t' next
+        '0':
+            Result::Ok DecodedEscape '\0' next
+        '\\':
+            Result::Ok DecodedEscape '\\' next
+        '"':
+            Result::Ok DecodedEscape '"' next
+        'x':
+            match hex_escape source next end:
+                Result::Ok value:
+                    Result::Ok value
+                Result::Err e:
+                    match syntax:
+                        EscapeSyntax::Char:
+                            Result::Err e
+                        EscapeSyntax::String:
+                            Result::Err EscapeError EscapeErrorKind::InvalidHex next
+        _:
+            match syntax:
+                EscapeSyntax::String:
+                    Result::Err EscapeError EscapeErrorKind::Unsupported scalar_end source pos end
+                EscapeSyntax::Char:
+                    match ch:
+                        'b':
+                            Result::Ok DecodedEscape '\b' next
+                        'f':
+                            Result::Ok DecodedEscape '\f' next
+                        '\'':
+                            Result::Ok DecodedEscape '\'' next
+                        'u':
+                            unicode_escape source next end
+                        _:
+                            Result::Err EscapeError EscapeErrorKind::Unsupported scalar_end source pos end

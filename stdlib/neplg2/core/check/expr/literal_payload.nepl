@@ -13,9 +13,8 @@
 //: - `IntLiteral` は、接頭辞なしの 10 進表記、`0x` / `0X` 16 進表記、`0b` / `0B` 2 進表記、`0o` / `0O` 8 進表記を i32 payload へ正規化します。
 //: - `FloatLiteral` は Rust 実装の現 checkpoint と同じく f32 payload へ正規化します。`f64` defaulting や suffix 解決は後続の numeric literal 設計で扱います。
 //: - `-1` / `- 1` / `-1.5` は source-backed argument matcher が `MinusMarker` と直後の数値 literal item を 1 個の checked argument として消費し、この module が `-` と operand token spelling だけを連結した semantic lexeme を作ります。
-//: - numeric suffix は現行 lexer が integer token に含めないため、この境界では扱いません。suffix 付き表記は token 列の段階で別 item になり、後続の expression checker が fail-closed に処理します。
-//: - `StringLiteral` は quote を外し、Rust lexer と同じ simple escape と `\xHH` escape を semantic string value へ decode して accepted payload にします。raw quoted lexeme を payload へ入れてはいけません。
-//: - `CharLiteral` は Rust lexer と同じく Unicode scalar value として decode し、checked payload には `char` 値だけを保存します。後続 HIR lowering はこの値を i32-backed char literal へ変換します。
+//: - [基数/きすう]の[接頭辞/せっとうじ]に[続/つづ]く ASCII [英数字/えいすうじ]と `_` は 1 [個/こ]のトークンに[属/ぞく]する。[基数/きすう]に[合/あ]わない[桁/けた]や[接尾辞/せつびじ]を `I32Invalid` として[報告/ほうこく]する。
+//: - `StringLiteral` と `CharLiteral` は[元/もと]のソースの[範囲/はんい]を[直接/ちょくせつ][参照/さんしょう]する。[字句解析/じくかいせき]と[共通/きょうつう]の `decode_escape` で[復号/ふくごう]し、[値/あたい]だけを[記録/きろく]する。
 //:
 //: [計算量/けいさんりょう]:
 //: - bool / i32 の lexeme 解析は lexeme 長 n に対して O(n) です。
@@ -25,8 +24,8 @@
 #import "alloc/collections/vec" as v
 #import "alloc/string" as string
 #import "alloc/string/builder" as *
-#import "core/char" as *
-#import "core/field" as field
+#import "core/str" as text
+#import "neplg2/core/syntax/escape" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -110,80 +109,6 @@ impl Copy for SelfhostLiteralArgumentError:
 //: - 構築は O(1) です。
 pub fn selfhost_literal_argument_error_new %fn SelfhostLiteralArgumentErrorKind fn SelfhostSourceSpan SelfhostLiteralArgumentError \kind\span:
     SelfhostLiteralArgumentError kind span
-
-//: SelfhostLiteralCharDecode: char literal body decode の中間結果
-//:
-//: [目的/もくてき]:
-//: - escape body のように、値と「次に読む byte offset」を同時に返すための内部 record です。
-//: - `value` は checked argument payload に保存する semantic `char`、`next_index` は closing quote の直前まで正しく消費したかを検査するための byte offset です。
-//:
-//: [契約/けいやく]:
-//: - `next_index` は lexeme 内の byte offset です。source 全体の offset ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 構築と copy は O(1) です。
-struct SelfhostLiteralCharDecode:
-    value %char
-    next_index %i32
-
-impl Clone for SelfhostLiteralCharDecode:
-    fn clone %fn &SelfhostLiteralCharDecode SelfhostLiteralCharDecode \self:
-        *self
-
-impl Copy for SelfhostLiteralCharDecode:
-    fn copy_mark %fn SelfhostLiteralCharDecode SelfhostLiteralCharDecode \self:
-        self
-
-//: selfhost_literal_char_decode_new: char decode の中間結果を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - decode した `char` と消費済み byte offset を 1 つの typed payload にまとめます。
-//:
-//: [契約/けいやく]:
-//: - `next_index` は char literal lexeme 内の byte offset です。source 全体の byte offset や char index を渡してはいけません。
-//: - `value` は raw byte や code point i32 ではなく、検証済み `char` です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_char_decode_new %fn char fn i32 SelfhostLiteralCharDecode \value\next_index:
-    SelfhostLiteralCharDecode value next_index
-
-//: SelfhostLiteralStringDecode: string escape decode の中間結果
-//:
-//: [目的/もくてき]:
-//: - string literal body 内の 1 つの escape spelling を、semantic `char` と次に読む byte offset に変換した結果を表します。
-//: - char literal 用の decode record と同じ形ですが、string では許可する escape spelling が異なるため、typed payload も分けます。
-//:
-//: [契約/けいやく]:
-//: - `value` は builder へ UTF-8 として追加する Unicode scalar value です。
-//: - `next_index` は lexeme 内 byte offset です。source 全体の offset や scalar index ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 構築と copy は O(1) です。
-struct SelfhostLiteralStringDecode:
-    value %char
-    next_index %i32
-
-impl Clone for SelfhostLiteralStringDecode:
-    fn clone %fn &SelfhostLiteralStringDecode SelfhostLiteralStringDecode \self:
-        *self
-
-impl Copy for SelfhostLiteralStringDecode:
-    fn copy_mark %fn SelfhostLiteralStringDecode SelfhostLiteralStringDecode \self:
-        self
-
-//: selfhost_literal_string_decode_new: string escape decode の中間結果を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - escape から得た `char` と消費済み byte offset を、body loop が扱う record にまとめます。
-//:
-//: [契約/けいやく]:
-//: - `next_index` は、次に body loop が読む lexeme 内 byte offset です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_string_decode_new %fn char fn i32 SelfhostLiteralStringDecode \value\next_index:
-    SelfhostLiteralStringDecode value next_index
 
 //: selfhost_literal_argument_bool_from_lexeme: bool literal の lexeme を[意味値/いみち]へ[変換/へんかん]する
 //:
@@ -445,628 +370,212 @@ fn selfhost_literal_argument_f32_from_lexeme %fn str fn SelfhostSourceSpan Resul
         Result::Err _e:
             Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::F32Invalid span
 
-//: selfhost_literal_argument_lexeme_contains_byte_loop: lexeme 範囲に byte が[含/ふく]まれるか[調/しら]べる
+//: quoted_range_valid
 //:
-//: [目的/もくてき]:
-//: - string literal の body 部分に escape marker `\\` があるかを、引用符を除いた範囲で調べます。
-//: - escape がない literal は fast path で quote 除去だけ行い、escape がある literal は builder decode path に進めます。
+//: [目的/もくてき]
+//: - [半開区間/はんかいくかん]の[両端/りょうたん]に[指定/してい]した[引用符/いんようふ]があるかを[調/しら]べる。
 //:
-//: [契約/けいやく]:
-//: - `idx` は調査開始位置、`end` は半開区間の終端です。
-//: - `string::byte_at` が範囲外を返した場合は、scanner helper として `false` に倒します。quote 境界の不正は別関数が先に検査します。
+//: [契約/けいやく]
+//: - [範囲外/はんいがい]の[読/よ]み[取/と]りや 1 [個/こ]の[引用符/いんようふ]の[二重/にじゅう][使用/しよう]を[防/ふせ]ぐ。
 //:
-//: [計算量/けいさんりょう]:
-//: - 調査範囲長 n に対して O(n) です。追加の owner allocation は行いません。
-fn selfhost_literal_argument_lexeme_contains_byte_loop %fn str fn i32 fn i32 fn i32 bool \lexeme\needle\idx\end:
+//: [戻/もど]り[値/ち]
+//: - 2 [個/こ]の[引用符/いんようふ]が[一致/いっち]すれば `true` を[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: - O(1) である。
+fn quoted_range_valid %fn str fn SelfhostSourceSpan fn i32 bool \source\span\quote:
     if:
-        ge idx end
+        or lt span.start 0 or le span.end span.start gt span.end text::len source
         then:
             false
         else:
-            match string::byte_at lexeme idx:
-                Option::Some ch:
-                    if:
-                        eq ch needle
-                        then:
-                            true
-                        else:
-                            selfhost_literal_argument_lexeme_contains_byte_loop lexeme needle add idx 1 end
-                Option::None:
-                    false
+            let first text::byte_at_or source span.start -1
+            let last text::byte_at_or source (sub span.end 1) -1
+            and ge (sub span.end span.start) 2 and eq first quote eq last quote
 
-//: selfhost_literal_argument_string_quotes_valid: string literal の[引用符/いんようふ]境界を[検査/けんさ]する
+//: next_escape
 //:
-//: [目的/もくてき]:
-//: - string literal token の lexeme が、先頭と末尾に `"` を持つ形かを確認します。
-//: - quote 境界が壊れた token を slice すると、payload の意味値と span 診断が壊れるため、値抽出前に検査します。
+//: [目的/もくてき]
+//: - [次/つぎ]のバックスラッシュまでの[連続/れんぞく]した UTF-8 [文字列/もじれつ]を[特定/とくてい]する。
 //:
-//: [戻/もど]り[値/ち]:
-//: - `true`: 長さが 2 以上で、先頭と末尾が `"` です。
-//: - `false`: 長さ不足、または quote 境界がありません。
+//: [契約/けいやく]
+//: - `start` と `end` は[引用符/いんようふ]を[除/のぞ]く[本文/ほんぶん]の[文字/もじ][境界/きょうかい]である。
 //:
-//: [計算量/けいさんりょう]:
-//: - 先頭と末尾だけを見るため O(1) です。
-fn selfhost_literal_argument_string_quotes_valid %fn str fn i32 bool \lexeme\n:
+//: [戻/もど]り[値/ち]
+//: - バックスラッシュの[位置/いち]、または `end` を[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: - [走査/そうさ]したバイト[数/すう]を k とすると[時間/じかん]は O(k)、[補助領域/ほじょりょういき]は O(1) である。
+fn next_escape %fn str fn i32 fn i32 i32 \source\start\end:
+    let mut pos start
+    while and lt pos end ne (text::byte_at_or source pos -1) '\\':
+        do:
+            set pos add pos 1
+    pos
+
+//: append_segment
+//:
+//: [目的/もくてき]
+//: - エスケープを[含/ふく]まない[区間/くかん]を[一時/いちじ][文字列/もじれつ]の[生成/せいせい]を[省/はぶ]いて[追記/ついき]する。
+//:
+//: [契約/けいやく]
+//: - [空/から]の[区間/くかん]ではビルダーを[保持/ほじ]する。[確保/かくほ]に[失敗/しっぱい]すると `try_append_slice` がビルダーを[解放/かいほう]する。
+//:
+//: [戻/もど]り[値/ち]
+//: - [追記/ついき][後/ご]のビルダーまたは `StringBuildFailed` を[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: - [償却/しょうきゃく][時間/じかん]は[区間/くかん]のバイト[数/すう]に[比例/ひれい]する。
+fn append_segment %fn StringBuilder fn str fn i32 fn i32 fn SelfhostSourceSpan Result StringBuilder SelfhostLiteralArgumentError \buffer\source\start\end\span:
     if:
-        lt n 2
+        eq start end
         then:
-            false
+            Result::Ok buffer
         else:
-            match string::byte_at lexeme 0:
-                Option::Some first:
-                    match string::byte_at lexeme sub n 1:
-                        Option::Some last:
-                            and eq first '"' eq last '"'
-                        Option::None:
-                            false
-                Option::None:
-                    false
+            match string::try_append_slice buffer source start end:
+                Result::Ok next:
+                    Result::Ok next
+                Result::Err _:
+                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringBuildFailed span
 
-//: selfhost_literal_argument_string_builder_error: StringBuilder 失敗を literal error へ[写像/しゃぞう]する
+//: decode_string_body
 //:
-//: [目的/もくてき]:
-//: - escape decode path で builder append / build が失敗した場合、builder 層の表示用 error text ではなく selfhost literal checker の typed error domain へ移します。
+//: [目的/もくてき]
+//: - [復号/ふくごう]した `char` と[次/つぎ]のエスケープまでの[区間/くかん]を[交互/こうご]に[追記/ついき]する。
 //:
-//: [契約/けいやく]:
-//: - `sb_append_*_result` と `sb_build_result` は失敗時に入力 builder owner を閉じます。この helper は失敗済み builder を再利用しません。
-//: - builder 層の error text はこの段階では診断 authority にしません。literal checker の失敗分類は `StringBuildFailed` です。
+//: [契約/けいやく]
+//: - `first` は[最初/さいしょ]のバックスラッシュの[位置/いち]である。[不正/ふせい]なエスケープを[検出/けんしゅつ]するとビルダーを[解放/かいほう]する。
 //:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_argument_string_builder_error %fn str fn SelfhostSourceSpan SelfhostLiteralArgumentError \_\span:
-    selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringBuildFailed span
-
-//: selfhost_literal_argument_string_append_decode: string builder に 1 scalar を[追加/ついか]する
+//: [戻/もど]り[値/ち]
+//: - [復号後/ふくごうご]の[文字列/もじれつ]、または[最初/さいしょ]に[検出/けんしゅつ]したエラーを[返/かえ]す。
 //:
-//: [目的/もくてき]:
-//: - string literal body の通常文字または escape で得た `char` を、semantic string payload 用 builder へ追加します。
-//:
-//: [契約/けいやく]:
-//: - `sb` はこの関数へ所有権を渡します。成功時は更新済み builder を返し、失敗時は builder API が入力 owner を閉じてから `Err` を返します。
-//: - caller は `Err` 後に元の builder を使ってはいけません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(builder)`: `value` を UTF-8 として追加しました。
-//: - `Err(StringBuildFailed)`: allocation / builder finalization 境界で失敗しました。
-//:
-//: [計算量/けいさんりょう]:
-//: - 追加する scalar は 1 個なので通常 O(1) です。grow が発生した場合は builder の既存 byte 数に依存します。
-fn selfhost_literal_argument_string_append_decode %fn StringBuilder fn char fn SelfhostSourceSpan Result StringBuilder SelfhostLiteralArgumentError \sb\value\span:
-    match string::sb_append_char_result sb value:
-        Result::Ok next:
-            Result::Ok next
-        Result::Err e:
-            Result::Err selfhost_literal_argument_string_builder_error e span
-
-//: selfhost_literal_argument_string_simple_escape: string simple escape を[意味値/いみち]へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - Rust 側 lexer が string literal で受け付ける 1 byte escape spelling を selfhost checker でも同じ semantic `char` へ正規化します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(decode)`: `\n`、`\r`、`\t`、`\\`、`\"`、`\0` のいずれかです。
-//: - `Err(StringEscapeUnsupported)`: char literal では使えるが string literal では使えない spelling、または未知の escape です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_argument_string_simple_escape %fn i32 fn i32 fn SelfhostSourceSpan Result SelfhostLiteralStringDecode SelfhostLiteralArgumentError \esc\next_index\span:
-    match esc:
-        'n':
-            Result::Ok selfhost_literal_string_decode_new '\n' next_index
-        'r':
-            Result::Ok selfhost_literal_string_decode_new '\r' next_index
-        't':
-            Result::Ok selfhost_literal_string_decode_new '\t' next_index
-        '\\':
-            Result::Ok selfhost_literal_string_decode_new '\\' next_index
-        '"':
-            Result::Ok selfhost_literal_string_decode_new '"' next_index
-        '0':
-            Result::Ok selfhost_literal_string_decode_new '\0' next_index
-        _:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringEscapeUnsupported span
-
-//: selfhost_literal_argument_string_hex_escape: string `\xHH` escape を[意味値/いみち]へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - Rust 側 lexer と同じ 2 桁 hex escape を decode し、0..255 の code point を Unicode scalar value として string builder へ渡せる形にします。
-//:
-//: [契約/けいやく]:
-//: - `idx` は 2 桁 hex の先頭 byte offset、`end` は closing quote の byte offset です。
-//: - この関数は byte を直接 builder へ書きません。`0x80..0xff` も `char` として append し、UTF-8 string としての意味値を保ちます。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(decode)`: 2 桁 hex escape を string scalar value に変換しました。
-//: - `Err(StringEscapeMalformed)`: hex digit が不足している、または hex digit ではありません。
-//: - `Err(StringBuildFailed)`: code point 変換が想定外に失敗しました。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_argument_string_hex_escape %fn str fn i32 fn i32 fn SelfhostSourceSpan Result SelfhostLiteralStringDecode SelfhostLiteralArgumentError \lexeme\idx\end\span:
-    if:
-        gt add idx 2 end
-        then:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringEscapeMalformed span
-        else:
-            match string::byte_at lexeme idx:
-                Option::Some hi_ch:
-                    match string::byte_at lexeme add idx 1:
-                        Option::Some lo_ch:
-                            match selfhost_literal_argument_hex_digit_value hi_ch:
-                                Option::Some hi:
-                                    match selfhost_literal_argument_hex_digit_value lo_ch:
-                                        Option::Some lo:
-                                            match char_from_i32_result (or shl hi 4 lo):
-                                                Result::Ok value:
-                                                    Result::Ok selfhost_literal_string_decode_new value add idx 2
-                                                Result::Err _e:
-                                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringBuildFailed span
-                                        Option::None:
-                                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringEscapeMalformed span
-                                Option::None:
-                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringEscapeMalformed span
-                        Option::None:
-                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringEscapeMalformed span
-                Option::None:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringEscapeMalformed span
-
-//: selfhost_literal_argument_string_escape_from_lexeme: string escape body を[意味値/いみち]へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - `\` の次から始まる string escape spelling を、semantic `char` と消費済み byte offset に変換します。
-//:
-//: [契約/けいやく]:
-//: - string literal の escape set は char literal と異なります。ここで char 専用の `\b`、`\f`、`\'`、`\u{...}` を受理してはいけません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(decode)`: 対応済み escape を 1 つ decode しました。
-//: - `Err(StringEscapeMalformed)`: escape が途中で切れている、または `\xHH` の構造が不正です。
-//: - `Err(StringEscapeUnsupported)`: 対応していない escape spelling です。
-//:
-//: [計算量/けいさんりょう]:
-//: - simple / hex escape は O(1) です。
-fn selfhost_literal_argument_string_escape_from_lexeme %fn str fn i32 fn i32 fn SelfhostSourceSpan Result SelfhostLiteralStringDecode SelfhostLiteralArgumentError \lexeme\idx\end\span:
-    if:
-        ge idx end
-        then:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringEscapeMalformed span
-        else:
-            match string::byte_at lexeme idx:
-                Option::Some esc:
-                    match esc:
-                        'x':
-                            selfhost_literal_argument_string_hex_escape lexeme add idx 1 end span
-                        _:
-                            selfhost_literal_argument_string_simple_escape esc add idx 1 span
-                Option::None:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringEscapeMalformed span
-
-//: selfhost_literal_argument_string_decode_loop: string literal body を builder に[復号/ふくごう]する
-//:
-//: [目的/もくてき]:
-//: - quote を除いた string literal body を左から 1 度だけ走査し、escape を semantic string value へ変換します。
-//: - decode 済み value を `SelfhostCheckedArgumentKind::StrLiteral` に保存することで、HIR lowering が source text を再読する必要をなくします。
-//:
-//: [契約/けいやく]:
-//: - `idx` は次に読む lexeme 内 byte offset、`end` は closing quote の byte offset です。
-//: - `sb` は owner として受け取り、成功時は `sb_build_result` で消費します。append / build 失敗時には builder API が owner cleanup を行うため、失敗後に同じ builder を再利用しません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(value)`: quote なし、escape decode 済みの semantic string value です。
-//: - `Err(StringMalformed)`: 通常文字の UTF-8 decode が失敗しました。
-//: - `Err(StringEscapeMalformed)`: escape の構造が不正です。
-//: - `Err(StringEscapeUnsupported)`: string literal では受理しない escape spelling です。
-//: - `Err(StringBuildFailed)`: builder append / build が失敗しました。
-//:
-//: [計算量/けいさんりょう]:
-//: - string body byte 長 n に対して O(n) です。
-fn selfhost_literal_argument_string_decode_loop %fn str fn i32 fn i32 fn StringBuilder fn SelfhostSourceSpan Result str SelfhostLiteralArgumentError \lexeme\idx\end\sb\span:
-    if:
-        ge idx end
-        then:
-            match string::sb_build_result sb:
-                Result::Ok out:
-                    Result::Ok out
+//: [計算量/けいさんりょう]
+//: - [本文/ほんぶん]のバイト[数/すう]を n とすると[償却/しょうきゃく][時間/じかん]は O(n)、[呼/よ]び[出/だ]しの[深/ふか]さは O(1) である。
+fn decode_string_body %fn str fn SelfhostSourceSpan fn i32 fn i32 fn i32 Result str SelfhostLiteralArgumentError \source\span\start\end\first:
+    let mut current append_segment string::string_builder_empty source start first span
+    let mut pos first
+    while lt pos end:
+        do:
+            set current match current:
                 Result::Err e:
-                    Result::Err selfhost_literal_argument_string_builder_error e span
-        else:
-            match string::byte_at lexeme idx:
-                Option::Some first:
-                    let decoded_result %Result SelfhostLiteralStringDecode SelfhostLiteralArgumentError:
-                        if:
-                            eq first '\\'
-                            then:
-                                selfhost_literal_argument_string_escape_from_lexeme lexeme add idx 1 end span
-                            else:
-                                match string::str_next_char_result lexeme idx:
-                                    Result::Ok item:
-                                        let value %char field::get item "value"
-                                        let next_index %i32 field::get item "next"
-                                        Result::Ok selfhost_literal_string_decode_new value next_index
-                                    Result::Err _e:
-                                        Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringMalformed span
-                    match decoded_result:
-                        Result::Ok decoded:
-                            match selfhost_literal_argument_string_append_decode sb decoded.value span:
-                                Result::Ok next:
-                                    selfhost_literal_argument_string_decode_loop lexeme decoded.next_index end next span
-                                Result::Err e:
-                                    Result::Err e
+                    set pos end
+                    Result::Err e
+                Result::Ok buffer:
+                    match decode_escape source pos end EscapeSyntax::String:
                         Result::Err e:
-                            string::string_builder_free sb
-                            Result::Err e
-                Option::None:
-                    string::string_builder_free sb
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringMalformed span
-
-//: selfhost_literal_argument_string_escaped_value_from_lexeme: escape 付き string literal を[意味値/いみち]へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - escape を含む string literal body を semantic string value へ decode します。
-//: - `StringBuilder` の owner boundary をこの関数に閉じ、失敗 path で builder owner を漏らしません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(value)`: quote なし、escape decode 済みの semantic string value です。
-//: - `Err(StringEscapeMalformed)` / `Err(StringEscapeUnsupported)` / `Err(StringBuildFailed)`: decode path の失敗分類です。
-//:
-//: [計算量/けいさんりょう]:
-//: - string body byte 長 n に対して O(n) です。
-fn selfhost_literal_argument_string_escaped_value_from_lexeme %fn str fn i32 fn SelfhostSourceSpan Result str SelfhostLiteralArgumentError \lexeme\n\span:
-    match string::string_builder_with_capacity_result n:
-        Result::Ok sb:
-            selfhost_literal_argument_string_decode_loop lexeme 1 sub n 1 sb span
+                            set pos end
+                            string::string_builder_free buffer
+                            let kind match e.kind:
+                                EscapeErrorKind::Unsupported:
+                                    SelfhostLiteralArgumentErrorKind::StringEscapeUnsupported
+                                _:
+                                    SelfhostLiteralArgumentErrorKind::StringEscapeMalformed
+                            Result::Err selfhost_literal_argument_error_new kind span
+                        Result::Ok decoded:
+                            match string::try_append buffer decoded.value:
+                                Result::Err _:
+                                    set pos end
+                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringBuildFailed span
+                                Result::Ok next:
+                                    set pos next_escape source decoded.next end
+                                    append_segment next source decoded.next pos span
+    match current:
         Result::Err e:
-            Result::Err selfhost_literal_argument_string_builder_error e span
+            Result::Err e
+        Result::Ok buffer:
+            match string::try_build buffer:
+                Result::Ok value:
+                    Result::Ok value
+                Result::Err _:
+                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringBuildFailed span
 
-//: selfhost_literal_argument_string_value_from_lexeme: string literal を[意味値/いみち]へ[変換/へんかん]する
+//: string_value
 //:
-//: [目的/もくてき]:
-//: - quote 付き token spelling から、HIR `StrLiteral` payload に入れる quote なし semantic string value を取り出します。
-//: - escape がない body は `str_slice_result` の fast path で処理し、escape がある body だけ builder decode path へ進みます。
-//: - checker が semantic value を確定するため、HIR lowering は string token や source text を再読しません。
+//: [目的/もくてき]
+//: - [両端/りょうたん]の[引用符/いんようふ]を[除/のぞ]いて[文字列/もじれつ]を[復号/ふくごう]する。
 //:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(value)`: `value` は引用符を含まず、escape decode 済みの文字列です。
-//: - `Err(StringMalformed)`: quote 境界が不正です。
-//: - `Err(StringEscapeUnsupported)`: string literal では受理しない escape spelling です。
-//: - `Err(StringEscapeMalformed)`: escape の構造が不正です。
-//: - `Err(StringSliceFailed)`: escape なし fast path で quote を外す slice を作れませんでした。
-//: - `Err(StringBuildFailed)`: escape decode path の builder append / build が失敗しました。
+//: [契約/けいやく]
+//: - エスケープのない[本文/ほんぶん]は[元/もと]のソースから[直接/ちょくせつ][複製/ふくせい]する。
 //:
-//: [計算量/けいさんりょう]:
-//: - quote 検査は O(1)、escape scan / slice / decode は token 長 n に対して O(n) です。
-fn selfhost_literal_argument_string_value_from_lexeme %fn str fn SelfhostSourceSpan Result str SelfhostLiteralArgumentError \lexeme\span:
-    let n %i32 string::len lexeme
+//: [戻/もど]り[値/ち]
+//: - [文字列/もじれつ]の[値/あたい]、または[対象/たいしょう]リテラルの[範囲/はんい]を[含/ふく]むエラーを[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: - [本文/ほんぶん]のバイト[数/すう]に[比例/ひれい]する。
+fn string_value %fn str fn SelfhostSourceSpan Result str SelfhostLiteralArgumentError \source\span:
     if:
-        not selfhost_literal_argument_string_quotes_valid lexeme n
+        not quoted_range_valid source span '"'
         then:
             Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringMalformed span
         else:
+            let start add span.start 1
+            let end sub span.end 1
+            let first next_escape source start end
             if:
-                selfhost_literal_argument_lexeme_contains_byte_loop lexeme '\\' 1 sub n 1
+                lt first end
                 then:
-                    selfhost_literal_argument_string_escaped_value_from_lexeme lexeme n span
+                    decode_string_body source span start end first
                 else:
-                    match string::str_slice_result lexeme 1 sub n 1:
+                    match string::str_slice_result source start end:
                         Result::Ok value:
                             Result::Ok value
-                        Result::Err _e:
+                        Result::Err _:
                             Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringSliceFailed span
 
-//: selfhost_literal_argument_hex_digit_value: ASCII hex digit を 0..15 の値へ[変換/へんかん]する
+//: char_value
 //:
-//: [目的/もくてき]:
-//: - char literal の `\xHH` と `\u{...}` escape が、hex digit 判定を文字列 parse に委譲せず byte 単位で処理できるようにします。
+//: [目的/もくてき]
+//: - [入力/にゅうりょく]の 1 [文字/もじ]またはエスケープを Unicode スカラー[値/ち]に[変換/へんかん]する。
 //:
-//: [戻/もど]り[値/ち]:
-//: - `Some(value)`: `ch` は ASCII hex digit です。
-//: - `None`: `ch` は hex digit ではありません。
+//: [契約/けいやく]
+//: - [引用符/いんようふ]の[内側/うちがわ]に[未消費/みしょうひ]のバイトがあれば `CharMultipleScalars` を[返/かえ]す。
 //:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_argument_hex_digit_value %fn i32 Option i32 \ch:
+//: [戻/もど]り[値/ち]
+//: - `char` または[構文/こうぶん]とスカラー[値/ち]を[区別/くべつ]するエラーを[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: - UTF-8 の 1 [文字/もじ]とエスケープの[最大長/さいだいちょう]は[一定/いってい]であり O(1) である。
+fn char_value %fn str fn SelfhostSourceSpan Result char SelfhostLiteralArgumentError \source\span:
+    let start add span.start 1
+    let end sub span.end 1
     if:
-        and ge ch '0' le ch '9'
+        or le end start not quoted_range_valid source span '\''
         then:
-            some sub ch '0'
+            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
         else:
             if:
-                and ge ch 'a' le ch 'f'
+                eq (text::byte_at_or source start -1) '\\'
                 then:
-                    some add 10 sub ch 'a'
-                else:
-                    if:
-                        and ge ch 'A' le ch 'F'
-                        then:
-                            some add 10 sub ch 'A'
-                        else:
-                            none
-
-//: selfhost_literal_argument_char_quotes_valid: char literal の[引用符/いんようふ]境界を[検査/けんさ]する
-//:
-//: [目的/もくてき]:
-//: - char literal token の lexeme が、先頭と末尾に `'` を持つ形かを確認します。
-//: - lexer が token 化した範囲を信頼しきると、selfhost checker の payload と Rust lexer parity の差異を見逃すため、この境界で再検査します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `true`: 長さが 2 以上で、先頭と末尾が `'` です。
-//: - `false`: 長さ不足、または quote 境界がありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 先頭と末尾だけを見るため O(1) です。
-fn selfhost_literal_argument_char_quotes_valid %fn str fn i32 bool \lexeme\n:
-    if:
-        lt n 2
-        then:
-            false
-        else:
-            match string::byte_at lexeme 0:
-                Option::Some first:
-                    match string::byte_at lexeme sub n 1:
-                        Option::Some last:
-                            and eq first '\'' eq last '\''
-                        Option::None:
-                            false
-                Option::None:
-                    false
-
-//: selfhost_literal_argument_char_decode_from_code: i32 code point を char decode 結果へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - `\xHH` と `\u{...}` escape の code point を、Unicode scalar value として検証してから `char` payload へ戻します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(decode)`: code point は valid scalar value です。
-//: - `Err(CharInvalidScalar)`: surrogate range や `0x10FFFF` 超過など、`char` にできない値です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_argument_char_decode_from_code %fn i32 fn i32 fn SelfhostSourceSpan Result SelfhostLiteralCharDecode SelfhostLiteralArgumentError \code\next_index\span:
-    match char_from_i32_result code:
-        Result::Ok value:
-            Result::Ok selfhost_literal_char_decode_new value next_index
-        Result::Err _e:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharInvalidScalar span
-
-//: selfhost_literal_argument_char_simple_escape: 1 byte escape を char decode 結果へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - Rust lexer が扱う simple char escape を selfhost checker 側でも同じ semantic `char` へ正規化します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(decode)`: `\n`、`\r`、`\t`、`\b`、`\f`、`\0`、`\\`、`\'`、`\"` のいずれかです。
-//: - `Err(CharEscapeUnsupported)`: 対応していない escape spelling です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_argument_char_simple_escape %fn i32 fn i32 fn SelfhostSourceSpan Result SelfhostLiteralCharDecode SelfhostLiteralArgumentError \esc\next_index\span:
-    match esc:
-        'n':
-            Result::Ok selfhost_literal_char_decode_new '\n' next_index
-        'r':
-            Result::Ok selfhost_literal_char_decode_new '\r' next_index
-        't':
-            Result::Ok selfhost_literal_char_decode_new '\t' next_index
-        'b':
-            selfhost_literal_argument_char_decode_from_code 0x08 next_index span
-        'f':
-            Result::Ok selfhost_literal_char_decode_new '\f' next_index
-        '0':
-            Result::Ok selfhost_literal_char_decode_new '\0' next_index
-        '\\':
-            Result::Ok selfhost_literal_char_decode_new '\\' next_index
-        '\'':
-            Result::Ok selfhost_literal_char_decode_new '\'' next_index
-        '"':
-            Result::Ok selfhost_literal_char_decode_new '"' next_index
-        _:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharEscapeUnsupported span
-
-//: selfhost_literal_argument_char_hex_escape: `\xHH` escape を char decode 結果へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - Rust lexer と同じ 2 桁 hex char escape を decode します。
-//:
-//: [契約/けいやく]:
-//: - `idx` は 2 桁 hex の先頭 byte offset です。
-//: - `end` は closing quote の byte offset です。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(decode)`: 2 桁の hex escape を char value に変換しました。
-//: - `Err(CharMalformed)`: hex digit が不足している、または hex digit ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_argument_char_hex_escape %fn str fn i32 fn i32 fn SelfhostSourceSpan Result SelfhostLiteralCharDecode SelfhostLiteralArgumentError \lexeme\idx\end\span:
-    if:
-        gt add idx 2 end
-        then:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-        else:
-            match string::byte_at lexeme idx:
-                Option::Some hi_ch:
-                    match string::byte_at lexeme add idx 1:
-                        Option::Some lo_ch:
-                            match selfhost_literal_argument_hex_digit_value hi_ch:
-                                Option::Some hi:
-                                    match selfhost_literal_argument_hex_digit_value lo_ch:
-                                        Option::Some lo:
-                                            selfhost_literal_argument_char_decode_from_code (or shl hi 4 lo) add idx 2 span
-                                        Option::None:
-                                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-                                Option::None:
-                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-                        Option::None:
-                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-                Option::None:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-
-//: selfhost_literal_argument_char_unicode_digits_loop: `\u{...}` の hex digits を[読/よ]む
-//:
-//: [目的/もくてき]:
-//: - Unicode escape の digits を 1..6 桁として読み、closing brace と scalar value 検証を一箇所に閉じ込めます。
-//:
-//: [契約/けいやく]:
-//: - `idx` は最初の hex digit または `}` の位置です。
-//: - `end` は closing quote の byte offset です。unicode escape の `}` は `end` より前に存在しなければなりません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(decode)`: `value` は valid Unicode scalar value です。
-//: - `Err(CharMalformed)`: digit がない、6 桁を超える、`}` がない、または hex 以外が現れました。
-//: - `Err(CharInvalidScalar)`: code point が Unicode scalar value ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - digit 数を d として O(d) です。仕様上 d は高々 6 です。
-fn selfhost_literal_argument_char_unicode_digits_loop %fn str fn i32 fn i32 fn i32 fn i32 fn SelfhostSourceSpan Result SelfhostLiteralCharDecode SelfhostLiteralArgumentError \lexeme\idx\end\value\digits\span:
-    if:
-        ge idx end
-        then:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-        else:
-            match string::byte_at lexeme idx:
-                Option::Some ch:
-                    if:
-                        eq ch '}'
-                        then:
+                    match decode_escape source start end EscapeSyntax::Char:
+                        Result::Ok decoded:
                             if:
-                                eq digits 0
+                                eq decoded.next end
                                 then:
-                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
+                                    Result::Ok decoded.value
                                 else:
-                                    selfhost_literal_argument_char_decode_from_code value add idx 1 span
-                        else:
-                            if:
-                                ge digits 6
-                                then:
-                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-                                else:
-                                    match selfhost_literal_argument_hex_digit_value ch:
-                                        Option::Some hex:
-                                            selfhost_literal_argument_char_unicode_digits_loop lexeme add idx 1 end add shl value 4 hex add digits 1 span
-                                        Option::None:
-                                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-                Option::None:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-
-//: selfhost_literal_argument_char_unicode_escape: `\u{...}` escape を char decode 結果へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - Unicode scalar value escape を Rust lexer と同じ surface spelling から decode します。
-//:
-//: [契約/けいやく]:
-//: - `idx` は `u` の直後、つまり `{` が来るべき byte offset です。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(decode)`: Unicode escape を char value に変換しました。
-//: - `Err(CharMalformed)`: `{...}` の形ではありません。
-//: - `Err(CharInvalidScalar)`: code point が Unicode scalar value ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - digit 数 d に対して O(d) です。仕様上 d は高々 6 です。
-fn selfhost_literal_argument_char_unicode_escape %fn str fn i32 fn i32 fn SelfhostSourceSpan Result SelfhostLiteralCharDecode SelfhostLiteralArgumentError \lexeme\idx\end\span:
-    match string::byte_at lexeme idx:
-        Option::Some open:
-            if:
-                eq open '{'
-                then:
-                    selfhost_literal_argument_char_unicode_digits_loop lexeme add idx 1 end 0 0 span
+                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMultipleScalars span
+                        Result::Err e:
+                            let kind match e.kind:
+                                EscapeErrorKind::Unsupported:
+                                    SelfhostLiteralArgumentErrorKind::CharEscapeUnsupported
+                                EscapeErrorKind::InvalidScalar:
+                                    SelfhostLiteralArgumentErrorKind::CharInvalidScalar
+                                _:
+                                    SelfhostLiteralArgumentErrorKind::CharMalformed
+                            Result::Err selfhost_literal_argument_error_new kind span
                 else:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-        Option::None:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-
-//: selfhost_literal_argument_char_escape_from_lexeme: char escape body を[意味値/いみち]へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - `\` の次から始まる escape spelling を、semantic `char` と消費済み byte offset に変換します。
-//:
-//: [契約/けいやく]:
-//: - `idx` は escape marker `\` の直後です。
-//: - `end` は closing quote の byte offset です。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(decode)`: 対応済み escape を 1 つ decode しました。
-//: - `Err(CharMalformed)`: escape が途中で切れている、または hex / unicode escape の構造が不正です。
-//: - `Err(CharEscapeUnsupported)`: 対応していない escape spelling です。
-//: - `Err(CharInvalidScalar)`: unicode escape が scalar value ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - simple / hex escape は O(1)、unicode escape は digit 数 d に対して O(d) です。
-fn selfhost_literal_argument_char_escape_from_lexeme %fn str fn i32 fn i32 fn SelfhostSourceSpan Result SelfhostLiteralCharDecode SelfhostLiteralArgumentError \lexeme\idx\end\span:
-    if:
-        ge idx end
-        then:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-        else:
-            match string::byte_at lexeme idx:
-                Option::Some esc:
-                    match esc:
-                        'x':
-                            selfhost_literal_argument_char_hex_escape lexeme add idx 1 end span
-                        'u':
-                            selfhost_literal_argument_char_unicode_escape lexeme add idx 1 end span
-                        _:
-                            selfhost_literal_argument_char_simple_escape esc add idx 1 span
-                Option::None:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-
-//: selfhost_literal_argument_char_value_from_lexeme: char literal を[意味値/いみち]へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - quote 付き token spelling から、checked payload に入れる semantic `char` を取り出します。
-//: - 1 scalar value であることを checker 境界で検査し、lowering が source text を再読しない形を保ちます。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(value)`: `value` は char literal の semantic value です。
-//: - `Err(CharMalformed)`: quote 境界、empty body、escape の構造、UTF-8 decode が不正です。
-//: - `Err(CharEscapeUnsupported)`: 対応していない escape spelling です。
-//: - `Err(CharInvalidScalar)`: unicode escape が Unicode scalar value ではありません。
-//: - `Err(CharMultipleScalars)`: body に 2 個以上の scalar が含まれています。
-//:
-//: [計算量/けいさんりょう]:
-//: - simple char は O(1)、unicode escape は digit 数 d に対して O(d) です。d は高々 6 です。
-fn selfhost_literal_argument_char_value_from_lexeme %fn str fn SelfhostSourceSpan Result char SelfhostLiteralArgumentError \lexeme\span:
-    let n %i32 string::len lexeme
-    let end %i32 sub n 1
-    if:
-        not selfhost_literal_argument_char_quotes_valid lexeme n
-        then:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-        else:
-            if:
-                le end 1
-                then:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-                else:
-                    match string::byte_at lexeme 1:
-                        Option::Some first:
-                            let decoded_result %Result SelfhostLiteralCharDecode SelfhostLiteralArgumentError:
-                                if:
-                                    eq first '\\'
-                                    then:
-                                        selfhost_literal_argument_char_escape_from_lexeme lexeme 2 end span
-                                    else:
-                                        match string::str_next_char_result lexeme 1:
-                                            Result::Ok item:
-                                                let value %char field::get item "value"
-                                                let next_index %i32 field::get item "next"
-                                                Result::Ok selfhost_literal_char_decode_new value next_index
-                                            Result::Err _e:
-                                                Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
-                            match decoded_result:
-                                Result::Ok decoded:
-                                    if:
-                                        eq decoded.next_index end
-                                        then:
-                                            Result::Ok decoded.value
-                                        else:
-                                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMultipleScalars span
-                                Result::Err e:
-                                    Result::Err e
-                        Option::None:
+                    match string::str_next_char_result source start:
+                        Result::Err _:
                             Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
+                        Result::Ok decoded:
+                            if:
+                                eq decoded.next end
+                                then:
+                                    Result::Ok decoded.value
+                                else:
+                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMultipleScalars span
 
-//: selfhost_literal_argument_checked_from_lexeme: literal kind と lexeme から checked argument を[作/つく]る
+//: checked_literal: ソース[範囲/はんい]と[種別/しゅべつ]に[基/もと]づきリテラルの[値/あたい]を[決定/けってい]する
 //:
 //: [目的/もくてき]:
 //: - prefix item の literal kind ごとに、checker が保存すべき payload variant を選びます。
@@ -1075,7 +584,7 @@ fn selfhost_literal_argument_char_value_from_lexeme %fn str fn SelfhostSourceSpa
 //:
 //: [契約/けいやく]:
 //: - caller は、`item` が expected type と一致することを先に確認しています。この関数は型一致ではなく、値 payload の構築だけを担当します。
-//: - `lexeme` は 1 token で完結する literal spelling です。負数 literal は `MinusMarker + numeric operand` の 2 item から作るため、この関数ではなく `selfhost_literal_argument_negative_checked_with_source` が扱います。
+//: - `item.span` は 1 トークンの[範囲/はんい]を[表/あらわ]す。[負数/ふすう]は `selfhost_literal_argument_negative_checked_with_source` が[符号/ふごう]と[数値/すうち]を[合成/ごうせい]する。
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok(argument)`: checked argument payload を構築できました。
@@ -1083,38 +592,50 @@ fn selfhost_literal_argument_char_value_from_lexeme %fn str fn SelfhostSourceSpa
 //:
 //: [計算量/けいさんりょう]:
 //: - Unit / unsupported literal は O(1)、bool / i32 / f32 / string は lexeme 長 n に対して O(n) です。
-fn selfhost_literal_argument_checked_from_lexeme %fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \lexeme\item\start_index\next_index\value_type:
+fn checked_literal %fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source\item\start_index\next_index\value_type:
     match item.kind:
         SelfhostExprPrefixItemKind::UnitValue:
             Result::Ok selfhost_checked_argument_unit_value start_index next_index value_type item.span
         SelfhostExprPrefixItemKind::BoolLiteral:
-            match selfhost_literal_argument_bool_from_lexeme lexeme item.span:
-                Result::Ok value:
-                    Result::Ok selfhost_checked_argument_bool_literal start_index next_index value_type item.span value
-                Result::Err e:
-                    Result::Err e
+            match string::str_slice_result source item.span.start item.span.end:
+                Result::Err _:
+                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::BoolInvalid item.span
+                Result::Ok lexeme:
+                    match selfhost_literal_argument_bool_from_lexeme lexeme item.span:
+                        Result::Ok value:
+                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
+                        Result::Err e:
+                            Result::Err e
         SelfhostExprPrefixItemKind::IntLiteral:
-            match selfhost_literal_argument_i32_from_lexeme lexeme item.span:
-                Result::Ok value:
-                    Result::Ok selfhost_checked_argument_i32_literal start_index next_index value_type item.span value
-                Result::Err e:
-                    Result::Err e
+            match string::str_slice_result source item.span.start item.span.end:
+                Result::Err _:
+                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32Invalid item.span
+                Result::Ok lexeme:
+                    match selfhost_literal_argument_i32_from_lexeme lexeme item.span:
+                        Result::Ok value:
+                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
+                        Result::Err e:
+                            Result::Err e
         SelfhostExprPrefixItemKind::FloatLiteral:
-            match selfhost_literal_argument_f32_from_lexeme lexeme item.span:
-                Result::Ok value:
-                    Result::Ok selfhost_checked_argument_f32_literal start_index next_index value_type item.span value
-                Result::Err e:
-                    Result::Err e
+            match string::str_slice_result source item.span.start item.span.end:
+                Result::Err _:
+                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::F32Invalid item.span
+                Result::Ok lexeme:
+                    match selfhost_literal_argument_f32_from_lexeme lexeme item.span:
+                        Result::Ok value:
+                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
+                        Result::Err e:
+                            Result::Err e
         SelfhostExprPrefixItemKind::StringLiteral:
-            match selfhost_literal_argument_string_value_from_lexeme lexeme item.span:
+            match string_value source item.span:
                 Result::Ok value:
-                    Result::Ok selfhost_checked_argument_str_literal start_index next_index value_type item.span value
+                    Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
                 Result::Err e:
                     Result::Err e
         SelfhostExprPrefixItemKind::CharLiteral:
-            match selfhost_literal_argument_char_value_from_lexeme lexeme item.span:
+            match char_value source item.span:
                 Result::Ok value:
-                    Result::Ok selfhost_checked_argument_char_literal start_index next_index value_type item.span value
+                    Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
                 Result::Err e:
                     Result::Err e
         _:
@@ -1176,7 +697,7 @@ pub fn selfhost_literal_argument_negative_checked_with_source %fn &Vec SelfhostT
                                 Result::Ok lexeme:
                                     match selfhost_literal_argument_i32_from_lexeme lexeme signed_item.span:
                                         Result::Ok value:
-                                            Result::Ok selfhost_checked_argument_i32_literal start_index next_index value_type signed_item.span value
+                                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type signed_item.span value
                                         Result::Err e:
                                             Result::Err e
                                 Result::Err e:
@@ -1186,7 +707,7 @@ pub fn selfhost_literal_argument_negative_checked_with_source %fn &Vec SelfhostT
                                 Result::Ok lexeme:
                                     match selfhost_literal_argument_f32_from_lexeme lexeme signed_item.span:
                                         Result::Ok value:
-                                            Result::Ok selfhost_checked_argument_f32_literal start_index next_index value_type signed_item.span value
+                                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type signed_item.span value
                                         Result::Err e:
                                             Result::Err e
                                 Result::Err e:
@@ -1216,7 +737,6 @@ pub fn selfhost_literal_argument_negative_checked_with_source %fn &Vec SelfhostT
 pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\item\start_index\next_index\value_type:
     match v::get tokens item.token_index:
         Option::Some _token:
-            let lexeme %str string::str_slice source item.span.start item.span.end
-            selfhost_literal_argument_checked_from_lexeme lexeme item start_index next_index value_type
+            checked_literal source item start_index next_index value_type
         Option::None:
             Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::TokenOutOfBounds item.span

@@ -13,51 +13,31 @@
 #import "neplg2/core/syntax/lexer/byte" as *
 #import "neplg2/core/syntax/lexer/diagnostic" as *
 
-//: lex_line_indent_width: line start から horizontal indent 幅を[数/かぞ]える
+//: lex_line_indent_width
 //:
-//: [目的/もくてき]:
-//: - offside rule の indent / dedent 判定で使う論理 indent 幅を計算します。
+//: [目的/もくてき]
+//: - [行頭/ぎょうとう]の[空白/くうはく]を[論理/ろんり]インデント[幅/はば]に[変換/へんかん]する。
 //:
-//: [契約/けいやく]:
-//: - space は 1、tab は現在の `indent_unit` 幅として加算します。
-//: - `\r` は幅を増やさず読み飛ばします。newline や非 whitespace byte で停止します。
+//: [契約/けいやく]
+//: - `end` は `lex_skip_horizontal` が[返/かえ]す[本文/ほんぶん]の[開始/かいし][位置/いち]である。
+//: - スペースは 1、タブは `indent_unit` を[加算/かさん]する。CR は[幅/はば]に[含/ふく]めない。
 //:
-//: [計算量/けいさんりょう]:
-//: - 行頭 whitespace の長さを k として O(k) です。
-pub fn lex_line_indent_width %fn str fn i32 fn i32 fn i32 fn i32 i32 \source\n\idx\indent_unit\width:
-    if:
-        ge idx n
-        then:
-            width
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            match ch:
+//: [計算量/けいさんりょう]
+//: - [行頭/ぎょうとう]の[空白/くうはく]のバイト[数/すう] k に[対/たい]し O(k) である。
+pub fn lex_line_indent_width %fn str fn i32 fn i32 fn i32 i32 \source\start\end\indent_unit:
+    let mut width 0
+    let mut pos start
+    while lt pos end:
+        do:
+            match lex_byte_or_end source pos:
                 ' ':
-                    lex_line_indent_width source n add idx 1 indent_unit add width 1
+                    set width add width 1
                 '\t':
-                    lex_line_indent_width source n add idx 1 indent_unit add width indent_unit
-                '\r':
-                    lex_line_indent_width source n add idx 1 indent_unit width
+                    set width add width indent_unit
                 _:
-                    width
-
-//: lex_line_content_start: line start から最初の非 horizontal whitespace offset を[返/かえ]す
-pub fn lex_line_content_start %fn str fn i32 fn i32 i32 \source\n\idx:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            match ch:
-                ' ':
-                    lex_line_content_start source n add idx 1
-                '\t':
-                    lex_line_content_start source n add idx 1
-                '\r':
-                    lex_line_content_start source n add idx 1
-                _:
-                    idx
+                    unit
+            set pos add pos 1
+    width
 
 //: LF [直前/ちょくぜん]の CR を[行末/ぎょうまつ]から[除/のぞ]く。EOF [直前/ちょくぜん]の CR も[同様/どうよう]に[扱/あつか]う。
 pub fn lex_newline_start %fn str fn i32 i32 \source\lf:
@@ -66,11 +46,7 @@ pub fn lex_newline_start %fn str fn i32 i32 \source\lf:
 //: [行末/ぎょうまつ]の LF または CRLF を[除/のぞ]いた[半開区間/はんかいくかん]の[終端/しゅうたん]を[返/かえ]す。
 //: [走査/そうさ]に[要/よう]する[時間/じかん]は[残/のこ]りの[行長/ぎょうちょう]に[比例/ひれい]し、[補助領域/ほじょりょういき]は[一定/いってい]である。
 pub fn lex_line_end %fn str fn i32 fn i32 i32 \source\n\idx:
-    let mut i idx
-    while and lt i n ne lex_byte_or_end source i '\n':
-        do:
-            set i add i 1
-    lex_newline_start source i
+    lex_newline_start source lex_find_lf source n idx
 
 //: [改行/かいぎょう]の[先頭/せんとう]から[次/つぎ]の[行頭/ぎょうとう]に[進/すす]む。EOF で[停止/ていし]する。
 pub fn lex_after_newline %fn str fn i32 fn i32 i32 \source\n\start:
@@ -126,39 +102,22 @@ pub fn lex_starts_with_indent_directive %fn str fn i32 fn i32 bool \source\n\sta
     let directive_len %i32 string::len directive
     and string::starts_with_at source start directive lex_directive_boundary source n add start directive_len
 
-//: lex_skip_horizontal: 同じ行の horizontal whitespace を[読/よ]み[飛/と]ばす
-pub fn lex_skip_horizontal %fn str fn i32 fn i32 i32 \source\n\idx:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            match ch:
-                ' ':
-                    lex_skip_horizontal source n add idx 1
-                '\t':
-                    lex_skip_horizontal source n add idx 1
-                '\r':
-                    lex_skip_horizontal source n add idx 1
-                _:
-                    idx
-
-//: lex_parse_indent_digits: `#indent` の数値引数を[読/よ]む
-pub fn lex_parse_indent_digits %fn str fn i32 fn i32 fn i32 fn bool i32 \source\n\idx\acc\seen:
-    if:
-        ge idx n
-        then:
-            if seen acc -1
-        else:
-            let ch %i32 lex_byte_or_end source idx
+//: `#indent` の[引数/ひきすう]を 10 [進数/しんすう]として[読/よ]む。[数字/すうじ]がないとき、または i32 の[範囲/はんい]を[超/こ]えたときは -1 を[返/かえ]す。
+fn lex_parse_indent_digits %fn str fn i32 fn i32 i32 \source\n\start:
+    let mut value 0
+    let mut pos start
+    while and lt pos n lex_is_digit lex_byte_or_end source pos:
+        do:
+            let digit sub (lex_byte_or_end source pos) '0'
             if:
-                lex_is_digit ch
+                or gt value 214748364 and eq value 214748364 gt digit 7
                 then:
-                    let digit %i32 sub ch '0'
-                    lex_parse_indent_digits source n add idx 1 add mul acc 10 digit true
+                    set value -1
+                    set pos n
                 else:
-                    if seen acc -1
+                    set value add mul value 10 digit
+                    set pos add pos 1
+    if eq pos start -1 value
 
 //: lex_indent_directive_unit: `#indent N` があれば offside 幅を[更新/こうしん]する
 pub fn lex_indent_directive_unit %fn str fn i32 fn i32 fn i32 i32 \source\n\content_start\current_unit:
@@ -166,7 +125,7 @@ pub fn lex_indent_directive_unit %fn str fn i32 fn i32 fn i32 i32 \source\n\cont
         lex_starts_with_indent_directive source n content_start
         then:
             let arg_start %i32 lex_skip_horizontal source n add content_start 7
-            let parsed %i32 lex_parse_indent_digits source n arg_start 0 false
+            let parsed %i32 lex_parse_indent_digits source n arg_start
             if:
                 lt parsed 1
                 then:
@@ -189,15 +148,6 @@ pub fn lex_stack_top_result %fn &Vec i32 fn i32 fn i32 Result i32 LexDiagnostic 
                     Result::Ok top
                 Option::None:
                     Result::Err lex_diag_new SelfhostLexerDiagnosticCode::IndentLevelMismatch source_span_empty_unchecked file_id offset "lexer indent stack top is unavailable"
-
-//: lex_stack_drop_top: indent stack の末尾 level を[捨/す]てた Vec を[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - `stack` owner を[消費/しょうひ]し、末尾要素を[破棄/はき]した新しい owner を[返/かえ]します。
-//: - `Vec` の public owner API である `drop_last` へ委譲し、`Vec` の内部 storage layout には依存しません。
-//: - `drop_last` は buffer state を[更新/こうしん]するため、この wrapper も impure です。
-pub fn lex_stack_drop_top %impure fn Vec i32 Vec i32 \stack:
-    drop_last stack
 
 //: lex_indent_aligned: indent 幅が offside unit に[揃/そろ]っているか[返/かえ]す
 pub fn lex_indent_aligned %fn i32 fn i32 bool \indent_width\indent_unit:

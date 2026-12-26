@@ -6,19 +6,16 @@
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/syntax/token" as *
 
-//: lex_token_slice: source byte range から token を[構築/こうちく]する
+//: selfhost_token_new
 //:
-//: [目的/もくてき]:
-//: - lexer の各 scanner が確定した token kind と byte range を、共通の `SelfhostToken` record へまとめます。
+//: [目的/もくてき]
+//: - [字句/じく][解析/かいせき]で[得/え]たファイル ID と[開始/かいし]・[終了/しゅうりょう][位置/いち]を[範囲/はんい]にまとめ、トークンを[構築/こうちく]する。
+//: - [第/だい] 2 [引数/ひきすう]に `SelfhostSourceSpan` を[渡/わた]すときは `syntax/token` の[定義/ていぎ]を[使/つか]う。
 //:
-//: [契約/けいやく]:
-//: - `start` と `end` は lexer が確定した半開区間 `[start, end)` です。この helper は range validation を行わず、scanner 側の境界証拠をそのまま token span に保存します。
+//: [契約/けいやく]
+//: - [呼/よ]び[出/だ]し[側/がわ]で[半開区間/はんかいくかん] `[start, end)` がソースの[範囲/はんい][内/ない]にあることを[確認/かくにん]する。
 //:
-//: [計算量/けいさんりょう]:
-//: - token と span の構築だけなので O(1) です。
-pub fn lex_token_slice %fn TokenKind fn str fn i32 fn i32 fn i32 SelfhostToken \kind\source\file_id\start\end:
+//: [計算量/けいさんりょう]
+//: - [本文/ほんぶん]を[参照/さんしょう]せず、[一定/いってい][時間/じかん]で[構築/こうちく]する。
+pub fn selfhost_token_new %fn TokenKind fn i32 fn i32 fn i32 SelfhostToken \kind\file_id\start\end:
     selfhost_token_new kind source_span_new_unchecked file_id start end
-
-//: lex_structural_token: offside rule の 0 byte token を[作/つく]る
-pub fn lex_structural_token %fn TokenKind fn i32 fn i32 SelfhostToken \kind\file_id\offset:
-    selfhost_token_new kind source_span_empty_unchecked file_id offset

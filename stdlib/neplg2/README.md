@@ -15,7 +15,13 @@
 
 Stage 0 では各 pipeline stage の所有境界だけを固定し、各ファイルに実行可能な最小 doctest を置きます。実処理の移植は `selfhost/s0-infra-span-diag` 以降の issue で、依存順を崩さず追加します。
 
-S1 の最初の基盤として、`core/infra/span.nepl` は byte offset ベースの `SelfhostSourceSpan` を持ち、`core/infra/text.nepl` は `SelfhostSourceText`、line start table、byte offset から line / column への変換を提供します。`core/infra/diag.nepl` と `core/infra/outcome.nepl` は、parser / resolver / checker / backend が共有する diagnostic value と diagnostic-carrying Result を提供します。diagnostic code は内部では `SelfhostDiagnosticCode` 階層 enum として保持し、human / JSON 用の stable string は reporter 境界の `selfhost_diag_code_name` でだけ生成します。`core/syntax/token.nepl` は `TokenKind` / `SelfhostToken` を定義します。`core/syntax/lexer.nepl` は whitespace、comment、identifier、integer literal、string literal、主要 punctuation、`#indent`、offside `Indent` / `Dedent`、EOF、lexical diagnostic を扱う byte lexer です。Rust lexer JSON との full parity harness は `ISS-20260428T084929443Z-SELF-HOST-LEXER-NEEDS-FULL-RUST-TOKE-E365D38B` で進めます。
+S1 の最初の基盤として、`core/infra/span.nepl` は byte offset ベースの `SelfhostSourceSpan` を持ち、`core/infra/text.nepl` は `SelfhostSourceText`、line start table、byte offset から line / column への変換を提供します。`core/infra/diag.nepl` と `core/infra/outcome.nepl` は、parser / resolver / checker / backend が共有する diagnostic value と diagnostic-carrying Result を提供します。diagnostic code は内部では `SelfhostDiagnosticCode` 階層 enum として保持し、human / JSON 用の stable string は reporter 境界の `selfhost_diag_code_name` でだけ生成します。
+
+`core/syntax/lexer.nepl` は UTF-8 ソース上のバイト範囲を各トークンに保存する。識別子と予約語は元の文字列上で比較する。`0b`、`0o`、`0x` などの接頭辞を持つ整数リテラルでは、直後の ASCII 英数字と `_` を一つのトークンに含める。`0b102` には型検査で不正な桁を報告する。
+
+`core/syntax/escape.nepl` は字句解析と型検査でエスケープの規則を共有する。`lex_all_with_file_id` は最初のエラーのコードと半開区間を返す。`core/check/expr/literal_payload.nepl` はコード生成に必要な値を復号する。文字列中にエスケープがなければ本文を直接複製し、エスケープを含む場合は前後の区間と復号した文字を 1 個のビルダーに追記する。`nodesrc/test_selfhost_literal_payload.cts` は各メモリ確保を順に失敗させ、文字列の復号を中断した際に中間領域が全て解放されることを検査する。
+
+`nodesrc/test_selfhost_lexer_rust_parity.cts` は Rust 版とセルフホスト版に同じ入力を与え、トークンの種類と範囲、複行文字列の本文、最初のエラーを共通の期待値と照合する。診断後の解析の継続や全ディレクティブの検査は `ISS-20260428T084929443Z-SELF-HOST-LEXER-NEEDS-FULL-RUST-TOKE-E365D38B` で扱う。
 
 ## S2 Module Layer
 
@@ -45,6 +51,9 @@ S1 の最初の基盤として、`core/infra/span.nepl` は byte offset ベー�
 
 ```powershell
 node nodesrc/tests.js -i stdlib/neplg2 --no-tree -o tmp/neplg2-selfhost-placeholder.json -j 2
+node nodesrc/test_selfhost_lexer_rust_parity.cts
+node --test nodesrc/test_selfhost_lexer_scans.cts nodesrc/test_selfhost_literal_payload.cts
+node nodesrc/tests.js -i tests/stdlib/neplg2_call_reduce.n.md --assert-io --no-tree -o tmp/neplg2-call-reduce.json -j 1
 node nodesrc/tests.js -i stdlib/neplg2 -i tests/stdlib/neplg2_lexer.n.md --no-tree -o tmp/neplg2-lexer-foundation-focused.json -j 1
 node nodesrc/tests.js -i stdlib/neplg2 -i tests/stdlib/neplg2_text.n.md --no-tree -o tmp/neplg2-source-text-focused.json -j 1
 node nodesrc/tests.js -i stdlib/neplg2 -i tests/stdlib/neplg2_diag_outcome.n.md --no-tree -o tmp/neplg2-diag-outcome-focused.json -j 1

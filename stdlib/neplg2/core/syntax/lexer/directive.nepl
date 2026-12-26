@@ -68,21 +68,21 @@ pub fn lex_directive_word_at %fn str fn i32 fn i32 fn str bool \source\n\start\w
 pub fn lex_directive_arg_start %fn str fn i32 fn i32 fn i32 i32 \source\n\start\name_len:
     lex_skip_horizontal source n add start name_len
 
-//: lex_hash_bracket_end: `#if[...]` directive の `]` 直後 offset を[返/かえ]す
+//: `#if[...]` の `]` [直後/ちょくご]を[返/かえ]す。[閉/と]じ[括弧/かっこ]がないときは[改行/かいぎょう]または EOF で[停止/ていし]する。
 pub fn lex_hash_bracket_end %fn str fn i32 fn i32 i32 \source\n\idx:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 lex_byte_or_end source idx
-            match ch:
+    let mut pos idx
+    let mut scanning true
+    while and scanning lt pos n:
+        do:
+            match lex_byte_or_end source pos:
                 ']':
-                    add idx 1
+                    set pos add pos 1
+                    set scanning false
                 '\n':
-                    idx
+                    set scanning false
                 _:
-                    lex_hash_bracket_end source n add idx 1
+                    set pos add pos 1
+    pos
 
 //: lex_directive_match_key_at: directive 候補の先頭 2 byte を match key にする
 pub fn lex_directive_match_key_at %fn str fn i32 fn i32 i32 \source\n\start:
@@ -168,43 +168,43 @@ pub fn lex_directive_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\
     match lex_directive_kind_at source n start:
         SelfhostLexerDirectiveKind::Entry:
             let value_start %i32 lex_directive_arg_start source n start 6
-            lex_token_slice TokenKind::DirEntry source file_id value_start line_end
+            selfhost_token_new TokenKind::DirEntry file_id value_start line_end
         SelfhostLexerDirectiveKind::IndentWidth:
-            lex_token_slice TokenKind::DirIndentWidth source file_id start line_end
+            selfhost_token_new TokenKind::DirIndentWidth file_id start line_end
         SelfhostLexerDirectiveKind::Target:
-            lex_token_slice TokenKind::DirTarget source file_id start line_end
+            selfhost_token_new TokenKind::DirTarget file_id start line_end
         SelfhostLexerDirectiveKind::Import:
-            lex_token_slice TokenKind::DirImport source file_id start line_end
+            selfhost_token_new TokenKind::DirImport file_id start line_end
         SelfhostLexerDirectiveKind::Use:
-            lex_token_slice TokenKind::DirUse source file_id start line_end
+            selfhost_token_new TokenKind::DirUse file_id start line_end
         SelfhostLexerDirectiveKind::Test:
-            lex_token_slice TokenKind::DirTest source file_id start line_end
+            selfhost_token_new TokenKind::DirTest file_id start line_end
         SelfhostLexerDirectiveKind::IfTarget:
-            lex_token_slice TokenKind::DirIfTarget source file_id start lex_hash_bracket_end source n start
+            selfhost_token_new TokenKind::DirIfTarget file_id start lex_hash_bracket_end source n start
         SelfhostLexerDirectiveKind::IfProfile:
-            lex_token_slice TokenKind::DirIfProfile source file_id start lex_hash_bracket_end source n start
+            selfhost_token_new TokenKind::DirIfProfile file_id start lex_hash_bracket_end source n start
         SelfhostLexerDirectiveKind::Capability:
-            lex_token_slice TokenKind::DirCapability source file_id start line_end
+            selfhost_token_new TokenKind::DirCapability file_id start line_end
         SelfhostLexerDirectiveKind::Wasm:
-            lex_token_slice TokenKind::DirWasm source file_id start line_end
+            selfhost_token_new TokenKind::DirWasm file_id start line_end
         SelfhostLexerDirectiveKind::LlvmIr:
-            lex_token_slice TokenKind::DirLlvmIr source file_id start line_end
+            selfhost_token_new TokenKind::DirLlvmIr file_id start line_end
         SelfhostLexerDirectiveKind::Include:
-            lex_token_slice TokenKind::DirInclude source file_id start line_end
+            selfhost_token_new TokenKind::DirInclude file_id start line_end
         SelfhostLexerDirectiveKind::Extern:
-            lex_token_slice TokenKind::DirExtern source file_id start line_end
+            selfhost_token_new TokenKind::DirExtern file_id start line_end
         SelfhostLexerDirectiveKind::Intrinsic:
-            lex_token_slice TokenKind::DirIntrinsic source file_id start add start 10
+            selfhost_token_new TokenKind::DirIntrinsic file_id start add start 10
         SelfhostLexerDirectiveKind::Prelude:
-            lex_token_slice TokenKind::DirPrelude source file_id start line_end
+            selfhost_token_new TokenKind::DirPrelude file_id start line_end
         SelfhostLexerDirectiveKind::NoPrelude:
-            lex_token_slice TokenKind::DirNoPrelude source file_id start line_end
+            selfhost_token_new TokenKind::DirNoPrelude file_id start line_end
         SelfhostLexerDirectiveKind::Unknown:
-            lex_token_slice TokenKind::Unknown source file_id start add start 1
+            selfhost_token_new TokenKind::Unknown file_id start add start 1
 
 //: [複行文字列/ふくぎょうもじれつ]の 1 [行/ぎょう]を、`##:` から[改行/かいぎょう]の[直前/ちょくぜん]までのトークンとして[返/かえ]す。
 pub fn lex_mlstr_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\start:
-    lex_token_slice TokenKind::MlstrLine source file_id start lex_line_end source n start
+    selfhost_token_new TokenKind::MlstrLine file_id start lex_line_end source n start
 
 //: [複行文字列/ふくぎょうもじれつ]の 1 [行/ぎょう]から[本文/ほんぶん]の[範囲/はんい]を[求/もと]める。
 //: [字句解析/じくかいせき]で[得/え]たトークンと[元/もと]のソースを[受/う]け[取/と]る。
@@ -223,4 +223,4 @@ pub fn selfhost_mlstr_body_span %fn str fn SelfhostToken Option SelfhostSourceSp
 
 //: lex_doc_comment_token: doc comment line を token 化する
 pub fn lex_doc_comment_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\start:
-    lex_token_slice TokenKind::DocComment source file_id start lex_line_end source n start
+    selfhost_token_new TokenKind::DocComment file_id start lex_line_end source n start

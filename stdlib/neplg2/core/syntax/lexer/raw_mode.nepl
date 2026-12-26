@@ -6,6 +6,7 @@
 #import "core/field" as field
 #import "core/traits/copy" as *
 #import "neplg2/core/syntax/token" as *
+#import "neplg2/core/syntax/lexer/byte" as *
 #import "neplg2/core/syntax/lexer/indent" as *
 #import "neplg2/core/syntax/lexer/token_build" as *
 
@@ -62,5 +63,5 @@ pub fn lex_raw_kind %fn SelfhostLexerRawMode TokenKind \raw_mode:
 
 //: lex_raw_token: raw block の 1 行を text token にする
 pub fn lex_raw_token %fn str fn i32 fn i32 fn i32 fn SelfhostLexerRawMode SelfhostToken \source\n\file_id\idx\raw_mode:
-    let content_start %i32 lex_line_content_start source n idx
-    lex_token_slice lex_raw_kind raw_mode source file_id content_start lex_line_end source n idx
+    let content_start %i32 lex_skip_horizontal source n idx
+    selfhost_token_new lex_raw_kind raw_mode file_id content_start lex_line_end source n idx

@@ -5,7 +5,7 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 66 件のうち 39 件を検証済み（59.1%）。残り 27 件。**
+**全 66 件のうち 40 件を検証済み（60.6%）。残り 26 件。**
 
 ### 当初の計画
 
@@ -16,10 +16,10 @@
 | C　標準ライブラリと利用例 | 12 | 10 | 1 | 1 | 0 | 83.3% |
 | D　Resource IR と所有権 | 6 | 5 | 1 | 0 | 0 | 83.3% |
 | E　コンパイルと実行 | 8 | 1 | 4 | 1 | 2 | 12.5% |
-| F　セルフホスト版 | 5 | 0 | 3 | 2 | 0 | 0.0% |
+| F　セルフホスト版 | 5 | 1 | 2 | 2 | 0 | 20.0% |
 | G　エディタと検査基盤 | 6 | 2 | 1 | 2 | 1 | 33.3% |
 | H　形式証明 | 5 | 1 | 0 | 4 | 0 | 20.0% |
-| 小計 | 56 | 31 | 11 | 10 | 4 | 55.4% |
+| 小計 | 56 | 32 | 10 | 10 | 4 | 57.1% |
 
 ### 追加項目
 
@@ -90,7 +90,7 @@
 | C03 | 検証済み | Vec の内部から公開モジュールを読み戻す循環を解く。 | ソート実装から `vec` への直接の参照を 8 件から 0 件に減らし、12 モジュールの循環を解消した。[依存経路](../../nodesrc/test_stdlib_layers.cts)と[各実装の単独読み込み](../../nodesrc/test_vec_sort_imports.cts)を検査した。利用側は [`vec` のみを読み込む例](../../tests/stdlib/sort_simple.n.md)と[並べ替え後の値と再利用](../../tests/stdlib/sort.n.md)を実行した。 |
 | C04 | 未着手 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | 実装方針の調査では alloc/gui の通常モジュールから std への参照が 125 件。フレームの要求を std/gui に分離する。[Web プレビューの固定字形](gui_bitmap_text.md)は旧版との全画素の一致を確認した。フォントファイルから得た画像のホスト間比較は残る。 |
 | C05 | 検証済み | 診断文の生成を alloc で完結させ、出力先を std が選ぶ。 | [診断文の整形](../../stdlib/alloc/diag/diag.nepl)の依存先は `core` と `alloc` だけになった。標準出力への書き込みは [`std/diag`](../../stdlib/std/diag.nepl) が担当する。[同じ診断 2 件](../../nodesrc/test_diag_output.cts)で、ホスト関数なしで生成した文字列と標準出力の UTF-8 表現を照合した。 |
-| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 整数と文字列を [print と println](../../stdlib/std/stdio/print.nepl) に統一した。[同じ入力の比較](compiler_performance_cache_design.md#整数の十進出力でホストを呼び出す回数)で、整数 1 万行を出力するホスト呼び出しは 12 万回から 1 万回に減った。 [セルフホストの利用例](../../tests/stdlib/selfhost_req.n.md)では `Vec u8` とハッシュ表の構築にパイプを使い、同じハッシュ値を持つキーを区別する。 [文字列操作](stdlib_string_operations.md)は比較を eq、長さを len に統一し、JSON の quote は追記先の有無を引数型から判定する。 [`u8` の 11 演算](numeric_semantics.md#整数の幅は引数型から決定する)を `i32` と同名に統一した。全 65,536 組を Wasm と LLVM で検査し、型の異なる引数を拒否した。 [セルフホスト版の診断出力](../../stdlib/neplg2/cli/reporter.nepl)は、単件、複数件、ドライバの結果を引数型で区別する。[確保と出力に失敗する場合](../../nodesrc/test_selfhost_cli_reporter.cts)も元の診断を再利用できる。 [Vec の整列](stdlib_collection_mem_string_static_safety_design.md#vec-の整列と所有権)は所有者と借用を引数型で区別する。BTreeMap と BTreeSet の探索、領域管理、失敗時の回収を共通の関数名に移行した。 Vec の [`any`、`all`、`count`](../../stdlib/alloc/collections/vec/query/predicate.nepl) は述語の引数型から値渡しと借用を選択する。[同名の述語を渡す例](../../tests/stdlib/vec_query_overloads.n.md)で、両方が適合する場合の診断と `Drop` のみを実装した要素の借用を照合した。 |
+| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 整数と文字列を [print と println](../../stdlib/std/stdio/print.nepl) に統一した。[同じ入力の比較](compiler_performance_cache_design.md#整数の十進出力でホストを呼び出す回数)で、整数 1 万行を出力するホスト呼び出しは 12 万回から 1 万回に減った。 [セルフホストの利用例](../../tests/stdlib/selfhost_req.n.md)では `Vec u8` とハッシュ表の構築にパイプを使い、同じハッシュ値を持つキーを区別する。 [文字列操作](stdlib_string_operations.md)は比較を eq、長さを len に統一し、JSON の quote は追記先の有無を引数型から判定する。 [`u8` の 11 演算](numeric_semantics.md#整数の幅は引数型から決定する)を `i32` と同名に統一した。全 65,536 組を Wasm と LLVM で検査し、型の異なる引数を拒否した。 [セルフホスト版の診断出力](../../stdlib/neplg2/cli/reporter.nepl)は、単件、複数件、ドライバの結果を引数型で区別する。[確保と出力に失敗する場合](../../nodesrc/test_selfhost_cli_reporter.cts)も元の診断を再利用できる。 [Vec の整列](stdlib_collection_mem_string_static_safety_design.md#vec-の整列と所有権)は所有者と借用を引数型で区別する。BTreeMap と BTreeSet の探索、領域管理、失敗時の回収を共通の関数名に移行した。 Vec の [`any`、`all`、`count`](../../stdlib/alloc/collections/vec/query/predicate.nepl) は述語の引数型から値渡しと借用を選択する。[同名の述語を渡す例](../../tests/stdlib/vec_query_overloads.n.md)で、両方が適合する場合の診断と `Drop` のみを実装した要素の借用を照合した。 `StringBuilder` の [`try_append`](../../stdlib/alloc/string/builder/append.nepl) は `str`、`char`、`i32` を区別する。セルフホスト版では[リテラルの検査結果](../../stdlib/neplg2/core/check/expr/argument_payload.nepl)を 5 種の値引数で選択する。 |
 | C07 | 検証済み | JSON と HTML で日本語、結合文字、補助平面の文字を保持する。 | [JSON と HTML の出力](../../nodesrc/test_text_escape.cts)で日本語、結合文字、補助平面の文字を照合した。両形式が使う [append_escaped](../../stdlib/alloc/string/escape.nepl) は、置換する ASCII 文字の前後で入力を分割する。 |
 | C08 | 検証済み | JSON の全出力経路で U+0000〜U+001F をエスケープする。 | [JSON の引用処理](../../stdlib/alloc/encoding/json/escape.nepl)を通常の出力、nm、セルフホスト版の診断、テスト報告で共有する。[復号検査](../../nodesrc/test_text_escape.cts)で 32 種類の制御文字、引用符、逆斜線を照合した。 |
 | C09 | 検証済み | JsonValue::Bool の値を bool に限定する。 | [`JsonValue::Bool`](../../stdlib/alloc/encoding/json/types.nepl) は `bool` を直接保持する。[型と直列化の検査](../../tests/stdlib/json_typed_values.n.md)で `Bool 2` を拒否した。真偽両方のコピーと読み出し、`Vec` の隣接要素に数値と真偽値を格納して取り出した結果が Wasm と LLVM で一致した。 |
@@ -133,7 +133,7 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| F01 | 一部対応 | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | [共通入力](../../nodesrc/test_selfhost_lexer_rust_parity.cts)で両処理系を実行し、6 例の 95 トークンの種類・範囲と複行文字列の本文を照合した。旧検査は Rust 版のみを実行し、指令の末尾など 13 個の範囲の不一致を検出できなかった。無効なエスケープの診断は未照合である。 [trait と impl の文書コメント](../../stdlib/neplg2/core/syntax/parser/trait_body_segmenter.nepl)はメソッドごとに記録する。`pub fn` の `pub` は宣言に含める。[Rust 版](../../nepl-core/tests/doc_comments.rs)では宛先のないコメントの位置と次の宣言の解析も検査した。 |
+| F01 | 検証済み | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | [共通入力](../../nodesrc/test_selfhost_lexer_rust_parity.cts)で 9 例の 203 トークンと、不正なエスケープを含む 35 件の診断コードと範囲を両処理系で照合した。[復号](../../stdlib/neplg2/core/syntax/escape.nepl)では UTF-8 の文字境界を保つ。[長い入力の検査](../../nodesrc/test_selfhost_lexer_scans.cts)は 32,768 バイトの空白と識別子、4,096 個のトークンを扱う。 |
 | F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | [共通入力](../../nodesrc/test_selfhost_delimiter_parity.cts)の括弧・宣言 23 例と `_` の 22 例が期待と一致した。[引数検査](../../tests/stdlib/neplg2_grouped_argument.n.md)のコンパイル時間の中央値は 66.36 秒から 43.79 秒に短縮した（`d6e674e1c`、各 3 回）。`compiler_check` は前置式と型ワイルドカードの 18 例中 6 例、[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例中 6 例を誤って受理した。 |
 | F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [局所関数](../../tests/compiler/nested_generics.n.md)の 14 例で、セルフホスト版は第 2、3、4、8、10〜13 例を誤って受理した。型パラメータと自由変数の参照先を照合する。 |
 | F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [名前の有効範囲と初期化順序](../../tests/compiler/shadowing.n.md)の 33 例で、セルフホスト版は 9 例を誤って受理した。`fn noshadow f` を含む第 20、21 例はどちらも構文解析を通過する。第 20 例の再定義を拒否する検査が必要である。 |
