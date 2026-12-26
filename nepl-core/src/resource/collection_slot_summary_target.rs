@@ -33,6 +33,22 @@ pub(super) fn instantiate_summary_target_with_aliases(
     )
 }
 
+pub(super) fn loop_entry_is_impossible(
+    engine: &ResourceCheckEngine<'_>,
+    args: &[Place],
+    raw_aliases: &RawCellAddressAliases,
+    entry_bound: Option<&CollectionSlotLifecycleSummaryPlace>,
+) -> bool {
+    let Some(bound) = entry_bound.and_then(|place| {
+        instantiate_summary_target_with_aliases(engine, args, raw_aliases, place)
+    }) else {
+        return false;
+    };
+    let zero = Place::i32_constant(0, bound.ty);
+    raw_aliases.i32_relation_truth(&zero, super::model::ResourceI32RelationOp::Lt, &bound)
+        == Some(false)
+}
+
 #[cfg(test)]
 pub(super) fn summary_place_for_params(
     params: &[ResourceLocal],

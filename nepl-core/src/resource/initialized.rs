@@ -760,6 +760,7 @@ impl ResourceCheckEngine<'_> {
                     }
                 }
                 CollectionSlotLifecycleSummaryOp::Loop {
+                    entry_bound,
                     borrowed_prefix,
                     condition_ops,
                     body_ops,
@@ -793,6 +794,12 @@ impl ResourceCheckEngine<'_> {
                         args,
                         condition_ops,
                     );
+                    if super::collection_slot_summary_target::loop_entry_is_impossible(
+                        self, args, raw_aliases, entry_bound.as_ref(),
+                    ) {
+                        *simulated_slots = condition_slots;
+                        continue;
+                    }
                     let exit_slots = condition_slots.clone();
                     let mut body_slots = condition_slots;
                     self.seed_collection_slot_summary_op_preconditions(

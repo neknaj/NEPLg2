@@ -19,17 +19,20 @@ pub(super) fn compute_borrow_token_return_summaries(
         let mut next = Vec::new();
         let summary_index = BorrowTokenReturnSummaryIndex::new(&summaries);
         for function in &module.functions {
-            if function.params.is_empty()
-                || (function.result == types.unit() && function.effect == crate::ast::Effect::Pure)
-                || function.result == types.never()
-            {
+            if function.params.is_empty() {
                 continue;
             }
-            let paths = borrow_return_paths(function, &summary_index, types);
-            if !paths.is_empty() {
+            let no_return_path = (function.result == types.unit() && function.effect == crate::ast::Effect::Pure)
+                || function.result == types.never();
+            if no_return_path && !super::borrow_slot::may_write_slots(function, &summary_index) {
+                continue;
+            }
+            let (paths, slot_writes) = borrow_paths_and_slot_writes(function, &summary_index, types);
+            if !paths.is_empty() || !slot_writes.is_empty() {
                 next.push(BorrowTokenReturnSummary {
                     function: function.name.clone(),
                     paths,
+                    slot_writes,
                 });
             }
         }
@@ -43,16 +46,17 @@ pub(super) fn compute_borrow_token_return_summaries(
 
 /// 各仮引数を起点に一度の走査で借用の経路を求める。構造体を分解して
 /// 組み直す関数では、入力と出力で同じ参照が異なる位置に現れる。
-fn borrow_return_paths(
+fn borrow_paths_and_slot_writes(
     function: &ResourceFunction,
     summaries: &BorrowTokenReturnSummaryIndex<'_>,
     types: &TypeCtx,
-) -> Vec<BorrowReturnPath> {
+) -> (Vec<BorrowReturnPath>, Vec<super::borrow_slot::SlotWrite>) {
     let mut engine = ResourceBorrowCheckEngine {
         function: function.name.as_str(),
         types,
         effect: function.effect,
         summaries,
+        slot_writes: Some(Vec::new()),
         parameter_names: function
             .params
             .iter()
@@ -117,5 +121,5 @@ fn borrow_return_paths(
     }
     paths.sort_unstable();
     paths.dedup();
-    paths
+    (paths, engine.slot_writes.unwrap_or_default())
 }

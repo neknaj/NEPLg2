@@ -15,6 +15,7 @@ pub(super) use super::owner_summary::compute_owner_return_summaries_with_recompu
 pub(super) struct BorrowTokenReturnSummary {
     pub(super) function: String,
     pub(super) paths: Vec<BorrowReturnPath>,
+    pub(super) slot_writes: Vec<super::borrow_slot::SlotWrite>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

@@ -3,13 +3,14 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use super::collection_slot_summary_build_nested::push_merge_summary;
+use super::collection_slot_summary_build_range_bound::immutable_bound;
 use super::collection_slot_summary_build_state::CollectionSlotSummaryBuildState;
 use super::collection_slot_summary_model::{
     CollectionSlotLifecycleFunctionSummaryIndex, CollectionSlotLifecycleSummaryOp,
 };
 use super::collection_slot_summary_target::{
-    instantiate_summary_target_with_aliases, summary_place_for_params_with_aliases_and_types,
-    translate_summary_target_for_params_with_aliases,
+    instantiate_summary_target_with_aliases, loop_entry_is_impossible,
+    summary_place_for_params_with_aliases_and_types, translate_summary_target_for_params_with_aliases,
 };
 use super::collection_slot_summary_translate_drop::translate_drop_traversal_summary_op;
 use super::initialized::ResourceCheckEngine;
@@ -277,6 +278,7 @@ pub(super) fn translate_summary_ops_through_args(
                 push_merge_summary(out, translated_paths);
             }
             CollectionSlotLifecycleSummaryOp::Loop {
+                entry_bound,
                 borrowed_prefix,
                 condition_ops,
                 body_ops,
@@ -290,6 +292,10 @@ pub(super) fn translate_summary_ops_through_args(
                     raw_aliases,
                     condition_ops,
                 );
+                if loop_entry_is_impossible(engine, args, raw_aliases, entry_bound.as_ref()) {
+                    out.extend(translated_condition);
+                    continue;
+                }
                 let mut translated_body = Vec::new();
                 translate_summary_ops_through_args(
                     &mut translated_body,
@@ -300,16 +306,10 @@ pub(super) fn translate_summary_ops_through_args(
                     body_ops,
                 );
                 if !translated_condition.is_empty() || !translated_body.is_empty() {
+                    let translate = |place| {
+                        translate_summary_place_through_args(engine, args, params, raw_aliases, place)
+                    };
                     let borrowed_prefix = borrowed_prefix.as_ref().and_then(|prefix| {
-                        let translate = |place| {
-                            translate_summary_place_through_args(
-                                engine,
-                                args,
-                                params,
-                                raw_aliases,
-                                place,
-                            )
-                        };
                         Some(
                             super::collection_slot_summary_model::CollectionSlotBorrowedPrefix {
                                 storage: translate(&prefix.storage)?,
@@ -319,6 +319,8 @@ pub(super) fn translate_summary_ops_through_args(
                         )
                     });
                     out.push(CollectionSlotLifecycleSummaryOp::Loop {
+                        entry_bound: entry_bound.as_ref().and_then(translate)
+                            .filter(|bound| immutable_bound(engine, params, bound)),
                         borrowed_prefix,
                         condition_ops: translated_condition,
                         body_ops: translated_body,

@@ -72,6 +72,8 @@ pub(super) enum CollectionSlotLifecycleSummaryOp {
         paths: Vec<Vec<CollectionSlotLifecycleSummaryOp>>,
     },
     Loop {
+        /// 初回の条件に `0 < bound` が必要な場合の上限。要素の初期化は保証しない。
+        entry_bound: Option<CollectionSlotLifecycleSummaryPlace>,
         /// 変換ループが実行された場合に限り読み取る入力範囲。
         borrowed_prefix: Option<CollectionSlotBorrowedPrefix>,
         condition_ops: Vec<CollectionSlotLifecycleSummaryOp>,

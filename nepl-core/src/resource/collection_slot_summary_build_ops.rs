@@ -15,6 +15,7 @@ use super::collection_slot_summary_build_nested::{
     collect_nested_summary_ops_from_state, collect_nested_summary_ops_with_condition,
     collect_nested_summary_path, collect_nested_summary_path_from_state, push_merge_summary,
 };
+use super::collection_slot_summary_build_range_bound::loop_entry_bound;
 use super::collection_slot_summary_build_range_certificate::loop_drop_traversal_range_certificates;
 use super::collection_slot_summary_build_state::CollectionSlotSummaryBuildState;
 use super::collection_slot_summary_build_transform_range::{
@@ -195,6 +196,7 @@ fn collect_summary_control_ops_and_apply_state(
             );
             if !condition_summary_ops.is_empty() || !body_summary_ops.is_empty() {
                 out.push(CollectionSlotLifecycleSummaryOp::Loop {
+                    entry_bound: loop_entry_bound(engine, &state.raw_aliases, params, op),
                     borrowed_prefix: borrowed_transform_prefix(
                         engine,
                         state,
@@ -916,6 +918,7 @@ pub(super) fn collect_summary_ops_from_op(
             );
             if !condition_ops.is_empty() || !body_ops.is_empty() {
                 out.push(CollectionSlotLifecycleSummaryOp::Loop {
+                    entry_bound: loop_entry_bound(engine, &state.raw_aliases, params, op),
                     borrowed_prefix: borrowed_transform_prefix(
                         engine,
                         state,

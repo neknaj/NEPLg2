@@ -1,5 +1,66 @@
+use crate::types::TypeKind;
+
+use super::collection_slot_summary_model::CollectionSlotLifecycleSummaryPlace;
+use super::collection_slot_summary_target::summary_place_for_params_with_aliases;
+use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::{Place, PlaceRoot, ResourceConditionFact, ResourceI32RelationOp};
+use super::model::{
+    Place, PlaceRoot, ResourceConditionFact, ResourceI32RelationOp, ResourceLocal, ResourceOp,
+};
+
+/// `i < n` を含む条件のうち、初回の評価で `i == 0` と上限の不変性を証明できるものに限る。
+/// この条件だけから `n` 個の要素が使用できるとは推論しない。
+pub(super) fn loop_entry_bound(
+    engine: &ResourceCheckEngine<'_>,
+    raw_aliases: &RawCellAddressAliases,
+    params: &[ResourceLocal],
+    op: &ResourceOp,
+) -> Option<CollectionSlotLifecycleSummaryPlace> {
+    let ResourceOp::Loop {
+        condition_ops,
+        condition_fact,
+        ..
+    } = op
+    else {
+        return None;
+    };
+    let (index, bound) = initialized_range_loop_bound(raw_aliases, condition_fact.as_ref())?;
+    let place = summary_place_for_params_with_aliases(params, raw_aliases, &bound)?;
+    if raw_aliases.i32_value(&index) != Some(0)
+        || !immutable_bound(engine, params, &place)
+        || !condition_ops.iter().all(|op| match op {
+            ResourceOp::Read { .. } | ResourceOp::Expr { .. } => true,
+            ResourceOp::CallEffect { effect, .. } => effect.is_proof_pure(),
+            ResourceOp::Call { effect, args, .. } => {
+                effect.is_proof_pure()
+                    && args.iter().all(|arg| {
+                        matches!(
+                            engine.types.get_ref(engine.types.resolve_id(arg.ty)),
+                            TypeKind::I32 | TypeKind::Bool
+                        )
+                    })
+            }
+            _ => false,
+        })
+    {
+        return None;
+    }
+    Some(place)
+}
+
+pub(super) fn immutable_bound(
+    engine: &ResourceCheckEngine<'_>,
+    params: &[ResourceLocal],
+    bound: &CollectionSlotLifecycleSummaryPlace,
+) -> bool {
+    params.get(bound.parameter_index).is_some_and(|param| {
+        !param.mutable
+            && !matches!(
+                engine.types.get_ref(engine.types.resolve_id(param.ty)),
+                TypeKind::Reference(_, true)
+            )
+    })
+}
 
 pub(super) fn initialized_range_loop_bound(
     raw_aliases: &RawCellAddressAliases,
@@ -41,7 +102,8 @@ fn collect_initialized_range_loop_bound(
                 collect_initialized_range_loop_bound(raw_aliases, fact, out);
             }
         }
-        ResourceConditionFact::Constant(_) | ResourceConditionFact::Unknown
+        ResourceConditionFact::Constant(_)
+        | ResourceConditionFact::Unknown
         | ResourceConditionFact::Any(_)
         | ResourceConditionFact::EqZero { .. }
         | ResourceConditionFact::NeZero { .. }

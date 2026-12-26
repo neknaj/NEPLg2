@@ -9,6 +9,7 @@ mod address_projection;
 mod borrow_call;
 mod borrow_check;
 mod borrow_scope;
+mod borrow_slot;
 mod borrow_state;
 mod borrow_summary;
 mod borrow_usage;

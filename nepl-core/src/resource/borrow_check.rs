@@ -43,6 +43,7 @@ pub fn check_resource_borrow_lifetimes(
             types,
             effect: function.effect,
             summaries: &summary_index,
+            slot_writes: None,
             parameter_names: Vec::new(),
             diagnostics: Vec::new(),
             deferred: ResourceBorrowCheckDeferred::default(),
@@ -69,6 +70,7 @@ pub(super) struct ResourceBorrowCheckEngine<'a> {
     pub(super) types: &'a TypeCtx,
     pub(super) effect: crate::ast::Effect,
     pub(super) summaries: &'a BorrowTokenReturnSummaryIndex<'a>,
+    pub(super) slot_writes: Option<Vec<super::borrow_slot::SlotWrite>>,
     pub(super) parameter_names: Vec<String>,
     pub(super) diagnostics: Vec<ResourceBorrowDiagnostic>,
     pub(super) deferred: ResourceBorrowCheckDeferred,
@@ -309,7 +311,18 @@ impl ResourceBorrowCheckEngine<'_> {
                 kind,
                 span,
                 ..
-            } => self.start_borrow(borrows, source, output, *kind, *span),
+            } => {
+                if super::borrow_slot::is_slot(source) {
+                    let targets = borrows.deref_targets(source);
+                    if !targets.is_empty() {
+                        for target in targets {
+                            self.start_borrow(borrows, &target, output, *kind, *span);
+                        }
+                        return;
+                    }
+                }
+                self.start_borrow(borrows, source, output, *kind, *span);
+            }
             ResourceOp::Move {
                 source,
                 output,
@@ -410,21 +423,24 @@ impl ResourceBorrowCheckEngine<'_> {
                 output,
                 target,
                 args,
+                span,
                 ..
             } => {
-                propagate_call_return_token(borrows, self.summaries, output, target, args);
+                propagate_call_return_token(borrows, self, *span, output, target, args);
                 release_call_temporary_argument_tokens(borrows, output, args);
             }
             ResourceOp::IndirectCall {
                 output,
                 callee,
                 args,
+                span,
                 ..
             } => {
                 propagate_indirect_call_return_token(
                     borrows,
                     function_aliases,
-                    self.summaries,
+                    self,
+                    *span,
                     output,
                     callee,
                     args,
@@ -436,11 +452,21 @@ impl ResourceBorrowCheckEngine<'_> {
             | ResourceOp::RawMemory { .. }
             | ResourceOp::RawAddressAlias { .. }
             | ResourceOp::RawAddressView { .. }
-            | ResourceOp::StorageOrigin { .. }
-            | ResourceOp::CollectionSlotLifecycle { .. }
-            | ResourceOp::CollectionStorageRelocate { .. }
-            | ResourceOp::CollectionSlotDropTraversal { .. }
-            | ResourceOp::CollectionSlotTransformRange { .. } => {}
+            | ResourceOp::StorageOrigin { .. } => {}
+            ResourceOp::CollectionSlotLifecycle { target, event, span } => {
+                self.check_slot_event(borrows, target, *event, *span);
+            }
+            ResourceOp::CollectionStorageRelocate { old_storage, new_storage, span } => {
+                self.check_slot_write(borrows, old_storage, ResourceBorrowOperation::Move, *span);
+                self.check_slot_write(borrows, new_storage, ResourceBorrowOperation::Assign, *span);
+            }
+            ResourceOp::CollectionSlotDropTraversal { storage, span, .. } => {
+                self.check_slot_write(borrows, storage, ResourceBorrowOperation::Drop, *span);
+            }
+            ResourceOp::CollectionSlotTransformRange { source_storage, output_storage, span, .. } => {
+                self.check_slot_write(borrows, source_storage, ResourceBorrowOperation::Move, *span);
+                self.check_slot_write(borrows, output_storage, ResourceBorrowOperation::Assign, *span);
+            }
             ResourceOp::Construct {
                 output,
                 kind,
@@ -600,7 +626,7 @@ impl ResourceBorrowCheckEngine<'_> {
         }
     }
 
-    fn push_conflict(
+    pub(super) fn push_conflict(
         &mut self,
         operation: ResourceBorrowOperation,
         place: &Place,

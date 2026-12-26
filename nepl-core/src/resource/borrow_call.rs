@@ -1,10 +1,12 @@
 use alloc::vec::Vec;
 
+use super::borrow_check::ResourceBorrowCheckEngine;
 use super::borrow_state::BorrowTable;
 use super::function_alias::FunctionAliasTable;
 use super::model::{BorrowKind, Place, PlaceRoot, ResourceCallTarget};
 use super::place_utils::{place_with_suffix, push_unique_place};
-use super::summary::{BorrowTokenReturnSummary, BorrowTokenReturnSummaryIndex};
+use super::summary::BorrowTokenReturnSummary;
+use crate::span::Span;
 
 fn propagate_return_paths(
     borrows: &mut BorrowTable,
@@ -65,7 +67,8 @@ fn propagate_return_paths(
 
 pub(super) fn propagate_call_return_token(
     borrows: &mut BorrowTable,
-    summaries: &BorrowTokenReturnSummaryIndex<'_>,
+    engine: &mut ResourceBorrowCheckEngine<'_>,
+    span: Span,
     output: &Place,
     target: &ResourceCallTarget,
     args: &[Place],
@@ -73,16 +76,18 @@ pub(super) fn propagate_call_return_token(
     let ResourceCallTarget::User { name, .. } = target else {
         return;
     };
-    let Some(summary) = summaries.get(name) else {
+    let Some(summary) = engine.summaries.get(name) else {
         return;
     };
+    engine.check_slot_call(borrows, &summary.slot_writes, args, span);
     propagate_return_paths(borrows, summary, output, args, true);
 }
 
 pub(super) fn propagate_indirect_call_return_token(
     borrows: &mut BorrowTable,
     function_aliases: &FunctionAliasTable,
-    summaries: &BorrowTokenReturnSummaryIndex<'_>,
+    engine: &mut ResourceBorrowCheckEngine<'_>,
+    span: Span,
     output: &Place,
     callee: &Place,
     args: &[Place],
@@ -94,7 +99,8 @@ pub(super) fn propagate_indirect_call_return_token(
     }
     let unique_callee = functions.len() == 1;
     for function in functions {
-        if let Some(summary) = summaries.get(function) {
+        if let Some(summary) = engine.summaries.get(function) {
+            engine.check_slot_call(borrows, &summary.slot_writes, args, span);
             propagate_return_paths(borrows, summary, output, args, unique_callee);
         }
     }

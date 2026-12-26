@@ -191,6 +191,7 @@ impl ResourceCheckEngine<'_> {
                     *cells = CellTable::merge_paths(&merged_cell_paths);
                 }
                 CollectionSlotLifecycleSummaryOp::Loop {
+                    entry_bound,
                     borrowed_prefix,
                     condition_ops,
                     body_ops,
@@ -205,6 +206,13 @@ impl ResourceCheckEngine<'_> {
                         condition_ops,
                         span,
                     );
+                    if super::collection_slot_summary_target::loop_entry_is_impossible(
+                        self, args, raw_aliases, entry_bound.as_ref(),
+                    ) {
+                        *collection_slots = condition_path;
+                        *cells = condition_cells;
+                        continue;
+                    }
                     let mut body_aliases = None;
                     if let Some(count) = borrowed_prefix.as_ref().and_then(|prefix| {
                         instantiate_summary_target_with_aliases(
