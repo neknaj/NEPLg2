@@ -33,7 +33,7 @@
 //: [計算量/けいさんりょう]:
 //: - gap 列に依存します。この実装では最悪 O(n^2)、追加領域 O(1) です。
 pub fn sort_shell <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant v:
+    match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
@@ -86,7 +86,7 @@ fn next_gap %fn i32 i32 \gap:
 //: [間隔/かんかく] 1 で[交換/こうかん]が[発生/はっせい]しなければ[整列/せいれつ]を[終了/しゅうりょう]する。
 //: [安定/あんてい][性/せい]は[保証/ほしょう]しない。[最悪/さいあく] O(n²)、[追加/ついか][領域/りょういき] O(1) である。
 pub fn sort_comb <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant v:
+    match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:

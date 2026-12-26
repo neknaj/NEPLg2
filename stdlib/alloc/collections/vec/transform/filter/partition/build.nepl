@@ -69,7 +69,7 @@
 pub fn partition <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result VecPartition .T VecTransformError .T \v\p:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let src_len %i32 *field::get_ref v_buffer_ref "len"
-    match vec_buffer_current_copy_invariant<.T> v_buffer_ref:
+    match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
             Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:

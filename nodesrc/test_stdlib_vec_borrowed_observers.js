@@ -4,7 +4,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { legacyTypeSyntaxView } = require("./source_policy/nepl_source_view");
+const { legacyTypeSyntaxView, stripNeplComments } = require("./source_policy/nepl_source_view");
 
 const repoRoot = path.resolve(__dirname, "..");
 const vecRelPaths = [
@@ -101,38 +101,17 @@ assert.doesNotMatch(vecCode, /fn\s+get\s+<\.T>\s+<\(Vec<\.T>,i32\)->Option<\.T>>
 assert.match(vecCode, /fn\s+replace\s+<\.T:\s*Copy>\s+<\(&Vec<\.T>,i32,\.T\)\*>unit>\s+\(v,\s*idx,\s*item\):/, "Vec.replace must borrow the owner and require Copy");
 assert.doesNotMatch(vecCode, /fn\s+replace\s+<\.T>\s+<\(Vec<\.T>,i32,\.T\)->\(\)>/, "Vec.replace must not consume the owner");
 
-for (const [name, signature] of [
-    ["count", "<\\(&Vec<\\.T>\\s*,\\s*\\(\\.T\\)->bool\\)->i32>"],
-    ["fold", "<\\(&Vec<\\.T>\\s*,\\s*\\.U\\s*,\\s*\\(\\.U\\s*,\\s*\\.T\\)->\\.U\\)->\\.U>"],
-    ["reduce", "<\\(&Vec<\\.T>\\s*,\\s*\\(\\.T\\s*,\\s*\\.T\\)->\\.T\\)->Option<\\.T>>"],
-    ["find", "<\\(&Vec<\\.T>\\s*,\\s*\\(\\.T\\)->bool\\)->Option<\\.T>>"],
-    ["any", "<\\(&Vec<\\.T>\\s*,\\s*\\(\\.T\\)->bool\\)->bool>"],
-    ["all", "<\\(&Vec<\\.T>\\s*,\\s*\\(\\.T\\)->bool\\)->bool>"],
-]) {
-    assert.match(
-        vecCode,
-        new RegExp(`fn\\s+${name}\\s+<\\.T:\\s*Copy[\\s\\S]*?${signature}\\s+\\(`),
-        `Vec.${name} must traverse through a borrowed owner and copy values explicitly`,
-    );
+const queryCode = vecRelPaths.filter(name => name.includes('/vec/query/'))
+    .map(name => stripNeplComments(vecSources[name])).join("\n");
+for (const [name, result] of [["count", "i32"], ["any", "bool"], ["all", "bool"]]) {
+    assert.ok(queryCode.includes(`pub fn ${name} <.T: Copy> %fn &Vec .T fn fn .T bool ${result} `));
+    assert.ok(queryCode.includes(`pub fn ${name} <.T> %fn &Vec .T fn fn &.T bool ${result} `));
 }
-
-for (const [name, signature] of [
-    ["count_ref", "<\\(&Vec<\\.T>\\s*,\\s*\\(&\\.T\\)->bool\\)->i32>"],
-    ["find_index_ref", "<\\(&Vec<\\.T>\\s*,\\s*\\(&\\.T\\)->bool\\)->Option<i32>>"],
-    ["any_ref", "<\\(&Vec<\\.T>\\s*,\\s*\\(&\\.T\\)->bool\\)->bool>"],
-    ["all_ref", "<\\(&Vec<\\.T>\\s*,\\s*\\(&\\.T\\)->bool\\)->bool>"],
-]) {
-    assert.match(
-        vecCode,
-        new RegExp(`fn\\s+${name}\\s+<\\.T>\\s+${signature}\\s+\\(`),
-        `Vec.${name} must expose a scoped borrowed predicate surface for non-Copy payloads`,
-    );
-    assert.doesNotMatch(
-        vecCode,
-        new RegExp(`fn\\s+${name}\\s+<\\.T:\\s*Copy>`),
-        `Vec.${name} must not impose Copy because it returns only scalar/index information`,
-    );
-}
+assert.match(queryCode, /pub fn fold <\.T: Copy,\.U> %fn &Vec \.T fn \.U fn fn \.U fn \.T \.U \.U /);
+assert.match(queryCode, /pub fn reduce <\.T: Copy> %fn &Vec \.T fn fn \.T fn \.T \.T Option \.T /);
+assert.match(queryCode, /pub fn find <\.T: Copy> %fn &Vec \.T fn fn \.T bool Option \.T /);
+assert.match(queryCode, /pub fn find_index <\.T> %fn &Vec \.T fn fn &\.T bool Option i32 /);
+assert.doesNotMatch(queryCode, /\b(?:count|find_index|any|all)_ref\b/);
 assert.match(vecCode, /fn\s+borrow_at_predicate_or\s+<\.T>\s+<\(&Vec<\.T>,i32,\(&\.T\)->bool,bool\)->bool>/, "Vec borrowed predicate helpers must route through the scoped slot observer");
 
 assert.match(vecCode, /struct\s+VecPop<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*item\s+<Option<\.T>>/, "Vec.pop must return a named owner-bearing result");

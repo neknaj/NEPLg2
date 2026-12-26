@@ -46,7 +46,7 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
     let v_len %i32 *field::get_ref v_buffer_ref "len"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
     let v_cap %i32 *field::get_ref v_buffer_ref "cap"
-    let v_invariant %VecStorageInvariant vec_buffer_current_storage_invariant<.T> v_buffer_ref
+    let v_invariant %VecStorageInvariant storage_invariant v_buffer_ref
     let v_buffer %OwnedBuffer .T field::get v "buffer"
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
@@ -136,7 +136,7 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
 //: ```
 //:
 //: neplg2:test[compile_fail]
-//: diag_codes: type.overload.no_match
+//: diag_codes: type.trait_bound.unsatisfied
 //: ```neplg2
 //:| #entry main
 //:| #target std
@@ -147,9 +147,9 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
 //: fn ignore_plain %impure fn Vec NonCopyPayload impure fn Option NonCopyPayload i32 \_next\_item:
 //:     0
 //: fn main %impure fn void i32 \void:
-//:     let v0 %Vec NonCopyPayload vec_empty<NonCopyPayload>;
-//:     let p pop<NonCopyPayload> v0;
-//:     vec_pop_with<NonCopyPayload,i32> p @ignore_plain
+//:     let v0 %Vec NonCopyPayload vec_empty
+//:     let p pop v0
+//:     vec_pop_with p @ignore_plain
 //:     0
 //: ```
 pub fn pop <.T: Copy> %impure fn Vec .T VecPop .T \v:
@@ -267,7 +267,7 @@ fn vec_drop_last_storage_checked_copy <.T: Copy> %impure fn Vec .T Vec .T \v:
     let v_len %i32 *field::get_ref v_buffer_ref "len"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
     let v_cap %i32 *field::get_ref v_buffer_ref "cap"
-    let v_invariant %VecStorageInvariant vec_buffer_current_storage_invariant<.T> v_buffer_ref
+    let v_invariant %VecStorageInvariant storage_invariant v_buffer_ref
     let v_buffer %OwnedBuffer .T field::get v "buffer"
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
@@ -295,7 +295,7 @@ fn vec_drop_last_storage_checked_drop <.T: Drop> %impure fn Vec .T Vec .T \v:
     let v_len %i32 *field::get_ref v_buffer_ref "len"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
     let v_cap %i32 *field::get_ref v_buffer_ref "cap"
-    let v_invariant %VecStorageInvariant vec_buffer_current_storage_invariant<.T> v_buffer_ref
+    let v_invariant %VecStorageInvariant storage_invariant v_buffer_ref
     let v_buffer %OwnedBuffer .T field::get v "buffer"
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:

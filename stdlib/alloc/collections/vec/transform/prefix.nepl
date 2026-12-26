@@ -106,7 +106,7 @@ fn vec_copy_range_to_raw <.T: Copy> %fn &Vec .T fn MemPtr .T fn i32 fn i32 unit 
 pub fn take_while <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .T VecTransformError .T \v\p:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let src_len %i32 *field::get_ref v_buffer_ref "len"
-    match vec_buffer_current_copy_invariant<.T> v_buffer_ref:
+    match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
             Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
@@ -186,7 +186,7 @@ pub fn take_while <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .
 pub fn drop_while <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .T VecTransformError .T \v\p:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let src_len %i32 *field::get_ref v_buffer_ref "len"
-    match vec_buffer_current_copy_invariant<.T> v_buffer_ref:
+    match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
             Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:

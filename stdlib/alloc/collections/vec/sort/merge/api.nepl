@@ -161,7 +161,7 @@ fn sort_merge_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn MemPtr .T
 //: ### [計算量/けいさんりょう]
 //: - 時間計算量は O(n log n)、追加空間計算量は O(n) です。
 pub fn sort_merge <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant v:
+    match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:

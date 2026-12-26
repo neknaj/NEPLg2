@@ -232,7 +232,7 @@ for (const relPath of walkNeplFiles(collectionsRoot)) {
                 ? borrowedCollectionCopyInvariantObserverCopyRequirement(typeSignature)
                 : null;
             if (borrowedCopyInvariantObserverCopyRequirement && borrowedCopyInvariantObserverCopyRequirement.size > 0) {
-                borrowedCopyInvariantObserverInspected.push(`${relPath}:${signature.name}`);
+                borrowedCopyInvariantObserverInspected.push(`${relPath}:${signature.name}:${typeSignature}`);
                 const missingCopy = generics.filter((generic) => borrowedCopyInvariantObserverCopyRequirement.has(generic.name) && !/\bCopy\b/.test(generic.bound ?? ''));
                 if (missingCopy.length > 0) {
                     const names = missingCopy.map((generic) => `.${generic.name}`).join(', ');
@@ -552,8 +552,8 @@ assert.ok(
 );
 
 for (const expected of [
-    'stdlib/alloc/collections/vec/invariant.nepl:vec_buffer_current_copy_invariant',
-    'stdlib/alloc/collections/vec/invariant.nepl:vec_current_copy_invariant',
+    'stdlib/alloc/collections/vec/invariant.nepl:copy_invariant:<(&OwnedBuffer<.T>)->VecCopyInvariant>',
+    'stdlib/alloc/collections/vec/invariant.nepl:copy_invariant:<(&Vec<.T>)->VecCopyInvariant>',
 ]) {
     assert.ok(
         borrowedCopyInvariantObserverInspected.some((entry) => entry.includes(expected)),
@@ -1052,13 +1052,26 @@ function classifyEmptyOwnerMetadataConstructor(source, functionName, typeSignatu
         return null;
     }
 
-    const constructsEmptyOwnedBuffer = /Vec<\.T>\s+\(OwnedBuffer<\.T>\s+0\s+0\s+0\s+VecStorage<\.T>::Empty\)/.test(section);
-    const touchesRuntimeStorage = /\b(?:alloc_region|alloc_region_bytes|dealloc_region|realloc_region|mem_ptr_wrap|field::get|field::get_ref|load<|store<)\b|VecStorage<\.T>::Owned/.test(section);
+    const constructsEmptyOwnedBuffer = /\bVec\s+\(OwnedBuffer\s+0\s+0\s+0\s+VecStorage::Empty\)/.test(section);
+    const touchesRuntimeStorage = /\b(?:alloc_region|alloc_region_bytes|dealloc_region|realloc_region|mem_ptr_wrap|field::get|field::get_ref|load|store)\b|VecStorage(?:<\.T>)?::Owned/.test(section);
     if (!constructsEmptyOwnedBuffer || touchesRuntimeStorage) {
         return null;
     }
 
     return { kind: 'empty-owner-metadata-constructor' };
+}
+
+function isEmptyAllocationHelper(section) {
+    if (!section || !/^\s*fn\s+\w+\s+<\.T>\s+<\(i32\)->Result<Vec<\.T>,\s*StdErrorKind>>\s+\(requested_cap\):/.test(section)) {
+        return false;
+    }
+    const body = section.slice(section.indexOf('):') + 2).trim().replace(/\s+/g, ' ');
+    return body === [
+        'if: le requested_cap 0 then: Result::Ok view::vec_empty',
+        'else: match %Result RegionToken .T str alloc_region requested_cap:',
+        'Result::Ok region: Result::Ok Vec (OwnedBuffer 0 0 requested_cap (VecStorage::Owned region))',
+        'Result::Err _e: Result::Err StdErrorKind::OutOfMemory',
+    ].join(' ');
 }
 
 function classifyDropCapableOwnerSurface(source, functionName, typeSignature) {
@@ -1079,7 +1092,9 @@ function classifyDropCapableOwnerSurface(source, functionName, typeSignature) {
     const section = implementationFunctionSections(source, functionName)
         .find((candidate) => /<\.\w+:\s*Drop>/.test(candidate));
     if (!section) {
-        return null;
+        return isEmptyAllocationHelper(implementationFunctionSection(source, functionName))
+            ? { kind: 'drop-capable-owner-surface' }
+            : null;
     }
 
     const proofBackedOwnerUpdate = classifyProofBackedOwnerUpdateSurface(source, section, functionType);
@@ -1095,14 +1110,16 @@ function classifyDropCapableOwnerSurface(source, functionName, typeSignature) {
         return proofBackedTailDrop;
     }
 
-    const writesPayloadSlots = /\bstore<\.T>|\bload<\.T>|\bmem_copy\b|\bmem_move\b|\bcollection_slot_initialize_empty\b|\bcollection_slot_move_out\b/.test(section);
+    const writesPayloadSlots = /\b(?:store|load)\b|\bmem_copy\b|\bmem_move\b|\bcollection_slot_initialize_empty\b|\bcollection_slot_move_out\b/.test(section);
     if (writesPayloadSlots) {
         return null;
     }
 
-    const delegatesEmptyAllocation = /\balloc::vec_alloc_empty<\.T>/.test(section);
-    const constructsZeroInitializedAllocation = /\balloc_region<\.T>[\s\S]*OwnedBuffer<\.T>\s+0\s+0\s+\w+\s+\(VecStorage<\.T>::Owned\s+\w+\)/.test(section);
-    if (!delegatesEmptyAllocation && !constructsZeroInitializedAllocation) {
+    const delegatesEmptyAllocation = /\balloc::vec_alloc_empty\s+(?:8|cap)\s*$/.test(section);
+    const allocator = section.match(/:\s+(\w+)\s+requested_cap\s*$/);
+    const delegatesToPrivateHelper = allocator
+        && isEmptyAllocationHelper(implementationFunctionSection(source, allocator[1]));
+    if (!delegatesEmptyAllocation && !delegatesToPrivateHelper) {
         return null;
     }
 
@@ -1339,7 +1356,7 @@ function classifyPrivateProofBackedOwnerUpdateHelper(source, functionName, typeS
     if (!new RegExp(`\\bVecStorageInvariant::Invalid\\b[\\s\\S]*\\bVecStorageInvariant::Valid\\b`).test(section)) {
         return null;
     }
-    if (/\bVecCopyInvariant\b|\bvec_buffer_current_copy_invariant\b/.test(section)) {
+    if (/\bVecCopyInvariant\b|\bcopy_invariant\b/.test(section)) {
         return null;
     }
     if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store<|load<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
@@ -1386,7 +1403,7 @@ function classifyPrivateProofBackedTailCleanupHelper(source, functionName, typeS
     if (!new RegExp(`\\bVecStorageInvariant::Invalid\\b[\\s\\S]*\\bVecStorageInvariant::Valid\\b`).test(section)) {
         return null;
     }
-    if (/\bVecCopyInvariant\b|\bvec_buffer_current_copy_invariant\b/.test(section)) {
+    if (/\bVecCopyInvariant\b|\bcopy_invariant\b/.test(section)) {
         return null;
     }
     if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store<|load<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
@@ -1841,7 +1858,8 @@ function isUnitOnlyParameterList(parameters) {
 
 function hasVecStorageInvariantProof(section, payload) {
     return /\bVecStorageInvariant\b/.test(section)
-        && new RegExp(`\\bvec_buffer_current_storage_invariant<\\.${payload}>`).test(section);
+        && new RegExp(`\\b(?:OwnedBuffer|Vec)<\\.${payload}>`).test(section)
+        && /\bstorage_invariant\s+\w+/.test(section);
 }
 
 function parseFunctionType(typeSignature) {

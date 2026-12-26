@@ -106,7 +106,7 @@ fn normalize_monotone <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 bool \da
 //: - [同/おな]じキーを[持/も]つ[要素/ようそ]の[順序/じゅんじょ]を[保存/ほぞん]する[場合/ばあい]は `sort_merge` を[使用/しよう]する。
 //: - [単調/たんちょう]な[列/れつ]では O(n)、[平均/へいきん] O(n log n)、[最悪/さいあく] O(n²)。スタックの[使用量/しようりょう]は O(log n) である。
 pub fn sort_quick <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant v:
+    match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:

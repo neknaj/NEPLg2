@@ -32,7 +32,7 @@ pub fn vec_free_storage <.T: Copy> %fn VecStorage .T unit \storage:
         VecStorage::Empty:
             unit
         VecStorage::Owned region:
-            match dealloc_region<.T> region:
+            match dealloc_region region:
                 Result::Ok _:
                     unit
                 Result::Err _:

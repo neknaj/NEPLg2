@@ -81,7 +81,7 @@
 //:     0
 //: ```
 pub fn new <.T: Copy> %fn void Result Vec .T StdErrorKind \void:
-    alloc::vec_alloc_empty<.T> 8
+    alloc::vec_alloc_empty 8
 
 //: ## new
 //: Drop payload の[空/から] `Vec .T` を[作/つく]る
@@ -127,7 +127,7 @@ pub fn new <.T: Copy> %fn void Result Vec .T StdErrorKind \void:
 //:     0
 //: ```
 pub fn new <.T: Drop> %fn void Result Vec .T StdErrorKind \void:
-    alloc::vec_alloc_empty<.T> 8
+    alloc::vec_alloc_empty 8
 
 //: ## with_capacity
 //: [初期/しょき][容量/ようりょう]を[指定/してい]して `Vec .T` を[作/つく]る
@@ -183,7 +183,7 @@ pub fn with_capacity <.T: Copy> %fn i32 Result Vec .T StdErrorKind \cap:
         then:
             Result::Err StdErrorKind::InvalidOperation
         else:
-            alloc::vec_alloc_empty<.T> cap
+            %Result Vec .T StdErrorKind alloc::vec_alloc_empty cap
 
 //: ## with_capacity
 //: Drop payload の[初期/しょき][容量/ようりょう]を[指定/してい]して `Vec .T` を[作/つく]る
@@ -234,4 +234,4 @@ pub fn with_capacity <.T: Drop> %fn i32 Result Vec .T StdErrorKind \cap:
         then:
             Result::Err StdErrorKind::InvalidOperation
         else:
-            alloc::vec_alloc_empty<.T> cap
+            %Result Vec .T StdErrorKind alloc::vec_alloc_empty cap

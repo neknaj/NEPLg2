@@ -91,7 +91,7 @@ fn sort_heap_sift_down_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 im
 //: [計算量/けいさんりょう]:
 //: - O(n log n)、追加領域 O(1)
 pub fn sort_heap <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant v:
+    match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:

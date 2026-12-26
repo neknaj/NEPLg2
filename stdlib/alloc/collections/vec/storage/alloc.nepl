@@ -1,13 +1,7 @@
 //: # vec/storage/alloc
-//: `Vec` storage allocation constructor
-//:
-//: ### [目的/もくてき]
-//: - empty/owned storage allocation helper をこの module に[閉/と]じます。
-//:
-//: ### [注意/ちゅうい]
-//: - この module は typed `alloc_region` を[使/つか]い、free obligation owner を `RegionToken` に[集約/しゅうやく]します。
-//: - public constructor は `storage/api` が[所有/しょゆう]し、この helper を[明示的/めいじてき]に[呼/よ]びます。
-//: - constructor helper は抽象 `Vec` 値を作る boundary であり、raw allocation は `RegionToken` owner proof 内に閉じます。
+//: `Vec` の[要素/ようそ]を[格納/かくのう]する[領域/りょういき]を[確保/かくほ]する。
+//: `new` と `with_capacity` は[要素型/ようそがた]の[制約/せいやく]を[確認/かくにん]し、[共通/きょうつう]の[確保/かくほ][処理/しょり]を[使用/しよう]する。
+//: `VecStorage::Owned` が[領域/りょういき]の[所有権/しょゆうけん]を[保持/ほじ]する。
 
 #indent 4
 
@@ -19,47 +13,25 @@
 #import "../types" as *
 #import "./view" as view
 
-//: ## vec_alloc_empty
-//: [空/から]の `Vec` 用 owned storage を[確保/かくほ]する
-//:
-//: ### [目的/もくてき]
-//: - `cap > 0` の[空/から] `Vec` に対して、`VecStorage::Owned` の backing storage owner token を[確保/かくほ]します。
-//:
-//: ### [実装/じっそう]
-//:
-//: ### [注意/ちゅうい]
-//: - この overload は `.T: Copy` payload 用です。Copy payload は destructor 実行なしで initialized prefix を閉じられるため、`clear` / `free` の Copy cleanup helper へ接続できます。
-//: - `requested_cap > 0` でも `len = initialized_len = 0` の storage だけを[作/つく]ります。要素 slot の初期化は `push` などの mutation API が別の lifecycle proof で[行/おこな]います。
-pub fn vec_alloc_empty <.T: Copy> %fn i32 Result Vec .T StdErrorKind \requested_cap:
+//: [容量/ようりょう]が 0 [以下/いか]なら[空/から]の[表現/ひょうげん]を[返/かえ]す。
+//: [正/せい]の[場合/ばあい]は[領域/りょういき]を 1 [回/かい][確保/かくほ]し、[長/なが]さと[初期化済/しょきかず]みの[要素数/ようそすう]を 0 とする。
+//: [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は `OutOfMemory` を[返/かえ]す。
+fn allocate <.T> %fn i32 Result Vec .T StdErrorKind \requested_cap:
     if:
         le requested_cap 0
         then:
-            Result::Ok view::vec_empty<.T>
+            Result::Ok view::vec_empty
         else:
-            match alloc_region<.T> requested_cap:
+            match %Result RegionToken .T str alloc_region requested_cap:
                 Result::Ok region:
-                    Result::Ok Vec<.T> (OwnedBuffer<.T> 0 0 requested_cap (VecStorage<.T>::Owned region))
+                    Result::Ok Vec (OwnedBuffer 0 0 requested_cap (VecStorage::Owned region))
                 Result::Err _e:
                     Result::Err StdErrorKind::OutOfMemory
 
-//: ## vec_alloc_empty
-//: Drop payload 用の[空/から] `Vec` storage を[確保/かくほ]する
-//:
-//: ### [目的/もくてき]
-//: - `.T: Drop` の payload について、まだ要素を 1 つも[初期化/しょきか]していない `Vec .T` を[作/つく]ります。
-//: - constructor 自体は slot を[生成/せいせい]しないため、Drop 実行は不要です。将来の cleanup は `mutation/cleanup` の Drop traversal helper が `initialized_len` の範囲だけを[処理/しょり]します。
-//:
-//: ### [注意/ちゅうい]
-//: - `.T: Drop` を要求するのは、allocated storage owner を後で `free` / `clear` が安全に閉じられることを API 型で[表/あらわ]すためです。
-//: - `.T` が `Copy` でも `Drop` でもない場合、この overload は[選択/せんたく]されません。
+//: `Copy` [型/がた]の[要素/ようそ]を[格納/かくのう]する[空/から]の `Vec` を[生成/せいせい]する。
+pub fn vec_alloc_empty <.T: Copy> %fn i32 Result Vec .T StdErrorKind \requested_cap:
+    allocate requested_cap
+
+//: `Drop` [型/がた]の[要素/ようそ]を[格納/かくのう]する[空/から]の `Vec` を[生成/せいせい]する。
 pub fn vec_alloc_empty <.T: Drop> %fn i32 Result Vec .T StdErrorKind \requested_cap:
-    if:
-        le requested_cap 0
-        then:
-            Result::Ok view::vec_empty<.T>
-        else:
-            match alloc_region<.T> requested_cap:
-                Result::Ok region:
-                    Result::Ok Vec<.T> (OwnedBuffer<.T> 0 0 requested_cap (VecStorage<.T>::Owned region))
-                Result::Err _e:
-                    Result::Err StdErrorKind::OutOfMemory
+    allocate requested_cap

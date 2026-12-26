@@ -245,7 +245,7 @@ struct CleanupPayload:
     value %i32
 
 fn prove_non_copy_vec_invariant %fn &Vec CleanupPayload VecCopyInvariant \v:
-    vec_current_copy_invariant v
+    copy_invariant v
 
 fn main %fn void i32 \void:
     0

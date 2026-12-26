@@ -1,15 +1,7 @@
 //: # vec/invariant
-//: `Vec` の storage invariant と current Copy-only raw access invariant
-//:
-//: ### [目的/もくてき]
-//: - `OwnedBuffer` の metadata と storage state が[矛盾/むじゅん]していないことを、payload の `Copy` 性質とは[独立/どくりつ]した storage proof として[確認/かくにん]します。
-//: - raw element access の[直前/ちょくぜん]では、storage proof を Copy-only raw access proof に[変換/へんかん]してから `load` / `store` へ[進/すす]みます。
-//: - `len`、`initialized_len`、`cap`、`VecStorage` の相関を 1 箇所に[集約/しゅうやく]し、non-Copy lifecycle と Copy raw access が同じ storage 条件を[共有/きょうゆう]できるようにします。
-//:
-//: ### [注意/ちゅうい]
-//: - `VecStorageInvariant` は payload を raw access しません。したがって `.T: Copy` を[要求/ようきゅう]しません。
-//: - `VecCopyInvariant` は raw payload access の[前提/ぜんてい]なので、現行の `.T: Copy` 境界を[維持/いじ]します。
-//: - non-Copy payload 対応では、storage proof に加えて moved slot / drop traversal の typed state を Resource IR と[接続/せつぞく]します。
+//: `Vec` と `OwnedBuffer` の[長/なが]さ、[初期化済/しょきかず]みの[要素数/ようそすう]、[容量/ようりょう]、[確保/かくほ]した[領域/りょういき]の[整合性/せいごうせい]を[検査/けんさ]する。
+//: `storage_invariant` は[要素型/ようそがた]の[制約/せいやく]を[課/か]さず、`copy_invariant` は `Copy` [型/がた]の[要素/ようそ]を[直接/ちょくせつ][読/よ]み[書/か]きする[前/まえ]に[使用/しよう]する。
+//: [各要素/かくようそ]の[初期化/しょきか]、[移動/いどう]、[破棄/はき]は Resource IR で[検査/けんさ]する。
 
 #indent 4
 
@@ -82,7 +74,7 @@ pub enum VecStorageInvariantInvalid:
 //:         unit
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec DropPayload unwrap_ok new
-//:     let ok %bool match vec_current_storage_invariant &v:
+//:     let ok %bool match storage_invariant &v:
 //:         VecStorageInvariant::Valid:
 //:             true
 //:         VecStorageInvariant::Invalid _reason:
@@ -150,7 +142,7 @@ pub enum VecCopyInvariantInvalid:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec i32 unwrap_ok new
-//:     let valid_ok %bool match vec_current_copy_invariant &v:
+//:     let valid_ok %bool match copy_invariant &v:
 //:         VecCopyInvariant::Valid:
 //:             true
 //:         VecCopyInvariant::Invalid _reason:
@@ -235,18 +227,11 @@ fn vec_storage_invalid_to_copy_invalid %fn VecStorageInvariantInvalid VecCopyInv
         VecStorageInvariantInvalid::OwnedStorageExtentMismatch:
             VecCopyInvariantInvalid::OwnedStorageExtentMismatch
 
-//: ## vec_buffer_current_storage_invariant
-//: `OwnedBuffer` が current `Vec` storage として[一貫/いっかん]しているかを enum proof で[返/かえ]す
-//:
-//: ### [目的/もくてき]
-//: - `0 <= len == initialized_len <= cap` を[確認/かくにん]します。
-//: - `VecStorage::Empty` は `len = initialized_len = cap = 0` の時だけ[妥当/だとう]とします。
-//: - `VecStorage::Owned(region)` は `cap > 0` かつ `region_size(region) == cap * size_of .T` の時だけ[妥当/だとう]とします。
-//: - payload を raw load / store しないため `.T: Copy` を[要求/ようきゅう]しません。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(1)
-pub fn vec_buffer_current_storage_invariant <.T> %fn &OwnedBuffer .T VecStorageInvariant \buffer:
+//: ## storage_invariant
+//: `OwnedBuffer` の `0 <= len == initialized_len <= cap` を[検査/けんさ]する。
+//: `Empty` は[容量/ようりょう]が 0 の[場合/ばあい]、`Owned` は[容量/ようりょう]が[正/せい]で[確保/かくほ]したバイト[数/すう]が `cap * size_of %.T` に[等/ひと]しい[場合/ばあい]に[有効/ゆうこう]とする。
+//: [乗算/じょうざん]に[先立/さきだ]ち、[確保可能/かくほかのう]な[最大/さいだい]バイト[数/すう]と[要素/ようそ]のサイズから[容量/ようりょう]の[上限/じょうげん]を[求/もと]める。[計算量/けいさんりょう]は O(1) である。
+pub fn storage_invariant <.T> %fn &OwnedBuffer .T VecStorageInvariant \buffer:
     let len0 %i32 *field::get_ref buffer "len"
     let initialized_len0 %i32 *field::get_ref buffer "initialized_len"
     let cap0 %i32 *field::get_ref buffer "cap"
@@ -283,16 +268,14 @@ pub fn vec_buffer_current_storage_invariant <.T> %fn &OwnedBuffer .T VecStorageI
                                                 else:
                                                     let expected_bytes %i32 mul cap0 elem_size
                                                     if:
-                                                        eq region_size<.T> region expected_bytes
+                                                        eq region_size region expected_bytes
                                                         then VecStorageInvariant::Valid
                                                         else VecStorageInvariant::Invalid VecStorageInvariantInvalid::OwnedStorageExtentMismatch
                                 else VecStorageInvariant::Invalid VecStorageInvariantInvalid::OwnedStorageCapacityMismatch
 
-//: ## vec_current_storage_invariant
-//: `Vec` が current storage invariant を[満/み]たすかを enum proof で[返/かえ]す
-//:
-//: ### [目的/もくてき]
-//: - public `Vec` facade から `OwnedBuffer` を[借用/しゃくよう]し、payload 非依存の storage invariant [検査/けんさ]を[共通化/きょうつうか]します。
+//: ## storage_invariant
+//: `Vec` の `OwnedBuffer` を[借用/しゃくよう]して[検査/けんさ]する。
+//: [要素/ようそ]の[値/あたい]を[読/よ]み[出/だ]さずに[判定/はんてい]できるため、[要素型/ようそがた]に `Copy` を[要求/ようきゅう]しない。[計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: exit_code: 0
@@ -310,7 +293,7 @@ pub fn vec_buffer_current_storage_invariant <.T> %fn &OwnedBuffer .T VecStorageI
 //:         unit
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec DropPayload unwrap_ok with_capacity 2
-//:     let ok %bool match vec_current_storage_invariant &v:
+//:     let ok %bool match storage_invariant &v:
 //:         VecStorageInvariant::Valid:
 //:             true
 //:         VecStorageInvariant::Invalid _reason:
@@ -318,23 +301,13 @@ pub fn vec_buffer_current_storage_invariant <.T> %fn &OwnedBuffer .T VecStorageI
 //:     free v
 //:     if ok 0 1
 //: ```
-pub fn vec_current_storage_invariant <.T> %fn &Vec .T VecStorageInvariant \v:
+pub fn storage_invariant <.T> %fn &Vec .T VecStorageInvariant \v:
     let buffer %&OwnedBuffer .T field::get_ref v "buffer"
-    vec_buffer_current_storage_invariant<.T> buffer
+    storage_invariant buffer
 
-//: ## vec_buffer_current_copy_invariant
-//: `OwnedBuffer` が current Copy-only `Vec` として raw access できる状態かを enum proof で[返/かえ]す
-//:
-//: ### [目的/もくてき]
-//: - `0 <= len == initialized_len <= cap` を[確認/かくにん]します。
-//: - `VecStorage::Empty` は `len = initialized_len = cap = 0` の時だけ[妥当/だとう]とします。
-//: - `VecStorage::Owned(region)` は `cap > 0` かつ `region_size(region) == cap * size_of .T` の時だけ[妥当/だとう]とします。
-//: - byte 数の[計算/けいさん]は allocator payload 上限から先に[確認/かくにん]し、overflow した capacity を raw access の[前提/ぜんてい]として[認/みと]めません。
-//: - [結果/けっか]は bool ではなく `VecCopyInvariant` にし、caller は `match` により `Valid` / `Invalid` を[明示/めいじ]します。
-//: - 実際の metadata / extent 検査は `VecStorageInvariant` に[委譲/いじょう]し、Copy-only raw access proof は payload read/write の境界だけを[表/あらわ]します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(1)
+//: ## copy_invariant
+//: `Copy` [型/がた]の[要素/ようそ]を[格納/かくのう]する `OwnedBuffer` に `storage_invariant` を[適用/てきよう]する。
+//: [失敗時/しっぱいじ]には[対応/たいおう]する[理由/りゆう]を `VecCopyInvariant::Invalid` に[格納/かくのう]する。[計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -345,7 +318,7 @@ pub fn vec_current_storage_invariant <.T> %fn &Vec .T VecStorageInvariant \v:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec i32 unwrap_ok new;
-//:     let ok %bool match vec_current_copy_invariant &v:
+//:     let ok %bool match copy_invariant &v:
 //:         VecCopyInvariant::Valid:
 //:             true
 //:         VecCopyInvariant::Invalid _reason:
@@ -353,18 +326,16 @@ pub fn vec_current_storage_invariant <.T> %fn &Vec .T VecStorageInvariant \v:
 //:     free v;
 //:     if ok 0 1
 //: ```
-pub fn vec_buffer_current_copy_invariant <.T: Copy> %fn &OwnedBuffer .T VecCopyInvariant \buffer:
-    match vec_buffer_current_storage_invariant<.T> buffer:
+pub fn copy_invariant <.T: Copy> %fn &OwnedBuffer .T VecCopyInvariant \buffer:
+    match storage_invariant buffer:
         VecStorageInvariant::Valid:
             VecCopyInvariant::Valid
         VecStorageInvariant::Invalid reason:
             VecCopyInvariant::Invalid (vec_storage_invalid_to_copy_invalid reason)
 
-//: ## vec_current_copy_invariant
-//: `Vec` が current Copy-only raw access invariant を[満/み]たすかを enum proof で[返/かえ]す
-//:
-//: ### [目的/もくてき]
-//: - public `Vec` facade から `OwnedBuffer` を[借用/しゃくよう]し、raw element access 前の invariant [検査/けんさ]を[共通化/きょうつうか]します。
+//: ## copy_invariant
+//: `Vec` の `OwnedBuffer` を[借用/しゃくよう]して `copy_invariant` を[適用/てきよう]する。
+//: [呼/よ]び[出/だ]し[側/がわ]は `Valid` を[確認/かくにん]し、[添字/そえじ]の[範囲/はんい]を[検査/けんさ]してから[要素/ようそ]を[読/よ]み[書/か]きする。[計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: exit_code: 0
@@ -377,7 +348,7 @@ pub fn vec_buffer_current_copy_invariant <.T: Copy> %fn &OwnedBuffer .T VecCopyI
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec i32 unwrap_ok new
 //:     let v1 %Vec i32 unwrap_ok push v0 1
-//:     let ok %bool match vec_current_copy_invariant &v1:
+//:     let ok %bool match copy_invariant &v1:
 //:         VecCopyInvariant::Valid:
 //:             true
 //:         VecCopyInvariant::Invalid _reason:
@@ -385,6 +356,6 @@ pub fn vec_buffer_current_copy_invariant <.T: Copy> %fn &OwnedBuffer .T VecCopyI
 //:     free v1
 //:     if ok 0 1
 //: ```
-pub fn vec_current_copy_invariant <.T: Copy> %fn &Vec .T VecCopyInvariant \v:
+pub fn copy_invariant <.T: Copy> %fn &Vec .T VecCopyInvariant \v:
     let buffer %&OwnedBuffer .T field::get_ref v "buffer"
-    vec_buffer_current_copy_invariant<.T> buffer
+    copy_invariant buffer

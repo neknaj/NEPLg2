@@ -75,7 +75,7 @@
 pub fn map <.T: Copy,.U: Copy> %impure fn Vec .T impure fn fn .T .U Result Vec .U VecTransformError .T \v\f:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let src_len %i32 *field::get_ref v_buffer_ref "len"
-    match vec_buffer_current_copy_invariant<.T> v_buffer_ref:
+    match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
             Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:

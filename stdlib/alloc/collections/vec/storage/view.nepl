@@ -58,4 +58,4 @@
 //:     0
 //: ```
 pub fn vec_empty <.T> %fn void Vec .T \void:
-    Vec<.T> (OwnedBuffer<.T> 0 0 0 VecStorage<.T>::Empty)
+    Vec (OwnedBuffer 0 0 0 VecStorage::Empty)

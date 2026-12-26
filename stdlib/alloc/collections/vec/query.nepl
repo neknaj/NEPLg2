@@ -4,7 +4,7 @@
 //: ### [目的/もくてき]
 //: - root `Vec` module から get/count/fold/reduce/find/any/all を[分離/ぶんり]します。
 //: - この file は public re-export だけを[持/も]ち、query 実装本体は責務別 submodule が[所有/しょゆう]します。
-//: - non-Copy payload を値として[読/よ]まない `count_ref` / `find_index_ref` / `any_ref` / `all_ref` も、同じ query facade から[公開/こうかい]します。
+//: - `count`、`any`、`all` は述語が `.T` を受け取る場合は値渡し、`&.T` を受け取る場合は借用を選択する。
 //:
 //: ### [実装/じっそう]
 //: - `query/get` は index lookup を[所有/しょゆう]します。
@@ -14,7 +14,7 @@
 //:
 //: ### [注意/ちゅうい]
 //: - raw storage の読み取りは、範囲検査を所有する submodule の private helper に[閉/と]じます。
-//: - `get` / `find` / `reduce` のように payload を値として[返/かえ]す API は Copy-only のままです。`*_ref` API は scalar や index だけを[返/かえ]し、payload owner を `Vec` に[残/のこ]します。
+//: - `get`、`find`、`reduce` は要素を値で返すため `Copy` が必要である。`find_index` は要素を借用し、最初に条件を満たす位置を返す。
 
 #indent 4
 #import "core/field" as *

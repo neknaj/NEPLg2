@@ -32,7 +32,7 @@
 //: [計算量/けいさんりょう]:
 //: - 平均 / 最悪 O(n^2)、ほぼ整列済みでは O(n) に近づきます。
 pub fn sort_insertion <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant v:
+    match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
@@ -85,7 +85,7 @@ pub fn sort_insertion <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind
 //: [計算量/けいさんりょう]:
 //: - 平均 / 最悪 O(n^2)
 pub fn sort_gnome <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant v:
+    match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:

@@ -82,7 +82,7 @@ pub fn replace <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn .T unit \v\
     let v_buffer %&OwnedBuffer .T field::get_ref v "buffer"
     let v_len %i32 *field::get_ref v_buffer "len"
     let v_storage %&VecStorage .T field::get_ref v_buffer "storage"
-    match vec_buffer_current_storage_invariant<.T> v_buffer:
+    match storage_invariant v_buffer:
         VecStorageInvariant::Invalid _reason:
             unit
         VecStorageInvariant::Valid:
@@ -136,7 +136,7 @@ pub fn replace_drop_old <.T: Drop> %impure fn Vec .T impure fn i32 impure fn .T 
     let v_len %i32 *field::get_ref v_buffer_ref "len"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
     let v_cap %i32 *field::get_ref v_buffer_ref "cap"
-    let v_invariant %VecStorageInvariant vec_buffer_current_storage_invariant<.T> v_buffer_ref
+    let v_invariant %VecStorageInvariant storage_invariant v_buffer_ref
     let v_buffer %OwnedBuffer .T field::get v "buffer"
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:

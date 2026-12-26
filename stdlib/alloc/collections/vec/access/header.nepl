@@ -117,4 +117,4 @@ pub fn cap <.T> %fn &Vec .T i32 \v:
 //:     if ok 0 1
 //: ```
 pub fn is_empty <.T> %fn &Vec .T bool \v:
-    eq len<.T> v 0
+    eq len v 0

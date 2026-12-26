@@ -76,7 +76,7 @@ pub fn borrow_at_predicate_or <.T> %fn &Vec .T fn i32 fn fn &.T bool fn bool boo
     let v_buffer %&OwnedBuffer .T field::get_ref v "buffer"
     let v_len %i32 *field::get_ref v_buffer "len"
     let v_storage %&VecStorage .T field::get_ref v_buffer "storage"
-    match vec_current_storage_invariant<.T> v:
+    match storage_invariant v:
         VecStorageInvariant::Invalid _reason:
             fallback
         VecStorageInvariant::Valid:
@@ -95,4 +95,4 @@ pub fn borrow_at_predicate_or <.T> %fn &Vec .T fn i32 fn fn &.T bool fn bool boo
                                     fallback
                                 VecStorage::Owned region:
                                     let byte_off %i32 mul idx size_of %.T
-                                    vec_borrow_slot_predicate<.T> region byte_off predicate
+                                    vec_borrow_slot_predicate region byte_off predicate

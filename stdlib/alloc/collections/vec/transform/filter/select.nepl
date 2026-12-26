@@ -174,7 +174,7 @@ fn vec_filter_release_storage <.T> %impure fn RegionToken .T unit \region:
 pub fn filter <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .T VecTransformError .T \v\p:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let src_len %i32 *field::get_ref v_buffer_ref "len"
-    match vec_buffer_current_copy_invariant<.T> v_buffer_ref:
+    match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
             Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
@@ -250,7 +250,7 @@ pub fn filter <.T: Drop> %impure fn Vec .T impure fn fn &.T bool Result Vec .T V
     let src_len %i32 *field::get_ref v_buffer_ref "len"
     let src_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
     let src_cap %i32 *field::get_ref v_buffer_ref "cap"
-    match vec_buffer_current_storage_invariant<.T> v_buffer_ref:
+    match storage_invariant v_buffer_ref:
         VecStorageInvariant::Invalid _reason:
             Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
         VecStorageInvariant::Valid:

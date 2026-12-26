@@ -79,27 +79,34 @@
 
 [標準ライブラリのテスト](../../tests/stdlib/sort.n.md)では借用、所有権の移動、パイプ、関数値の選択、比較不能な隣接対を検査する。[Wasm の実行テスト](../../nodesrc/test_vec_sort.cts)では、同順位の要素を識別する番号を付けて相対順序を検査する。
 
-## 2026-05-20 Vec raw access invariant 追記
+## Vec の記憶領域と要素の検査
 
-`Vec<T>` の current Copy-only raw element access は、`OwnedBuffer<T>` の metadata を個別に読むだけでは不十分である。raw load/store、range copy、sort traversal、grow path の直前には、少なくとも次の相関を 1 つの invariant として確認する。
+[`new` と `with_capacity`](../../stdlib/alloc/collections/vec/storage/api.nepl) は `Copy` または `Drop` を実装した要素型を受理する。`new` の初期容量は 8 である。`with_capacity` は負の容量に対して `InvalidOperation` を返す。[領域の確保](../../stdlib/alloc/collections/vec/storage/alloc.nepl)は両方の型で共通であり、生成直後は `len` と `initialized_len` がともに 0 である。
 
-- `0 <= len == initialized_len <= cap`
-- `VecStorage::Empty` なら `len == 0` かつ `cap == 0`
-- `VecStorage::Owned(region)` なら `cap > 0` かつ `region_size(region) == cap * size_of<T>`
+[`storage_invariant` と `copy_invariant`](../../stdlib/alloc/collections/vec/invariant.nepl) は、それぞれ引数が `&Vec .T` の場合と `&OwnedBuffer .T` の場合をオーバーロードで区別する。`Vec` を受け取った場合は内部の `OwnedBuffer` を借用して同じ検査を行う。
 
-このため `stdlib/alloc/collections/vec/invariant.nepl` を追加し、`vec_buffer_current_copy_invariant<T>` / `vec_current_copy_invariant<T>` を raw access boundary の共通入口にした。`get` / `replace` / `push` / `pop` / transform / sort family は raw data view の導出や raw load/store より前にこの helper を通す。これにより、Copy-only 期間の `Vec` は「各 API が len/cap を読む」状態ではなく、「raw memory operation の前提となる `OwnedBuffer<T>` 全体の相関を検査する」状態になる。
+- `storage_invariant` は要素の値を読み出さず、`0 <= len == initialized_len <= cap` を検査する。`VecStorage::Empty` では `cap == 0` を要求する。
+- `VecStorage::Owned region` では `cap > 0` と `region_size region == cap * size_of %.T` を要求する。積を求める前に、要素のサイズが正であり、容量が確保可能な最大バイト数を要素のサイズで割った値以下であることを確認する。
+- `copy_invariant` は `.T: Copy` を要求する。`storage_invariant` の判定結果を `VecCopyInvariant` に変換し、失敗した場合は理由を保持する。
 
-これは final non-Copy collection design ではない。`initialized_len` が moved slot / drop traversal / compiler-issued owner token と接続されるまでは、raw element operation は `.T: Copy` に限定する。今回の invariant helper は、その後続段階で `InitializedCell` / Resource IR が接続される位置を明示するための過渡境界である。
+[`data_mem_view`](../../stdlib/alloc/collections/vec/access/data.nepl) は `Copy` 型に対して `copy_invariant` を検査する。結果の `Empty` は領域を確保していない正常な状態、`Data` は借用元が所有する領域へのポインタ、`Invalid` は整合性検査の失敗を示す。長さが 0 でも容量が正なら `Data` になり得る。[`get`](../../stdlib/alloc/collections/vec/query/get.nepl) は先に `0 <= idx < len` を検査し、`Data` の場合にだけ要素を読み出す。
 
-2026-05-20 追記: aggregate / predicate query も同じ invariant boundary に含める。`count` / `fold` / `reduce` / `find` / `any` / `all` は直接 raw load しない場合でも、`len` を loop bound として使うため traversal decision の前に invariant を確認する。invalid owner aggregate は empty Vec と同一視せず、走査に入らない neutral non-success result へ落とす。これにより、raw access だけでなく計算量と制御フローも invalid metadata へ依存しない。
+## Vec の述語と借用
 
-2026-05-20 追記 2: typed raw data view observer である `data_mem_view<T>(&Vec<T>)` も invariant boundary に含める。raw load/store caller が guard を持つだけでは不十分で、`RegionToken<T>` から non-owning raw view を導出する public API 自体が `OwnedBuffer<T>` invariant を確認する必要がある。結果は `VecDataView<T>::Empty | Data(MemPtr<T>) | Invalid(VecCopyInvariantInvalid)` とし、invalid owner aggregate は actual storage view や null pointer sentinel に潰さず typed refutation として返す。
+[`count`](../../stdlib/alloc/collections/vec/query/aggregate.nepl)、[`any` と `all`](../../stdlib/alloc/collections/vec/query/predicate.nepl) は、述語の引数型から定義を選択する。
 
-2026-05-20 追記 3: `Vec` invariant の結果は bool ではなく `VecCopyInvariant::Valid | Invalid(VecCopyInvariantInvalid)` として扱う。`len` / `initialized_len` / `cap` / `VecStorage` の相関が壊れた理由を enum payload に残し、raw boundary caller は `match` で `Valid` と `Invalid` を分岐する。これにより、future invariant case を追加した時に source policy と compiler の網羅性検査が効き、静的検査プログラム自体の誤りを見つけやすくする。raw access は引き続き `.T: Copy` の過渡境界に限定し、non-Copy payload の move/drop state は `InitializedCell` / Resource IR 接続後に扱う。
+| 述語の型 | 要素の扱い | 要素型の制約 |
+|---|---|---|
+| `%fn .T bool` | 複製した値を渡す。 | `Copy` |
+| `%fn &.T bool` | 述語の評価中に参照を渡す。所有権は `Vec` が保持する。 | 借用に `Copy` は不要である。 |
 
-2026-05-20 追記 4: `VecStorage::Owned(region)` の invariant は tag と `cap > 0` だけでは不十分である。raw offset は `idx * size_of<T>` で計算されるため、`cap` metadata と backing `RegionToken` の byte extent が一致していることも同じ proof に含める。`vec_buffer_current_copy_invariant<T>` は `size_of<T>` と allocator payload 上限で `cap * size_of<T>` を checked に計算し、`region_size(region)` と一致しない場合は `OwnedStorageExtentMismatch` として拒否する。これは `RegionToken` を信用するのではなく、source object の capacity と owner extent の相関を typed invariant として証明する境界である。
+`find` は該当する最初の要素の複製を返し、`find_index` は借用した要素を評価して最初の添字を返す。空の配列では `count` は 0、`any` は `false`、`all` は `true`、`find` と `find_index` は `None` を返す。記憶領域の整合性検査に失敗すると、走査を開始せず `all` も `false` を返す。[オーバーロードのテスト](../../tests/stdlib/vec_query_overloads.n.md)で関数値の型注釈、候補の曖昧性、空の配列への追加後の結果を検査する。
 
-2026-05-20 追記 5: `data_mem_ptr<T>(&Vec<T>) -> MemPtr<T>` は互換 alias を残さず削除した。`MemPtr<T>` を直接返す API は、valid empty storage と invalid owner aggregate を同じ null pointer sentinel に畳み、proof/refutation evidence を caller の `match` から隠すためである。raw boundary caller は `data_mem_view<T>` を `match` し、`VecDataView::Data(data)` branch の中だけで `mem_ptr_addr` / `load` / `store` へ進む。`VecDataView::Empty` は valid empty state、`VecDataView::Invalid(reason)` は malformed `OwnedBuffer<T>` として扱い、両者を値で同一視しない。
+Resource IR は[反復の開始条件](../../nepl-core/src/resource/collection_slot_summary_build_range_bound.rs)と要素の初期化を個別に検査する。添字の初期値が 0 であり、ループ本体の実行に `i < n` が必要な場合、呼び出し元で `0 < n` が偽と証明できれば本体を実行しない。上限が不明な場合や、条件が論理和で `i < n` を必要としない場合は本体の検査を維持する。
+
+[要素の借用検査](../../nepl-core/src/resource/borrow_slot.rs)は、借用元の領域とバイト範囲を照合する。参照を最後に使用する前に同じ要素を移動すると、補助関数を経由した場合にも競合を診断する。オフセットが未確定なら範囲が重なり得ると判定する。[Resource IR の回帰テスト](../../nepl-core/tests/resource_ir/collection_queries.rs)では、未初期化、移動済み、範囲外の要素、使用中の共有借用、隣接する要素の操作を区別する。
+
+### 所有権と要素の状態に関する設計経緯
 
 2026-05-20 追記 6: `region_new` は `RegionToken<T>` owner token construction として、`mem_ptr_wrap` の generic raw-address alias boundary から分離した。Rust compiler 側では `OwnerTokenConstructBoundary` と `RawAddressAliasKind::OwnerTokenConstruct` を追加し、`region_new` lowering は owner-token construction 専用の effect boundary proof を要求する。これにより `MemPtr<T>` の non-owning projection と `RegionToken<T>` の free obligation owner issuance を同じ source capability に混ぜない。これはまだ compiler-issued `OwnedRegion<T>` の完成ではないが、non-Copy collection payload support に必要な owner token / initialized cell / drop traversal proof を generic Resource IR 境界へ載せるための前提である。関連 issue は [ISS-20260520T153639309Z-REGIONTOKEN-CONSTRUCTION-SHARES-GENE-C5BF72D0](../../issues/items/ISS-20260520T153639309Z-REGIONTOKEN-CONSTRUCTION-SHARES-GENE-C5BF72D0.md)。
 
@@ -115,13 +122,11 @@
 
 2026-05-21 追記 6: fallible collection API は失敗時にも collection owner / item owner を `Result::Err` や専用 error enum payload に戻すため、Resource IR の collection slot state も enum payload return に追従する必要がある。Rust compiler 側では collection slot return summary が direct parameter return だけでなく、source `ResourceOp` の enum / struct / tuple construct、branch / match value、local forwarding を辿り、parameter-relative slot state を return payload suffix へ移すようにした。これにより caller が `Err recovered` を match bind した後も、`recovered` 配下の live initialized slot を storage dealloc で検出できる。関連 issue は [ISS-20260521T065624831Z-COLLECTION-SLOT-STATE-RETURN-SUMMARY-4591B626](../../issues/items/ISS-20260521T065624831Z-COLLECTION-SLOT-STATE-RETURN-SUMMARY-4591B626.md)。
 
-2026-05-23 追記: `filter` / `partition` / `take_while` / `drop_while` の non-Copy 化は、`.T: Copy` 制約を外すだけでは行わない。現行 predicate は `(.T)->bool` であり、non-Copy payload では predicate 呼び出しそのものが slot owner を値として消費してしまう。判定のために必要なのは owner transfer ではなく `BorrowRead` であるため、まず Vec slot borrowed observer boundary を作る。
-
-この boundary は `VecStorageInvariant` で `len` / `initialized_len` / `cap` / backing extent を証明し、対象 slot が initialized であることを `CollectionSlotLifecycleEvent::BorrowRead` で検査した上で、`&T` を callback scope 内にだけ渡す。`&T` は戻り値や owner aggregate field として外へ逃がさず、raw `MemPtr<T>` や `VecDataView<T>` を non-Copy payload へ開かない。`data_mem_view<T: Copy>` は Copy raw access proof の API として維持し、borrow observer と混同しない。
+[`borrow_at_predicate_or`](../../stdlib/alloc/collections/vec/access/borrow.nepl) は `storage_invariant` と添字の範囲を検査する。`CollectionSlotLifecycleEvent::BorrowRead` により要素の初期化状態を確認し、述語の評価中に限り `&.T` を渡す。借用した要素を戻り値や構造体のフィールドとして保持する操作は禁止する。
 
 non-Copy transform はこの observer を共有する。`filter` / `partition` / prefix transform ごとの個別 proof engine や stdlib function allowlist は作らず、Resource IR の generic slot state、borrow/lifetime、owner summary で安全性を証明する。実装順は、(1) borrowed observer と borrow escape rejection、(2) `map` / prefix 系の move-out・output initialization・rollback、(3) 左右 2 本の output owner を扱う `partition` の順にする。関連 issue は [ISS-20260523T003359949Z-VEC-NON-COPY-TRANSFORMS-NEED-SCOPED--CEE50B61](../../issues/items/ISS-20260523T003359949Z-VEC-NON-COPY-TRANSFORMS-NEED-SCOPED--CEE50B61.md)。
 
-2026-05-23 追記: scoped borrowed observer は transform の前提だけでなく、scalar / index だけを返す query にも先に適用する。`count` / `any` / `all` / `find` の既存 API は `(.T)->...` で payload を値として predicate へ渡すため Copy-only のまま維持し、`count_ref` / `any_ref` / `all_ref` / `find_index_ref` を別 API として追加する。これらは `VecStorageInvariant` と `borrow_at_predicate_or` を通して `BorrowRead` proof を使い、payload owner を `Vec` 内に残す。`find_ref -> &T` のように borrowed ref を返す API は lifetime escape の入口になるため作らない。関連 issue は [ISS-20260523T032117760Z-VEC-QUERY-NEEDS-SCOPED-BORROWED-PRED-C29C915F](../../issues/items/ISS-20260523T032117760Z-VEC-QUERY-NEEDS-SCOPED-BORROWED-PRED-C29C915F.md)。
+述語の評価中に限定した借用の設計は [ISS-20260523T032117760Z-VEC-QUERY-NEEDS-SCOPED-BORROWED-PRED-C29C915F](../../issues/items/ISS-20260523T032117760Z-VEC-QUERY-NEEDS-SCOPED-BORROWED-PRED-C29C915F.md) に記録した。
 
 2026-05-23 追記 2: 監査の結果、`Vec` の non-Copy collection support はまだ transform / sort を残す。`push` / grow / free / clear / pop / replace / borrowed query は Resource IR proof boundary へ進んだが、`map` / `filter` / prefix / `partition` は Copy-by-value transform であり、`filter` だけを個別に特例化する設計は採用しない。次は [ISS-20260523T051658073Z-VEC-NON-COPY-TRANSFORMS-NEED-BORROWE-A2D4AFE1](../../issues/items/ISS-20260523T051658073Z-VEC-NON-COPY-TRANSFORMS-NEED-BORROWE-A2D4AFE1.md) で、borrowed predicate observation、slot `MoveOut`、output `InitializeEmpty`、discard actual drop、rollback cleanup を 1 つの generic transform engine として設計・実装する。
 

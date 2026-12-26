@@ -32,7 +32,7 @@
 //: [計算量/けいさんりょう]:
 //: - O(n^2)
 pub fn sort_bubble <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant v:
+    match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
@@ -82,7 +82,7 @@ pub fn sort_bubble <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v
 //: [計算量/けいさんりょう]:
 //: - 平均 / 最悪 O(n^2)
 pub fn sort_cocktail <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant v:
+    match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:

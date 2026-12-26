@@ -16541,7 +16541,7 @@ impl Drop for DropPayload:
 
 fn main %impure fn void i32 \void:
     let v %Vec DropPayload unwrap_ok with_capacity 2
-    let ok %bool match vec_current_storage_invariant &v:
+    let ok %bool match storage_invariant &v:
         VecStorageInvariant::Valid:
             true
         VecStorageInvariant::Invalid _reason:
@@ -16564,7 +16564,7 @@ fn main %impure fn void i32 \void:
             }
             ResourceCheckDiagnostic::CollectionSlotRefuted { function, .. } => {
                 function.starts_with("main__")
-                    || function.starts_with("vec_buffer_current_storage_invariant__")
+                    || function.starts_with("storage_invariant__")
                     || function.starts_with("free__")
                     || function.starts_with("vec_cleanup_")
             }
@@ -16579,11 +16579,13 @@ fn main %impure fn void i32 \void:
     compile_resource_source_with_target(source, CompileTarget::Wasi).expect(
         "VecStorageInvariant with Drop payload capacity must compile through full pipeline",
     );
-    assert!(
+    assert_eq!(
         resource
             .functions
             .iter()
-            .any(|function| function.origin_name == "vec_buffer_current_storage_invariant"),
+            .filter(|function| function.origin_name == "storage_invariant")
+            .count(),
+        2,
         "storage invariant observer must be monomorphized for Drop payloads:\n{}",
         resource.dump_text()
     );
@@ -16591,7 +16593,7 @@ fn main %impure fn void i32 \void:
         resource
             .functions
             .iter()
-            .all(|function| function.origin_name != "vec_buffer_current_copy_invariant"),
+            .all(|function| function.origin_name != "copy_invariant"),
         "Drop payload storage observer must not route through Copy raw-access invariant:\n{}",
         resource.dump_text()
     );
@@ -16658,7 +16660,7 @@ fn main <()*>i32> ():
         resource
             .functions
             .iter()
-            .all(|function| function.origin_name != "vec_buffer_current_copy_invariant"),
+            .all(|function| function.origin_name != "copy_invariant"),
         "Drop payload Vec.push must not route through Copy raw-access invariant:\n{}",
         resource.dump_text()
     );
@@ -16826,7 +16828,7 @@ fn main <()*>i32> ():
         resource
             .functions
             .iter()
-            .all(|function| function.origin_name != "vec_buffer_current_copy_invariant"),
+            .all(|function| function.origin_name != "copy_invariant"),
         "Drop payload Vec grow must not route through Copy raw-access invariant:\n{}",
         resource.dump_text()
     );
@@ -17099,7 +17101,7 @@ fn main <()*>i32> ():
         resource
             .functions
             .iter()
-            .all(|function| function.origin_name != "vec_buffer_current_copy_invariant"),
+            .all(|function| function.origin_name != "copy_invariant"),
         "Drop payload pop must not route through Copy raw-access invariant:\n{}",
         resource.dump_text()
     );
@@ -17219,7 +17221,7 @@ fn main <()*>i32> ():
         resource
             .functions
             .iter()
-            .all(|function| function.origin_name != "vec_buffer_current_copy_invariant"),
+            .all(|function| function.origin_name != "copy_invariant"),
         "Drop payload drop_last must not route through Copy raw-access invariant:\n{}",
         resource.dump_text()
     );
@@ -17388,7 +17390,7 @@ fn main <()*>i32> ():
         resource
             .functions
             .iter()
-            .all(|function| function.origin_name != "vec_buffer_current_copy_invariant"),
+            .all(|function| function.origin_name != "copy_invariant"),
         "Drop payload replace_drop_old must not route through Copy raw-access invariant:\n{}",
         resource.dump_text()
     );
@@ -17571,7 +17573,7 @@ fn main <()*>i32> ():
         resource
             .functions
             .iter()
-            .all(|function| function.origin_name != "vec_buffer_current_copy_invariant"),
+            .all(|function| function.origin_name != "copy_invariant"),
         "storage-only realloc must not route through Vec Copy raw-access invariant:\n{}",
         resource.dump_text()
     );
@@ -28109,31 +28111,31 @@ fn resource_ir_vec_borrowed_predicate_queries_observe_drop_payload_without_move(
 #import "core/traits/drop" as *
 
 struct DropPayload:
-    value <i32>
+    value %i32
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
+    fn drop %impure fn &DropPayload unit \_self:
         ()
 
-fn is_positive <(&DropPayload)->bool> (item):
+fn is_positive %fn &DropPayload bool \item:
     lt 0 *field::get_ref item "value"
 
-fn is_value_9 <(&DropPayload)->bool> (item):
+fn is_value_9 %fn &DropPayload bool \item:
     eq *field::get_ref item "value" 9
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 7)
-    let v2 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v1 (DropPayload 9)
-    let count_ok <bool> eq count_ref<DropPayload> &v2 @is_positive 2
-    let any_ok <bool> any_ref<DropPayload> &v2 @is_value_9
-    let all_ok <bool> all_ref<DropPayload> &v2 @is_positive
-    let index_ok <bool> match find_index_ref<DropPayload> &v2 @is_value_9:
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok new
+    let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
+    let v2 %Vec DropPayload unwrap_ok push v1 (DropPayload 9)
+    let count_ok %bool eq count &v2 @is_positive 2
+    let any_ok %bool any &v2 @is_value_9
+    let all_ok %bool all &v2 @is_positive
+    let index_ok %bool match find_index &v2 @is_value_9:
         Option::Some idx:
             eq idx 1
         Option::None:
             false
-    free<DropPayload> v2
+    free v2
     if and (and count_ok any_ok) (and all_ok index_ok) 0 1
 "#;
 

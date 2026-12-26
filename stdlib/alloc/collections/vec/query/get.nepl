@@ -1,11 +1,6 @@
 //: # vec/query/get
-//: `Vec` の index lookup
-//:
-//: ### [目的/もくてき]
-//: - `get` を query facade から[分離/ぶんり]し、範囲検査と empty storage 判定をこの module に[閉/と]じます。
-//:
-//: ### [注意/ちゅうい]
-//: - raw storage の読み取りは、この module の[範囲/はんい][検査/けんさ]を[通/とお]った分岐の中に[閉/と]じます。
+//: [添字/そえじ]の範囲を確認してから `data_mem_view` で記憶領域の状態を検査する。
+//: 有効な配列の範囲内にある要素に限り、値を 1 回読み取る。
 
 #indent 4
 
@@ -14,12 +9,10 @@
 #import "core/mem/raw" as *
 #import "core/math/i32" as *
 #import "core/option" as *
-#import "core/field" as field
 #import "core/traits/copy" as *
 #import "../types" as *
 #import "../access/data" as *
-#import "../invariant" as *
-#import "core/field" as *
+#import "../access/header" as header
 
 //: get: [要素/ようそ]を[取得/しゅとく]する
 //:
@@ -31,7 +24,7 @@
 //:
 //: ### [注意/ちゅうい]
 //: - `idx` が[負/ふ]でも `Option::None` です。
-//: - [失敗/しっぱい]を trap ではなく `Option` で[返/かえ]す[設計/せっけい]です。
+//: - 記憶領域の状態が不正な場合も `Option::None` を返す。
 //:
 //: ### [計算量/けいさんりょう]
 //: - O(1)
@@ -46,7 +39,6 @@
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "core/math" as *
-//:| #import "core/field" as *
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec i32 unwrap_ok new;
 //:     let v1 %Vec i32 unwrap_ok push v0 9;
@@ -59,29 +51,15 @@
 //:             1
 //: ```
 pub fn get <.T: Copy> %fn &Vec .T fn i32 Option .T \v\idx:
-    let v_buffer %&OwnedBuffer .T field::get_ref v "buffer"
-    let v_len %i32 *field::get_ref v_buffer "len"
-    let v_storage %&VecStorage .T field::get_ref v_buffer "storage"
-    match vec_current_copy_invariant<.T> v:
-        VecCopyInvariant::Invalid _reason:
-            none
-        VecCopyInvariant::Valid:
-            if:
-                lt idx 0
-                then none
-                else:
-                    if:
-                        le v_len idx
-                        then none
-                        else:
-                            match v_storage:
-                                VecStorage::Empty:
-                                    none
-                                VecStorage::Owned _region:
-                                    match data_mem_view<.T> v:
-                                        VecDataView::Empty:
-                                            none
-                                        VecDataView::Invalid _reason:
-                                            none
-                                        VecDataView::Data v_data:
-                                            some load<.T> add mem_ptr_addr v_data mul idx size_of %.T
+    if lt idx 0:
+        then none
+        else if ge idx (header::len v):
+            then none
+            else:
+                match data_mem_view v:
+                    VecDataView::Empty: none
+                    VecDataView::Invalid _: none
+                    VecDataView::Data data:
+                        let slot mem_ptr_add data (mul idx size_of %.T)
+                        let item %.T load mem_ptr_addr slot
+                        some item

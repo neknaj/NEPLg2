@@ -303,7 +303,7 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
     let v_len %i32 *field::get_ref v_buffer_ref "len"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
     let v_cap %i32 *field::get_ref v_buffer_ref "cap"
-    let v_invariant %VecStorageInvariant vec_buffer_current_storage_invariant<.T> v_buffer_ref
+    let v_invariant %VecStorageInvariant storage_invariant v_buffer_ref
     let v_buffer %OwnedBuffer .T field::get v "buffer"
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
