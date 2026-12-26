@@ -10,6 +10,7 @@ ret: 1
 #import "alloc/encoding/json" as *
 #import "core/option" as *
 #import "core/math" as *
+#import "core/result" as *
 #import "core/str" as *
 #import "core/test" as *
 
@@ -20,7 +21,7 @@ fn check_bool %fn JsonValue fn bool fn str unit \value\expected\text:
             assert eq b expected
         Option::None:
             assert false
-    assert eq json_serialize copy text
+    assert eq (unwrap_ok serialize copy) text
 
 fn main %fn void i32 \void:
     check_bool (JsonValue::Bool true) true "true"
@@ -58,9 +59,9 @@ fn main %impure fn void i32 \void:
     let b unwrap_or (get &values 1) JsonValue::Null
     let c unwrap_or (get &values 2) JsonValue::Null
     free values
-    assert eq (json_serialize a) "false"
-    assert eq (json_serialize b) "12345"
-    assert eq (json_serialize c) "true"
+    assert eq (unwrap_ok serialize a) "false"
+    assert eq (unwrap_ok serialize b) "12345"
+    assert eq (unwrap_ok serialize c) "true"
     1
 ```
 
@@ -114,12 +115,14 @@ ret: 2
 #import "alloc/string" as *
 
 fn main %impure fn void i32 \void:
-    let arr0 %JsonArray unwrap_ok json_array_new;
-    let arr1 %JsonArray unwrap_ok json_array_push arr0 json_number 1;
-    let arr2 %JsonArray unwrap_ok json_array_push arr1 json_bool true;
-    match json_as_array json_array arr2:
+    let arr:
+        json_array_new |> unwrap_ok
+        |> push (json_number 1) |> unwrap_ok
+        |> push (json_bool true) |> unwrap_ok
+        |> finish |> unwrap_ok
+    match json_as_array json_array arr:
         Option::Some xs:
-            if eq json_serialize json_array xs "[1,true]" 2 0
+            if eq (serialize xs) "[1,true]" 2 0
         Option::None:
             0
 ```
@@ -138,13 +141,17 @@ ret: 1
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    let arr0 %JsonArray unwrap_ok json_array_new;
-    let arr1 %JsonArray unwrap_ok json_array_push arr0 json_number 1;
-    let arr2 %JsonArray unwrap_ok json_array_push arr1 json_bool true;
-    let obj0 %JsonObject unwrap_ok json_object_new;
-    let obj1 %JsonObject unwrap_ok json_object_push obj0 "name" json_string "nepl";
-    let obj2 %JsonObject unwrap_ok json_object_push obj1 "items" json_array arr2;
-    let out %str json_serialize json_object obj2;
+    let arr:
+        json_array_new |> unwrap_ok
+        |> push (json_number 1) |> unwrap_ok
+        |> push (json_bool true) |> unwrap_ok
+        |> finish |> unwrap_ok
+    let out:
+        json_object_new |> unwrap_ok
+        |> push (json_member "name" (json_string "nepl")) |> unwrap_ok
+        |> push (json_member "items" (json_array arr)) |> unwrap_ok
+        |> finish |> unwrap_ok
+        |> json_object |> serialize |> unwrap_ok
     if eq out "{\"name\":\"nepl\",\"items\":[1,true]}" 1 0
 ```
 
@@ -159,9 +166,10 @@ ret: 1
 
 #import "alloc/encoding/json" as *
 #import "alloc/string" as *
+#import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    let out %str json_serialize json_string "a\"b\\c\n";
+    let out %str unwrap_ok serialize json_string "a\"b\\c\n";
     if eq out "\"a\\\"b\\\\c\\n\"" 1 0
 ```
 
@@ -210,5 +218,88 @@ diag_codes: type.overload.no_match
 
 fn main %impure fn void i32 \void:
     let _v %JsonValue json_array 0;
+    0
+```
+
+## 確定した配列を複数の項目が共有し、空の値も正しく出力する
+
+neplg2:test
+ret: 1
+```neplg2
+#entry main
+#target core
+#import "alloc/encoding/json" as *
+#import "core/result" as *
+#import "core/str" as *
+#import "core/test" as *
+
+fn main %fn void i32 \void:
+    let arr:
+        json_array_new |> unwrap_ok
+        |> push json_null |> unwrap_ok
+        |> push (json_number -2147483648) |> unwrap_ok
+        |> push (json_number 0) |> unwrap_ok
+        |> push (json_number 2147483647) |> unwrap_ok
+        |> finish |> unwrap_ok
+    let obj:
+        json_object_new |> unwrap_ok
+        |> push (json_member "a" (json_array arr)) |> unwrap_ok
+        |> push (json_member "b" (json_array arr)) |> unwrap_ok
+        |> finish |> unwrap_ok
+    assert eq (serialize arr) "[null,-2147483648,0,2147483647]"
+    assert eq (serialize obj) "{\"a\":[null,-2147483648,0,2147483647],\"b\":[null,-2147483648,0,2147483647]}"
+    let empty_array json_array_new |> unwrap_ok |> finish |> unwrap_ok
+    let empty_object json_object_new |> unwrap_ok |> finish |> unwrap_ok
+    assert eq (serialize empty_array) "[]"
+    assert eq (serialize empty_object) "{}"
+    1
+```
+
+## 配列のビルダーを確定せずに放置すると解放漏れになる
+
+neplg2:test[compile_fail]
+diag_code: resource.owner.leak
+```neplg2
+#entry main
+#target core
+#import "alloc/encoding/json" as *
+#import "core/result" as *
+
+fn main %fn void i32 \void:
+    let pending json_array_new |> unwrap_ok
+    0
+```
+
+## オブジェクトの追加で移動したビルダーは再利用できない
+
+neplg2:test[compile_fail]
+diag_code: resource.cell.moved
+```neplg2
+#entry main
+#target core
+#import "alloc/encoding/json" as *
+#import "core/result" as *
+
+fn main %fn void i32 \void:
+    let pending json_object_new |> unwrap_ok
+    let next push pending (json_member "k" json_null) |> unwrap_ok
+    free pending
+    free next
+    0
+```
+
+## 確定前のビルダーを配列の値として使うことはできない
+
+neplg2:test[compile_fail]
+diag_code: type.overload.no_match
+```neplg2
+#entry main
+#target core
+#import "alloc/encoding/json" as *
+#import "core/result" as *
+
+fn main %fn void i32 \void:
+    let pending json_array_new |> unwrap_ok
+    let _ json_array pending
     0
 ```

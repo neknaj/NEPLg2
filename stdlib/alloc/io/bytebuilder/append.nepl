@@ -41,6 +41,7 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/math/i32" as *
+#import "core/math/i32/decimal" as decimal
 #import "core/math/bool" as *
 #import "./types" as *
 #import "./storage" as *
@@ -72,6 +73,43 @@ pub fn byte_builder_push_u8 %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilde
                                     Result::Ok byte_builder_with_len reserved add len0 1
                                 Result::Err _e:
                                     Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
+
+//: ## byte_builder_push_decimal
+//: [符号/ふごう]を[含/ふく]む[桁数/けたすう]だけ[領域/りょういき]を[確保/かくほ]し、[下位/かい]の[桁/けた]から[逆順/ぎゃくじゅん]に[書/か]く。
+//: [負/ふ]の[値/あたい]もそのまま 10 で[割/わ]るため、i32 の[最小値/さいしょうち]も[表記/ひょうき]できる。
+//: [途中/とちゅう]で[失敗/しっぱい]した[場合/ばあい]は[長/なが]さを[変/か]えずにビルダーを[返/かえ]す。[再確保/さいかくほ]を[除/のぞ]く[時間/じかん]は[桁数/けたすう]に[比例/ひれい]する。
+pub fn byte_builder_push_decimal %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
+    let count decimal::len value
+    match byte_builder_reserve builder count:
+        Result::Err e:
+            Result::Err e
+        Result::Ok reserved:
+            let start len &reserved
+            let end add start count
+            let storage_ref %&ByteBuilderStorage get_ref &reserved "storage"
+            match storage_ref:
+                ByteBuilderStorage::Empty:
+                    Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
+                ByteBuilderStorage::Owned region:
+                    let ptr %MemPtr u8 region_ptr region
+                    let mut pos end
+                    let mut rest value
+                    let mut written true
+                    while and written gt pos start:
+                        do:
+                            set pos sub pos 1
+                            let byte if and eq pos start lt value 0 %i32 '-' decimal::last_digit rest
+                            match store_u8 mem_ptr_add ptr pos byte:
+                                Result::Ok _:
+                                    set rest decimal::drop_last rest
+                                Result::Err _:
+                                    set written false
+                    if:
+                        written
+                        then:
+                            Result::Ok byte_builder_with_len reserved end
+                        else:
+                            Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
 
 //: byte_builder_push_ascii: ASCII char を 1 byte として[追加/ついか]する
 //:

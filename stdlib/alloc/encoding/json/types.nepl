@@ -6,19 +6,8 @@
 
 #import "core/traits/copy" as *
 
-//: JsonArray: JSON array の compact body fragment
-//:
-//: [目的/もくてき]:
-//: - `[` と `]` の内側に入る comma-separated JSON fragment を保持します。
-//:
-//: [実装/じっそう]:
-//: - `items` は既に JSON escaped / serialized 済みの body です。
-//:
-//: [注意/ちゅうい]:
-//: - 現段階の JSON builder は安全な document builder であり、array 要素を再走査する typed tree ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 定義そのものは O(1) です。
+//: `JsonArray` は[確定/かくてい]した[配列/はいれつ]を[括弧/かっこ]ごと[保持/ほじ]する。
+//: `finish` で[構築/こうちく]し、[文字列/もじれつ]を[共有/きょうゆう]して O(1) でコピーできる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -30,27 +19,16 @@
 //:| #import "core/field" as *
 //:| #import "alloc/encoding/json/types" as *
 //: fn main %impure fn void i32 \void:
-//:     let arr %JsonArray JsonArray "1,2"
-//:     let checks checks_push checks_new assert_str_eq "array contents" "1,2" get arr "items"
+//:     let arr %JsonArray JsonArray "[1,2]"
+//:     let checks checks_push checks_new assert_str_eq "array contents" "[1,2]" get arr "text"
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```
 pub struct JsonArray:
-    items %str
+    text %str
 
-//: JsonObject: JSON object の compact body fragment
-//:
-//: [目的/もくてき]:
-//: - `{` と `}` の内側に入る comma-separated member fragment を保持します。
-//:
-//: [実装/じっそう]:
-//: - `members` は key を quote 済み、value を serialize 済みの body です。
-//:
-//: [注意/ちゅうい]:
-//: - key の重複検査や member の再走査は行いません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 定義そのものは O(1) です。
+//: `JsonObject` は[確定/かくてい]したオブジェクトを[括弧/かっこ]ごと[保持/ほじ]する。
+//: `finish` で[構築/こうちく]し、[文字列/もじれつ]を[共有/きょうゆう]して O(1) でコピーできる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -61,14 +39,15 @@ pub struct JsonArray:
 //:| #import "std/test" as *
 //:| #import "alloc/encoding/json/types" as *
 //:| #import "alloc/encoding/json/serialize" as *
+//:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let obj %JsonObject JsonObject "\"a\":1"
-//:     let checks checks_push checks_new assert_str_eq "object" "{\"a\":1}" json_serialize_object obj
+//:     let obj %JsonObject JsonObject "{\"a\":1}"
+//:     let checks checks_push checks_new assert_str_eq "object" "{\"a\":1}" serialize obj
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```
 pub struct JsonObject:
-    members %str
+    text %str
 
 //: JsonValue: JSON の値表現
 //:
@@ -94,9 +73,10 @@ pub struct JsonObject:
 //:| #import "std/test" as *
 //:| #import "alloc/encoding/json/types" as *
 //:| #import "alloc/encoding/json/serialize" as *
+//:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let v %JsonValue JsonValue::Number 42
-//:     let checks checks_push checks_new assert_str_eq "integer" "42" json_serialize v
+//:     let checks checks_push checks_new assert_str_eq "integer" "42" unwrap_ok serialize v
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```

@@ -17,33 +17,25 @@
 #import "./types" as *
 #import "./reserve" as *
 
-//: sb_build_result: builder の全 part を 1 つの str にまとめる
-//:
-//: [目的/もくてき]:
-//: - builder に蓄積した byte 列を UTF-8 として検証し、新しい `str` として返します。
-//:
-//: [実装/じっそう]:
-//: - `byte_builder_finish` で growable storage を `ByteBuf` owner へ確定します。
-//: - `io_bytebuf_to_str_result` が UTF-8 検証と `str` への複製を行い、入力 `ByteBuf` も解放します。
-//:
-//: [注意/ちゅうい]:
-//: - `sb_append_byte_result` は byte 妥当性を caller に委ねるため、build 時に UTF-8 として不正なら `Err` になります。
-//: - `sb_build` は失敗時に空文字列 fallback を返す互換 API です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(total_bytes)
-pub fn sb_build_result %fn StringBuilder Result str str \sb:
+//: ## try_build
+//: [蓄積/ちくせき]したバイト[列/れつ]を ByteBuf に[移/うつ]し、UTF-8 として[検証/けんしょう]してから[不変/ふへん]の `str` に[複製/ふくせい]する。
+//: [確保/かくほ][失敗/しっぱい]と[不正/ふせい]な UTF-8 を[区別/くべつ]し、[結果/けっか]にかかわらずビルダーを[解放/かいほう]する。[時間/じかん]はバイト[数/すう]に[比例/ひれい]する。
+pub fn try_build %fn StringBuilder Result str StdErrorKind \sb:
     match byte_builder_finish string_builder_into_byte_builder sb:
         Result::Err e:
-            let kind %StdErrorKind byte_builder_error_kind &e
+            let kind byte_builder_error_kind &e
             byte_builder_error_free e
-            Result::Err string_builder_error kind
+            Result::Err kind
         Result::Ok bytes:
-            match io_bytebuf_to_str_result bytes:
-                Result::Ok out:
-                    Result::Ok out
-                Result::Err e:
-                    Result::Err string_builder_error e
+            io_bytebuf_to_str_result bytes
+
+//: `try_build` で[文字列/もじれつ]を[確定/かくてい]し、[失敗/しっぱい]した[場合/ばあい]は[説明文/せつめいぶん]を[返/かえ]す。
+pub fn sb_build_result %fn StringBuilder Result str str \sb:
+    match try_build sb:
+        Result::Ok out:
+            Result::Ok out
+        Result::Err kind:
+            Result::Err string_builder_error kind
 
 //: sb_build: builder の内容を str に確定する互換 API
 //:

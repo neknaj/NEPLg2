@@ -81,14 +81,13 @@ fn main %impure fn void i32 \void:
     let js2_number %Option i32 json_as_number js2
     set checks checks_push checks check is_none js2_number
 
-    let arr1 %JsonArray unwrap_ok json_array_new
+    let arr1 json_array_new |> unwrap_ok |> finish |> unwrap_ok
     let ja1 %JsonValue json_array arr1
     set checks checks_push checks check_ne true json_is_null ja1
-    let arr2 %JsonArray unwrap_ok json_array_new
-    let ja2 %JsonValue json_array arr2
+    let ja2 %JsonValue json_array arr1
     set checks checks_push checks check is_none json_as_string ja2
 
-    let obj1 %JsonObject unwrap_ok json_object_new
+    let obj1 json_object_new |> unwrap_ok |> finish |> unwrap_ok
     let jo1 %JsonValue json_object obj1
     set checks checks_push checks check is_none json_as_string jo1
 

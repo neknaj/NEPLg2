@@ -21,32 +21,40 @@
 #import "./types" as *
 #import "./reserve" as *
 
-//: sb_byte_builder_error_text: ByteBuilderError を StringBuilder の error text へ変換する
-//:
-//: [目的/もくてき]:
-//: - ByteBuilder 層から戻った error payload の cleanup と、StringBuilder API が返す `str` error への変換を集約します。
-//:
-//: [注意/ちゅうい]:
-//: - `e` に含まれる builder owner は必ずここで解放します。
-fn sb_byte_builder_error_text %fn ByteBuilderError str \e:
-    let kind %StdErrorKind byte_builder_error_kind &e
-    byte_builder_error_free e
-    string_builder_error kind
-
-//: sb_append_non_empty_result: 非空文字列を builder へ追加する
-//:
-//: [目的/もくてき]:
-//: - `sb_append_result` の空文字 fast path と、ByteBuilder へ委譲する非空 append path を分けます。
-//: - `s` が非空であることは caller 側で確認済みとし、この関数は storage への append と error cleanup に集中します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(len(s))。grow が発生した場合は既存 byte 数に応じた再確保 cost が加わります。
-fn sb_append_non_empty_result %fn StringBuilder fn str Result StringBuilder str \sb\s:
-    match byte_builder_push_str string_builder_into_byte_builder sb s:
+//: [成功/せいこう]した[場合/ばあい]はバッファを[引/ひ]き[継/つ]ぐ。[失敗/しっぱい]した[場合/ばあい]は[所有/しょゆう]する[領域/りょういき]を[解放/かいほう]し、エラーの[種類/しゅるい]を[返/かえ]す。
+fn append_result %fn Result ByteBuilder ByteBuilderError Result StringBuilder StdErrorKind \result:
+    match result:
         Result::Ok bytes:
             Result::Ok string_builder_from_byte_builder bytes
         Result::Err e:
-            Result::Err sb_byte_builder_error_text e
+            let kind byte_builder_error_kind &e
+            byte_builder_error_free e
+            Result::Err kind
+
+//: [文字列/もじれつ]を[末尾/まつび]に[複製/ふくせい]する。[償却/しょうきゃく][時間/じかん]は[追記/ついき]するバイト[数/すう]に[比例/ひれい]する。[失敗/しっぱい][時/じ]は sb を[解放/かいほう]する。
+pub fn try_append %fn StringBuilder fn str Result StringBuilder StdErrorKind \sb\s:
+    byte_builder_push_str (string_builder_into_byte_builder sb) s |> append_result
+
+//: [整数/せいすう]を 10 [進/しん][表記/ひょうき]で[直接/ちょくせつ][書/か]き[込/こ]む。[符号/ふごう]を[含/ふく]めて[最大/さいだい] 11 バイトで、[失敗/しっぱい][時/じ]は sb を[解放/かいほう]する。
+pub fn try_append %fn StringBuilder fn i32 Result StringBuilder StdErrorKind \sb\value:
+    byte_builder_push_decimal (string_builder_into_byte_builder sb) value |> append_result
+
+//: [半開区間/はんかいくかん] `[start, end)` を UTF-8 の[文字/もじ][境界/きょうかい]で[切/き]り[出/だ]し、[部分/ぶぶん][文字列/もじれつ]を[作/つく]らずに[追記/ついき]する。
+//: [範囲外/はんいがい]は `IndexOutOfBounds`、[文字/もじ]の[途中/とちゅう]は `InvalidUtf8` を[返/かえ]す。[失敗/しっぱい][時/じ]は sb を[解放/かいほう]する。
+pub fn try_append_slice %fn StringBuilder fn str fn i32 fn i32 Result StringBuilder StdErrorKind \sb\s\start\end:
+    if:
+        or lt start 0 or lt end start gt end len s
+        then:
+            string_builder_free sb
+            Result::Err StdErrorKind::IndexOutOfBounds
+        else:
+            if:
+                and is_char_boundary s start is_char_boundary s end
+                then:
+                    byte_builder_push_str_slice (string_builder_into_byte_builder sb) s start end |> append_result
+                else:
+                    string_builder_free sb
+                    Result::Err StdErrorKind::InvalidUtf8
 
 //: sb_append_result: builder に文字列片を追加する
 //:
@@ -63,13 +71,11 @@ fn sb_append_non_empty_result %fn StringBuilder fn str Result StringBuilder str 
 //: [計算量/けいさんりょう]:
 //: - O(len(s))。grow が発生した場合は既存 byte 数に応じた再確保 cost が加わります。
 pub fn sb_append_result %fn StringBuilder fn str Result StringBuilder str \sb\s:
-    let s_len %i32 len s
-    if:
-        eq s_len 0
-        then:
-            Result::Ok sb
-        else:
-            sb_append_non_empty_result sb s
+    match try_append sb s:
+        Result::Ok next:
+            Result::Ok next
+        Result::Err kind:
+            Result::Err string_builder_error kind
 
 //: sb_append_char_result: builder に char を UTF-8 として追加する
 //:

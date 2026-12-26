@@ -27,7 +27,7 @@ fn replacement %fn i32 str \ch:
 
 //: [半開/はんかい][区間/くかん] [start, end) をエスケープして[追記/ついき]する。
 //: [位置/いち]はバイト[単位/たんい]である。[範囲/はんい]の[検査/けんさ]や[領域/りょういき]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]はエラーを[返/かえ]す。
-pub fn try_escape %fn StringBuilder fn str fn i32 fn i32 Result StringBuilder str \out\s\start\end:
+pub fn try_escape %fn StringBuilder fn str fn i32 fn i32 Result StringBuilder StdErrorKind \out\s\start\end:
     out |> text::append_escaped s start end @replacement
 
 //: [部分/ぶぶん][文字列/もじれつ]を[作/つく]らずに[指定/してい][範囲/はんい]を[追記/ついき]する。[失敗/しっぱい][時/じ]は[実行/じっこう]を[中断/ちゅうだん]する。
@@ -38,7 +38,7 @@ pub fn escape %fn StringBuilder fn str fn i32 fn i32 StringBuilder \out\s\start\
 pub fn escape %fn str str \s:
     sb::string_builder_empty
     |> escape s 0 str_ops::len s
-    |> sb::sb_build_result
+    |> sb::try_build
     |> unwrap_ok
 
 //: neplg2:test

@@ -45,21 +45,22 @@ ret: 0
 #import "alloc/encoding/json/escape" as json
 #import "nm/html_escape" as html
 #import "core/result" as *
+#import "core/str" as *
 #import "core/test" as *
 
-fn rejected %fn Result StringBuilder str bool \r:
+fn rejected %fn Result StringBuilder StdErrorKind fn str bool \r\expected:
     match r:
-        Result::Err _:
-            true
+        Result::Err e:
+            eq (std_error_kind_str e) expected
         Result::Ok sb:
             string_builder_free sb
             false
 
 fn main %fn void i32 \void:
-    assert rejected json::try_escape string_builder_new "aあb" 2 5
-    assert rejected html::try_escape string_builder_new "aあb" 0 3
-    assert rejected json::try_escape string_builder_new "aあb" 4 1
-    assert rejected html::try_escape string_builder_new "aあb" -1 0
-    assert rejected json::try_escape string_builder_new "aあb" 1 2147483647
+    assert rejected json::try_escape string_builder_new "aあb" 2 5 "InvalidUtf8"
+    assert rejected html::try_escape string_builder_new "aあb" 0 3 "InvalidUtf8"
+    assert rejected json::try_escape string_builder_new "aあb" 4 1 "IndexOutOfBounds"
+    assert rejected html::try_escape string_builder_new "aあb" -1 0 "IndexOutOfBounds"
+    assert rejected json::try_escape string_builder_new "aあb" 1 2147483647 "IndexOutOfBounds"
     0
 ```

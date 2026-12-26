@@ -1,20 +1,25 @@
-//: builders: JsonValue と JsonMember の構築 helper
-//:
-//: [目的/もくてき]:
-//: - JSON literal constructor と Array/Object builder を提供します。
-//: - Array/Object builder は JSON fragment を型付き値として保持し、現行の Copy-only `Vec` に non-Copy JSON tree を載せません。
-//:
-//: [注意/ちゅうい]:
-//: - `json_array_push` / `json_object_push` は値を即時 serialize して fragment に追加します。要素をあとから typed tree として走査する API ではありません。
+//: # alloc/encoding/json/builders
+//: [配列/はいれつ]とオブジェクトに[要素/ようそ]を[順番/じゅんばん]に[書/か]き[込/こ]む。
+//: ビルダーを[一意/いちい]に[所有/しょゆう]し、`push` は[次/つぎ]のビルダーを[返/かえ]す。[構築/こうちく]を[終/お]えるときは `finish`、[中止/ちゅうし]するときは `free` を[使/つか]う。
+//: [失敗/しっぱい]した[場合/ばあい]は[領域/りょういき]を[解放/かいほう]して `StdErrorKind` を[返/かえ]す。[確定/かくてい][後/ご]の[値/あたい]は Copy できる。
 
 #indent 4
 
 #import "core/result" as *
-#import "alloc/string" as *
+#import "core/field" as *
+#import "core/math/i32" as *
+#import "alloc/string/builder" as sb
 #import "./types" as *
 #import "./escape" as *
 #import "./serialize" as *
-#import "core/field" as *
+
+//: [開/ひら]き[角括弧/かくかっこ]と[追加/ついか][済/ず]みの[要素/ようそ]を[保持/ほじ]する。
+pub struct JsonArrayBuilder:
+    out %StringBuilder
+
+//: [開/ひら]き[波括弧/なみかっこ]と[追加/ついか][済/ず]みのキーと[値/あたい]を[保持/ほじ]する。
+pub struct JsonObjectBuilder:
+    out %StringBuilder
 
 //: json_null: JSON null 値を作る
 //:
@@ -77,128 +82,109 @@ pub fn json_number %fn i32 JsonValue \n:
 pub fn json_string %fn str JsonValue \s:
     JsonValue::String s
 
-//: json_array_new: 空の JSON array builder を作る
-//:
-//: [目的/もくてき]:
-//: - `JsonValue::Array` に渡す `JsonArray` builder を作ります。
-//:
-//: [実装/じっそう]:
-//: - 空の body fragment を持つ `JsonArray` を返します。
-//:
-//: [注意/ちゅうい]:
-//: - API 形状は fallible builder として `Result` を保ちます。現行の空 builder 作成自体は allocation を行いません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-pub fn json_array_new %fn void Result JsonArray StdErrorKind \void:
-    Result::Ok JsonArray ""
+//: [開/ひら]き[括弧/かっこ]が 1 バイトを[占/し]める。[最初/さいしょ]の[要素/ようそ]だけカンマを[省/はぶ]く。[償却/しょうきゃく][時間/じかん]は O(1) である。
+fn separate %fn StringBuilder Result StringBuilder StdErrorKind \out:
+    if:
+        eq (sb::string_builder_len_ref &out) 1
+        then:
+            Result::Ok out
+        else:
+            sb::try_append out ","
 
-//: json_array_push: JSON array builder へ要素を追加する
-//:
-//: [目的/もくてき]:
-//: - array body fragment の末尾に value の JSON 表現を追加します。
-//:
-//: [実装/じっそう]:
-//: - 既存 body が空でなければ `,` を挟み、`json_serialize value` を連結します。
-//:
-//: [注意/ちゅうい]:
-//: - 返った `JsonArray` を受け取り直してください。
-//:
-//: [計算量/けいさんりょう]:
-//: - ならし O(1)、再確保時 O(n)
-pub fn json_array_push %fn JsonArray fn JsonValue Result JsonArray StdErrorKind \arr\value:
-    let body %str get arr "items"
-    let sep %str if eq body "" "" ","
-    let body_sep %str concat body sep
-    let value_text %str json_serialize value
-    Result::Ok JsonArray concat body_sep value_text
+//: [閉/と]じ[括弧/かっこ]を[追記/ついき]し、[全体/ぜんたい]を[一度/いちど]だけ[文字列/もじれつ]に[確定/かくてい]する。[時間/じかん]は[全体/ぜんたい]のバイト[数/すう]に[比例/ひれい]する。
+fn close_text %fn StringBuilder fn str Result str StdErrorKind \out\closing:
+    match sb::try_append out closing:
+        Result::Err e:
+            Result::Err e
+        Result::Ok closed:
+            sb::try_build closed
 
-//: json_array: JsonArray を JSON Array として保持する
-//:
-//: [目的/もくてき]:
-//: - `json_array_new` / `json_array_push` で作った `JsonArray` を `JsonValue::Array` に包みます。
-//:
-//: [実装/じっそう]:
-//: - enum constructor に typed fragment を渡します。
-//:
-//: [注意/ちゅうい]:
-//: - `arr` は Copy な value fragment です。builder API では返った値を受け取り直す書き方を推奨します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1) です。
+//: [配列/はいれつ]の[先頭/せんとう]に `[` を[書/か]く。[初回/しょかい]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]はエラーを[返/かえ]す。
+pub fn json_array_new %fn void Result JsonArrayBuilder StdErrorKind \void:
+    match sb::try_append sb::string_builder_empty "[":
+        Result::Err e:
+            Result::Err e
+        Result::Ok out:
+            Result::Ok JsonArrayBuilder out
+
+//: [配列/はいれつ]に[区切/くぎ]りと[値/あたい]を[追記/ついき]する。[容量/ようりょう]を[倍増/ばいぞう]させるため、[償却/しょうきゃく][時間/じかん]は[要素/ようそ]のバイト[数/すう]に[比例/ひれい]する。
+pub fn push %fn JsonArrayBuilder fn JsonValue Result JsonArrayBuilder StdErrorKind \arr\value:
+    match separate get arr "out":
+        Result::Err e:
+            Result::Err e
+        Result::Ok out:
+            match append_value out value:
+                Result::Err e:
+                    Result::Err e
+                Result::Ok next:
+                    Result::Ok JsonArrayBuilder next
+
+//: [配列/はいれつ]を[閉/と]じ、[繰/く]り[返/かえ]し[使/つか]える `JsonArray` に[確定/かくてい]する。[空/から]の[配列/はいれつ]は `[]` になる。
+pub fn finish %fn JsonArrayBuilder Result JsonArray StdErrorKind \arr:
+    match close_text (get arr "out") "]":
+        Result::Err e:
+            Result::Err e
+        Result::Ok text:
+            Result::Ok JsonArray text
+
+//: [配列/はいれつ]の[構築/こうちく]を[中止/ちゅうし]し、[書/か]き[込/こ]み[先/さき]を[解放/かいほう]する。
+pub fn free %fn JsonArrayBuilder unit \arr:
+    sb::string_builder_free get arr "out"
+
+//: [確定/かくてい]した[配列/はいれつ]を O(1) で JSON [値/ち]に[包/つつ]む。
 pub fn json_array %fn JsonArray JsonValue \arr:
     JsonValue::Array arr
 
-//: json_member: object member を作る
-//:
-//: [目的/もくてき]:
-//: - JSON object の key/value pair を型付きで構築します。
-//:
-//: [実装/じっそう]:
-//: - `JsonMember` struct に key と value を詰めます。
-//:
-//: [注意/ちゅうい]:
-//: - key の重複検査は行いません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: キーと[値/あたい]を O(1) で[組/くみ]にする。キーはオブジェクトに[追加/ついか]するときにエスケープする。
 pub fn json_member %fn str fn JsonValue JsonMember \key\value:
     JsonMember key value
 
-//: json_object_new: 空の JSON object builder を作る
-//:
-//: [目的/もくてき]:
-//: - `JsonValue::Object` に渡す `JsonObject` builder を作ります。
-//:
-//: [実装/じっそう]:
-//: - 空の member body fragment を持つ `JsonObject` を返します。
-//:
-//: [注意/ちゅうい]:
-//: - API 形状は fallible builder として `Result` を保ちます。現行の空 builder 作成自体は allocation を行いません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-pub fn json_object_new %fn void Result JsonObject StdErrorKind \void:
-    Result::Ok JsonObject ""
+//: オブジェクトの[先頭/せんとう]に `{` を[書/か]く。[初回/しょかい]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]はエラーを[返/かえ]す。
+pub fn json_object_new %fn void Result JsonObjectBuilder StdErrorKind \void:
+    match sb::try_append sb::string_builder_empty "{":
+        Result::Err e:
+            Result::Err e
+        Result::Ok out:
+            Result::Ok JsonObjectBuilder out
 
-//: json_object_push: JSON object builder へ member を追加する
-//:
-//: [目的/もくてき]:
-//: - key/value を JSON member fragment にして object builder の末尾へ追加します。
-//:
-//: [実装/じっそう]:
-//: - key は `quote`、value は `json_serialize` を通してから body に連結します。
-//:
-//: [注意/ちゅうい]:
-//: - 出力時の member 順序は push した順序です。
-//: - 返った `JsonObject` を受け取り直してください。
-//:
-//: [計算量/けいさんりょう]:
-//: - ならし O(1)、再確保時 O(n)
-pub fn json_object_push %fn JsonObject fn str fn JsonValue Result JsonObject StdErrorKind \obj\key\value:
-    let body %str get obj "members"
-    let sep %str if eq body "" "" ","
-    let body_sep %str concat body sep
-    let key_text key |> quote
-    let key_colon %str concat key_text ":"
-    let value_text %str json_serialize value
-    let member_text %str concat key_colon value_text
-    Result::Ok JsonObject concat body_sep member_text
+//: [引用符/いんようふ]で[囲/かこ]んだキーの[後/あと]にコロンと[値/あたい]を[追記/ついき]する。[途中/とちゅう]で[失敗/しっぱい]したときは[残/のこ]りを[書/か]かない。
+fn append_member %fn StringBuilder fn JsonMember Result StringBuilder StdErrorKind \out\member:
+    match try_quote out (get member "key"):
+        Result::Err e:
+            Result::Err e
+        Result::Ok quoted:
+            match sb::try_append quoted ":":
+                Result::Err e:
+                    Result::Err e
+                Result::Ok next:
+                    append_value next (get member "value")
 
-//: json_object: JsonObject を JSON Object として保持する
-//:
-//: [目的/もくてき]:
-//: - `json_object_new` / `json_object_push` で作った member fragment を `JsonValue::Object` に包みます。
-//:
-//: [実装/じっそう]:
-//: - enum constructor に typed fragment を渡します。
-//:
-//: [注意/ちゅうい]:
-//: - key の重複検査は行いません。
-//: - `obj` は Copy な value fragment です。builder API では返った値を受け取り直す書き方を推奨します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1) です。
+//: オブジェクトに[区切/くぎ]りと[項目/こうもく]を[追記/ついき]する。[重複/ちょうふく]するキーも[追加/ついか][順/じゅん]に[残/のこ]す。
+//: [償却/しょうきゃく][時間/じかん]は[追記/ついき]するバイト[数/すう]に[比例/ひれい]する。
+pub fn push %fn JsonObjectBuilder fn JsonMember Result JsonObjectBuilder StdErrorKind \obj\member:
+    match separate get obj "out":
+        Result::Err e:
+            Result::Err e
+        Result::Ok out:
+            match append_member out member:
+                Result::Err e:
+                    Result::Err e
+                Result::Ok next:
+                    Result::Ok JsonObjectBuilder next
+
+//: オブジェクトを[閉/と]じ、[繰/く]り[返/かえ]し[使/つか]える `JsonObject` に[確定/かくてい]する。[空/から]の[場合/ばあい]は `{}` になる。
+pub fn finish %fn JsonObjectBuilder Result JsonObject StdErrorKind \obj:
+    match close_text (get obj "out") "}":
+        Result::Err e:
+            Result::Err e
+        Result::Ok text:
+            Result::Ok JsonObject text
+
+//: オブジェクトの[構築/こうちく]を[中止/ちゅうし]し、[書/か]き[込/こ]み[先/さき]を[解放/かいほう]する。
+pub fn free %fn JsonObjectBuilder unit \obj:
+    sb::string_builder_free get obj "out"
+
+//: [確定/かくてい]したオブジェクトを O(1) で JSON [値/ち]に[包/つつ]む。
 pub fn json_object %fn JsonObject JsonValue \obj:
     JsonValue::Object obj
 
@@ -210,13 +196,13 @@ pub fn json_object %fn JsonObject JsonValue \obj:
 //:| #target std
 //:| #import "std/test" as *
 //:| #import "core/result" as *
-//:| #import "alloc/encoding/json/types" as *
-//:| #import "alloc/encoding/json/builders" as *
+//:| #import "alloc/encoding/json" as *
 //: fn main %impure fn void i32 \void:
-//:     let a %JsonArray unwrap_ok json_array_new
-//:     let a2 %JsonArray unwrap_ok json_array_push a json_number 7
-//:     let _v %JsonValue json_array a2
-//:     let checks checks_push checks_new assert true
+//:     let a:
+//:         json_array_new |> unwrap_ok
+//:         |> push (json_number 7) |> unwrap_ok
+//:         |> finish |> unwrap_ok
+//:     let checks checks_push checks_new assert_str_eq "array" "[7]" serialize a
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```

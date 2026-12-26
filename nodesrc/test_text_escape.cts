@@ -33,14 +33,16 @@ fn main %impure fn void i32 \void:
     s |> escape |> println
     let obj:
         json_object_new |> unwrap_ok
-        |> json_object_push s json_string s |> unwrap_ok
+        |> push (json_member s (json_string s)) |> unwrap_ok
+        |> finish |> unwrap_ok
         |> json_object
     let arr:
         json_array_new |> unwrap_ok
-        |> json_array_push obj |> unwrap_ok
-        |> json_array_push json_string "" |> unwrap_ok
+        |> push obj |> unwrap_ok
+        |> push (json_string "") |> unwrap_ok
+        |> finish |> unwrap_ok
         |> json_array
-    arr |> json_serialize |> println
+    arr |> serialize |> unwrap_ok |> println
     string_builder_empty |> quote s |> sb_build |> println
     0
 `);

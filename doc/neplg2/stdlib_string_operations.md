@@ -27,3 +27,30 @@
 [JSON の変換](../../stdlib/alloc/encoding/json/escape.nepl) は [RFC 8259 第 7 節](https://www.rfc-editor.org/rfc/rfc8259.html#section-7) に従う。`escape` は本文を変換し、`quote` は引用符も出力する。`text |> json::quote` は文字列を返し、`out |> json::quote text` は受け取ったビルダーに追記する。`try_escape` と `try_quote` は失敗を `Result` で返す。簡易関数は失敗時に実行を中断する。
 
 [nm の HTML 変換](../../stdlib/nm/html_escape.nepl) は本文と引用符で囲んだ属性値で使用する。数式の区切りは残し、式に含まれる `<` と `&` も文字参照に置き換える。URL の妥当性の判定は呼び出し側が担う。[出力の検査](../../nodesrc/test_text_escape.cts) は標準ライブラリ、nm、セルフホスト版の診断、テスト報告を実際に出力し、JSON を JavaScript で復号する。
+
+## JSON の配列とオブジェクトを組み立てる
+
+[ビルダー](../../stdlib/alloc/encoding/json/builders.nepl)は未確定の出力バッファを一つ持つ。`json_array_new` は `JsonArrayBuilder`、`json_object_new` は `JsonObjectBuilder` を `Result` で返す。追記のたびに所有権が移る。`push` が成功したらその返り値を次の追記に使う。確定するには `finish` を、中止するには `free` を一度呼ぶ。
+
+```neplg2
+#import "core/result" as *
+#import "alloc/encoding/json" as *
+
+fn example %fn void str \void:
+    let items:
+        json_array_new |> unwrap_ok
+        |> push (json_number 7) |> unwrap_ok
+        |> push (json_bool true) |> unwrap_ok
+        |> finish |> unwrap_ok
+    let record:
+        json_object_new |> unwrap_ok
+        |> push (json_member "値" (json_array items)) |> unwrap_ok
+        |> finish |> unwrap_ok
+    serialize record
+```
+
+返り値は `{"値":[7,true]}` になる。旧 `json_array_push` は `push`、旧 `json_object_push` は `push` と `json_member` に置き換える。確定後の `JsonArray` と `JsonObject` は括弧を含む永続文字列を持つ。`serialize` で O(1) で取得でき、入れ子にするときは `json_array` や `json_object` で `JsonValue` に包む。旧 `json_serialize` に相当する `serialize` は `JsonValue` を受け取るときに `Result str StdErrorKind` を返す。数値と文字列の変換では確保が必要になる。
+
+この例は失敗時に `unwrap_ok` で停止する。失敗を処理するときは `match` で `Result::Err` を受け取る。`push` と `finish` が失敗した場合、ビルダーは内部のバッファを解放済みであり、呼び出し側は再使用や解放を行わない。`try_append_slice` は文字境界と範囲を区別して検査し、`try_append` は十進整数を一時文字列を作らずに書き込む。
+
+[確保と解放の検査](../../nodesrc/test_json_builder.cts)は、ビルダーと出力文字列の確保を順番に失敗させ、`OutOfMemory` と解放したアドレス・長さを照合する。コンパイラが集成型の表現のために確保する領域は、この失敗処理の対象外である。[連続追加の測定](performance_comparison.md#json-の連続追加で要求した容量)では両者を区別した。

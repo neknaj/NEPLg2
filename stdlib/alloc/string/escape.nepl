@@ -7,28 +7,27 @@
 
 #import "core/str" as *
 #import "alloc/string/builder" as *
-#import "alloc/string/builder_ext" as *
 #import "core/result" as *
 #import "core/option" as *
 #import "core/math" as *
 
 //: [直前/ちょくぜん]までの[未変換/みへんかん][部分/ぶぶん]と[置換/ちかん][後/ご]の[文字列/もじれつ]を[順/じゅん]に[追記/ついき]する。
-fn replace_at %fn StringBuilder fn str fn i32 fn i32 fn str Result StringBuilder str \out\s\start\end\text:
-    match sb_append_slice_result out s start end:
+fn replace_at %fn StringBuilder fn str fn i32 fn i32 fn str Result StringBuilder StdErrorKind \out\s\start\end\text:
+    match try_append_slice out s start end:
         Result::Err e:
             Result::Err e
         Result::Ok next:
-            sb_append_result next text
+            try_append next text
 
 //: [半開/はんかい][区間/くかん] [start, end) の ASCII [文字/もじ]を replacement で[変換/へんかん]し、sb に[追記/ついき]する。
 //: replacement が[空/から][文字列/もじれつ]を[返/かえ]した[位置/いち]では[元/もと]の[文字/もじ]を[保持/ほじ]する。
 //: [範囲/はんい]が[不正/ふせい]な[場合/ばあい]や[領域/りょういき]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は sb を[解放/かいほう]し、[最初/さいしょ]のエラーを[返/かえ]す。
 //: replacement が[定数/ていすう][時間/じかん]なら、[入出力/にゅうしゅつりょく]のバイト[数/すう]の[合計/ごうけい] n に[対/たい]する[償却/しょうきゃく][計算量/けいさんりょう]は O(n) である。
-pub fn append_escaped %fn StringBuilder fn str fn i32 fn i32 fn (fn i32 str) Result StringBuilder str \sb\s\start\end\replacement:
+pub fn append_escaped %fn StringBuilder fn str fn i32 fn i32 fn (fn i32 str) Result StringBuilder StdErrorKind \sb\s\start\end\replacement:
     if:
         and le start end and is_char_boundary s start is_char_boundary s end
         then:
-            let mut out %Result StringBuilder str Result::Ok sb
+            let mut out %Result StringBuilder StdErrorKind Result::Ok sb
             let mut first start
             let mut i start
             while lt i end:
@@ -50,7 +49,12 @@ pub fn append_escaped %fn StringBuilder fn str fn i32 fn i32 fn (fn i32 str) Res
                 Result::Err e:
                     Result::Err e
                 Result::Ok current:
-                    sb_append_slice_result current s first end
+                    try_append_slice current s first end
         else:
             string_builder_free sb
-            Result::Err "escape range must begin and end at UTF-8 character boundaries"
+            if:
+                or lt start 0 or lt end start gt end len s
+                then:
+                    Result::Err StdErrorKind::IndexOutOfBounds
+                else:
+                    Result::Err StdErrorKind::InvalidUtf8

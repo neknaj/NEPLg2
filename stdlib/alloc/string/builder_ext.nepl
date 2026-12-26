@@ -9,17 +9,10 @@
 
 #indent 4
 
-#import "alloc/diag/error/types" as *
-#import "core/mem" as *
-#import "alloc/io/bytebuilder" as *
 #import "core/result" as *
-#import "core/option" as *
 #import "core/math" as *
-#import "core/field" as *
 #import "core/str" as *
-#import "alloc/string/storage" as *
 #import "alloc/string/builder" as *
-#import "alloc/string/integer/format" as *
 
 //: sb_append_slice_result: 文字列の byte 範囲を builder に直接追加する
 //:
@@ -29,7 +22,7 @@
 //:
 //: [実装/じっそう]:
 //: - `str_slice_result` と同じ丸め規則で start/end を正規化し、UTF-8 境界を確認します。
-//: - builder capacity と copy は `byte_builder_push_str_slice` に委譲し、元文字列の data pointer と byte length は typed helper 内で導出します。
+//: - `try_append_slice` に[範囲/はんい]の[検査/けんさ]と[複製/ふくせい]を[委/ゆだ]ねます。
 //:
 //: [注意/ちゅうい]:
 //: - 現行 StringBuilder API は失敗時に入力 builder を閉じて `Err` を返します。内部 `ByteBuilderError` は明示的に cleanup します。
@@ -53,39 +46,25 @@ pub fn sb_append_slice_result %fn StringBuilder fn str fn i32 fn i32 Result Stri
         lt n e0
         then set e0 n
         else unit
-    if:
-        and is_char_boundary s s0 is_char_boundary s e0
-        then:
-            let out_len %i32 sub e0 s0
-            if:
-                eq out_len 0
-                then:
-                    Result::Ok sb
-                else:
-                    match byte_builder_push_str_slice string_builder_into_byte_builder sb s s0 e0:
-                        Result::Ok bytes:
-                            Result::Ok string_builder_from_byte_builder bytes
-                        Result::Err e:
-                            let kind %StdErrorKind byte_builder_error_kind &e
-                            byte_builder_error_free e
-                            Result::Err string_builder_error kind
-        else:
-            string_builder_free sb
-            Result::Err "string.builder append slice invalid utf8 boundary"
+    match try_append_slice sb s s0 e0:
+        Result::Ok next:
+            Result::Ok next
+        Result::Err e:
+            match e:
+                StdErrorKind::InvalidUtf8:
+                    Result::Err "string.builder append slice invalid utf8 boundary"
+                StdErrorKind::IndexOutOfBounds:
+                    Result::Err "string.builder append slice invalid utf8 boundary"
+                _:
+                    Result::Err string_builder_error e
 
-//: ## sb_append_i32_result
-//:
-//: `v` を 10 [進/しん][表記/ひょうき]の[文字列/もじれつ]に[変換/へんかん]し、`sb` の[末尾/まつび]に[追加/ついか]する。
-//: [変換/へんかん]に[失敗/しっぱい]した[場合/ばあい]は `sb` を[解放/かいほう]する。
-//: [追加/ついか]に[失敗/しっぱい]した[場合/ばあい]は `sb_append_result` が[領域/りょういき]を[解放/かいほう]する。
-//: [変換/へんかん]の[計算量/けいさんりょう]は[桁数/けたすう]に[比例/ひれい]する。[領域/りょういき]の[再確保/さいかくほ]を[伴/ともな]う[場合/ばあい]は、[既存/きそん]の[文字列/もじれつ]も[複製/ふくせい]する。
+//: 10 [進/しん][表記/ひょうき]を[末尾/まつび]へ[直接/ちょくせつ][追記/ついき]する。[失敗/しっぱい][時/じ]はビルダーを[解放/かいほう]し、[説明文/せつめいぶん]を[返/かえ]す。
 pub fn sb_append_i32_result %fn StringBuilder fn i32 Result StringBuilder str \sb\v:
-    match from_i32_radix v 10:
-        Result::Ok text:
-            sb_append_result sb text
-        Result::Err _:
-            string_builder_free sb
-            Result::Err "string.builder append_i32 conversion failed"
+    match try_append sb v:
+        Result::Ok next:
+            Result::Ok next
+        Result::Err kind:
+            Result::Err string_builder_error kind
 
 //: sb_append_i32: i32 を 10 進文字列化して builder に追加する互換 API
 //:

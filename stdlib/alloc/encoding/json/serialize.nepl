@@ -1,81 +1,65 @@
-//: serialize: JsonValue の compact JSON 文字列化
-//:
-//: [目的/もくてき]:
-//: - `JsonValue` を deterministic な compact JSON string へ変換します。
-//: - Array/Object は typed fragment を括弧で包み、JSON module から raw collection storage 依存を排除します。
-//:
-//: [注意/ちゅうい]:
-//: - Number は現行の `i32` 表現を `from_i32` で出力します。
-//: - Array/Object の要素順は builder に push された順序を保ちます。
+//: # alloc/encoding/json/serialize
+//: JSON [値/ち]を[余分/よぶん]な[空白/くうはく]を[含/ふく]まない UTF-8 に[変換/へんかん]する。
+//: [配列/はいれつ]とオブジェクトは[確定/かくてい][時/じ]の[文字列/もじれつ]を[共有/きょうゆう]する。
 
 #indent 4
 
-#import "alloc/string" as *
-#import "alloc/string/integer/format" as int_format
+#import "alloc/string/builder" as sb
+#import "core/field" as *
+#import "core/result" as *
 #import "./types" as *
 #import "./escape" as *
-#import "core/field" as *
 
-//: json_serialize_array: JSON array を文字列化する
-//:
-//: [目的/もくてき]:
-//: - `JsonArray` body を `[v0,v1,...]` の JSON 表現へ変換します。
-//:
-//: [実装/じっそう]:
-//: - builder 済み body fragment を `[` と `]` で包みます。
-//:
-//: [注意/ちゅうい]:
-//: - 要素順は `json_array_push` の順序を保ちます。
-//:
-//: [計算量/けいさんりょう]:
-//: - 出力 byte 数に比例します。
-pub fn json_serialize_array %fn JsonArray str \items:
-    concat3 "[" get items "items" "]"
+//: [確定/かくてい]した[配列/はいれつ]から[角括弧/かくかっこ]を[含/ふく]む[文字列/もじれつ]を O(1) で[取/と]り[出/だ]す。
+pub fn serialize %fn JsonArray str \arr:
+    get arr "text"
 
-//: json_serialize_object: JSON object を文字列化する
-//:
-//: [目的/もくてき]:
-//: - `JsonObject` body を `{"k":v,...}` の JSON 表現へ変換します。
-//:
-//: [実装/じっそう]:
-//: - builder 済み member fragment を `{` と `}` で包みます。
-//:
-//: [注意/ちゅうい]:
-//: - member 順序は `json_object_push` の順序を保ちます。key の重複検査は行いません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 出力 byte 数に比例します。
-pub fn json_serialize_object %fn JsonObject str \members:
-    concat3 "{" get members "members" "}"
+//: [確定/かくてい]したオブジェクトから[波括弧/なみかっこ]を[含/ふく]む[文字列/もじれつ]を O(1) で[取/と]り[出/だ]す。
+pub fn serialize %fn JsonObject str \obj:
+    get obj "text"
 
-//: json_serialize: JSON 値を文字列化する
-//:
-//: [目的/もくてき]:
-//: - `JsonValue` を compact JSON string へ変換します。
-//:
-//: [実装/じっそう]:
-//: - enum variant ごとに literal / escape / recursive serialize を選びます。
-//:
-//: [注意/ちゅうい]:
-//: - Number は現行の `i32` 表現を `from_i32` で出力します。
-//: - UTF-8 validation はまだ行いません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 値全体の要素数と出力 byte 数に比例します。
-pub fn json_serialize %fn JsonValue str \v:
+//: [値/あたい]を[追記/ついき]し、[失敗/しっぱい][時/じ]は out の[領域/りょういき]を[解放/かいほう]する。
+//: [整数/せいすう]と[文字列/もじれつ]は[直接/ちょくせつ][書/か]き[込/こ]み、[入/い]れ[子/こ]の[値/あたい]は[確定/かくてい][済/ず]みの[表現/ひょうげん]を[複製/ふくせい]する。
+//: [償却/しょうきゃく][時間/じかん]は[追記/ついき]するバイト[数/すう]に[比例/ひれい]する。
+pub fn append_value %fn StringBuilder fn JsonValue Result StringBuilder StdErrorKind \out\v:
     match v:
         JsonValue::Null:
-            "null"
+            sb::try_append out "null"
         JsonValue::Bool b:
-            if b "true" "false"
+            sb::try_append out (if b "true" "false")
         JsonValue::Number n:
-            int_format::from_i32 n
+            sb::try_append out n
         JsonValue::String s:
-            s |> quote
+            try_quote out s
         JsonValue::Array a:
-            json_serialize_array a
+            sb::try_append out (serialize a)
         JsonValue::Object o:
-            json_serialize_object o
+            sb::try_append out (serialize o)
+
+//: [文字列/もじれつ]または[整数/せいすう]を[直列化/ちょくれつか]する。[時間/じかん]と[領域/りょういき]は[出力/しゅつりょく]の[長/なが]さに[比例/ひれい]する。
+fn encode_scalar %fn JsonValue Result str StdErrorKind \v:
+    match append_value sb::string_builder_empty v:
+        Result::Err e:
+            Result::Err e
+        Result::Ok out:
+            sb::try_build out
+
+//: [整数/せいすう]と[文字列/もじれつ]の[変換/へんかん]で[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]もエラーを[返/かえ]す。
+//: [他/ほか]の[値/あたい]は[既存/きそん]の[文字列/もじれつ]を O(1) で[返/かえ]す。
+pub fn serialize %fn JsonValue Result str StdErrorKind \v:
+    match v:
+        JsonValue::Null:
+            Result::Ok "null"
+        JsonValue::Bool b:
+            Result::Ok if b "true" "false"
+        JsonValue::Number _:
+            encode_scalar v
+        JsonValue::String _:
+            encode_scalar v
+        JsonValue::Array a:
+            Result::Ok serialize a
+        JsonValue::Object o:
+            Result::Ok serialize o
 
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -85,13 +69,14 @@ pub fn json_serialize %fn JsonValue str \v:
 //:| #target std
 //:| #import "std/test" as *
 //:| #import "core/result" as *
-//:| #import "alloc/encoding/json/types" as *
-//:| #import "alloc/encoding/json/builders" as *
-//:| #import "alloc/encoding/json/serialize" as *
+//:| #import "alloc/encoding/json" as *
 //: fn main %impure fn void i32 \void:
-//:     let obj0 %JsonObject unwrap_ok json_object_new
-//:     let obj1 %JsonObject unwrap_ok json_object_push obj0 "n" json_number 4
-//:     let checks checks_push checks_new assert_str_eq "object" "{\"n\":4}" json_serialize json_object obj1
+//:     let text:
+//:         json_object_new |> unwrap_ok
+//:         |> push (json_member "n" (json_number 4)) |> unwrap_ok
+//:         |> finish |> unwrap_ok
+//:         |> serialize
+//:     let checks checks_push checks_new assert_str_eq "object" "{\"n\":4}" text
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```
