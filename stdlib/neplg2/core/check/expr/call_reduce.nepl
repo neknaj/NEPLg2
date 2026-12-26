@@ -726,8 +726,8 @@ fn selfhost_call_reduce_nested_single_named_candidate_with_source %impure fn &Ve
                                         Result::Ok result_type:
                                             match selfhost_checked_expr_tree_add_direct_call consumed_tree candidate result_type head.span nested_arguments_result:
                                                 Result::Ok alloc:
-                                                    let expr_id %SelfhostCheckedExprId selfhost_checked_expr_node_alloc_expr_id &alloc
-                                                    let next_tree %SelfhostCheckedExprTree selfhost_checked_expr_node_alloc_into_tree alloc
+                                                    let expr_id %SelfhostCheckedExprId alloc.expr_id
+                                                    let next_tree %SelfhostCheckedExprTree into_tree alloc
                                                     let checked_argument %SelfhostCheckedArgument selfhost_checked_argument_checked_expr item_index argument_match.next_index result_type head.span expr_id
                                                     Result::Ok selfhost_call_reduce_argument_match_state_new checked_arena next_tree argument_match checked_argument
                                                 Result::Err tree_error:
@@ -1427,8 +1427,8 @@ fn selfhost_call_reduce_trailing_block_sequence_loop %impure fn &Vec SelfhostTok
             selfhost_body_segment_list_free segments
             match selfhost_checked_expr_tree_add_block_sequence checked_tree expected_type block_span body_exprs:
                 Result::Ok alloc:
-                    let expr_id %SelfhostCheckedExprId selfhost_checked_expr_node_alloc_expr_id &alloc
-                    let next_tree %SelfhostCheckedExprTree selfhost_checked_expr_node_alloc_into_tree alloc
+                    let expr_id %SelfhostCheckedExprId alloc.expr_id
+                    let next_tree %SelfhostCheckedExprTree into_tree alloc
                     let match_value %SelfhostExprArgumentMatch selfhost_expr_argument_match_new item_index
                     let checked_argument %SelfhostCheckedArgument selfhost_checked_argument_checked_expr item_index item_index expected_type block_span expr_id
                     Result::Ok selfhost_call_reduce_argument_match_state_new arena next_tree match_value checked_argument
@@ -1498,8 +1498,8 @@ fn selfhost_call_reduce_trailing_block_body_single_result %impure fn &Vec Selfho
                     v::free body_args
                     match selfhost_checked_expr_tree_add_block_result body_tree expected_type block_span body_expr:
                         Result::Ok alloc:
-                            let expr_id %SelfhostCheckedExprId selfhost_checked_expr_node_alloc_expr_id &alloc
-                            let next_tree %SelfhostCheckedExprTree selfhost_checked_expr_node_alloc_into_tree alloc
+                            let expr_id %SelfhostCheckedExprId alloc.expr_id
+                            let next_tree %SelfhostCheckedExprTree into_tree alloc
                             let match_value %SelfhostExprArgumentMatch selfhost_expr_argument_match_new item_index
                             let checked_argument %SelfhostCheckedArgument selfhost_checked_argument_checked_expr item_index item_index expected_type block_span expr_id
                             Result::Ok selfhost_call_reduce_argument_match_state_new checked_arena next_tree match_value checked_argument
@@ -1720,10 +1720,10 @@ fn selfhost_call_reduce_single_named_candidate_with_source %impure fn &Vec Selfh
                                     let checked_tree_result %SelfhostCheckedExprTree field::get state "checked_tree"
                                     match selfhost_call_reduce_expected_result_with_match_inference &checked_arena candidate expected:
                                         Result::Ok result_type:
-                                            match selfhost_checked_expr_tree_add_direct_call_borrowed checked_tree_result candidate result_type head.span &checked_arguments_result:
+                                            match selfhost_checked_expr_tree_add_direct_call checked_tree_result candidate result_type head.span &checked_arguments_result:
                                                 Result::Ok root_alloc:
-                                                    let root_expr %SelfhostCheckedExprId selfhost_checked_expr_node_alloc_expr_id &root_alloc
-                                                    let root_tree %SelfhostCheckedExprTree selfhost_checked_expr_node_alloc_into_tree root_alloc
+                                                    let root_expr %SelfhostCheckedExprId root_alloc.expr_id
+                                                    let root_tree %SelfhostCheckedExprTree into_tree root_alloc
                                                     let result %SelfhostCallReduceResult SelfhostCallReduceResult::DirectCall selfhost_reduced_call_new 0 param_count result_type head.span
                                                     Result::Ok selfhost_call_reduce_owned_result_new checked_arena result checked_arguments_result root_tree root_expr
                                                 Result::Err tree_error:
@@ -2775,10 +2775,10 @@ fn selfhost_call_reduce_pipe_finish_candidate_with_checked_left %impure fn &Vec 
                             let call_span %SelfhostSourceSpan selfhost_call_reduce_prefix_cover_span prefix item_count rhs_head.span
                             match selfhost_call_reduce_expected_result_with_match_inference &checked_arena2 candidate expected:
                                 Result::Ok result_type:
-                                    match selfhost_checked_expr_tree_add_direct_call_borrowed checked_tree2 candidate result_type call_span &checked_arguments2:
+                                    match selfhost_checked_expr_tree_add_direct_call checked_tree2 candidate result_type call_span &checked_arguments2:
                                         Result::Ok root_alloc:
-                                            let root_expr %SelfhostCheckedExprId selfhost_checked_expr_node_alloc_expr_id &root_alloc
-                                            let root_tree %SelfhostCheckedExprTree selfhost_checked_expr_node_alloc_into_tree root_alloc
+                                            let root_expr %SelfhostCheckedExprId root_alloc.expr_id
+                                            let root_tree %SelfhostCheckedExprTree into_tree root_alloc
                                             let result %SelfhostCallReduceResult SelfhostCallReduceResult::DirectCall selfhost_reduced_call_new 0 param_count result_type call_span
                                             v::free pipe_candidates
                                             Result::Ok selfhost_call_reduce_owned_result_new checked_arena2 result checked_arguments2 root_tree root_expr
@@ -3321,11 +3321,8 @@ pub fn selfhost_call_reduce_prefix_with_source_and_trailing_block %impure fn &Ve
         then:
             selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::EmptyInput source_span_empty_unchecked 0 0
         else:
-            match selfhost_checked_expr_tree_new:
-                Result::Ok checked_tree:
-                    selfhost_call_reduce_prefix_with_source_in_tree tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block
-                Result::Err _alloc_error:
-                    selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::OutOfMemory source_span_empty_unchecked 0 0
+            let checked_tree selfhost_checked_expr_tree_new
+            selfhost_call_reduce_prefix_with_source_in_tree tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block
 
 //: selfhost_call_reduce_prefix_with_source: source-backed argument checker を使って prefix expression list を[縮約/しゅくやく]する
 //:

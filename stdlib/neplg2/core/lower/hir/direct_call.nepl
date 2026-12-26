@@ -203,79 +203,74 @@
 //:     let ty %SelfhostTypeId selfhost_type_id_new 6
 //:     let inner_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "inner" selfhost_def_id_new 44 ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
 //:     let outer_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "outer" selfhost_def_id_new 45 ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
-//:     match selfhost_checked_expr_tree_new:
-//:         Result::Ok tree0:
-//:             let inner_args %Vec SelfhostCheckedArgument unwrap_ok v::new
-//:             match selfhost_checked_expr_tree_add_direct_call tree0 inner_candidate ty span inner_args:
-//:                 Result::Ok inner_alloc:
-//:                     let inner_id %SelfhostCheckedExprId selfhost_checked_expr_node_alloc_expr_id &inner_alloc
-//:                     let tree1 %SelfhostCheckedExprTree selfhost_checked_expr_node_alloc_into_tree inner_alloc
-//:                     let outer_arg %SelfhostCheckedArgument selfhost_checked_argument_checked_expr 1 2 ty span inner_id
-//:                     let outer_args0 %Vec SelfhostCheckedArgument unwrap_ok v::new
-//:                     let outer_args1 %Vec SelfhostCheckedArgument unwrap_ok v::push outer_args0 outer_arg
-//:                     match selfhost_checked_expr_tree_add_direct_call tree1 outer_candidate ty span outer_args1:
-//:                         Result::Ok outer_alloc:
-//:                             let outer_id %SelfhostCheckedExprId selfhost_checked_expr_node_alloc_expr_id &outer_alloc
-//:                             let tree2 %SelfhostCheckedExprTree selfhost_checked_expr_node_alloc_into_tree outer_alloc
-//:                             match selfhost_hir_module_new:
-//:                                 Result::Ok module0:
-//:                                     match selfhost_hir_lower_checked_tree_expr module0 &tree2 outer_id span:
-//:                                         Result::Ok hir_alloc:
-//:                                             let root_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &hir_alloc
-//:                                             let module1 %SelfhostHirModule selfhost_hir_module_expr_alloc_into_module hir_alloc
-//:                                             let checks1 checks_push checks0 check_eq_i32 2 selfhost_hir_module_expr_len &module1
-//:                                             match selfhost_hir_module_get_expr &module1 root_id:
-//:                                                 Option::Some root_expr:
-//:                                                     let checks2 checks_push checks1 check selfhost_hir_expr_kind_eq selfhost_hir_expr_kind &root_expr SelfhostHirExprKind::Call
-//:                                                     let root_range %SelfhostHirChildRange selfhost_hir_expr_child_range &root_expr
-//:                                                     let checks3 checks_push checks2 check_eq_i32 1 selfhost_hir_child_range_count root_range
-//:                                                     match selfhost_hir_module_get_child &module1 root_range 0:
-//:                                                         Option::Some child_id:
-//:                                                             match selfhost_hir_module_get_expr &module1 child_id:
-//:                                                                 Option::Some child_expr:
-//:                                                                     let checks4 checks_push checks3 check selfhost_hir_expr_kind_eq selfhost_hir_expr_kind &child_expr SelfhostHirExprKind::Call
-//:                                                                     selfhost_hir_module_free module1
-//:                                                                     selfhost_checked_expr_tree_free tree2
-//:                                                                     let shown checks_print_report checks4
-//:                                                                     checks_exit_code shown
-//:                                                                 Option::None:
-//:                                                                     let checks4 checks_push checks3 Result::Err "missing child expr"
-//:                                                                     selfhost_hir_module_free module1
-//:                                                                     selfhost_checked_expr_tree_free tree2
-//:                                                                     let shown checks_print_report checks4
-//:                                                                     checks_exit_code shown
+//:     let tree0 selfhost_checked_expr_tree_new
+//:     let inner_args %Vec SelfhostCheckedArgument unwrap_ok v::new
+//:     match selfhost_checked_expr_tree_add_direct_call tree0 inner_candidate ty span inner_args:
+//:         Result::Ok inner_alloc:
+//:             let inner_id %SelfhostCheckedExprId inner_alloc.expr_id
+//:             let tree1 %SelfhostCheckedExprTree into_tree inner_alloc
+//:             let outer_arg %SelfhostCheckedArgument selfhost_checked_argument_checked_expr 1 2 ty span inner_id
+//:             let outer_args0 %Vec SelfhostCheckedArgument unwrap_ok v::new
+//:             let outer_args1 %Vec SelfhostCheckedArgument unwrap_ok v::push outer_args0 outer_arg
+//:             match selfhost_checked_expr_tree_add_direct_call tree1 outer_candidate ty span outer_args1:
+//:                 Result::Ok outer_alloc:
+//:                     let outer_id %SelfhostCheckedExprId outer_alloc.expr_id
+//:                     let tree2 %SelfhostCheckedExprTree into_tree outer_alloc
+//:                     match selfhost_hir_module_new:
+//:                         Result::Ok module0:
+//:                             match selfhost_hir_lower_checked_tree_expr module0 &tree2 outer_id span:
+//:                                 Result::Ok hir_alloc:
+//:                                     let root_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &hir_alloc
+//:                                     let module1 %SelfhostHirModule selfhost_hir_module_expr_alloc_into_module hir_alloc
+//:                                     let checks1 checks_push checks0 check_eq_i32 2 selfhost_hir_module_expr_len &module1
+//:                                     match selfhost_hir_module_get_expr &module1 root_id:
+//:                                         Option::Some root_expr:
+//:                                             let checks2 checks_push checks1 check selfhost_hir_expr_kind_eq selfhost_hir_expr_kind &root_expr SelfhostHirExprKind::Call
+//:                                             let root_range %SelfhostHirChildRange selfhost_hir_expr_child_range &root_expr
+//:                                             let checks3 checks_push checks2 check_eq_i32 1 selfhost_hir_child_range_count root_range
+//:                                             match selfhost_hir_module_get_child &module1 root_range 0:
+//:                                                 Option::Some child_id:
+//:                                                     match selfhost_hir_module_get_expr &module1 child_id:
+//:                                                         Option::Some child_expr:
+//:                                                             let checks4 checks_push checks3 check selfhost_hir_expr_kind_eq selfhost_hir_expr_kind &child_expr SelfhostHirExprKind::Call
+//:                                                             selfhost_hir_module_free module1
+//:                                                             selfhost_checked_expr_tree_free tree2
+//:                                                             let shown checks_print_report checks4
+//:                                                             checks_exit_code shown
 //:                                                         Option::None:
-//:                                                             let checks4 checks_push checks3 Result::Err "missing child id"
+//:                                                             let checks4 checks_push checks3 Result::Err "missing child expr"
 //:                                                             selfhost_hir_module_free module1
 //:                                                             selfhost_checked_expr_tree_free tree2
 //:                                                             let shown checks_print_report checks4
 //:                                                             checks_exit_code shown
 //:                                                 Option::None:
-//:                                                     let checks2 checks_push checks1 Result::Err "missing root expr"
+//:                                                     let checks4 checks_push checks3 Result::Err "missing child id"
 //:                                                     selfhost_hir_module_free module1
 //:                                                     selfhost_checked_expr_tree_free tree2
-//:                                                     let shown checks_print_report checks2
+//:                                                     let shown checks_print_report checks4
 //:                                                     checks_exit_code shown
-//:                                         Result::Err _error:
+//:                                         Option::None:
+//:                                             let checks2 checks_push checks1 Result::Err "missing root expr"
+//:                                             selfhost_hir_module_free module1
 //:                                             selfhost_checked_expr_tree_free tree2
-//:                                             let checks1 checks_push checks0 Result::Err "checked tree lowering failed"
-//:                                             let shown checks_print_report checks1
+//:                                             let shown checks_print_report checks2
 //:                                             checks_exit_code shown
-//:                                 Result::Err _e:
+//:                                 Result::Err _error:
 //:                                     selfhost_checked_expr_tree_free tree2
-//:                                     let checks1 checks_push checks0 Result::Err "HIR module allocation failed"
+//:                                     let checks1 checks_push checks0 Result::Err "checked tree lowering failed"
 //:                                     let shown checks_print_report checks1
 //:                                     checks_exit_code shown
 //:                         Result::Err _e:
-//:                             let checks1 checks_push checks0 Result::Err "outer tree node allocation failed"
+//:                             selfhost_checked_expr_tree_free tree2
+//:                             let checks1 checks_push checks0 Result::Err "HIR module allocation failed"
 //:                             let shown checks_print_report checks1
 //:                             checks_exit_code shown
 //:                 Result::Err _e:
-//:                     let checks1 checks_push checks0 Result::Err "inner tree node allocation failed"
+//:                     let checks1 checks_push checks0 Result::Err "outer tree node allocation failed"
 //:                     let shown checks_print_report checks1
 //:                     checks_exit_code shown
 //:         Result::Err _e:
-//:             let checks1 checks_push checks0 Result::Err "tree allocation failed"
+//:             let checks1 checks_push checks0 Result::Err "inner tree node allocation failed"
 //:             let shown checks_print_report checks1
 //:             checks_exit_code shown
 //: ```
@@ -329,39 +324,34 @@
 //:                     v::free checked_args0
 //:                     v::free candidates1
 //:                     let checks1 checks_push checks0 check selfhost_direct_call_lower_error_kind_eq error.kind SelfhostDirectCallLowerErrorKind::GenericCallIdentityUnsupported
-//:                     match selfhost_checked_expr_tree_new:
-//:                         Result::Ok tree0:
-//:                             let tree_args %Vec SelfhostCheckedArgument unwrap_ok v::new
-//:                             match selfhost_checked_expr_tree_add_direct_call tree0 generic_candidate result_ty span tree_args:
-//:                                 Result::Ok tree_alloc:
-//:                                     let expr_id %SelfhostCheckedExprId selfhost_checked_expr_node_alloc_expr_id &tree_alloc
-//:                                     let tree1 %SelfhostCheckedExprTree selfhost_checked_expr_node_alloc_into_tree tree_alloc
-//:                                     match selfhost_hir_module_new:
-//:                                         Result::Ok module2:
-//:                                             match selfhost_hir_lower_checked_tree_expr module2 &tree1 expr_id span:
-//:                                                 Result::Ok hir_alloc:
-//:                                                     let module3 %SelfhostHirModule selfhost_hir_module_expr_alloc_into_module hir_alloc
-//:                                                     selfhost_hir_module_free module3
-//:                                                     selfhost_checked_expr_tree_free tree1
-//:                                                     let checks2 checks_push checks1 Result::Err "checked-tree generic direct call was lowered"
-//:                                                     let shown checks_print_report checks2
-//:                                                     checks_exit_code shown
-//:                                                 Result::Err checked_error:
-//:                                                     selfhost_checked_expr_tree_free tree1
-//:                                                     let checks2 checks_push checks1 check selfhost_direct_call_lower_error_kind_eq checked_error.kind SelfhostDirectCallLowerErrorKind::GenericCallIdentityUnsupported
-//:                                                     let shown checks_print_report checks2
-//:                                                     checks_exit_code shown
-//:                                         Result::Err _e:
+//:                     let tree0 selfhost_checked_expr_tree_new
+//:                     let tree_args %Vec SelfhostCheckedArgument unwrap_ok v::new
+//:                     match selfhost_checked_expr_tree_add_direct_call tree0 generic_candidate result_ty span tree_args:
+//:                         Result::Ok tree_alloc:
+//:                             let expr_id %SelfhostCheckedExprId tree_alloc.expr_id
+//:                             let tree1 %SelfhostCheckedExprTree into_tree tree_alloc
+//:                             match selfhost_hir_module_new:
+//:                                 Result::Ok module2:
+//:                                     match selfhost_hir_lower_checked_tree_expr module2 &tree1 expr_id span:
+//:                                         Result::Ok hir_alloc:
+//:                                             let module3 %SelfhostHirModule selfhost_hir_module_expr_alloc_into_module hir_alloc
+//:                                             selfhost_hir_module_free module3
 //:                                             selfhost_checked_expr_tree_free tree1
-//:                                             let checks2 checks_push checks1 Result::Err "HIR module allocation failed"
+//:                                             let checks2 checks_push checks1 Result::Err "checked-tree generic direct call was lowered"
+//:                                             let shown checks_print_report checks2
+//:                                             checks_exit_code shown
+//:                                         Result::Err checked_error:
+//:                                             selfhost_checked_expr_tree_free tree1
+//:                                             let checks2 checks_push checks1 check selfhost_direct_call_lower_error_kind_eq checked_error.kind SelfhostDirectCallLowerErrorKind::GenericCallIdentityUnsupported
 //:                                             let shown checks_print_report checks2
 //:                                             checks_exit_code shown
 //:                                 Result::Err _e:
-//:                                     let checks2 checks_push checks1 Result::Err "checked tree generic node allocation failed"
+//:                                     selfhost_checked_expr_tree_free tree1
+//:                                     let checks2 checks_push checks1 Result::Err "HIR module allocation failed"
 //:                                     let shown checks_print_report checks2
 //:                                     checks_exit_code shown
 //:                         Result::Err _e:
-//:                             let checks2 checks_push checks1 Result::Err "checked tree allocation failed"
+//:                             let checks2 checks_push checks1 Result::Err "checked tree generic node allocation failed"
 //:                             let shown checks_print_report checks2
 //:                             checks_exit_code shown
 //:         Result::Err _e:

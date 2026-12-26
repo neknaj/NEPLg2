@@ -235,26 +235,42 @@ assert.match(
     /# check\/expr\/checked_tree[\s\S]*pub struct SelfhostCheckedDirectCall:[\s\S]*candidate %SelfhostCallableCandidate[\s\S]*arguments %SelfhostCheckedArgumentRange[\s\S]*pub enum SelfhostCheckedExprNodeKind:[\s\S]*DirectCall %SelfhostCheckedDirectCall[\s\S]*BlockResult %SelfhostCheckedExprId[\s\S]*BlockSequence %SelfhostCheckedExprRange[\s\S]*pub struct SelfhostCheckedExprTree:[\s\S]*nodes %Vec SelfhostCheckedExprNode[\s\S]*arguments %Vec SelfhostCheckedArgument[\s\S]*exprs %Vec SelfhostCheckedExprId/,
     "checked tree must own complex expression nodes, argument payload tables, and block expression-id tables separately from Copy checked argument summaries",
 );
-assert.match(
-    source,
-    /fn selfhost_checked_expr_node_refs_existing_before_append[\s\S]*SelfhostCheckedExprNodeKind::DirectCall call_payload:[\s\S]*selfhost_checked_argument_range_new_bounded_result[\s\S]*selfhost_checked_argument_range_refs_existing_before_append[\s\S]*SelfhostCheckedExprNodeKind::BlockResult body_expr:[\s\S]*selfhost_checked_expr_id_is_existing_before_append[\s\S]*SelfhostCheckedExprNodeKind::BlockSequence body_exprs:[\s\S]*selfhost_checked_expr_range_new_bounded_result[\s\S]*selfhost_checked_expr_range_refs_existing_before_append/,
-    "checked tree node insertion must validate argument ranges and require CheckedExpr/BlockResult/BlockSequence references to point to existing nodes before append",
-);
-assert.match(
-    source,
-    /pub fn selfhost_checked_expr_tree_add_argument_range[\s\S]*not selfhost_checked_argument_vec_refs_existing_before_append[\s\S]*StdErrorKind::InvalidOperation[\s\S]*selfhost_checked_argument_range_new_bounded_result/,
-    "checked tree argument-range insertion must reject future/self CheckedExpr ids and build bounded typed ranges",
-);
-assert.match(
-    source,
-    /pub fn selfhost_checked_expr_tree_add_direct_call[\s\S]*selfhost_checked_expr_tree_add_argument_range tree arguments_to_add[\s\S]*selfhost_checked_expr_node_direct_call result_type span candidate argument_range[\s\S]*selfhost_checked_expr_tree_add_node next_tree node/,
-    "checked tree direct-call insertion must validate and copy checked arguments into the tree-owned argument table before storing a selected candidate node",
-);
-assert.match(
-    source,
-    /pub fn selfhost_checked_expr_tree_add_expr_range[\s\S]*not selfhost_checked_expr_vec_refs_existing_before_append[\s\S]*StdErrorKind::InvalidOperation[\s\S]*selfhost_checked_expr_range_new_bounded_result/,
-    "checked tree expression-range insertion must reject future/self expression ids and build bounded typed ranges",
-);
+const checkedTree = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/checked_tree.nepl");
+assertContainsInOrder(checkedTree, [
+    "fn selfhost_checked_expr_node_refs_existing_before_append",
+    "SelfhostCheckedExprNodeKind::DirectCall call_payload:",
+    "selfhost_checked_argument_range_new_bounded_result",
+    'existing_references (field::get_ref tree "arguments") items.first_argument items.argument_count node_count @existing_reference',
+    "SelfhostCheckedExprNodeKind::BlockResult body_expr:",
+    "existing_reference node_count body_expr",
+    "SelfhostCheckedExprNodeKind::BlockSequence body_exprs:",
+    "selfhost_checked_expr_range_new_bounded_result",
+    'existing_references (field::get_ref tree "exprs") items.first_expr items.expr_count node_count @existing_reference',
+], "checked tree references must point to existing nodes within the selected table range");
+assertContainsInOrder(checkedTree, [
+    "fn finish_arguments",
+    "selfhost_checked_argument_range_new_bounded_result",
+    "pub fn selfhost_checked_expr_tree_add_expr_range",
+    "not existing_references &expr_ids_to_add",
+    "StdErrorKind::InvalidOperation",
+    "selfhost_checked_expr_range_new_bounded_result",
+    "fn finish_direct_call",
+    "selfhost_checked_expr_node_direct_call result_type span candidate argument_range",
+    "selfhost_checked_expr_tree_add_node next_tree node",
+], "checked trees must validate ranges and store the selected candidate");
+for (const borrow of ["", "&"]) {
+    assertContainsInOrder(checkedTree, [
+        `pub fn selfhost_checked_expr_tree_add_argument_range %impure fn SelfhostCheckedExprTree impure fn ${borrow}Vec SelfhostCheckedArgument`,
+        `not existing_references ${borrow ? "" : "&"}arguments_to_add`,
+        "StdErrorKind::InvalidOperation",
+        "append_elements tree.arguments arguments_to_add",
+        "finish_arguments tree.nodes tree.exprs first count appended",
+        "pub fn selfhost_checked_expr_tree_add_direct_call",
+        `impure fn ${borrow}Vec SelfhostCheckedArgument Result SelfhostCheckedExprNodeAlloc`,
+        "selfhost_checked_expr_tree_add_argument_range tree arguments_to_add",
+        "finish_direct_call candidate result_type span added",
+    ], `direct calls must check and append their ${borrow}Vec of arguments`);
+}
 assert.match(
     source,
     /pub fn selfhost_checked_expr_tree_add_block_sequence[\s\S]*eq v::len &body_exprs_to_add 0[\s\S]*StdErrorKind::InvalidOperation[\s\S]*selfhost_checked_expr_tree_add_expr_range tree body_exprs_to_add[\s\S]*selfhost_checked_expr_node_block_sequence result_type span expr_range[\s\S]*selfhost_checked_expr_tree_add_node next_tree node/,
@@ -1065,7 +1081,7 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_call_reduce_pipe_finish_candidate_with_checked_left[\s\S]*selfhost_call_reduce_push_checked_argument arena checked_arguments checked_tree left_argument rhs_head\.span[\s\S]*selfhost_call_reduce_argument_type_check_loop_with_source tokens source first_arena first_arguments first_tree prefix scope value_types signatures candidate param_count 1 rhs_suffix_index item_count trailing_block rhs_head[\s\S]*selfhost_checked_expr_tree_add_direct_call_borrowed checked_tree2 candidate result_type call_span &checked_arguments2[\s\S]*fn selfhost_call_reduce_pipe_single_candidate_with_source[\s\S]*selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree prefix scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange candidate param_count 0 0 pipe_index first_arg_type rhs_head[\s\S]*selfhost_call_reduce_pipe_finish_candidate_with_checked_left tokens source checked_arena left_tree prefix scope value_types signatures pipe_candidates candidate expected trailing_block rhs_head item_count rhs_suffix_index param_count checked_argument/,
+    /fn selfhost_call_reduce_pipe_finish_candidate_with_checked_left[\s\S]*selfhost_call_reduce_push_checked_argument arena checked_arguments checked_tree left_argument rhs_head\.span[\s\S]*selfhost_call_reduce_argument_type_check_loop_with_source tokens source first_arena first_arguments first_tree prefix scope value_types signatures candidate param_count 1 rhs_suffix_index item_count trailing_block rhs_head[\s\S]*selfhost_checked_expr_tree_add_direct_call checked_tree2 candidate result_type call_span &checked_arguments2[\s\S]*fn selfhost_call_reduce_pipe_single_candidate_with_source[\s\S]*selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree prefix scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange candidate param_count 0 0 pipe_index first_arg_type rhs_head[\s\S]*selfhost_call_reduce_pipe_finish_candidate_with_checked_left tokens source checked_arena left_tree prefix scope value_types signatures pipe_candidates candidate expected trailing_block rhs_head item_count rhs_suffix_index param_count checked_argument/,
     "pipe reduction must type-check the left side as the first argument and then reuse the shared checked-left finisher for the right-side suffix",
 );
 assert.match(

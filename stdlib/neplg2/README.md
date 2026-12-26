@@ -37,6 +37,12 @@ Stage 0 では各 pipeline stage の所有境界だけを固定し、各ファ�
 
 `core/ty/ty.nepl` は `SelfhostTypeId`、`SelfhostTypeKind`、`SelfhostTypeArena` を提供します。primitive type、`i64` / `f64` の named numeric primitive、function type を arena-local stable id として登録し、function type の引数列は arena の argument table に集約します。`selfhost_type_arena_types_equal` は同じ arena 内の valid `TypeId` を構造比較し、unify / overload / checker が record inspection を重複実装しないための入口です。struct / enum / type variable / effect / layout は、Rust 実装との parity fixture を作りながら後続 issue で追加します。
 
+### 型検査済みの式木
+
+`core/check/expr/checked_tree.nepl` の `selfhost_checked_expr_tree_new` は空の `SelfhostCheckedExprTree` を返す。ノード、引数、式 ID の各表が領域を取得するのは最初の追加時である。`selfhost_checked_expr_tree_add_direct_call` に `Vec SelfhostCheckedArgument` を渡すと所有権が移り、表が空ならその格納領域を再利用する。`&Vec SelfhostCheckedArgument` を渡すと表に要素を複製し、呼び出し側は元の列を保持する。更新結果から `expr_id` を読み、`into_tree` で更新後の式木を受け取る。
+
+`selfhost_checked_expr_tree_fork` は候補ごとに独立した式木を作成する。各表に元の順序で値を格納するため、複製先でも同じ ID と範囲を用いてノードと引数を参照できる。複製に失敗した場合は確保した全ての中間領域を解放し、元の木を保持する。
+
 ## S4 Mono Foundation
 
 `core/mono/mono.nepl` は generic instance の元定義を表す `SelfhostMonoDefId`、type argument table の範囲を表す `SelfhostMonoTypeArgRange`、cache lookup 用の `SelfhostMonoInstanceKey`、instance table index の `SelfhostMonoInstanceId`、登録済み cache entry を表す `SelfhostMonoInstanceRecord`、cache owner を表す `SelfhostMonoInstanceCache` を提供します。未割り当て状態は invalid sentinel ではなく `Option SelfhostMonoInstanceId` で表します。cache storage は `Vec SelfhostMonoInstanceRecord` の typed owner として保持し、lookup / intern は seed だけではなく full key equality で同一 instance を判定します。`intern` は invalid key を cache storage へ入れず、`SelfhostMonoInstanceCacheInternError::InvalidKey` と storage failure を typed enum で分けます。`selfhost_mono_instance_key_seed` は name mangling / cache bucket 用の deterministic seed です。trait impl lookup、HIR 複製、hash bucket 化は後続 issue で追加します。
@@ -62,7 +68,7 @@ node --test nodesrc/test_selfhost_lexer_scans.cts nodesrc/test_selfhost_literal_
 node nodesrc/tests.js -i tests/stdlib/neplg2_call_reduce.n.md --assert-io --no-tree -o tmp/neplg2-call-reduce.json -j 1
 node nodesrc/tests.js -i stdlib/neplg2 -i tests/stdlib/neplg2_lexer.n.md --no-tree -o tmp/neplg2-lexer-foundation-focused.json -j 1
 node nodesrc/tests.js -i stdlib/neplg2 -i tests/stdlib/neplg2_text.n.md --no-tree -o tmp/neplg2-source-text-focused.json -j 1
-node --test nodesrc/test_selfhost_outcome.cts
+node --test nodesrc/test_selfhost_outcome.cts nodesrc/test_selfhost_checked_tree.cts
 node nodesrc/tests.js -i stdlib/neplg2 -i tests/stdlib/neplg2_diag_outcome.n.md --no-tree -o tmp/neplg2-diag-outcome-focused.json -j 1
 node nodesrc/tests.js -i tests/stdlib/neplg2_module_graph.n.md --no-tree -o tmp/neplg2-module-graph-focused.json -j 1
 node nodesrc/tests.js -i tests/stdlib/neplg2_stdlib_map.n.md --no-tree -o tmp/neplg2-stdlib-map-focused.json -j 1
