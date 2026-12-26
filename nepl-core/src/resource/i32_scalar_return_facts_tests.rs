@@ -11,6 +11,64 @@ use super::super::model::{I32ValueCondition, Place, ResourceI32RelationOp, Resou
 use super::super::owner_summary_i32_condition_leaf::I32LeafProjectionCache;
 use super::*;
 
+/// 同じ経路が離れた位置に現れる場合も、従来の線形検索と同じ順に残す。
+/// 根と型が異なる葉でも、経路が一致すれば出力する射影は一つである。
+#[test]
+fn distinct_i32_return_projections_preserve_first_occurrences() {
+    let types = TypeCtx::new();
+    let paths = [
+        vec![PlaceProjection::TupleField { index: 2, offset_bytes: 8 }],
+        vec![],
+        vec![PlaceProjection::Field { index: 2, offset_bytes: 8 }],
+        vec![PlaceProjection::Field { index: 2, offset_bytes: 4 }],
+        vec![PlaceProjection::EnumPayload { variant: String::from("B") }],
+        vec![PlaceProjection::EnumPayload { variant: String::from("A") }],
+        vec![PlaceProjection::Deref, PlaceProjection::Deref],
+        vec![PlaceProjection::Deref],
+    ];
+    let order = [0, 1, 2, 0, 3, 4, 1, 5, 5, 6, 7, 4];
+    let leaves: Vec<_> = order
+        .iter()
+        .enumerate()
+        .map(|(n, &idx)| OwnerLeafPlace {
+            place: if n % 2 == 0 {
+                Place::local(String::from("left"), types.i32())
+            } else {
+                Place::local(String::from("right"), types.u8())
+            },
+            suffix: paths[idx].clone(),
+        })
+        .collect();
+    for prefix in [vec![], vec![PlaceProjection::Deref, PlaceProjection::Deref]] {
+        let mut expected = Vec::new();
+        for len in 0..=leaves.len() {
+            if len > 0 {
+                let mut projection = prefix.clone();
+                projection.extend_from_slice(&leaves[len - 1].suffix);
+                push_unique_i32_scalar_projection(&mut expected, projection);
+            }
+            assert_eq!(distinct_i32_return_projections(&leaves[..len], &prefix), expected);
+        }
+    }
+}
+
+/// 大規模な列挙型で、各バリアントの経路が二度ずつ現れる場合を検査する。
+#[test]
+fn distinct_i32_return_projections_keep_large_enum_declaration_order() {
+    let types = TypeCtx::new();
+    let place = Place::local(String::from("result"), types.i32());
+    let paths: Vec<_> = (0..3066)
+        .rev()
+        .map(|i| vec![PlaceProjection::EnumPayload { variant: alloc::format!("Error{i}") }])
+        .collect();
+    let leaves: Vec<_> = paths
+        .iter()
+        .chain(paths.iter().rev())
+        .map(|suffix| OwnerLeafPlace { place: place.clone(), suffix: suffix.clone() })
+        .collect();
+    assert_eq!(distinct_i32_return_projections(&leaves, &[]), paths);
+}
+
 /// 戻り値の中で同じ i32 値を表す複数の leaf がある場合、その等価性を
 /// summary に保存して呼び出し元の戻り値にも復元できることを確認する。
 ///

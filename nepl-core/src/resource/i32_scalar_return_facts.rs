@@ -340,12 +340,10 @@ fn collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filte
     let _ = timing_function;
     let mut facts = I32ScalarReturnFacts::default();
     let mut condition_context = I32ConditionQueryContext::default();
-    let mut possible_return_projections = Vec::new();
-    let mut leaves = Vec::new();
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let leaf_generation_start =
         i32_scalar_return_detail_timing_start(timing_function, "leaf_generation", 0);
-    let return_leaves = if prune_return_leaves_by_projection_filter {
+    let mut leaves = if prune_return_leaves_by_projection_filter {
         leaf_cache.leaf_places_for_conditions_with_projection_filter(
             types,
             value,
@@ -359,22 +357,24 @@ fn collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filte
     i32_scalar_return_detail_timing_finish(
         timing_function,
         "leaf_generation",
-        return_leaves.len(),
+        leaves.len(),
         leaf_generation_start,
     );
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let leaf_prepare_start =
-        i32_scalar_return_detail_timing_start(timing_function, "leaf_prepare", return_leaves.len());
-    for leaf in return_leaves {
-        let mut return_projection = target_suffix.to_vec();
-        return_projection.extend_from_slice(&leaf.suffix);
-        if !prune_return_leaves_by_projection_filter && !projection_is_possible(&return_projection)
-        {
-            continue;
-        }
-        push_unique_i32_scalar_projection(&mut possible_return_projections, return_projection);
-        leaves.push(leaf);
+        i32_scalar_return_detail_timing_start(timing_function, "leaf_prepare", leaves.len());
+    if !prune_return_leaves_by_projection_filter {
+        let mut projection = target_suffix.to_vec();
+        leaves.retain(|leaf| {
+            if target_suffix.is_empty() {
+                return projection_is_possible(&leaf.suffix);
+            }
+            projection.truncate(target_suffix.len());
+            projection.extend_from_slice(&leaf.suffix);
+            projection_is_possible(&projection)
+        });
     }
+    let possible_return_projections = distinct_i32_return_projections(&leaves, target_suffix);
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     i32_scalar_return_detail_timing_finish(
         timing_function,
@@ -1231,6 +1231,27 @@ fn i32_scalar_projection_prefix_matches(
     projection: &[PlaceProjection],
 ) -> bool {
     prefix.len() <= projection.len() && projection.starts_with(prefix)
+}
+
+/// 戻り値の射影を初出順に列挙する。共通の接頭辞を除いた経路の一致は、
+/// 射影全体の一致と同値である。経路を借用して検索し、出力する射影だけを複製する。
+/// 同じ射影を持つ葉も個別に解析するため、葉の列自体は保持する。
+fn distinct_i32_return_projections(
+    leaves: &[OwnerLeafPlace],
+    target_suffix: &[PlaceProjection],
+) -> Vec<Vec<PlaceProjection>> {
+    let mut seen = BTreeSet::new();
+    let mut projections = Vec::with_capacity(leaves.len());
+    for leaf in leaves {
+        if leaves.len() > 1 && !seen.insert(leaf.suffix.as_slice()) {
+            continue;
+        }
+        let mut projection = Vec::with_capacity(target_suffix.len() + leaf.suffix.len());
+        projection.extend_from_slice(target_suffix);
+        projection.extend_from_slice(&leaf.suffix);
+        projections.push(projection);
+    }
+    projections
 }
 
 fn push_unique_i32_scalar_projection(
