@@ -5,7 +5,7 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 59 件のうち 30 件を検証済み（50.8%）。残り 29 件。**
+**全 59 件のうち 31 件を検証済み（52.5%）。残り 28 件。**
 
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -15,9 +15,9 @@
 | D　Resource IR と所有権 | 7 | 6 | 1 | 0 | 0 | 85.7% |
 | E　コンパイルと実行 | 9 | 1 | 5 | 1 | 2 | 11.1% |
 | F　セルフホスト版 | 5 | 0 | 3 | 2 | 0 | 0.0% |
-| G　エディタと検査基盤 | 6 | 1 | 1 | 3 | 1 | 16.7% |
+| G　エディタと検査基盤 | 6 | 2 | 1 | 2 | 1 | 33.3% |
 | H　形式証明 | 5 | 1 | 0 | 4 | 0 | 20.0% |
-| 全体 | 59 | 30 | 14 | 11 | 4 | 50.8% |
+| 全体 | 59 | 31 | 14 | 10 | 4 | 52.5% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -125,7 +125,7 @@
 |---|---|---|---|
 | G01 | 未着手 | LSP が未保存の依存先を参照し、閉じた文書の内容を破棄する。 | [nepl-lsp/src/main.rs](../../nepl-lsp/src/main.rs) で依存先の変更、didClose 後の再解析を再現する。 |
 | G02 | 未判定 | エディタの文書の版と型検査・所有権検査の診断を対応させる。 | analyze_semantics_from_loaded より後の検査を別途実行する費用と古い診断の破棄を調べる。 |
-| G03 | 未着手 | GUI 再開テストが照合前の終了を検出する。 | レビューの Web フォント描画で戻り値 13、14、12 と呼び出し回数を親が結果の JSON と終了コードで判定する。 |
+| G03 | 検証済み | GUI 再開テストが照合前の終了を検出する。 | [Web フォントの描画再開](../../nodesrc/test_gui_font_web_registered_budgeted_run_polling_loop_runtime.js)を 3 個の Wasm インスタンスで検査した。タイマー登録失敗で `13`、イベント取得失敗で `14`、再開成功で `12` を返し、各ホスト関数の呼び出し回数が一致した。[親プロセス](../../nodesrc/test_gui_runtime_child.js)は終了コード 0 でも結果の欠落、不完全な JSON、回数の相違を拒否する。 |
 | G04 | 検証済み | Resource IR のモジュール検査で存在しない宣言を拒否し、同じファイルの再読を省く。 | `526880ea5`。[nodesrc/test_resource_checker_responsibility.js](../../nodesrc/test_resource_checker_responsibility.js) の宣言 5 例で検査した。497 ファイルの読み出しは 243,153 回から 497 回になった。 |
 | G05 | 未着手 | チュートリアルの本文を総ルビに統一し、表示を確認する。 | [tutorials/getting_started](../../tutorials/getting_started) の 30 ファイルを対象に、コードとリンクを維持して読みとレンダリングを確認する。 |
 | G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。[StreamWriter](../../stdlib/std/streamio/writer/state.nepl) と追記処理の文書テスト 15 件で標準出力を照合した。[JSON の組み立て](../../stdlib/tests/json.n.md)は 13 件の値、標準出力と終了コードを検査する。 [core/field](../../stdlib/core/field.nepl) の 4 例を Wasm と LLVM で検査した。 [WASI コマンド](wasi_command.md)の非ゼロ終了とトラップを区別し、Wasmer の有無を変えて TUI を含む 10 件の終了と出力を照合した。 [LLVM の戻り値](wasi_command.md#llvm-の戻り値とプロセスの終了状態)は 32 ビットで記録し、Windows と WSL で `256`、`-1`、`i32` の両端を Wasm と照合した。 |

@@ -5,10 +5,12 @@
 
 #import "core/field" as field
 #import "core/gui" as *
+#import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "platforms/gui/web/font_registered_budgeted_run_driver" as *
 #import "platforms/gui/web/font_registered_command_driver_budget" as *
+#import "platforms/gui/web/font_registered_run_next_command" as *
 #import "platforms/gui/web/input" as *
 #import "platforms/gui/web/timer" as *
 #import "std/gui" as *
@@ -74,11 +76,13 @@ pub fn gui_font_web_registered_budgeted_run_loop_wake %fn GuiFontWebRegisteredBu
                     GuiFontWebRegisteredBudgetedRunLoopWake::Ready GuiFontWebRegisteredBudgetedRunLoopReady run_owner budget
                 else GuiFontWebRegisteredBudgetedRunLoopWake::Waiting pending
 
-pub fn gui_font_web_registered_budgeted_run_loop_ready_free %fn GuiFontWebRegisteredBudgetedRunLoopReady unit \ready:
+//: 再開できる描画の予算と所有者を解放し、描画データの解放結果を返す。
+pub fn gui_font_web_registered_budgeted_run_loop_ready_free %fn GuiFontWebRegisteredBudgetedRunLoopReady Result unit GuiRgba8888CompositorTileRleEncodedFinishErrorKind \ready:
     gui_font_web_registered_command_driver_budget_owner_free field::get ready "budget"
     gui_font_web_registered_run_next_command_phase_run_owner_free field::get ready "run_owner"
 
-pub fn gui_font_web_registered_budgeted_run_loop_timer_pending_free %fn GuiFontWebRegisteredBudgetedRunLoopTimerPending unit \pending:
+//: タイマー待機中の予算と描画の所有者を解放し、解放結果を返す。
+pub fn gui_font_web_registered_budgeted_run_loop_timer_pending_free %fn GuiFontWebRegisteredBudgetedRunLoopTimerPending Result unit GuiRgba8888CompositorTileRleEncodedFinishErrorKind \pending:
     let _request %TimerRequest field::get pending "request"
     gui_font_web_registered_command_driver_slice_exhausted_owner_free field::get pending "budget"
     gui_font_web_registered_run_next_command_phase_run_owner_free field::get pending "run_owner"
