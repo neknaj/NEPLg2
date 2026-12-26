@@ -1,29 +1,18 @@
-//: # btreemap/search
-//: `BTreeMap` の lower_bound / slot 判定
-//:
-//: ### [目的/もくてき]
-//: - `Ord` に基づく key 検索と一致判定を storage 操作から分離します。
-//: - public API は検索方針をこの module に委譲し、更新処理だけを組み立てます。
-
+//: # BTreeMap の二分探索
+//: キー配列と `BTreeMapStorage` のどちらも借用して探索する。同順位の判定には `Ord` の比較を使用する。
 #indent 4
 
-#import "core/option" as *
 #import "core/traits/ord" as *
 #import "core/traits/copy" as *
-#import "alloc/collections/vec" as vec
 #import "./types" as *
 #import "./storage" as *
-#import "core/math" as *
+pub #import "../btree/search" as *
 
-//: ## btreemap_key_eq
-//: Copy key の[順序/じゅんじょ][比較/ひかく]から[同値性/どうちせい]を[判定/はんてい]する
-//:
-//: ### [目的/もくてき]
-//: - `a < b` と `b < a` がどちらも false なら、map 上は同じ key とみなします。
-//:
-//: ### [注意/ちゅうい]
-//: - 現行の `Ord` 比較は key を値渡しし、同値判定では `ord_lt` を 2 回呼びます。
-//: - borrowed comparison と non-Copy key 用の `OwnedBuffer` / initialized cell 設計が入るまでは、二重消費を避けるため `.K: Copy` に限定します。
+//: ## lower_bound
+//: 使用中の範囲 `[low, high)` で `key` より小さくない最初の位置を返す。
+//: 戻り値は `low <= result <= high` を満たす。該当するキーがない場合は `high`、
+//: 範囲内に `Option::None` を検出した場合はその位置を返す。
+//: キーの比較と探索の規則は配列と共通である。時間計算量は O(log n)、追加領域は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -34,8 +23,8 @@
 //:| #import "alloc/collections/btreemap/search" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let same %bool btreemap_key_eq 7 7
-//:     let diff %bool btreemap_key_eq 7 9
+//:     let same %bool equivalent 7 7
+//:     let diff %bool equivalent 7 9
 //:     let report:
 //:         test_report_new "btreemap_key_eq_doc"
 //:         |> test_report_push assert_eq_i32 "same keys compare equal" 1 if same 1 0
@@ -43,20 +32,6 @@
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn btreemap_key_eq <.K: Ord&Copy> %fn .K fn .K bool \a\b:
-    and not ord_lt a b not ord_lt b a
-
-//: ## btreemap_lower_bound
-//: sorted key prefix の中で key を入れる[位置/いち]を[返/かえ]す
-//:
-//: ### [契約/けいやく]
-//: - `keys` の `low <= i < high` が key の sorted live prefix であることを caller が[保証/ほしょう]します。
-//: - 戻り値は `low <= result <= high` を満たします。
-//: - `key` 以上の最初の index を返し、すべての live key が `key` より小さい場合は `high` を返します。
-//: - live prefix 内に `Option::None` を見つけた場合は storage invariant failure とみなし、その index を返して停止します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - live prefix の長さを n とすると O(log n) です。追加の空間計算量は再帰深さ O(log n) です。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -73,14 +48,14 @@ pub fn btreemap_key_eq <.K: Ord&Copy> %fn .K fn .K bool \a\b:
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let storage %BTreeMapStorage i32 i32 unwrap_ok btreemap_alloc_storage 4
-//:     btreemap_store_key_slot &storage 0 some 1
-//:     btreemap_store_key_slot &storage 1 some 3
-//:     btreemap_store_key_slot &storage 2 some 7
-//:     let keys %&Vec Option i32 btreemap_storage_keys &storage
-//:     let existing %i32 btreemap_lower_bound keys 3 0 3
-//:     let between %i32 btreemap_lower_bound keys 4 0 3
-//:     btreemap_free_storage storage
+//:     let storage %BTreeMapStorage i32 i32 unwrap_ok allocate 4
+//:     store_key &storage 0 some 1
+//:     store_key &storage 1 some 3
+//:     store_key &storage 2 some 7
+//:     let keys %&Vec Option i32 key_slots &storage
+//:     let existing %i32 lower_bound keys 3 0 3
+//:     let between %i32 lower_bound keys 4 0 3
+//:     free storage
 //:     let report:
 //:         test_report_new "btreemap_lower_bound_doc"
 //:         |> test_report_push assert_eq_i32 "existing key position" 1 existing
@@ -88,31 +63,39 @@ pub fn btreemap_key_eq <.K: Ord&Copy> %fn .K fn .K bool \a\b:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn btreemap_lower_bound <.K: Ord&Copy> %fn &Vec Option .K fn .K fn i32 fn i32 i32 \keys\key\low\high:
-    if:
-        lt low high
-        then:
-            let mid %i32 div_s add low high 2
-            match btreemap_key_at<.K> keys mid:
-                Option::Some saved:
-                    if:
-                        ord_lt saved key
-                        then btreemap_lower_bound<.K> keys key add mid 1 high
-                        else btreemap_lower_bound<.K> keys key low mid
-                Option::None:
-                    mid
-        else low
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"btreemap_lower_bound_storage_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"storage lower bound\" expected=\"1\" actual=\"1\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "alloc/collections/btreemap" as *
+//:| #import "alloc/collections/btreemap/storage" as *
+//:| #import "alloc/collections/btreemap/search" as *
+//:| #import "alloc/diag/error" as *
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let storage %BTreeMapStorage i32 i32 unwrap_ok allocate 3
+//:     store_key &storage 0 some 2
+//:     store_key &storage 1 some 6
+//:     let idx %i32 lower_bound &storage 5 0 2
+//:     free storage
+//:     let report:
+//:         test_report_new "btreemap_lower_bound_storage_doc"
+//:         |> test_report_push assert_eq_i32 "storage lower bound" 1 idx
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn lower_bound <.K: Ord&Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn .K fn i32 fn i32 i32 \storage\key\low\high:
+    lower_bound (key_slots storage) key low high
 
-//: ## btreemap_is_at
-//: sorted key prefix の index が key と[一致/いっち]するか[調/しら]べる
-//:
-//: ### [契約/けいやく]
-//: - `idx < len0` かつ slot が `Option::Some saved` で、`saved` と `key` が `btreemap_key_eq` なら `true` を返します。
-//: - `idx >= len0`、範囲外 slot、または `Option::None` slot は `false` を返します。
-//: - `keys` owner は[消費/しょうひ]しません。
-//:
-//: ### [計算量/けいさんりょう]
-//: - `Vec.get` と `Ord` 比較 2 回で O(1) です。
+//: ## is_at
+//: `0 <= idx < len0` を満たす位置に同順位のキーが存在する場合は真を返す。
+//: 負の位置、`idx >= len0`、`Option::None`、比較不能なキーでは偽を返す。
+//: 計算量は O(1) であり、`storage` の所有権は呼び出し元が保持する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -130,12 +113,12 @@ pub fn btreemap_lower_bound <.K: Ord&Copy> %fn &Vec Option .K fn .K fn i32 fn i3
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let storage %BTreeMapStorage i32 i32 unwrap_ok btreemap_alloc_storage 2
-//:     btreemap_store_key_slot &storage 0 some 5
-//:     let keys %&Vec Option i32 btreemap_storage_keys &storage
-//:     let present %bool btreemap_is_at keys 1 0 5
-//:     let absent %bool not btreemap_is_at keys 1 1 5
-//:     btreemap_free_storage storage
+//:     let storage %BTreeMapStorage i32 i32 unwrap_ok allocate 2
+//:     store_key &storage 0 some 5
+//:     let keys %&Vec Option i32 key_slots &storage
+//:     let present %bool is_at keys 1 0 5
+//:     let absent %bool not is_at keys 1 1 5
+//:     free storage
 //:     let report:
 //:         test_report_new "btreemap_is_at_doc"
 //:         |> test_report_push assert "key is at index" present
@@ -143,66 +126,6 @@ pub fn btreemap_lower_bound <.K: Ord&Copy> %fn &Vec Option .K fn .K fn i32 fn i3
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn btreemap_is_at <.K: Ord&Copy> %fn &Vec Option .K fn i32 fn i32 fn .K bool \keys\len0\idx\key:
-    if:
-        lt idx len0
-        then:
-            match btreemap_key_at<.K> keys idx:
-                Option::Some saved:
-                    btreemap_key_eq<.K> saved key
-                Option::None:
-                    false
-        else false
-
-//: ## btreemap_lower_bound_storage
-//: storage wrapper から key view を[借用/しゃくよう]して lower_bound を[実行/じっこう]する
-//:
-//: ### [契約/けいやく]
-//: - `storage` owner は[消費/しょうひ]しません。
-//: - `btreemap_storage_keys` で key storage だけを借用し、戻り値条件は `btreemap_lower_bound` と同じです。
-//: - `.V: Copy` は現行 `BTreeMapStorage` の typed value storage view と cleanup contract に合わせるための境界です。
-//:
-//: ### [計算量/けいさんりょう]
-//: - live prefix の長さを n とすると O(log n) です。
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "test_report name=\"btreemap_lower_bound_storage_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"storage lower bound\" expected=\"1\" actual=\"1\" message=\"\"\n"
-//: ```neplg2
-//:| #entry main
-//:| #target std
-//:| #import "std/test" as *
-//:| #import "alloc/collections/btreemap" as *
-//:| #import "alloc/collections/btreemap/storage" as *
-//:| #import "alloc/collections/btreemap/search" as *
-//:| #import "alloc/diag/error" as *
-//:| #import "core/option" as *
-//:| #import "core/result" as *
-//: fn main %impure fn void i32 \void:
-//:     let storage %BTreeMapStorage i32 i32 unwrap_ok btreemap_alloc_storage 3
-//:     btreemap_store_key_slot &storage 0 some 2
-//:     btreemap_store_key_slot &storage 1 some 6
-//:     let idx %i32 btreemap_lower_bound_storage &storage 5 0 2
-//:     btreemap_free_storage storage
-//:     let report:
-//:         test_report_new "btreemap_lower_bound_storage_doc"
-//:         |> test_report_push assert_eq_i32 "storage lower bound" 1 idx
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn btreemap_lower_bound_storage <.K: Ord&Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn .K fn i32 fn i32 i32 \storage\key\low\high:
-    btreemap_lower_bound<.K> btreemap_storage_keys<.K,.V> storage key low high
-
-//: ## btreemap_is_at_storage
-//: storage wrapper から key view を[借用/しゃくよう]して index の key [一致/いっち]を[調/しら]べる
-//:
-//: ### [契約/けいやく]
-//: - `storage` owner は[消費/しょうひ]しません。
-//: - `idx` の戻り値条件は `btreemap_is_at` と同じで、missing slot と `idx >= len0` は `false` です。
-//: - `.V: Copy` は現行 `BTreeMapStorage` の typed value storage view と cleanup contract に合わせるための境界です。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(1) です。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -219,11 +142,11 @@ pub fn btreemap_lower_bound_storage <.K: Ord&Copy,.V: Copy> %fn &BTreeMapStorage
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let storage %BTreeMapStorage i32 i32 unwrap_ok btreemap_alloc_storage 2
-//:     btreemap_store_key_slot &storage 0 some 8
-//:     let present %bool btreemap_is_at_storage &storage 1 0 8
-//:     let absent %bool not btreemap_is_at_storage &storage 1 1 8
-//:     btreemap_free_storage storage
+//:     let storage %BTreeMapStorage i32 i32 unwrap_ok allocate 2
+//:     store_key &storage 0 some 8
+//:     let present %bool is_at &storage 1 0 8
+//:     let absent %bool not is_at &storage 1 1 8
+//:     free storage
 //:     let report:
 //:         test_report_new "btreemap_is_at_storage_doc"
 //:         |> test_report_push assert "storage key is at index" present
@@ -231,5 +154,5 @@ pub fn btreemap_lower_bound_storage <.K: Ord&Copy,.V: Copy> %fn &BTreeMapStorage
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn btreemap_is_at_storage <.K: Ord&Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn i32 fn i32 fn .K bool \storage\len0\idx\key:
-    btreemap_is_at<.K> btreemap_storage_keys<.K,.V> storage len0 idx key
+pub fn is_at <.K: Ord&Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn i32 fn i32 fn .K bool \storage\len0\idx\key:
+    is_at (key_slots storage) len0 idx key

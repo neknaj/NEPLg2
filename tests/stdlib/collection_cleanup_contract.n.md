@@ -977,7 +977,7 @@ struct CleanupPayload:
     value %i32
 
 fn borrow_btreemap_keys %fn &BTreeMapStorage CleanupPayload i32 &Vec Option CleanupPayload \storage:
-    btreemap_storage_keys storage
+    key_slots storage
 
 fn main %fn void i32 \void:
     0
@@ -1001,7 +1001,7 @@ struct CleanupPayload:
     value %i32
 
 fn borrow_btreemap_values %fn &BTreeMapStorage i32 CleanupPayload &Vec Option CleanupPayload \storage:
-    btreemap_storage_values storage
+    value_slots storage
 
 fn main %fn void i32 \void:
     0
@@ -1025,7 +1025,7 @@ struct CleanupPayload:
     value %i32
 
 fn borrow_btreeset_keys %fn &BTreeSetStorage CleanupPayload &Vec Option CleanupPayload \storage:
-    btreeset_storage_keys storage
+    key_slots storage
 
 fn main %fn void i32 \void:
     0

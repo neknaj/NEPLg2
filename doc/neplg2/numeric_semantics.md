@@ -8,6 +8,23 @@ NEPL の標準ライブラリは、整数演算と数値変換の境界で [WebA
 
 型だけで符号の解釈が決まらない演算は `div_s` と `div_u` のように区別する。`u8` には符号なしの商、剰余、大小比較がある。[Wasm と LLVM の検査](../../tests/stdlib/u8_overload.n.md)では全 65,536 組の結果を `i32` の演算と照合する。[Wasm の独立した検査](../../nodesrc/test_u8_overload.cts)では JavaScript で期待値を計算し、除数が 0 の全 256 組について商と剰余の両方でトラップを確認する。
 
+## 等値、同順位、比較不能の区別
+
+等値の判定には [`eq` と `ne`](../../stdlib/core/traits/eq.nepl)、大小の判定には [`lt`、`le`、`gt`、`ge`](../../stdlib/core/traits/ord.nepl) を用いる。基本型と利用者定義型で同じ関数名を使用する。例えば `a |> lt b` は、`a` と `b` が `i32` なら整数を比較し、型パラメータ `.T: Ord` の値なら `Ord::lt` を呼ぶ。`u8` の `Ord` 実装は符号なしで比較する。
+
+`Ord` の実装には `lt` と `le` の両方が必要である。`gt a b` は `lt b a`、`ge a b` は `le b a` に対応する。各演算は 2 つの引数をそれぞれ 1 回だけ使用するため、比較自体に `Copy` は不要である。[利用者定義型の例](../../tests/stdlib/traits_order.n.md)では、`Priority` の `rank` が大きい値ほど先に並ぶように、`lt` と `le` を整数の `gt` と `ge` で定義する。
+
+[`f32`](../../stdlib/core/math/f32/compare.nepl) と [`f64`](../../stdlib/core/math/f64/compare.nepl) では、いずれかの引数が NaN なら 2 値を比較できない。`lt b a` は同順位の場合にも比較不能の場合にも偽を返す。このため、`le a b` を `not lt b a` と定義すると、NaN と通常の数値が同順位と判定される。
+
+| `a` と `b` の関係 | `eq a b` | `ne a b` | `lt a b` | `le a b` | `gt a b` | `ge a b` |
+|---|---|---|---|---|---|---|
+| `a` が `b` より小さい | 偽 | 真 | 真 | 真 | 偽 | 偽 |
+| 同じ数値（`-0.0` と `+0.0` を含む） | 真 | 偽 | 偽 | 真 | 偽 | 真 |
+| `a` が `b` より大きい | 偽 | 真 | 偽 | 偽 | 真 | 真 |
+| 少なくとも一方が NaN | 偽 | 真 | 偽 | 偽 | 偽 | 偽 |
+
+[整列と二分探索](stdlib_collection_mem_string_static_safety_design.md)では、`le a b` と `le b a` がともに真なら同順位である。利用者定義型では、順位の判定に使用するフィールドと `Eq` が比較するフィールドを個別に選択できる。
+
 ## 下位 32 ビットが一致しても、符号付きの大小関係は変わり得る
 
 [i32 の加減算と乗算](../../stdlib/core/math/i32/arith.nepl)は結果の下位 32 ビットを返す。[WebAssembly の整数乗算](https://webassembly.github.io/spec/core/exec/numerics.html#op-imul)と、`nsw` や `nuw` を指定しない [LLVM の mul](https://releases.llvm.org/21.1.0/docs/LangRef.html#mul-instruction)はこの結果を与える。例えば 4 バイトの要素を並べると、次の境界で必要なバイト数と乗算結果が異なる。

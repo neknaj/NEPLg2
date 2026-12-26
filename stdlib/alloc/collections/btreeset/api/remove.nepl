@@ -42,14 +42,14 @@ pub fn remove <.T: Ord&Copy> %impure fn BTreeSet .T impure fn .T BTreeSet .T \se
     let len0 %i32 *field::get_ref &set0 "len"
     let cap0 %i32 *field::get_ref &set0 "cap"
     let storage %BTreeSetStorage .T field::get set0 "storage"
-    let idx %i32 btreeset_lower_bound_storage<.T> &storage key 0 len0
+    let idx %i32 lower_bound &storage key 0 len0
     if:
-        not btreeset_is_at_storage<.T> &storage len0 idx key
-        then BTreeSet<.T> len0 cap0 storage
+        not is_at &storage len0 idx key
+        then BTreeSet len0 cap0 storage
         else:
             let last %i32 sub len0 1
-            btreeset_shift_left_after_remove<.T> &storage idx len0
-            BTreeSet<.T> last cap0 storage
+            shift_left_after_remove &storage idx len0
+            BTreeSet last cap0 storage
 
 //: ## clear
 //: [全要素/ぜんようそ]を[削除/さくじょ]する
@@ -76,5 +76,5 @@ pub fn clear <.T: Copy> %impure fn BTreeSet .T BTreeSet .T \set0:
     let len0 %i32 *field::get_ref &set0 "len"
     let cap0 %i32 *field::get_ref &set0 "cap"
     let storage %BTreeSetStorage .T field::get set0 "storage"
-    btreeset_clear_slots<.T> &storage len0 0
-    BTreeSet<.T> 0 cap0 storage
+    clear_slots &storage len0 0
+    BTreeSet 0 cap0 storage

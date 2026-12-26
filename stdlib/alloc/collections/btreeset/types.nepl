@@ -40,11 +40,11 @@ pub struct BTreeSet<.T>:
 //:
 //: ### [目的/もくてき]
 //: - `insert` は set owner を[消費/しょうひ]する fallible update です。
-//: - grow [失敗/しっぱい]時も caller が set owner を[回収/かいしゅう]して cleanup / retry を[選/えら]べるようにします。
+//: - キーの比較または配列の拡張に失敗した場合も、元の所有者を回収できる。
 //:
 //: ### [注意/ちゅうい]
-//: - `Result::Err` を[受/う]け[取/と]った caller は `btreeset_insert_error_owner` で owner を[取/と]り[出/だ]し、[不要/ふよう]なら `free` します。
-//: - `diag` は `Diag` の Copy [値/あたい]で、owner を[動/うご]かさず `btreeset_insert_error_diag` から[確認/かくにん]できます。
+//: - `Result::Err` を[受/う]け[取/と]った caller は `into_owner` で owner を[取/と]り[出/だ]し、[不要/ふよう]なら `free` します。
+//: - `diag` は `Diag` の Copy [値/あたい]で、owner を[動/うご]かさず `diagnostic` から[確認/かくにん]できます。
 //:
 //: neplg2:test[compile_fail]
 //: diag_codes: type.owner_aggregate.constructor_restricted
@@ -55,18 +55,18 @@ pub struct BTreeSet<.T>:
 //:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let s %BTreeSet i32 unwrap_ok new<i32>;
-//:     let _e %BTreeSetInsertError i32 BTreeSetInsertError<i32> s (diag_error StdErrorKind::OutOfMemory "grow");
+//:     let s %BTreeSet i32 unwrap_ok new;
+//:     let _e %BTreeSetInsertError i32 BTreeSetInsertError s (diag_error StdErrorKind::OutOfMemory "grow");
 //:     0
 //: ```
 pub struct BTreeSetInsertError<.T>:
     owner %BTreeSet .T
     diag %Diag
 
-//: btreeset_insert_error_diag: insert [失敗/しっぱい]の[診断/しんだん]を owner を[動/うご]かさず[読/よ]む
-pub fn btreeset_insert_error_diag <.T> %fn &BTreeSetInsertError .T Diag \e:
+//: 挿入失敗の診断を返す。元の所有者はエラー内に保持する。
+pub fn diagnostic <.T> %fn &BTreeSetInsertError .T Diag \e:
     *field::get_ref e "diag"
 
-//: btreeset_insert_error_owner: insert [失敗/しっぱい]で[戻/もど]された `BTreeSet` owner を[取/と]り[出/だ]す
-pub fn btreeset_insert_error_owner <.T: Copy> %fn BTreeSetInsertError .T BTreeSet .T \e:
+//: 挿入失敗のエラーから元の所有者を取り出す。
+pub fn into_owner <.T: Copy> %fn BTreeSetInsertError .T BTreeSet .T \e:
     field::get e "owner"

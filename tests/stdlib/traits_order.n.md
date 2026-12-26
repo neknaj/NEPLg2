@@ -1,4 +1,4 @@
-# trait [順序/じゅんじょ] capability の focused test
+# Eq と Ord の[選択/せんたく]
 
 ## [目的/もくてき]
 
@@ -23,10 +23,10 @@ ret: 1
 #target core
 
 #import "core/traits/eq" as *
-#import "core/math" as *
+#import "core/math/bool" as *
 
 fn main %fn void i32 \void:
-    if and eq_by_trait 42 42 ne_by_trait 42 7 then 1 else 0
+    if and eq 42 42 ne 42 7 then 1 else 0
 ```
 
 ## Ord trait [経由/けいゆ]で[順序比較/じゅんじょひかく]できる
@@ -38,10 +38,10 @@ ret: 1
 #target core
 
 #import "core/traits/ord" as *
-#import "core/math" as *
+#import "core/math/bool" as *
 
 fn main %fn void i32 \void:
-    if and ord_lt 2 3 ord_ge 3 3 then 1 else 0
+    if and lt 2 3 ge 3 3 then 1 else 0
 ```
 
 ## vec sort は core/traits/ord を[使/つか]って[昇順/しょうじゅん]に[整列/せいれつ]する
@@ -72,7 +72,7 @@ fn main %impure fn void i32 \void:
     let v2 %Vec i32 unwrap_ok push v1 1;
     let v3 %Vec i32 unwrap_ok push v2 3;
     let v4 %Vec i32 unwrap_ok push v3 2;
-    let s %Vec i32 unwrap_ok sort_quick_ret v4;
+    let s %Vec i32 unwrap_ok sort_quick v4;
     let b0 %bool match get &s 0:
         Option::Some x:
             eq x 1
@@ -102,4 +102,121 @@ fn main %impure fn void i32 \void:
     free s;
     let shown checks_print_report checks
     checks_exit_code shown
+```
+
+## 同じ値の大小関係と同値関係を利用者定義型の実装から選択する
+
+neplg2:test
+ret: 19
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/math" as *
+#import "core/field" as *
+#import "core/test" as *
+#import "core/traits/eq" as *
+#import "core/traits/ord" as *
+
+struct Priority:
+    rank %i32
+
+impl Ord for Priority:
+    fn lt %fn Priority fn Priority bool \a\b:
+        gt (get a "rank") (get b "rank")
+    fn le %fn Priority fn Priority bool \a\b:
+        ge (get a "rank") (get b "rank")
+
+impl Eq for Priority:
+    fn eq %fn Priority fn Priority bool \a\b:
+        eq (get a "rank") (get b "rank")
+
+fn before <.T: Ord> %fn .T fn .T bool \a\b:
+    a |> lt b
+
+fn different <.T: Eq> %fn .T fn .T bool \a\b:
+    ne a b
+
+fn main %fn void i32 \void:
+    assert lt 2 5
+    assert before 2 5
+    assert before (Priority 5) (Priority 2)
+    assert lt (Priority 5) (Priority 2)
+    assert le (Priority 5) (Priority 5)
+    assert gt (Priority 2) (Priority 5)
+    assert ge (Priority 2) (Priority 2)
+    assert eq (Priority 3) (Priority 3)
+    assert ne (Priority 3) (Priority 4)
+    assert different (Priority 2) (Priority 5)
+    let earlier %fn Priority fn Priority bool @lt
+    if earlier (Priority 5) (Priority 2) 19 0
+```
+
+## Eq と Ord の型引数を基本型の一方だけに固定しない
+
+neplg2:test
+ret: 7
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/traits/ord" as *
+#import "core/traits/eq" as *
+#import "core/test" as *
+#import "core/cast" as *
+
+fn main %fn void i32 \void:
+    let low %u8 cast 0
+    let high %u8 cast 255
+    assert lt false true
+    assert gt true false
+    assert lt low high
+    assert ge high high
+    assert ne low high
+    assert eq "AあB" "AあB"
+    assert ne "AあB" "AB"
+    if le 5 5 7 0
+```
+
+## 比較不能な値と同順位の値を区別する
+
+neplg2:test
+ret: 23
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/math" as math
+#import "core/traits/ord" as ord
+#import "core/test" as *
+
+fn ascending <.T: Ord> %fn .T fn .T bool \a\b:
+    ord::le a b
+
+fn descending <.T: Ord> %fn .T fn .T bool \a\b:
+    a |> ord::ge b
+
+fn main %fn void i32 \void:
+    let x math::reinterpret_i32_to_f32 0x7fc00000
+    let y math::promote_f32_to_f64 x
+    let n math::reinterpret_i32_to_f32 -2147483648
+    let p math::reinterpret_i32_to_f32 0
+    let z math::promote_f32_to_f64 p
+    assert math::not ord::lt x x
+    assert math::not ord::gt x x
+    assert math::not ord::le x x
+    assert math::not ord::ge x x
+    assert math::not ascending x p
+    assert math::not ascending p x
+    assert math::not descending x p
+    assert math::not descending p x
+    assert math::not ascending y z
+    assert math::not ascending z y
+    assert math::not descending y z
+    assert math::not descending z y
+    assert ascending n p
+    assert descending p n
+    assert ascending z z
+    assert descending z z
+    23
 ```

@@ -16,7 +16,6 @@
 #import "alloc/collections/vec/access/header" as *
 #import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
-#import "alloc/collections/vec/sort/common" as *
 
 //: sort_insertion: insertion sort で in-place 整列する
 //:
@@ -33,16 +32,16 @@
 //: [計算量/けいさんりょう]:
 //: - 平均 / 最悪 O(n^2)、ほぼ整列済みでは O(n) に近づきます。
 pub fn sort_insertion <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant<.T> v:
+    match vec_current_copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
-            let n %i32 len<.T> v
+            let n %i32 len v
             if:
                 le n 1
                 then Result::Ok unit
                 else:
-                    match data_mem_view<.T> v:
+                    match data_mem_view v:
                         VecDataView::Empty:
                             Result::Err StdErrorKind::InvalidOperation
                         VecDataView::Invalid _reason:
@@ -51,22 +50,21 @@ pub fn sort_insertion <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind
                             let mut i %i32 1
                             while lt i n:
                                 do:
-                                    let key %.T load<.T> add mem_ptr_addr data mul i size_of %.T;
+                                    let key %.T load add mem_ptr_addr data mul i size_of %.T;
                                     let mut j %i32 sub i 1;
 
-                                    let mut done %i32 0;
-                                    while eq done 0:
+                                    let mut searching true
+                                    while and searching (le 0 j):
                                         do:
-                                            if:
-                                                and le 0 j sort_lt<.T> key load<.T> add mem_ptr_addr data mul j size_of %.T
+                                            let x %.T load add mem_ptr_addr data mul j size_of %.T
+                                            if lt key x:
                                                 then:
-                                                    let x %.T load<.T> add mem_ptr_addr data mul j size_of %.T;
-                                                    let dst_shift %i32 add j 1
-                                                    store<.T> add mem_ptr_addr data mul dst_shift size_of %.T x;
-                                                    set j sub j 1;
-                                                else set done 1
+                                                    let dst_shift add j 1
+                                                    store add mem_ptr_addr data mul dst_shift size_of %.T x
+                                                    set j sub j 1
+                                                else set searching false
                                     let dst_final %i32 add j 1
-                                    store<.T> add mem_ptr_addr data mul dst_final size_of %.T key;
+                                    store add mem_ptr_addr data mul dst_final size_of %.T key;
                                     set i add i 1;
                             Result::Ok unit
 
@@ -76,25 +74,27 @@ pub fn sort_insertion <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind
 //: - 隣接要素を見ながら、逆順 pair を交換して左へ戻る単純な insertion 系 sort を提供します。
 //:
 //: [実装/じっそう]:
-//: - 現在位置が正しい順序なら右へ進み、逆順なら隣接交換して左へ 1 つ戻ります。
+//: - [隣接/りんせつ]する 2 [要素/ようそ]を[比較/ひかく]し、[逆順/ぎゃくじゅん]なら[交換/こうかん]する。
+//: - [先頭/せんとう]の 2 [要素/ようそ]を[交換/こうかん]した[直後/ちょくご]は[順序/じゅんじょ]が[確定/かくてい]するため、[次/つぎ]の[組/くみ]へ[進/すす]む。
+//: - [右側/みぎがわ]の[添字/そえじ]は 1 [以上/いじょう]に[保/たも]ち、[先頭/せんとう]の[要素/ようそ]を[越/こ]えて[左/ひだり]へ[移動/いどう]しない。
 //:
 //: [注意/ちゅうい]:
-//: - equal element は `sort_le` で通過するため stable です。
+//: - equal element は `le` で通過するため stable です。
 //: - metadata invariant が壊れている `Vec` は silent no-op にせず、`StdErrorKind::InvalidOperation` を返します。
 //:
 //: [計算量/けいさんりょう]:
 //: - 平均 / 最悪 O(n^2)
 pub fn sort_gnome <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant<.T> v:
+    match vec_current_copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
-            let n %i32 len<.T> v
+            let n %i32 len v
             if:
                 le n 1
                 then Result::Ok unit
                 else:
-                    match data_mem_view<.T> v:
+                    match data_mem_view v:
                         VecDataView::Empty:
                             Result::Err StdErrorKind::InvalidOperation
                         VecDataView::Invalid _reason:
@@ -103,15 +103,13 @@ pub fn sort_gnome <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
                             let mut i %i32 1;
                             while lt i n:
                                 do:
-                                    if:
-                                        or eq i 0 sort_le<.T> load<.T> add mem_ptr_addr data mul sub i 1 size_of %.T load<.T> add mem_ptr_addr data mul i size_of %.T
+                                    let j sub i 1
+                                    let a %.T load add mem_ptr_addr data mul i size_of %.T
+                                    let b %.T load add mem_ptr_addr data mul j size_of %.T
+                                    if le b a:
                                         then set i add i 1
                                         else:
-                                            let j %i32 sub i 1
-                                            let a %.T load<.T> add mem_ptr_addr data mul i size_of %.T
-                                            let b %.T load<.T> add mem_ptr_addr data mul j size_of %.T
-                                            store<.T> add mem_ptr_addr data mul i size_of %.T b;
-                                            store<.T> add mem_ptr_addr data mul j size_of %.T a;
-                                            set i sub i 1;
-                                    unit;
+                                            store add mem_ptr_addr data mul i size_of %.T b
+                                            store add mem_ptr_addr data mul j size_of %.T a
+                                            set i if eq j 0 2 j
                             Result::Ok unit

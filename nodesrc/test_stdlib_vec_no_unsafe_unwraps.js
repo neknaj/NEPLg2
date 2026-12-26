@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
+const { legacyTypeSyntaxView, stripNeplComments, fnTypePattern } = require('./source_policy/nepl_source_view');
 
 const repoRoot = path.resolve(__dirname, '..');
 const relPaths = [
@@ -54,7 +54,7 @@ const codeByPath = new Map();
 
 function readImplementation(relPath) {
     const src = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
-    return legacyTypeSyntaxView(src);
+    return relPath.includes('/vec/sort/') ? stripNeplComments(src) : legacyTypeSyntaxView(src);
 }
 
 function walkNeplFiles(dir, out = []) {
@@ -189,7 +189,7 @@ function docTestBlocks(source, marker) {
 }
 
 function assertVecConstructorRejectsPlainPayload(callee) {
-    const callPattern = new RegExp(`\\b${callee}<PlainPayload>`);
+    const callPattern = new RegExp(`%Vec\\s+PlainPayload\\s+unwrap_ok\\s+${callee}\\b`);
     assert.ok(
         vecStorageApiCompileFailBlocks.some((block) =>
             /diag_codes:\s*type\.trait_bound\.unsatisfied/.test(block)
@@ -553,11 +553,8 @@ for (const [name, section, neutral] of [
 }
 for (const [name, code] of [
     ['sort_quick', codeByPath.get('stdlib/alloc/collections/vec/sort/quick.nepl')],
-    ['sort_quick_ret', codeByPath.get('stdlib/alloc/collections/vec/sort/quick.nepl')],
     ['sort_heap', codeByPath.get('stdlib/alloc/collections/vec/sort/heap.nepl')],
-    ['sort_heap_ret', codeByPath.get('stdlib/alloc/collections/vec/sort/heap.nepl')],
     ['sort_merge', sortMergeApiCode],
-    ['sort_merge_ret', sortMergeApiCode],
     ['sort_insertion', codeByPath.get('stdlib/alloc/collections/vec/sort/simple/insertion.nepl')],
     ['sort_gnome', codeByPath.get('stdlib/alloc/collections/vec/sort/simple/insertion.nepl')],
     ['sort_selection', codeByPath.get('stdlib/alloc/collections/vec/sort/simple/selection.nepl')],
@@ -567,8 +564,8 @@ for (const [name, code] of [
     ['sort_comb', codeByPath.get('stdlib/alloc/collections/vec/sort/simple/gap.nepl')],
 ]) {
     const section = publicFunctionSection(code, name);
-    const invariantIdx = section.search(/vec_current_copy_invariant<\.T>/);
-    const rawIdx = section.search(/\b(?:data_mem_view|load|store|alloc_region)<\.T>|sort_\w+_range_data<\.T>/);
+    const invariantIdx = section.search(/\bvec_current_copy_invariant\s+v\b/);
+    const rawIdx = section.search(/\b(?:data_mem_view|load|store|alloc_region|sort_\w+_range_data)\b/);
     assert.notEqual(invariantIdx, -1, `${name} must prove Vec invariant before raw sort traversal`);
     assert.notEqual(rawIdx, -1, `${name} source-policy test must identify its raw traversal boundary`);
     assert(
@@ -630,12 +627,12 @@ for (const relPath of [
     assert.equal(fs.existsSync(path.join(repoRoot, relPath)), false, `${relPath} must not remain as a directly importable raw merge helper`);
 }
 assert.match(sortMergeApiCode, /fn\s+sort_merge_buffer_get\s+<\.T:\s*Copy>/, 'sort/merge/api.nepl must own private Copy-only scratch buffer loads');
-assert.match(sortMergeApiCode, /fn\s+sort_merge_buffer_set\s+<\.T:\s*Copy>\s+<\(MemPtr<\.T>,i32,\.T\)\*>unit>/, 'sort/merge/api.nepl must own private Copy-only scratch buffer stores as an impure write');
+assert.match(sortMergeApiCode, /fn\s+sort_merge_buffer_set\s+<\.T:\s*Copy>\s+%impure fn MemPtr \.T impure fn i32 impure fn \.T unit/, 'sort/merge/api.nepl must own private Copy-only scratch buffer stores as an impure write');
 for (const name of ['sort_merge_buffer_get', 'sort_merge_buffer_set', 'sort_merge_range_data']) {
     assert.doesNotMatch(sortMergeApiCode, new RegExp(`\\bpub\\s+fn\\s+${name}\\b`), `${name} must remain private to merge/api.nepl`);
 }
-assert.doesNotMatch(sortFamilyCode, /fn\s+sort_\w+\s+<\.T>\s+</, 'Vec sort raw load/store helpers must not be unconstrained over T');
-assert.doesNotMatch(sortFamilyCode, /fn\s+sort_\w+\s+<\.T:\s*Ord>\s+</, 'Vec sort algorithms must require Ord&Copy until non-Copy move/drop-aware sorting exists');
+assert.doesNotMatch(sortFamilyCode, /fn\s+sort_\w+\s+<\.T>\s+%/, 'Vec sort raw load/store helpers must not be unconstrained over T');
+assert.doesNotMatch(sortFamilyCode, /fn\s+sort_\w+\s+<\.T:\s*Ord>\s+%/, 'Vec sort algorithms must require Ord&Copy until non-Copy move/drop-aware sorting exists');
 assert.doesNotMatch(sortFamilyCode, /\bfn\s+sort_i32\b/, 'Vec sort must not expose the raw sort_i32 adapter through any sort module');
 for (const name of ['sort_get_unchecked', 'sort_set_unchecked', 'sort_get_unchecked_data', 'sort_set_unchecked_data', 'sort_swap_data', 'sort_swap', 'sort_slice_quick']) {
     assert.doesNotMatch(sortFamilyCode, new RegExp(`\\b(?:pub\\s+)?fn\\s+${name}\\b`), `${name} must not reappear as a shared/direct-importable raw sort helper`);
@@ -643,38 +640,36 @@ for (const name of ['sort_get_unchecked', 'sort_set_unchecked', 'sort_get_unchec
 for (const name of ['sort_quick_get_data', 'sort_quick_set_data', 'sort_quick_swap_data', 'sort_quick_partition_data', 'sort_quick_range_data', 'sort_heap_get_data', 'sort_heap_set_data', 'sort_heap_swap_data', 'sort_heap_sift_down_data']) {
     assert.doesNotMatch(sortFamilyCode, new RegExp(`\\bpub\\s+fn\\s+${name}\\b`), `${name} must remain private to the owning sort implementation file`);
 }
-for (const [name, signature] of [
-    ['sort_quick_set_data', /<\(MemPtr<\.T>,i32,\.T\)\*>unit>/],
-    ['sort_quick_swap_data', /<\(MemPtr<\.T>,i32,i32\)\*>unit>/],
-    ['sort_quick_partition_data', /<\(MemPtr<\.T>,i32,i32\)\*>i32>/],
-    ['sort_quick_range_data', /<\(MemPtr<\.T>,i32,i32\)\*>unit>/],
-    ['sort_quick', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
-    ['sort_quick_ret', /<\(Vec<\.T>\)\*>Result<Vec<\.T>,\s*VecSortError<\.T>>/],
-    ['sort', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
-    ['sort_heap_set_data', /<\(MemPtr<\.T>,i32,\.T\)\*>unit>/],
-    ['sort_heap_swap_data', /<\(MemPtr<\.T>,i32,i32\)\*>unit>/],
-    ['sort_heap_sift_down_data', /<\(MemPtr<\.T>,i32,i32\)\*>unit>/],
-    ['sort_heap', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
-    ['sort_heap_ret', /<\(Vec<\.T>\)\*>Result<Vec<\.T>,\s*VecSortError<\.T>>/],
-    ['sort_merge_buffer_set', /<\(MemPtr<\.T>,i32,\.T\)\*>unit>/],
-    ['sort_merge_range_data', /<\(MemPtr<\.T>,MemPtr<\.T>,i32,i32\)\*>unit>/],
-    ['sort_bubble', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
-    ['sort_cocktail', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
-    ['sort_shell', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
-    ['sort_comb', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
-    ['sort_insertion', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
-    ['sort_gnome', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
-    ['sort_selection', /<\(&Vec<\.T>\)\*>Result<unit,\s*StdErrorKind>/],
+const ptr = 'MemPtr .T';
+for (const [name, params, result] of [
+    ['sort_quick_set_data', [ptr, 'i32', '.T'], 'unit'],
+    ['sort_quick_swap_data', [ptr, 'i32', 'i32'], 'unit'],
+    ['sort_quick_range_data', [ptr, 'i32', 'i32'], 'unit'],
+    ['sort_heap_set_data', [ptr, 'i32', '.T'], 'unit'],
+    ['sort_heap_swap_data', [ptr, 'i32', 'i32'], 'unit'],
+    ['sort_heap_sift_down_data', [ptr, 'i32', 'i32'], 'unit'],
+    ['sort_merge_buffer_set', [ptr, 'i32', '.T'], 'unit'],
+    ['sort_merge_range_data', [ptr, ptr, 'i32', 'i32'], 'unit'],
+    ...['sort', 'sort_quick', 'sort_heap', 'sort_merge', 'sort_bubble', 'sort_cocktail', 'sort_shell',
+        'sort_comb', 'sort_insertion', 'sort_gnome', 'sort_selection']
+        .map(name => [name, ['&Vec .T'], 'Result unit StdErrorKind']),
 ]) {
-    assert.match(sortFamilyCode, new RegExp(`fn\\s+${name}\\s+[^\\n]*${signature.source}`), `${name} mutates Vec/raw storage and must carry an impure effect signature`);
+    const signature = fnTypePattern(params, result, { effect: 'impure' });
+    assert.match(sortFamilyCode, new RegExp(`fn\\s+${name}\\s+[^\\n]*${signature}`), `${name} must carry an impure effect signature`);
 }
-assert.match(sortMergeApiCode, /fn\s+sort_merge_range_data\s+<\.T:\s+Ord&Copy>\s+<\(MemPtr<\.T>,MemPtr<\.T>,i32,i32\)\*>unit>[\s\S]*sort_merge_buffer_set<\.T>[\s\S]*sort_merge_buffer_get<\.T>/, 'sort/merge/api.nepl must own private Copy-only impure range traversal and delegate scratch access');
-assert.match(sortMergeApiCode, /fn\s+sort_merge\s+<\.T:\s+Ord&Copy>[\s\S]*match\s+alloc_region<\.T>\s+n:[\s\S]*let\s+buf\s+<MemPtr<\.T>>\s+region_ptr\s+&buf_region[\s\S]*match\s+dealloc_region<\.T>\s+buf_region:[\s\S]*Result::Ok\s+_:[\s\S]*Result::Ok\s+unit[\s\S]*Result::Err\s+_:[\s\S]*Result::Err\s+StdErrorKind::InvalidOperation/, 'sort_merge must keep scratch ownership in RegionToken and report cleanup failure without unreachable');
-assert.match(sortMergeApiCode, /fn\s+sort_merge_ret\s+<\.T:\s+Ord&Copy>\s+<\(Vec<\.T>\)\*>Result<Vec<\.T>,\s*VecSortError<\.T>>>[\s\S]*let\s+n\s+<i32>\s+len<\.T>\s+&v[\s\S]*match\s+alloc_region<\.T>\s+n:[\s\S]*Result::Err\s+VecSortError<\.T>\s+v\s+StdErrorKind::OutOfMemory[\s\S]*let\s+buf\s+<MemPtr<\.T>>\s+region_ptr\s+&buf_region[\s\S]*match\s+dealloc_region<\.T>\s+buf_region:[\s\S]*Result::Ok\s+v[\s\S]*Result::Err\s+VecSortError<\.T>\s+v\s+StdErrorKind::InvalidOperation/, 'sort_merge_ret must return the consumed Vec owner on all error paths');
-assert.match(sortFamilyCode, /VecCopyInvariant::Invalid\s+_reason:\s+Result::Err\s+StdErrorKind::InvalidOperation/, 'borrowed Vec sort APIs must report malformed metadata instead of silently returning unit');
-assert.match(sortFamilyCode, /VecDataView::Invalid\s+_reason:\s+Result::Err\s+StdErrorKind::InvalidOperation/, 'borrowed Vec sort APIs must report invalid data views instead of silently returning unit');
-assert.match(sortFamilyCode, /VecCopyInvariant::Invalid\s+_reason:\s+Result::Err\s+VecSortError<\.T>\s+v\s+StdErrorKind::InvalidOperation/, 'owner-consuming Vec sort APIs must return the consumed Vec owner on malformed metadata');
-assert.match(sortFamilyCode, /VecDataView::Invalid\s+_reason:\s+Result::Err\s+VecSortError<\.T>\s+v\s+StdErrorKind::InvalidOperation/, 'owner-consuming Vec sort APIs must return the consumed Vec owner on invalid data views');
+for (const name of ['sort_quick', 'sort_heap', 'sort_merge']) {
+    const sections = sortFamilyCode.split(/(?=^(?:pub )?fn )/m).filter(section => section.startsWith(`pub fn ${name} `));
+    const borrowed = sections.find(section => section.includes('%impure fn &Vec .T Result unit StdErrorKind'));
+    const owned = sections.find(section => section.includes('%impure fn Vec .T Result Vec .T VecSortError .T'));
+    assert.ok(borrowed && owned, `${name} must provide both overloads`);
+    for (const invalid of ['VecCopyInvariant', 'VecDataView']) {
+        assert.match(borrowed, new RegExp(`${invalid}::Invalid\\s+_reason:\\s+Result::Err\\s+StdErrorKind::InvalidOperation`));
+    }
+    assert.match(owned, new RegExp(`match\\s+${name}\\s+&v:\\s+Result::Ok _:\\s+Result::Ok v\\s+Result::Err kind:\\s+Result::Err VecSortError v kind`),
+        `${name} must return the original Vec and preserve the cause of failure`);
+}
+assert.match(sortMergeApiCode, /fn\s+sort_merge_range_data\s+<\.T:\s+Ord&Copy>[\s\S]*sort_merge_buffer_set\b[\s\S]*sort_merge_buffer_get\b/, 'merge must use private scratch accessors');
+assert.match(sortMergeApiCode, /match %Result RegionToken \.T str alloc_region n:\s+Result::Err _e:\s+Result::Err StdErrorKind::OutOfMemory[\s\S]*let buf %MemPtr \.T region_ptr &buf_region[\s\S]*match dealloc_region buf_region:\s+Result::Ok _:\s+Result::Ok unit\s+Result::Err _:\s+Result::Err StdErrorKind::InvalidOperation/, 'sort_merge must report allocation and cleanup failure without losing the owner');
 assert.doesNotMatch(sortMergeApiCode, /#intrinsic\s+"unreachable"/, 'sort/merge/api.nepl must not use unreachable for scratch cleanup');
 
 console.log('vec unsafe unwrap regression passed');

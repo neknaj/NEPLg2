@@ -1,15 +1,11 @@
-//: sort: `Vec` の in-place sort algorithms
+//: `Vec` の[整列/せいれつ]と[順序/じゅんじょ]の[検査/けんさ]を[提供/ていきょう]する。`Ord` と `Copy` を[実装/じっそう]した[要素/ようそ]を[扱/あつか]う。
 //:
-//: [目的/もくてき]:
-//: - `Vec` based in-place sort algorithms を再 export する canonical facade です。
-//: - 比較・sortedness observer、教育用 simple sort、Lomuto quick sort、heap sort、merge sort を submodule に分けます。
-//: - raw `MemPtr` range traversal は各 sort implementation file と merge scratch boundary に閉じ、この facade からは公開しません。
-//:
-//: [注意/ちゅうい]:
-//: - 現行 sort family は raw `load` / `store` による swap と scratch buffer copy を使うため、`.T: Ord&Copy` に限定します。non-Copy payload の sort は `OwnedBuffer .T` と move/drop-aware algorithm が入るまで提供しません。
-//: - borrowed in-place sort は `Result unit StdErrorKind`、owner-consuming `*_ret` sort は `Result Vec .T VecSortError .T` を返します。invalid metadata を silent no-op として扱いません。
-//: - stable sort が必要なら `sort_merge` を使います。
-//: - heap sort は O(n log n)、追加領域 O(1) です。
+//: - `sort` は 3 [分割/ぶんかつ]の quick sort である。`sort_heap` は[最悪/さいあく] O(n log n)、[追加/ついか][領域/りょういき] O(1) の heap sort である。
+//: - [整列/せいれつ]には[全/すべ]ての[要素/ようそ]を[比較/ひかく]できる[順序/じゅんじょ]を[使用/しよう]する。NaN を[含/ふく]む[列/れつ]の[順序/じゅんじょ]は[保証/ほしょう]しない。
+//: - `MemPtr` による[直接/ちょくせつ][操作/そうさ]は[公開/こうかい]せず、`Vec` [内/ない]で[整列/せいれつ]する。
+//: - `sort &v` は `v` を[借用/しゃくよう]し、[結果/けっか]を `Result unit StdErrorKind` で[返/かえ]す。
+//: - `sort v` は `v` の[所有権/しょゆうけん]を[受/う]け[取/と]る。[成功/せいこう][時/じ]は `Vec`、[失敗/しっぱい][時/じ]は `VecSortError` から `Vec` を[取得/しゅとく]できる。
+//: - `sort_quick`、`sort_heap`、`sort_merge` にも[両方/りょうほう]の[形式/けいしき]がある。[安定/あんてい]な[整列/せいれつ]には `sort_merge` を[使用/しよう]する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -27,8 +23,8 @@
 //:         |> push 3 |> uwok
 //:         |> push 1 |> uwok
 //:         |> push 2 |> uwok
-//:     let sorted %Vec i32 unwrap_ok sort_quick_ret unsorted
-//:     let ok %bool sort_is_sorted &sorted
+//:     let sorted %Vec i32 unwrap_ok sort_quick unsorted
+//:     let ok %bool is_sorted &sorted
 //:     free sorted
 //:     if ok 0 1
 //: ```
@@ -50,8 +46,8 @@
 //:         |> push 3 |> uwok
 //:         |> push 2 |> uwok
 //:         |> push 1 |> uwok
-//:     let sorted %Vec i32 unwrap_ok sort_merge_ret unsorted
-//:     let ok %bool sort_is_sorted &sorted
+//:     let sorted %Vec i32 unwrap_ok sort_merge unsorted
+//:     let ok %bool is_sorted &sorted
 //:     free sorted
 //:     if ok 0 1
 //: ```
@@ -72,6 +68,8 @@
 //: impl Ord for NonCopyOrd:
 //:     fn lt %fn NonCopyOrd fn NonCopyOrd bool \a\b:
 //:         lt get a "value" get b "value"
+//:     fn le %fn NonCopyOrd fn NonCopyOrd bool \a\b:
+//:         le get a "value" get b "value"
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec NonCopyOrd vec_empty;
 //:     sort &v0;

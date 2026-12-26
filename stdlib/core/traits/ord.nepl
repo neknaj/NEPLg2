@@ -1,101 +1,87 @@
-//: ord: [順序比較/じゅんじょひかく] capability を[標準化/ひょうじゅんか]する trait [群/ぐん]
-//:
-//: [目的/もくてき]:
-//: - `Ord` trait を stdlib [側/がわ]で[定義/ていぎ]し、[整列/せいれつ]や[探索/たんさく]が[比較意味論/ひかくいみろん]を trait [経由/けいゆ]で[受/う]け[取/と]れるようにします。
-//: - `alloc/collections/vec/sort` のような[汎用/はんよう]アルゴリズムから、[型/かた]ごとの[比較/ひかく]を[切/き]り[離/はな]します。
-//:
-//: [注意/ちゅうい]:
-//: - `Ord` は strict less-than (`a < b`) を[最小/さいしょう] capability とします。
-//: - `<=`, `>`, `>=` はこの `lt` から[構成/こうせい]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - 各 impl に[依存/いぞん]します。ここで[提供/ていきょう]する[基本型/きほんがた] impl は O(1) です。
+//: # Ord
+//: [大小関係/だいしょうかんけい]を `Ord::lt` と `Ord::le` で[定義/ていぎ]し、[整列/せいれつ]と[二分探索/にぶんたんさく]に[使用/しよう]する。
+//: [総称/そうしょう][関数/かんすう]では `lt`、`le`、`gt`、`ge` が `Ord` の[実装/じっそう]を[参照/さんしょう]する。
+//: [各/かく][比較/ひかく]では[対応/たいおう]するメソッドを 1 [回/かい][呼/よ]び[出/だ]す。
 
 #indent 4
 
-#import "core/math" as *
-#import "core/cast" as *
-#import "core/traits/eq" as *
+#import "core/math" as math
 
-//: Ord: strict less-than を[与/あた]える capability
-//:
-//: [目的/もくてき]:
-//: - [要素型/ようそがた]に `a < b` を[与/あた]え、[整列/せいれつ]や[二分探索/にぶんたんさく]の[基礎/きそ]として[使/つか]えるようにします。
-//:
-//: [注意/ちゅうい]:
-//: - `lt` は strict less-than です。[等/ひと]しい[場合/ばあい]は `false` を[返/かえ]します。
-//: - [全順序/ぜんじゅんじょ]が[必要/ひつよう]な[文脈/ぶんみゃく]では、impl [側/がわ]が[推移律/すいいりつ]や[反対称性/はんたいしょうせい]を[満/み]たすようにしてください。
+//: `Ord::lt a b` は `a` が `b` より[小/ちい]さい[場合/ばあい]に[真/しん]を[返/かえ]す。
+//: [整列/せいれつ]と[探索/たんさく]には[推移律/すいいりつ]を[満/み]たす[順序/じゅんじょ]が[必要/ひつよう]である。
+//: `f32` と `f64` は NaN を[含/ふく]むと[全順序/ぜんじゅんじょ]を[構成/こうせい]しない。
 trait Ord:
     fn lt %fn Self fn Self bool \a\b:
         false
+    //: [同順位/どうじゅんい]の[値/あたい]は[真/しん]、[比較不能/ひかくふのう]な[値/あたい]は[偽/ぎ]とする。
+    fn le %fn Self fn Self bool \a\b:
+        false
 
-//: ord_lt: trait [経由/けいゆ]で strict less-than を[調/しら]べる
-//:
-//: [目的/もくてき]:
-//: - generic bound で `Ord` を[使/つか]う[共通入口/きょうつういりぐち]を[提供/ていきょう]します。
+//: `lt a b` は `Ord::lt` により `a < b` を[判定/はんてい]する。
 //:
 //: neplg2:test
 //: ```neplg2
 //:| #entry main
 //:| #target core
-//:| #import "core/test" as *
+//:| #no_prelude
 //:| #import "core/traits/ord" as *
-//:| #import "core/math" as *
-//:| fn main %impure fn void i32 \void:
-//:     assert ord_lt 2 3;
-//:     assert not ord_lt 3 3;
-//:     0
+//: fn main %fn void i32 \void:
+//:     if lt 2 3 (if ge 3 3 0 1) 1
 //: ```
-pub fn ord_lt <.T: Ord> %fn .T fn .T bool \a\b:
+pub fn lt <.T: Ord> %fn .T fn .T bool \a\b:
     Ord::lt a b
 
-//: ord_le: trait [経由/けいゆ]で `a <= b` を[構成/こうせい]する
-//:
-//: [実装/じっそう]:
-//: - `not (b < a)` として[求/もと]めます。
-pub fn ord_le <.T: Ord> %fn .T fn .T bool \a\b:
-    not Ord::lt b a
+//: `le a b` は `Ord::le` により `a <= b` を[判定/はんてい]する。
+//: [一方/いっぽう]が NaN のときは[偽/ぎ]を[返/かえ]す。
+pub fn le <.T: Ord> %fn .T fn .T bool \a\b:
+    Ord::le a b
 
-//: ord_gt: trait [経由/けいゆ]で `a > b` を[構成/こうせい]する
-//:
-//: [実装/じっそう]:
-//: - `b < a` として[求/もと]めます。
-pub fn ord_gt <.T: Ord> %fn .T fn .T bool \a\b:
+//: `gt a b` は[引数/ひきすう]を[交換/こうかん]し、`b < a` を[判定/はんてい]する。
+pub fn gt <.T: Ord> %fn .T fn .T bool \a\b:
     Ord::lt b a
 
-//: ord_ge: trait [経由/けいゆ]で `a >= b` を[構成/こうせい]する
-//:
-//: [実装/じっそう]:
-//: - `not (a < b)` として[求/もと]めます。
-pub fn ord_ge <.T: Ord> %fn .T fn .T bool \a\b:
-    not Ord::lt a b
+//: `ge a b` は[引数/ひきすう]を[交換/こうかん]し、`b <= a` を[判定/はんてい]する。
+pub fn ge <.T: Ord> %fn .T fn .T bool \a\b:
+    Ord::le b a
 
 impl Ord for i32:
     fn lt %fn i32 fn i32 bool \a\b:
-        lt a b
+        math::lt a b
+    fn le %fn i32 fn i32 bool \a\b:
+        math::le a b
 
 impl Ord for u8:
     fn lt %fn u8 fn u8 bool \a\b:
-        let ai %i32 cast a
-        let bi %i32 cast b
-        lt ai bi
+        math::lt_u a b
+    fn le %fn u8 fn u8 bool \a\b:
+        math::le_u a b
 
 impl Ord for i64:
     fn lt %fn i64 fn i64 bool \a\b:
-        lt a b
+        math::lt a b
+    fn le %fn i64 fn i64 bool \a\b:
+        math::le a b
 
 impl Ord for i128:
     fn lt %fn i128 fn i128 bool \a\b:
-        lt a b
+        math::lt a b
+    fn le %fn i128 fn i128 bool \a\b:
+        math::not math::lt b a
 
 impl Ord for f32:
     fn lt %fn f32 fn f32 bool \a\b:
-        lt a b
+        math::lt a b
+    fn le %fn f32 fn f32 bool \a\b:
+        math::le a b
 
 impl Ord for f64:
     fn lt %fn f64 fn f64 bool \a\b:
-        lt a b
+        math::lt a b
+    fn le %fn f64 fn f64 bool \a\b:
+        math::le a b
 
 impl Ord for bool:
     fn lt %fn bool fn bool bool \a\b:
-        and not a b
+        math::and (math::not a) b
+    fn le %fn bool fn bool bool \a\b:
+        math::or (math::not a) b

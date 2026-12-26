@@ -34,8 +34,8 @@
 //: ```
 pub fn new <.T: Copy> %impure fn void Result BTreeSet .T Diag \void:
     let cap %i32 8
-    match btreeset_alloc_storage<.T> cap:
+    match %Result BTreeSetStorage .T Diag allocate cap:
         Result::Err d:
             err d
         Result::Ok storage:
-            ok BTreeSet<.T> 0 cap storage
+            ok BTreeSet 0 cap storage

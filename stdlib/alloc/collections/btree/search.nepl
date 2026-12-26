@@ -1,0 +1,70 @@
+//: # 整列済み配列の二分探索
+//: `BTreeMap` と `BTreeSet` のキーを探索する。キーの同順位は `Ord` の比較から決定する。
+//: 既存のキーは互いに比較可能で、[推移律/すいいりつ]を満たす順序で整列していることを前提とする。
+
+#indent 4
+
+#import "alloc/collections/vec" as vec
+#import "core/math" as *
+#import "core/option" as *
+#import "core/traits/ord" as ord
+#import "core/traits/copy" as *
+#import "./slots" as slots
+
+//: 両方向で `<=` が成り立つ場合に限り、二つのキーを同順位とみなす。
+//: 一方が NaN の場合は偽を返す。比較でキーを再利用するため `Copy` を要求する。
+pub fn equivalent <.T: Ord&Copy> %fn .T fn .T bool \a\b:
+    if ord::le a b then ord::le b a else false
+
+//: 区間 `[low, high)` のうち、`key` より小さくない最初の位置を返す。全要素が小さい場合は `high` を返す。
+//: `0 <= low <= high` を前提とする。未使用の位置を検出した場合は、その位置で探索を停止する。
+//: 中央位置は左端に区間長の半分を加えて求める。計算量は O(log n)、追加領域は O(1) である。
+pub fn lower_bound <.T: Ord&Copy> %fn &Vec Option .T fn .T fn i32 fn i32 i32 \items\key\low\high:
+    let mut left low
+    let mut right high
+    while lt left right:
+        do:
+            let mid add left (div_s (sub right left) 2)
+            match slots::get items mid:
+                Option::Some saved:
+                    if ord::lt saved key:
+                        then set left add mid 1
+                        else set right mid
+                Option::None:
+                    set left mid
+                    set right mid
+    left
+
+//: 使用中の範囲 `[0, len0)` で指定位置のキーと `key` が同順位かを O(1) で判定する。
+//: 負の位置、範囲外、未使用の位置、比較不能な組合せでは偽を返す。
+pub fn is_at <.T: Ord&Copy> %fn &Vec Option .T fn i32 fn i32 fn .T bool \items\len0\idx\key:
+    if and (ge idx 0) (lt idx len0):
+        then:
+            match slots::get items idx:
+                Option::Some saved: equivalent saved key
+                Option::None: false
+        else false
+
+//: 挿入時の探索結果。既存のキーと新規のキーを区別し、比較不能なキーは更新前に拒否する。
+pub enum InsertionPoint:
+    Existing %i32
+    Vacant %i32
+    Unordered
+
+//: 空の配列でも、自身と比較できないキーは受理しない。
+//: 探索位置の直前は `key` より小さい。直後の要素とは、同順位か小さい場合に限って整列順を保持できる。
+//: 二分探索は一度だけ行い、計算量は O(log n)、追加領域は O(1) である。
+pub fn insertion_point <.T: Ord&Copy> %fn &Vec Option .T fn i32 fn .T InsertionPoint \items\len0\key:
+    if ord::le key key:
+        then:
+            let idx lower_bound items key 0 len0
+            if eq idx len0:
+                then InsertionPoint::Vacant idx
+                else:
+                    match slots::get items idx:
+                        Option::None: InsertionPoint::Unordered
+                        Option::Some saved:
+                            if ord::lt key saved:
+                                then InsertionPoint::Vacant idx
+                                else if equivalent saved key then InsertionPoint::Existing idx else InsertionPoint::Unordered
+        else InsertionPoint::Unordered

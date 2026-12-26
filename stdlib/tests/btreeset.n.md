@@ -15,23 +15,15 @@ stdout: "test_report name=\"btreeset_insert_and_len\" count=1 failed=0\nassertio
 #import "std/test" as *
 #import "core/result" as *
 
-fn must_set %impure fn Result BTreeSet i32 BTreeSetInsertError i32 BTreeSet i32 \r:
-    match r:
-        Result::Ok s:
-            s
-        Result::Err e:
-            let _d %Diag btreeset_insert_error_diag &e
-            btreeset_insert_error_owner e
-
 fn main %impure fn void i32 \void:
     let s0 %BTreeSet i32:
         unwrap_ok new
         |> insert 5
-        |> must_set
+        |> unwrap_ok
         |> insert 1
-        |> must_set
+        |> unwrap_ok
         |> insert 3
-        |> must_set
+        |> unwrap_ok
     let s0_len %i32 len &s0;
     free s0;
 
@@ -57,35 +49,27 @@ stdout: "test_report name=\"btreeset_insert_growth_boundary\" count=1 failed=0\n
 #import "std/test" as *
 #import "core/result" as *
 
-fn must_set %impure fn Result BTreeSet i32 BTreeSetInsertError i32 BTreeSet i32 \r:
-    match r:
-        Result::Ok s:
-            s
-        Result::Err e:
-            let _d %Diag btreeset_insert_error_diag &e
-            btreeset_insert_error_owner e
-
 fn main %impure fn void i32 \void:
     let s0 %BTreeSet i32:
         unwrap_ok new
         |> insert 0
-        |> must_set
+        |> unwrap_ok
         |> insert 1
-        |> must_set
+        |> unwrap_ok
         |> insert 2
-        |> must_set
+        |> unwrap_ok
         |> insert 3
-        |> must_set
+        |> unwrap_ok
         |> insert 4
-        |> must_set
+        |> unwrap_ok
         |> insert 5
-        |> must_set
+        |> unwrap_ok
         |> insert 6
-        |> must_set
+        |> unwrap_ok
         |> insert 7
-        |> must_set
+        |> unwrap_ok
         |> insert 8
-        |> must_set
+        |> unwrap_ok
     let s0_contains_8 %bool contains &s0 8;
     free s0;
 
@@ -112,30 +96,22 @@ stdout: "test_report name=\"btreeset_contains_and_remove\" count=3 failed=0\nass
 #import "core/result" as *
 #import "core/math" as *
 
-fn must_set %impure fn Result BTreeSet i32 BTreeSetInsertError i32 BTreeSet i32 \r:
-    match r:
-        Result::Ok s:
-            s
-        Result::Err e:
-            let _d %Diag btreeset_insert_error_diag &e
-            btreeset_insert_error_owner e
-
 fn main %impure fn void i32 \void:
     let s0 %BTreeSet i32:
         unwrap_ok new
         |> insert 5
-        |> must_set
+        |> unwrap_ok
         |> insert 1
-        |> must_set
+        |> unwrap_ok
     let s0_contains_1 %bool contains &s0 1;
     free s0;
 
     let s1 %BTreeSet i32:
         unwrap_ok new
         |> insert 5
-        |> must_set
+        |> unwrap_ok
         |> insert 1
-        |> must_set
+        |> unwrap_ok
         |> remove 1
     let s1_missing_1 %bool not contains &s1 1;
     free s1;
@@ -143,9 +119,9 @@ fn main %impure fn void i32 \void:
     let s2 %BTreeSet i32:
         unwrap_ok new
         |> insert 5
-        |> must_set
+        |> unwrap_ok
         |> insert 1
-        |> must_set
+        |> unwrap_ok
         |> remove 1
     let s2_len %i32 len &s2;
     free s2;
@@ -174,21 +150,13 @@ stdout: "test_report name=\"btreeset_duplicate_insert\" count=1 failed=0\nassert
 #import "std/test" as *
 #import "core/result" as *
 
-fn must_set %impure fn Result BTreeSet i32 BTreeSetInsertError i32 BTreeSet i32 \r:
-    match r:
-        Result::Ok s:
-            s
-        Result::Err e:
-            let _d %Diag btreeset_insert_error_diag &e
-            btreeset_insert_error_owner e
-
 fn main %impure fn void i32 \void:
     let s0 %BTreeSet i32:
         unwrap_ok new
         |> insert 3
-        |> must_set
+        |> unwrap_ok
         |> insert 3
-        |> must_set
+        |> unwrap_ok
     let s0_len %i32 len &s0;
     free s0;
 
@@ -214,21 +182,13 @@ stdout: "test_report name=\"btreeset_borrowed_reads_keep_owner\" count=2 failed=
 #import "std/test" as *
 #import "core/result" as *
 
-fn must_set %impure fn Result BTreeSet i32 BTreeSetInsertError i32 BTreeSet i32 \r:
-    match r:
-        Result::Ok s:
-            s
-        Result::Err e:
-            let _d %Diag btreeset_insert_error_diag &e
-            btreeset_insert_error_owner e
-
 fn main %impure fn void i32 \void:
     let s %BTreeSet i32:
         unwrap_ok new
         |> insert 2
-        |> must_set
+        |> unwrap_ok
         |> insert 1
-        |> must_set
+        |> unwrap_ok
     let s_len %i32 len &s;
     let s_contains_1 %bool contains &s 1;
     free s;

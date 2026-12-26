@@ -69,7 +69,7 @@ fn main %impure fn void i32 \void:
 - merge sort の[作業/さぎょう] buffer cleanup が trap せず、その[後/あと]の `Vec` [再確保/さいかくほ]が[正常/せいじょう]に[動作/どうさ]することを[確認/かくにん]します。
 
 [何/なに]を[確/たし]かめるか:
-- `sort_merge_ret`
+- `sort_merge`
 - scratch buffer cleanup
 - `free`
 
@@ -96,7 +96,7 @@ fn main %impure fn void i32 \void:
         |> push 2 |> uwok
         |> push 4 |> uwok
         |> push 1 |> uwok
-    let sorted %Vec i32 unwrap_ok sort_merge_ret unsorted;
+    let sorted %Vec i32 unwrap_ok sort_merge unsorted;
     let first_ok %bool match get &sorted 0:
         Option::Some v:
             eq v 1

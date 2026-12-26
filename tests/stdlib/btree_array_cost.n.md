@@ -16,21 +16,13 @@ neplg2:test
 #import "core/result" as *
 #import "core/math" as *
 
-fn must_map %impure fn Result BTreeMap i32 i32 BTreeMapInsertError i32 i32 BTreeMap i32 i32 \r:
-    match r:
-        Result::Ok m:
-            m
-        Result::Err e:
-            let _d %Diag btreemap_insert_error_diag &e
-            btreemap_insert_error_owner e
-
 fn build_desc_map %impure fn i32 BTreeMap i32 i32 \n:
     let mut m %BTreeMap i32 i32 unwrap_ok sorted_array_map_new;
     let mut i %i32 n;
     while gt i 0:
         do:
             let k %i32 sub i 1;
-            set m must_map sorted_array_map_insert m k mul k 10;
+            set m unwrap_ok sorted_array_map_insert m k mul k 10;
             set i sub i 1;
     m
 
@@ -54,21 +46,13 @@ neplg2:test
 #import "core/result" as *
 #import "core/math" as *
 
-fn must_map %impure fn Result BTreeMap i32 i32 BTreeMapInsertError i32 i32 BTreeMap i32 i32 \r:
-    match r:
-        Result::Ok m:
-            m
-        Result::Err e:
-            let _d %Diag btreemap_insert_error_diag &e
-            btreemap_insert_error_owner e
-
 fn build_desc_map %impure fn i32 BTreeMap i32 i32 \n:
     let mut m %BTreeMap i32 i32 unwrap_ok sorted_array_map_new;
     let mut i %i32 n;
     while gt i 0:
         do:
             let k %i32 sub i 1;
-            set m must_map sorted_array_map_insert m k mul k 10;
+            set m unwrap_ok sorted_array_map_insert m k mul k 10;
             set i sub i 1;
     m
 
@@ -93,21 +77,13 @@ neplg2:test
 #import "core/result" as *
 #import "core/math" as *
 
-fn must_map %impure fn Result BTreeMap i32 i32 BTreeMapInsertError i32 i32 BTreeMap i32 i32 \r:
-    match r:
-        Result::Ok m:
-            m
-        Result::Err e:
-            let _d %Diag btreemap_insert_error_diag &e
-            btreemap_insert_error_owner e
-
 fn build_desc_map %impure fn i32 BTreeMap i32 i32 \n:
     let mut m %BTreeMap i32 i32 unwrap_ok sorted_array_map_new;
     let mut i %i32 n;
     while gt i 0:
         do:
             let k %i32 sub i 1;
-            set m must_map sorted_array_map_insert m k mul k 10;
+            set m unwrap_ok sorted_array_map_insert m k mul k 10;
             set i sub i 1;
     m
 
@@ -135,21 +111,13 @@ neplg2:test
 #import "core/result" as *
 #import "core/math" as *
 
-fn must_set %impure fn Result BTreeSet i32 BTreeSetInsertError i32 BTreeSet i32 \r:
-    match r:
-        Result::Ok s:
-            s
-        Result::Err e:
-            let _d %Diag btreeset_insert_error_diag &e
-            btreeset_insert_error_owner e
-
 fn build_desc_set %impure fn i32 BTreeSet i32 \n:
     let mut s %BTreeSet i32 unwrap_ok sorted_array_set_new;
     let mut i %i32 n;
     while gt i 0:
         do:
             let k %i32 sub i 1;
-            set s must_set sorted_array_set_insert s k;
+            set s unwrap_ok sorted_array_set_insert s k;
             set i sub i 1;
     s
 
@@ -173,21 +141,13 @@ neplg2:test
 #import "core/result" as *
 #import "core/math" as *
 
-fn must_set %impure fn Result BTreeSet i32 BTreeSetInsertError i32 BTreeSet i32 \r:
-    match r:
-        Result::Ok s:
-            s
-        Result::Err e:
-            let _d %Diag btreeset_insert_error_diag &e
-            btreeset_insert_error_owner e
-
 fn build_desc_set %impure fn i32 BTreeSet i32 \n:
     let mut s %BTreeSet i32 unwrap_ok sorted_array_set_new;
     let mut i %i32 n;
     while gt i 0:
         do:
             let k %i32 sub i 1;
-            set s must_set sorted_array_set_insert s k;
+            set s unwrap_ok sorted_array_set_insert s k;
             set i sub i 1;
     s
 
@@ -211,21 +171,13 @@ neplg2:test
 #import "core/result" as *
 #import "core/math" as *
 
-fn must_set %impure fn Result BTreeSet i32 BTreeSetInsertError i32 BTreeSet i32 \r:
-    match r:
-        Result::Ok s:
-            s
-        Result::Err e:
-            let _d %Diag btreeset_insert_error_diag &e
-            btreeset_insert_error_owner e
-
 fn build_desc_set %impure fn i32 BTreeSet i32 \n:
     let mut s %BTreeSet i32 unwrap_ok sorted_array_set_new;
     let mut i %i32 n;
     while gt i 0:
         do:
             let k %i32 sub i 1;
-            set s must_set sorted_array_set_insert s k;
+            set s unwrap_ok sorted_array_set_insert s k;
             set i sub i 1;
     s
 

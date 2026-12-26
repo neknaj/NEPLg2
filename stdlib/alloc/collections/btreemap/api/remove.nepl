@@ -42,14 +42,14 @@ pub fn remove <.K: Ord&Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn .K BTr
     let len0 %i32 *field::get_ref &hm "len"
     let cap0 %i32 *field::get_ref &hm "cap"
     let storage %BTreeMapStorage .K .V field::get hm "storage"
-    let idx %i32 btreemap_lower_bound_storage<.K,.V> &storage key 0 len0
+    let idx %i32 lower_bound &storage key 0 len0
     if:
-        not btreemap_is_at_storage<.K,.V> &storage len0 idx key
-        then BTreeMap<.K,.V> len0 cap0 storage
+        not is_at &storage len0 idx key
+        then BTreeMap len0 cap0 storage
         else:
             let last %i32 sub len0 1
-            btreemap_shift_left_after_remove<.K,.V> &storage idx len0
-            BTreeMap<.K,.V> last cap0 storage
+            shift_left_after_remove &storage idx len0
+            BTreeMap last cap0 storage
 
 //: ## clear
 //: [全要素/ぜんようそ]を[削除/さくじょ]する
@@ -76,5 +76,5 @@ pub fn clear <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V BTreeMap .K .V \hm:
     let len0 %i32 *field::get_ref &hm "len"
     let cap0 %i32 *field::get_ref &hm "cap"
     let storage %BTreeMapStorage .K .V field::get hm "storage"
-    btreemap_clear_slots<.K,.V> &storage len0 0
-    BTreeMap<.K,.V> 0 cap0 storage
+    clear_slots &storage len0 0
+    BTreeMap 0 cap0 storage

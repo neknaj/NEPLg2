@@ -5,7 +5,7 @@
 //: - scratch buffer と range merge の raw `MemPtr` helper は `merge/api` file 内の private helper に閉じ、facade からは公開しません。
 //:
 //: [注意/ちゅうい]:
-//: - stable sort が必要な caller は `sort_merge` または `sort_merge_ret` を使います。
+//: - stable sort が必要な caller は `sort_merge` を使います。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -18,7 +18,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec i32 unwrap_ok new;
 //:     let v1 %Vec i32 uwok push v0 2;
-//:     let sorted %Vec i32 unwrap_ok sort_merge_ret v1;
+//:     let sorted %Vec i32 unwrap_ok sort_merge v1;
 //:     let ok %i32 len &sorted;
 //:     free sorted;
 //:     if eq ok 1 0 1

@@ -1,12 +1,7 @@
-//: simple: 小規模・教育用の in-place sort algorithms
+//: [小規模/しょうきぼ]な `Vec` の[整列/せいれつ]に[使用/しよう]するアルゴリズムを[公開/こうかい]する。
 //:
-//: [目的/もくてき]:
-//: - simple sort family の public import path を維持する facade です。
-//: - insertion 系、selection 系、隣接交換系、gap 系の submodule を再 export します。
-//:
-//: [注意/ちゅうい]:
-//: - 各 algorithm は `sort/common` の unchecked helper を使います。
-//: - caller は `sort/common` と同じく、`Vec` の要素が `.T: Copy` であることを前提にします。non-Copy payload の shallow move sort は提供しません。
+//: [各/かく][関数/かんすう]は `Ord` と `Copy` を[実装/じっそう]した[要素/ようそ]を[扱/あつか]い、`Vec` を[借用/しゃくよう]する。
+//: [使用/しよう][前/まえ]に[長/なが]さと[容量/ようりょう]を[検査/けんさ]し、[初期化/しょきか][済/ず]みの[範囲/はんい]で[要素/ようそ]を[移動/いどう]する。
 
 #indent 4
 

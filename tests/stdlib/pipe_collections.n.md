@@ -109,30 +109,22 @@ stdout: mlstr:
 #import "core/result" as *
 #import "core/field" as *
 
-fn must_map %impure fn Result BTreeMap i32 i32 BTreeMapInsertError i32 i32 BTreeMap i32 i32 \r:
-    match r:
-        Result::Ok m:
-            m
-        Result::Err e:
-            let _d %Diag btreemap_insert_error_diag &e
-            btreemap_insert_error_owner e
-
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
     let m0 %BTreeMap i32 i32:
         unwrap_ok new
         |> insert 3 30
-        |> must_map
+        |> unwrap_ok
         |> insert 1 10
-        |> must_map
+        |> unwrap_ok
     set checks checks_push checks check_eq_i32 2 len &m0;
     free m0;
     let m1 %BTreeMap i32 i32:
         unwrap_ok new
         |> insert 3 30
-        |> must_map
+        |> unwrap_ok
         |> insert 1 10
-        |> must_map
+        |> unwrap_ok
     match get &m1 3:
         Option::Some v:
             set checks checks_push checks check_eq_i32 30 v
@@ -142,9 +134,9 @@ fn main %impure fn void i32 \void:
     let m2 %BTreeMap i32 i32:
         unwrap_ok new
         |> insert 3 30
-        |> must_map
+        |> unwrap_ok
         |> insert 1 10
-        |> must_map
+        |> unwrap_ok
     set checks checks_push checks check contains &m2 1;
     free m2;
     let shown checks_print_report checks;
@@ -171,38 +163,30 @@ stdout: mlstr:
 #import "core/result" as *
 #import "core/math" as *
 
-fn must_set %impure fn Result BTreeSet i32 BTreeSetInsertError i32 BTreeSet i32 \r:
-    match r:
-        Result::Ok s:
-            s
-        Result::Err e:
-            let _d %Diag btreeset_insert_error_diag &e
-            btreeset_insert_error_owner e
-
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
     let s0 %BTreeSet i32:
         unwrap_ok new
         |> insert 5
-        |> must_set
+        |> unwrap_ok
         |> insert 2
-        |> must_set
+        |> unwrap_ok
     set checks checks_push checks check contains &s0 5;
     free s0;
     let s1 %BTreeSet i32:
         unwrap_ok new
         |> insert 5
-        |> must_set
+        |> unwrap_ok
         |> insert 2
-        |> must_set
+        |> unwrap_ok
     set checks checks_push checks check_eq_i32 2 len &s1;
     free s1;
     let s2 %BTreeSet i32:
         unwrap_ok new
         |> insert 5
-        |> must_set
+        |> unwrap_ok
         |> insert 2
-        |> must_set
+        |> unwrap_ok
         |> remove 5
     set checks checks_push checks check not contains &s2 5;
     free s2;

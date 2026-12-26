@@ -26,7 +26,7 @@ function cases(legacy: boolean) {
             "let mut i %i32 0", "let mut sum %i32 0", "while lt i 100000:",
             "    do:", "        set sum add sum i", "        set i add i 1", "sum",
         ].join("\n"), 4999950000 | 0),
-        eq: program(["core/traits/eq"], "if eq_by_trait 7 7 1 0", 1),
+        eq: program(["core/traits/eq"], "if eq 7 7 1 0", 1),
         slice: program(["alloc/string"], 'len str_slice "' + text + '" 1 4', 3),
         json: program(["alloc/encoding/json/escape"], escape + " " + JSON.stringify(ascii),
             JSON.stringify(ascii).slice(1, -1)),

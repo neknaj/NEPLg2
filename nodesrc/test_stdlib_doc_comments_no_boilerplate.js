@@ -63,11 +63,11 @@ const requiredTopics = {
         /暗号用途.*DoS/,
     ],
     'stdlib/alloc/collections/vec/sort.nepl': [
-        /`Vec`.*in-place/,
-        /Lomuto quick sort/,
-        /stable sort.*sort_merge/,
-        /heap sort.*O\(n log n\).*O\(1\)/,
-        /MemPtr.*公開しません/,
+        /`Vec`.*(?:整列|せいれつ)/,
+        /3 .*分割.*quick sort/,
+        /安定.*`sort_merge`/,
+        /`sort_heap`.*O\(n log n\).*O\(1\)/,
+        /`MemPtr`.*公開.*せず/,
     ],
 };
 

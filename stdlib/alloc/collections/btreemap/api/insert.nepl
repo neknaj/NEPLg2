@@ -1,9 +1,5 @@
-//: # btreemap/api/insert
-//: `BTreeMap` の挿入・更新 API
-//:
-//: ### [目的/もくてき]
-//: - grow が必要な準備処理と、容量確保済み storage への lower_bound / shift / store を所有します。
-//: - grow failure は owner [返却/へんきゃく]つき `BTreeMapInsertError` として返します。
+//: # BTreeMap への挿入
+//: キーの順序を検査し、新しい位置が必要な場合に限って配列を拡張する。
 
 #indent 4
 
@@ -16,46 +12,24 @@
 #import "../types" as *
 #import "../storage" as *
 #import "../search" as *
-#import "core/field" as *
 #import "core/math" as *
 
-//: ## btreemap_insert_ready
-//: [容量/ようりょう]が[足/た]りている `BTreeMap` に key/value を[挿入/そうにゅう]または[更新/こうしん]する
-//:
-//: ### [目的/もくてき]
-//: - public `insert` が grow の[成功/せいこう]を[確認/かくにん]したあと、実際の lower_bound / shift / store を[一箇所/いっかしょ]で[行/おこな]います。
-//: - grow [失敗/しっぱい]を `unwrap_ok` で trap にしないため、確保を伴う[準備/じゅんび]と確保後の[挿入/そうにゅう]を[分離/ぶんり]します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - lower_bound は O(log n)、挿入時の shift は O(n) です。
-pub fn btreemap_insert_ready <.K: Ord&Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn .K impure fn .V BTreeMap .K .V \hm1\key\value:
-    let len0 %i32 *field::get_ref &hm1 "len"
-    let cap0 %i32 *field::get_ref &hm1 "cap"
-    let storage %BTreeMapStorage .K .V field::get hm1 "storage"
-    let idx %i32 btreemap_lower_bound_storage<.K,.V> &storage key 0 len0
-    if:
-        btreemap_is_at_storage<.K,.V> &storage len0 idx key
-        then:
-            btreemap_store_value_slot<.K,.V> &storage idx some value
-            BTreeMap<.K,.V> len0 cap0 storage
-        else:
-            btreemap_shift_right<.K,.V> &storage idx len0
-            btreemap_store_key_slot<.K,.V> &storage idx some key
-            btreemap_store_value_slot<.K,.V> &storage idx some value
-            BTreeMap<.K,.V> add len0 1 cap0 storage
+//: 空きがある配列で、探索済みの位置以降を末尾から一つずつ移動する。
+//: `0 <= idx <= len < cap` を前提とし、移動回数は `len - idx` である。
+fn insert_vacant <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn i32 impure fn .K impure fn .V BTreeMap .K .V \owner\idx\key\value:
+    let len0 *field::get_ref &owner "len"
+    let cap *field::get_ref &owner "cap"
+    let storage field::get owner "storage"
+    shift_right &storage idx len0
+    store_key &storage idx some key
+    store_value &storage idx some value
+    BTreeMap (add len0 1) cap storage
 
-//: ## insert
-//: key/value を[挿入/そうにゅう]または[更新/こうしん]する
-//:
-//: ### [実装/じっそう]
-//: - 現在の[容量/ようりょう]が[満杯/まんぱい]なら `btreemap_grow` を[実行/じっこう]し、`Result::Err` は owner [返却/へんきゃく]つきでそのまま[返/かえ]します。
-//: - 確保に[成功/せいこう]した map、または元から[余裕/よゆう]のある map だけを `btreemap_insert_ready` に[渡/わた]します。
-//:
-//: ### [失敗/しっぱい]
-//: - grow 用 key/value buffer の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は `BTreeMapInsertError` に元の map owner と `Diag::OutOfMemory` を[入/い]れて[返/かえ]し、trap しません。
-//:
-//: ### [計算量/けいさんりょう]
-//: - 通常は O(n)、grow が[起/お]きる[回/かい]は既存要素の copy を含め O(n) です。
+//: 既存のキーと同順位なら値だけを更新する。
+//: 必要な容量が表現できない場合は `CapacityExceeded`、確保失敗時は `OutOfMemory` を返す。
+//: 自身または挿入位置のキーと比較できない場合は `InvalidOperation` を返す。
+//: 失敗時は `BTreeMapInsertError` が元の所有者と診断を保持する。
+//: 既存のキーは O(log n) で処理し、新しいキーの挿入は最悪 O(n) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -76,17 +50,19 @@ pub fn btreemap_insert_ready <.K: Ord&Copy,.V: Copy> %impure fn BTreeMap .K .V i
 //:     if ok 1 0
 //: ```
 pub fn insert <.K: Ord&Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn .K impure fn .V Result BTreeMap .K .V BTreeMapInsertError .K .V \hm\key\value:
-    let len_init %i32 *field::get_ref &hm "len"
-    let cap_init %i32 *field::get_ref &hm "cap"
-    if:
-        eq len_init cap_init
-        then:
-            match btreemap_grow<.K,.V> hm:
-                Result::Ok hm1:
-                    let next %BTreeMap .K .V btreemap_insert_ready<.K,.V> hm1 key value
-                    Result::Ok next
-                Result::Err e:
-                    Result::Err e
-        else:
-            let next %BTreeMap .K .V btreemap_insert_ready<.K,.V> hm key value
-            Result::Ok next
+    let len0 *field::get_ref &hm "len"
+    let storage field::get_ref &hm "storage"
+    match insertion_point (key_slots storage) len0 key:
+        InsertionPoint::Unordered:
+            let error diag_error StdErrorKind::InvalidOperation "BTreeMap requires an ordered key. Use a key that can be compared with itself and the stored keys."
+            Result::Err BTreeMapInsertError hm error
+        InsertionPoint::Existing idx:
+            store_value storage idx some value
+            Result::Ok hm
+        InsertionPoint::Vacant idx:
+            if eq len0 (*field::get_ref &hm "cap"):
+                then:
+                    match grow hm:
+                        Result::Err e: Result::Err e
+                        Result::Ok grown: Result::Ok insert_vacant grown idx key value
+                else Result::Ok insert_vacant hm idx key value

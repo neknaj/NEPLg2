@@ -34,8 +34,8 @@
 //: ```
 pub fn new <.K: Copy,.V: Copy> %impure fn void Result BTreeMap .K .V Diag \void:
     let cap %i32 8
-    match btreemap_alloc_storage<.K,.V> cap:
+    match %Result BTreeMapStorage .K .V Diag allocate cap:
         Result::Err d:
             err d
         Result::Ok storage:
-            ok BTreeMap<.K,.V> 0 cap storage
+            ok BTreeMap 0 cap storage

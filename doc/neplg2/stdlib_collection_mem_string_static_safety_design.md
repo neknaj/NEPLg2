@@ -28,11 +28,56 @@
 | `alloc/collections/Vec` | `Vec<T>` は public facade として `buffer: OwnedBuffer<T>` だけを保持する。`OwnedBuffer<T>` が `len/initialized_len/cap/storage` を持ち、`VecStorage<T>::Empty/Owned(RegionToken<T>)` で storage state と free obligation owner を同じ enum に束ねる。`len` は public API の live length、`initialized_len` は drop / move state の対象になる initialized prefix である。現行 Copy-only API では両者を同じ値に保つが、field は分離済みなので後続の moved slot / drop traversal が接続できる。型定義は `vec/types`、storage allocation/free は `vec/storage`、borrowed observer は `vec/access`、owner-consuming transform は `vec/transform`、borrowed query は `vec/query`、mutation/cleanup は `vec/mutation` が所有する。raw load/store は `vec/raw` のような直接 import 可能な helper module に置かず、len・initialized_len・storage variant・capacity を検査する操作の同じ source file 内に閉じる。allocation constructor、typed data view observer、raw element operation、`push` / `pop` / `sort` / `clear` / `free` / `vec_free_storage` は、raw storage identity / raw copy / storage-only cleanup / raw swap に依存するため `.T: Copy` に限定済み。`data_mem_view<T>(&Vec<T>) -> VecDataView<T>` は `Empty | Data(MemPtr<T>) | Invalid(VecCopyInvariantInvalid)` を返し、`MemPtr<T>` は `VecDataView::Data` payload としてだけ raw boundary に渡す。 | 改善済みの過渡。collection facade と backing storage owner の責務分離は入った。`MemPtr` owner field、split `RegionToken<T>` field、`Vec<T>` 直下の `len/initialized_len/cap/storage` は消え、`Empty` と allocated token の相関は型で表せる。public `vec/raw` bypass も削除済み。ただし `RegionToken<T>` が forgeable である点と、non-Copy payload collection の owner-preserving update / move-out / drop traversal は moved slot / initialized cell state まで残る。 | `OwnedBuffer<T>` の `initialized_len` に moved slot / drop traversal を接続し、read/copy/move/drop/free を分離する。 |
 | `Stack` / `Queue` / `Deque` / `RingBuffer` / `BinaryHeap` | raw header は廃止済みで、`len/cap/head/items: Vec<Option<T>>` 系へ移行済み。live/inactive slot は `Some` / `None` で表す。`Stack` / `Queue` / `Deque` / `RingBuffer` / `BinaryHeap` の pop は、更新後 owner と item を同時に返す owner-preserving result を持つ。`Deque.push_front` / `push_back` と `BinaryHeap.push` の grow failure も専用 error payload に元 owner と `Diag` を入れて返す。 | 良い方向。ただし現行 `Vec` は `OwnedBuffer<T>` facade へ移った段階で、compiler-issued owner token と initialized prefix / moved slot / drop traversal は未完である。 | `OwnedBuffer<T>` の initialized cell state 実装後、`Vec<Option<T>>` 依存を新 buffer model に移す。 |
 | `HashMap` / `HashSet` | `BucketState` enum と typed bucket storage を導入済み。key/value/key-only storage は `Vec<Option<...>>` で初期化状態を表す。 | 良い方向。Copy payload 前提では Resource IR が storage owner と initialized slot を追いやすい。 | source policy で raw header / numeric sentinel への退行を防ぎ、非 Copy payload は別設計で扱う。 |
-| `BTreeMap` / `BTreeSet` | sorted-array typed storage を使い、key/value slot は `Vec<Option<T>>` で表す。`key_eq` は by-value `ord_lt` を 2 回呼ぶため `.K: Ord&Copy` / `.T: Ord&Copy` に限定済み。`insert` / grow failure は `BTreeMapInsertError` / `BTreeSetInsertError` に元 owner と `Diag` を入れて返す。 | 良い方向。raw header はなく、non-Copy key の二重消費入口と grow failure で owner を隠す入口を閉じた。ただし名称通りの木構造ではなく小規模 ordered table である。 | borrowed comparison と non-Copy key/value の owner-preserving update は `OwnedBuffer<T>` と initialized cell state が入った後に別 API として設計する。 |
+| `BTreeMap` / `BTreeSet` | キーを整列済みの配列に格納し、[共通の二分探索](../../stdlib/alloc/collections/btree/search.nepl)を用いる。`equivalent` は両方向の `le` で同順位を判定する。キーの型には `Ord&Copy` を要求する。 | 比較不能なキーの挿入や領域の拡張に失敗したときは、`BTreeMapInsertError` または `BTreeSetInsertError` に元のコレクションと `Diag` を格納して返す。 | `Copy` を実装しないキーと値に対し、借用による比較と所有権を保持する更新を設計する。 |
 | bitset 系 collection | `BitSet` / `AdjacencyMatrix` / BloomFilter / CountingBloomFilter は `Vec<u8>` storage へ移行済み。 | 良い方向。byte collection 固有の raw owner field は解消済み。 | `Vec` の基礎 owner model を `OwnedBuffer` へ移行し、byte collection もそれに追従する。 |
 | `List` | raw node chain を廃止し、`items: Vec<T>` storage へ移行済み。論理先頭は `Vec` 末尾で、`tail` は `Vec.pop` により owner を返す。`cons` / `push` の grow failure は `ListPushError<T>`、`map` / `filter` の transform failure は `ListTransformError<T>` に入力 owner を戻す。 | 良い方向。raw node owner と bare `Diag` failure に owner を隠す入口は解消したが、Copy payload 前提と `Vec` 基礎 owner model の制約は残る。 | `OwnedBuffer<T>` 化後に borrowed observer と non-Copy payload contract を追加する。 |
 | Rust Resource IR | `CellState` / `OwnerState` / `BorrowState` / `StorageOrigin` があり、raw memory op、aggregate projection、enum payload、branch merge を追跡している。 | 方向は正しい。現状は stdlib の曖昧な所有権表現を補うための alias 処理が多い。 | stdlib 側の owner wrapper 化に合わせ、特例的 alias summary を減らす。 |
 | self-host stdlib 利用 | ByteBuf / builders / Copy-only Vec / typed slot collection は使えるが、non-Copy payload collection や fallible update は危険。 | 制限付き開始は可能。ただし ResourceIR / typecheck 実装で raw collection discipline を増やしてはいけない。 | token stream / diagnostics / symbol table は安全 subset か専用 typed collection を使う。 |
+
+## `Vec` の整列と所有権
+
+[`sort`、`sort_quick`、`sort_heap`、`sort_merge`](../../stdlib/alloc/collections/vec/sort.nepl) は、引数の型から借用と所有権の移動を区別する。所有権の移動を示す接尾辞 `_ret` は廃止した。両形式とも同じ格納領域の要素を並べ替えるため、呼び出しには `impure` が必要である。
+
+| 呼び出し | 戻り値の型 | 呼び出し後の所有権 |
+|---|---|---|
+| `sort &v` | `Result unit StdErrorKind` | 成否にかかわらず呼び出し元が `v` を保持する。 |
+| `sort v` | `Result Vec .T VecSortError .T` | 成功時は `Ok` の値、失敗時は `Err` の `VecSortError` が `Vec` を所有する。 |
+
+`v |> sort` は `sort v` と同じく `v` を移動する。失敗時には [`vec_sort_error_kind &e`](../../stdlib/alloc/collections/vec/types.nepl) で原因を確認し、`vec_sort_error_vec e` で `Vec` を取得できる。`vec_sort_error_with e callback` は `Vec` と `StdErrorKind` を同時にコールバックへ渡す。失敗時も所有権を回収できるが、要素の順序は呼び出し前と異なる場合がある。例えばマージソートでは、整列後に作業領域の解放に失敗しても `Err` を返す。
+
+### 順序の条件
+
+要素型には `Ord&Copy` を要求する。`Ord` で比較し、`Copy` で比較や交換に使う要素を複製する。入力中の任意の 2 要素が比較可能であり、`le` が推移律を満たし、`lt a b` が「`le a b` が真かつ `le b a` が偽」と一致することを前提とする。比較不能な値を含む入力では整列順を保証しない。特に、浮動小数点数を整列するときは [NaN の扱い](numeric_semantics.md)を事前に定める必要がある。
+
+[`is_sorted &v`](../../stdlib/alloc/collections/vec/sort/common.nepl) は各隣接対 `a`、`b` について `le a b` を検査する。要素数が 0 または 1 のときは真を返す。比較不能な隣接対があるときは偽を返す。要素数 n が 1 以上のとき、比較回数は最大 n − 1 回である。追加領域は O(1) である。
+
+[`BTreeMap` と `BTreeSet` の挿入](../../tests/stdlib/btree_order.n.md)では、キーが自身と比較できることを空のコレクションでも検査する。NaN の挿入には `StdErrorKind::InvalidOperation` を返し、既存のキーや値を保持する。
+
+### 整列方法の選択
+
+比較と要素の複製をそれぞれ O(1) とすると、主な整列方法の計算量は次のとおりである。
+
+| 関数 | 時間計算量 | 追加領域 | 同順位の要素の相対順序 |
+|---|---|---|---|
+| [`sort`、`sort_quick`](../../stdlib/alloc/collections/vec/sort/quick.nepl) | 単調列 O(n)、平均 O(n log n)、最悪 O(n²) | O(log n) | 保証なし |
+| [`sort_heap`](../../stdlib/alloc/collections/vec/sort/heap.nepl) | 最悪 O(n log n) | O(1) | 保証なし |
+| [`sort_merge`](../../stdlib/alloc/collections/vec/sort/merge/api.nepl) | 最悪 O(n log n) | O(n) | 保持する |
+
+クイックソートは、n が 2 以上なら最初に入力の両端を比較して昇順と降順のいずれを検査するかを決め、隣接対を順に調べる。単調非減少ならそのまま返し、単調非増加なら反転する。全要素が同順位の場合も含め、単調列に対する比較回数は n が 0 または 1 なら 0 回、それ以外は最大 n 回である。
+
+単調性が成立しない場合は、区間中央の要素を基準に、小さい要素、同順位の要素、大きい要素の 3 区間に分割する。同順位の区間は整列済みとして除外し、残る 2 区間のうち短い側を再帰で、長い側を反復で処理する。分割が偏っても再帰の対象は元の区間の半分以下になる。
+
+マージソートは両区間の先頭が同順位のときに左側の要素を先に選択する。
+
+### 添字の計算
+
+`i32` の範囲に収まる添字から、途中の計算でも範囲を超えずに次の位置を求める。
+
+- クイックソートとマージソートでは、半開区間 [l, r) の中央を l + ⌊(r − l) / 2⌋ で求める。両端の和が `i32` の上限を超える場合にも使用できる。
+- ヒープソートでは、要素数が n のヒープのうち、添字 i が ⌊n / 2⌋ 未満の節点だけが子を持つ。この条件を確認してから左の子の添字 2i + 1 を求める。
+- [コムソート](../../stdlib/alloc/collections/vec/sort/simple/gap.nepl)では、現在の間隔 g を 13 で割った商 q と余り r から ⌊10g / 13⌋ = 10q + ⌊10r / 13⌋ を求める。次の間隔の最小値は 1 とする。
+
+[標準ライブラリのテスト](../../tests/stdlib/sort.n.md)では借用、所有権の移動、パイプ、関数値の選択、比較不能な隣接対を検査する。[Wasm の実行テスト](../../nodesrc/test_vec_sort.cts)では、同順位の要素を識別する番号を付けて相対順序を検査する。
 
 ## 2026-05-20 Vec raw access invariant 追記
 
@@ -366,8 +411,8 @@ Resource IR / typecheck / match check は次を必須にする。
 - `kpsearch` の lower/upper bound / unique 内部 raw helper は private とし、公開面は `Vec<i32>` owner wrapper だけに揃えた。ordinary source の利用例は raw buffer 構築ではなく `Vec<i32>` による doctest で表す。
 - `vec_storage_mem_ptr<T>(VecStorageState, &RegionToken<T>)` は public helper として残さず削除した。storage state から data view への projection は `data_mem_view<T>(&Vec<T>)` が直接 match して所有し、結果を `VecDataView<T>` の enum branch として返す。
 - `VecStorageState` と split `region: RegionToken<T>` field は廃止し、`VecStorage<T>::Empty | Owned(RegionToken<T>)` へ移行した。`vec_free_storage<T>` は owner-carrying enum を消費し、`Empty` branch では free obligation が存在しないこと、`Owned` branch では `RegionToken<T>` を消費することを source type と `match` で証明する。borrowed observer は `&VecStorage<T>` match により payload を参照として束縛し、owner token を move/copy しない。
-- `Vec` の in-place sort family は storage を書き換える API なので、raw write helper、quick / heap / simple sort、raw slice sort adapter、owner-returning sort wrapper、default `sort` を impure `*>` signature へ揃えた。observer の `sort_is_sorted` と比較 helper は pure のまま残し、effect contract でも観察と破壊的更新を分離する。
-- `alloc/collections/vec/sort` root facade は raw `MemPtr` helper と raw slice adapter を再公開しない。さらに direct-importable な `sort/raw/*` helper module、`sort/merge/buffer`、`sort/merge/range` も残さず、raw traversal は `sort_quick` / `sort_heap` / simple sort / `merge/api` など、len・storage view・scratch owner を扱う検査済み implementation file 内の private boundary に閉じる。ordinary caller は `Vec` の sort API と `sort_is_sorted` observer だけを使う。
+- `Vec` の整列は要素を書き換えるため `impure` とする。`is_sorted` と比較関数は `pure` とする。
+- `alloc/collections/vec/sort` が公開するのは `Vec` の整列関数と `is_sorted` である。`MemPtr` による要素の読み書きは、長さ、格納領域、作業領域の所有権を検査する各実装ファイルの非公開関数に限定する。
 - root `alloc/collections/vec` facade は unchecked raw element helper を再公開しないだけでなく、`alloc/collections/vec/raw` という直接 import 可能な bypass module 自体を残さない。Copy element の raw load/store は、`get`/`push`/`replace`/`pop`/`map`/`filter`/`prefix` など、len・storage variant・capacity を検査する public 操作と同じ source file 内に置き、検査条件と raw operation を分離しない。
 - `RegionToken<T>` の realloc は `core/mem/pointer/region.nepl` の `realloc_region_bytes_keep<T>` へ集約した。`Vec` / `ByteBuilder` は token の `ptr` / `size` を直接分解して `realloc_ptr` を呼ばず、成功時は新 owner、失敗時は旧 owner を `RegionReallocError<T>` 経由で受け取る。Resource IR owner checker は `region_ptr(&region)` から得た非所有 `MemPtr` の raw-address alias を集約値コピー越しに保持するため、`realloc_region_bytes_keep` の Ok / Err 両 payload が free obligation owner を返すことを compiler 側で証明する。
 - `Vec.push` の grow capacity は `vec_next_capacity<T>` で `.T` の element size と allocator payload 上限から証明してから決定する。unchecked `cap * 2` は push hot path から外し、上限超過は `CapacityExceeded` として `VecPushError` に元 `Vec` owner を戻す。

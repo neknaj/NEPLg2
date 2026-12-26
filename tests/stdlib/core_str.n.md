@@ -18,9 +18,9 @@ fn main %fn void i32 \void:
     let s "a\x00あいう"
     assert eq 11 len s
     assert eq s "a\x00あいう"
-    assert eq_by_trait s "a\x00あいう"
+    assert Eq::eq s "a\x00あいう"
     assert eq 11 (s |> len)
-    assert eq_by_trait 11 len s
+    assert Eq::eq 11 len s
     assert not eq s "a\x00あいえ"
     assert not eq s "a"
     assert not eq "é" "é"
@@ -30,6 +30,12 @@ fn main %fn void i32 \void:
     assert is_none byte_at s -1
     assert is_none byte_at s len s
     assert is_none byte_at s 2147483647
+    assert eq 0 byte_at_or s 1 -1
+    assert eq 129 (s |> byte_at_or 3 256)
+    assert eq 256 byte_at_or s (len s) 256
+    assert eq 77 byte_at_or "" 0 77
+    assert eq -1 byte_at_or s 2147483647 -1
+    assert eq 256 byte_at_or s -2147483648 256
     len s
 ```
 
@@ -131,11 +137,11 @@ fn main %fn void i32 \void:
     assert not ne false false
     assert not eq true false
     assert not eq false true
-    assert eq_by_trait true true
-    assert ne_by_trait false true
+    assert Eq::eq true true
+    assert not Eq::eq false true
     assert eq true (false |> ne true)
     assert ne "あ" "い"
     assert not ne "あ" "あ"
-    assert ne_by_trait "a\x00" "a"
+    assert not Eq::eq "a\x00" "a"
     if ("a" |> eq "a") then 1 else 0
 ```

@@ -3,52 +3,31 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
+const { implementation } = require('./source_policy/btree_contract');
 
 const repoRoot = path.resolve(__dirname, '..');
-const mapRootSrc = fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/collections/btreemap.nepl'), 'utf8');
-const mapApiSrc = fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/collections/btreemap/api.nepl'), 'utf8');
-const mapObserverSrc = fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/collections/btreemap/api/observer.nepl'), 'utf8');
-const setRootSrc = fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/collections/btreeset.nepl'), 'utf8');
-const setApiSrc = fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/collections/btreeset/api.nepl'), 'utf8');
-const setObserverSrc = fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/collections/btreeset/api/observer.nepl'), 'utf8');
+const mapCode = implementation('btreemap/api/observer');
+const setCode = implementation('btreeset/api/observer');
 
-const mapRootCode = legacyTypeSyntaxView(mapRootSrc);
-const mapApiCode = legacyTypeSyntaxView(mapApiSrc);
-const mapCode = legacyTypeSyntaxView(mapObserverSrc);
-const setRootCode = legacyTypeSyntaxView(setRootSrc);
-const setApiCode = legacyTypeSyntaxView(setApiSrc);
-const setCode = legacyTypeSyntaxView(setObserverSrc);
-
-assert.match(mapApiSrc, /pub\s+#import\s+"\.\/api\/observer"\s+as\s+@merge/, 'BTreeMap api facade must re-export borrowed observers through api/observer');
-assert.doesNotMatch(mapApiCode, /\bfn\s+/, 'BTreeMap api facade must not keep duplicate observer wrappers');
-assert.match(mapCode, /fn\s+len\s+<\.K,\.V>\s+<\(&BTreeMap<\.K,\.V>\)->i32>\s+\(hm\):/, 'BTreeMap.len must borrow the owner and not require Copy for metadata-only observation');
-assert.match(mapCode, /fn\s+contains\s+<\.K:\s*Ord&Copy,\.V:\s*Copy>\s+<\(&BTreeMap<\.K,\.V>,\.K\)->bool>\s+\(hm,\s*key\):/, 'BTreeMap.contains must borrow the owner');
-assert.match(mapCode, /fn\s+get\s+<\.K:\s*Ord&Copy,\.V:\s*Copy>\s+<\(&BTreeMap<\.K,\.V>,\.K\)->Option<\.V>>\s+\(hm,\s*key\):/, 'BTreeMap.get must borrow the owner');
-assert.doesNotMatch(mapCode, /fn\s+(?:len_ref|contains_ref|get_ref)\b/, 'BTreeMap must not keep duplicate *_ref observers');
-assert.doesNotMatch(mapCode, /fn\s+(?:len|contains|get)\s+<[^>]+>\s+<\(BTreeMap<\.K,\.V>/, 'BTreeMap read-only observers must not consume the owner');
-assert.doesNotMatch(mapRootCode, /\bfn\s+/, 'BTreeMap root facade must not keep implementation bodies');
-for (const submodule of ['types', 'api', 'alias']) {
-    assert.match(
-        mapRootCode,
-        new RegExp(`pub\\s+#import\\s+"\\.\\/btreemap\\/${submodule}"\\s+as\\s+@merge`),
-        `BTreeMap root facade must re-export btreemap/${submodule}`,
-    );
+assert.match(mapCode, /fn len <\.K,\.V> %fn &BTreeMap \.K \.V i32 /);
+assert.match(mapCode, /fn contains <\.K: Ord&Copy,\.V: Copy> %fn &BTreeMap \.K \.V fn \.K bool /);
+assert.match(mapCode, /fn get <\.K: Ord&Copy,\.V: Copy> %fn &BTreeMap \.K \.V fn \.K Option \.V /);
+assert.match(setCode, /fn len <\.T> %fn &BTreeSet \.T i32 /);
+assert.match(setCode, /fn contains <\.T: Ord&Copy> %fn &BTreeSet \.T fn \.T bool /);
+for (const code of [mapCode, setCode]) {
+    assert.doesNotMatch(code, /fn\s+(?:len_ref|contains_ref|get_ref)\b/, 'borrowed observers do not need a second name');
+    assert.doesNotMatch(code, /fn (?:len|contains|get) <[^>]*> %fn BTree/, 'observers must borrow the owner');
+    assert.doesNotMatch(code, /\b(?:lower_bound|is_at|key_slots|value_slots)<[^>]+>/);
 }
-
-assert.match(setCode, /fn\s+len\s+<\.T>\s+<\(&BTreeSet<\.T>\)->i32>\s+\(set0\):/, 'BTreeSet.len must borrow the owner and not require Copy for metadata-only observation');
-assert.match(setCode, /fn\s+contains\s+<\.T:\s*Ord&Copy>\s+<\(&BTreeSet<\.T>,\.T\)->bool>\s+\(set0,\s*key\):/, 'BTreeSet.contains must borrow the owner');
-assert.match(setApiSrc, /pub\s+#import\s+"\.\/api\/observer"\s+as\s+@merge/, 'BTreeSet api facade must re-export borrowed observers through api/observer');
-assert.doesNotMatch(setApiCode, /\bfn\s+/, 'BTreeSet api facade must not keep duplicate observer wrappers');
-assert.doesNotMatch(setCode, /fn\s+(?:len_ref|contains_ref)\b/, 'BTreeSet must not keep duplicate *_ref observers');
-assert.doesNotMatch(setCode, /fn\s+(?:len|contains)\s+<[^>]+>\s+<\(BTreeSet<\.T>/, 'BTreeSet read-only observers must not consume the owner');
-assert.doesNotMatch(setRootCode, /\bfn\s+/, 'BTreeSet root facade must not keep implementation bodies');
-for (const submodule of ['types', 'api', 'alias']) {
-    assert.match(
-        setRootCode,
-        new RegExp(`pub\\s+#import\\s+"\\.\\/btreeset\\/${submodule}"\\s+as\\s+@merge`),
-        `BTreeSet root facade must re-export btreeset/${submodule}`,
-    );
+for (const name of ['btreemap', 'btreeset']) {
+    const root = implementation(name);
+    const api = implementation(name + '/api');
+    assert.doesNotMatch(root, /\bfn\s+/);
+    assert.doesNotMatch(api, /\bfn\s+/);
+    assert.match(api, /pub #import "\.\/api\/observer" as @merge/);
+    for (const part of ['types', 'api', 'alias']) {
+        assert.ok(root.includes('pub #import "./' + name + '/' + part + '" as @merge'));
+    }
 }
 
 for (const testPath of [

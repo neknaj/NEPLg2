@@ -5,7 +5,7 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 59 件のうち 32 件を検証済み（54.2%）。残り 27 件。**
+**全 61 件のうち 34 件を検証済み（55.7%）。残り 27 件。**
 
 ### 当初の計画
 
@@ -25,10 +25,10 @@
 
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
-| C　標準ライブラリと利用例 | 1 | 0 | 1 | 0 | 0 | 0.0% |
+| C　標準ライブラリと利用例 | 3 | 2 | 1 | 0 | 0 | 66.7% |
 | D　Resource IR と所有権 | 1 | 1 | 0 | 0 | 0 | 100.0% |
 | E　コンパイルと実行 | 1 | 0 | 1 | 0 | 0 | 0.0% |
-| 小計 | 3 | 1 | 2 | 0 | 0 | 33.3% |
+| 小計 | 5 | 3 | 2 | 0 | 0 | 60.0% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -85,7 +85,7 @@
 | C03 | 検証済み | Vec の内部から公開モジュールを読み戻す循環を解く。 | ソート実装から `vec` への直接の参照を 8 件から 0 件に減らし、12 モジュールの循環を解消した。[依存経路](../../nodesrc/test_stdlib_layers.cts)と[各実装の単独読み込み](../../nodesrc/test_vec_sort_imports.cts)を検査した。利用側は [`vec` のみを読み込む例](../../tests/stdlib/sort_simple.n.md)と[並べ替え後の値と再利用](../../tests/stdlib/sort.n.md)を実行した。 |
 | C04 | 未着手 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | 実装方針の調査では alloc/gui の通常モジュールから std への参照が 125 件。フレームの要求を std/gui に分離する。[Web プレビューの固定字形](gui_bitmap_text.md)は旧版との全画素の一致を確認した。フォントファイルから得た画像のホスト間比較は残る。 |
 | C05 | 検証済み | 診断文の生成を alloc で完結させ、出力先を std が選ぶ。 | [診断文の整形](../../stdlib/alloc/diag/diag.nepl)の依存先は `core` と `alloc` だけになった。標準出力への書き込みは [`std/diag`](../../stdlib/std/diag.nepl) が担当する。[同じ診断 2 件](../../nodesrc/test_diag_output.cts)で、ホスト関数なしで生成した文字列と標準出力の UTF-8 表現を照合した。 |
-| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 整数と文字列を [print と println](../../stdlib/std/stdio/print.nepl) に統一した。[同じ入力の比較](compiler_performance_cache_design.md#整数の十進出力でホストを呼び出す回数)で、整数 1 万行を出力するホスト呼び出しは 12 万回から 1 万回に減った。 [セルフホストの利用例](../../tests/stdlib/selfhost_req.n.md)では `Vec u8` とハッシュ表の構築にパイプを使い、同じハッシュ値を持つキーを区別する。 [文字列操作](stdlib_string_operations.md)は比較を eq、長さを len に統一し、JSON の quote は追記先の有無を引数型から判定する。 [`u8` の 11 演算](numeric_semantics.md#整数の幅は引数型から決定する)を `i32` と同名に統一した。全 65,536 組を Wasm と LLVM で検査し、型の異なる引数を拒否した。 [セルフホスト版の診断出力](../../stdlib/neplg2/cli/reporter.nepl)は、単件、複数件、ドライバの結果を引数型で区別する。[確保と出力に失敗する場合](../../nodesrc/test_selfhost_cli_reporter.cts)も元の診断を再利用できる。 |
+| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 整数と文字列を [print と println](../../stdlib/std/stdio/print.nepl) に統一した。[同じ入力の比較](compiler_performance_cache_design.md#整数の十進出力でホストを呼び出す回数)で、整数 1 万行を出力するホスト呼び出しは 12 万回から 1 万回に減った。 [セルフホストの利用例](../../tests/stdlib/selfhost_req.n.md)では `Vec u8` とハッシュ表の構築にパイプを使い、同じハッシュ値を持つキーを区別する。 [文字列操作](stdlib_string_operations.md)は比較を eq、長さを len に統一し、JSON の quote は追記先の有無を引数型から判定する。 [`u8` の 11 演算](numeric_semantics.md#整数の幅は引数型から決定する)を `i32` と同名に統一した。全 65,536 組を Wasm と LLVM で検査し、型の異なる引数を拒否した。 [セルフホスト版の診断出力](../../stdlib/neplg2/cli/reporter.nepl)は、単件、複数件、ドライバの結果を引数型で区別する。[確保と出力に失敗する場合](../../nodesrc/test_selfhost_cli_reporter.cts)も元の診断を再利用できる。 [Vec の整列](stdlib_collection_mem_string_static_safety_design.md#vec-の整列と所有権)は所有者と借用を引数型で区別する。BTreeMap と BTreeSet の探索、領域管理、失敗時の回収を共通の関数名に移行した。 |
 | C07 | 検証済み | JSON と HTML で日本語、結合文字、補助平面の文字を保持する。 | [JSON と HTML の出力](../../nodesrc/test_text_escape.cts)で日本語、結合文字、補助平面の文字を照合した。両形式が使う [append_escaped](../../stdlib/alloc/string/escape.nepl) は、置換する ASCII 文字の前後で入力を分割する。 |
 | C08 | 検証済み | JSON の全出力経路で U+0000〜U+001F をエスケープする。 | [JSON の引用処理](../../stdlib/alloc/encoding/json/escape.nepl)を通常の出力、nm、セルフホスト版の診断、テスト報告で共有する。[復号検査](../../nodesrc/test_text_escape.cts)で 32 種類の制御文字、引用符、逆斜線を照合した。 |
 | C09 | 検証済み | JsonValue::Bool の値を bool に限定する。 | [`JsonValue::Bool`](../../stdlib/alloc/encoding/json/types.nepl) は `bool` を直接保持する。[型と直列化の検査](../../tests/stdlib/json_typed_values.n.md)で `Bool 2` を拒否した。真偽両方のコピーと読み出し、`Vec` の隣接要素に数値と真偽値を格納して取り出した結果が Wasm と LLVM で一致した。 |
@@ -93,6 +93,8 @@
 | C11 | 検証済み | JSON の確保失敗を呼び出し側へ返し、構築中の領域を回収する。 | [確保位置ごとの検査](../../nodesrc/test_json_builder.cts)で配列、オブジェクト、整数、文字列の失敗時に `OutOfMemory` が返り、確保済みの各領域を一度だけ解放することを確認した。コンパイラが集成型用に要求する領域は対象外とした。 |
 | C12 | 検証済み | 検査した文字列と読み出す文字列を一致させる。 | [stdlib/alloc/string/byte_index.nepl](../../stdlib/alloc/string/byte_index.nepl) で文字列と添字を一緒に保持する。[tests/stdlib/string_byte_index.n.md](../../tests/stdlib/string_byte_index.n.md) で再代入後の読み出しと、別の文字列を渡す呼び出しの拒否を確認した。 |
 | C13 | 一部対応 | `StreamWriter` の未処理の出力を検出し、書き込みの失敗時には再試行か明示的な破棄を選択できる。 | [部分書き込みの検査](../../nodesrc/test_stream_writer_retry.cts)で、UTF-8 の文字の途中でも未出力分から再開できることを確認した。未処理の出力先とエラーの検出が残る。 |
+| C14 | 検証済み | 同順位の要素を含む Vec を整列し、各要素の個数と安定ソートにおける相対順序を保持する。 | [11 種類の整列](../../nodesrc/test_vec_sort.cts)で 3 種類のキーからなる長さ 0〜6 の全 1,093 列を検査した。単調列と全要素が等しい列でもクイックソートの再帰が入力長に比例しないことを確認した。[順序の条件](../../tests/stdlib/traits_order.n.md)では NaN を含む比較と型ごとの実装を検査した。 |
+| C15 | 検証済み | BTreeMap と BTreeSet で比較不能なキーを拒否し、既存の要素と所有権を保持する。 | [順序と容量の検査](../../tests/stdlib/btree_order.n.md)で NaN と独自の順序を持つキー、満杯時の同順位の挿入、容量の倍増と探索区間の境界を照合した。 |
 
 ### D　Resource IR と所有権
 

@@ -86,33 +86,12 @@ for (const moduleName of ["insertion", "selection", "exchange", "gap"]) {
 assert.match(sources.merge, /pub\s+#import\s+"\.\/merge\/api"\s+as\s+\*/, "vec/sort/merge facade must re-export only the public merge API");
 assert.doesNotMatch(sources.merge, /pub\s+#import\s+"\.\/merge\/(?:buffer|range)"\s+as\s+\*/, "vec/sort/merge facade must not re-export raw merge buffer/range helpers");
 
-for (const [key, limit] of [
-    ["facade", 90],
-    ["common", 240],
-    ["simple", 80],
-    ["simpleInsertion", 130],
-    ["simpleSelection", 80],
-    ["simpleExchange", 150],
-    ["simpleGap", 150],
-    ["quick", 150],
-    ["heap", 140],
-    ["merge", 80],
-    ["mergeApi", 230],
-]) {
-}
+assertOwns(impl.common, "is_sorted", files.common);
+assertNotOwns(impl.facade, "is_sorted", files.facade);
 
 for (const name of [
-    "sort_lt",
-    "sort_le",
-    "sort_gt",
-    "sort_ge",
-    "sort_is_sorted",
-]) {
-    assertOwns(impl.common, name, files.common);
-    assertNotOwns(impl.facade, name, files.facade);
-}
-
-for (const name of [
+    "sort_lt", "sort_le", "sort_gt", "sort_ge", "sort_is_sorted",
+    "sort_quick_ret", "sort_heap_ret", "sort_merge_ret",
     "sort_get_unchecked",
     "sort_set_unchecked",
     "sort_get_unchecked_data",
@@ -139,15 +118,18 @@ for (const [moduleKey, names] of [
     }
 }
 
-for (const name of [
-    "sort_quick",
-    "sort_quick_ret",
-    "sort",
+for (const [moduleKey, name] of [
+    ["quick", "sort"], ["quick", "sort_quick"], ["heap", "sort_heap"], ["mergeApi", "sort_merge"],
 ]) {
-    assertOwns(impl.quick, name, files.quick);
+    const source = impl[moduleKey];
+    const declarations = source.split(/\r?\n/).filter(line => line.startsWith(`pub fn ${name} `));
+    assert.equal(declarations.length, 2, `${name} must support both Vec and &Vec`);
+    for (const signature of ["&Vec .T Result unit StdErrorKind", "Vec .T Result Vec .T VecSortError .T"]) {
+        assert.ok(declarations.some(line => line.includes(`%impure fn ${signature} `)), `${name}: ${signature}`);
+    }
     assertNotOwns(impl.facade, name, files.facade);
 }
-for (const name of ["sort_quick_get_data", "sort_quick_set_data", "sort_quick_swap_data", "sort_quick_partition_data", "sort_quick_range_data"]) {
+for (const name of ["sort_quick_get_data", "sort_quick_set_data", "sort_quick_swap_data", "sort_quick_range_data"]) {
     assertPrivateOwns(impl.quick, name, files.quick);
     assertNotOwns(impl.facade, name, files.facade);
 }
@@ -155,10 +137,6 @@ for (const [key, source] of Object.entries(impl)) {
     assert.doesNotMatch(source, /\bsort_i32\b/, `${files[key]} must not expose the removed raw sort_i32 adapter`);
 }
 
-for (const name of ["sort_heap", "sort_heap_ret"]) {
-    assertOwns(impl.heap, name, files.heap);
-    assertNotOwns(impl.facade, name, files.facade);
-}
 for (const name of ["sort_heap_get_data", "sort_heap_set_data", "sort_heap_swap_data", "sort_heap_sift_down_data"]) {
     assertPrivateOwns(impl.heap, name, files.heap);
     assertNotOwns(impl.facade, name, files.facade);
@@ -169,10 +147,6 @@ for (const name of ["sort_merge_buffer_get", "sort_merge_buffer_set", "sort_merg
     assertNotOwns(impl.merge, name, files.merge);
     assertNotOwns(impl.facade, name, files.facade);
 }
-for (const name of ["sort_merge", "sort_merge_ret"]) {
-    assertOwns(impl.mergeApi, name, files.mergeApi);
-    assertNotOwns(impl.merge, name, files.merge);
-    assertNotOwns(impl.facade, name, files.facade);
-}
+assertNotOwns(impl.merge, "sort_merge", files.merge);
 
 console.log("vec sort module split regression passed");

@@ -5,83 +5,59 @@
 
 #indent 4
 
-#import "core/math" as *
+#import "core/math" as math
 #import "core/str" as text
 
-//: Eq: [等値比較/とうちひかく] capability
-//:
-//: [目的/もくてき]:
-//: - `Eq::eq x y` の[形/かたち]で、2つの[値/あたい]が[等/ひと]しいかを[判定/はんてい]できるようにします。
-//:
-//: [注意/ちゅうい]:
-//: - [型/かた]ごとの[意味論/いみろん]に[応/おう]じて impl する[必要/ひつよう]があります。
-//: - [利用者/りようしゃ]は `Stringify` と[違/ちが]い、「[表示/ひょうじ]が[同/おな]じ」ことと「[等値/とうち]」を[混同/こんどう]しないでください。
+//: `Eq` の[実装/じっそう]は 2 [値/ち]が[等/ひと]しいかを[判定/はんてい]する。
+//: [比較/ひかく]に[使用/しよう]するフィールドと[同値/どうち]の[条件/じょうけん]は[型/かた]ごとに[定義/ていぎ]する。
 trait Eq:
     fn eq %fn Self fn Self bool \a\b:
         false
 
-//: eq_by_trait: trait [経由/けいゆ]で[等値比較/とうちひかく]する
+//: `eq` は `Eq` を[実装/じっそう]した[同/おな]じ[型/かた]の 2 [値/ち]を[比較/ひかく]する。
 //:
-//: [目的/もくてき]:
-//: - `Eq` trait を generic bound [経由/けいゆ]で[利用/りよう]する[入口/いりぐち]を[提供/ていきょう]します。
+//: [引数/ひきすう][型/がた]に[固有/こゆう]の `eq` が[見/み]える[場合/ばあい]はその[定義/ていぎ]を[優先/ゆうせん]する。
+//: [総称/そうしょう][関数/かんすう]では `Eq::eq` を[呼/よ]び[出/だ]す。[計算量/けいさんりょう]は[実装/じっそう]に[依存/いぞん]する。
 //:
 //: neplg2:test
 //: ```neplg2
 //:| #entry main
 //:| #target core
-//:| #import "core/test" as *
+//:| #no_prelude
 //:| #import "core/traits/eq" as *
-//:| #import "core/math" as *
-//:| fn main %impure fn void i32 \void:
-//:     assert eq_by_trait 10 10;
-//:     assert not eq_by_trait 10 11;
-//:     0
+//: fn main %fn void i32 \void:
+//:     if eq 10 10 (if ne 10 11 0 1) 1
 //: ```
-//:
-//: [実装/じっそう]:
-//: - `Eq::eq` をそのまま[呼/よ]び[出/だ]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - impl に[依存/いぞん]します。
-pub fn eq_by_trait <.T: Eq> %fn .T fn .T bool \a\b:
+pub fn eq <.T: Eq> %fn .T fn .T bool \a\b:
     Eq::eq a b
 
-//: ne_by_trait: trait [経由/けいゆ]の[非等値/ひとうち]比較
-//:
-//: [目的/もくてき]:
-//: - `Eq` だけを[用/もち]いて「[等/ひと]しくない」ことを[判定/はんてい]します。
-//:
-//: [実装/じっそう]:
-//: - `Eq::eq` の[結果/けっか]を `not` で[反転/はんてん]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - impl に[依存/いぞん]します。
-pub fn ne_by_trait <.T: Eq> %fn .T fn .T bool \a\b:
-    not Eq::eq a b
+//: `ne` は `Eq::eq` の[結果/けっか]を[反転/はんてん]する。[比較/ひかく]の[回数/かいすう]は 1 [回/かい]である。
+pub fn ne <.T: Eq> %fn .T fn .T bool \a\b:
+    math::not Eq::eq a b
 
 impl Eq for bool:
     fn eq %fn bool fn bool bool \a\b:
-        eq a b
+        math::eq a b
 
 impl Eq for i32:
     fn eq %fn i32 fn i32 bool \a\b:
-        eq a b
+        math::eq a b
 
 impl Eq for u8:
     fn eq %fn u8 fn u8 bool \a\b:
-        eq a b
+        math::eq a b
 
 impl Eq for i64:
     fn eq %fn i64 fn i64 bool \a\b:
-        eq a b
+        math::eq a b
 
 impl Eq for f32:
     fn eq %fn f32 fn f32 bool \a\b:
-        eq a b
+        math::eq a b
 
 impl Eq for f64:
     fn eq %fn f64 fn f64 bool \a\b:
-        eq a b
+        math::eq a b
 
 impl Eq for str:
     fn eq %fn str fn str bool \a\b:

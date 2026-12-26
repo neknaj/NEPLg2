@@ -18,6 +18,29 @@ fn address %fn str i32 \s:
 pub fn len %fn str i32 \s:
     raw::load_i32 address s
 
+//: ## byte_at_or
+//: `s` の `index` バイト[目/め]を 0 から 255 の[整数/せいすう]で[返/かえ]す。[範囲外/はんいがい]の[場合/ばあい]は[本文/ほんぶん]にアクセスせず `fallback` を[返/かえ]す。
+//: [範囲外/はんいがい]をバイト[値/ち]と[区別/くべつ]するには `-1` など[値域/ちいき]の[外/そと]の[値/あたい]を[指定/してい]する。
+//: [計算量/けいさんりょう]は O(1) である。`Option` を[構築/こうちく]せずに[連続/れんぞく]して[走査/そうさ]できる。
+//:
+//: neplg2:test
+//: ret: 227
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let s "あ"
+//:     if eq -1 (s |> byte_at_or 3 -1) (byte_at_or s 0 -1) -1
+//: ```
+pub fn byte_at_or %fn str fn i32 fn i32 i32 \s\index\fallback:
+    if or lt index 0 ge index len s:
+        then:
+            fallback
+        else:
+            raw::load_u8 add add address s 4 index
+
 //: ## byte_at
 //: [先頭/せんとう]から `index` バイト[目/め]の[値/あたい]を 0 から 255 までの `i32` で[返/かえ]す。[先頭/せんとう]の[位置/いち]は 0 である。
 //: [位置/いち]が[負/ふ]の[場合/ばあい]と `len s` [以上/いじょう]の[場合/ばあい]はメモリ[本体/ほんたい]を[読/よ]まずに `None` を[返/かえ]す。[計算量/けいさんりょう]は O(1) である。
@@ -44,11 +67,8 @@ pub fn len %fn str i32 \s:
 //:     if and ok0 and ok1 is_none missing 0 1
 //: ```
 pub fn byte_at %fn str fn i32 Option i32 \s\index:
-    if or lt index 0 ge index len s:
-        then:
-            none
-        else:
-            some raw::load_u8 add add address s 4 index
+    let byte byte_at_or s index -1
+    if lt byte 0 then none else some byte
 
 //: ## starts_with_at
 //: `s` の `start` バイト[目/め]から `prefix` が[始/はじ]まるかを[判定/はんてい]する。[残/のこ]りの[長/なが]さを[確認/かくにん]し、[異/こと]なるバイトに[達/たっ]した[時点/じてん]で[比較/ひかく]を[終/お]える。

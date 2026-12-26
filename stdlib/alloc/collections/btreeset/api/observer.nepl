@@ -63,6 +63,6 @@ pub fn len <.T> %fn &BTreeSet .T i32 \set0:
 pub fn contains <.T: Ord&Copy> %fn &BTreeSet .T fn .T bool \set0\key:
     let len0 %i32 *field::get_ref set0 "len"
     let storage %&BTreeSetStorage .T field::get_ref set0 "storage"
-    let keys %&Vec Option .T btreeset_storage_keys<.T> storage
-    let idx %i32 btreeset_lower_bound<.T> keys key 0 len0
-    btreeset_is_at<.T> keys len0 idx key
+    let keys %&Vec Option .T key_slots storage
+    let idx %i32 lower_bound keys key 0 len0
+    is_at keys len0 idx key

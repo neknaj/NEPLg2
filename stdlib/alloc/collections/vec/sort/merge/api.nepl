@@ -1,7 +1,7 @@
 //: merge/api: stable merge sort public API
 //:
 //: [目的/もくてき]:
-//: - `sort_merge` / `sort_merge_ret` の public API と scratch buffer allocation を所有します。
+//: - `sort_merge` の public API と scratch buffer allocation を所有します。
 //: - allocation failure は `StdErrorKind::OutOfMemory` として返します。
 //:
 //: [注意/ちゅうい]:
@@ -19,10 +19,9 @@
 #import "alloc/collections/vec/access/header" as *
 #import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
-#import "alloc/collections/vec/sort/common" as *
 //: sort_merge_buffer_get: merge sort private buffer から 1 要素を読む
 //:
-//: `buf` は `sort_merge` / `sort_merge_ret` が確保した scratch buffer の non-owning view です。
+//: `buf` は `sort_merge` が確保した scratch buffer の non-owning view です。
 //: public API から直接呼ばせると caller 側の範囲証明を迂回できるため、この file 内の private helper に閉じます。
 //:
 //: neplg2:test[compile_fail]
@@ -37,7 +36,7 @@
 //: ```
 fn sort_merge_buffer_get <.T: Copy> %fn MemPtr .T fn i32 .T \buf\idx:
     let off %i32 mul idx size_of %.T
-    load<.T> add mem_ptr_addr buf off
+    load add mem_ptr_addr buf off
 
 //: sort_merge_buffer_set: merge sort private buffer へ 1 要素を書き込む
 //:
@@ -55,12 +54,12 @@ fn sort_merge_buffer_get <.T: Copy> %fn MemPtr .T fn i32 .T \buf\idx:
 //: ```
 fn sort_merge_buffer_set <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn .T unit \buf\idx\val:
     let off %i32 mul idx size_of %.T
-    store<.T> add mem_ptr_addr buf off val;
+    store add mem_ptr_addr buf off val;
     unit
 
 //: sort_merge_range_data: private raw traversal で `[l, r)` を stable merge sort する
 //:
-//: `data_ptr` と `buf` は `sort_merge` / `sort_merge_ret` が `Vec` owner と scratch `RegionToken` から作った
+//: `data_ptr` と `buf` は `sort_merge` が `Vec` owner と scratch `RegionToken` から作った
 //: non-owning view です。ordinary source から直接呼べる module へは出さず、長さと owner の証明を public wrapper に集約します。
 //:
 //: neplg2:test[compile_fail]
@@ -79,57 +78,48 @@ fn sort_merge_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn MemPtr .T
         le width 1
         then unit
         else:
-            let lr_sum %i32 add l r;
-            let mid %i32 div_s lr_sum 2;
-            sort_merge_range_data<.T> data_ptr buf l mid;
-            sort_merge_range_data<.T> data_ptr buf mid r;
+            let mid add l (div_s width 2)
+            sort_merge_range_data data_ptr buf l mid;
+            sort_merge_range_data data_ptr buf mid r;
 
             let mut i0 %i32 l;
             while lt i0 r:
                 do:
-                    let x %.T load<.T> add mem_ptr_addr data_ptr mul i0 size_of %.T;
-                    sort_merge_buffer_set<.T> buf i0 x;
+                    let x %.T load add mem_ptr_addr data_ptr mul i0 size_of %.T;
+                    sort_merge_buffer_set buf i0 x;
                     set i0 add i0 1;
 
             let mut i %i32 l;
             let mut j %i32 mid;
             let mut k %i32 l;
 
-            let mut done_merge %i32 0;
-            while eq done_merge 0:
+            while and (lt i mid) (lt j r):
                 do:
-                    let left_open %bool lt i mid;
-                    let right_open %bool lt j r;
+                    let a %.T sort_merge_buffer_get buf i;
+                    let b %.T sort_merge_buffer_get buf j;
                     if:
-                        and left_open right_open
+                        lt b a
                         then:
-                            let a %.T sort_merge_buffer_get<.T> buf i;
-                            let b %.T sort_merge_buffer_get<.T> buf j;
-                            if:
-                                sort_lt<.T> b a
-                                then:
-                                    store<.T> add mem_ptr_addr data_ptr mul k size_of %.T b;
-                                    set j add j 1;
-                                    unit
-                                else:
-                                    store<.T> add mem_ptr_addr data_ptr mul k size_of %.T a;
-                                    set i add i 1;
-                                    unit;
-                            set k add k 1;
+                            store add mem_ptr_addr data_ptr mul k size_of %.T b;
+                            set j add j 1;
                             unit
-                        else set done_merge 1
+                        else:
+                            store add mem_ptr_addr data_ptr mul k size_of %.T a;
+                            set i add i 1;
+                            unit;
+                    set k add k 1;
 
             while lt i mid:
                 do:
-                    let a %.T sort_merge_buffer_get<.T> buf i;
-                    store<.T> add mem_ptr_addr data_ptr mul k size_of %.T a;
+                    let a %.T sort_merge_buffer_get buf i;
+                    store add mem_ptr_addr data_ptr mul k size_of %.T a;
                     set i add i 1;
                     set k add k 1;
 
             while lt j r:
                 do:
-                    let b %.T sort_merge_buffer_get<.T> buf j;
-                    store<.T> add mem_ptr_addr data_ptr mul k size_of %.T b;
+                    let b %.T sort_merge_buffer_get buf j;
+                    store add mem_ptr_addr data_ptr mul k size_of %.T b;
                     set j add j 1;
                     set k add k 1;
 
@@ -171,69 +161,39 @@ fn sort_merge_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn MemPtr .T
 //: ### [計算量/けいさんりょう]
 //: - 時間計算量は O(n log n)、追加空間計算量は O(n) です。
 pub fn sort_merge <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant<.T> v:
+    match vec_current_copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
-            let n %i32 len<.T> v
+            let n %i32 len v
             if:
                 le n 1
                 then Result::Ok unit
                 else:
-                    match data_mem_view<.T> v:
+                    match data_mem_view v:
                         VecDataView::Empty:
                             Result::Err StdErrorKind::InvalidOperation
                         VecDataView::Invalid _reason:
                             Result::Err StdErrorKind::InvalidOperation
                         VecDataView::Data data_ptr:
-                            match alloc_region<.T> n:
+                            match %Result RegionToken .T str alloc_region n:
                                 Result::Err _e:
                                     Result::Err StdErrorKind::OutOfMemory
                                 Result::Ok buf_region:
                                     let buf %MemPtr .T region_ptr &buf_region
-                                    sort_merge_range_data<.T> data_ptr buf 0 n;
-                                    match dealloc_region<.T> buf_region:
+                                    sort_merge_range_data data_ptr buf 0 n;
+                                    match dealloc_region buf_region:
                                         Result::Ok _:
                                             Result::Ok unit
                                         Result::Err _:
                                             Result::Err StdErrorKind::InvalidOperation
 
-//: ## sort_merge_ret
-//: merge sort 後の Vec を Result で返す
+//: `sort_merge` は[所有権/しょゆうけん]を[受/う]け[取/と]り、[整列/せいれつ]した `Vec` を[返/かえ]す。
 //:
-//: [目的/もくてき]:
-//: - 破壊的ソートを行った同じ `Vec` を `Ok` で返し、後続処理で検証や連結処理をしやすくします。
-//:
-//: [注意/ちゅうい]:
-//: - ソート自体は in-place です。
-//: - `Err` の場合も `VecSortError.vec` に入力 `Vec` owner を返します。caller は `vec_sort_error_vec` または `vec_sort_error_with` で[回収/かいしゅう]し、不要なら `free` してください。
-//:
-//: [計算量/けいさんりょう]:
-//: - `sort_merge` と同じです。
-pub fn sort_merge_ret <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T \v:
-    match vec_current_copy_invariant<.T> &v:
-        VecCopyInvariant::Invalid _reason:
-            Result::Err VecSortError<.T> v StdErrorKind::InvalidOperation
-        VecCopyInvariant::Valid:
-            let n %i32 len<.T> &v
-            if:
-                le n 1
-                then Result::Ok v
-                else:
-                    match data_mem_view<.T> &v:
-                        VecDataView::Empty:
-                            Result::Err VecSortError<.T> v StdErrorKind::InvalidOperation
-                        VecDataView::Invalid _reason:
-                            Result::Err VecSortError<.T> v StdErrorKind::InvalidOperation
-                        VecDataView::Data data_ptr:
-                            match alloc_region<.T> n:
-                                Result::Err _e:
-                                    Result::Err VecSortError<.T> v StdErrorKind::OutOfMemory
-                                Result::Ok buf_region:
-                                    let buf %MemPtr .T region_ptr &buf_region
-                                    sort_merge_range_data<.T> data_ptr buf 0 n;
-                                    match dealloc_region<.T> buf_region:
-                                        Result::Ok _:
-                                            Result::Ok v
-                                        Result::Err _:
-                                            Result::Err VecSortError<.T> v StdErrorKind::InvalidOperation
+//: - [借用/しゃくよう]した `Vec` に[対/たい]する `sort_merge` と[同/おな]じアルゴリズムと[計算量/けいさんりょう]を[用/もち]いる。
+//: - [失敗/しっぱい][時/じ]は `VecSortError` に[入力/にゅうりょく]の `Vec` とエラーの[種類/しゅるい]を[格納/かくのう]する。
+//:   `vec_sort_error_vec` または `vec_sort_error_with` で[所有権/しょゆうけん]を[回収/かいしゅう]できる。
+pub fn sort_merge <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T \v:
+    match sort_merge &v:
+        Result::Ok _: Result::Ok v
+        Result::Err kind: Result::Err VecSortError v kind

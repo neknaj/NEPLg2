@@ -109,7 +109,7 @@ for (const relPath of walkNeplFiles(collectionsRoot)) {
         if (!signature || !isCleanupFunction(signature.name)) {
             const generics = parseGenericParameters(signature?.afterName ?? '');
             const typeSignature = parseTypeSignature(signature?.afterName ?? '');
-            if (signature && generics.length > 0 && isOwnerReturningErrorAccessor(signature.name, typeSignature)) {
+            if (signature && generics.length > 0 && isOwnerReturningErrorAccessor(typeSignature)) {
                 ownerAccessorInspected.push(`${relPath}:${signature.name}`);
                 const ownerPreservingErrorRecovery = classifyOwnerPreservingErrorRecovery(signature.name, typeSignature);
                 if (ownerPreservingErrorRecovery) {
@@ -372,8 +372,8 @@ for (const expected of [
     'stdlib/alloc/collections/binary_heap/types.nepl:binary_heap_push_error_heap',
     'stdlib/alloc/collections/list/types.nepl:list_push_error_list',
     'stdlib/alloc/collections/list/types.nepl:list_transform_error_list',
-    'stdlib/alloc/collections/btreemap/types.nepl:btreemap_insert_error_owner',
-    'stdlib/alloc/collections/btreeset/types.nepl:btreeset_insert_error_owner',
+    'stdlib/alloc/collections/btreemap/types.nepl:into_owner',
+    'stdlib/alloc/collections/btreeset/types.nepl:into_owner',
     'stdlib/alloc/collections/hashmap/types.nepl:hashmap_update_error_owner',
     'stdlib/alloc/collections/hashset/types.nepl:hashset_update_error_owner',
 ]) {
@@ -591,9 +591,9 @@ assert.ok(
 );
 
 for (const expected of [
-    'stdlib/alloc/collections/btreemap/storage.nepl:btreemap_storage_keys',
-    'stdlib/alloc/collections/btreemap/storage.nepl:btreemap_storage_values',
-    'stdlib/alloc/collections/btreeset/storage.nepl:btreeset_storage_keys',
+    'stdlib/alloc/collections/btreemap/storage.nepl:key_slots',
+    'stdlib/alloc/collections/btreemap/storage.nepl:value_slots',
+    'stdlib/alloc/collections/btreeset/storage.nepl:key_slots',
     'stdlib/alloc/collections/hashmap/storage.nepl:hashmap_storage_keys',
     'stdlib/alloc/collections/hashmap/storage.nepl:hashmap_storage_values',
     'stdlib/alloc/collections/hashset/storage.nepl:hashset_storage_keys',
@@ -612,10 +612,10 @@ assert.ok(
 for (const expected of [
     'stdlib/alloc/collections/vec/access/borrow.nepl:vec_borrow_slot_predicate',
     'stdlib/alloc/collections/vec/access/borrow.nepl:borrow_at_predicate_or',
-    'stdlib/alloc/collections/vec/query/aggregate.nepl:count_ref',
-    'stdlib/alloc/collections/vec/query/predicate.nepl:find_index_ref',
-    'stdlib/alloc/collections/vec/query/predicate.nepl:any_ref',
-    'stdlib/alloc/collections/vec/query/predicate.nepl:all_ref',
+    'stdlib/alloc/collections/vec/query/aggregate.nepl:count',
+    'stdlib/alloc/collections/vec/query/predicate.nepl:find_index',
+    'stdlib/alloc/collections/vec/query/predicate.nepl:any',
+    'stdlib/alloc/collections/vec/query/predicate.nepl:all',
 ]) {
     assert.ok(
         scopedBorrowedPredicateObserverInspected.some((entry) => entry.includes(expected)),
@@ -660,8 +660,8 @@ function isCleanupFunction(name) {
     return /(?:^|_)(?:clear|free)(?:_|$)/.test(name) || /\bcleanup\b/.test(name);
 }
 
-function isOwnerReturningErrorAccessor(name, typeSignature) {
-    if (!typeSignature || !/(?:^|_)error_/.test(name)) {
+function isOwnerReturningErrorAccessor(typeSignature) {
+    if (!typeSignature) {
         return false;
     }
 
@@ -1127,7 +1127,7 @@ function classifyProofBackedOwnerUpdateSurface(source, section, functionType) {
         return null;
     }
 
-    const delegateMatch = section.match(/\b([A-Za-z_][A-Za-z0-9_]*)<\.\w+>\s+v\s+item\b/);
+    const delegateMatch = section.match(/\b([A-Za-z_][A-Za-z0-9_]*)(?:<\.\w+>)?\s+v\s+item\b/);
     if (!delegateMatch) {
         return null;
     }

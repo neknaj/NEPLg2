@@ -3,29 +3,17 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
+const { stripNeplComments } = require('./source_policy/nepl_source_view');
 
 const repoRoot = path.resolve(__dirname, '..');
 const facadePath = 'stdlib/alloc/collections/vec/sort/merge.nepl';
 const apiPath = 'stdlib/alloc/collections/vec/sort/merge/api.nepl';
 const facadeSrc = sourceWithoutComments(facadePath);
 const apiSrc = sourceWithoutComments(apiPath);
-const lines = apiSrc.split(/\r?\n/);
-
-function extractFunction(name) {
-    const declaration = new RegExp(`^(?:pub\\s+)?fn\\s+${name}\\s+`);
-    const start = lines.findIndex((line) => declaration.test(line));
-    assert.notEqual(start, -1, `${name} must exist`);
-
-    let end = lines.length;
-    for (let i = start + 1; i < lines.length; i += 1) {
-        if (/^(?:pub\s+)?fn\s+/.test(lines[i])) {
-            end = i;
-            break;
-        }
-    }
-    return lines.slice(start, end).join('\n');
-}
+const overloads = apiSrc.split(/(?=^pub fn )/m).filter(body => /^pub fn sort_merge\s/.test(body));
+assert.equal(overloads.length, 2);
+assert.ok(overloads.some(body => body.includes('%impure fn &Vec .T Result unit StdErrorKind')));
+assert.ok(overloads.some(body => body.includes('%impure fn Vec .T Result Vec .T VecSortError .T')));
 
 const forbidden = [
     /\bunwrap\b/,
@@ -35,8 +23,8 @@ const forbidden = [
     /\buwerr\b/,
 ];
 
-for (const name of ['sort_merge', 'sort_merge_ret']) {
-    const code = extractFunction(name);
+for (const code of overloads) {
+    const name = code.split('\n')[0];
     for (const pattern of forbidden) {
         assert.doesNotMatch(code, pattern, `${name} must propagate errors without ${pattern}`);
     }
@@ -69,7 +57,7 @@ for (const relPath of [
 }
 
 assert.match(apiSrc, /fn\s+sort_merge_buffer_get\s+<\.T:\s*Copy>/, 'merge/api must own private Copy-only scratch buffer reads');
-assert.match(apiSrc, /fn\s+sort_merge_buffer_set\s+<\.T:\s*Copy>\s+<\(MemPtr<\.T>,i32,\.T\)\*>(?:\(\)|unit)>/, 'merge/api must own private Copy-only scratch buffer writes');
+assert.match(apiSrc, /fn\s+sort_merge_buffer_set\s+<\.T:\s*Copy>\s+%impure fn MemPtr \.T impure fn i32 impure fn \.T unit/, 'merge/api must own private Copy-only scratch buffer writes');
 assert.match(apiSrc, /fn\s+sort_merge_range_data\s+<\.T:\s*Ord&Copy>/, 'merge/api must own private Copy-only merge range traversal');
 for (const name of ['sort_merge_buffer_get', 'sort_merge_buffer_set', 'sort_merge_range_data']) {
     assert.doesNotMatch(apiSrc, new RegExp(`pub\\s+fn\\s+${name}\\b`), `${name} must not be public`);
@@ -79,7 +67,7 @@ assert.doesNotMatch(apiSrc, /#import\s+"\.\/(?:buffer|range)"\s+as\s+\*/, 'merge
 console.log('sort merge unsafe unwrap regression passed');
 
 function sourceWithoutComments(file) {
-    return legacyTypeSyntaxView(fs.readFileSync(path.join(repoRoot, file), 'utf8'));
+    return stripNeplComments(fs.readFileSync(path.join(repoRoot, file), 'utf8'));
 }
 
 function unexpectedUnreachableLines(code) {

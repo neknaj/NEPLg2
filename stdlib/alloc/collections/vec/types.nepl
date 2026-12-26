@@ -242,7 +242,7 @@ pub fn vec_transform_error_vec <.T: Copy> %fn VecTransformError .T Vec .T \e:
 //: `Vec` の owner-consuming sort が[失敗/しっぱい]したときに、入力 owner を[返/かえ]す error payload
 //:
 //: ### [目的/もくてき]
-//: - `sort_quick_ret` / `sort_heap_ret` / `sort_merge_ret` は入力 `Vec .T` owner を[消費/しょうひ]して in-place sort した owner を[返/かえ]します。
+//: - `sort_quick` / `sort_heap` / `sort_merge` は入力 `Vec .T` owner を[消費/しょうひ]して in-place sort した owner を[返/かえ]します。
 //: - metadata invariant failure や merge scratch buffer [確保/かくほ][失敗/しっぱい]でも、入力 owner の[行方/ゆくえ]が API 型から[消/き]えないようにします。
 //: - error kind は Copy な `StdErrorKind` とし、owner recovery と診断分類を[分離/ぶんり]します。
 //:

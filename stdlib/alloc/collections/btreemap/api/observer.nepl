@@ -14,6 +14,7 @@
 #import "alloc/collections/vec" as vec
 #import "../types" as *
 #import "../storage" as *
+#import "../../btree/slots" as slots
 #import "../search" as *
 #import "core/field" as *
 #import "core/math" as *
@@ -63,9 +64,9 @@ pub fn len <.K,.V> %fn &BTreeMap .K .V i32 \hm:
 pub fn contains <.K: Ord&Copy,.V: Copy> %fn &BTreeMap .K .V fn .K bool \hm\key:
     let len0 %i32 *field::get_ref hm "len"
     let storage %&BTreeMapStorage .K .V field::get_ref hm "storage"
-    let keys %&Vec Option .K btreemap_storage_keys<.K,.V> storage
-    let idx %i32 btreemap_lower_bound<.K> keys key 0 len0
-    btreemap_is_at<.K> keys len0 idx key
+    let keys %&Vec Option .K key_slots storage
+    let idx %i32 lower_bound keys key 0 len0
+    is_at keys len0 idx key
 
 //: ## get
 //: map を[移動/いどう]せずに key に[対応/たいおう]する Copy value を[返/かえ]す
@@ -94,10 +95,10 @@ pub fn contains <.K: Ord&Copy,.V: Copy> %fn &BTreeMap .K .V fn .K bool \hm\key:
 pub fn get <.K: Ord&Copy,.V: Copy> %fn &BTreeMap .K .V fn .K Option .V \hm\key:
     let len0 %i32 *field::get_ref hm "len"
     let storage %&BTreeMapStorage .K .V field::get_ref hm "storage"
-    let keys %&Vec Option .K btreemap_storage_keys<.K,.V> storage
-    let values %&Vec Option .V btreemap_storage_values<.K,.V> storage
-    let idx %i32 btreemap_lower_bound<.K> keys key 0 len0
+    let keys %&Vec Option .K key_slots storage
+    let values %&Vec Option .V value_slots storage
+    let idx %i32 lower_bound keys key 0 len0
     if:
-        btreemap_is_at<.K> keys len0 idx key
-        then btreemap_value_at<.V> values idx
+        is_at keys len0 idx key
+        then slots::get values idx
         else none

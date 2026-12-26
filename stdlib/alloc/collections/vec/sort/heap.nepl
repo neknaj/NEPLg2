@@ -16,16 +16,14 @@
 #import "alloc/collections/vec/access/header" as *
 #import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
-#import "alloc/collections/vec/sort/common" as *
-#import "core/field" as *
 
 //: sort_heap_get_data: heap sort の検査済み range 内で raw data view から Copy 要素を読む
 fn sort_heap_get_data <.T: Copy> %fn MemPtr .T fn i32 .T \data_ptr\idx:
-    load<.T> add mem_ptr_addr data_ptr mul idx size_of %.T
+    load add mem_ptr_addr data_ptr mul idx size_of %.T
 
 //: sort_heap_set_data: heap sort の検査済み range 内で raw data view へ Copy 要素を書く
 fn sort_heap_set_data <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn .T unit \data_ptr\idx\val:
-    store<.T> add mem_ptr_addr data_ptr mul idx size_of %.T val;
+    store add mem_ptr_addr data_ptr mul idx size_of %.T val;
     unit
 
 //: sort_heap_swap_data: heap sort の検査済み range 内で 2 要素を入れ替える
@@ -34,51 +32,49 @@ fn sort_heap_swap_data <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn i
         eq i j
         then unit
         else:
-            let a %.T sort_heap_get_data<.T> data_ptr i
-            let b %.T sort_heap_get_data<.T> data_ptr j
-            sort_heap_set_data<.T> data_ptr i b;
-            sort_heap_set_data<.T> data_ptr j a;
+            let a %.T sort_heap_get_data data_ptr i
+            let b %.T sort_heap_get_data data_ptr j
+            sort_heap_set_data data_ptr i b;
+            sort_heap_set_data data_ptr j a;
             unit
 
 //: sort_heap_sift_down_data: max-heap の root を下へ沈める
 //:
 //: [注意/ちゅうい]:
-//: - `start` と `end` は `sort_heap` / `sort_heap_ret` が `Vec.len` から導いた heap range です。
+//: - [範囲/はんい] `[0, end)` で[子/こ]を[持/も]つ[頂点/ちょうてん]は `root < end / 2` を[満/み]たす。
+//: - [葉/は]の[判定/はんてい]を[先/さき]に[行/おこな]い、`2 * root + 1` のオーバーフローを[防/ふせ]ぐ。
 fn sort_heap_sift_down_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 impure fn i32 unit \data_ptr\start\end:
     let mut root %i32 start;
-    let mut done %i32 0;
-    while eq done 0:
+    let parents div_s end 2
+    let mut searching true
+    while and searching (lt root parents):
         do:
-            let child %i32 add mul root 2 1;
+            let child add (mul root 2) 1
+            let mut swap_idx %i32 root;
+            let swap_v %.T sort_heap_get_data data_ptr swap_idx;
+            let child_v %.T sort_heap_get_data data_ptr child;
             if:
-                ge child end
-                then set done 1
+                lt swap_v child_v
+                then set swap_idx child
+                else unit
+            let right %i32 add child 1;
+            if:
+                lt right end
+                then:
+                    let swap_v2 %.T sort_heap_get_data data_ptr swap_idx;
+                    let right_v %.T sort_heap_get_data data_ptr right;
+                    if:
+                        lt swap_v2 right_v
+                        then set swap_idx right
+                        else unit
+                else unit
+            if:
+                eq swap_idx root
+                then set searching false
                 else:
-                    let mut swap_idx %i32 root;
-                    let swap_v %.T sort_heap_get_data<.T> data_ptr swap_idx;
-                    let child_v %.T sort_heap_get_data<.T> data_ptr child;
-                    if:
-                        sort_lt<.T> swap_v child_v
-                        then set swap_idx child
-                        else unit
-                    let right %i32 add child 1;
-                    if:
-                        lt right end
-                        then:
-                            let swap_v2 %.T sort_heap_get_data<.T> data_ptr swap_idx;
-                            let right_v %.T sort_heap_get_data<.T> data_ptr right;
-                            if:
-                                sort_lt<.T> swap_v2 right_v
-                                then set swap_idx right
-                                else unit
-                        else unit
-                    if:
-                        eq swap_idx root
-                        then set done 1
-                        else:
-                            sort_heap_swap_data<.T> data_ptr root swap_idx;
-                            set root swap_idx;
-                            unit
+                    sort_heap_swap_data data_ptr root swap_idx;
+                    set root swap_idx;
+                    unit
 
 //: sort_heap: heap sort で `Vec` を in-place 整列する
 //:
@@ -95,82 +91,40 @@ fn sort_heap_sift_down_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 im
 //: [計算量/けいさんりょう]:
 //: - O(n log n)、追加領域 O(1)
 pub fn sort_heap <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
-    match vec_current_copy_invariant<.T> v:
+    match vec_current_copy_invariant v:
         VecCopyInvariant::Invalid _reason:
             Result::Err StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
-            let n %i32 len<.T> v
+            let n %i32 len v
             if:
                 le n 1
                 then Result::Ok unit
                 else:
-                    match data_mem_view<.T> v:
+                    match data_mem_view v:
                         VecDataView::Empty:
                             Result::Err StdErrorKind::InvalidOperation
                         VecDataView::Invalid _reason:
                             Result::Err StdErrorKind::InvalidOperation
                         VecDataView::Data data_ptr:
-                            let n_minus_two %i32 sub n 2;
-                            let mut start %i32 div_s n_minus_two 2;
-                            let mut done0 %i32 0;
-                            while eq done0 0:
+                            let mut start div_s n 2
+                            while gt start 0:
                                 do:
-                                    if:
-                                        lt start 0
-                                        then set done0 1
-                                        else:
-                                            sort_heap_sift_down_data<.T> data_ptr start n;
-                                            set start sub start 1;
-                                            unit;
+                                    set start sub start 1
+                                    sort_heap_sift_down_data data_ptr start n
                             let mut end %i32 sub n 1;
                             while lt 0 end:
                                 do:
-                                    sort_heap_swap_data<.T> data_ptr 0 end;
-                                    sort_heap_sift_down_data<.T> data_ptr 0 end;
+                                    sort_heap_swap_data data_ptr 0 end;
+                                    sort_heap_sift_down_data data_ptr 0 end;
                                     set end sub end 1;
                             Result::Ok unit
 
-//: sort_heap_ret: heap sort 後の Vec を返す
+//: `sort_heap` は[所有権/しょゆうけん]を[受/う]け[取/と]り、[整列/せいれつ]した `Vec` を[返/かえ]す。
 //:
-//: [目的/もくてき]:
-//: - 破壊的ソートを行った同じ `Vec` を返し、後続処理で検証や連結処理をしやすくします。
-//:
-//: [実装/じっそう]:
-//: - 借用 view で storage を in-place に並べ替えたあと、入力 owner `v` をそのまま返します。
-//:
-//: [注意/ちゅうい]:
-//: - ソート自体は in-place です。
-//: - `Err` の場合も `VecSortError.vec` に入力 `Vec` owner を返します。caller は `vec_sort_error_vec` または `vec_sort_error_with` で[回収/かいしゅう]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - `sort_heap` と同じです。
-pub fn sort_heap_ret <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T \v:
-    match vec_current_copy_invariant<.T> &v:
-        VecCopyInvariant::Invalid _reason:
-            Result::Err VecSortError<.T> v StdErrorKind::InvalidOperation
-        VecCopyInvariant::Valid:
-            let n %i32 len<.T> &v
-            if:
-                le n 1
-                then Result::Ok v
-                else:
-                    match data_mem_view<.T> &v:
-                        VecDataView::Empty:
-                            Result::Err VecSortError<.T> v StdErrorKind::InvalidOperation
-                        VecDataView::Invalid _reason:
-                            Result::Err VecSortError<.T> v StdErrorKind::InvalidOperation
-                        VecDataView::Data data_ptr:
-                            let n_minus_two %i32 sub n 2;
-                            let mut start %i32 div_s n_minus_two 2;
-                            while ge start 0:
-                                do:
-                                    sort_heap_sift_down_data<.T> data_ptr start n;
-                                    set start sub start 1;
-
-                            let mut end %i32 sub n 1;
-                            while gt end 0:
-                                do:
-                                    sort_heap_swap_data<.T> data_ptr 0 end;
-                                    sort_heap_sift_down_data<.T> data_ptr 0 end;
-                                    set end sub end 1;
-                            Result::Ok v
+//: - [借用/しゃくよう]した `Vec` に[対/たい]する `sort_heap` と[同/おな]じアルゴリズムと[計算量/けいさんりょう]を[用/もち]いる。
+//: - [失敗/しっぱい][時/じ]は `VecSortError` に[入力/にゅうりょく]の `Vec` とエラーの[種類/しゅるい]を[格納/かくのう]する。
+//:   `vec_sort_error_vec` または `vec_sort_error_with` で[所有権/しょゆうけん]を[回収/かいしゅう]できる。
+pub fn sort_heap <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T \v:
+    match sort_heap &v:
+        Result::Ok _: Result::Ok v
+        Result::Err kind: Result::Err VecSortError v kind

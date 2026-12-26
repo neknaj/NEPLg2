@@ -28,8 +28,8 @@ test("等値比較は長い共通接頭部でも Wasm の呼び出しスタッ�
     const body = `    let a "${prefix}c"
     let b "${prefix}e"
     assert not eq a b
-    assert not eq_by_trait a b
-    assert eq_by_trait a a
+    assert not Eq::eq a b
+    assert Eq::eq a a
     assert starts_with_at b 0 "${prefix}"
     len a`;
     assert.equal(run(body), 49_999);
@@ -54,6 +54,7 @@ test("検索位置と文字境界を UTF-8 のバイト位置で照合する", (
         }
         for (let i = -1; i <= bytes.length + 1; ++i) {
             checks.push(`assert eq ${bytes[i] ?? -1} unwrap_or byte_at ${s} ${i} -1`);
+            checks.push(`assert eq ${bytes[i] ?? 256} (${s} |> byte_at_or ${i} 256)`);
             checks.push(`assert eq ${boundaries.has(i)} is_char_boundary ${s} ${i}`);
         }
         for (const pat of ["", text, "あい", "いあ", "𠮷", "\0", "é", "aaab"]) {
