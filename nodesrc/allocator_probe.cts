@@ -33,7 +33,7 @@ pub fn alloc_raw %fn i32 i32 \request:
 
 // failAt はライブラリからの確保要求の通し番号で、0 のときは全要求を通す。
 // アドレスの再利用と再確保に伴う旧領域の解放を別々に検査する。
-function observe(module: WebAssembly.Module, input: number, failAt = 0) {
+function observe(module: WebAssembly.Module, input: number, failAt = 0, imports: WebAssembly.Imports = {}) {
     const requests: number[] = [];
     const live = new Map<number, number>();
     let aggregate = false;
@@ -41,6 +41,7 @@ function observe(module: WebAssembly.Module, input: number, failAt = 0) {
     let aggregateBytes = 0;
     let frees = 0;
     const { main, memory } = new WebAssembly.Instance(module, {
+        ...imports,
         probe: {
             aggregate(n: number) {
                 aggregate = true;

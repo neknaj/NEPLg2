@@ -21,6 +21,15 @@ pub(super) fn owner_leaf_places(types: &TypeCtx, base: &Place) -> Vec<OwnerLeafP
     owner_leaf_places_from_projections(base, owner_leaf_projections(types, base.ty))
 }
 
+/// Copy 値そのものが領域を参照できる場合と、領域を表す構造体の
+/// 内部にアドレスが格納されている場合を区別する。
+pub(super) fn type_is_copy_owner_view(types: &TypeCtx, ty: TypeId) -> bool {
+    types.is_copy(ty)
+        && owner_leaf_projections(types, ty)
+            .iter()
+            .any(|leaf| leaf.suffix.is_empty() && leaf.ty == ty)
+}
+
 pub(super) fn cached_owner_leaf_places(
     types: &TypeCtx,
     cache: &mut BTreeMap<TypeId, Vec<OwnerLeafProjection>>,

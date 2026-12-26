@@ -7,7 +7,7 @@ use super::initialized_alias::RawCellAddressAliases;
 use super::model::{OwnerState, PlaceProjection, ResourceFunction};
 use super::owner_state::OwnerTable;
 use super::owner_summary_i32_leaf::{i32_leaf_places, raw_i32_owner_leaf_places};
-use super::owner_summary_leaf::{owner_leaf_places, OwnerLeafPlace};
+use super::owner_summary_leaf::{owner_leaf_places, type_is_copy_owner_view, OwnerLeafPlace};
 use super::owner_summary_owner_token_type::type_contains_owner_token;
 use super::owner_summary_raw_consumption::{
     function_consumes_raw_owner_from, function_returns_raw_owner_from,
@@ -108,7 +108,11 @@ fn owner_check_seed_leaf_places(
         base_is_raw_pointer || type_contains_owner_token(types, base.ty) || !types.is_copy(base.ty);
     if !base_is_raw_pointer && can_seed_structural_owner {
         for leaf in owner_leaf_places(types, base) {
-            if !leaf_is_unbound_type_variable(types, leaf.place.ty) {
+            // 引数の型だけから Copy の参照先に解放義務を課すことはできない。
+            // 呼び出し側で確保した領域の移動は関数の要約を通じて検査する。
+            if !leaf_is_unbound_type_variable(types, leaf.place.ty)
+                && !type_is_copy_owner_view(types, leaf.place.ty)
+            {
                 leaves.push(leaf);
             }
         }

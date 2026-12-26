@@ -73,6 +73,13 @@ pub struct TextInputStream:
 pub struct ByteInputStream:
     bytes %ByteBuf
 
+//: ## open
+//: `ByteBuf` の[所有権/しょゆうけん]を[入力/にゅうりょく]ストリームに[移/うつ]す。
+//: バイト[列/れつ]を[複製/ふくせい]しないため、[所要時間/しょようじかん]は O(1) である。
+//: `read` がストリームを[消費/しょうひ]する。[未読/みどく]のまま[破棄/はき]するときは `close` を[使/つか]う。
+pub fn open %fn ByteBuf ByteInputStream \bytes:
+    ByteInputStream bytes
+
 impl ByteReader for StdinStream:
     fn read_all_bytes %impure fn StdinStream Result ByteBuf StdErrorKind \_stream:
         stdio_read_all_bytes_result
@@ -102,7 +109,8 @@ impl TextReader for ByteInputStream:
         text_bytebuf_to_utf8_str_result get stream "bytes"
 
 impl Close for ByteInputStream:
-    fn close %impure fn ByteInputStream Result unit StdErrorKind \_stream:
+    fn close %impure fn ByteInputStream Result unit StdErrorKind \stream:
+        io_bytebuf_free get stream "bytes"
         Result::Ok unit
 
 impl Close for StdinStream:
@@ -167,6 +175,6 @@ pub fn close %impure fn TextInputStream Result unit StdErrorKind \stream:
     io_close stream
 
 //: ## close
-//: `ByteInputStream` を[閉/と]じる
+//: [未読/みどく]のバッファを[解放/かいほう]し、`ByteInputStream` を[閉/と]じる。
 pub fn close %impure fn ByteInputStream Result unit StdErrorKind \stream:
     io_close stream

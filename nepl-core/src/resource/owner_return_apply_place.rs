@@ -4,7 +4,7 @@ use super::initialized_alias::RawCellAddressAliases;
 use super::model::{Place, PlaceProjection};
 use super::owner_check::ResourceOwnerCheckEngine;
 use super::owner_state::OwnerTable;
-use super::owner_summary_leaf::owner_leaf_places;
+use super::owner_summary_leaf::type_is_copy_owner_view;
 use super::place_utils::place_with_suffix;
 use super::summary::OwnerProjectionSource;
 
@@ -15,11 +15,8 @@ impl ResourceOwnerCheckEngine<'_> {
         raw_aliases: &RawCellAddressAliases,
         place: &Place,
     ) -> bool {
-        self.types.is_copy(place.ty)
+        type_is_copy_owner_view(self.types, place.ty)
             && !self.has_transferable_owner(owners, raw_aliases, place)
-            && owner_leaf_places(self.types, place)
-                .iter()
-                .any(|leaf| leaf.place == *place)
     }
 }
 

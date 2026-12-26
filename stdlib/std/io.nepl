@@ -87,7 +87,7 @@ impl TargetReadable for ByteBuf:
             ReadStream::Text text:
                 io_read_all_bytes TextInputStream text
             ReadStream::Bytes bytes:
-                io_read_all_bytes ByteInputStream bytes
+                io_read_all_bytes (open bytes)
 
 impl TargetReadable for str:
     fn read_target %impure fn ReadStream Result str StdErrorKind \target:
@@ -103,7 +103,7 @@ impl TargetReadable for str:
             ReadStream::Text text:
                 io_read_all_text TextInputStream text
             ReadStream::Bytes bytes:
-                io_read_all_text ByteInputStream bytes
+                io_read_all_text (open bytes)
 
 //: ## read
 //: category target から byte [列/れつ]や text を[読/よ]む facade
@@ -126,7 +126,9 @@ impl TargetWritable for ByteBuf:
                     Result::Err e:
                         Result::Err e
             WriteStream::Fs:
+                io_bytebuf_free value
                 Result::Err StdErrorKind::IoError
+
 impl TargetWritable for str:
     fn write_target %impure fn WriteStream impure fn str Result WriteStream StdErrorKind \target\value:
         match target:
@@ -145,7 +147,9 @@ impl TargetWritable for str:
             WriteStream::Fs:
                 Result::Err StdErrorKind::IoError
 //: ## write
-//: category target へ byte [列/れつ]や text を[書/か]く facade
+//: [指定/してい]した[出力先/しゅつりょくさき]に `str` または `ByteBuf` を[書/か]き[込/こ]む。
+//: `ByteBuf` の[所有権/しょゆうけん]は[呼/よ]び[出/だ]しと[同時/どうじ]に[移動/いどう]する。
+//: `WriteStream::Fs` は[未対応/みたいおう]であり、バッファを[解放/かいほう]して `IoError` を[返/かえ]す。
 //:
 //: ### [目的/もくてき]
 //: - `write WriteStream::Stdio data` と `data |> write WriteStream::Stdio` を 1 [個/こ]の `write` へ[集約/しゅうやく]し、公開面に型 suffix を[残/のこ]しません。

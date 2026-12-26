@@ -418,3 +418,55 @@ fn a_local_allocation_returned_through_a_result_adapter_stays_owned() {
     )
     .expect("the adapter transfers its successful allocation to the caller");
 }
+
+const FORWARD_COPY_VIEW: &str = r#"#entry main
+#target core
+#import "alloc/io" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+enum Source:
+    Text %str
+    Bytes %ByteBuf
+
+fn decode %fn Source Result str str \source:
+    match source:
+        Source::Text text:
+            Result::Ok text
+        Source::Bytes bytes:
+            io_bytebuf_free bytes
+            Result::Err "binary"
+
+fn forward %fn Source Result str str \source:
+    decode source
+
+fn main %fn void i32 \void:
+    match forward Source::Text "input":
+        Result::Ok _:
+            1
+        Result::Err _:
+            0
+"#;
+
+#[test]
+fn forwarding_a_mixed_enum_does_not_create_an_owner_for_a_copy_view() {
+    for arg in [r#"Source::Text "input""#, "Source::Bytes io_bytebuf_empty"] {
+        let source = FORWARD_COPY_VIEW.replace(r#"Source::Text "input""#, arg);
+        for call in ["decode", "forward"] {
+            compile_resource_source_with_target(
+                &source.replace("match forward", &format!("match {call}")),
+                CompileTarget::Wasm,
+            )
+            .expect("forwarding a Copy view must not create an allocation");
+        }
+    }
+}
+
+#[test]
+fn a_mixed_enum_still_requires_releasing_its_owner_payload() {
+    assert_compile_resource_source_reports_code(
+        &FORWARD_COPY_VIEW.replace("            io_bytebuf_free bytes\n", ""),
+        CompileTarget::Wasm,
+        "resource.owner.maybe_leak",
+    );
+}

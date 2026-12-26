@@ -124,13 +124,15 @@ fn main %impure fn void i32 \void:
 ## io_read_rejects_write_target_at_compile_time
 
 neplg2:test[compile_fail]
-diag_codes: type.overload.no_match
+diag_codes: type.annotation.mismatch
 ```neplg2
 #entry main
 #indent 4
 #target std
 
 #import "std/io" as *
+#import "core/result" as *
+#import "alloc/diag/error" as *
 
 fn main %impure fn void i32 \void:
     let _text %Result str StdErrorKind read WriteStream::Stdio
@@ -140,13 +142,15 @@ fn main %impure fn void i32 \void:
 ## io_write_rejects_read_target_at_compile_time
 
 neplg2:test[compile_fail]
-diag_codes: type.overload.no_match, type.match.scrutinee_not_enum, type.return.mismatch
+diag_codes: type.overload.no_match
 ```neplg2
 #entry main
 #indent 4
 #target std
 
 #import "std/io" as *
+#import "core/result" as *
+#import "alloc/diag/error" as *
 
 fn main %impure fn void i32 \void:
     match write ReadStream::Stdio "x":
