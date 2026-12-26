@@ -141,16 +141,24 @@ fn owner_value_condition(
     }
 }
 
-fn owner_param_value_condition(
+pub(super) fn owner_param_value_condition(
     place: &Place,
     condition: I32ValueCondition,
     raw_aliases: &RawCellAddressAliases,
     parameter_condition_sources: &[OwnerParameterConditionSource],
 ) -> Option<OwnerValueCondition> {
+    let roots = raw_aliases.aliased_roots();
     for place_alias in raw_aliases.aliases_for(place) {
         for source in parameter_condition_sources {
-            for param_alias in raw_aliases.aliases_for(&source.place) {
-                let Some(suffix) = place_suffix_after_prefix(&place_alias, &param_alias) else {
+            let aliases;
+            let candidates = if roots.contains(&source.place.root) {
+                aliases = raw_aliases.aliases_for(&source.place);
+                aliases.as_slice()
+            } else {
+                core::slice::from_ref(&source.place)
+            };
+            for param_alias in candidates {
+                let Some(suffix) = place_suffix_after_prefix(&place_alias, param_alias) else {
                     continue;
                 };
                 return Some(OwnerValueCondition::Param {

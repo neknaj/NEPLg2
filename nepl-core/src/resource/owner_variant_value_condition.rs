@@ -7,8 +7,7 @@ use super::initialized_alias::RawCellAddressAliases;
 use super::model::{I32ValueCondition, Place};
 use super::owner_return_apply_place::owner_projection_source_place_for_arg;
 use super::owner_summary_record::OwnerParameterConditionSource;
-use super::owner_summary_variant_conditions::extend_owner_projection_source;
-use super::place_utils::place_suffix_after_prefix;
+use super::owner_summary_variant_conditions::owner_param_value_condition;
 use super::summary::{OwnerValueCondition, OwnerVariantCondition};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,11 +106,11 @@ impl PendingValueCondition {
     ) -> Option<OwnerValueCondition> {
         match self {
             PendingValueCondition::Always => Some(OwnerValueCondition::Always),
-            PendingValueCondition::Fact { place, condition } => pending_fact_owner_value_condition(
-                raw_aliases,
-                parameter_condition_sources,
+            PendingValueCondition::Fact { place, condition } => owner_param_value_condition(
                 place,
                 *condition,
+                raw_aliases,
+                parameter_condition_sources,
             ),
             PendingValueCondition::Any(conditions) => {
                 Some(OwnerValueCondition::Any(pending_owner_value_conditions(
@@ -167,28 +166,6 @@ fn pending_value_conditions(
         out.push(pending_value_condition(raw_aliases, args, condition)?);
     }
     Some(out)
-}
-
-fn pending_fact_owner_value_condition(
-    raw_aliases: &RawCellAddressAliases,
-    parameter_condition_sources: &[OwnerParameterConditionSource],
-    place: &Place,
-    condition: I32ValueCondition,
-) -> Option<OwnerValueCondition> {
-    for place_alias in raw_aliases.aliases_for(place) {
-        for source in parameter_condition_sources {
-            for param_alias in raw_aliases.aliases_for(&source.place) {
-                let Some(suffix) = place_suffix_after_prefix(&place_alias, &param_alias) else {
-                    continue;
-                };
-                return Some(OwnerValueCondition::Param {
-                    source: extend_owner_projection_source(&source.source, suffix, place_alias.ty),
-                    condition,
-                });
-            }
-        }
-    }
-    None
 }
 
 fn pending_owner_value_conditions(

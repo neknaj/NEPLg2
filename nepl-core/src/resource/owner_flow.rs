@@ -247,6 +247,19 @@ impl ResourceOwnerCheckEngine<'_> {
         ) {
             storage_origins.move_origin(source, target);
         }
+        if aliased_descendants.is_empty()
+            && super::owner_leaf_transfer::transfer_independent_leaves(
+                owners,
+                raw_aliases,
+                raw_views,
+                storage_origins,
+                &resolved_source,
+                target,
+                &descendants,
+            )
+        {
+            return;
+        }
         for entry in descendants {
             if raw_views.contains(&entry.place) {
                 continue;

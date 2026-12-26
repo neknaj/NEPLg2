@@ -195,6 +195,10 @@ impl OwnerTable {
         paths: &[OwnerTable],
         raw_aliases: &RawCellAddressAliases,
     ) -> Self {
+        // 単独の位置の別名集合では正規化の前後で起点と射影が等しい。
+        if !raw_aliases.has_nontrivial_raw_address_alias_group() {
+            return Self::merge_paths(paths);
+        }
         let canonical_paths = paths
             .iter()
             .map(|path| path.canonicalize_raw_owner_aliases(raw_aliases))
@@ -205,7 +209,12 @@ impl OwnerTable {
     fn canonicalize_raw_owner_aliases(&self, raw_aliases: &RawCellAddressAliases) -> Self {
         let mut out = OwnerTable::default();
         out.storage_ids = self.storage_ids.clone();
+        let roots = raw_aliases.aliased_roots();
         for entry in &self.owners {
+            if !roots.contains(&entry.place.root) {
+                out.set_state(&entry.place, entry.state.clone());
+                continue;
+            }
             let aliases = raw_aliases.aliases_for(&entry.place);
             let place = if place_has_raw_owner_projection(&entry.place) || aliases.len() > 1 {
                 self.canonical_owner_alias_for_entry(raw_aliases, entry, aliases)

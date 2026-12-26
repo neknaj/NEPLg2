@@ -1,5 +1,7 @@
 extern crate alloc;
 
+mod merge;
+
 use alloc::vec::Vec;
 
 use crate::types::TypeId;
@@ -16,7 +18,8 @@ use super::initialized_alias_scalar_copy::ScalarFactCopies;
 use super::initialized_alias_scale::I32ScaleFacts;
 use super::initialized_alias_type_size::I32TypeSizeFacts;
 use super::initialized_alias_utils::push_unique_projected_alias;
-use super::model::Place;
+use super::model::{Place, PlaceRoot};
+use super::owner_leaf_transfer::LeafTransfer;
 use super::place_utils::{
     place_suffix_after_prefix, place_with_suffix, push_unique_place, replace_place_prefix,
 };
@@ -238,21 +241,8 @@ impl RawCellAddressAliases {
                 replace_place_prefix(marked, source, target).map(|moved| (moved, marked.clone()))
             })
             .collect::<Vec<_>>();
-        let moved_facts = self.i32_facts.facts_with_replaced_prefix(source, target);
-        let moved_differences = self
-            .i32_differences
-            .facts_with_replaced_prefix(source, target);
-        let moved_relations = self
-            .i32_relations
-            .facts_with_replaced_prefix(source, target);
-        let moved_scales = self.i32_scales.facts_with_replaced_prefix(source, target);
-        let moved_offsets = self.i32_offsets.facts_with_replaced_prefix(source, target);
-        let moved_type_sizes = self
-            .i32_type_sizes
-            .facts_with_replaced_prefix(source, target);
-        let moved_host_sizes = self
-            .host_size_facts
-            .facts_with_replaced_prefix(source, target);
+        let mut moved = ScalarFactCopies::default();
+        moved.extend_from(self, source, target);
         let projected = |groups: &[Vec<Place>]| {
             address_groups::groups_with_replaced_prefix(groups, source, target)
                 .into_iter()
@@ -282,13 +272,40 @@ impl RawCellAddressAliases {
             self.union_group(core::slice::from_ref(&moved));
             self.raw_view_origins.record_stable_origin(&moved, &origin);
         }
-        self.i32_facts.extend(moved_facts);
-        self.i32_differences.extend(moved_differences);
-        self.i32_relations.extend(moved_relations);
-        self.i32_scales.extend(moved_scales);
-        self.i32_offsets.extend(moved_offsets);
-        self.i32_type_sizes.extend(moved_type_sizes);
-        self.host_size_facts.extend(moved_host_sizes);
+        moved.apply_to(self);
+    }
+
+    pub(super) fn can_transfer_leaves(&self, batch: &LeafTransfer<'_>) -> bool {
+        self.groups
+            .iter()
+            .chain(self.possible_groups.iter().flatten())
+            .all(|group| batch.supports_group(group))
+            && self.marked.iter().all(|mark| batch.supports_mark(mark))
+    }
+
+    pub(super) fn clear_transferred_leaves(&mut self, batch: &LeafTransfer<'_>) {
+        let retain = |group: &Vec<Place>| !group.iter().any(|place| batch.covers(place));
+        self.groups.retain(retain);
+        if let Some(groups) = &mut self.possible_groups {
+            groups.retain(retain);
+        }
+        self.marked.retain(|mark| !batch.covers(mark));
+    }
+
+    // 数値の関係は別の要素にも依存するので、削除と複製の順序を保持する。
+    pub(super) fn transfer_cleared_leaf(&mut self, source: &Place, target: &Place) {
+        let mut moved = ScalarFactCopies::default();
+        moved.extend_from(self, source, target);
+        for place in [target, source] {
+            self.raw_view_origins.clear_prefix(place);
+            self.clear_scalar_metadata(place);
+        }
+        self.marked.push(target.clone());
+        self.groups.push(Vec::from([target.clone()]));
+        if let Some(groups) = &mut self.possible_groups {
+            groups.push(Vec::from([target.clone()]));
+        }
+        moved.apply_to(self);
     }
 
     pub(super) fn canonicalize(&self, place: &Place) -> Place {
@@ -328,6 +345,23 @@ impl RawCellAddressAliases {
         self.groups
             .iter()
             .any(|group| group.iter().any(|alias| alias == place))
+    }
+
+    /// 単独の集合は、自身の接尾辞を同じ位置に戻すだけである。
+    /// 異なる位置を列挙し得る起点だけを集め、複数の照合に使う。
+    pub(super) fn aliased_roots(&self) -> alloc::collections::BTreeSet<&PlaceRoot> {
+        self.groups
+            .iter()
+            .filter(|group| group.len() > 1)
+            .flatten()
+            .map(|place| &place.root)
+            .collect()
+    }
+
+    pub(super) fn has_alias_at_root(&self, place: &Place) -> bool {
+        self.groups
+            .iter()
+            .any(|group| group.len() > 1 && group.iter().any(|alias| alias.root == place.root))
     }
 
     pub(super) fn has_nontrivial_raw_address_alias_group(&self) -> bool {
@@ -683,23 +717,8 @@ impl RawCellAddressAliases {
 
     pub(super) fn merge_path_refs(paths: &[&RawCellAddressAliases]) -> Self {
         let mut out = RawCellAddressAliases::default();
-        for path in paths {
-            for group in &path.groups {
-                out.union_group(group);
-            }
-            for marked in &path.marked {
-                push_unique_place(&mut out.marked, marked);
-            }
-        }
-        for path in paths {
-            if let Some(groups) = &path.possible_groups {
-                let possible = out
-                    .possible_groups
-                    .get_or_insert_with(|| out.groups.clone());
-                for group in groups {
-                    address_groups::union_group(possible, group);
-                }
-            }
+        if !out.merge_singletons(paths) {
+            out.merge_address_groups(paths);
         }
         out.raw_view_origins =
             RawValueOrigins::merge_paths(paths.iter().map(|path| &path.raw_view_origins));

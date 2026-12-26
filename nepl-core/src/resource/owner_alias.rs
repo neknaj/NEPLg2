@@ -109,7 +109,7 @@ pub(super) fn aliased_owner_descendant_entries(
     raw_aliases: &RawCellAddressAliases,
     source: &Place,
 ) -> Vec<AliasedOwnerDescendant> {
-    if !raw_aliases.has_nontrivial_raw_address_alias_group() {
+    if !raw_aliases.has_alias_at_root(source) {
         return Vec::new();
     }
     let mut out = Vec::new();
