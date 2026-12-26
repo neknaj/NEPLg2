@@ -547,7 +547,7 @@ fn main %fn void i32 \\void:
             },
             'explicit .neplmeta preseed must not create direct-call .neplobj fragments by itself',
         );
-        neplObjStoreSession.compile_outputs_with_vfs(
+        const originalObjectOutput = neplObjStoreSession.compile_outputs_with_vfs(
             '/virtual/neplobj_char_dependency.nepl',
             charDependencyBodySource(1),
             {},
@@ -573,7 +573,7 @@ fn main %fn void i32 \\void:
             0,
             'the compile that creates the first direct-call fragment must not count it as an earlier lookup hit',
         );
-        neplObjStoreSession.compile_outputs_with_vfs(
+        const reusedObjectOutput = neplObjStoreSession.compile_outputs_with_vfs(
             '/virtual/neplobj_char_dependency.nepl',
             charDependencyBodySource(2),
             {},
@@ -604,6 +604,33 @@ fn main %fn void i32 \\void:
             neplObjHitMaterialized.attempts > neplObjCandidateMaterialized.attempts,
             'object candidate availability must keep the materialized compile probe open instead of hiding it behind the body-missing skip cache',
         );
+
+        function runChar(outputs) {
+            const module = new WebAssembly.Module(outputs.wasm);
+            const instance = new WebAssembly.Instance(module);
+            return instance.exports.main();
+        }
+        assert.equal(runChar(originalObjectOutput), 129);
+        assert.equal(runChar(reusedObjectOutput), 130);
+        assert.equal(neplObjHitStore.lookupContextRejects, 0);
+        // core/char が使う and と or は別モジュールで定義される。
+        // 定義元だけを一時的に置き換え、同一セッションの再配置先を検査する。
+        const binaryPath = 'core/math/i32/bitwise/binary.nepl';
+        const binarySource = require('node:fs').readFileSync(
+            require('node:path').resolve(__dirname, '../../../stdlib', binaryPath), 'utf8',
+        );
+        const replacement = binarySource.replace(/^([ \t]*)i32\.or\b/m, '$1i32.and');
+        assert.notEqual(replacement, binarySource);
+        const compileChar = (value, files) => neplObjStoreSession.compile_outputs_with_vfs(
+            '/virtual/neplobj_char_dependency.nepl', charDependencyBodySource(value), files, ['wasm'], false,
+        );
+        assert.equal(runChar(compileChar(3, { [`/stdlib/${binaryPath}`]: replacement })), 0);
+        assert.equal(neplObjDirectCallFragmentStoreStats(neplObjStoreSession).lookupHits, neplObjHitStore.lookupHits);
+        assert.equal(runChar(compileChar(3, {})), 131);
+        assert.ok(neplObjDirectCallFragmentStoreStats(neplObjStoreSession).lookupHits > neplObjHitStore.lookupHits);
+        neplObjStoreSession.clear_loader_cache();
+        assert.equal(neplObjDirectCallFragmentStoreStats(neplObjStoreSession).entries, 0);
+        assert.equal(runChar(compileChar(4, {})), 132);
 
         const proofPreseedSession = newSession(api);
         assert.deepEqual(

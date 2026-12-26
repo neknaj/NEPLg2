@@ -5,7 +5,7 @@ extern crate alloc;
 extern crate std;
 
 use alloc::borrow::Cow;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -106,6 +106,9 @@ pub enum NeplObjWasmDirectCallLinkPlanReject {
         expected: u64,
         actual: u64,
     },
+    IncompatibleFragment {
+        symbol: String,
+    },
     DuplicateFunctionSymbol {
         symbol: String,
     },
@@ -141,11 +144,34 @@ pub fn export_neplobj_direct_call_fragments_for_wasm(
     stdlib_content_hash: Option<u64>,
     requests: &[crate::artifact::NeplObjDirectCallFragmentExportRequest],
 ) -> Vec<crate::artifact::NeplObjDirectCallFragmentArtifact> {
+    export_neplobj_direct_call_fragments_for_wasm_with_declarations(
+        ctx,
+        module,
+        None,
+        source_map,
+        target,
+        profile,
+        stdlib_content_hash,
+        requests,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn export_neplobj_direct_call_fragments_for_wasm_with_declarations(
+    ctx: &TypeCtx,
+    module: &HirModule,
+    declarations: Option<&crate::ast::Module>,
+    source_map: &SourceMap,
+    target: CompileTarget,
+    profile: BuildProfile,
+    stdlib_content_hash: Option<u64>,
+    requests: &[crate::artifact::NeplObjDirectCallFragmentExportRequest],
+) -> Vec<crate::artifact::NeplObjDirectCallFragmentArtifact> {
     if requests.is_empty() {
         return Vec::new();
     }
-    let link_symbols_by_function_name =
-        neplobj_wasm_link_symbols_by_function_name(module, source_map, requests);
+    let exports = neplobj_export_functions(ctx, module, declarations, source_map, requests);
+    let link_symbols_by_function_name = neplobj_wasm_link_symbols_by_function_name(&exports);
     let resource = crate::resource::lower_hir_module(module, ctx);
     let resource_functions = resource
         .functions
@@ -158,9 +184,7 @@ pub fn export_neplobj_direct_call_fragments_for_wasm(
     let sig_map = BTreeMap::new();
     let mut fragments = Vec::new();
     for request in requests {
-        let Some(function) =
-            find_unique_neplobj_export_function(module, source_map, &request.link_symbol)
-        else {
+        let Some(&Some(function)) = exports.get(&request.link_symbol) else {
             continue;
         };
         let Some(direct_call_targets) =
@@ -168,15 +192,6 @@ pub fn export_neplobj_direct_call_fragments_for_wasm(
         else {
             continue;
         };
-        if crate::wasm_shared::should_skip_wasm_codegen_for_generic(ctx, function) {
-            continue;
-        }
-        let TypeKind::Function { type_params, .. } = ctx.get(function.func_ty) else {
-            continue;
-        };
-        if !type_params.is_empty() {
-            continue;
-        }
         let Some((params, results)) = wasm_sig(ctx, function.result, &function.params) else {
             continue;
         };
@@ -236,51 +251,87 @@ pub fn export_neplobj_direct_call_fragments_for_wasm(
 }
 
 fn neplobj_wasm_link_symbols_by_function_name(
-    module: &HirModule,
-    source_map: &SourceMap,
-    requests: &[crate::artifact::NeplObjDirectCallFragmentExportRequest],
+    exports: &BTreeMap<crate::typecheck::PublicCallableLinkSymbol, Option<&HirFunction>>,
 ) -> BTreeMap<String, Option<crate::typecheck::PublicCallableLinkSymbol>> {
     let mut symbols: BTreeMap<String, Option<crate::typecheck::PublicCallableLinkSymbol>> =
         BTreeMap::new();
-    for request in requests {
-        let Some(function) =
-            find_unique_neplobj_export_function(module, source_map, &request.link_symbol)
-        else {
-            continue;
-        };
+    for (symbol, function) in exports {
+        let Some(function) = function else { continue };
         if let Some(existing) = symbols.get_mut(&function.name) {
-            if existing.as_ref() != Some(&request.link_symbol) {
+            if existing.as_ref() != Some(symbol) {
                 *existing = None;
             }
         } else {
-            symbols.insert(function.name.clone(), Some(request.link_symbol.clone()));
+            symbols.insert(function.name.clone(), Some(symbol.clone()));
         }
     }
     symbols
 }
 
-fn find_unique_neplobj_export_function<'a>(
+/// 単相化すると総称関数と通常の関数が同じ型を持ち得る。ソースの宣言位置で
+/// 型引数を持つ関数を除外し、Wasm の値型に変換する前の署名で同名関数を区別する。
+fn neplobj_export_functions<'a>(
+    ctx: &TypeCtx,
     module: &'a HirModule,
+    declarations: Option<&crate::ast::Module>,
     source_map: &SourceMap,
-    link_symbol: &crate::typecheck::PublicCallableLinkSymbol,
-) -> Option<&'a HirFunction> {
-    let mut found = None;
+    requests: &[crate::artifact::NeplObjDirectCallFragmentExportRequest],
+) -> BTreeMap<crate::typecheck::PublicCallableLinkSymbol, Option<&'a HirFunction>> {
+    let location = |span: Span| (span.file_id.0, span.start, span.end);
+    let concrete = declarations.map(|module| {
+        module
+            .root
+            .items
+            .iter()
+            .filter_map(|stmt| match stmt {
+                crate::ast::Stmt::FnDef(def)
+                    if def.vis == crate::ast::Visibility::Pub && def.type_params.is_empty() =>
+                {
+                    Some(location(def.name.span))
+                }
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>()
+    });
+    let mut requested = BTreeMap::new();
+    for request in requests {
+        let link = &request.link_symbol;
+        requested
+            .entry((link.source_path.as_str(), link.name.as_str()))
+            .or_insert_with(BTreeMap::new)
+            .insert(link.signature_hash, link);
+    }
+    let mut exports = BTreeMap::new();
     for function in &module.functions {
-        if function.origin_name != link_symbol.name {
-            continue;
-        }
         let Some(path) = source_map.path(function.span.file_id) else {
             continue;
         };
-        if path.as_str() != link_symbol.source_path {
+        let Some(signatures) = requested.get(&(path.as_str(), function.origin_name.as_str()))
+        else {
+            continue;
+        };
+        if crate::wasm_shared::should_skip_wasm_codegen_for_generic(ctx, function)
+            || !matches!(ctx.get(function.func_ty), TypeKind::Function { type_params, .. } if type_params.is_empty())
+        {
             continue;
         }
-        if found.is_some() {
-            return None;
+        let declared = match &concrete {
+            Some(sites) => sites.contains(&location(function.span)),
+            None => crate::typecheck::has_declared_function_symbol(ctx, function),
+        };
+        if !declared {
+            continue;
         }
-        found = Some(function);
+        let hash = crate::typecheck::public_callable_signature_hash(ctx, function.func_ty);
+        let Some(&symbol) = signatures.get(&hash) else {
+            continue;
+        };
+        exports
+            .entry(symbol.clone())
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(function));
     }
-    found
+    exports
 }
 
 fn neplobj_wasm_val_types_from_encoder(
@@ -621,7 +672,7 @@ pub(crate) fn generate_wasm_for_target(
     let neplobj_link_tokens = if neplobj_direct_call_fragments.is_empty() {
         Vec::new()
     } else {
-        plan_fragment_indices(name_to_index.clone(), neplobj_direct_call_fragments)
+        plan_fragment_indices(name_to_index.clone(), neplobj_direct_call_fragments, target)
             .map_err(|reject| vec![neplobj_link_plan_reject_diagnostic(reject)])?
     };
     for token in &neplobj_link_tokens {
@@ -860,6 +911,12 @@ fn neplobj_link_plan_reject_diagnostic(reject: NeplObjWasmDirectCallLinkPlanReje
                 symbol, actual, expected
             )
         }
+        NeplObjWasmDirectCallLinkPlanReject::IncompatibleFragment { symbol } => {
+            format!(
+                ".neplobj direct-call fragment '{}' is incompatible with the current compilation target or fragment format",
+                symbol
+            )
+        }
         NeplObjWasmDirectCallLinkPlanReject::DuplicateFunctionSymbol { symbol } => {
             format!(
                 ".neplobj direct-call fragment '{}' conflicts with an existing wasm function symbol",
@@ -981,12 +1038,17 @@ pub fn plan_neplobj_direct_call_fragments_for_wasm(
     module: &HirModule,
     fragments: &[crate::artifact::NeplObjDirectCallFragmentArtifact],
 ) -> Result<Vec<NeplObjWasmDirectCallLinkPlanToken>, NeplObjWasmDirectCallLinkPlanReject> {
-    plan_fragment_indices(wasm_base_function_index_map(ctx, module)?, fragments)
+    plan_fragment_indices(
+        wasm_base_function_index_map(ctx, module)?,
+        fragments,
+        CompileTarget::Wasm,
+    )
 }
 
 fn plan_fragment_indices(
     mut name_to_index: BTreeMap<String, u32>,
     fragments: &[crate::artifact::NeplObjDirectCallFragmentArtifact],
+    target: CompileTarget,
 ) -> Result<Vec<NeplObjWasmDirectCallLinkPlanToken>, NeplObjWasmDirectCallLinkPlanReject> {
     let mut planned = Vec::new();
     let mut next_index = name_to_index.len() as u32;
@@ -1007,6 +1069,11 @@ fn plan_fragment_indices(
                             actual,
                         },
                     );
+                }
+                if !fragment.key().matches_backend_target(target) {
+                    return Err(NeplObjWasmDirectCallLinkPlanReject::IncompatibleFragment {
+                        symbol,
+                    });
                 }
                 let _signature = (
                     neplobj_wasm_val_types_to_encoder(wasm_fragment.params()),
@@ -3032,6 +3099,18 @@ mod tests {
         }
     }
 
+    fn export_symbol(types: &TypeCtx, module: &HirModule, name: &str) -> PublicCallableLinkSymbol {
+        let f = module
+            .functions
+            .iter()
+            .find(|f| f.origin_name == name)
+            .unwrap();
+        link_symbol(
+            name,
+            crate::typecheck::public_callable_signature_hash(types, f.func_ty),
+        )
+    }
+
     fn direct_call_key(symbol: PublicCallableLinkSymbol) -> NeplObjDirectCallKey {
         NeplObjDirectCallKey::new(
             CompileTarget::Wasm,
@@ -3377,7 +3456,7 @@ mod tests {
             .expect("main call should execute successfully")
     }
 
-    /// source fallback で完全な HIR と Resource IR を通った leaf function だけを
+    /// 確保を伴う式にはアロケータへの参照を再配置する情報が必要となる。
     #[test]
     fn neplobj_requires_a_relocation_for_implicit_allocation() {
         let mut types = TypeCtx::new();
@@ -3410,12 +3489,16 @@ mod tests {
             CompileTarget::Wasm,
             BuildProfile::Debug,
             Some(0x5a),
-            &[direct_call_export_request(link_symbol("dep_value", 0x21))],
+            &[direct_call_export_request(export_symbol(
+                &types,
+                &module,
+                "dep_value",
+            ))],
         );
         assert!(fragments.is_empty());
     }
 
-    /// direct-call `.neplobj` fragment として export する。key の selected body hash は
+    /// 検査済みの葉関数を直接呼び出し用に保存する。key の selected body hash は
     /// Resource IR authority から作り、backend body は relocatable call を持たない形に限定する。
     #[test]
     fn neplobj_wasm_export_produces_leaf_direct_call_fragment() {
@@ -3424,7 +3507,7 @@ mod tests {
         let span = Span::new(file, 0, 0);
         let (module, _) =
             dep_i32_module_with_expr(&mut types, "dep_value", span, HirExprKind::LiteralI32(7));
-        let symbol = link_symbol("dep_value", 0x21);
+        let symbol = export_symbol(&types, &module, "dep_value");
         let request = direct_call_export_request(symbol.clone());
 
         let fragments = export_neplobj_direct_call_fragments_for_wasm(
@@ -3465,7 +3548,7 @@ mod tests {
         let span = Span::new(file, 0, 0);
         let (module, _) =
             dep_i32_module_with_raw_wasm(&mut types, "raw_value", span, Vec::from(["i32.const 7"]));
-        let symbol = link_symbol("raw_value", 0x21);
+        let symbol = export_symbol(&types, &module, "raw_value");
 
         let fragments = export_neplobj_direct_call_fragments_for_wasm(
             &types,
@@ -3493,8 +3576,8 @@ mod tests {
         let (source_map, file) = source_map_for_math_module();
         let span = Span::new(file, 0, 0);
         let (dependency_module, _) = dep_i32_module_with_caller_and_target(&mut types, span, 9);
-        let caller_symbol = link_symbol("dep_caller", 0x21);
-        let target_symbol = link_symbol("dep_target", 0x22);
+        let caller_symbol = export_symbol(&types, &dependency_module, "dep_caller");
+        let target_symbol = export_symbol(&types, &dependency_module, "dep_target");
 
         let fragments = export_neplobj_direct_call_fragments_for_wasm(
             &types,
@@ -3535,7 +3618,7 @@ mod tests {
         assert_eq!(call_exported_main_i32(&wasm), 9);
     }
 
-    /// producer は source path と origin 名が一意に一致する function だけを export する。
+    /// ソースのパス、公開名、署名が一意に一致する関数だけを保存する。
     /// 依頼された link symbol と異なる source file から body を借りると、別 module の
     /// dependency surface や capability policy を誤って key に入れるため fail-closed にする。
     #[test]
@@ -3545,7 +3628,7 @@ mod tests {
         let span = Span::new(file, 0, 0);
         let (module, _) =
             dep_i32_module_with_expr(&mut types, "dep_value", span, HirExprKind::LiteralI32(7));
-        let mut symbol = link_symbol("dep_value", 0x21);
+        let mut symbol = export_symbol(&types, &module, "dep_value");
         symbol.source_path = String::from("/stdlib/core/other.nepl");
 
         let fragments = export_neplobj_direct_call_fragments_for_wasm(
@@ -3578,7 +3661,11 @@ mod tests {
             CompileTarget::Wasm,
             BuildProfile::Debug,
             Some(0x5a),
-            &[direct_call_export_request(link_symbol("dep_caller", 0x21))],
+            &[direct_call_export_request(export_symbol(
+                &types,
+                &module,
+                "dep_caller",
+            ))],
         );
 
         assert!(fragments.is_empty());
@@ -3643,7 +3730,11 @@ mod tests {
                 CompileTarget::Wasm,
                 BuildProfile::Debug,
                 Some(0x5a),
-                &[direct_call_export_request(link_symbol("dep_value", 0x21))],
+                &[direct_call_export_request(export_symbol(
+                    &types,
+                    &module,
+                    "dep_value",
+                ))],
             );
             assert!(
                 fragments.is_empty(),

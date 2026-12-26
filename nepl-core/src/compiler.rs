@@ -816,6 +816,7 @@ fn compile_module_with_source_map_artifact_options_and_dependency_public_surface
     emit_wasm(
         &prepared.types,
         &prepared.hir_module,
+        &module,
         source_map,
         target,
         profile,
@@ -4814,6 +4815,26 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     } else {
         None
     };
+    if let Some(fragment) = public_interface_artifacts
+        .neplobj_direct_call_fragments
+        .iter()
+        .find(|fragment| {
+            !fragment.key().matches_backend_context(
+                target,
+                profile,
+                resource_summary_proof_options.stdlib_content_hash,
+            )
+        })
+    {
+        return Err(CoreError::from_diagnostic(Diagnostic::error_with_code(
+            DiagnosticCode::Backend(BackendDiagnosticCode::MaterializedFunctionBodyMissing),
+            format!(
+                "materialized callable '{}' needs source fallback because the code fragment is incompatible with this compilation",
+                fragment.materialized_symbol()
+            ),
+            Span::dummy(),
+        )));
+    }
     let neplobj_direct_call_symbols = neplobj_direct_call_fragment_symbol_set(
         public_interface_artifacts.neplobj_direct_call_fragments,
     );
@@ -5681,6 +5702,7 @@ fn known_function_bindings_for_call(
 fn emit_wasm(
     types: &crate::types::TypeCtx,
     hir_module: &crate::hir::HirModule,
+    source_module: &ast::Module,
     source_map: Option<&SourceMap>,
     target: CompileTarget,
     profile: BuildProfile,
@@ -5752,9 +5774,10 @@ fn emit_wasm(
         return Err(CoreError::from_diagnostics(diagnostics));
     }
     let exported_neplobj_direct_call_fragments = if let Some(source_map) = source_map {
-        codegen_wasm::export_neplobj_direct_call_fragments_for_wasm(
+        codegen_wasm::export_neplobj_direct_call_fragments_for_wasm_with_declarations(
             types,
             hir_module,
+            Some(source_module),
             source_map,
             target,
             profile,

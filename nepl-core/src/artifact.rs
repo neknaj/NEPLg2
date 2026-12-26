@@ -480,17 +480,10 @@ impl NeplObjDirectCallFragmentStore {
         };
         self.fragments.values().any(|fragment| {
             let key = fragment.key();
-            key.schema_version == NEPL_OBJ_DIRECT_CALL_SCHEMA_VERSION
-                && key.compiler_identity_hash == nepl_meta_compiler_identity_hash()
-                && key.target_hash == nepl_meta_target_hash(target)
-                && key.profile_hash == nepl_meta_profile_hash(profile)
-                && key.stdlib_content_hash == stdlib_content_hash
-                && key.backend_feature_set_hash == nepl_obj_direct_call_backend_feature_set_hash()
-                && key.target_source_key_hash == target_source_key_hash
+            key.target_source_key_hash == target_source_key_hash
                 && key.dependency_public_surface_hash == dependency_public_surface_hash
                 && key.source_capability_policy_hash == source_capability_policy_hash
-                && key.private_effect_policy_hash
-                    == crate::compiler::resource_summary_private_effect_policy_hash()
+                && key.matches_backend_context(target, profile, stdlib_content_hash)
         })
     }
 
@@ -512,114 +505,126 @@ impl NeplObjDirectCallFragmentStore {
             self.stats.lookup_misses += probes.len();
             return Vec::new();
         }
-        let mut out = Vec::new();
+        // 呼び出し元の公開宣言だけが投影されても、再配置先の本文はその定義元の
+        // 現在のソース、依存先、権限に一致する必要がある。
+        let mut sources = BTreeMap::new();
         for probe in probes {
-            let Some(source_capability_policy_hash) = probe.source_capability_policy_hash else {
+            let current =
+                probe
+                    .source_capability_policy_hash
+                    .map(|policy| DirectCallSourceContext {
+                        source: probe.target_source_key_hash,
+                        dependencies: probe.dependency_public_surface_hash,
+                        policy,
+                    });
+            sources
+                .entry(probe.module_path)
+                .and_modify(|known| {
+                    if *known != current {
+                        *known = None;
+                    }
+                })
+                .or_insert(current);
+        }
+
+        let mut resolved = BTreeMap::new();
+        let mut ready = BTreeSet::new();
+        for probe in probes {
+            if probe.source_capability_policy_hash.is_none() {
                 self.stats.lookup_missing_source_policy += 1;
                 continue;
-            };
-            let symbols = neplobj_direct_call_link_symbols_from_surface(probe.surface);
-            if symbols.is_empty() {
-                self.stats.lookup_misses += 1;
-                continue;
             }
-            let before = out.len();
-            for symbol in symbols {
-                let materialized_symbol = materialized_callable_symbol_for_link_symbol(&symbol);
-                let Some(candidate_key_hashes) =
-                    self.materialized_index.get(materialized_symbol.as_str())
-                else {
+            let mut hit = false;
+            'root: for root in neplobj_direct_call_link_symbols_from_surface(probe.surface) {
+                if root.source_path != probe.module_path {
+                    self.stats.lookup_context_rejects += 1;
                     continue;
-                };
-                for key_hash in candidate_key_hashes {
-                    let Some(fragment) = self.fragments.get(key_hash) else {
+                }
+                // 循環呼び出しを一度だけたどる。必要な断片がすべて揃うまで、
+                // この呼び出し元の断片をリンク対象に加えない。
+                let mut staged = BTreeSet::new();
+                let mut pending = Vec::from([root]);
+                while let Some(symbol) = pending.pop() {
+                    let Some(&Some(source)) = sources.get(symbol.source_path.as_str()) else {
                         self.stats.lookup_context_rejects += 1;
-                        continue;
+                        continue 'root;
                     };
-                    if neplobj_direct_call_fragment_matches_lookup(
-                        fragment,
-                        target,
-                        profile,
-                        stdlib_content_hash,
-                        &symbol,
-                        probe.target_source_key_hash,
-                        probe.dependency_public_surface_hash,
-                        source_capability_policy_hash,
-                    ) {
-                        out.push(fragment.clone());
-                    } else {
-                        self.stats.lookup_context_rejects += 1;
+                    let key = *resolved.entry(symbol.clone()).or_insert_with(|| {
+                        self.matching_direct_call_key(
+                            &symbol,
+                            source,
+                            target,
+                            profile,
+                            stdlib_content_hash,
+                        )
+                    });
+                    let Some(key) = key else {
+                        continue 'root;
+                    };
+                    if !ready.contains(&key) && staged.insert(key) {
+                        pending.extend(neplobj_direct_call_relocation_link_symbols(
+                            &self.fragments[&key],
+                        ));
                     }
                 }
+                ready.extend(staged);
+                hit = true;
             }
-            if out.len() == before {
-                self.stats.lookup_misses += 1;
-            } else {
+            if hit {
                 self.stats.lookup_hits += 1;
-                self.stats.lookup_fragments_returned += out.len() - before;
+            } else {
+                self.stats.lookup_misses += 1;
             }
         }
+        let mut out = ready
+            .into_iter()
+            .map(|key| self.fragments[&key].clone())
+            .collect::<Vec<_>>();
         out.sort_by_key(|fragment| fragment.stable_hash());
-        out.dedup_by_key(|fragment| fragment.stable_hash());
-        self.extend_direct_call_fragment_dependency_closure(
-            target,
-            profile,
-            stdlib_content_hash,
-            &mut out,
-        );
+        self.stats.lookup_fragments_returned += out.len();
         out
     }
 
-    fn extend_direct_call_fragment_dependency_closure(
+    fn matching_direct_call_key(
         &mut self,
+        symbol: &PublicCallableLinkSymbol,
+        source: DirectCallSourceContext,
         target: CompileTarget,
         profile: BuildProfile,
         stdlib_content_hash: Option<u64>,
-        out: &mut Vec<NeplObjDirectCallFragmentArtifact>,
-    ) {
-        // materialized surface は入口 callable だけを表すが、`.neplobj` payload には direct
-        // call relocation が残る。linker が fragment body を挿入するには relocation target の
-        // fragment も同じ compile attempt に渡す必要があるため、store 内で到達 closure を補う。
-        let mut seen = out
-            .iter()
-            .map(|fragment| fragment.stable_hash())
-            .collect::<BTreeSet<_>>();
-        let mut queue = out.clone();
-        while let Some(fragment) = queue.pop() {
-            for symbol in neplobj_direct_call_relocation_link_symbols(&fragment) {
-                let materialized_symbol = materialized_callable_symbol_for_link_symbol(&symbol);
-                let Some(candidate_key_hashes) =
-                    self.materialized_index.get(materialized_symbol.as_str())
-                else {
-                    continue;
-                };
-                for key_hash in candidate_key_hashes.clone() {
-                    let Some(candidate) = self.fragments.get(&key_hash) else {
-                        self.stats.lookup_context_rejects += 1;
-                        continue;
-                    };
-                    if !neplobj_direct_call_fragment_matches_relocation_closure(
-                        candidate,
-                        target,
-                        profile,
-                        stdlib_content_hash,
-                        &symbol,
-                    ) {
-                        self.stats.lookup_context_rejects += 1;
-                        continue;
-                    }
-                    if seen.insert(candidate.stable_hash()) {
-                        let candidate = candidate.clone();
-                        out.push(candidate.clone());
-                        queue.push(candidate);
-                        self.stats.lookup_fragments_returned += 1;
-                    }
-                }
+    ) -> Option<u64> {
+        let materialized = materialized_callable_symbol_for_link_symbol(symbol);
+        let candidates = self.materialized_index.get(materialized.as_str())?;
+        let mut found = None;
+        for &key_hash in candidates {
+            let Some(fragment) = self.fragments.get(&key_hash) else {
+                self.stats.lookup_context_rejects += 1;
+                continue;
+            };
+            let key = fragment.key();
+            if key.target_source_key_hash != source.source
+                || key.dependency_public_surface_hash != source.dependencies
+                || key.source_capability_policy_hash != source.policy
+                || key.link_symbol != *symbol
+                || !key.matches_backend_context(target, profile, stdlib_content_hash)
+            {
+                self.stats.lookup_context_rejects += 1;
+                continue;
+            }
+            if found.replace(key_hash).is_some() {
+                self.stats.lookup_context_rejects += 1;
+                return None;
             }
         }
-        out.sort_by_key(|fragment| fragment.stable_hash());
-        out.dedup_by_key(|fragment| fragment.stable_hash());
+        found
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DirectCallSourceContext {
+    source: u64,
+    dependencies: u64,
+    policy: u64,
 }
 
 fn neplobj_direct_call_link_symbols_from_surface(
@@ -666,55 +671,6 @@ fn neplobj_direct_call_relocation_link_symbols(
     symbols.sort();
     symbols.dedup();
     symbols
-}
-
-#[allow(clippy::too_many_arguments)]
-fn neplobj_direct_call_fragment_matches_lookup(
-    fragment: &NeplObjDirectCallFragmentArtifact,
-    target: CompileTarget,
-    profile: BuildProfile,
-    stdlib_content_hash: Option<u64>,
-    link_symbol: &PublicCallableLinkSymbol,
-    target_source_key_hash: u64,
-    dependency_public_surface_hash: u64,
-    source_capability_policy_hash: u64,
-) -> bool {
-    let key = fragment.key();
-    key.schema_version == NEPL_OBJ_DIRECT_CALL_SCHEMA_VERSION
-        && key.compiler_identity_hash == nepl_meta_compiler_identity_hash()
-        && key.target_hash == nepl_meta_target_hash(target)
-        && key.profile_hash == nepl_meta_profile_hash(profile)
-        && key.stdlib_content_hash == stdlib_content_hash
-        && key.backend_feature_set_hash == nepl_obj_direct_call_backend_feature_set_hash()
-        && key.link_symbol == *link_symbol
-        && key.materialized_symbol == materialized_callable_symbol_for_link_symbol(link_symbol)
-        && key.target_source_key_hash == target_source_key_hash
-        && key.generic_instantiation_hash == nepl_obj_empty_generic_instantiation_hash()
-        && key.dependency_public_surface_hash == dependency_public_surface_hash
-        && key.source_capability_policy_hash == source_capability_policy_hash
-        && key.private_effect_policy_hash
-            == crate::compiler::resource_summary_private_effect_policy_hash()
-}
-
-fn neplobj_direct_call_fragment_matches_relocation_closure(
-    fragment: &NeplObjDirectCallFragmentArtifact,
-    target: CompileTarget,
-    profile: BuildProfile,
-    stdlib_content_hash: Option<u64>,
-    link_symbol: &PublicCallableLinkSymbol,
-) -> bool {
-    let key = fragment.key();
-    key.schema_version == NEPL_OBJ_DIRECT_CALL_SCHEMA_VERSION
-        && key.compiler_identity_hash == nepl_meta_compiler_identity_hash()
-        && key.target_hash == nepl_meta_target_hash(target)
-        && key.profile_hash == nepl_meta_profile_hash(profile)
-        && key.stdlib_content_hash == stdlib_content_hash
-        && key.backend_feature_set_hash == nepl_obj_direct_call_backend_feature_set_hash()
-        && key.link_symbol == *link_symbol
-        && key.materialized_symbol == materialized_callable_symbol_for_link_symbol(link_symbol)
-        && key.generic_instantiation_hash == nepl_obj_empty_generic_instantiation_hash()
-        && key.private_effect_policy_hash
-            == crate::compiler::resource_summary_private_effect_policy_hash()
 }
 
 /// `.neplobj` direct-call payload の backend 別表現。
@@ -821,6 +777,33 @@ pub enum NeplObjDirectCallFragmentReject {
 }
 
 impl NeplObjDirectCallKey {
+    /// ストアからの復元とコンパイラへの直接入力で同じ条件を検査する。
+    pub(crate) fn matches_backend_context(
+        &self,
+        target: CompileTarget,
+        profile: BuildProfile,
+        stdlib_content_hash: Option<u64>,
+    ) -> bool {
+        self.profile_hash == nepl_meta_profile_hash(profile)
+            && self.stdlib_content_hash == stdlib_content_hash
+            && self.matches_backend_target(target)
+    }
+
+    /// HIR から直接リンクする場合にも、対象環境と断片の形式を照合する。
+    /// 現在のコード断片は型引数を持たない直接呼び出しに限る。
+    pub(crate) fn matches_backend_target(&self, target: CompileTarget) -> bool {
+        self.schema_version == NEPL_OBJ_DIRECT_CALL_SCHEMA_VERSION
+            && self.compiler_identity_hash == nepl_meta_compiler_identity_hash()
+            && self.target_hash == nepl_meta_target_hash(target)
+            && self.backend_feature_set_hash == nepl_obj_direct_call_backend_feature_set_hash()
+            && self.generic_instantiation_hash == nepl_obj_empty_generic_instantiation_hash()
+            && self.private_effect_policy_hash
+                == crate::compiler::resource_summary_private_effect_policy_hash()
+            && self.link_symbol_hash == public_callable_link_symbol_stable_hash(&self.link_symbol)
+            && self.materialized_symbol
+                == materialized_callable_symbol_for_link_symbol(&self.link_symbol)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         target: CompileTarget,
@@ -887,7 +870,7 @@ impl NeplObjDirectCallKey {
 /// 将来、table layout、data relocation、memoized function value、PrivateCache lowering を
 /// 追加する場合は、この feature set を更新して古い `.neplobj` を fail-closed に捨てる。
 pub fn nepl_obj_direct_call_backend_feature_set_hash() -> u64 {
-    nepl_obj_hash_tag("backend-feature-set", "direct-call-fragment-mvp-v1")
+    nepl_obj_hash_tag("backend-feature-set", "direct-call-checked-signature-v2")
 }
 
 /// generic 引数を持たない direct call 用の generic instantiation hash。
@@ -4396,7 +4379,7 @@ mod tests {
         let callee = neplobj_direct_call_fragment(
             neplobj_direct_call_key(
                 callee_symbol,
-                0x21,
+                0x20,
                 0x31,
                 super::nepl_obj_empty_generic_instantiation_hash(),
             ),
@@ -4434,6 +4417,85 @@ mod tests {
         let stats = store.stats();
         assert_eq!(stats.lookup_hits, 1);
         assert_eq!(stats.lookup_fragments_returned, 2);
+    }
+
+    #[test]
+    fn neplobj_relocations_require_the_current_context_for_every_module_in_a_cycle() {
+        let first = callable_link_symbol("first", 42);
+        let mut second = callable_link_symbol("second", 42);
+        second.source_path = "/stdlib/core/other.nepl".into();
+        let direct = |symbol, source, target| {
+            neplobj_direct_call_fragment(
+                neplobj_direct_call_key(
+                    symbol,
+                    source,
+                    0x30,
+                    super::nepl_obj_empty_generic_instantiation_hash(),
+                ),
+                Vec::from([NeplObjWasmValType::I32]),
+                Vec::from([0x00, 0x10, 0x00, 0x0b]),
+                Vec::from([NeplObjWasmDirectCallRelocation {
+                    byte_offset: 2,
+                    target,
+                }]),
+            )
+        };
+        let independent = neplobj_direct_call_fragment(
+            neplobj_direct_call_key(
+                callable_link_symbol("independent", 42),
+                0x20,
+                0x30,
+                super::nepl_obj_empty_generic_instantiation_hash(),
+            ),
+            Vec::from([NeplObjWasmValType::I32]),
+            Vec::from([0x00, 0x41, 0x07, 0x0b]),
+            Vec::new(),
+        );
+        let mut store = NeplObjDirectCallFragmentStore::new();
+        store.store(independent.clone()).unwrap();
+        store
+            .store(direct(first.clone(), 0x20, second.clone()))
+            .unwrap();
+        store.store(direct(second, 0x21, first)).unwrap();
+
+        let surface = materializable_multi_surface_table(&["first", "independent"]);
+        let projected = TypedPublicSurfaceTable::new(Vec::new());
+        let mut lookup = |contexts: &[(u64, Option<u64>, u64)]| {
+            let mut probes = Vec::from([NeplObjDirectCallFragmentLookupProbe {
+                module_path: "/stdlib/core/math.nepl",
+                target_source_key_hash: 0x20,
+                source_capability_policy_hash: Some(0x80),
+                dependency_public_surface_hash: 0x70,
+                surface: &surface,
+            }]);
+            for &(source, policy, dependencies) in contexts {
+                probes.push(NeplObjDirectCallFragmentLookupProbe {
+                    module_path: "/stdlib/core/other.nepl",
+                    target_source_key_hash: source,
+                    source_capability_policy_hash: policy,
+                    dependency_public_surface_hash: dependencies,
+                    surface: &projected,
+                });
+            }
+            store.matching_direct_call_fragments_for_probes(
+                CompileTarget::Wasm,
+                BuildProfile::Debug,
+                Some(0x5a),
+                &probes,
+            )
+        };
+        let current = (0x21, Some(0x80), 0x70);
+        assert_eq!(lookup(&[current, current]).len(), 3);
+        assert_eq!(lookup(&[]), [independent.clone()]);
+        for stale in [
+            (0x22, Some(0x80), 0x70),
+            (0x21, Some(0x81), 0x70),
+            (0x21, Some(0x80), 0x71),
+            (0x21, None, 0x70),
+        ] {
+            assert_eq!(lookup(&[stale]), [independent.clone()]);
+            assert_eq!(lookup(&[stale, current]), [independent.clone()]);
+        }
     }
 
     /// body-missing negative cache は、同じ edge context の object fragment が存在する場合には

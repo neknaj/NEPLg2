@@ -23,7 +23,6 @@ use nepl_core::artifact::{
     nepl_meta_artifact_pre_typecheck_envelope_for_module_surface_with_source_identity,
     NeplMetaArtifact, NeplMetaArtifactStore, NeplMetaModuleSurface,
     NeplObjDirectCallFragmentArtifact, NeplObjDirectCallFragmentExportRequest,
-    NeplObjDirectCallFragmentLookupProbe, NeplObjDirectCallFragmentStore,
 };
 use nepl_core::lexer::{lex, Token, TokenKind};
 use nepl_core::loader::{
@@ -38,7 +37,7 @@ use nepl_core::semantic_trace::{
 };
 use nepl_core::source_cache_key::compiled_source_cache_key_part;
 use nepl_core::span::{FileId, Span};
-use nepl_core::typecheck::{typecheck, MaterializedPublicSurfaceInput, PublicSurfaceShape};
+use nepl_core::typecheck::{typecheck, MaterializedPublicSurfaceInput};
 use nepl_core::{
     BuildProfile, CompilationArtifact, CompilationArtifactOptions, CompileOptions, CompileTarget,
     ResourceSummaryProofArtifactCacheOptions, ResourceSummaryProofArtifactPreseedReport,
@@ -3143,40 +3142,8 @@ fn populate_nepl_meta_artifacts_for_stdlib_dependency_probes(
     }
 }
 
-fn neplobj_direct_call_export_requests_for_materialized_surfaces(
-    probes: &[NeplMetaDependencyEdgePreTypecheckProbe],
-    materialized_public_surfaces: &[MaterializedPublicSurfaceInput],
-) -> Vec<NeplObjDirectCallFragmentExportRequest> {
-    let mut requests = Vec::new();
-    for surface in materialized_public_surfaces {
-        let Some(probe) = probes
-            .iter()
-            .find(|probe| probe.target_module_path == surface.module_path)
-        else {
-            continue;
-        };
-        let Some(source_capability_policy_hash) =
-            probe.target_source_capability_policy_set_hash
-        else {
-            continue;
-        };
-        for entry in &surface.table.entries {
-            let PublicSurfaceShape::Callable(callable) = &entry.surface else {
-                continue;
-            };
-            let Some(link_symbol) = callable.link_symbol.as_ref() else {
-                continue;
-            };
-            requests.push(NeplObjDirectCallFragmentExportRequest {
-                link_symbol: link_symbol.clone(),
-                target_source_key_hash: probe.target_source_key_hash,
-                dependency_public_surface_hash: probe.dependency_public_surface_hash,
-                source_capability_policy_hash,
-            });
-        }
-    }
-    requests
-}
+mod object_session;
+use object_session::ObjectSession;
 
 fn compile_loaded_module_with_public_interface_artifacts(
     module: nepl_core::ast::Module,
@@ -3492,7 +3459,7 @@ fn compile_wasm_with_bundled_sources_and_cache(
         Option<&mut Option<ResourceSummaryProofArtifactPreseedReport>>,
     stage_timings: Option<&mut CompileStageTimings>,
     nepl_meta_artifact_store: Option<&mut NeplMetaArtifactStore>,
-    nepl_obj_direct_call_fragment_store: Option<&mut NeplObjDirectCallFragmentStore>,
+    nepl_obj_direct_call_fragment_store: Option<&mut ObjectSession>,
     mut nepl_meta_materialized_compile_stats: Option<&mut NeplMetaMaterializedCompileStats>,
     mut nepl_meta_body_missing_skip_set: Option<&mut NeplMetaBodyMissingSkipSet>,
 ) -> Result<CompiledWasm, String> {
@@ -3552,14 +3519,7 @@ fn compile_wasm_with_bundled_sources_and_cache(
                             let object_candidate_available = nepl_obj_direct_call_fragment_store
                                 .as_deref()
                                 .is_some_and(|store| {
-                                    store.may_have_fragment_for_probe_context(
-                                        CompileTarget::Wasm,
-                                        active_profile,
-                                        stdlib_content_hash,
-                                        probe.target_source_key_hash,
-                                        probe.target_source_capability_policy_set_hash,
-                                        probe.dependency_public_surface_hash,
-                                    )
+                                    store.may_have_fragment(probe, active_profile, stdlib_content_hash)
                                 });
                             if !object_candidate_available && skip_set.should_skip(probe) {
                                 return None;
@@ -3667,27 +3627,11 @@ fn compile_wasm_with_bundled_sources_and_cache(
     let stage_start = compile_stage_now_ms();
     let neplobj_direct_call_fragments =
         if let Some(store) = nepl_obj_direct_call_fragment_store.as_deref_mut() {
-            let lookup_probes = loaded_materialized_public_surfaces
-                .iter()
-                .filter_map(|surface| {
-                    let probe = loaded_nepl_meta_edge_probes
-                        .iter()
-                        .find(|probe| probe.target_module_path == surface.module_path)?;
-                    Some(NeplObjDirectCallFragmentLookupProbe {
-                        module_path: surface.module_path.as_str(),
-                        target_source_key_hash: probe.target_source_key_hash,
-                        source_capability_policy_hash: probe
-                            .target_source_capability_policy_set_hash,
-                        dependency_public_surface_hash: probe.dependency_public_surface_hash,
-                        surface: &surface.table,
-                    })
-                })
-                .collect::<Vec<_>>();
-            store.matching_direct_call_fragments_for_probes(
-                CompileTarget::Wasm,
+            store.lookup(
+                &loaded_nepl_meta_edge_probes,
+                &loaded_materialized_public_surfaces,
                 active_profile,
                 stdlib_content_hash,
-                &lookup_probes,
             )
         } else {
             Vec::new()
@@ -3768,11 +3712,16 @@ fn compile_wasm_with_bundled_sources_and_cache(
             let fallback_module_surface = fallback_loaded.module_surface.clone();
             let fallback_source_map = fallback_loaded.source_map;
             let fallback_nepl_meta_edge_probes = fallback_loaded.nepl_meta_edge_probes;
-            let fallback_neplobj_direct_call_export_requests =
-                neplobj_direct_call_export_requests_for_materialized_surfaces(
-                    &loaded_nepl_meta_edge_probes,
-                    &loaded_materialized_public_surfaces,
-                );
+            let fallback_neplobj_direct_call_export_requests = nepl_obj_direct_call_fragment_store
+                .as_deref_mut()
+                .map(|store| {
+                    store.export_requests(
+                        &fallback_nepl_meta_edge_probes,
+                        &loaded_materialized_public_surfaces,
+                        stdlib_content_hash,
+                    )
+                })
+                .unwrap_or_default();
             let stage_start = compile_stage_now_ms();
             let fallback_artifact = compile_loaded_module_with_public_interface_artifacts(
                 fallback_loaded.module,
@@ -3852,7 +3801,7 @@ fn compile_wasm_with_bundled_sources_and_cache(
         if let Some(store) = nepl_obj_direct_call_fragment_store.as_deref_mut() {
             let stage_start = compile_stage_now_ms();
             for fragment in &neplobj_direct_call_fragments {
-                let _ = store.store(fragment.clone());
+                store.store(fragment);
             }
             record_web_compile_stage(
                 &mut stage_timings,
@@ -3912,7 +3861,7 @@ pub struct CompilerSession {
     resource_summary_value_cache: RefCell<ResourceSummaryValueCache>,
     nepl_meta_artifact: RefCell<Option<NeplMetaArtifact>>,
     nepl_meta_artifact_store: RefCell<NeplMetaArtifactStore>,
-    nepl_obj_direct_call_fragment_store: RefCell<NeplObjDirectCallFragmentStore>,
+    nepl_obj_direct_call_fragment_store: RefCell<ObjectSession>,
     resource_summary_proof_artifact: RefCell<Option<ResourceSummaryProofArtifact>>,
     compiled_output_cache: RefCell<Vec<CompiledOutputCacheEntry>>,
     prewarmed_import_surfaces: RefCell<BTreeMap<u64, usize>>,
@@ -4014,7 +3963,7 @@ impl CompilerSession {
             nepl_meta_artifact: RefCell::new(None),
             nepl_meta_artifact_store: RefCell::new(NeplMetaArtifactStore::new()),
             nepl_obj_direct_call_fragment_store: RefCell::new(
-                NeplObjDirectCallFragmentStore::new(),
+                ObjectSession::default(),
             ),
             resource_summary_proof_artifact: RefCell::new(None),
             compiled_output_cache: RefCell::new(Vec::new()),
@@ -4099,9 +4048,9 @@ impl CompilerSession {
         let nepl_obj_direct_call_fragment_store =
             self.nepl_obj_direct_call_fragment_store.borrow();
         let nepl_obj_direct_call_fragment_store_stats =
-            nepl_obj_direct_call_fragment_store.stats();
+            nepl_obj_direct_call_fragment_store.fragments.stats();
         let nepl_obj_direct_call_fragment_store_entries =
-            nepl_obj_direct_call_fragment_store.len();
+            nepl_obj_direct_call_fragment_store.fragments.len();
         let proof_artifact = self.resource_summary_proof_artifact.borrow();
         let nepl_meta_header = nepl_meta_artifact
             .as_ref()

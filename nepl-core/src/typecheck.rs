@@ -50,6 +50,7 @@ mod public_signature;
 mod public_surface;
 mod selected_call_apply;
 mod signature;
+pub(crate) use signature::has_declared_function_symbol;
 mod struct_shape;
 mod syntax_helpers;
 mod trait_bound_apply;
@@ -80,6 +81,7 @@ pub use materializer::{
 pub use public_signature::{
     TypedPublicSignatureEntry, TypedPublicSignatureKind, TypedPublicSignatureTable,
 };
+pub(crate) use public_surface::public_callable_signature_hash;
 pub use public_surface::{
     materialized_callable_symbol_for_link_symbol, public_callable_link_symbol_stable_hash,
     PublicCallableLinkSymbol, PublicCallableSurface, PublicEffect, PublicEnumSurface,

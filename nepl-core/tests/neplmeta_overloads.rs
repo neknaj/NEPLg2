@@ -17,6 +17,9 @@ use nepl_core::typecheck::{
 use nepl_core::{BuildProfile, CompileOptions, CompileTarget};
 use std::path::PathBuf;
 
+#[path = "neplmeta_overloads/neplobj.rs"]
+mod neplobj;
+
 const ROOT: &str = "/neplmeta-test/stdlib";
 const ENTRY: &str = "/neplmeta-test/main.nepl";
 const TARGET: CompileTarget = CompileTarget::Wasm;

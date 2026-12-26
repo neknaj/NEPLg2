@@ -1324,6 +1324,11 @@ pub(super) fn public_type_term_stable_hash(term: &PublicTypeTerm) -> u64 {
     hash
 }
 
+/// コード生成時の関数型を、公開宣言と同じ型表現で照合する。
+pub(crate) fn public_callable_signature_hash(ctx: &TypeCtx, ty: TypeId) -> u64 {
+    public_type_term_stable_hash(&public_type_term(ctx, ty, &BTreeMap::new()))
+}
+
 pub(super) fn public_struct_definition_hash<'a>(
     type_params: &'a [PublicTypeParam],
     fields: &'a [PublicFieldSurface],

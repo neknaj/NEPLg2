@@ -87,6 +87,19 @@ pub(super) fn mangle_function_symbol_for_def(
     s
 }
 
+/// 単相化によって型引数を付けた名前を、元の宣言の名前として扱わない。
+/// 独自に組み立てた HIR では宣言名をそのまま使う場合もある。
+pub(crate) fn has_declared_function_symbol(
+    ctx: &TypeCtx,
+    function: &crate::hir::HirFunction,
+) -> bool {
+    let name = &function.origin_name;
+    function.name == *name
+        || function.name == mangle_function_symbol(name, function.func_ty, ctx)
+        || function.name
+            == mangle_function_symbol_for_def(name, function.func_ty, ctx, function.span)
+}
+
 pub(super) fn mangle_impl_method(
     trait_name: &str,
     method: &str,
