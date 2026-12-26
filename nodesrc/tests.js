@@ -393,10 +393,10 @@ async function runAllLegacy(cases, jobs, distHint, options = {}) {
 async function runAllThreadPool(cases, jobs, distHint, options = {}) {
     if (!Array.isArray(cases) || cases.length === 0) return [];
 
-    const { onResult } = options;
+    const { onResult, WorkerClass = Worker } = options;
     const workerScript = path.resolve(__dirname, 'tests_wasm_worker.js');
     const workerCount = Math.max(1, Math.min(jobs, cases.length));
-    const caseTimeoutMs = testCaseTimeoutMs();
+    const caseTimeoutMs = options.caseTimeoutMs ?? testCaseTimeoutMs();
     const results = new Array(cases.length);
     let nextIndex = 0;
     let finished = 0;
@@ -427,35 +427,36 @@ async function runAllThreadPool(cases, jobs, distHint, options = {}) {
 
         function acceptResult(idx, result) {
             results[idx] = result;
-            if (onResult) onResult(result);
+            if (onResult) onResult(result, idx);
             finished++;
-            if (finished >= cases.length) {
+            if (finished === cases.length) {
+                aborted = true;
                 shutdownAll();
-                resolve(results.filter(Boolean));
+                resolve(results);
                 return true;
             }
             return false;
         }
 
         function spawnWorker(slot) {
-            const w = new Worker(workerScript, {
+            const w = new WorkerClass(workerScript, {
                 workerData: { distHint },
             });
             workers[slot] = w;
 
             w.on('message', (msg) => {
                 if (aborted) return;
-                if (!msg) return;
+                // terminate() の直前に送信された結果も到着する。現在の割当と
+                // 一致する通知だけを受理し、次のケースのタイマーを保護する。
+                const active = running.get(w);
+                if (!msg || !active || active.index !== msg.index) return;
                 if (msg.kind === 'progress') {
-                    const active = running.get(w);
-                    if (active && active.index === Number(msg.index)) {
-                        active.lastProgress = msg.progress || null;
-                    }
+                    active.lastProgress = msg.progress || null;
                     return;
                 }
                 if (msg.kind !== 'result') return;
                 clearWorkerTimer(w);
-                const idx = Number(msg.index);
+                const idx = active.index;
                 running.delete(w);
                 const c = cases[idx];
                 const r = msg.result || {
@@ -476,7 +477,7 @@ async function runAllThreadPool(cases, jobs, distHint, options = {}) {
             });
 
             w.on('error', (err) => {
-                if (aborted) return;
+                if (aborted || retiringWorkers.has(w)) return;
                 aborted = true;
                 clearWorkerTimer(w);
                 shutdownAll();
@@ -544,7 +545,8 @@ async function runAllThreadPool(cases, jobs, distHint, options = {}) {
             const timer = setTimeout(() => {
                 if (aborted) return;
                 const active = running.get(w);
-                if (!active) return;
+                if (!active || active.index !== i) return;
+                clearWorkerTimer(w);
                 const idx = active.index;
                 const timedCase = cases[idx];
                 running.delete(w);
@@ -592,23 +594,33 @@ async function runAll(cases, jobs, distHint, options = {}) {
     if (!useThreadPool) {
         return runAllLegacy(cases, jobs, distHint, options);
     }
+    const completed = new Map();
+    let results;
     try {
-        const results = await runAllThreadPool(cases, jobs, distHint, options);
-        results.sort((a, b) => {
-            if (a.file < b.file) return -1;
-            if (a.file > b.file) return 1;
-            return (a.index || 0) - (b.index || 0);
+        results = await runAllThreadPool(cases, jobs, distHint, {
+            ...options,
+            onResult(result, index) {
+                completed.set(index, result);
+                options.onResult?.(result);
+            },
         });
-        return results;
     } catch (threadPoolError) {
         try {
-            return await runAllLegacy(cases, jobs, distHint, options);
+            const remaining = cases.filter((_, index) => !completed.has(index));
+            const fallback = await runAllLegacy(remaining, jobs, distHint, options);
+            results = [...completed.values(), ...fallback];
         } catch (legacyError) {
             const detail = String(threadPoolError?.stack || threadPoolError?.message || threadPoolError);
             legacyError.message = `${legacyError.message}\nworker runner fallback reason: ${detail}`;
             throw legacyError;
         }
     }
+    results.sort((a, b) => {
+        if (a.file < b.file) return -1;
+        if (a.file > b.file) return 1;
+        return (a.index || 0) - (b.index || 0);
+    });
+    return results;
 }
 
 function hasTag(tags, name) {
@@ -1084,31 +1096,6 @@ function buildLlvmRunResult(c, workerId, llPath, exePath, runWithArgs, t0) {
     };
 }
 
-function ensureNeplCliBuilt() {
-    const build = spawnSync(
-        'cargo',
-        ['build', '--quiet', '-p', 'nepl-cli'],
-        {
-            encoding: 'utf8',
-            env: { ...process.env, NO_COLOR: 'true' },
-            maxBuffer: 20 * 1024 * 1024,
-        },
-    );
-    if (build.status !== 0) {
-        const err = [String(build.stderr || ''), String(build.stdout || '')]
-            .filter(Boolean)
-            .join('\n')
-            .trim();
-        throw new Error(err || `failed to build nepl-cli (status=${build.status ?? 'null'})`);
-    }
-    const exe = process.platform === 'win32' ? 'nepl-cli.exe' : 'nepl-cli';
-    const cliPath = path.resolve('target', 'debug', exe);
-    if (!isFile(cliPath)) {
-        throw new Error(`nepl-cli binary not found after build: ${cliPath}`);
-    }
-    return cliPath;
-}
-
 function preferredLlvmClangBin() {
     const envBin = process.env.NEPL_LLVM_CLANG_BIN;
     if (envBin && isFile(envBin)) return envBin;
@@ -1339,18 +1326,42 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
     return result;
 }
 
+// 失敗時も、他のランナーによる進捗の記録が完了してから集計する。
+async function waitForRunners(runners) {
+    const settled = await Promise.allSettled(runners);
+    const failed = settled.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    return settled.map(result => result.value);
+}
+
+function checkResultIds(cases, results, suffix = '') {
+    const pending = new Map();
+    for (const c of cases) {
+        const id = c.id + suffix;
+        pending.set(id, (pending.get(id) ?? 0) + 1);
+    }
+    for (const r of results) {
+        const count = pending.get(r?.id);
+        if (!count) throw new Error(`unexpected or duplicate doctest result: ${r?.id}`);
+        if (count === 1) pending.delete(r.id);
+        else pending.set(r.id, count - 1);
+    }
+    if (pending.size) throw new Error(`missing doctest result: ${pending.keys().next().value}`);
+}
+
 async function runAllLlvm(cases, jobs, options = {}) {
     const level = process.env.NEPL_LLVM_OPT_LEVEL ?? '0';
     if (!/^[0123sz]$/.test(level)) {
         throw new Error('NEPL_LLVM_OPT_LEVEL must be 0, 1, 2, 3, s or z');
     }
     const optimization = '-O' + level;
-    const cliPath = ensureNeplCliBuilt();
+    const { buildCli, withCliCopy } = require('./llvm_cli.cts');
+    const compiler = await buildCli(process.env.NEPL_LLVM_CLI_PROFILE ?? 'debug');
     const results = [];
     let idx = 0;
     const onResult = typeof options.onResult === 'function' ? options.onResult : null;
 
-    async function worker(workerId) {
+    async function worker(workerId, cliPath) {
         while (true) {
             const i = idx;
             idx++;
@@ -1366,9 +1377,11 @@ async function runAllLlvm(cases, jobs, options = {}) {
     const cpuCount = os.cpus()?.length || 4;
     const requested = Number(process.env.NEPL_LLVM_TEST_JOBS || jobs || 2) || 2;
     const workerCount = Math.max(1, Math.min(32, cpuCount, requested));
-    const ws = [];
-    for (let i = 0; i < workerCount; i++) ws.push(worker(i + 1));
-    await Promise.all(ws);
+    await withCliCopy(compiler, async cliPath => {
+        const ws = Array.from({ length: workerCount }, (_, i) => worker(i + 1, cliPath));
+        // 他のワーカーがコンパイラを使用している間は複製を維持する。
+        await waitForRunners(ws);
+    });
 
     results.sort((a, b) => {
         if (a.file < b.file) return -1;
@@ -1849,22 +1862,26 @@ async function main() {
                 recordProgress(c ? applyDoctestExpectations({ ...r }, c, { assertIo }) : r);
             };
             results = await runAll(wasmCases, jobs, distHint, { onResult: recordWasmProgress });
+            checkResultIds(wasmCases, results);
             results = results.map((r) => {
                 const c = wasmCaseMap.get(r.id);
                 return c ? applyDoctestExpectations(r, c, { assertIo }) : r;
             });
         } else if (runner === 'llvm') {
             results = await runAllLlvm(llvmCases, jobs, { assertIo, llvmCompileOnly, onResult: recordProgress });
+            checkResultIds(llvmCases, results, '::llvm');
         } else {
             const wasmCaseMap = buildCaseMap(wasmCases);
             const recordWasmProgress = (r) => {
                 const c = wasmCaseMap.get(r.id);
                 recordProgress(c ? applyDoctestExpectations({ ...r }, c, { assertIo }) : r);
             };
-            const [wasmResults, llvmResults] = await Promise.all([
+            const [wasmResults, llvmResults] = await waitForRunners([
                 runAll(wasmCases, jobs, distHint, { onResult: recordWasmProgress }),
                 runAllLlvm(llvmCases, jobs, { assertIo, llvmCompileOnly, onResult: recordProgress }),
             ]);
+            checkResultIds(wasmCases, wasmResults);
+            checkResultIds(llvmCases, llvmResults, '::llvm');
             const checkedWasm = wasmResults.map((r) => {
                 const c = wasmCaseMap.get(r.id);
                 return c ? applyDoctestExpectations(r, c, { assertIo }) : r;
@@ -1982,5 +1999,8 @@ module.exports = {
     llvmProgramTrapped,
     llvmExitCodeFromProcessResult,
     runCommand,
+    runAllThreadPool,
+    checkResultIds,
+    waitForRunners,
     summarize,
 };
