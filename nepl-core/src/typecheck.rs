@@ -36,6 +36,7 @@ mod hir_visit;
 pub(crate) use hir_visit::visit as visit_function_exprs;
 mod initializers;
 mod indirect_apply;
+mod layout_query;
 mod match_check;
 mod materializer;
 mod memo_call;

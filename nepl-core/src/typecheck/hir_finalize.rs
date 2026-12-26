@@ -4,9 +4,12 @@ use alloc::vec::Vec;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{FuncRef, HirBlock, HirBody, HirExpr, HirExprKind, HirFunction};
+use crate::runtime_helpers::helper_base_name;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::diagnostics::type_error;
+use super::layout_query;
+use super::type_expr::undeclared_type_name;
 
 pub(super) fn resolve_type_ids_in_function(ctx: &TypeCtx, function: &mut HirFunction) {
     function.func_ty = ctx.resolve_id(function.func_ty);
@@ -190,21 +193,9 @@ pub(super) fn unresolved_generic_call_type_arg_diagnostics_in_expr(
     match &expr.kind {
         HirExprKind::Call { callee, args } => {
             if let FuncRef::User(name, type_args, _) = callee {
-                if let Some(ty) = type_args
-                    .iter()
-                    .copied()
-                    .find(|ty| type_contains_unbound_var_outside(ctx, *ty, allowed))
-                {
-                    diagnostics.push(type_error(
-                        TypeDiagnosticCode::GenericTypeArgsUnresolved,
-                        format!(
-                            "generic call '{}' has unresolved type argument '{}'",
-                            name,
-                            ctx.type_to_string(ty)
-                        ),
-                        expr.span,
-                    ));
-                }
+                diagnostics.extend(unresolved_argument_error(
+                    ctx, expr, name, type_args, allowed,
+                ));
             }
             for arg in args {
                 unresolved_generic_call_type_arg_diagnostics_in_expr(
@@ -311,13 +302,13 @@ pub(super) fn unresolved_generic_call_type_arg_diagnostics_in_expr(
             }
         }
         HirExprKind::FnValue(identity) | HirExprKind::MemoizedFunctionValue(identity) => {
-            if identity.type_args.iter().any(|ty| type_contains_unbound_var_outside(ctx, *ty, allowed)) {
-                diagnostics.push(type_error(
-                    TypeDiagnosticCode::GenericTypeArgsUnresolved,
-                    "cannot infer all type arguments of this function value",
-                    expr.span,
-                ).with_help("annotate the binding with the expected function type, for example `%fn i32 i32`"));
-            }
+            diagnostics.extend(unresolved_argument_error(
+                ctx,
+                expr,
+                &identity.symbol,
+                &identity.type_args,
+                allowed,
+            ));
         }
         HirExprKind::Var(_)
         | HirExprKind::Unit
@@ -329,12 +320,97 @@ pub(super) fn unresolved_generic_call_type_arg_diagnostics_in_expr(
     }
 }
 
-pub(super) fn type_contains_unbound_var_outside(ctx: &TypeCtx, ty: TypeId, allowed: &[TypeId]) -> bool {
-    let ty = ctx.resolve_id(ty);
-    if ctx.is_rigid_parameter(ty) || allowed.iter().any(|allowed| ctx.resolve_id(*allowed) == ty) {
-        return false;
+/// 型引数が現れる箇所だけを注釈の候補とする。呼び出し側から選べない型引数は
+/// 戻り値の型や関数型を注釈しても決まらない。
+fn unresolved_argument_error(
+    ctx: &TypeCtx,
+    expr: &HirExpr,
+    symbol: &str,
+    type_args: &[TypeId],
+    allowed: &[TypeId],
+) -> Option<Diagnostic> {
+    let missing = type_args.iter().find_map(|&ty| {
+        find_type_component(ctx, ty, &|id| match ctx.get_ref(id) {
+            TypeKind::Named(_) => undeclared_type_name(ctx, id).is_some(),
+            TypeKind::Var(_) => is_unbound(ctx, id, allowed),
+            _ => false,
+        })
+    })?;
+    let code = TypeDiagnosticCode::GenericTypeArgsUnresolved;
+    if let Some(name) = undeclared_type_name(ctx, missing) {
+        return Some(
+            type_error(
+                code,
+                format!("unknown type `{name}` in this type argument"),
+                expr.span,
+            )
+            .with_help(format!(
+                "declare or import `{name}` before using it as a type argument"
+            )),
+        );
     }
-    match ctx.get(ty) {
+    let name = helper_base_name(symbol);
+    let contains = |ty| find_type_component(ctx, ty, &|id| id == missing).is_some();
+    let hidden = "include the missing type parameter in the type of an argument or the result of the function";
+    let (message, help) = match &expr.kind {
+        HirExprKind::Call { args, .. } => {
+            if args.is_empty() && layout_query::is_layout_query(name) {
+                return Some(layout_query::missing_target(name, expr.span, false));
+            }
+            let help = if contains(expr.ty) {
+                "specify the missing type in a `%` annotation on the result"
+            } else if args.iter().any(|arg| contains(arg.ty)) {
+                "specify the missing type in a `%` annotation on the argument"
+            } else {
+                hidden
+            };
+            ("cannot infer all type arguments of this call", help)
+        }
+        HirExprKind::FnValue(identity) | HirExprKind::MemoizedFunctionValue(identity) => {
+            if layout_query::is_layout_query(name) {
+                return Some(layout_query::missing_target(name, expr.span, true));
+            }
+            let help = if contains(identity.function_ty) {
+                "annotate the binding with the expected function type, for example `%fn i32 i32`"
+            } else {
+                hidden
+            };
+            (
+                "cannot infer all type arguments of this function value",
+                help,
+            )
+        }
+        _ => return None,
+    };
+    Some(type_error(code, message, expr.span).with_help(help))
+}
+
+pub(super) fn type_contains_unbound_var_outside(
+    ctx: &TypeCtx,
+    ty: TypeId,
+    allowed: &[TypeId],
+) -> bool {
+    find_type_component(ctx, ty, &|id| is_unbound(ctx, id, allowed)).is_some()
+}
+
+fn is_unbound(ctx: &TypeCtx, ty: TypeId, allowed: &[TypeId]) -> bool {
+    matches!(ctx.get_ref(ty), TypeKind::Var(tv) if tv.binding.is_none())
+        && !ctx.is_rigid_parameter(ty)
+        && !allowed.iter().any(|allowed| ctx.resolve_id(*allowed) == ty)
+}
+
+/// 型を適用した箇所では、型定義側の仮引数を含めず、実際に指定した型引数をたどる。
+fn find_type_component(
+    ctx: &TypeCtx,
+    ty: TypeId,
+    matches: &impl Fn(TypeId) -> bool,
+) -> Option<TypeId> {
+    let ty = ctx.resolve_id(ty);
+    if matches(ty) {
+        return Some(ty);
+    }
+    let find = |&ty: &TypeId| find_type_component(ctx, ty, matches);
+    match ctx.get_ref(ty) {
         TypeKind::Unit
         | TypeKind::I32
         | TypeKind::U8
@@ -343,33 +419,28 @@ pub(super) fn type_contains_unbound_var_outside(ctx: &TypeCtx, ty: TypeId, allow
         | TypeKind::Char
         | TypeKind::Str
         | TypeKind::Never
-        | TypeKind::Named(_) => false,
-        TypeKind::Var(tv) => tv.binding.is_none(),
-        TypeKind::Enum { type_params, .. } | TypeKind::Struct { type_params, .. } => type_params
-            .iter()
-            .any(|ty| type_contains_unbound_var_outside(ctx, *ty, allowed)),
+        | TypeKind::Named(_)
+        | TypeKind::Var(_) => None,
+        TypeKind::Enum { type_params, .. } | TypeKind::Struct { type_params, .. } => {
+            type_params.iter().find_map(find)
+        }
         TypeKind::Function {
             type_params,
             params,
             result,
             ..
-        } => {
-            type_params
-                .iter()
-                .any(|ty| type_contains_unbound_var_outside(ctx, *ty, allowed))
-                || params
-                    .iter()
-                    .any(|ty| type_contains_unbound_var_outside(ctx, *ty, allowed))
-                || type_contains_unbound_var_outside(ctx, result, allowed)
-        }
-        TypeKind::Tuple { items } => items
+        } => type_params
             .iter()
-            .any(|ty| type_contains_unbound_var_outside(ctx, *ty, allowed)),
-        TypeKind::Apply { base: _, args } => args
-            .iter()
-            .any(|ty| type_contains_unbound_var_outside(ctx, *ty, allowed)),
-        TypeKind::Box(inner) | TypeKind::Reference(inner, _) => {
-            type_contains_unbound_var_outside(ctx, inner, allowed)
+            .chain(params)
+            .find_map(find)
+            .or_else(|| find(result)),
+        TypeKind::Tuple { items } => items.iter().find_map(find),
+        TypeKind::Apply { base, args } => {
+            let base = ctx.resolve_id(*base);
+            matches(base)
+                .then_some(base)
+                .or_else(|| args.iter().find_map(find))
         }
+        TypeKind::Box(inner) | TypeKind::Reference(inner, _) => find(inner),
     }
 }

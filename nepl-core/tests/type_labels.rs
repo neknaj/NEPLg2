@@ -297,6 +297,9 @@ fn underscore_is_reserved_outside_binding_positions() {
 #[path = "type_labels/nested_functions.rs"]
 mod nested_functions;
 
+#[path = "type_labels/type_arguments.rs"]
+mod type_arguments;
+
 #[test]
 fn grouped_type_arguments_report_the_exact_missing_or_extra_position() {
     for (annotation, offender, message) in [

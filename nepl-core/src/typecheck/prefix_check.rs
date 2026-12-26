@@ -28,7 +28,6 @@ use super::syntax_helpers::{checked_integer, split_qualified_name};
 use super::trait_check::TraitSelfTypeInference;
 use super::traits::TraitId;
 use super::type_expectation::TypeExpectation;
-use super::type_expr::type_from_expr;
 use super::{
     AssignKind, BlockChecker, CoreIntrinsicKind, CoreIntrinsicResultKind, FieldAccessorKind,
     ScalarIntrinsicKind, ScalarIntrinsicType, StackEntry,
@@ -188,7 +187,7 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
-    fn validate_collection_slot_arity(
+    fn validate_intrinsic_arity(
         &mut self,
         intrinsic: &IntrinsicExpr,
         expected_types: usize,
@@ -241,7 +240,7 @@ impl<'a> BlockChecker<'a> {
             ));
         }
 
-        if !self.validate_collection_slot_arity(
+        if !self.validate_intrinsic_arity(
             intrinsic,
             primitive.type_arg_count(),
             primitive.argument_count(),
@@ -355,7 +354,7 @@ impl<'a> BlockChecker<'a> {
             ));
         }
 
-        if !self.validate_collection_slot_arity(
+        if !self.validate_intrinsic_arity(
             intrinsic,
             primitive.type_arg_count(),
             primitive.argument_count(),
@@ -892,15 +891,7 @@ impl<'a> BlockChecker<'a> {
                                     && !self.expects_function_value(core::iter::once(binding.ty), function_target);
                                 let explicit_args = match &binding.kind {
                                     BindingKind::Func { .. } => {
-                                        let mut args = Vec::new();
-                                        for arg_expr in type_args {
-                                            args.push(type_from_expr(
-                                                self.ctx,
-                                                self.labels,
-                                                arg_expr,
-                                            ));
-                                        }
-                                        args
+                                        self.explicit_type_arguments(&id.name, type_args, id.span)
                                     }
                                     _ => {
                                         if !type_args.is_empty() {
@@ -973,9 +964,7 @@ impl<'a> BlockChecker<'a> {
                                         bindings.iter().map(|binding| binding.ty), function_target,
                                     ))
                                 {
-                                    let explicit = type_args.iter().map(|arg| {
-                                        type_from_expr(self.ctx, self.labels, arg)
-                                    }).collect();
+                                    let explicit = self.explicit_type_arguments(&id.name, type_args, id.span);
                                     let wait_for_call = next_is_pipe || open_calls.iter().rev()
                                         .any(|&i| stack.get(i).is_some_and(|entry| entry.assign.is_none()));
                                     let entry = self.overloaded_reference(
@@ -987,13 +976,7 @@ impl<'a> BlockChecker<'a> {
                                     let binding = bindings.remove(0);
                                     let mut explicit_args = Vec::new();
                                     if matches!(binding.kind, BindingKind::Func { .. }) {
-                                        for arg_expr in type_args {
-                                            explicit_args.push(type_from_expr(
-                                                self.ctx,
-                                                self.labels,
-                                                arg_expr,
-                                            ));
-                                        }
+                                        explicit_args = self.explicit_type_arguments(&id.name, type_args, id.span);
                                     } else if !type_args.is_empty() {
                                         self.diagnostics.push(type_error(
                                             TypeDiagnosticCode::VariableTypeArgsNotAllowed,
@@ -1060,9 +1043,7 @@ impl<'a> BlockChecker<'a> {
                                                 kind: HirExprKind::Var(call_name.clone()),
                                                 span: id.span,
                                             },
-                                            type_args: type_args.iter().map(|arg| {
-                                                type_from_expr(self.ctx, self.labels, arg)
-                                            }).collect(),
+                                            type_args: self.explicit_type_arguments(&id.name, type_args, id.span),
                                             assign: None,
                                             origin: EntryOrigin::CallCandidates(
                                                 bindings.into_boxed_slice(),
@@ -1132,16 +1113,7 @@ impl<'a> BlockChecker<'a> {
                                         } else {
                                             Effect::Impure
                                         };
-                                        let mut explicit_args = Vec::new();
-                                        if !type_args.is_empty() {
-                                            for arg_expr in type_args {
-                                                explicit_args.push(type_from_expr(
-                                                    self.ctx,
-                                                    self.labels,
-                                                    arg_expr,
-                                                ));
-                                            }
-                                        }
+                                        let explicit_args = self.explicit_type_arguments(&id.name, type_args, id.span);
                                         let mut params = Vec::new();
                                         for _ in 0..arity {
                                             params.push(self.ctx.fresh_var(None));
@@ -1485,10 +1457,9 @@ impl<'a> BlockChecker<'a> {
                         return None;
                     }
 
-                    let mut type_args = Vec::new();
-                    for t in &intrin.type_args {
-                        type_args.push(type_from_expr(self.ctx, self.labels, t));
-                    }
+                    let type_args = self.explicit_type_arguments(
+                        &intrin.name, &intrin.type_args, intrin.name_span,
+                    );
 
                     let mut args = Vec::new();
                     for arg in &intrin.args {
@@ -1511,6 +1482,9 @@ impl<'a> BlockChecker<'a> {
                     let collection_slot_borrow_intrinsic =
                         CollectionSlotBorrowPrimitive::from_intrinsic_name(intrin.name.as_str());
                     let ty = if let Some(core_intrinsic) = core_intrinsic {
+                        if matches!(core_intrinsic, CoreIntrinsicKind::SizeOf | CoreIntrinsicKind::AlignOf) {
+                            self.validate_intrinsic_arity(intrin, 1, 0);
+                        }
                         self.core_intrinsic_type_id(core_intrinsic, &type_args, *sp)
                     } else if let Some(field_accessor) = field_accessor_intrinsic {
                         match field_accessor {

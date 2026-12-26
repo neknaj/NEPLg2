@@ -3,6 +3,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::ast::TypeExpr;
+use crate::backend_scalar_type::BackendScalarType;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
@@ -112,6 +113,15 @@ impl StringTable {
 
 pub(super) fn type_from_expr(ctx: &mut TypeCtx, labels: &mut LabelEnv, t: &TypeExpr) -> TypeId {
     type_from_annotation(ctx, labels, t, &mut |_, _| {})
+}
+
+/// 前方参照用の仮の名前は、定義の収集後に実体をたどって判定する。
+/// i64 など、名前で表現する組み込みスカラーには名義型の宣言がない。
+pub(super) fn undeclared_type_name(ctx: &TypeCtx, ty: TypeId) -> Option<&str> {
+    match ctx.get_ref(ctx.resolve_named_type_id(ty)) {
+        TypeKind::Named(name) if BackendScalarType::from_name(name).is_none() => Some(name),
+        _ => None,
+    }
 }
 
 pub(super) fn type_from_annotation(
