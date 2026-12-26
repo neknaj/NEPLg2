@@ -1,6 +1,6 @@
-# namespace と method 呼び出し
+# namespace と method [呼/よ]び[出/だ]し
 
-enum constructor、trait method、module alias は `::` で呼び出します。どの名前空間の関数を使っているかを明示できます。
+[列挙型/れっきょがた]のコンストラクタやトレイトのメソッドを[呼/よ]び[出/だ]すとき、モジュールの[別名/べつめい]で[関数/かんすう]を[指定/してい]するときは、`::` を[使/つか]う。これで、どの[名前空間/なまえくうかん]の[定義/ていぎ]を[使/つか]うかが[分/わ]かる。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -47,4 +47,4 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-`Option::Some` のように constructor 名だけで書き、型推論が曖昧なときは周囲の `%Option i32` のような型注釈で具体型を補います。
+`Option::Some` のようにコンストラクタの[名前/なまえ]を[書/か]く。[型推論/かたすいろん]で[型/かた]が[決/き]まらないときは、[結果/けっか]を[受/う]け[取/と]る[変数/へんすう]などに `%Option i32` のような[型注釈/かたちゅうしゃく]を[付/つ]ける。

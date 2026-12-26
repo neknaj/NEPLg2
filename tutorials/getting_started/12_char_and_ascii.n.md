@@ -1,6 +1,6 @@
 # char と ASCII
 
-`char` は Unicode scalar value です。ASCII 判定や UTF-8 encode の補助は `core/char` にあります。`str` の byte index と `char` の値は分けて考えます。
+`char` は Unicode スカラー[値/ち]を[表/あらわ]す。ASCII の[判定/はんてい]や UTF-8 への[符号化/ふごうか]には `core/char` の[関数/かんすう]を[使/つか]う。`str` のバイト[位置/いち]と `char` の[値/あたい]を[区別/くべつ]する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -46,4 +46,4 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-ASCII だけを受け付ける処理では `char_is_ascii_*` を使います。任意の text を 1 byte として扱うのは誤りです。
+ASCII だけを[受/う]け[付/つ]ける[処理/しょり]では `char_is_ascii_*` を[使/つか]う。UTF-8 では、[一文字/ひともじ]を[表/あらわ]すのに[複数/ふくすう]のバイトが[必要/ひつよう]なことがある。

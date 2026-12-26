@@ -5,7 +5,7 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 76 件のうち 57 件を検証済み（75.0%）。残り 19 件。**
+**全 76 件のうち 58 件を検証済み（76.3%）。残り 18 件。**
 
 ### 当初の計画
 
@@ -17,9 +17,9 @@
 | D　Resource IR と所有権 | 6 | 6 | 0 | 0 | 0 | 100.0% |
 | E　コンパイルと実行 | 8 | 4 | 3 | 1 | 0 | 50.0% |
 | F　セルフホスト版 | 5 | 1 | 2 | 2 | 0 | 20.0% |
-| G　エディタと検査基盤 | 6 | 4 | 1 | 1 | 0 | 66.7% |
+| G　エディタと検査基盤 | 6 | 5 | 1 | 0 | 0 | 83.3% |
 | H　形式証明 | 5 | 1 | 2 | 2 | 0 | 20.0% |
-| 小計 | 56 | 39 | 10 | 7 | 0 | 69.6% |
+| 小計 | 56 | 40 | 10 | 6 | 0 | 71.4% |
 
 ### 追加項目
 
@@ -158,7 +158,7 @@
 | G02 | 検証済み | エディタの文書の版と型検査・所有権検査の診断を対応させる。 | [型検査と所有権検査](../lsp_api.md#型検査と所有権検査)は同じ読み込み結果を使用する。依存先の版 3 の変更を依存元の版 8 に通知し、遅れて届いた版 2 の変更は破棄した。[移動後の使用](../../nepl-lsp/src/document_tests.rs)では使用位置と移動元、修正後は空の診断を確認した。 |
 | G03 | 検証済み | GUI 再開テストが照合前の終了を検出する。 | [Web フォントの描画再開](../../nodesrc/test_gui_font_web_registered_budgeted_run_polling_loop_runtime.js)を 3 個の Wasm インスタンスで検査した。タイマー登録失敗で `13`、イベント取得失敗で `14`、再開成功で `12` を返し、各ホスト関数の呼び出し回数が一致した。[親プロセス](../../nodesrc/test_gui_runtime_child.js)は終了コード 0 でも結果の欠落、不完全な JSON、回数の相違を拒否する。 [イベント駆動の再開](../../nodesrc/test_gui_font_web_registered_budgeted_run_loop_runtime.js)では、待機、即時実行、タイマーによる再開、異常時の終了を含む 12 例の戻り値とタイマーの設定を照合した。 |
 | G04 | 検証済み | Resource IR のモジュール検査で存在しない宣言を拒否し、同じファイルの再読を省く。 | `526880ea5`。[nodesrc/test_resource_checker_responsibility.js](../../nodesrc/test_resource_checker_responsibility.js) の宣言 5 例で検査した。497 ファイルの読み出しは 243,153 回から 497 回になった。 |
-| G05 | 未着手 | チュートリアルの本文を総ルビに統一し、表示を確認する。 | [チュートリアルの目次](../../tutorials/getting_started/00_index.n.md) の 30 ファイルを対象に、コードとリンクを維持して読みとレンダリングを確認する。 |
+| G05 | 検証済み | チュートリアルの本文を総ルビに統一し、表示を確認する。 | [入門編](../../tutorials/getting_started/00_index.n.md)の全 30 ファイルに 1,022 件のルビを付けた。[表示検査](../../nodesrc/test_tutorial_getting_started_render.js)では通常版とプレイグラウンド版の全 60 ページを Chrome で幅 1,280 px と 390 px で確認した。リンクのラベルに含むルビ、目次の順序、本文の折り返しを検査した。実行例 24 件が通過した。 |
 | G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。[StreamWriter](../../stdlib/std/streamio/writer/state.nepl) と追記処理の文書テスト 15 件で標準出力を照合した。[JSON の組み立て](../../stdlib/tests/json.n.md)は 13 件の値、標準出力と終了コードを検査する。 [core/field](../../stdlib/core/field.nepl) の 4 例を Wasm と LLVM で検査した。 [WASI コマンド](wasi_command.md)の非ゼロ終了とトラップを区別し、Wasmer の有無を変えて TUI を含む 10 件の終了と出力を照合した。 [LLVM の戻り値](wasi_command.md#llvm-の戻り値とプロセスの終了状態)は 32 ビットで記録し、Windows と WSL で `256`、`-1`、`i32` の両端を Wasm と照合した。 [並行検査](wasi_command.md#並行検査の完了条件)では、完了通知の重複と検査結果の欠落を検出する。Wasm と LLVM の各 175 件で予定したテスト ID と結果が一致した。 [コンパイラがトラップした場合](wasi_command.md#コンパイラのトラップ)は `compile_fail` を失敗とし、[停止した Worker](../../nodesrc/test_tests_worker_results.cts) を後続の検査から除く。 [標準ライブラリの指定](wasi_command.md#テストで使用する標準ライブラリ)を両バックエンドで共有し、指定先を読み込めない場合は `compile_fail` の検査を成功とみなさない。 [セルフホスト版の文書検査](../../nodesrc/test_selfhost_documentation_contract.js)で、モジュールおよび宣言の説明の欠落は 0 件になった。文書テストの有無と記載内容の検査は区別している。 [文字を追加する例](../../tests/stdlib/string_char.n.md)では実行時の出力 3 件と、型を省いた文字が複数の候補に適合する場合の診断を区別して検査する。 |
 
 ### H　形式証明

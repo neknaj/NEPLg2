@@ -1,6 +1,6 @@
-# std/test の基本
+# std/test の[基本/きほん]
 
-複数の確認を 1 つの `main` で続けて実行するときは、`std/test` の `checks_new` と `checks_push` を使います。失敗は `Result unit str` として集め、最後に `checks_exit_code` で runner 用の終了 code に変換します。
+[一/ひと]つの `main` で[複数/ふくすう]のテストを[続/つづ]けて[実行/じっこう]するには、`std/test` の `checks_new` と `checks_push` を[使/つか]う。[各/かく]テストの[結果/けっか]を `Result unit str` として[集/あつ]め、[最後/さいご]に `checks_exit_code` で[終了/しゅうりょう]コードに[変換/へんかん]する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -28,4 +28,4 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-`checks_exit_code` は stdout を自動では汚しません。tutorial では、読者と CI artifact が確認内容を見られるように `checks_print_report` を明示的に呼びます。
+`checks_exit_code` は[標準出力/ひょうじゅんしゅつりょく]に[何/なに]も[書/か]き[込/こ]まない。このチュートリアルでは、[読者/どくしゃ]が[手元/てもと]でも CI の[記録/きろく]でも[結果/けっか]を[確認/かくにん]できるように、`checks_print_report` を[明示的/めいじてき]に[呼/よ]ぶ。

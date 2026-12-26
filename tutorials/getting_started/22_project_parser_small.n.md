@@ -1,6 +1,6 @@
-# Project: 小さな parser
+# Project: [小/ちい]さな parser
 
-parser は byte と char の境界を意識して作ります。text の先頭文字を読むときは、`str_char_at_result` で UTF-8 と範囲を確認します。
+パーサーを[作/つく]るときは、バイトの[位置/いち]と[文字/もじ]の[境界/きょうかい]に[注意/ちゅうい]する。テキストの[先頭/せんとう]の[文字/もじ]を[読/よ]むには、`str_char_at_result` に[位置/いち] 0 を[渡/わた]す。[文字列/もじれつ]が[空/から]なら、[位置/いち] 0 は[範囲外/はんいがい]なので Err が[返/かえ]る。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -57,4 +57,4 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-文字種の分岐は `match` で書くと、escape 文字や ASCII 範囲の扱いを後から `core/char` の helper へ移しやすくなります。
+[文字/もじ]の[種類/しゅるい]による[分岐/ぶんき]は `match` で[書/か]く。こうすると、エスケープ[文字/もじ]や ASCII の[範囲/はんい]を[判定/はんてい]する[処理/しょり]を[後/あと]から `core/char` の[関数/かんすう]に[任/まか]せやすい。

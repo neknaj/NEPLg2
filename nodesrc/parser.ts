@@ -466,8 +466,76 @@ function splitGlossParts(inner: string): string[] {
   return parts;
 }
 
+// 区切りの直前にあるバックスラッシュだけをエスケープとして解釈する。
+function bracketEscape(s: string, start: number): { end: number; text: string } {
+  let end = start + 1;
+  while (s[end] === "\\") end++;
+  if (end === s.length || !"[]/".includes(s[end])) {
+    return { end, text: s.slice(start, end) };
+  }
+  const count = end - start;
+  const escaped = count % 2;
+  return {
+    end: end + escaped,
+    text: "\\".repeat(Math.floor(count / 2)) + (escaped ? s[end] : ""),
+  };
+}
+
+function linkTargetEnd(s: string, open: number): number {
+  if (s[open] !== "(") return -1;
+  let depth = 1;
+  for (let i = open + 1; i < s.length; i++) {
+    if (s[i] === "\\") i++;
+    else if (s[i] === "(") depth++;
+    else if (s[i] === ")" && --depth === 0) return i;
+  }
+  return -1;
+}
+
+type BracketRange = { close: number; slash: number; targetEnd: number };
+
+// リンクのラベルにはルビや角括弧を含められる。各段の区切りは同じ深さで対応させる。
+function inlineBracketRanges(s: string): Map<number, BracketRange> {
+  const ranges = new Map<number, BracketRange>();
+  const stack: { start: number; slash: number; containsLink: boolean }[] = [];
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\\") {
+      i = bracketEscape(s, i).end - 1;
+      continue;
+    }
+    if (s[i] === "`" || s[i] === "$") {
+      const delimiter = s.startsWith("$$", i) ? "$$" : s[i];
+      const end = s.indexOf(delimiter, i + delimiter.length);
+      if (end >= 0) i = end + delimiter.length - 1;
+      continue;
+    }
+    if (s[i] === "[") {
+      stack.push({ start: i, slash: -1, containsLink: false });
+      continue;
+    }
+    const label = stack[stack.length - 1];
+    if (!label) continue;
+    if (s[i] === "/" && label.slash < 0) label.slash = i;
+    if (s[i] !== "]") continue;
+    stack.pop();
+
+    const targetEnd = linkTargetEnd(s, i + 1);
+    // アンカーを入れ子にせず、内側のリンクとその前後の文字を保持する。
+    if (!label.containsLink) {
+      ranges.set(label.start, { close: i, slash: label.slash, targetEnd });
+    }
+    const parent = stack[stack.length - 1];
+    if (parent && (label.containsLink || (targetEnd >= 0 && s[label.start - 1] !== "!"))) {
+      parent.containsLink = true;
+    }
+    if (targetEnd >= 0) i = targetEnd;
+  }
+  return ranges;
+}
+
 export function parseInlines(text: string): InlineNode[] {
   const s = normalizeNewlinesLiteral(text);
+  const brackets = s.includes("[") ? inlineBracketRanges(s) : null;
   const out: InlineNode[] = [];
   let i = 0;
 
@@ -496,6 +564,13 @@ export function parseInlines(text: string): InlineNode[] {
   };
 
   while (i < s.length) {
+    if (s[i] === "\\") {
+      const escaped = bracketEscape(s, i);
+      pushText(escaped.text);
+      i = escaped.end;
+      continue;
+    }
+
     // $$...$$ (must check before $)
     if (s.startsWith("$$", i)) {
       const end = findClose(i + 2, "$$");
@@ -576,45 +651,34 @@ export function parseInlines(text: string): InlineNode[] {
 
     // ![alt](src) image (must check before link)
     if (s.startsWith("![", i)) {
-      const closeAlt = s.indexOf("]", i + 2);
-      if (closeAlt >= 0 && s[closeAlt + 1] === "(") {
-        const closeSrc = s.indexOf(")", closeAlt + 2);
-        if (closeSrc >= 0) {
-          out.push({ type: "image", alt: s.slice(i + 2, closeAlt), src: s.slice(closeAlt + 2, closeSrc) });
-          i = closeSrc + 1;
-          continue;
-        }
+      const label = brackets?.get(i + 1);
+      if (label && label.targetEnd >= 0) {
+        out.push({ type: "image", alt: s.slice(i + 2, label.close), src: s.slice(label.close + 2, label.targetEnd) });
+        i = label.targetEnd + 1;
+        continue;
       }
     }
 
     // [text](url) link or [text/ruby] ruby
     if (s[i] === "[") {
-      const closeBracket = s.indexOf("]", i + 1);
-      if (closeBracket >= 0) {
-        const after = s[closeBracket + 1] ?? "";
-        if (after === "(") {
-          const closeParen = s.indexOf(")", closeBracket + 2);
-          if (closeParen >= 0) {
-            out.push({
-              type: "link",
-              text: parseInlines(s.slice(i + 1, closeBracket)),
-              href: s.slice(closeBracket + 2, closeParen),
-            });
-            i = closeParen + 1;
-            continue;
-          }
-        }
-        const inner = s.slice(i + 1, closeBracket);
-        const slash = inner.indexOf("/");
-        if (slash !== -1) {
-          out.push({
-            type: "ruby",
-            base: parseInlines(inner.slice(0, slash)),
-            ruby: parseInlines(inner.slice(slash + 1)),
-          });
-          i = closeBracket + 1;
-          continue;
-        }
+      const label = brackets?.get(i);
+      if (label && label.targetEnd >= 0) {
+        out.push({
+          type: "link",
+          text: parseInlines(s.slice(i + 1, label.close)),
+          href: s.slice(label.close + 2, label.targetEnd),
+        });
+        i = label.targetEnd + 1;
+        continue;
+      }
+      if (label && label.slash >= 0) {
+        out.push({
+          type: "ruby",
+          base: parseInlines(s.slice(i + 1, label.slash)),
+          ruby: parseInlines(s.slice(label.slash + 1, label.close)),
+        });
+        i = label.close + 1;
+        continue;
       }
     }
 

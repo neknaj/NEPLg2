@@ -1,6 +1,6 @@
 # generics
 
-関数の型パラメータは `fn identity <.T: Copy>` のように宣言し、型式の中では `.T` のように参照します。`Option .T` や `Result .T .E` のような標準型も generic な型です。
+[関数/かんすう]の[型/かた]パラメータは `fn identity <.T: Copy>` のように[宣言/せんげん]し、[型/かた]を[書/か]くときに `.T` として[参照/さんしょう]する。`Option .T` や `Result .T .E` も[型/かた]パラメータを[持/も]つ[標準/ひょうじゅん]の[型/かた]である。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -36,4 +36,4 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-この例では `Copy` bound を付け、`i32`、`bool`、`Option i32`、`Result i32 str` のような copy できる値だけを受け取ります。所有権を持つ値まで generic に扱う場合は、move / borrow / Clone の境界を別に設計します。
+この[例/れい]では `Copy` の[制約/せいやく]を[付/つ]け、`i32`、`bool`、`Option i32`、`Result i32 str` のようにコピーできる[値/あたい]だけを[受/う]け[取/と]る。[領域/りょういき]を[所有/しょゆう]する[値/あたい]も[扱/あつか]うときは、どこで[所有権/しょゆうけん]を[移/うつ]すか、[借用/しゃくよう]するか、Clone で[複製/ふくせい]するかを[決/き]める。

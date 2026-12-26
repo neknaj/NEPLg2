@@ -3,7 +3,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseFile } = require('./parser.js');
+const { parseFile, parseInlines, parseNmdAst } = require('./parser.js');
+const { renderInlines, renderNode } = require('./html_gen.js');
 
 const repoRoot = path.resolve(__dirname, '..');
 const tutorialDir = path.join(repoRoot, 'tutorials', 'getting_started');
@@ -105,11 +106,54 @@ const forbiddenCodePatterns = [
     ['direct test panic helper in tutorial example', /\btest_fail\b|\btest_checked\b/],
 ];
 
+// リンク内のルビと、ラベル中で括弧を使う他の記法を区別する。
+const rubyLink = '[03 [値/あたい]と[型/かた]](03_values_and_types.n.md)';
+assert.equal(
+    renderInlines(parseInlines(rubyLink), { rewriteLinks: true }),
+    '<a href="03_values_and_types.html">03 <ruby class="nm-ruby"><rb>値</rb><rt>あたい</rt></ruby>と<ruby class="nm-ruby"><rb>型</rb><rt>かた</rt></ruby></a>',
+);
+const [nested] = parseInlines('[説明 [補足] **太字** `x[0]` $a]$](dir/a(b).md)');
+assert.equal(nested.href, 'dir/a(b).md');
+assert.deepEqual(nested.text, parseInlines('説明 [補足] **太字** `x[0]` $a]$'));
+assert.equal(renderInlines(parseInlines('[a [b](c)](d)')), '[a <a href="c">b</a>](d)');
+assert.equal(parseInlines('[![a [b]](fig.svg)](page)')[0].text[0].alt, 'a [b]');
+assert.equal(renderInlines(parseInlines('[a [b]')), '[a [b]');
+assert.equal(renderInlines(parseInlines('[a](b')), '[a](b');
+assert.equal(renderInlines(parseInlines('[start, end) を[追記/ついき]する。')),
+    '[start, end) を<ruby class="nm-ruby"><rb>追記</rb><rt>ついき</rt></ruby>する。');
+assert.equal(renderInlines(parseInlines(String.raw`\[値/あたい] [a\/b] [a\]b](p)`)),
+    '[値/あたい] [a/b] <a href="p">a]b</a>');
+assert.equal(parseInlines(String.raw`[a\/b/c]`)[0].base[0].text, 'a/b');
+assert.equal(parseInlines(String.raw`C:\\temp \\t`)[0].text, String.raw`C:\\temp \\t`);
+
+const indexLinks = [];
+function checkProse(node, rel) {
+    if (!node || typeof node !== 'object') return 0;
+    if (node.type === 'text') {
+        assert.doesNotMatch(node.text, /\p{Script=Han}/u, `${rel} requires ruby on ${node.text}`);
+        return 0;
+    }
+    if (node.type === 'ruby') {
+        assert.equal(node.base.length, 1, `${rel} requires a single base text`);
+        assert.equal(node.ruby.length, 1, `${rel} requires a single reading`);
+        assert.match(node.base[0].text, /^\p{Script=Han}+$/u, `${rel} requires kanji as ruby base`);
+        assert.match(node.ruby[0].text, /^[ぁ-ゖー]+$/u, `${rel} requires a hiragana reading`);
+        return 1;
+    }
+    if (node.type === 'link' && rel.endsWith('/00_index.n.md')) indexLinks.push(node.href);
+    // コードと数式は構文木で text ノードとして扱われない。
+    return Object.values(node).reduce((count, child) => count + checkProse(child, rel), 0);
+}
+
 let doctestCount = 0;
 for (const name of files) {
     const rel = `tutorials/getting_started/${name}`;
     const filePath = path.join(tutorialDir, name);
     const text = fs.readFileSync(filePath, 'utf8');
+    const ast = parseNmdAst(text);
+    const rubyCount = checkProse(ast, rel);
+    const html = renderNode(ast);
+    assert.equal((html.match(/<ruby class="nm-ruby">/g) || []).length, rubyCount, `${rel} must render every reading`);
     const blocks = extractNeplBlocks(text);
     doctestCount += blocks.length;
     for (const block of blocks) {
@@ -147,13 +191,7 @@ for (const name of files) {
 
 assert.ok(doctestCount >= 20, 'current tutorial must keep runnable examples across the main track');
 
-const indexText = fs.readFileSync(path.join(tutorialDir, '00_index.n.md'), 'utf8');
-const linkRe = /\[[^\]]+\]\(([^)]+\.n\.md)\)/g;
-let linkMatch;
-while ((linkMatch = linkRe.exec(indexText)) !== null) {
-    const target = linkMatch[1];
-    assert.equal(fs.existsSync(path.join(tutorialDir, target)), true, `index link target must exist: ${target}`);
-}
+assert.deepEqual(indexLinks, expectedFiles.slice(1), 'the index must link to every chapter in order');
 
 const charChapter = fs.readFileSync(path.join(tutorialDir, '12_char_and_ascii.n.md'), 'utf8');
 assert.match(charChapter, /let\s+a\s+%char\s+'A'/, 'char chapter must show char literal syntax');

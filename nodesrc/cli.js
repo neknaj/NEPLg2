@@ -670,7 +670,7 @@ function readFirstHeadingTitle(filePath) {
             const t = ln.trim();
             if (!t) continue;
             const h = t.match(/^#\s+(.+?)\s*$/);
-            if (h) return h[1].trim();
+            if (h) return inlinesToPlainText(getParserModule().parseInlines(h[1]));
             break;
         }
         return null;
@@ -752,18 +752,20 @@ function buildTocEntries(inputRoot, files) {
         const h3 = ln.match(/^###\s+(.+)\s*$/);
         if (h3) {
             entries.push({
-                label: h3[1].trim(),
+                label: inlinesToPlainText(getParserModule().parseInlines(h3[1])),
                 isGroup: true,
                 depth: 0,
             });
             continue;
         }
 
-        const item = ln.match(/^(\s*)-\s+\[([^\]]+)\]\(([^)]+)\)\s*$/);
+        const item = ln.match(/^(\s*)-\s+(.+?)\s*$/);
         if (!item) continue;
-        const indent = item[1] || '';
-        const indexLabel = item[2].trim();
-        const rawHref = item[3].trim();
+        const labelNodes = getParserModule().parseInlines(item[2]);
+        if (labelNodes.length !== 1 || labelNodes[0].type !== 'link') continue;
+        const indent = item[1];
+        const indexLabel = inlinesToPlainText(labelNodes[0].text);
+        const rawHref = labelNodes[0].href.trim();
         if (!rawHref || /^https?:\/\//i.test(rawHref)) continue;
 
         const outRel = toPosix(rawHref)
@@ -859,6 +861,8 @@ function inlinesToPlainText(inlines) {
     return inlines.map(n => {
         if (n.type === 'text') return n.text;
         if (n.type === 'code_inline') return n.text;
+        if (n.type === 'strong' || n.type === 'em' || n.type === 'strike') return inlinesToPlainText(n.children);
+        if (n.type === 'image') return n.alt;
         if (n.type === 'math') return n.text;
         if (n.type === 'ruby') return inlinesToPlainText(n.base); // drop n.ruby
         if (n.type === 'gloss') return inlinesToPlainText(n.base); // drop n.notes

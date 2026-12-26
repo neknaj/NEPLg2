@@ -1,6 +1,6 @@
 # Hello World
 
-`std/stdio` を使う最小プログラムです。`#entry main` で入口を指定し、`#target std` で標準入出力を使う target を選びます。
+`std/stdio` を[使/つか]い、[標準出力/ひょうじゅんしゅつりょく]に[一行/いちぎょう]だけ[書/か]き[出/だ]す。`#entry main` で[実行/じっこう]を[始/はじ]める[関数/かんすう]を[指定/してい]し、`#target std` で[標準入出力/ひょうじゅんにゅうしゅつりょく]を[使/つか]えるターゲットを[選/えら]ぶ。
 
 neplg2:test[stdio, normalize_newlines]
 stdout: "Hello, NEPL!\n"
@@ -16,10 +16,10 @@ fn main %impure fn void unit \void:
     println "Hello, NEPL!";
 ```
 
-`println` は外部 I/O なので、`main` は `unit*` の関数として書きます。戻り値が不要な program では `unit` を返し、テストの終了 code を返したい program では `i32` を返します。
+`println` は[外部/がいぶ]への[出力/しゅつりょく]を[伴/ともな]うため、`main` の[型/かた]を `%impure fn void unit` と[書/か]く。[引数/ひきすう]を[取/と]らず、[結果/けっか]として `unit` を[返/かえ]す[関数/かんすう]である。テストの[終了/しゅうりょう]コードを[返/かえ]すときは、[戻/もど]り[値/ち]の[型/かた]を `i32` にする。
 
-## 最初に固定するもの
+## [最初/さいしょ]に[固定/こてい]するもの
 
-- `#indent 4`: この tutorial の block indent は 4 spaces です。
-- `#target std`: 入出力や `std/test` を使う章で指定します。
-- `#entry main`: runner が呼ぶ関数を明示します。
+- `#indent 4` はブロックのインデントを[半角/はんかく]スペース 4 [個/こ]に[設定/せってい]する。
+- `#target std` は[入出力/にゅうしゅつりょく]や `std/test` を[使/つか]う[章/しょう]で[指定/してい]する。
+- `#entry main` は[実行時/じっこうじ]に[最初/さいしょ]に[呼/よ]ぶ[関数/かんすう]を[指定/してい]する。
