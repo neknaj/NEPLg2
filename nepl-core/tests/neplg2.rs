@@ -1001,6 +1001,7 @@ fn invalid_ast_char_literal_has_type_code() {
         root: nepl_core::ast::Block {
             span,
             items: vec![nepl_core::ast::Stmt::FnDef(nepl_core::ast::FnDef {
+                is_lambda: false,
                 doc: None,
                 vis: nepl_core::ast::Visibility::Private,
                 name: main,
@@ -1465,6 +1466,7 @@ fn extern_signature_not_function_has_type_code() {
         root: nepl_core::ast::Block {
             span: entry_span,
             items: vec![nepl_core::ast::Stmt::FnDef(nepl_core::ast::FnDef {
+                is_lambda: false,
                 doc: None,
                 vis: nepl_core::ast::Visibility::Private,
                 name: main,

@@ -145,9 +145,21 @@ impl<'a> BlockChecker<'a> {
                 // function alias is handled at top-level
             } else if let Stmt::FnDef(f) = stmt {
                 let mut labels = self.labels.clone();
-                let (ty, bounds) = declare_signature(
-                    self.ctx, &mut labels, f, self.traits, &mut self.diagnostics,
-                );
+                // 無名関数はブロックの値であり、仮引数を束縛する前に期待型を確定する。
+                let lambda_ty = expected_last_ty.filter(|&expected| {
+                    f.is_lambda && matches!(
+                        self.ctx.get_ref(self.ctx.resolve_id(expected)),
+                        TypeKind::Function { type_params, params, .. }
+                            if type_params.is_empty() && params.len() == f.params.len()
+                    )
+                });
+                let (ty, bounds) = if let Some(ty) = lambda_ty {
+                    (ty, Default::default())
+                } else {
+                    declare_signature(
+                        self.ctx, &mut labels, f, self.traits, &mut self.diagnostics,
+                    )
+                };
                 if let TypeKind::Function { effect, .. } = self.ctx.get(ty) {
                     if !check_shadow(
                         &mut self.diagnostics,

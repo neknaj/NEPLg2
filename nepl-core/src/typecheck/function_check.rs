@@ -176,7 +176,10 @@ pub(super) fn check_function(
                 } else {
                     match checker.check_block(b, 0, true, Some(result_ty)) {
                         Some((blk, _val)) => {
-                            if checker.ctx.unify(blk.ty, result_ty).is_err() {
+                            let lambda_body_failed = f.is_lambda && checker.diagnostics.iter().any(
+                                |d| d.severity == crate::diagnostic::Severity::Error,
+                            );
+                            if !lambda_body_failed && checker.ctx.unify(blk.ty, result_ty).is_err() {
                                 let expected = crate::diagnostic::type_display::type_name(checker.ctx, result_ty);
                                 let actual = crate::diagnostic::type_display::type_name(checker.ctx, blk.ty);
                                 let span = blk.lines.iter().rev().find(|line| !line.drop_result)
@@ -185,15 +188,24 @@ pub(super) fn check_function(
                                 let actual_param = checker.labels.parameter_span(checker.ctx.resolve_id(blk.ty));
                                 let mut error = type_error(
                                     TypeDiagnosticCode::ReturnTypeMismatch,
-                                    if expected_param.is_some() && actual_param.is_some() && expected == actual {
+                                    if f.is_lambda {
+                                        format!("this anonymous function must return `{expected}`, found `{actual}`")
+                                    } else if expected_param.is_some() && actual_param.is_some() && expected == actual {
                                         format!("`{}` returns a different type parameter also named `{actual}`", f.name.name)
                                     } else {
                                         format!("`{}` must return `{expected}`, found `{actual}`", f.name.name)
                                     },
                                     span,
-                                ).with_secondary_label(f.signature.span(), Some(format!(
-                                    "this signature requires `{expected}`"
-                                )));
+                                );
+                                if f.is_lambda {
+                                    error = error.with_secondary_label(f.name.span, Some(format!(
+                                        "the caller expects a function returning `{expected}`"
+                                    )));
+                                } else {
+                                    error = error.with_secondary_label(f.signature.span(), Some(format!(
+                                        "this signature requires `{expected}`"
+                                    )));
+                                }
                                 if let (Some(required), Some(given)) = (expected_param, actual_param) {
                                     error = error.with_secondary_label(required, Some(format!(
                                         "the result must use `{expected}` declared here"

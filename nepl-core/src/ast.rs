@@ -158,6 +158,8 @@ pub struct Block {
 /// Function definition.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FnDef {
+    /// 無名関数では引数型、戻り値型と effect を使用箇所の関数型から推論する。
+    pub is_lambda: bool,
     pub doc: Option<String>,
     pub vis: Visibility,
     pub name: Ident,

@@ -1,4 +1,6 @@
 mod harness;
+#[path = "overload/lambda_results.rs"]
+mod lambda_results;
 #[path = "overload/match_results.rs"]
 mod match_results;
 #[path = "overload/diagnostic.rs"]

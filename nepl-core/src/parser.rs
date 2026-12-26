@@ -447,6 +447,7 @@ impl Parser {
         };
         let lambda_span = params_span.join(body.span).unwrap_or(params_span);
         let fn_def = FnDef {
+            is_lambda: true,
             doc: None,
             vis: Visibility::Private,
             name: name_ident.clone(),
@@ -1198,6 +1199,7 @@ impl Parser {
         let fn_body = Self::fn_body_from_block(body);
 
         Some(Stmt::FnDef(FnDef {
+            is_lambda: false,
             doc: None,
             vis: Visibility::Private,
             name: Ident { name, span: nspan },
@@ -1409,6 +1411,7 @@ impl Parser {
         let fn_body = Self::fn_body_from_block(body);
 
         Some(Stmt::FnDef(FnDef {
+            is_lambda: false,
             doc: None,
             vis,
             name,
