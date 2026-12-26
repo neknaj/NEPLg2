@@ -183,7 +183,7 @@ pub fn selfhost_memo_trait_operation_method_body_fact_input_scan_record_table_pu
             Result::Ok SelfhostMemoTraitOperationMethodBodyFactInputScanRecordTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::SourcePushFailed error
 
 //: selfhost_memo_trait_operation_method_body_fact_input_scan_indexed_operation_new: index / operation payload を[作/つく]る

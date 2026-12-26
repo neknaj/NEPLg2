@@ -681,8 +681,8 @@ pub fn gui_sfnt_simple_glyph_contour_span_index_step %impure fn GuiSfntSimpleGly
                                                                                     let next_owner %GuiSfntSimpleGlyphContourSpanIndexBuilderOwner gui_sfnt_simple_glyph_contour_span_index_builder_owner collection next_spans add next_point_index 1 add next_contour_index 1 add next_point_index 1
                                                                                     Result::Ok next_owner
                                                                                 Result::Err push_error:
-                                                                                    let storage_error %StdErrorKind vec::vec_push_error_kind &push_error
-                                                                                    let returned_spans %Vec GuiSfntSimpleGlyphContourSpan vec::vec_push_error_vec push_error
+                                                                                    let storage_error %StdErrorKind vec::error_kind &push_error
+                                                                                    let returned_spans %Vec GuiSfntSimpleGlyphContourSpan vec::into_owner push_error
                                                                                     let returned_owner %GuiSfntSimpleGlyphContourSpanIndexBuilderOwner gui_sfnt_simple_glyph_contour_span_index_builder_owner collection returned_spans next_point_index next_contour_index contour_start_index
                                                                                     Result::Err gui_sfnt_simple_glyph_contour_span_index_step_error returned_owner GuiSfntSimpleGlyphContourSpanIndexStepErrorKind::SpanStoragePushFailed none some item some span some storage_error span_count span_count
 

@@ -506,7 +506,7 @@ fn selfhost_call_reduce_push_checked_argument %impure fn SelfhostTypeArena impur
         Result::Err e:
             selfhost_type_arena_free arena
             selfhost_checked_expr_tree_free checked_tree
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory fallback_span
 
 //: selfhost_call_reduce_error_from_candidate_collect: nested call candidate 収集 error を call reduction error へ[写像/しゃぞう]する
@@ -679,7 +679,7 @@ fn selfhost_call_reduce_argument_consume_loop_with_source %impure fn &Vec Selfho
                                         Result::Err push_error:
                                             selfhost_type_arena_free next_arena
                                             selfhost_checked_expr_tree_free next_tree
-                                            v::free v::vec_push_error_vec push_error
+                                            v::free v::into_owner push_error
                                             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory head.span
                                 Result::Err e:
                                     v::free nested_arguments
@@ -1508,7 +1508,7 @@ fn selfhost_call_reduce_trailing_block_sequence_loop %impure fn &Vec SelfhostTok
                                     selfhost_type_arena_free checked_arena
                                     selfhost_checked_expr_tree_free body_tree
                                     selfhost_body_segment_list_free segments
-                                    v::free v::vec_push_error_vec push_error
+                                    v::free v::into_owner push_error
                                     Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory line_span
                         Result::Err e:
                             selfhost_body_segment_list_free segments

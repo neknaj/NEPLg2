@@ -344,8 +344,8 @@ pub fn selfhost_mono_instance_cache_intern %impure fn SelfhostMonoInstanceCache 
                         Result::Ok next_records:
                             Result::Ok selfhost_mono_instance_cache_intern_result_new (SelfhostMonoInstanceCache next_records) instance_id
                         Result::Err e:
-                            let error %StdErrorKind v::vec_push_error_kind &e
-                            v::free v::vec_push_error_vec e
+                            let error %StdErrorKind v::error_kind &e
+                            v::free v::into_owner e
                             Result::Err selfhost_mono_instance_cache_intern_error_storage error
 
 //: selfhost_mono_seed_mix: mangle seed 用の 32-bit mixing step

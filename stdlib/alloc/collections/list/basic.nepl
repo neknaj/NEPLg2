@@ -40,8 +40,8 @@ pub fn cons <.T: Copy> %impure fn .T impure fn List .T Result List .T ListPushEr
         Result::Ok next_items:
             Result::Ok List next_items
         Result::Err e:
-            let error %StdErrorKind vec::vec_push_error_kind &e
-            let returned_items %Vec .T vec::vec_push_error_vec e
+            let error %StdErrorKind vec::error_kind &e
+            let returned_items %Vec .T vec::into_owner e
             Result::Err ListPushError (List returned_items) (list_diag_from_vec_error error)
 
 //: push: pipe [向/む]けに[先頭/せんとう][追加/ついか]する

@@ -94,7 +94,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_memo_trait_operation_proof_table_push[\s\S]*let error %StdErrorKind field::get e "error"[\s\S]*v::free v::vec_push_error_vec e[\s\S]*RecordPushFailed error/,
+    /selfhost_memo_trait_operation_proof_table_push[\s\S]*let error %StdErrorKind field::get e "error"[\s\S]*v::free v::into_owner e[\s\S]*RecordPushFailed error/,
     "table push must preserve the StdErrorKind and close the Vec owner returned by failed push",
 );
 assert.match(

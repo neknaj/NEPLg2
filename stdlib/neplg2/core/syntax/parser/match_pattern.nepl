@@ -136,7 +136,7 @@ fn selfhost_match_pattern_push_segment %impure fn Vec SelfhostMatchPatternSegmen
         Result::Ok next:
             Result::Ok next
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMatchPatternParseError SelfhostMatchPatternParseErrorKind::SegmentAllocationFailed segment.span segment.token_index
 
 //: `::` の直後に[識別子/しきべつし]を要求し、パスの[範囲/はんい]をその終端まで延長する。区切りのない[識別子/しきべつし]は束縛として[取得/しゅとく]し、パスの[範囲/はんい]を維持する。

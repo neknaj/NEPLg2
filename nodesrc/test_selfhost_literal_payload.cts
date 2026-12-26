@@ -40,7 +40,7 @@ ${cases.map(({ body }, i) => `        ${i}:\n            ${JSON.stringify('L"' +
     let empty %Vec SelfhostToken v::vec_empty
     match v::push empty token:
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             "token"
         Result::Ok tokens:
             let decoded selfhost_literal_argument_checked_with_source &tokens source item 0 1 (selfhost_type_id_new 52)

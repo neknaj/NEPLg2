@@ -570,7 +570,7 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_single_node %impure fn &Self
                             Result::Err e
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e
@@ -635,7 +635,7 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts %impure f
                                                 Result::Err e:
                                                     let error %StdErrorKind field::get e "error"
                                                     v::free nodes2
-                                                    v::free v::vec_push_error_vec e
+                                                    v::free v::into_owner e
                                                     Result::Err error
                                         else:
                                             selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes2 args0 (selfhost_canonical_type_key_id_new 1)
@@ -644,11 +644,11 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts %impure f
                                     Result::Err e
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err error
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e
@@ -690,14 +690,14 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_fuel_projection %impure fn &
                                 Result::Err e:
                                     let error %StdErrorKind field::get e "error"
                                     v::free nodes1
-                                    v::free v::vec_push_error_vec e
+                                    v::free v::into_owner e
                                     Result::Err error
                         Result::Err e:
                             v::free nodes1
                             Result::Err e
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e

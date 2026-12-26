@@ -424,7 +424,7 @@ fn selfhost_memo_trait_stable_type_argument_identity_loop %impure fn &SelfhostTy
                                             selfhost_memo_trait_stable_type_argument_identity_loop types nominal_table type_args next_entries add idx 1 n next_hash
                                         Result::Err e:
                                             let error %StdErrorKind field::get e "error"
-                                            v::free v::vec_push_error_vec e
+                                            v::free v::into_owner e
                                             Result::Err SelfhostMemoTraitStableTypeArgumentIdentityErrorKind::EntryPushFailed error
                                 Result::Err e:
                                     v::free entries
@@ -527,7 +527,7 @@ fn selfhost_memo_trait_stable_type_argument_identity_stage0_one_arg %impure fn S
                     Result::Ok args1
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e
@@ -548,11 +548,11 @@ fn selfhost_memo_trait_stable_type_argument_identity_stage0_two_args %impure fn 
                             Result::Ok args2
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err error
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e

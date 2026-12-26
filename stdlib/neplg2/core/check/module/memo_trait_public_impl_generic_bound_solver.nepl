@@ -220,7 +220,7 @@ pub fn selfhost_memo_trait_public_impl_generic_bound_solver_proof_table_push %im
             Result::Ok SelfhostMemoTraitPublicImplGenericBoundSolverProofTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitPublicImplGenericBoundSolverErrorKind::ProofPushFailed error
 
 //: selfhost_memo_trait_public_impl_generic_bound_solver_schema_version: bound solver evidence schema version

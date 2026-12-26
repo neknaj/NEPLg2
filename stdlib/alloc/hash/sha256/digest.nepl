@@ -21,8 +21,8 @@
 pub fn sha256_push_byte %impure fn Vec i32 impure fn i32 Result Vec i32 StdErrorKind \out\byte:
     match push out and byte 255:
         Result::Err e:
-            let error %StdErrorKind vec_push_error_kind &e
-            let returned %Vec i32 vec_push_error_vec e
+            let error %StdErrorKind error_kind &e
+            let returned %Vec i32 into_owner e
             free returned
             Result::Err error
         Result::Ok next:

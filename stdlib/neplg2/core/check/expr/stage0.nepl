@@ -44,7 +44,7 @@ fn selfhost_check_expr_stage0_push_arg_item_kind %impure fn Vec SelfhostExprPref
             Result::Ok next_items
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_check_expr_stage0_push_arg_items: `IntLiteral` の fixture 引数列を[追加/ついか]する
@@ -99,7 +99,7 @@ fn selfhost_check_expr_stage0_make_prefix %impure fn i32 Result SelfhostExprPref
                             Result::Err e
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e
@@ -139,7 +139,7 @@ fn selfhost_check_expr_stage0_make_prefix_with_first_arg %impure fn SelfhostExpr
                             Result::Err e
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e
@@ -187,7 +187,7 @@ fn selfhost_check_expr_stage0_make_prefix_with_ascribed_first_arg %impure fn voi
                             Result::Err e
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e
@@ -219,7 +219,7 @@ fn selfhost_check_expr_stage0_make_candidate_vec %impure fn SelfhostTypeId impur
                     Result::Ok candidates1
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e
@@ -440,7 +440,7 @@ fn selfhost_check_expr_stage0_ambiguous_rejected %impure fn &SelfhostTypeArena i
                             selfhost_expr_prefix_list_free prefix
                             selfhost_check_expr_stage0_error_is result SelfhostCallReduceErrorKind::OverloadAmbiguous
                         Result::Err e:
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             selfhost_expr_prefix_list_free prefix
                             false
                 Result::Err _e:
@@ -478,12 +478,12 @@ fn selfhost_check_expr_stage0_add_two_i32_function %impure fn SelfhostTypeArena 
                             selfhost_type_arena_add_function arena params2 i32_type
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             selfhost_type_arena_free arena
                             Result::Err error
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     selfhost_type_arena_free arena
                     Result::Err error
         Result::Err e:

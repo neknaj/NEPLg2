@@ -693,7 +693,7 @@ pub fn selfhost_resolved_type_tree_push_node %impure fn SelfhostResolvedTypeTree
             Result::Ok selfhost_resolved_type_tree_alloc_new (SelfhostResolvedTypeTree next_nodes function_args type_args) node_id
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             v::free function_args
             v::free type_args
             Result::Err error
@@ -798,7 +798,7 @@ fn selfhost_resolved_type_tree_copy_type_args %impure fn Vec SelfhostResolvedTyp
                             selfhost_resolved_type_tree_copy_type_args next_out params n add idx 1
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err error
                 Option::None:
                     v::free out
@@ -878,7 +878,7 @@ fn selfhost_resolved_type_tree_copy_function_args %impure fn Vec SelfhostResolve
                             selfhost_resolved_type_tree_copy_function_args next_out params n add idx 1
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err error
                 Option::None:
                     v::free out

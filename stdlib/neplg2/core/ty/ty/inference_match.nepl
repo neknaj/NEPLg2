@@ -134,7 +134,7 @@ fn selfhost_inference_binding_add_result %impure fn &SelfhostTypeArena impure fn
                     match v::push bindings SelfhostInferenceBinding variable_id concrete_type:
                         Result::Ok next: Result::Ok SelfhostInferenceBindingTable next
                         Result::Err e:
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
 
 //: [呼/よ]び[出/だ]し側から受け取った束縛の表を[解放/かいほう]し、[候補/こうほ]を棄却した理由を[返/かえ]す。

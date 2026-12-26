@@ -360,7 +360,7 @@ pub fn prepare_plan %impure fn &str impure fn Option &SelfhostTypeConstructorTab
                                     match v::push items (SelfhostTypeBoundPlanItem kind item.span consumed):
                                         Result::Ok next: Result::Ok next
                                         Result::Err e:
-                                            v::free v::vec_push_error_vec e
+                                            v::free v::into_owner e
                                             Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory item.span
             match current:
                 Result::Ok items: Result::Ok SelfhostTypeBoundPlan items

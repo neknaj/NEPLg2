@@ -53,7 +53,7 @@ const fixtures = [
     {
         relPath: 'stdlib/alloc/diag/error/diags.nepl',
         forbiddenPatterns: [
-            ['Diags Vec helper postfix', /\bv::(?:vec_empty|new|push|free|vec_push_error_vec|len|get)<Diag>/],
+            ['Diags Vec helper postfix', /\bv::(?:vec_empty|new|push|free|into_owner|len|get)<Diag>/],
         ],
     },
     {

@@ -212,7 +212,7 @@ pub fn selfhost_memo_trait_operation_impl_table_push %impure fn SelfhostMemoTrai
             Result::Ok SelfhostMemoTraitOperationImplTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitOperationImplTableErrorKind::CandidatePushFailed error
 
 //: selfhost_memo_trait_operation_impl_candidate_key_matches: candidate が lookup key に[一致/いっち]するか[返/かえ]す

@@ -308,7 +308,7 @@ pub fn selfhost_memo_trait_public_impl_generic_materializer_connector_input_tabl
             Result::Ok SelfhostMemoTraitPublicImplGenericMaterializerConnectorInputTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitPublicImplGenericMaterializerConnectorErrorKind::ConnectorInputTablePushFailed error
 
 impl Clone for SelfhostMemoTraitPublicImplGenericMaterializerConnectorMismatch:

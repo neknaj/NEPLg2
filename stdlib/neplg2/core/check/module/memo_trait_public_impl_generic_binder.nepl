@@ -332,7 +332,7 @@ pub fn selfhost_memo_trait_public_impl_generic_parameter_table_push %impure fn S
             Result::Ok SelfhostMemoTraitPublicImplGenericParameterTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitPublicImplGenericBinderErrorKind::ParameterPushFailed error
 
 //: selfhost_memo_trait_public_impl_generic_bound_table_new: [空/から]の bound table を[作/つく]る
@@ -361,7 +361,7 @@ pub fn selfhost_memo_trait_public_impl_generic_bound_table_push %impure fn Selfh
             Result::Ok SelfhostMemoTraitPublicImplGenericBoundTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitPublicImplGenericBinderErrorKind::BoundPushFailed error
 
 //: selfhost_memo_trait_public_impl_generic_binder_schema_version: generic binder shape schema version

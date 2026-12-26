@@ -105,7 +105,7 @@ assert.match(
 );
 assert.match(
     basicCode,
-    /Result::Err\s+e:[\s\S]*vec::vec_push_error_vec\s+e[\s\S]*Result::Err\s+ListPushError\s+\(List\s+returned_items\)\s+\(list_diag_from_vec_error\s+error\)/,
+    /Result::Err\s+e:[\s\S]*vec::into_owner\s+e[\s\S]*Result::Err\s+ListPushError\s+\(List\s+returned_items\)\s+\(list_diag_from_vec_error\s+error\)/,
     'List.cons Vec.push failure must return the consumed List owner in ListPushError',
 );
 assert.doesNotMatch(

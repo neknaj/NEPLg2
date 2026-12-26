@@ -226,7 +226,7 @@ assertOrdered(
     [
         "Result::Err e:",
         "let error %StdErrorKind field::get e \"error\"",
-        "v::free v::vec_push_error_vec e",
+        "v::free v::into_owner e",
         "Result::Err SelfhostMemoTraitOperationMethodBodyResolverErrorKind::RecordPushFailed error",
     ],
     "table push must recover and free the owner Vec returned by a failed push",

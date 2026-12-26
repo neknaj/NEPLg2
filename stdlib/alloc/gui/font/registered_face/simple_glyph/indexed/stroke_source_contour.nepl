@@ -364,8 +364,8 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_metric_step_budget %
                                 let item %GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance metric_index command
                                 match vec::push provenance item:
                                     Result::Err error:
-                                        let storage_kind %StdErrorKind vec::vec_push_error_kind &error
-                                        let recovered %Vec GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance vec::vec_push_error_vec error
+                                        let storage_kind %StdErrorKind vec::error_kind &error
+                                        let recovered %Vec GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance vec::into_owner error
                                         let recovered_owner gui_font_registered_face_simple_glyph_indexed_stroke_metric_drain_owner source recovered next end expected_move expected_line expected_quadratic expected_skip move line quadratic skip
                                         Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricStepError recovered_owner GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricStepErrorKind::StoragePushFailed storage_kind
                                     Result::Ok pushed: Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricBudgetStep (gui_font_registered_face_simple_glyph_indexed_stroke_metric_drain_owner source pushed add next 1 end expected_move expected_line expected_quadratic expected_skip move add line 1 quadratic skip) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricBudgetStatusKind::Progressed
@@ -374,8 +374,8 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_metric_step_budget %
                                 let item %GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance metric_index command
                                 match vec::push provenance item:
                                     Result::Err error:
-                                        let storage_kind %StdErrorKind vec::vec_push_error_kind &error
-                                        let recovered %Vec GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance vec::vec_push_error_vec error
+                                        let storage_kind %StdErrorKind vec::error_kind &error
+                                        let recovered %Vec GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance vec::into_owner error
                                         let recovered_owner gui_font_registered_face_simple_glyph_indexed_stroke_metric_drain_owner source recovered next end expected_move expected_line expected_quadratic expected_skip move line quadratic skip
                                         Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricStepError recovered_owner GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricStepErrorKind::StoragePushFailed storage_kind
                                     Result::Ok pushed: Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricBudgetStep (gui_font_registered_face_simple_glyph_indexed_stroke_metric_drain_owner source pushed add next 1 end expected_move expected_line expected_quadratic expected_skip move line add quadratic 1 skip) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricBudgetStatusKind::Progressed
@@ -998,8 +998,8 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_side_edge_push_pending %
     let edges %Vec GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection field::get owner "edges"
     match vec::push edges edge:
         Result::Err push_error:
-            let kind %StdErrorKind vec::vec_push_error_kind &push_error
-            let returned %Vec GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection vec::vec_push_error_vec push_error
+            let kind %StdErrorKind vec::error_kind &push_error
+            let returned %Vec GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection vec::into_owner push_error
             let recovered %GuiFontRegisteredFaceSimpleGlyphIndexedStrokeSideEdgeOwner GuiFontRegisteredFaceSimpleGlyphIndexedStrokeSideEdgeOwner offset returned (some geometry) side geometry_count side_edge_count line_count quadratic_count left_count right_count
             Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokeSideEdgeStepError recovered (GuiFontRegisteredFaceSimpleGlyphIndexedStrokeSideEdgeErrorKind::StorageFailed kind) (some edge)
         Result::Ok next_edges:
@@ -1305,8 +1305,8 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_edge_closure_step_after_
                                                         let cap_resolution field::get owner "cap_resolution"
                                                         match vec::push joins join:
                                                             Result::Err push_error:
-                                                                let push_kind vec::vec_push_error_kind &push_error
-                                                                let returned vec::vec_push_error_vec push_error
+                                                                let push_kind vec::error_kind &push_error
+                                                                let returned vec::into_owner push_error
                                                                 let recovered GuiFontRegisteredFaceSimpleGlyphIndexedStrokeEdgeClosureOwner source returned index count left_count right_count style_value cap_resolution
                                                                 Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokeEdgeClosureStepError recovered (GuiFontRegisteredFaceSimpleGlyphIndexedStrokeEdgeClosureErrorKind::StorageFailed push_kind) (some join)
                                                             Result::Ok next_joins:
@@ -1597,8 +1597,8 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_step_after
                                                         let geometries field::get owner "geometries"
                                                         match vec::push geometries geometry:
                                                             Result::Err push_error:
-                                                                let push_kind vec::vec_push_error_kind &push_error
-                                                                let returned vec::vec_push_error_vec push_error
+                                                                let push_kind vec::error_kind &push_error
+                                                                let returned vec::into_owner push_error
                                                                 let recovered GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGeometryOwner source_value returned index bevel_count miter_count round_count
                                                                 Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGeometryStepError recovered (GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGeometryErrorKind::StorageFailed push_kind) (some geometry)
                                                             Result::Ok next:
@@ -1823,8 +1823,8 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_writer
                             let cells %Vec i32 field::get owner "cells"
                             match vec::push cells coverage_value:
                                 Result::Err push_error:
-                                    let kind %StdErrorKind vec::vec_push_error_kind &push_error
-                                    let returned %Vec i32 vec::vec_push_error_vec push_error
+                                    let kind %StdErrorKind vec::error_kind &push_error
+                                    let returned %Vec i32 vec::into_owner push_error
                                     let recovered %GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellWriterOwner GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellWriterOwner join_geometry shape returned written
                                     Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellPushError recovered coverage_value (GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellPushErrorKind::StorageFailed kind)
                                 Result::Ok next:
@@ -1917,12 +1917,12 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                                         Result::Ok edges0:
                                             match vec::push edges0 left:
                                                 Result::Err error:
-                                                    vec::free vec::vec_push_error_vec error
+                                                    vec::free vec::into_owner error
                                                     none
                                                 Result::Ok edges1:
                                                     match vec::push edges1 right:
                                                         Result::Err error:
-                                                            vec::free vec::vec_push_error_vec error
+                                                            vec::free vec::into_owner error
                                                             none
                                                         Result::Ok edges:
                                                             match vec::with_capacity<GuiSfntSimpleGlyphRenderStrokeJoinClosureRecord> 2:
@@ -1932,13 +1932,13 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                                                                 Result::Ok joins0:
                                                                     match vec::push joins0 left_join:
                                                                         Result::Err error:
-                                                                            vec::free vec::vec_push_error_vec error
+                                                                            vec::free vec::into_owner error
                                                                             vec::free edges
                                                                             none
                                                                         Result::Ok joins1:
                                                                             match vec::push joins1 right_join:
                                                                                 Result::Err error:
-                                                                                    vec::free vec::vec_push_error_vec error
+                                                                                    vec::free vec::into_owner error
                                                                                     vec::free edges
                                                                                     none
                                                                                 Result::Ok joins:
@@ -1950,14 +1950,14 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                                                                                         Result::Ok geometries0:
                                                                                             match vec::push geometries0 left_geometry:
                                                                                                 Result::Err error:
-                                                                                                    vec::free vec::vec_push_error_vec error
+                                                                                                    vec::free vec::into_owner error
                                                                                                     vec::free joins
                                                                                                     vec::free edges
                                                                                                     none
                                                                                                 Result::Ok geometries1:
                                                                                                     match vec::push geometries1 right_geometry:
                                                                                                         Result::Err error:
-                                                                                                            vec::free vec::vec_push_error_vec error
+                                                                                                            vec::free vec::into_owner error
                                                                                                             vec::free joins
                                                                                                             vec::free edges
                                                                                                             none
@@ -2631,8 +2631,8 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_push_alpha %
     match vec::push (field::get owner "alpha_cells") alpha:
         Result::Ok cells: Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskPackOwner coverage_owner cells config (add index 1)
         Result::Err error:
-            let kind %StdErrorKind vec::vec_push_error_kind &error
-            let cells %Vec i32 vec::vec_push_error_vec error
+            let kind %StdErrorKind vec::error_kind &error
+            let cells %Vec i32 vec::into_owner error
             Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskError (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskPackOwner coverage_owner cells config index) (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskErrorKind::AlphaStorageFailed kind)
 
 fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_step %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskPackOwner Result GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskPackOwner GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskError \owner:
@@ -3008,8 +3008,8 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource
                             let resource %GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner reservation record
                             Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableRegistrationOwner next_table resource
                         Result::Err push_error:
-                            let storage_error %StdErrorKind vec::vec_push_error_kind &push_error
-                            let returned_table %GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_owner vec::vec_push_error_vec push_error
+                            let storage_error %StdErrorKind vec::error_kind &push_error
+                            let returned_table %GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_owner vec::into_owner push_error
                             Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableRegisterError GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableRegisterErrorKind::TablePushFailed returned_table reservation (some storage_error)
 
 //: F5nxu registered resourceとCopy commandを分離不能に保持するsealed prepared owner
@@ -5845,13 +5845,13 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_test_replace
         Result::Ok cells0:
             match vec::push cells0 raw:
                 Result::Err error:
-                    vec::free vec::vec_push_error_vec error
+                    vec::free vec::into_owner error
                     gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_completed_owner_free join_geometry
                     none
                 Result::Ok cells1:
                     match vec::push cells1 4:
                         Result::Err error:
-                            vec::free vec::vec_push_error_vec error
+                            vec::free vec::into_owner error
                             gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_completed_owner_free join_geometry
                             none
                         Result::Ok cells2: some GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellOwner join_geometry shape cells2 count

@@ -24,7 +24,7 @@ pub fn lex_push %impure fn Vec SelfhostToken impure fn SelfhostToken Result Vec 
         Result::Ok out:
             Result::Ok out
         Result::Err e:
-            let returned %Vec SelfhostToken vec_push_error_vec e
+            let returned %Vec SelfhostToken into_owner e
             free returned
             let span %SelfhostSourceSpan field::get token "span"
             Result::Err lex_diag_new SelfhostLexerDiagnosticCode::OutOfMemory span "lexer token buffer allocation failed"
@@ -132,7 +132,7 @@ fn lex_enter_indent %impure fn i32 impure fn i32 impure fn Vec SelfhostToken imp
                     free next_stack
                     Result::Err diag
         Result::Err e:
-            let returned_stack %Vec i32 vec_push_error_vec e
+            let returned_stack %Vec i32 into_owner e
             free returned_stack
             free tokens
             Result::Err lex_diag_new SelfhostLexerDiagnosticCode::OutOfMemory source_span_empty_unchecked file_id idx "lexer indent stack allocation failed"
@@ -290,7 +290,7 @@ pub fn lex_all_with_file_id %impure fn str impure fn i32 Result Vec SelfhostToke
                         Result::Ok stack:
                             lex_all_loop source file_id tokens stack
                         Result::Err e:
-                            let returned_stack %Vec i32 vec_push_error_vec e
+                            let returned_stack %Vec i32 into_owner e
                             free returned_stack
                             free tokens
                             let span %SelfhostSourceSpan source_span_empty_unchecked file_id 0

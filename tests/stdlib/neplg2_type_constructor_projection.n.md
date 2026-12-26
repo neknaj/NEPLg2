@@ -31,7 +31,7 @@ fn push_node_id %impure fn Vec SelfhostResolvedTypeNodeId impure fn SelfhostReso
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err "type argument push failed"
 
 fn build_result_t_e_root %impure fn SelfhostNamedTypeId Result SelfhostResolvedTypeTreeRoot str \result_id:

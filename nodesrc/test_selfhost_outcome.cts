@@ -99,7 +99,7 @@ fn main %impure fn i32 i32 \mode:
                 Result::Ok payload:
                     if lt mode 4 (owner payload eq mode 1) (replace payload eq mode 4)
                 Result::Err e:
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     -1
 `;
 

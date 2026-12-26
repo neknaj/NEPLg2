@@ -281,7 +281,7 @@ fn selfhost_match_actual_add_fresh_args %impure fn SelfhostTypeArena impure fn V
                     match v::push args variable_type:
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             selfhost_type_arena_free next_arena
                             Result::Err error
                         Result::Ok next_args:

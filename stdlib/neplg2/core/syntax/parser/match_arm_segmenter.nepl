@@ -318,7 +318,7 @@ fn selfhost_match_arm_push %impure fn Vec SelfhostMatchVariantArm impure fn Self
         Result::Ok next:
             Result::Ok next
         Result::Err e:
-            let returned v::vec_push_error_vec e
+            let returned v::into_owner e
             v::free returned
             Result::Err selfhost_match_arm_error SelfhostMatchArmSegmentErrorKind::OutOfMemory source_span_empty_unchecked 0 0
 
@@ -332,7 +332,7 @@ fn selfhost_match_arm_copy_segments %impure fn &SelfhostMatchVariantPattern impu
                 Result::Ok next:
                     selfhost_match_arm_copy_segments pattern add index 1 next
                 Result::Err e:
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err selfhost_match_arm_error SelfhostMatchArmSegmentErrorKind::OutOfMemory segment.span
 
 //: selfhost_match_arm_build_loop: arm envelopeをsource順に検査し一つのownerへ集約する

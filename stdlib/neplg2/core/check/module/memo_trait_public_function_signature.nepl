@@ -711,7 +711,7 @@ fn selfhost_memo_trait_public_function_signature_stage0_add_unary_function %impu
                     selfhost_type_arena_add_function arena params1 result_type
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     selfhost_type_arena_free arena
                     Result::Err error
         Result::Err e:

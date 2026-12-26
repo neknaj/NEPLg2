@@ -373,7 +373,7 @@ pub fn selfhost_memo_trait_operation_private_effect_resource_no_escape_traversal
                             Result::Ok SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalTable next_records
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeMaterializerErrorKind::TraversalRecordPushFailed error
         Result::Err error:
             selfhost_memo_trait_operation_private_effect_resource_no_escape_traversal_table_free table

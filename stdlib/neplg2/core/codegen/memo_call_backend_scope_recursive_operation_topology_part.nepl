@@ -275,8 +275,8 @@ fn push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopolog
     match v::push field::get topology "nodes" record:
         Result::Ok nodes: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology nodes scopes edges
         Result::Err e:
-            let error %StdErrorKind v::vec_push_error_kind &e
-            v::free v::vec_push_error_vec e
+            let error %StdErrorKind v::error_kind &e
+            v::free v::into_owner e
             v::free scopes
             v::free edges
             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::NodePushFailed error
@@ -288,8 +288,8 @@ fn push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopolog
     match v::push field::get topology "scopes" record:
         Result::Ok scopes: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology nodes scopes edges
         Result::Err e:
-            let error %StdErrorKind v::vec_push_error_kind &e
-            v::free v::vec_push_error_vec e
+            let error %StdErrorKind v::error_kind &e
+            v::free v::into_owner e
             v::free nodes
             v::free edges
             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::ScopePushFailed error
@@ -301,8 +301,8 @@ fn push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopolog
     match v::push field::get topology "edges" record:
         Result::Ok edges: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology nodes scopes edges
         Result::Err e:
-            let error %StdErrorKind v::vec_push_error_kind &e
-            v::free v::vec_push_error_vec e
+            let error %StdErrorKind v::error_kind &e
+            v::free v::into_owner e
             v::free nodes
             v::free scopes
             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::EdgePushFailed error

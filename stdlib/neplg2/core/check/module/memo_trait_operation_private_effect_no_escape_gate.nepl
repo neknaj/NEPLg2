@@ -263,7 +263,7 @@ pub fn selfhost_memo_trait_operation_private_effect_no_escape_proof_table_push %
                     Result::Ok SelfhostMemoTraitOperationPrivateEffectNoEscapeProofTable next_records
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed error
 
 //: selfhost_memo_trait_operation_private_effect_no_escape_proof_key_eq: proof key が同じ method body fact source を指すか[返/かえ]す

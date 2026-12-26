@@ -287,7 +287,7 @@ fn selfhost_type_project_push_arg_id %impure fn SelfhostTypeArena impure fn Vec 
             Result::Ok selfhost_type_project_arg_build_new arena next_params
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             selfhost_type_arena_free arena
             Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind error) span
 

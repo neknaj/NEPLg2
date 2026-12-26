@@ -34,6 +34,21 @@
 | Rust Resource IR | `CellState` / `OwnerState` / `BorrowState` / `StorageOrigin` があり、raw memory op、aggregate projection、enum payload、branch merge を追跡している。 | 方向は正しい。現状は stdlib の曖昧な所有権表現を補うための alias 処理が多い。 | stdlib 側の owner wrapper 化に合わせ、特例的 alias summary を減らす。 |
 | self-host stdlib 利用 | ByteBuf / builders / Copy-only Vec / typed slot collection は使えるが、non-Copy payload collection や fallible update は危険。 | 制限付き開始は可能。ただし ResourceIR / typecheck 実装で raw collection discipline を増やしてはいけない。 | token stream / diagnostics / symbol table は安全 subset か専用 typed collection を使う。 |
 
+## `Vec` のエラーからの所有権の回収
+
+`error_kind &e` はエラーを借用して `StdErrorKind` を返す。エラーの種類は引数の型で決まる。原因を確認した後で、次のいずれかの操作により所有権を回収する。
+
+| エラーの型 | 失敗時に保持する値 | 要素型を問わず使用できる操作 |
+|---|---|---|
+| `VecPushError .T` | 追加前の `Vec .T` と未格納の要素 | `e |> into_rejected |> with_rejected @recover` |
+| `VecReplaceError .T` | 置換前の `Vec .T` と未格納の要素 | `e |> into_rejected |> with_rejected @recover` |
+| `VecTransformError .T` | 変換前の `Vec .T` | `e |> with_error @recover` |
+| `VecSortError .T` | 整列に用いた `Vec .T` | `e |> with_error @recover` |
+
+`with_rejected` は `Vec .T` と未格納の要素を、`with_error` は `Vec .T` と `StdErrorKind` をコールバックへ渡す。コールバックは受け取った所有権を返すか、使用後に解放する。
+`.T: Copy` の場合は `into_owner e` で `Vec .T` だけを取得できる。未格納の要素が必要な場合は `with_rejected` を用いる。
+`BTreeMap` と `BTreeSet` が返す挿入エラーでは `diagnostic &e` が `Diag` を返す。この場合も `into_owner e` でコレクションを取得できる。
+
 ## `Vec` の整列と所有権
 
 [`sort`、`sort_quick`、`sort_heap`、`sort_merge`](../../stdlib/alloc/collections/vec/sort.nepl) は、引数の型から借用と所有権の移動を区別する。所有権の移動を示す接尾辞 `_ret` は廃止した。両形式とも同じ格納領域の要素を並べ替えるため、呼び出しには `impure` が必要である。
@@ -43,7 +58,7 @@
 | `sort &v` | `Result unit StdErrorKind` | 成否にかかわらず呼び出し元が `v` を保持する。 |
 | `sort v` | `Result Vec .T VecSortError .T` | 成功時は `Ok` の値、失敗時は `Err` の `VecSortError` が `Vec` を所有する。 |
 
-`v |> sort` は `sort v` と同じく `v` を移動する。失敗時には [`vec_sort_error_kind &e`](../../stdlib/alloc/collections/vec/types.nepl) で原因を確認し、`vec_sort_error_vec e` で `Vec` を取得できる。`vec_sort_error_with e callback` は `Vec` と `StdErrorKind` を同時にコールバックへ渡す。失敗時も所有権を回収できるが、要素の順序は呼び出し前と異なる場合がある。例えばマージソートでは、整列後に作業領域の解放に失敗しても `Err` を返す。
+`v |> sort` は `sort v` と同じく `v` を移動する。失敗時には [`error_kind &e`](../../stdlib/alloc/collections/vec/types.nepl) で原因を確認し、`into_owner e` で `Vec` を取得できる。`with_error e callback` は `Vec` と `StdErrorKind` を同時にコールバックへ渡す。失敗時も所有権を回収できるが、要素の順序は呼び出し前と異なる場合がある。例えばマージソートでは、整列後に作業領域の解放に失敗しても `Err` を返す。
 
 ### 順序の条件
 

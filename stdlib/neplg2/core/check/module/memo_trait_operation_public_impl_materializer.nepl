@@ -274,7 +274,7 @@ pub fn selfhost_memo_trait_operation_public_impl_materializer_record_table_push 
             Result::Ok SelfhostMemoTraitOperationPublicImplMaterializerRecordTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitOperationPublicImplMaterializerErrorKind::RecordPushFailed error
 
 //: selfhost_memo_trait_operation_public_impl_materializer_header_input: materializer record から public impl header input を[作/つく]る

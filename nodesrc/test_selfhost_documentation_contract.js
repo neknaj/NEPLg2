@@ -381,7 +381,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
         requiredPatterns: [
             requiredPattern("env owner lifecycle", /\bselfhost_type_parameter_env_new\b[\s\S]*\bselfhost_type_parameter_env_free\b/),
             requiredPattern("add failure closes owner", /\bselfhost_type_parameter_env_add_fail\b[\s\S]*(?:解放|free|owner)/),
-            requiredPattern("push error cleanup", /\bvec_push_error_vec\b|push error/),
+            requiredPattern("push error cleanup", /\binto_owner\b|push error/),
             requiredPattern("reserved names", /void[\s\S]*fn[\s\S]*impure[\s\S]*unit[\s\S]*bool[\s\S]*i32[\s\S]*i64[\s\S]*u8[\s\S]*char[\s\S]*str[\s\S]*f32[\s\S]*f64[\s\S]*never/),
             requiredPattern("all checked add errors", /\bReservedTypeParameterName\b[\s\S]*\bNegativeKindArity\b[\s\S]*\bHigherKindedTypeParameterUnsupported\b[\s\S]*\bDuplicateTypeParameter\b[\s\S]*\bOutOfMemory\b/),
             requiredPattern("constructor and label resolution", /reducer 境界/),
@@ -803,7 +803,7 @@ const DOC_SECTION_REQUIREMENTS = [
     ]),
     typeResolvedRequirement("selfhost_resolved_type_tree_push_node", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
         requiredPattern("node id from table len", /\bSelfhostResolvedTypeNodeId\b[\s\S]*長|node table 長/),
-        requiredPattern("push error cleanup", /\bvec_push_error_vec\b|push error/),
+        requiredPattern("push error cleanup", /\binto_owner\b|push error/),
     ]),
     typeResolvedRequirement("selfhost_resolved_type_tree_add_primitive", ["purpose", "contract", "returns", "complexity", "typeBoundary"], [
         requiredPattern("primitive node variant", /\bSelfhostResolvedTypeNode::Primitive\b/),
@@ -820,7 +820,7 @@ const DOC_SECTION_REQUIREMENTS = [
     typeResolvedRequirement("selfhost_resolved_type_tree_copy_type_args", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
         requiredPattern("type args vector owner", /\btype_args\b|type-arg table/),
         requiredPattern("index out of bounds", /\bStdErrorKind::IndexOutOfBounds\b/),
-        requiredPattern("push error cleanup", /\bvec_push_error_vec\b|push error/),
+        requiredPattern("push error cleanup", /\binto_owner\b|push error/),
     ]),
     typeResolvedRequirement("selfhost_resolved_type_tree_add_applied_named", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("applied node variant", /\bSelfhostResolvedTypeNode::Applied\b/),
@@ -1034,7 +1034,7 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("higher kinded error", /\bSelfhostTypeParameterEnvErrorKind::HigherKindedTypeParameterUnsupported\b/),
         requiredPattern("duplicate error", /\bSelfhostTypeParameterEnvErrorKind::DuplicateTypeParameter\b/),
         requiredPattern("out of memory error", /\bSelfhostTypeParameterEnvErrorKind::OutOfMemory\b/),
-        requiredPattern("push error cleanup", /\bvec_push_error_vec\b/),
+        requiredPattern("push error cleanup", /\binto_owner\b/),
         requiredPattern("constructor and label resolution boundary", /reducer 境界/),
     ], {
         doctestUses: [
@@ -1369,7 +1369,7 @@ const DOC_SECTION_REQUIREMENTS = [
     ]),
     typeReduceBuildRequirement("selfhost_type_reduce_generic_arg_push", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
         requiredPattern("out of memory branch", /\bSelfhostTypeReduceErrorKind::OutOfMemory\b/),
-        requiredPattern("push error vector cleanup", /\bvec_push_error_vec\b/),
+        requiredPattern("push error vector cleanup", /\binto_owner\b/),
     ]),
     typeReduceBuildRequirement("selfhost_type_reduce_add_applied_named_from_params", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("applied type arg range", /\bSelfhostResolvedAppliedTypeArgRange\b/),
@@ -1402,7 +1402,7 @@ const DOC_SECTION_REQUIREMENTS = [
     ]),
     typeReduceBuildRequirement("selfhost_type_reduce_single_param_vec", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
         requiredPattern("single param vector", /\bVec SelfhostResolvedTypeNodeId\b/),
-        requiredPattern("push error vector cleanup", /\bvec_push_error_vec\b/),
+        requiredPattern("push error vector cleanup", /\binto_owner\b/),
     ]),
     typeReduceBuildRequirement("selfhost_type_reduce_append_inner_args_loop", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("inner function arg range", /inner function.*argument range|function argument range/),

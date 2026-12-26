@@ -291,7 +291,7 @@ pub fn selfhost_type_substitution_binding_table_push %impure fn SelfhostTypeSubs
             Result::Ok SelfhostTypeSubstitutionBindingTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostTypeSubstitutionErrorKind::BindingPushFailed error
 
 //: selfhost_type_substitution_step_table_new: [空/から]の step table を[作/つく]る
@@ -404,7 +404,7 @@ fn selfhost_type_substitution_push_step %impure fn SelfhostTypeSubstitutionStepT
             Result::Ok SelfhostTypeSubstitutionStepTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostTypeSubstitutionErrorKind::StepPushFailed error
 
 //: selfhost_type_substitution_error_std_code: StdErrorKind を local equality code へ[写/うつ]す
@@ -823,7 +823,7 @@ fn selfhost_type_substitution_push_arg_result %impure fn Vec SelfhostTypeId impu
             Result::Ok next_args
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostTypeSubstitutionErrorKind::ArgPushFailed error
 
 //: selfhost_type_substitution_applied_args_loop: applied type arguments を左から[置換/ちかん]する
@@ -1008,7 +1008,7 @@ fn selfhost_type_substitution_stage0_push_arg %impure fn Vec SelfhostTypeId impu
             Result::Ok next_args
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_type_substitution_stage0_type_arg_vector: stage0 用 argument vector を[作/つく]る

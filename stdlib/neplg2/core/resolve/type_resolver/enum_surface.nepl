@@ -994,7 +994,7 @@ fn selfhost_resolved_enum_surface_variant_scan_loop %impure fn str impure fn &Ve
                                 Result::Ok next_variants:
                                     selfhost_resolved_enum_surface_variant_scan_loop source tokens segments add idx 1 next_variants
                                 Result::Err push_error:
-                                    v::free v::vec_push_error_vec push_error
+                                    v::free v::into_owner push_error
                                     Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory variant.name_span
                         Result::Err e:
                             v::free variants
@@ -1038,7 +1038,7 @@ fn selfhost_resolved_enum_surface_append_local_loop %impure fn Vec SelfhostResol
                         Result::Ok next_global:
                             selfhost_resolved_enum_surface_append_local_loop next_global local add idx 1
                         Result::Err push_error:
-                            v::free v::vec_push_error_vec push_error
+                            v::free v::into_owner push_error
                             Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory variant.name_span
                 Option::None:
                     v::free global
@@ -1052,7 +1052,7 @@ fn selfhost_resolved_enum_surface_finish_definition %impure fn str impure fn Vec
         Result::Ok next_definitions:
             Result::Ok SelfhostResolvedEnumSession source tokens constructors next_definitions variants attach_existing
         Result::Err push_error:
-            v::free v::vec_push_error_vec push_error
+            v::free v::into_owner push_error
             v::free variants
             v::free tokens
             selfhost_type_constructor_table_free constructors

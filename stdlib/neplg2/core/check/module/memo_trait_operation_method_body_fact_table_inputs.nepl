@@ -190,7 +190,7 @@ pub fn selfhost_memo_trait_operation_method_body_fact_build_input_table_push %im
             Result::Ok SelfhostMemoTraitOperationMethodBodyFactBuildInputTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitOperationMethodBodyFactTableInputsErrorKind::InputPushFailed error
 
 //: selfhost_memo_trait_operation_method_body_fact_table_inputs_builder_rejected_new: builder rejection payload を[作/つく]る

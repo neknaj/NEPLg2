@@ -149,7 +149,7 @@ fn push_node_id %impure fn Vec SelfhostResolvedTypeNodeId impure fn SelfhostReso
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err "type argument push failed"
 
 fn build_result_i32_wrong_arity_root %impure fn SelfhostNamedTypeId Result SelfhostResolvedTypeTreeRoot str \result_id:
@@ -269,7 +269,7 @@ fn push_named_item %impure fn Vec SelfhostTypePrefixItem impure fn i32 impure fn
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err "prefix item push failed"
 
 fn build_result_i32_str_list %impure fn void Result SelfhostTypePrefixList str \void:

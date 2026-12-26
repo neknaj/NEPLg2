@@ -431,7 +431,7 @@ fn selfhost_body_segment_push %impure fn Vec SelfhostBodySegment impure fn Selfh
         Result::Ok next_out:
             Result::Ok next_out
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err selfhost_body_segment_error_new SelfhostBodySegmentErrorKind::OutOfMemory source_span_empty_unchecked 0 0
 
 //: selfhost_body_segment_line: expression line segment を[作/つく]る

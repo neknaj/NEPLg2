@@ -209,7 +209,7 @@ pub fn selfhost_memo_trait_operation_evidence_table_push %impure fn SelfhostMemo
             Result::Ok SelfhostMemoTraitOperationEvidenceTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed error
 
 //: selfhost_memo_trait_operation_evidence_find_finish: lookup 結果を typed result へ[畳/たた]む

@@ -313,7 +313,7 @@ fn main %fn void i32 \void:
     0
 ```
 
-## vec_push_error_vec_rejects_non_copy_payload
+## vec_push_into_owner_requires_copy
 
 neplg2:test[compile_fail]
 diag_code: type.trait_bound.unsatisfied
@@ -328,13 +328,13 @@ struct CleanupPayload:
     value %i32
 
 fn recover_vec_from_push_error %fn VecPushError CleanupPayload Vec CleanupPayload \e:
-    vec_push_error_vec e
+    into_owner e
 
 fn main %fn void i32 \void:
     0
 ```
 
-## vec_transform_error_vec_rejects_non_copy_payload
+## vec_transform_into_owner_requires_copy
 
 neplg2:test[compile_fail]
 diag_code: type.trait_bound.unsatisfied
@@ -349,13 +349,13 @@ struct CleanupPayload:
     value %i32
 
 fn recover_vec_from_transform_error %fn VecTransformError CleanupPayload Vec CleanupPayload \e:
-    vec_transform_error_vec e
+    into_owner e
 
 fn main %fn void i32 \void:
     0
 ```
 
-## vec_sort_error_vec_rejects_non_copy_payload
+## vec_sort_into_owner_requires_copy
 
 neplg2:test[compile_fail]
 diag_code: type.trait_bound.unsatisfied
@@ -371,7 +371,7 @@ struct CleanupPayload:
     value %i32
 
 fn recover_vec_from_sort_error %fn VecSortError CleanupPayload Vec CleanupPayload \e:
-    vec_sort_error_vec e
+    into_owner e
 
 fn main %fn void i32 \void:
     0

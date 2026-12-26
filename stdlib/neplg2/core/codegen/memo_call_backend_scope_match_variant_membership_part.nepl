@@ -333,8 +333,8 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership
                                     match v::push args0 selfhost_type_id_new 0:
                                         Result::Err e:
                                             selfhost_type_arena_free types1
-                                            let cause v::vec_push_error_kind &e
-                                            v::free v::vec_push_error_vec e
+                                            let cause v::error_kind &e
+                                            v::free v::into_owner e
                                             Result::Err cause
                                         Result::Ok args:
                                             match selfhost_type_arena_add_applied_named types1 selfhost_named_type_id_new 0 args:

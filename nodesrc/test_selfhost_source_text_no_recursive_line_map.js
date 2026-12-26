@@ -75,7 +75,7 @@ assert.match(
 );
 assert.match(
     pushLineStart,
-    /Result::Err\s+e:[\s\S]*SourceTextLineStartPush\s+SourceTextLineStartPushState::Err\s+v::vec_push_error_vec\s+e/,
+    /Result::Err\s+e:[\s\S]*SourceTextLineStartPush\s+SourceTextLineStartPushState::Err\s+v::into_owner\s+e/,
     'source_text_push_line_start must return the Vec owner carried by VecPushError on push failure'
 );
 assert.doesNotMatch(

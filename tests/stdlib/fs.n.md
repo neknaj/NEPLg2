@@ -320,7 +320,7 @@ fn fs_test_push_entry %impure fn Vec str impure fn str Vec str \entries\name:
         Result::Ok next_entries:
             next_entries
         Result::Err e:
-            let recovered %Vec str v::vec_push_error_vec e
+            let recovered %Vec str v::into_owner e
             v::free recovered
             v::vec_empty
 

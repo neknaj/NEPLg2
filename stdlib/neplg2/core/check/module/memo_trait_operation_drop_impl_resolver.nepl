@@ -211,7 +211,7 @@ pub fn selfhost_memo_trait_operation_drop_impl_table_push %impure fn SelfhostMem
                     Result::Ok SelfhostMemoTraitOperationDropImplTable next_records
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoTraitOperationDropImplResolverErrorKind::RecordPushFailed error
 
 //: selfhost_memo_trait_operation_drop_impl_fact_matches: fact が TypeId に[一致/いっち]するか[返/かえ]す

@@ -94,7 +94,7 @@ assertOrdered(topLevelBlock(tablePartSource, "fn", "new"), [
 ], "allocation must use the result record type to select a diagnostic");
 assertOrdered(topLevelBlock(tablePartSource, "fn", "push"), [
     "ResourceTableRecord&Copy", 'v::push field::get table "records" record', "Result::Ok ResourceTable records",
-    "Result::Err failure", "v::vec_push_error_kind &failure", "v::free v::vec_push_error_vec failure",
+    "Result::Err failure", "v::error_kind &failure", "v::free v::into_owner failure",
     "ResourceTableRecord::table_error (ResourceTableUpdate::Push record) cause",
 ], "push failure must recover and free the rejected owner before returning the record-specific diagnostic");
 assert.match(topLevelBlock(tablePartSource, "fn", "free"), /v::free field::get table "records"/);
@@ -606,7 +606,7 @@ function ownedTableOperation(src, operation, table, record) {
     assert.equal(matches.length, 1, "expected a single overload for " + signature);
     const body = topLevelBlock(src.slice(src.indexOf(signature)), "fn", operation);
     if (record) {
-        assertOrdered(body, ["Result::Err e", "v::vec_push_error_kind &e", "v::free v::vec_push_error_vec e"],
+        assertOrdered(body, ["Result::Err e", "v::error_kind &e", "v::free v::into_owner e"],
             "failed pushes must preserve the original error and release the vector");
     }
     return body;
@@ -2054,7 +2054,7 @@ assertOrdered(
         'field::get inventory "span"',
         "v::push type_params type_param",
         "SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory entry_block_id next_type_params params result_ty effect span blocks",
-        "v::free v::vec_push_error_vec e",
+        "v::free v::into_owner e",
         "v::free params",
         "v::free blocks",
         "FunctionTypeParameterPushFailed error",
@@ -2072,7 +2072,7 @@ assertOrdered(
         'field::get inventory "span"',
         'field::get inventory "blocks"',
         "SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory entry_block_id type_params params result_ty effect span next_blocks",
-        "v::free v::vec_push_error_vec e",
+        "v::free v::into_owner e",
         "v::free type_params",
         "v::free params",
         "BlockPushFailed error",
@@ -2110,7 +2110,7 @@ assertOrdered(
         'field::get inventory "blocks"',
         "v::push params parameter",
         "SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory entry_block_id type_params next_params result_ty effect span blocks",
-        "v::free v::vec_push_error_vec e",
+        "v::free v::into_owner e",
         "v::free type_params",
         "v::free blocks",
         "FunctionParameterPushFailed error",

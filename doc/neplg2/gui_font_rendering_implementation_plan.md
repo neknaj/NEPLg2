@@ -3846,7 +3846,7 @@ plan review:
 - `GuiSfntSimpleGlyphRenderShadowSourceResourceTableRegistrationOwner` を追加する。updated table owner と registered resource owner を同時に保持し、pair continuation helper だけで次境界へ渡す。
 - register error は kind、table、reservation、`Option StdErrorKind`、`Option GuiSfntSimpleGlyphRenderShadowSourceCompositionOrderStartErrorKind` を保持する。error rejected owner は table と reservation を同時に回収する。
 - record derivation は `AlphaMaskId.raw > 0`、F5lp composition order invariant、F5ls shadow storage invariant、SourceOver-only blend、F5ls rect derivationを再検査し、reservation の rect / paint / shadow_order / source_order cached metadata が F5lp-derived metadata と一致することを確認する。
-- register は record derivation 後、duplicate を `vec::push` 前に検査し、push failure では `vec_push_error_vec` と `vec_push_error_kind` から table / reservation / storage error を回収する。
+- register は record derivation 後、duplicate を `vec::push` 前に検査し、push failure では `into_owner` と `error_kind` から table / reservation / storage error を回収する。
 - `render_command_alpha_mask_rect`、`render_command_fill_rect`、F5lq start/read/step、F5lr sample command bridge、DrawTarget / RenderTarget、platform / host / backend API、font fallback、zero-fill fallback、shadow rasterizer、software surface、2D compositor は呼ばない。
 - `tests/stdlib/gui_font_sfnt_glyf_outline_point_stream_item_collection_render_shadow_source_resource_table.n.md` を追加し、source policy coverage label を固定する。
 
@@ -6096,7 +6096,7 @@ plan review:
 - `GuiFontRegisteredFaceTableEntry` は `GuiFontRegisteredFace` と同じ record を持つ owner とし、Copy / Clone にしない。
 - `gui_font_registered_face_table_record_from_face` は caller supplied record を受け取らず、registered face owner から resource id、face id、resource metadata、SFNT metadata / metrics を再導出する。`SfntOnly`、positive byte length、selected face index と metadata face index の一致、face count / selected index range、positive units per em、non-negative glyph count を検査する。
 - `gui_font_registered_face_table_register` は record 導出後、`DuplicateResourceId`、`DuplicateFaceId` を `vec::push` より前に検査し、`vec::push` は 1 回だけ呼ぶ。
-- push failure は `vec::vec_push_error_kind` と `vec::vec_push_error_vec` で returned table を復元し、`TablePushFailed` と rejected face owner を error に保持する。
+- push failure は `vec::error_kind` と `vec::into_owner` で returned table を復元し、`TablePushFailed` と rejected face owner を error に保持する。
 - `stdlib/alloc/gui/font.nepl` facade から registered face table boundary を再公開する。
 - `tests/stdlib/gui_font_registered_face.n.md` と `nodesrc/test_web_gui_font_rendering_contract.js` で success lookup、duplicate owner recovery、source policy、no platform / no render / no `gui_font_registered_face_finish_resource` / no `gui_font_resource_bytes_finish` を固定する。
 - `doc/neplg2/gui_font_rendering_spec.md`、`doc/neplg2/gui_font_rendering_detailed_design.md`、`doc/neplg2/gui_standard_library_spec.md`、`note.n.md`、`todo.md` を更新する。
@@ -8482,7 +8482,7 @@ plan review:
 - `RasterEdgeDrainErrorKind` / `RasterEdgeDrainError` を追加する。drain error は exactly one drain owner を保持し、`raster_edge_drain_error_owner` で回収できる。
 - budgeted drain は complete terminal を先に検査し、非 terminal かつ budget 0 以下では `StepBudgetExhausted` として owner を返す。step 成功後は line なら scalar_index +5 / edge_count +1 / line_edge_count +1、quadratic なら scalar_index +7 / edge_count +1 / quadratic_edge_count +1 を hard progress guard で検査する。
 - scalar record format は line: `tag, start_x2, start_y2, end_x2, end_y2`、quadratic: `tag, start_x2, start_y2, control_x2, control_y2, end_x2, end_y2` とする。
-- `vec::push` failure では `vec_push_error_kind &e` を先に読み、`vec_push_error_vec e` で Vec を回収し、unchanged drain owner と lower storage error を返す。
+- `vec::push` failure では `error_kind &e` を先に読み、`into_owner e` で Vec を回収し、unchanged drain owner と lower storage error を返す。
 - `raster_edge_drain_owner_free` と `raster_edge_owner_free` を追加し、typed edge Vec と F5bb writer owner を exactly once free する。
 
 完了条件:
@@ -8529,7 +8529,7 @@ plan review:
 - `RasterMaskWriterStartErrorKind` / `RasterMaskWriterStartError` を追加する。start は F5az plan/capacity、path sink Vec cap/len、raster mask Vec cap/len、inner F5ba completed progress を検査する。
 - `RasterMaskWriterPushErrorKind` / `RasterMaskWriterPushError` を追加する。push error は current or reconstructed F5bb owner、rejected `PathCommandValue`、capacity error option、rejected scalar option、storage error option を保持する。
 - `raster_mask_writer_owner_validate_for_push` を追加する。F5az plan/capacity 再検査、path sink complete state、raster mask len/count、inner F5ba complete progress、F5bb kind progress、aggregate progress、path command index、stored/source/command tag consistency を検査する。
-- `raster_mask_writer_owner_push_scalar` を追加する。`vec::push` failure では `vec_push_error_kind &e` を先に読み、`vec_push_error_vec e` で Vec を回収し、F5az owner、F5ba writer owner、F5bb writer owner を unchanged progress/current point で復元する。
+- `raster_mask_writer_owner_push_scalar` を追加する。`vec::push` failure では `error_kind &e` を先に読み、`into_owner e` で Vec を回収し、F5az owner、F5ba writer owner、F5bb writer owner を unchanged progress/current point で復元する。
 - `MoveTo` push は scalar を書かず、current point を move x2/y2 に更新し、move_to_count を進める。
 - `LineTo` push は current point を要求し、F5au stable tag scalar 2、start_x2、start_y2、end_x2、end_y2 の順に 5 scalar を書き、line_to_count と raster_mask_scalar_count を進める。
 - `QuadraticTo` push は current point を要求し、F5au stable tag scalar 3、start_x2、start_y2、control_x2、control_y2、end_x2、end_y2 の順に 7 scalar を書き、quadratic_to_count と raster_mask_scalar_count を進める。
@@ -8584,7 +8584,7 @@ plan review:
 - `WriterPushErrorKind` と owner-bearing `WriterPushError` を追加する。push error は current or reconstructed writer owner、rejected `PathCommandValue`、capacity error option、rejected scalar option、storage error option を保持する。
 - `gui_sfnt_simple_glyph_path_command_tag_from_command` を追加し、command payload から expected tag を導く。
 - `writer_owner_validate_for_push` を追加する。F5az plan/capacity 再検査、Vec cap equality、`path_sink_scalars_len == path_sink_scalar_count`、`raster_mask_scalars_len == 0`、written count、kind 別 progress count の非負 / plan 上限、aggregate progress、path command index、stored/source/command tag consistency を検査する。
-- `writer_owner_push_scalar` を追加する。`vec::push` failure では `vec_push_error_kind &e` を先に読み、その後 `vec_push_error_vec e` で Vec を回収し、F5az owner と writer owner を復元する。
+- `writer_owner_push_scalar` を追加する。`vec::push` failure では `error_kind &e` を先に読み、その後 `into_owner e` で Vec を回収し、F5az owner と writer owner を復元する。
 - MoveTo / LineTo writer は stable tag scalar 1 / 2、x2、y2 の順に 3 scalar を push し、成功時に progress を 1 command / 3 scalar だけ進める。
 - QuadraticTo writer は stable tag scalar 3、control_x2、control_y2、end_x2、end_y2 の順に 5 scalar を push し、成功時に progress を 1 command / 5 scalar だけ進める。
 - SkipNoSegment writer は scalar を push せず、success step として `written_count`、`skip_no_segment_count`、`last_path_command_index` だけ進める。
@@ -11069,7 +11069,7 @@ git diff --check
   - `gui_sfnt_simple_glyph_outline_storage_push_scalar_slot`
 - push helper は storage owner から capacity、scalar_slot_count、scalar_slots を取り出し、`vec::push scalar_slots value` を 1 回だけ呼ぶ。
 - `Result::Ok next_slots` は `GuiSfntSimpleGlyphOutlineStorage capacity next_slots scalar_slot_count` を返す。
-- `Result::Err e` は `vec::vec_push_error_kind &e` を先に読み、その後 `vec::vec_push_error_vec e` で returned slots を取り出し、returned storage と rejected scalar value と error kind を `GuiSfntSimpleGlyphOutlineStoragePushError` に入れて返す。
+- `Result::Err e` は `vec::error_kind &e` を先に読み、その後 `vec::into_owner e` で returned slots を取り出し、returned storage と rejected scalar value と error kind を `GuiSfntSimpleGlyphOutlineStoragePushError` に入れて返す。
 - F5c push helper は `vec::with_capacity`、`vec::free`、`vec::filled`、`vec::replace`、`vec::pop` を直接呼ばない。
 - doctest は dedicated scalar push test file に success push と synthetic error recovery を追加する。real OOM は誘発しない。
 
@@ -11930,7 +11930,7 @@ git diff --check
 - collection owner と push error は owner-bearing payload なので `Clone` / `Copy` を実装しない。
 - `Vec` capacity は `capacity.point_count` であり、scalar slot count ではない。
 - push failure では collection owner、rejected item、typed error kind、lower `StdErrorKind` option が失われない。
-- `vec::vec_push_error_kind &e` を `vec::vec_push_error_vec e` より前に読む。
+- `vec::error_kind &e` を `vec::into_owner e` より前に読む。
 - item kind は item payload を信頼せず、F5q `kind_from_point` で再導出して検査する。
 - public read は `Option` ではなく typed `Result` を返す。
 - source policy が F5t docs、専用 limit、allocation/push/read order、owner-bearing payload 非 Clone / 非 Copy、F5s/F5r/F5o/F5p drain 非依存、lower byte reader/path/render/raster/platform/host API 禁止、括弧なし prefix style を検査する。

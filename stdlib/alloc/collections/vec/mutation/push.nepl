@@ -120,27 +120,19 @@ fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32
 //:     0
 //: ```
 //:
-//: ## vec_push_error_kind
-//: `push` [失敗/しっぱい]の error kind を owner を[動/うご]かさず[読/よ]む
-pub fn vec_push_error_kind <.T> %fn &VecPushError .T StdErrorKind \e:
+//: ## error_kind
+//: 追加時のエラーを借用して原因を `StdErrorKind` として返す。所有権は `e` に残る。
+pub fn error_kind <.T> %fn &VecPushError .T StdErrorKind \e:
     *field::get_ref e "error"
 
-//: ## vec_push_error_rejected
-//: `push` [失敗/しっぱい]で[戻/もど]された `Vec` owner と rejected item owner をまとめて[取/と]り[出/だ]す
-//:
-//: ### [目的/もくてき]
-//: - non-Copy payload では、失敗時に `Vec` owner だけを[取/と]り[出/だ]すと `item` owner の[行方/ゆくえ]が API 型から[消/き]えます。
-//: - この accessor は `VecPushRejected .T` を[返/かえ]し、caller が両 owner を同じ回収単位として[扱/あつか]えるようにします。
-pub fn vec_push_error_rejected <.T> %fn VecPushError .T VecPushRejected .T \e:
+//: ## into_rejected
+//: 追加に失敗した `Vec` と未格納の要素の所有権をまとめて返す。原因が必要な場合は事前に `error_kind &e` を呼び出す。
+pub fn into_rejected <.T> %fn VecPushError .T VecPushRejected .T \e:
     field::get e "rejected"
 
-//: ## vec_push_rejected_with
-//: `push` [失敗/しっぱい] payload の `Vec` owner と rejected item owner を同じ callback に[渡/わた]す
-//:
-//: ### [目的/もくてき]
-//: - `VecPushRejected .T` は owner-backed aggregate なので、non-Copy payload では利用側が片方の field だけを[取/と]り[出/だ]す設計にはしません。
-//: - この eliminator が `vec` と `item` を同時に取り出し、caller が渡した callback へ両 owner を同じ control-flow 上で[渡/わた]します。
-//: - cleanup、retry、診断変換など、push failure recovery を rejected item owner を[隠/かく]さず[実装/じっそう]できます。
+//: ## with_rejected
+//: 追加に失敗した `Vec` と未格納の要素を、この順でコールバックへ移す。
+//: コールバックは両方の値の所有権を引き継ぐ。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -164,24 +156,22 @@ pub fn vec_push_error_rejected <.T> %fn VecPushError .T VecPushRejected .T \e:
 //:             free out
 //:             0
 //:         Result::Err e:
-//:             let rejected %VecPushRejected DropPayload vec_push_error_rejected e
-//:             vec_push_rejected_with rejected @recover_failed_push
+//:             let rejected %VecPushRejected DropPayload into_rejected e
+//:             with_rejected rejected @recover_failed_push
 //: fn main %impure fn void i32 \void:
 //:     let items %Vec DropPayload unwrap_ok new
 //:     push_or_recover items (DropPayload 7)
 //: ```
-pub fn vec_push_rejected_with <.T,.R> %impure fn VecPushRejected .T impure fn impure fn Vec .T impure fn .T .R .R \rejected\callback:
+pub fn with_rejected <.T,.R> %impure fn VecPushRejected .T impure fn impure fn Vec .T impure fn .T .R .R \rejected\callback:
     let vec %Vec .T field::get rejected "vec"
     let item %.T field::get rejected "item"
     callback vec item
 
-//: ## vec_push_error_vec
-//: `push` [失敗/しっぱい]で[戻/もど]された `Vec` owner を[取/と]り[出/だ]す
-//:
-//: ### [注意/ちゅうい]
-//: - この accessor は `.T: Copy` 専用です。`item` owner を一緒に[返/かえ]さないため、non-Copy payload では `vec_push_error_rejected`（`.T`）と `vec_push_rejected_with`（`.T`, `.R`）を[使/つか]って `Vec` と `item` を同時に[回収/かいしゅう]します。
-pub fn vec_push_error_vec <.T: Copy> %fn VecPushError .T Vec .T \e:
-    let rejected %VecPushRejected .T vec_push_error_rejected e
+//: ## into_owner
+//: 追加前の `Vec` を返す。未格納の要素を破棄できる `Copy` 型に限定する。
+//: 未格納の要素も必要な場合は `into_rejected` と `with_rejected` を用いる。
+pub fn into_owner <.T: Copy> %fn VecPushError .T Vec .T \e:
+    let rejected %VecPushRejected .T into_rejected e
     field::get rejected "vec"
 
 //: ## VecReallocRegionError
@@ -386,7 +376,7 @@ pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError
 //: ### [契約/けいやく]
 //: - `.T: Drop` payload を Copy せず、`item` owner を末尾 slot へ移動します。
 //: - 成功時は更新後 `Vec` owner を `Result::Ok` で返し、失敗時は `VecPushError.rejected` に入力 `Vec` owner と rejected `item` owner を同時に返します。
-//: - caller は `vec_push_error_rejected` と `vec_push_rejected_with` により、cleanup、再試行、診断変換を owner loss なしで実装できます。
+//: - caller は `into_rejected` と `with_rejected` により、cleanup、再試行、診断変換を owner loss なしで実装できます。
 //: - raw store と slot initialization marker は private helper に閉じ、public overload は `VecStorageInvariant` による metadata / storage proof を前提にします。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]

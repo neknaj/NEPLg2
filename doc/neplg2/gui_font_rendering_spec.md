@@ -1826,13 +1826,13 @@ push_scalar_slot storage value:
         Ok next_slots:
             Ok Storage capacity next_slots scalar_slot_count
         Err e:
-            error = vec_push_error_kind e
-            returned_slots = vec_push_error_vec e
+            error = error_kind &e
+            returned_slots = into_owner e
             returned_storage = Storage capacity returned_slots scalar_slot_count
             Err PushError returned_storage value error
 ```
 
-`vec_push_error_kind` は `vec_push_error_vec` が error owner を消費する前に読む。F5c は `vec::push` を 1 回だけ呼び、`vec::with_capacity`、`vec::free`、`vec::filled`、`vec::replace`、`vec::pop` は呼ばない。storage cleanup は F5b の `gui_sfnt_simple_glyph_outline_storage_free` を caller が明示的に呼ぶ。
+`error_kind` は `into_owner` が error owner を消費する前に読む。F5c は `vec::push` を 1 回だけ呼び、`vec::with_capacity`、`vec::free`、`vec::filled`、`vec::replace`、`vec::pop` は呼ばない。storage cleanup は F5b の `gui_sfnt_simple_glyph_outline_storage_free` を caller が明示的に呼ぶ。
 
 ### SFNT simple glyph outline scalar region cursor
 
@@ -2912,7 +2912,7 @@ GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPushErrorKind:
     ItemStoragePushFailed
 ```
 
-push error は collection owner、rejected item、error kind、lower `StdErrorKind` option を保持する。validation failure では lower error は `None`、`vec::push` failure では `Some StdErrorKind` である。`vec_push_error_kind` は `vec_push_error_vec` で owner を回収する前に読む。
+push error は collection owner、rejected item、error kind、lower `StdErrorKind` option を保持する。validation failure では lower error は `None`、`vec::push` failure では `Some StdErrorKind` である。`error_kind` は `into_owner` で owner を回収する前に読む。
 
 ```text
 GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPushError:
@@ -5581,8 +5581,8 @@ multi scalar command の途中で `vec::push` が失敗した場合、F5ba は V
 push failure では必ず lower error kind を先に読み、その後 Vec を回収する。
 
 ```text
-vec::vec_push_error_kind &error
-vec::vec_push_error_vec error
+vec::error_kind &error
+vec::into_owner error
 reconstruct SinkOwner
 reconstruct WriterOwner
 ```
@@ -5759,7 +5759,7 @@ Quadratic edge success:
     quadratic_edge_count += 1
 ```
 
-`vec::push` failure では lower `vec_push_error_kind &e` を先に読み、その後 `vec_push_error_vec e` で Vec owner を回収する。error は unchanged drain owner を保持し、caller は `raster_edge_drain_error_owner` で回収できる。
+`vec::push` failure では lower `error_kind &e` を先に読み、その後 `into_owner e` で Vec owner を回収する。error は unchanged drain owner を保持し、caller は `raster_edge_drain_error_owner` で回収できる。
 
 F5bc は次を呼ばない。
 

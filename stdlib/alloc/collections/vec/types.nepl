@@ -135,71 +135,43 @@ pub struct Vec<.T>:
     buffer %OwnedBuffer .T
 
 //: ## VecPushRejected
-//: `push` [失敗/しっぱい]で[挿入/そうにゅう]されなかった owner をまとめて[返/かえ]す payload
-//:
-//: ### [目的/もくてき]
-//: - [容量/ようりょう][計算/けいさん]、[確保/かくほ]、[再確保/さいかくほ]、metadata invariant のいずれかで `push` が[失敗/しっぱい]したとき、消費した `Vec .T` owner とまだ storage に入っていない `item` owner を同じ値で[返/かえ]します。
-//: - non-Copy payload では、`Vec` だけを[取/と]り[出/だ]す accessor が `item` owner を[見/み]えないまま[捨/す]てる形になるため、失敗時 owner recovery はこの payload を[単位/たんい]にします。
-//: - `Vec` owner と `item` owner を名前付き field に[分/わ]け、匿名 tuple や index field ではなく field 名で Resource IR に渡します。
+//: 追加前の `Vec` と、格納されなかった要素を保持する。`with_rejected` で両方を同時に取り出す。
 pub struct VecPushRejected<.T>:
     vec %Vec .T
     item %.T
 
 //: ## VecPushError
-//: `push` の[失敗/しっぱい]時に rejected owner payload と error kind を[返/かえ]す error payload
-//:
-//: ### [目的/もくてき]
-//: - `rejected` に、消費した `Vec .T` と[挿入/そうにゅう]されなかった `item` の owner を[保持/ほじ]します。
-//: - `push` は `.T: Copy` と `.T: Drop` の overload を持ちます。失敗時 owner の[行方/ゆくえ]が API 型に[現/あらわ]れるよう、`Vec` と rejected item を同じ payload に[保持/ほじ]します。
-//: - [診断/しんだん]用の error kind は Copy な `StdErrorKind` として[分離/ぶんり]し、owner [回収/かいしゅう]と error [確認/かくにん]を別操作にします。
+//: `push` の失敗時に `VecPushRejected` と原因を保持する。`error_kind` は原因を借用して読み、`into_rejected` は両方の値の所有権を返す。
 pub struct VecPushError<.T>:
     rejected %VecPushRejected .T
     error %StdErrorKind
 
 //: ## VecReplaceRejected
-//: `replace_drop_old` [失敗/しっぱい]で[置換/ちかん]されなかった owner をまとめて[返/かえ]す payload
-//:
-//: ### [目的/もくてき]
-//: - [範囲外/はんいがい]、metadata invariant failure、storage state mismatch のいずれでも、消費した `Vec .T` owner とまだ slot に入っていない `item` owner を同じ値で[返/かえ]します。
-//: - non-Copy payload では `item` owner の[行方/ゆくえ]が API 型から[消/き]えると memory safety を型で追えなくなるため、失敗時 recovery はこの payload を[単位/たんい]にします。
+//: 置換前の `Vec` と、格納されなかった要素を保持する。`with_rejected` で両方を同時に取り出す。
 pub struct VecReplaceRejected<.T>:
     vec %Vec .T
     item %.T
 
 //: ## VecReplaceError
-//: `replace_drop_old` の[失敗/しっぱい]時に owner recovery payload と error kind を[返/かえ]す
-//:
-//: ### [目的/もくてき]
-//: - `rejected` に、元の `Vec .T` owner と storage へ入らなかった `item` owner を[保持/ほじ]します。
-//: - old slot を drop して new item を store する[成功/せいこう] path と、何も置換しない[失敗/しっぱい] path を型で[分/わ]けます。
-//: - error kind は Copy な `StdErrorKind` とし、owner recovery と診断分類を[分離/ぶんり]します。
+//: `replace_drop_old` の失敗時に `VecReplaceRejected` と原因を保持する。範囲外の位置を指定した場合、元の `Vec` の要素は変化しない。
 pub struct VecReplaceError<.T>:
     rejected %VecReplaceRejected .T
     error %StdErrorKind
 
 //: ## VecTransformError
-//: `Vec` の owner-consuming transform が[失敗/しっぱい]したときに、入力 owner を[返/かえ]す error payload
-//:
-//: ### [目的/もくてき]
-//: - `map` / `filter` / `partition` / `take_while` / `drop_while` は入力 `Vec .T` を[消費/しょうひ]して新しい collection を[作/つく]ります。
-//: - [途中/とちゅう]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]でも、入力 `Vec .T` owner を `Err` payload に[戻/もど]し、caller が cleanup、再試行、診断を[選/えら]べるようにします。
-//: - `StdErrorKind` だけを[返/かえ]して内部で入力を[破棄/はき]すると、owner の[行方/ゆくえ]が API 型に[現/あらわ]れないため、この型で明示します。
+//: 変換に失敗した `Vec` と原因を保持する。`with_error` は `Vec` と原因を同時に渡す。
 pub struct VecTransformError<.T>:
     vec %Vec .T
     error %StdErrorKind
 
-//: ## vec_transform_error_kind
-//: transform [失敗/しっぱい]の error kind を owner を[動/うご]かさず[読/よ]む
-pub fn vec_transform_error_kind <.T> %fn &VecTransformError .T StdErrorKind \e:
+//: ## error_kind
+//: 変換時のエラーを借用して原因を `StdErrorKind` として返す。所有権は `e` に残る。
+pub fn error_kind <.T> %fn &VecTransformError .T StdErrorKind \e:
     *field::get_ref e "error"
 
-//: ## vec_transform_error_with
-//: transform [失敗/しっぱい] payload の入力 `Vec` owner と error kind を同じ callback に[渡/わた]す
-//:
-//: ### [目的/もくてき]
-//: - `VecTransformError .T` は owner-backed aggregate なので、non-Copy payload では利用側が field を直接[分解/ぶんかい]して入力 `Vec` owner だけを[取/と]り[出/だ]す設計にはしません。
-//: - この eliminator が `vec` owner と `StdErrorKind` を同じ callback 境界に[渡/わた]し、caller が cleanup、再試行、診断変換を同じ control-flow で[実装/じっそう]できるようにします。
-//: - 現行 transform family はまだ `.T: Copy` 専用ですが、将来 non-Copy transform を追加するときの失敗時 recovery surface はこの関数を使います。
+//: ## with_error
+//: 変換に失敗した `Vec` と `StdErrorKind` をコールバックへ渡す。
+//: 要素型に `Copy` を要求しない。コールバックは `Vec` の所有権を引き継ぐ。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -222,59 +194,42 @@ pub fn vec_transform_error_kind <.T> %fn &VecTransformError .T StdErrorKind \e:
 //:             free out
 //:             if ok 0 1
 //:         Result::Err e:
-//:             vec_transform_error_with e @recover_transform
+//:             with_error e @recover_transform
 //: ```
-pub fn vec_transform_error_with <.T,.R> %impure fn VecTransformError .T impure fn impure fn Vec .T impure fn StdErrorKind .R .R \e\callback:
+pub fn with_error <.T,.R> %impure fn VecTransformError .T impure fn impure fn Vec .T impure fn StdErrorKind .R .R \e\callback:
     let vec %Vec .T field::get e "vec"
     let error %StdErrorKind field::get e "error"
     callback vec error
 
-//: ## vec_transform_error_vec
-//: transform [失敗/しっぱい]で[戻/もど]された入力 `Vec` owner を[取/と]り[出/だ]す
-//:
-//: ### [注意/ちゅうい]
-//: - 現行 transform family は `.T: Copy` 専用です。non-Copy payload の入力 owner は、owner と error kind を同時に[渡/わた]す `vec_transform_error_with`（`.T`, `.R`）から[回収/かいしゅう]します。
-//: - この accessor は error kind を返さず入力 `Vec` owner だけを[取/と]り[出/だ]すため、Copy payload の便宜 API に[限定/げんてい]します。
-pub fn vec_transform_error_vec <.T: Copy> %fn VecTransformError .T Vec .T \e:
+//: ## into_owner
+//: 変換に失敗した `Vec` を返す。要素型には `Copy` が必要である。
+//: `Drop` 型の要素を保持する場合は `with_error` で所有権を回収する。
+pub fn into_owner <.T: Copy> %fn VecTransformError .T Vec .T \e:
     field::get e "vec"
 
 //: ## VecSortError
-//: `Vec` の owner-consuming sort が[失敗/しっぱい]したときに、入力 owner を[返/かえ]す error payload
-//:
-//: ### [目的/もくてき]
-//: - `sort_quick` / `sort_heap` / `sort_merge` は入力 `Vec .T` owner を[消費/しょうひ]して in-place sort した owner を[返/かえ]します。
-//: - metadata invariant failure や merge scratch buffer [確保/かくほ][失敗/しっぱい]でも、入力 owner の[行方/ゆくえ]が API 型から[消/き]えないようにします。
-//: - error kind は Copy な `StdErrorKind` とし、owner recovery と診断分類を[分離/ぶんり]します。
-//:
-//: ### [注意/ちゅうい]
-//: - 現行 sort family は raw load/store による Copy element traversal を使うため `.T: Copy` に[限定/げんてい]します。
-//: - `Vec` owner だけを[取/と]り[出/だ]す accessor は Copy payload の便宜 API です。将来 non-Copy sort を追加するときは `vec_sort_error_with` の callback 境界で owner と error kind を同時に[扱/あつか]います。
+//: 整列に失敗した `Vec` と原因を保持する。作業領域の解放に失敗した場合も、呼び出し元は `Vec` の所有権を回収できる。
 pub struct VecSortError<.T>:
     vec %Vec .T
     error %StdErrorKind
 
-//: ## vec_sort_error_kind
-//: sort [失敗/しっぱい]の error kind を owner を[動/うご]かさず[読/よ]む
-pub fn vec_sort_error_kind <.T> %fn &VecSortError .T StdErrorKind \e:
+//: ## error_kind
+//: 整列時のエラーを借用して原因を `StdErrorKind` として返す。所有権は `e` に残る。
+pub fn error_kind <.T> %fn &VecSortError .T StdErrorKind \e:
     *field::get_ref e "error"
 
-//: ## vec_sort_error_with
-//: sort [失敗/しっぱい] payload の入力 `Vec` owner と error kind を同じ callback に[渡/わた]す
-//:
-//: ### [目的/もくてき]
-//: - owner-backed aggregate を field accessor で[分解/ぶんかい]する caller が error kind を[捨/す]てる形になるのを[避/さ]けます。
-//: - cleanup、再試行、診断変換を 1 つの control-flow に[集約/しゅうやく]できます。
-pub fn vec_sort_error_with <.T,.R> %impure fn VecSortError .T impure fn impure fn Vec .T impure fn StdErrorKind .R .R \e\callback:
+//: ## with_error
+//: 整列に失敗した `Vec` と `StdErrorKind` をコールバックへ渡す。
+//: 要素型に `Copy` を要求しない。コールバックは `Vec` の所有権を引き継ぐ。
+pub fn with_error <.T,.R> %impure fn VecSortError .T impure fn impure fn Vec .T impure fn StdErrorKind .R .R \e\callback:
     let vec %Vec .T field::get e "vec"
     let error %StdErrorKind field::get e "error"
     callback vec error
 
-//: ## vec_sort_error_vec
-//: sort [失敗/しっぱい]で[戻/もど]された入力 `Vec` owner を[取/と]り[出/だ]す
-//:
-//: ### [注意/ちゅうい]
-//: - この accessor は error kind を返さず入力 `Vec` owner だけを[取/と]り[出/だ]すため、Copy payload の便宜 API に[限定/げんてい]します。
-pub fn vec_sort_error_vec <.T: Copy> %fn VecSortError .T Vec .T \e:
+//: ## into_owner
+//: 整列に失敗した `Vec` を返す。要素型には `Copy` が必要である。
+//: 整列が完了した後に作業領域の解放に失敗した場合、要素の順序は入力時と異なることがある。
+pub fn into_owner <.T: Copy> %fn VecSortError .T Vec .T \e:
     field::get e "vec"
 
 //: ## VecPop

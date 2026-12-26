@@ -855,7 +855,7 @@ pub fn selfhost_type_constructor_table_add_checked %impure fn SelfhostTypeConstr
                                 Result::Ok next_entries:
                                     Result::Ok SelfhostTypeConstructorAddResult (SelfhostTypeConstructorTable next_entries) nominal_id
                                 Result::Err e:
-                                    v::free v::vec_push_error_vec e
+                                    v::free v::into_owner e
                                     Result::Err SelfhostTypeConstructorTableError SelfhostTypeConstructorTableErrorKind::OutOfMemory span
                 Result::Err e:
                     selfhost_type_constructor_table_free table

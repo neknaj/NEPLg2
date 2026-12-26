@@ -469,14 +469,14 @@ pub fn selfhost_module_order_build %impure fn &SelfhostModuleGraph impure fn &Se
                                     next
                                 Result::Err e:
                                     set error some SelfhostModuleOrderErrorKind::OutOfMemory
-                                    v::vec_push_error_vec e
+                                    v::into_owner e
                         VisitStep::Finish entry:
                             set entries match v::push entries entry:
                                 Result::Ok next:
                                     next
                                 Result::Err e:
                                     set error some SelfhostModuleOrderErrorKind::OutOfMemory
-                                    v::vec_push_error_vec e
+                                    v::into_owner e
                             let popped v::pop active
                             set pending v::vec_pop_item &popped
                             set active v::vec_pop_vec popped

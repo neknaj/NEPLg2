@@ -232,7 +232,7 @@ pub fn selfhost_memo_trait_public_impl_scanner_resolver_record_table_push %impur
             Result::Ok SelfhostMemoTraitPublicImplScannerResolverRecordTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitPublicImplScannerErrorKind::ResolverRecordPushFailed error
 
 //: selfhost_memo_trait_public_impl_scanner_output_free: scanner output の owner を[閉/と]じる
@@ -397,7 +397,7 @@ fn selfhost_memo_trait_public_impl_scanner_push_output_result %impure fn Selfhos
                     Result::Ok SelfhostMemoTraitPublicImplScannerOutput next_operation_records next_declarations
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     selfhost_memo_trait_operation_public_impl_materializer_record_table_free next_operation_records
                     Result::Err SelfhostMemoTraitPublicImplScannerErrorKind::PublicDeclarationPushFailed error
         Result::Err operation_error:

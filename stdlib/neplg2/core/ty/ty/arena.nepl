@@ -156,7 +156,7 @@ pub fn selfhost_type_arena_push_record %impure fn SelfhostTypeArena impure fn Se
             Result::Ok selfhost_type_arena_alloc_new (SelfhostTypeArena next_records function_args type_args) type_id
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             v::free function_args
             v::free type_args
             Result::Err error

@@ -264,7 +264,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_input_table_push %im
             Result::Ok SelfhostMemoTraitOperationImplCandidateBuilderInputTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::SourcePushFailed error
 
 //: selfhost_memo_trait_operation_impl_candidate_builder_input_to_scan_record: builder input を method fact scan record へ[写/うつ]す

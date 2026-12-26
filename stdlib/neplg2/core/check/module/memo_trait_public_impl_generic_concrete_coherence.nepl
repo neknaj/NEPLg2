@@ -226,7 +226,7 @@ pub fn selfhost_memo_trait_public_impl_generic_concrete_coherence_record_table_p
             Result::Ok SelfhostMemoTraitPublicImplGenericConcreteCoherenceRecordTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitPublicImplGenericConcreteCoherenceErrorKind::RecordPushFailed error
 
 //: selfhost_memo_trait_public_impl_generic_concrete_coherence_schema_version: coherence evidence schema version

@@ -132,7 +132,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_memo_trait_recursive_aggregate_push_stack_result[\s\S]*v::push stack type_id[\s\S]*v::vec_push_error_vec e[\s\S]*v::free returned[\s\S]*StackPushFailed error/,
+    /selfhost_memo_trait_recursive_aggregate_push_stack_result[\s\S]*v::push stack type_id[\s\S]*v::into_owner e[\s\S]*v::free returned[\s\S]*StackPushFailed error/,
     "stack push failure must preserve StdErrorKind and close the Vec owner returned by failed push",
 );
 assert.match(

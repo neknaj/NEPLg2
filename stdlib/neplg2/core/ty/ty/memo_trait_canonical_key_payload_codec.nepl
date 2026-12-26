@@ -546,7 +546,7 @@ fn selfhost_memo_trait_canonical_key_payload_codec_decode_nodes_loop %impure fn 
                             selfhost_memo_trait_canonical_key_payload_codec_decode_nodes_loop table header bytes add idx 1 next_nodes
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err selfhost_memo_trait_canonical_key_payload_codec_error_from_std error
                 Result::Err e:
                     v::free nodes
@@ -588,7 +588,7 @@ fn selfhost_memo_trait_canonical_key_payload_codec_decode_args_loop %impure fn S
                             selfhost_memo_trait_canonical_key_payload_codec_decode_args_loop header bytes add idx 1 next_args
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err selfhost_memo_trait_canonical_key_payload_codec_error_from_std error
                 Result::Err e:
                     v::free args

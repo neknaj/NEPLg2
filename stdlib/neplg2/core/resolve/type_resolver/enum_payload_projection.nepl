@@ -61,14 +61,14 @@
 //:|                                                         Result::Ok args0:
 //:|                                                             match v::push args0 i32_type:
 //:|                                                                 Result::Err e:
-//:|                                                                     v::free v::vec_push_error_vec e
+//:|                                                                     v::free v::into_owner e
 //:|                                                                     selfhost_type_arena_free arena2
 //:|                                                                     selfhost_resolved_enum_session_free session
 //:|                                                                     1
 //:|                                                                 Result::Ok args1:
 //:|                                                                     match v::push args1 i64_type:
 //:|                                                                         Result::Err e:
-//:|                                                                             v::free v::vec_push_error_vec e
+//:|                                                                             v::free v::into_owner e
 //:|                                                                             selfhost_type_arena_free arena2
 //:|                                                                             selfhost_resolved_enum_session_free session
 //:|                                                                             1

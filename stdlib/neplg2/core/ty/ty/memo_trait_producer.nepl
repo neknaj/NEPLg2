@@ -617,7 +617,7 @@ fn selfhost_memo_trait_evidence_producer_stage0_add_single_applied %impure fn Se
                     selfhost_type_arena_add_applied_named arena nominal_id params1
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     selfhost_type_arena_free arena
                     Result::Err error
         Result::Err e:

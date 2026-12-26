@@ -721,7 +721,7 @@ pub fn selfhost_memo_trait_neplproof_decoded_candidate_range_preseed_result_is_o
 //: selfhost_memo_trait_neplproof_decoded_batch_records_push: builder output へ batch record を[追加/ついか]する
 //:
 //: [契約/けいやく]:
-//: - push に失敗した場合、`Vec` owner は `v::vec_push_error_vec` から取り出してこの helper が閉じます。
+//: - push に失敗した場合、`Vec` owner は `v::into_owner` から取り出してこの helper が閉じます。
 fn selfhost_memo_trait_neplproof_decoded_batch_records_push %impure fn Vec SelfhostMemoTraitNeplProofDecodedBatchRecord impure fn SelfhostMemoTraitNeplProofDecodedBatchRecord impure fn i32 Result Vec SelfhostMemoTraitNeplProofDecodedBatchRecord SelfhostMemoTraitNeplProofDecodedBatchBuildErrorKind \records\record\record_ordinal:
     match v::push records record:
         Result::Ok next_records:
@@ -729,7 +729,7 @@ fn selfhost_memo_trait_neplproof_decoded_batch_records_push %impure fn Vec Selfh
         Result::Err e:
             let error %StdErrorKind field::get e "error"
             let build_error %SelfhostMemoTraitNeplProofDecodedBatchStdError selfhost_memo_trait_neplproof_decoded_batch_std_error_new record_ordinal error
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitNeplProofDecodedBatchBuildErrorKind::BatchRecordPushInvalid build_error
 
 //: selfhost_memo_trait_neplproof_decoded_batch_records_from_artifact_loop: decoded artifact から batch record を順に[作/つく]る
@@ -1277,7 +1277,7 @@ fn selfhost_memo_trait_neplproof_preseed_stage0_push_payload_byte %impure fn Vec
             Result::Ok next
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_memo_trait_neplproof_preseed_stage0_push_payload_word: stage0 payload bytes に little-endian word を[追加/ついか]する
@@ -1408,7 +1408,7 @@ fn selfhost_memo_trait_neplproof_preseed_stage0_batch_record_push %impure fn Vec
             Result::Ok next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_memo_trait_neplproof_preseed_stage0_batch_unit_result: batch store result を unit smoke result へ[変換/へんかん]する
@@ -1493,14 +1493,14 @@ fn selfhost_memo_trait_neplproof_preseed_stage0_batch_invalid_record %impure fn 
 //:
 //: [契約/けいやく]:
 //: - `SelfhostMemoTraitNeplProofRecord` は Copy payload なので、push failure では rejected item を別途閉じる必要はありません。
-//: - push failure では `Vec` owner を `v::vec_push_error_vec` から取り出してこの helper が閉じます。
+//: - push failure では `Vec` owner を `v::into_owner` から取り出してこの helper が閉じます。
 fn selfhost_memo_trait_neplproof_preseed_stage0_artifact_record_push %impure fn Vec SelfhostMemoTraitNeplProofRecord impure fn SelfhostMemoTraitNeplProofRecord Result Vec SelfhostMemoTraitNeplProofRecord StdErrorKind \records\record:
     match v::push records record:
         Result::Ok next_records:
             Result::Ok next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_memo_trait_neplproof_preseed_stage0_artifact_records_one: decoded artifact smoke 用に 1 record vector を[作/つく]る
@@ -1523,7 +1523,7 @@ fn selfhost_memo_trait_neplproof_preseed_stage0_key_id_push %impure fn Vec Selfh
             Result::Ok next_key_ids
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_memo_trait_neplproof_preseed_stage0_key_ids_one: decoded artifact record と対応する key id vector を[作/つく]る

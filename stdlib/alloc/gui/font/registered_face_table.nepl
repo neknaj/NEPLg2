@@ -682,8 +682,8 @@ pub fn gui_font_registered_face_table_register %impure fn GuiFontRegisteredFaceT
                                     let entry %GuiFontRegisteredFaceTableEntry gui_font_registered_face_table_entry face record
                                     Result::Ok gui_font_registered_face_table_registration next_table entry
                                 Result::Err push_error:
-                                    let storage_error_value %StdErrorKind vec::vec_push_error_kind &push_error
-                                    let returned_records %Vec GuiFontRegisteredFaceRecord vec::vec_push_error_vec push_error
+                                    let storage_error_value %StdErrorKind vec::error_kind &push_error
+                                    let returned_records %Vec GuiFontRegisteredFaceRecord vec::into_owner push_error
                                     let returned_table %GuiFontRegisteredFaceTable gui_font_registered_face_table_owner returned_records
                                     Result::Err gui_font_registered_face_table_register_error_push_failed returned_table face storage_error_value
 

@@ -2216,7 +2216,7 @@ fn selfhost_memo_trait_public_surface_hash_stage0_push_input_item_result %impure
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err push_error:
-            v::free v::vec_push_error_vec push_error
+            v::free v::into_owner push_error
             Result::Err SelfhostMemoTraitPublicSurfaceHashErrorKind::PublicSurfaceInputOrdinalMismatch
 
 //: selfhost_memo_trait_public_surface_hash_stage0_partial_items_result: stage0 用 partial stream を[作/つく]る

@@ -123,7 +123,7 @@ pub fn sort_heap <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
 //:
 //: - [借用/しゃくよう]した `Vec` に[対/たい]する `sort_heap` と[同/おな]じアルゴリズムと[計算量/けいさんりょう]を[用/もち]いる。
 //: - [失敗/しっぱい][時/じ]は `VecSortError` に[入力/にゅうりょく]の `Vec` とエラーの[種類/しゅるい]を[格納/かくのう]する。
-//:   `vec_sort_error_vec` または `vec_sort_error_with` で[所有権/しょゆうけん]を[回収/かいしゅう]できる。
+//:   `into_owner` または `with_error` で[所有権/しょゆうけん]を[回収/かいしゅう]できる。
 pub fn sort_heap <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T \v:
     match sort_heap &v:
         Result::Ok _: Result::Ok v

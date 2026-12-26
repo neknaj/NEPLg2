@@ -28,12 +28,12 @@ fn build_numbers %impure fn void Result Vec i32 str \void:
         Result::Ok v0:
             match push v0 10:
                 Result::Err e:
-                    free vec_push_error_vec e;
+                    free into_owner e;
                     Result::Err "vec.push 10 failed"
                 Result::Ok v1:
                     match push v1 20:
                         Result::Err e:
-                            free vec_push_error_vec e;
+                            free into_owner e;
                             Result::Err "vec.push 20 failed"
                         Result::Ok v2:
                             Result::Ok v2

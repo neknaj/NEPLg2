@@ -370,7 +370,7 @@ pub fn selfhost_memo_trait_stable_nominal_key_table_push %impure fn SelfhostMemo
             Result::Ok SelfhostMemoTraitStableNominalKeyTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_memo_trait_stable_nominal_key_table_find_loop: stable nominal key を線形探索する
@@ -625,7 +625,7 @@ fn selfhost_memo_trait_canonical_key_stage0_add_applied %impure fn SelfhostTypeA
                     selfhost_type_arena_add_applied_named arena nominal_id args1
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     selfhost_type_arena_free arena
                     Result::Err error
         Result::Err e:
@@ -732,14 +732,14 @@ fn selfhost_memo_trait_canonical_key_stage0_cyclic_fuel_projection %impure fn &S
                                 Result::Err e:
                                     let error %StdErrorKind field::get e "error"
                                     v::free nodes1
-                                    v::free v::vec_push_error_vec e
+                                    v::free v::into_owner e
                                     Result::Err error
                         Result::Err e:
                             v::free nodes1
                             Result::Err e
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e

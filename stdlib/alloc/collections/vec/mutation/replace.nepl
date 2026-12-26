@@ -155,33 +155,27 @@ pub fn replace_drop_old <.T: Drop> %impure fn Vec .T impure fn i32 impure fn .T 
                                     replace_initialized &v_region byte_off item
                                     Result::Ok Vec (OwnedBuffer v_len v_len v_cap (VecStorage::Owned v_region))
 
-//: ## vec_replace_error_kind
-//: `replace_drop_old` [失敗/しっぱい]の error kind を owner を[動/うご]かさず[読/よ]む
-pub fn vec_replace_error_kind <.T> %fn &VecReplaceError .T StdErrorKind \e:
+//: ## error_kind
+//: 置換時のエラーを借用して原因を `StdErrorKind` として返す。所有権は `e` に残る。
+pub fn error_kind <.T> %fn &VecReplaceError .T StdErrorKind \e:
     *field::get_ref e "error"
 
-//: ## vec_replace_error_rejected
-//: `replace_drop_old` [失敗/しっぱい]で[戻/もど]された `Vec` owner と rejected item owner をまとめて[取/と]り[出/だ]す
-pub fn vec_replace_error_rejected <.T> %fn VecReplaceError .T VecReplaceRejected .T \e:
+//: ## into_rejected
+//: 置換に失敗した `Vec` と未格納の要素の所有権をまとめて返す。原因が必要な場合は事前に `error_kind &e` を呼び出す。
+pub fn into_rejected <.T> %fn VecReplaceError .T VecReplaceRejected .T \e:
     field::get e "rejected"
 
-//: ## vec_replace_rejected_with
-//: `replace_drop_old` [失敗/しっぱい] payload の `Vec` owner と rejected item owner を同じ callback に[渡/わた]す
-//:
-//: ### [目的/もくてき]
-//: - `VecReplaceRejected .T` は owner-backed aggregate なので、利用側が `field::get` で内部 field を直接[分解/ぶんかい]する設計にはしません。
-//: - この eliminator が stdlib 境界内で `vec` と `item` を同時に取り出し、caller が渡した callback へ両 owner を同じ control-flow 上で[渡/わた]します。
-//: - cleanup、retry、診断変換など、non-Copy payload の失敗時 recovery を item owner を[隠/かく]さず[実装/じっそう]できます。
-pub fn vec_replace_rejected_with <.T,.R> %impure fn VecReplaceRejected .T impure fn impure fn Vec .T impure fn .T .R .R \rejected\callback:
+//: ## with_rejected
+//: 置換に失敗した `Vec` と未格納の要素を、この順でコールバックへ移す。
+//: コールバックは両方の値の所有権を引き継ぐ。
+pub fn with_rejected <.T,.R> %impure fn VecReplaceRejected .T impure fn impure fn Vec .T impure fn .T .R .R \rejected\callback:
     let vec %Vec .T field::get rejected "vec"
     let item %.T field::get rejected "item"
     callback vec item
 
-//: ## vec_replace_error_vec
-//: `replace_drop_old` [失敗/しっぱい]で[戻/もど]された `Vec` owner だけを[取/と]り[出/だ]す Copy payload 用 accessor
-//:
-//: ### [注意/ちゅうい]
-//: - この accessor は `item` owner を返さないため `.T: Copy` 専用です。non-Copy payload では `vec_replace_error_rejected`（`.T`）で両 owner を同時に[回収/かいしゅう]します。
-pub fn vec_replace_error_vec <.T: Copy> %fn VecReplaceError .T Vec .T \e:
-    let rejected %VecReplaceRejected .T vec_replace_error_rejected e
+//: ## into_owner
+//: 置換前の `Vec` を返す。未格納の要素を破棄できる `Copy` 型に限定する。
+//: 未格納の要素も必要な場合は `into_rejected` と `with_rejected` を用いる。
+pub fn into_owner <.T: Copy> %fn VecReplaceError .T Vec .T \e:
+    let rejected %VecReplaceRejected .T into_rejected e
     field::get rejected "vec"

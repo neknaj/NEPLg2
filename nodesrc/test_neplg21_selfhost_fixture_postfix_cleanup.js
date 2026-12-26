@@ -22,7 +22,7 @@ const fixtures = [
     {
         relPath: 'tests/stdlib/neplg2_type_arena.n.md',
         forbiddenPatterns: [
-            ['SelfhostTypeId Vec helper postfix', /\b(?:new|push|vec_push_error_vec|vec_push_error_kind|free)<SelfhostTypeId>/],
+            ['SelfhostTypeId Vec helper postfix', /\b(?:new|push|into_owner|error_kind|free)<SelfhostTypeId>/],
         ],
     },
     {

@@ -175,7 +175,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_memo_trait_neplproof_reader_record_word_push[\s\S]*Result::Err e:[\s\S]*field::get e "error"[\s\S]*v::free v::vec_push_error_vec e[\s\S]*RecordPushInvalid error/,
+    /selfhost_memo_trait_neplproof_reader_record_word_push[\s\S]*Result::Err e:[\s\S]*field::get e "error"[\s\S]*v::free v::into_owner e[\s\S]*RecordPushInvalid error/,
     "record word push failure must close the Vec owner carried by VecPushError before returning the typed reader error",
 );
 assert.match(

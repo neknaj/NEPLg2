@@ -144,7 +144,7 @@ pub fn fs_read_dir_fd_raw_errno %impure fn i32 Result Vec str i32 \fd:
                                                                                                 Result::Ok next_entries:
                                                                                                     set entries next_entries
                                                                                                 Result::Err e:
-                                                                                                    set entries v::vec_push_error_vec e
+                                                                                                    set entries v::into_owner e
                                                                                                     set read_dir_error 12
                                                                             set cookie %i64 cast next_cookie_low
                                                                             set off name_off

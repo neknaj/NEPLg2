@@ -222,7 +222,7 @@ pub fn selfhost_memo_trait_operation_method_body_table_push %impure fn SelfhostM
             Result::Ok SelfhostMemoTraitOperationMethodBodyTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitOperationMethodBodyResolverErrorKind::RecordPushFailed error
 
 //: selfhost_memo_trait_operation_method_body_fact_matches: fact が TypeId / operation に[一致/いっち]するか[返/かえ]す

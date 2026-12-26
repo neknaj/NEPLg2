@@ -41,8 +41,8 @@ pub fn map <.T: Copy,.U: Copy> %impure fn List .T impure fn fn .T .U Result List
                                     set out next_out
                                     set i add i 1
                                 Result::Err e:
-                                    let error %StdErrorKind vec::vec_push_error_kind &e
-                                    set out vec::vec_push_error_vec e
+                                    let error %StdErrorKind vec::error_kind &e
+                                    set out vec::into_owner e
                                     set failure error
                                     set failed true
                         Option::None:
@@ -81,8 +81,8 @@ pub fn filter <.T: Copy> %impure fn List .T impure fn fn .T bool Result List .T 
                                         Result::Ok next_out:
                                             set out next_out
                                         Result::Err e:
-                                            let error %StdErrorKind vec::vec_push_error_kind &e
-                                            set out vec::vec_push_error_vec e
+                                            let error %StdErrorKind vec::error_kind &e
+                                            set out vec::into_owner e
                                             set failure error
                                             set failed true
                                 else:

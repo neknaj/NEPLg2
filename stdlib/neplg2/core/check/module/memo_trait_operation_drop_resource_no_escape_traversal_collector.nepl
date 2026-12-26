@@ -646,7 +646,7 @@ pub fn selfhost_drop_resource_graph_input_push_body %impure fn SelfhostDropResou
                             Result::Ok SelfhostDropResourceGraphInput next_bodies places edges
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             v::free places
                             v::free edges
                             Result::Err SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed error
@@ -672,7 +672,7 @@ pub fn selfhost_drop_resource_graph_input_push_place %impure fn SelfhostDropReso
                             Result::Ok SelfhostDropResourceGraphInput bodies next_places edges
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             v::free bodies
                             v::free edges
                             Result::Err SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed error
@@ -698,7 +698,7 @@ pub fn selfhost_drop_resource_graph_input_push_edge %impure fn SelfhostDropResou
                             Result::Ok SelfhostDropResourceGraphInput bodies places next_edges
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             v::free bodies
                             v::free places
                             Result::Err SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed error

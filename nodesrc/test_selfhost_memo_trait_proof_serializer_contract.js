@@ -247,7 +247,7 @@ assert.match(
 );
 assert.match(
     source,
-    /serializer_payload_byte_push[\s\S]*v::push bytes byte[\s\S]*field::get e "error"[\s\S]*v::free v::vec_push_error_vec e[\s\S]*PayloadBytePushInvalid error/,
+    /serializer_payload_byte_push[\s\S]*v::push bytes byte[\s\S]*field::get e "error"[\s\S]*v::free v::into_owner e[\s\S]*PayloadBytePushInvalid error/,
     "payload byte push failure must recover and close the Vec owner returned by VecPushError",
 );
 

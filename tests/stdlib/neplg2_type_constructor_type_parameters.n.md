@@ -29,7 +29,7 @@ fn push_item %impure fn Vec SelfhostTypePrefixItem impure fn SelfhostTypePrefixI
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err "prefix item push failed"
 
 fn build_result_t_e_list %impure fn void Result SelfhostTypePrefixList str \void:

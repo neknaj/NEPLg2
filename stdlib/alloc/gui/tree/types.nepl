@@ -240,7 +240,7 @@ pub fn view_tree_arena_single %impure fn WidgetDescriptor Result ViewTreeArena G
                 Result::Ok nodes:
                     Result::Ok ViewTreeArena nodes
                 Result::Err e:
-                    vec::free vec::vec_push_error_vec e
+                    vec::free vec::into_owner e
                     Result::Err GuiError::ResourceExhausted
         Result::Err _e:
             Result::Err GuiError::ResourceExhausted
@@ -266,7 +266,7 @@ pub fn view_tree_arena_add_child %impure fn ViewTreeArena impure fn i32 impure f
                         Result::Ok next_nodes:
                             Result::Ok ViewTreeArena next_nodes
                         Result::Err e:
-                            let returned_nodes %Vec ViewTreeArenaNode vec::vec_push_error_vec e
+                            let returned_nodes %Vec ViewTreeArenaNode vec::into_owner e
                             let returned_tree %ViewTreeArena ViewTreeArena returned_nodes
                             Result::Err ViewTreeArenaAddChildError returned_tree child GuiError::ResourceExhausted
                 Option::None:
@@ -479,7 +479,7 @@ pub fn layout_tree_arena_single %impure fn LayoutNode Result LayoutTreeArena Gui
                 Result::Ok nodes:
                     Result::Ok LayoutTreeArena nodes
                 Result::Err e:
-                    vec::free vec::vec_push_error_vec e
+                    vec::free vec::into_owner e
                     Result::Err GuiError::ResourceExhausted
         Result::Err _e:
             Result::Err GuiError::ResourceExhausted
@@ -497,7 +497,7 @@ pub fn layout_tree_arena_single_fields %impure fn WidgetId impure fn i32 impure 
                 Result::Ok nodes:
                     Result::Ok LayoutTreeArena nodes
                 Result::Err e:
-                    vec::free vec::vec_push_error_vec e
+                    vec::free vec::into_owner e
                     Result::Err GuiError::ResourceExhausted
         Result::Err _e:
             Result::Err GuiError::ResourceExhausted
@@ -531,7 +531,7 @@ pub fn layout_tree_arena_add_child %impure fn LayoutTreeArena impure fn i32 impu
                         Result::Ok next_nodes:
                             Result::Ok LayoutTreeArena next_nodes
                         Result::Err e:
-                            let returned_nodes %Vec LayoutTreeArenaNode vec::vec_push_error_vec e
+                            let returned_nodes %Vec LayoutTreeArenaNode vec::into_owner e
                             let returned_tree %LayoutTreeArena LayoutTreeArena returned_nodes
                             let returned_child %LayoutNode LayoutNode child_id child_x child_y child_width child_height
                             Result::Err LayoutTreeArenaAddChildError returned_tree returned_child GuiError::ResourceExhausted
@@ -562,7 +562,7 @@ pub fn layout_tree_arena_add_child_fields %impure fn LayoutTreeArena impure fn i
                         Result::Ok next_nodes:
                             Result::Ok LayoutTreeArena next_nodes
                         Result::Err e:
-                            let returned_nodes %Vec LayoutTreeArenaNode vec::vec_push_error_vec e
+                            let returned_nodes %Vec LayoutTreeArenaNode vec::into_owner e
                             let returned_tree %LayoutTreeArena LayoutTreeArena returned_nodes
                             let returned_child %LayoutNode LayoutNode id x y width height
                             Result::Err LayoutTreeArenaAddChildError returned_tree returned_child GuiError::ResourceExhausted

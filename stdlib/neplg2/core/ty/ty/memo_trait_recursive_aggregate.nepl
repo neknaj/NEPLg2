@@ -373,7 +373,7 @@ fn selfhost_memo_trait_recursive_aggregate_push_stack_result %impure fn Vec Self
             Result::Ok next_stack
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            let returned %Vec SelfhostTypeId v::vec_push_error_vec e
+            let returned %Vec SelfhostTypeId v::into_owner e
             v::free returned
             Result::Err SelfhostMemoTraitRecursiveAggregateErrorKind::StackPushFailed error
 

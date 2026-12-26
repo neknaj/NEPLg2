@@ -262,7 +262,7 @@ assertOrdered(
         "SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeMaterializerErrorKind::TraversalRecordDuplicate",
         "Result::Err e:",
         "let error %StdErrorKind field::get e \"error\"",
-        "v::free v::vec_push_error_vec e",
+        "v::free v::into_owner e",
     ],
     "input table push must validate, reject duplicate records, free table on structural rejection, and recover Vec owners on push failure",
 );

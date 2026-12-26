@@ -929,7 +929,7 @@ pub fn selfhost_memo_trait_proof_store_push_with_kind %impure fn &SelfhostTypeAr
                     Result::Ok SelfhostMemoTraitProofStore next_key_arena next_records stable_index
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free stable_index
                     selfhost_canonical_type_key_arena_free next_key_arena
                     Result::Err selfhost_memo_trait_proof_store_push_error_from_std error
@@ -980,13 +980,13 @@ pub fn selfhost_memo_trait_proof_store_push_with_kind_stable_key %impure fn &Sel
                                             Result::Ok SelfhostMemoTraitProofStore next_key_arena next_records next_stable_index
                                         Result::Err index_error:
                                             let error %StdErrorKind field::get index_error "error"
-                                            v::free v::vec_push_error_vec index_error
+                                            v::free v::into_owner index_error
                                             v::free next_records
                                             selfhost_canonical_type_key_arena_free next_key_arena
                                             Result::Err selfhost_memo_trait_proof_store_push_error_from_std error
                                 Result::Err e:
                                     let error %StdErrorKind field::get e "error"
-                                    v::free v::vec_push_error_vec e
+                                    v::free v::into_owner e
                                     v::free stable_index
                                     selfhost_canonical_type_key_arena_free next_key_arena
                                     Result::Err selfhost_memo_trait_proof_store_push_error_from_std error
@@ -1044,13 +1044,13 @@ pub fn selfhost_memo_trait_proof_store_push_materialized_key %impure fn Selfhost
                                     Result::Ok SelfhostMemoTraitProofStore next_key_arena next_records next_stable_index
                                 Result::Err index_error:
                                     let error %StdErrorKind field::get index_error "error"
-                                    v::free v::vec_push_error_vec index_error
+                                    v::free v::into_owner index_error
                                     v::free next_records
                                     selfhost_canonical_type_key_arena_free next_key_arena
                                     Result::Err selfhost_memo_trait_proof_store_push_error_from_std error
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             v::free stable_index
                             selfhost_canonical_type_key_arena_free next_key_arena
                             Result::Err selfhost_memo_trait_proof_store_push_error_from_std error

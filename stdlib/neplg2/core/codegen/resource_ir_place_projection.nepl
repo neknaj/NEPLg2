@@ -287,8 +287,8 @@ fn append_spelling %impure fn Vec i32 impure fn str Result Vec i32 SelfhostResou
                     set out match v::push out byte:
                         Result::Ok next: next
                         Result::Err e:
-                            set error some SelfhostResourceIrCanonicalSymbolErrorKind::BytePushFailed v::vec_push_error_kind &e
-                            v::vec_push_error_vec e
+                            set error some SelfhostResourceIrCanonicalSymbolErrorKind::BytePushFailed v::error_kind &e
+                            v::into_owner e
             set idx add idx 1
     match error:
         Option::Some e:
@@ -321,9 +321,9 @@ fn selfhost_resource_ir_canonical_symbol_table_intern_validated %impure fn Selfh
                             let record %SelfhostResourceIrCanonicalSymbolRecord SelfhostResourceIrCanonicalSymbolRecord symbol byte_start byte_len
                             match v::push records record:
                                 Result::Err push_error:
-                                    let error %StdErrorKind v::vec_push_error_kind &push_error
+                                    let error %StdErrorKind v::error_kind &push_error
                                     v::free next_bytes
-                                    v::free v::vec_push_error_vec push_error
+                                    v::free v::into_owner push_error
                                     Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::RecordPushFailed error
                                 Result::Ok next_records:
                                     Result::Ok SelfhostResourceIrCanonicalSymbolInterned SelfhostResourceIrCanonicalSymbolTable next_records next_bytes symbol
@@ -456,7 +456,7 @@ fn selfhost_resource_ir_canonical_symbol_membership_mismatch_stage0 %impure fn v
             match v::push records wrong_record:
                 Result::Err e:
                     v::free bytes
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     false
                 Result::Ok wrong_records:
                     let malformed %SelfhostResourceIrCanonicalSymbolTable SelfhostResourceIrCanonicalSymbolTable wrong_records bytes
@@ -482,7 +482,7 @@ fn duplicate_spelling_rejected %impure fn SelfhostResourceIrCanonicalSymbolTable
             match v::push records duplicate:
                 Result::Err e:
                     v::free copied
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     false
                 Result::Ok malformed_records:
                     let malformed %SelfhostResourceIrCanonicalSymbolTable SelfhostResourceIrCanonicalSymbolTable malformed_records copied

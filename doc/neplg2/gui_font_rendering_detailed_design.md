@@ -2493,13 +2493,13 @@ Ok next_slots:
     Ok Storage capacity next_slots scalar_slot_count
 
 Err e:
-    error_kind = vec_push_error_kind &e
-    returned_slots = vec_push_error_vec e
+    error_kind = error_kind &e
+    returned_slots = into_owner e
     returned_storage = Storage capacity returned_slots scalar_slot_count
     Err PushError returned_storage value error_kind
 ```
 
-The error kind must be read before consuming `e` with `vec_push_error_vec`. F5c does not call `vec::with_capacity`, `vec::free`, `vec::filled`, `vec::replace`, or `vec::pop`; allocation growth remains inside `vec::push`, and cleanup remains the caller's explicit responsibility through the F5b free helper.
+The error kind must be read before consuming `e` with `into_owner`. F5c does not call `vec::with_capacity`, `vec::free`, `vec::filled`, `vec::replace`, or `vec::pop`; allocation growth remains inside `vec::push`, and cleanup remains the caller's explicit responsibility through the F5b free helper.
 
 The recovery API has two forms:
 
@@ -3828,7 +3828,7 @@ GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPushError:
     storage_error Option StdErrorKind
 ```
 
-Validation errors set `storage_error = None`. A lower `vec::push` failure sets `storage_error = Some error_kind`. The implementation must read `vec::vec_push_error_kind &e` before consuming `e` with `vec::vec_push_error_vec e`.
+Validation errors set `storage_error = None`. A lower `vec::push` failure sets `storage_error = Some error_kind`. The implementation must read `vec::error_kind &e` before consuming `e` with `vec::into_owner e`.
 
 The public read helper returns typed `Result`, not `Option`:
 
@@ -6388,7 +6388,7 @@ SkipNoSegment:
 For `vec::push` failure, the recovery order is fixed:
 
 ```text
-read vec_push_error_kind by borrow
+read error_kind by borrow
 recover Vec owner
 reconstruct F5az SinkOwner
 reconstruct WriterOwner with unchanged progress

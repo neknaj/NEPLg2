@@ -934,7 +934,7 @@ fn selfhost_memo_trait_public_impl_generic_substitution_shape_stage0_traversal_n
                             Result::Err SelfhostMemoTraitPublicImplGenericSubstitutionShapeStage0ErrorKind::Stage0StepHashRejected e
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoTraitPublicImplGenericSubstitutionShapeStage0ErrorKind::Stage0StepPushFailed error
         Result::Err e:
             Result::Err SelfhostMemoTraitPublicImplGenericSubstitutionShapeStage0ErrorKind::Stage0StepTableAllocFailed e

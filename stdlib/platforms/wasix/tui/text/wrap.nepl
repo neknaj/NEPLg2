@@ -36,7 +36,7 @@ pub fn tui_push_str %impure fn Vec str impure fn str TuiStrPushRes \items\item:
         Result::Ok next:
             TuiStrPushRes next true
         Result::Err e:
-            TuiStrPushRes v::vec_push_error_vec e false
+            TuiStrPushRes v::into_owner e false
 
 //: text_wrap_lines: 表示幅で折り返した行配列を作る
 //:

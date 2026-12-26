@@ -752,7 +752,7 @@ fn selfhost_memo_trait_neplproof_stable_map_push_sorted %impure fn Vec SelfhostM
                     Result::Err kind
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitNeplProofStableMapProducerErrorKind::PushFailed error
 
 //: selfhost_memo_trait_neplproof_stable_map_build_loop: decoded records から stable map を[構築/こうちく]する
@@ -831,7 +831,7 @@ fn selfhost_memo_trait_neplproof_stable_map_record_push %impure fn Vec SelfhostM
             Result::Ok next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_memo_trait_neplproof_stable_map_entry_push: stage0 stable map vector へ entry を[追加/ついか]する
@@ -841,7 +841,7 @@ fn selfhost_memo_trait_neplproof_stable_map_entry_push %impure fn Vec SelfhostMe
             Result::Ok next_entries
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_memo_trait_neplproof_stable_map_stage0_records_two: 2 record の stage0 vector を[作/つく]る

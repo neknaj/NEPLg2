@@ -96,7 +96,7 @@ for (const snippet of [
     ".T: Drop",
     "Copy せず",
     "rejected `item` owner",
-    "vec_push_rejected_with",
+    "with_rejected",
     "owner loss なし",
     "VecStorageInvariant",
     "vec_push_storage_checked",

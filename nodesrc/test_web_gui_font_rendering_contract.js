@@ -2514,8 +2514,8 @@ assertOrderedFragments(
         "field::get table \"records\"",
         "vec::push",
         "gui_font_registered_face_table_entry",
-        "vec::vec_push_error_kind",
-        "vec::vec_push_error_vec",
+        "vec::error_kind",
+        "vec::into_owner",
     ],
     "registered face table registration must derive a record, reject duplicates, push once, and recover the returned Vec on push failure",
 );
@@ -4047,7 +4047,7 @@ assertOrderedFragments(functionSlice(allocFontSfntGlyf, "gui_sfnt_simple_glyph_r
 assertMatch(allocFontSfntGlyf, /pub struct GuiSfntSimpleGlyphRenderOffsetNormalProjection:[\s\S]*tangent_dx %i64[\s\S]*unit_normal_x %f32[\s\S]*offset_x2 %f32[\s\S]*stroke_width %i32/, "F5nxm Copy projection must retain F5kx normal evidence for downstream phases");
 assertMatch(allocFontSfntGlyf, /pub struct GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection:[\s\S]*geometry %GuiSfntSimpleGlyphRenderOffsetGeometryProjection[\s\S]*side %GuiSfntSimpleGlyphRenderStrokeSideEdgeProjectionSide/, "F5nxn must retain Copy offset geometry and side as its neutral F5ky-compatible authority");
 assertOrderedFragments(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_side_edge_start"), ["stroke_offset_projection_owner_metric_count", "1073741823", "mul metric_count 2", "vec::with_capacity"], "F5nxn start must allocate metric_count * 2 exact capacity once with overflow protection");
-assertOrderedFragments(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_side_edge_push_pending"), ["pending", "stroke_side_edge_projection", "vec::push", "vec_push_error_vec", "some geometry"], "F5nxn must establish pending geometry before one-edge push and recover returned storage");
+assertOrderedFragments(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_side_edge_push_pending"), ["pending", "stroke_side_edge_projection", "vec::push", "into_owner", "some geometry"], "F5nxn must establish pending geometry before one-edge push and recover returned storage");
 assertOrderedFragments(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_side_edge_step"), ["le budget 0", "pending", "stroke_offset_projection_step offset 1", "some value", "stroke_side_edge_push_pending"], "F5nxn must preserve zero budget and spend one outer budget on one side-edge push");
 assertNoMatch(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_side_edge_step"), /gui_sfnt_lookup_|gui_sfnt_parse_|platform|coverage|raster|stroke_side_edge_drain_owner_/, "F5nxn must not re-enter lookup, platform, coverage, raster, or private F5ky drains");
 assertMatch(functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_simple_glyph_render_stroke_line_side_edge_record_from_geometry"), /stroke_side_edge_projection[\s\S]*stroke_side_edge_projection_start_x2[\s\S]*stroke_side_edge_projection_end_x2/, "F5ky line builder must delegate directed endpoints to the neutral projection");
@@ -4466,7 +4466,7 @@ assertOrderedFragments(
     ],
     "F5nxs step must normalize one checked cell and commit only after successful push",
 );
-assertOrderedFragments(registeredStrokePackedMaskPushAlpha, ["vec::push (field::get owner \"alpha_cells\") alpha", "Result::Ok cells", "add index 1", "vec::vec_push_error_vec error", "PackedMaskPackOwner coverage_owner cells config index"], "F5nxs shared push boundary must recover returned storage and commit only after success");
+assertOrderedFragments(registeredStrokePackedMaskPushAlpha, ["vec::push (field::get owner \"alpha_cells\") alpha", "Result::Ok cells", "add index 1", "vec::into_owner error", "PackedMaskPackOwner coverage_owner cells config index"], "F5nxs shared push boundary must recover returned storage and commit only after success");
 assertOrderedFragments(
     registeredStrokePackedMaskPoll,
     [
@@ -4632,8 +4632,8 @@ assertOrderedFragments(
         "field::get table \"records\"",
         "vec::push records record",
         "ResourceTableRegistrationOwner next_table resource",
-        "vec::vec_push_error_kind &push_error",
-        "vec::vec_push_error_vec push_error",
+        "vec::error_kind &push_error",
+        "vec::into_owner push_error",
         "TablePushFailed returned_table reservation (some storage_error)",
     ],
     "F5nxu must reject duplicates before consuming table storage and recover the table/reservation pair after push failure",
@@ -6182,8 +6182,8 @@ const contourSpanIndexPushFailure = textSliceBetween(
 assertOrderedFragments(
     contourSpanIndexPushFailure,
     [
-        "vec::vec_push_error_kind",
-        "vec::vec_push_error_vec",
+        "vec::error_kind",
+        "vec::into_owner",
         "next_point_index",
         "next_contour_index",
         "contour_start_index",
@@ -9176,17 +9176,17 @@ assertNoMatch(
 );
 assertMatch(
     spec,
-    /SFNT simple glyph outline scalar slot mutation[\s\S]*GuiSfntSimpleGlyphOutlineStoragePushError:[\s\S]*storage GuiSfntSimpleGlyphOutlineStorage[\s\S]*scalar_value i32[\s\S]*error StdErrorKind[\s\S]*vec::push[\s\S]*vec_push_error_kind[\s\S]*vec_push_error_vec/,
+    /SFNT simple glyph outline scalar slot mutation[\s\S]*GuiSfntSimpleGlyphOutlineStoragePushError:[\s\S]*storage GuiSfntSimpleGlyphOutlineStorage[\s\S]*scalar_value i32[\s\S]*error StdErrorKind[\s\S]*vec::push[\s\S]*error_kind[\s\S]*into_owner/,
     "font spec must define F5c scalar slot mutation and owner-preserving push error",
 );
 assertMatch(
     detailedDesign,
-    /SFNT simple glyph outline scalar slot mutation boundary[\s\S]*GuiSfntSimpleGlyphOutlineStoragePushError:[\s\S]*storage GuiSfntSimpleGlyphOutlineStorage[\s\S]*scalar_value i32[\s\S]*error StdErrorKind[\s\S]*error_kind = vec_push_error_kind &e[\s\S]*returned_slots = vec_push_error_vec e/,
+    /SFNT simple glyph outline scalar slot mutation boundary[\s\S]*GuiSfntSimpleGlyphOutlineStoragePushError:[\s\S]*storage GuiSfntSimpleGlyphOutlineStorage[\s\S]*scalar_value i32[\s\S]*error StdErrorKind[\s\S]*error_kind = error_kind &e[\s\S]*returned_slots = into_owner e/,
     "font detailed design must define F5c push recovery order",
 );
 assertMatch(
     implementationPlan,
-    /Phase F5c: sfnt simple glyph outline scalar slot push owner recovery[\s\S]*GuiSfntSimpleGlyphOutlineStoragePushError[\s\S]*vec::vec_push_error_kind &e[\s\S]*vec::vec_push_error_vec e[\s\S]*synthetic error recovery/,
+    /Phase F5c: sfnt simple glyph outline scalar slot push owner recovery[\s\S]*GuiSfntSimpleGlyphOutlineStoragePushError[\s\S]*vec::error_kind &e[\s\S]*vec::into_owner e[\s\S]*synthetic error recovery/,
     "font implementation plan must define F5c push owner recovery and tests",
 );
 assertMatch(
@@ -9214,16 +9214,16 @@ for (const fragment of [
     "Result::Ok next_slots:",
     "Result::Ok GuiSfntSimpleGlyphOutlineStorage capacity next_slots scalar_slot_count",
     "Result::Err e:",
-    "let error_kind %StdErrorKind vec::vec_push_error_kind &e",
-    "let returned_slots %Vec i32 vec::vec_push_error_vec e",
+    "let error_kind %StdErrorKind vec::error_kind &e",
+    "let returned_slots %Vec i32 vec::into_owner e",
     "let returned_storage %GuiSfntSimpleGlyphOutlineStorage GuiSfntSimpleGlyphOutlineStorage capacity returned_slots scalar_slot_count",
     "let error %GuiSfntSimpleGlyphOutlineStoragePushError gui_sfnt_simple_glyph_outline_storage_push_error returned_storage value error_kind",
 ]) {
     assert(outlineStoragePushScalarSlot.includes(fragment), `alloc/gui/font/sfnt/glyf F5c push helper must include ${fragment}`);
 }
 assert(
-    outlineStoragePushScalarSlot.indexOf("let error_kind %StdErrorKind vec::vec_push_error_kind &e") <
-        outlineStoragePushScalarSlot.indexOf("let returned_slots %Vec i32 vec::vec_push_error_vec e"),
+    outlineStoragePushScalarSlot.indexOf("let error_kind %StdErrorKind vec::error_kind &e") <
+        outlineStoragePushScalarSlot.indexOf("let returned_slots %Vec i32 vec::into_owner e"),
     "alloc/gui/font/sfnt/glyf F5c push helper must read error kind before consuming VecPushError",
 );
 assert(
@@ -11807,8 +11807,8 @@ for (const fragment of [
     "items.len == item_count",
     "vec::free` exactly once",
     "ItemKindMismatch",
-    "vec::vec_push_error_kind &e",
-    "vec::vec_push_error_vec e",
+    "vec::error_kind &e",
+    "vec::into_owner e",
     "typed `Result`, not `Option`",
     "vec::get exactly once",
     "must not call F5s drain",
@@ -11946,8 +11946,8 @@ for (const fragment of [
     "if not gui_sfnt_simple_glyph_outline_point_stream_item_kind_matches_point &item:",
     "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPushErrorKind::ItemKindMismatch",
     "match vec::push items item:",
-    "let storage_error_value %StdErrorKind vec::vec_push_error_kind &e",
-    "let returned_items %Vec GuiSfntSimpleGlyphOutlinePointStreamItem vec::vec_push_error_vec e",
+    "let storage_error_value %StdErrorKind vec::error_kind &e",
+    "let returned_items %Vec GuiSfntSimpleGlyphOutlinePointStreamItem vec::into_owner e",
     "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPushErrorKind::ItemStoragePushFailed",
 ]) {
     assert(pointStreamItemCollectionPush.includes(fragment), `alloc/gui/font/sfnt/glyf F5t collection push must include ${fragment}`);
@@ -11963,8 +11963,8 @@ assertOrderedFragments(
         "if ne point_index item_count:",
         "gui_sfnt_simple_glyph_outline_point_stream_item_kind_matches_point &item",
         "match vec::push items item:",
-        "vec::vec_push_error_kind &e",
-        "vec::vec_push_error_vec e",
+        "vec::error_kind &e",
+        "vec::into_owner e",
     ],
     "alloc/gui/font/sfnt/glyf F5t collection push must validate owner and item invariants before one Vec push and recover lower error kind before owner",
 );
@@ -18611,8 +18611,8 @@ assertOrderedFragments(
     [
         "vec::push path_sink_scalars scalar",
         "Result::Err e:",
-        "let storage_error_value %StdErrorKind vec::vec_push_error_kind &e",
-        "let returned_path_sink_scalars %Vec i32 vec::vec_push_error_vec e",
+        "let storage_error_value %StdErrorKind vec::error_kind &e",
+        "let returned_path_sink_scalars %Vec i32 vec::into_owner e",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner plan capacity returned_path_sink_scalars raster_mask_scalars",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner returned_owner written_count path_sink_scalar_count move_to_count line_to_count quadratic_to_count skip_no_segment_count last_path_command_index",
         "PathSinkScalarPushFailed",
@@ -18863,8 +18863,8 @@ assertOrderedFragments(
     [
         "vec::push raster_mask_scalars scalar",
         "Result::Err e:",
-        "let storage_error_value %StdErrorKind vec::vec_push_error_kind &e",
-        "let returned_raster_mask_scalars %Vec i32 vec::vec_push_error_vec e",
+        "let storage_error_value %StdErrorKind vec::error_kind &e",
+        "let returned_raster_mask_scalars %Vec i32 vec::into_owner e",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner plan capacity path_sink_scalars returned_raster_mask_scalars",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner returned_inner_owner inner_written_count inner_path_sink_scalar_count inner_move_to_count inner_line_to_count inner_quadratic_to_count inner_skip_no_segment_count inner_last_path_command_index",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_raster_mask_writer_owner returned_inner written_count raster_mask_scalar_count move_to_count line_to_count quadratic_to_count skip_no_segment_count last_path_command_index has_current_point current_x2 current_y2",
@@ -19142,8 +19142,8 @@ assertOrderedFragments(
     [
         "vec::push edges edge",
         "Result::Err e:",
-        "let storage_error_value %StdErrorKind vec::vec_push_error_kind &e",
-        "let returned_edges %Vec GuiSfntSimpleGlyphRasterEdge vec::vec_push_error_vec e",
+        "let storage_error_value %StdErrorKind vec::error_kind &e",
+        "let returned_edges %Vec GuiSfntSimpleGlyphRasterEdge vec::into_owner e",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_raster_edge_drain_owner writer returned_edges scalar_index edge_count line_edge_count quadratic_edge_count",
         "EdgePushFailed",
     ],
@@ -19355,8 +19355,8 @@ assertOrderedFragments(
         "CoverageNegative",
         "CoverageExceedsMax",
         "vec::push cells coverage_value",
-        "let storage_error_value %StdErrorKind vec::vec_push_error_kind &e",
-        "let returned_cells %Vec i32 vec::vec_push_error_vec e",
+        "let storage_error_value %StdErrorKind vec::error_kind &e",
+        "let returned_cells %Vec i32 vec::into_owner e",
         "gui_sfnt_simple_glyph_raster_coverage_push_error_storage_failed",
     ],
     "alloc/gui/font/sfnt/glyf F5bd push must validate storage shape, range, and Vec push recovery order",
@@ -19782,8 +19782,8 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_raster_packed_mask_pack_owner_read_coverage_cell &owner",
         "gui_sfnt_simple_glyph_raster_packed_mask_pack_owner_normalize_alpha &owner coverage_value",
         "vec::push alpha_cells alpha_value",
-        "let storage_error_value %StdErrorKind vec::vec_push_error_kind &e",
-        "let returned_alpha_cells %Vec i32 vec::vec_push_error_vec e",
+        "let storage_error_value %StdErrorKind vec::error_kind &e",
+        "let returned_alpha_cells %Vec i32 vec::into_owner e",
         "gui_sfnt_simple_glyph_raster_packed_mask_error_storage_failed",
     ],
     "alloc/gui/font/sfnt/glyf F5bf step must check invariant before read/push and recover Vec push failure",
@@ -21318,8 +21318,8 @@ assertOrderedFragments(
         "CoverageNegative",
         "CoverageExceedsMax",
         "vec::push cells coverage_value",
-        "vec::vec_push_error_kind &push_error",
-        "vec::vec_push_error_vec push_error",
+        "vec::error_kind &push_error",
+        "vec::into_owner push_error",
         "gui_sfnt_simple_glyph_render_shadow_source_coverage_mask_writer_owner edge_owner source_shape_value returned_cells written_cell_count",
     ],
     "alloc/gui/font/sfnt/glyf F5ll push must validate range and recover returned Vec with pre-push progress",
@@ -21955,8 +21955,8 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_render_shadow_source_blur_mask_build_owner_invariants &owner",
         "gui_sfnt_simple_glyph_render_shadow_source_blur_mask_build_owner_cell_coverage &owner",
         "vec::push cells coverage_value",
-        "vec::vec_push_error_kind &push_error",
-        "vec::vec_push_error_vec push_error",
+        "vec::error_kind &push_error",
+        "vec::into_owner push_error",
         "returned_cells cell_index",
         "gui_sfnt_simple_glyph_render_shadow_source_blur_mask_error_storage_failed returned_owner storage_error_value",
     ],
@@ -22251,8 +22251,8 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_render_shadow_source_packed_mask_pack_owner_read_coverage_cell &owner",
         "gui_sfnt_simple_glyph_render_shadow_source_packed_mask_pack_owner_normalize_alpha &owner coverage_value",
         "vec::push alpha_cells alpha_value",
-        "vec::vec_push_error_kind &push_error",
-        "vec::vec_push_error_vec push_error",
+        "vec::error_kind &push_error",
+        "vec::into_owner push_error",
         "returned_alpha_cells config cell_index",
         "gui_sfnt_simple_glyph_render_shadow_source_packed_mask_error_storage_failed returned_owner storage_error_value",
     ],
@@ -23598,8 +23598,8 @@ assertOrderedFragments(
         "DuplicateMaskId",
         "field::get table \"records\"",
         "vec::push records record",
-        "vec::vec_push_error_kind &push_error",
-        "vec::vec_push_error_vec push_error",
+        "vec::error_kind &push_error",
+        "vec::into_owner push_error",
         "gui_sfnt_simple_glyph_render_shadow_source_resource_table_register_error_push_failed returned_table reservation storage_error_value",
     ],
     "alloc/gui/font/sfnt/glyf F5lt register must validate and reject duplicates before push, and recover owners on push failure",
@@ -25533,8 +25533,8 @@ assertOrderedFragments(
         "vec::push metrics metric",
         "Result::Ok next_metrics",
         "gui_sfnt_simple_glyph_render_stroke_source_segment_metric_drain_owner cursor next_metrics next_metric_count next_line_metric_count next_quadratic_metric_count",
-        "vec::vec_push_error_kind &push_error",
-        "vec::vec_push_error_vec push_error",
+        "vec::error_kind &push_error",
+        "vec::into_owner push_error",
         "gui_sfnt_simple_glyph_render_stroke_source_segment_metric_drain_error_push_failed segment_kind segment_index metric cursor returned_metrics metric_count line_metric_count quadratic_metric_count storage_error_value",
     ],
     "alloc/gui/font/sfnt/glyf F5ku push helper must use returned Vec and rejected metric in owner-bearing error state",
@@ -26259,7 +26259,7 @@ assertOrderedFragments(
         "previous_quadratic_count",
         "vec::push geometry geometry_value",
         "gui_sfnt_simple_glyph_render_stroke_offset_geometry_drain_owner source_owner next_geometry next_metric_index next_line_count next_quadratic_count",
-        "vec::vec_push_error_vec push_error",
+        "vec::into_owner push_error",
         "gui_sfnt_simple_glyph_render_stroke_offset_geometry_drain_owner source_owner returned_geometry previous_metric_index previous_line_count previous_quadratic_count",
     ],
     "alloc/gui/font/sfnt/glyf F5kx push failure must recover the returned Vec and the pre-push counts for either line or quadratic geometry",
@@ -26521,7 +26521,7 @@ assertOrderedFragments(
         "previous_side_edge_count",
         "vec::push edges edge",
         "gui_sfnt_simple_glyph_render_stroke_side_edge_drain_owner geometry_owner next_edges next_geometry_index",
-        "vec::vec_push_error_vec push_error",
+        "vec::into_owner push_error",
         "gui_sfnt_simple_glyph_render_stroke_side_edge_drain_owner geometry_owner returned_edges previous_geometry_index previous_side_phase",
     ],
     "alloc/gui/font/sfnt/glyf F5ky push failure must recover the returned Vec and pre-push side phase/counts",
@@ -26789,7 +26789,7 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_render_stroke_join_closure_record_invariants &join side_edge_count",
         "vec::push joins join",
         "gui_sfnt_simple_glyph_render_stroke_edge_closure_drain_owner side_edge_owner next_joins next_side_edge_index",
-        "vec::vec_push_error_vec push_error",
+        "vec::into_owner push_error",
         "gui_sfnt_simple_glyph_render_stroke_edge_closure_drain_owner side_edge_owner returned_joins previous_side_edge_index previous_join_count",
     ],
     "alloc/gui/font/sfnt/glyf F5kz push failure must recover the returned Vec and pre-push closure progress",
@@ -27042,7 +27042,7 @@ assertOrderedFragments(
         "next_bevel_join_count",
         "next_miter_join_count",
         "next_round_join_count",
-        "vec::vec_push_error_vec push_error",
+        "vec::into_owner push_error",
     ],
     "alloc/gui/font/sfnt/glyf F5lc push must recover returned Vec and maintain bevel/miter/round progress counts",
 );
@@ -27247,8 +27247,8 @@ assertOrderedFragments(
         "CoverageExceedsMax",
         "vec::push cells coverage_value",
         "add written_cell_count 1",
-        "vec::vec_push_error_kind &push_error",
-        "vec::vec_push_error_vec push_error",
+        "vec::error_kind &push_error",
+        "vec::into_owner push_error",
         "gui_sfnt_simple_glyph_render_stroke_coverage_mask_writer_owner join_geometry_owner shape_value returned_cells written_cell_count",
     ],
     "alloc/gui/font/sfnt/glyf F5la push must validate progress/range and recover returned Vec with pre-push progress",
@@ -27862,8 +27862,8 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_render_stroke_packed_mask_pack_owner_read_coverage_cell &owner",
         "gui_sfnt_simple_glyph_render_stroke_packed_mask_pack_owner_normalize_alpha &owner coverage_value",
         "vec::push alpha_cells alpha_value",
-        "let storage_error_value %StdErrorKind vec::vec_push_error_kind &e",
-        "let returned_alpha_cells %Vec i32 vec::vec_push_error_vec e",
+        "let storage_error_value %StdErrorKind vec::error_kind &e",
+        "let returned_alpha_cells %Vec i32 vec::into_owner e",
         "gui_sfnt_simple_glyph_render_stroke_packed_mask_error_storage_failed",
     ],
     "alloc/gui/font/sfnt/glyf F5lf step must check invariant before read/push and recover Vec push failure",
@@ -29457,8 +29457,8 @@ assertOrderedFragments(
         "DuplicateMaskId",
         "field::get table \"records\"",
         "vec::push records record",
-        "vec::vec_push_error_kind &push_error",
-        "vec::vec_push_error_vec push_error",
+        "vec::error_kind &push_error",
+        "vec::into_owner push_error",
         "gui_sfnt_simple_glyph_render_fill_alpha_mask_resource_table_register_error_push_failed returned_table reservation storage_error_value",
     ],
     "alloc/gui/font/sfnt/glyf F5bm register must validate and reject duplicates before push, and recover owners on push failure",

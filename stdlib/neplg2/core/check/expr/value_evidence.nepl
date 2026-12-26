@@ -136,7 +136,7 @@ pub fn selfhost_value_type_evidence_table_add %impure fn SelfhostValueTypeEviden
             Result::Ok SelfhostValueTypeEvidenceTable next_entries
         Result::Err e:
             let push_error_kind %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err push_error_kind
 
 //: selfhost_value_type_evidence_table_find_loop: DefId lookup を末尾から[探/さが]す

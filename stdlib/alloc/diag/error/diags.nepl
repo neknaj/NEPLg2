@@ -68,7 +68,7 @@ pub fn diags_one %impure fn Diag Diags \d:
                 Result::Ok pushed_items:
                     Diags pushed_items
                 Result::Err e:
-                    vec_cleanup::free vec_push::vec_push_error_vec e
+                    vec_cleanup::free vec_push::into_owner e
                     Diags diag_empty_diag_vec
         Result::Err _e:
             Diags diag_empty_diag_vec
@@ -80,7 +80,7 @@ pub fn diags_push %impure fn Diags impure fn Diag Diags \ds\d:
         Result::Ok updated_items:
             Diags updated_items
         Result::Err e:
-            vec_cleanup::free vec_push::vec_push_error_vec e
+            vec_cleanup::free vec_push::into_owner e
             Diags diag_empty_diag_vec
 
 //: diags_len: [診断/しんだん][件数/けんすう]を[返/かえ]す

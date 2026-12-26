@@ -12999,7 +12999,7 @@ fn push_or_error <(Vec<i32>,i32)*>Result<Vec<i32>,str>> (items, item):
         Result::Ok out:
             Result<Vec<i32>,str>::Ok out
         Result::Err err:
-            let returned <Vec<i32>> vec_push_error_vec<i32> err
+            let returned <Vec<i32>> into_owner err
             free<i32> returned
             Result<Vec<i32>,str>::Err "oom"
 
@@ -13075,8 +13075,8 @@ fn push_or_recover <(Vec<DropPayload>,DropPayload)*>i32> (items, item):
             free<DropPayload> out
             0
         Result::Err err:
-            let rejected <VecPushRejected<DropPayload>> vec_push_error_rejected<DropPayload> err
-            vec_push_rejected_with<DropPayload,i32> rejected @recover_failed_push
+            let rejected <VecPushRejected<DropPayload>> into_rejected err
+            with_rejected rejected @recover_failed_push
 
 fn main <()*>i32> ():
     let items <Vec<DropPayload>> unwrap_ok new<DropPayload>
@@ -13095,15 +13095,15 @@ fn main <()*>i32> ():
             function.starts_with("main__")
                 || function.starts_with("push_or_recover__")
                 || function.starts_with("recover_failed_push__")
-                || function.starts_with("vec_push_error_rejected__")
-                || function.starts_with("vec_push_rejected_with__")
+                || function.starts_with("into_rejected__")
+                || function.starts_with("with_rejected__")
                 || function.starts_with("push__")
                 || function.starts_with("free__")
         })
         .collect::<Vec<_>>();
     assert!(
         diagnostics.is_empty(),
-        "Vec<DropPayload>.push failure recovery must satisfy owner obligations through vec_push_rejected_with callback boundary: {:#?}\nresource:\n{}",
+        "Vec<DropPayload>.push failure recovery must satisfy owner obligations through with_rejected callback boundary: {:#?}\nresource:\n{}",
         diagnostics,
         resource.dump_text()
     );
@@ -13111,7 +13111,7 @@ fn main <()*>i32> ():
         resource
             .functions
             .iter()
-            .any(|function| function.origin_name == "vec_push_rejected_with"),
+            .any(|function| function.origin_name == "with_rejected"),
         "actual stdlib Vec.push rejected eliminator must be present in Resource IR:\n{}",
         resource.dump_text()
     );
@@ -13157,8 +13157,8 @@ fn push_or_recover %impure fn Vec DropPayload impure fn DropPayload i32 \items\i
             free out
             0
         Result::Err err:
-            let rejected %VecPushRejected DropPayload vec_push_error_rejected err
-            vec_push_rejected_with rejected @recover_failed_push
+            let rejected %VecPushRejected DropPayload into_rejected err
+            with_rejected rejected @recover_failed_push
 
 fn main %impure fn void i32 \void:
 {setup}
@@ -13180,7 +13180,7 @@ fn main %impure fn void i32 \void:
                 function.starts_with("main__")
                     || function.starts_with("push_or_recover__")
                     || function.starts_with("recover_failed_push__")
-                    || function.starts_with("vec_push_rejected_with__")
+                    || function.starts_with("with_rejected__")
                     || function.starts_with("push__")
                     || function.starts_with("free__")
             }
@@ -13188,7 +13188,7 @@ fn main %impure fn void i32 \void:
                 function.starts_with("main__")
                     || function.starts_with("push_or_recover__")
                     || function.starts_with("recover_failed_push__")
-                    || function.starts_with("vec_push_rejected_with__")
+                    || function.starts_with("with_rejected__")
                     || function.starts_with("push__")
                     || function.starts_with("free__")
             }
@@ -13305,7 +13305,7 @@ fn step_a <(i32,Vec<i32>)*>Result<Vec<i32>,str>> (n, items):
                 Result::Ok out:
                     step_b sub n 1 out
                 Result::Err err:
-                    let returned <Vec<i32>> vec_push_error_vec<i32> err
+                    let returned <Vec<i32>> into_owner err
                     free<i32> returned
                     Result<Vec<i32>,str>::Err "oom"
 
@@ -17295,8 +17295,8 @@ fn main <()*>i32> ():
             free<DropPayload> v2
             1
         Result::Err e:
-            let rejected <VecReplaceRejected<DropPayload>> vec_replace_error_rejected<DropPayload> e
-            vec_replace_rejected_with<DropPayload,i32> rejected @recover_failed_replace
+            let rejected <VecReplaceRejected<DropPayload>> into_rejected e
+            with_rejected rejected @recover_failed_replace
 "#;
 
     let (module, mut types) = typecheck_resource_source(source);
@@ -17313,7 +17313,7 @@ fn main <()*>i32> ():
                     || function.starts_with("vec_push_storage_checked__")
                     || function.starts_with("vec_push_slot_store_initialized__")
                     || function.starts_with("replace_drop_old__")
-                    || function.starts_with("vec_replace_error_rejected__")
+                    || function.starts_with("into_rejected__")
                     || function.starts_with("free__")
                     || function.starts_with("release_prefix__")
                     || function.starts_with("vec_cleanup_release_storage__")
@@ -19614,7 +19614,7 @@ fn step <(CompactOwner,i32)*>Result<StepTerminal,StepError>> (owner, tag):
                 let fresh <Vec<i32>> field::get owner "fresh"
                 match push<i32> fresh tag:
                     Result::Err push_error:
-                        let returned <Vec<i32>> vec_push_error_vec<i32> push_error
+                        let returned <Vec<i32>> into_owner push_error
                         Result<StepTerminal,StepError>::Err StepError (CompactOwner retained returned)
                     Result::Ok next:
                         Result<StepTerminal,StepError>::Ok StepTerminal::Progress StepProgress (CompactOwner retained next) 0
@@ -28030,7 +28030,7 @@ fn main %impure fn void i32 \void:
             free out
             if correct 0 1
         Result::Err e:
-            e |> vec_transform_error_with @recover_filter
+            e |> with_error @recover_filter
 "#;
 
     let (monomorphized, types) = monomorphize_resource_source(source);

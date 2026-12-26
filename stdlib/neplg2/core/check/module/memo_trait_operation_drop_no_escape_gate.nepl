@@ -296,7 +296,7 @@ pub fn selfhost_memo_trait_operation_drop_no_escape_proof_table_push %impure fn 
                     Result::Ok SelfhostMemoTraitOperationDropNoEscapeProofTable next_records
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordPushFailed error
 
 //: selfhost_memo_trait_operation_drop_no_escape_proof_key_eq: proof key が同じ Drop body fact を指すか[返/かえ]す

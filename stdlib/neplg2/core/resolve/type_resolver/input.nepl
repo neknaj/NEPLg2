@@ -386,7 +386,7 @@ fn selfhost_type_prefix_list_from_range_loop %impure fn &Vec SelfhostToken impur
                                     match v::push items item:
                                         Result::Ok added: Result::Ok added
                                         Result::Err e:
-                                            v::free v::vec_push_error_vec e
+                                            v::free v::into_owner e
                                             Result::Err SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::OutOfMemory token.span
     current
 

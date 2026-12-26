@@ -541,7 +541,7 @@ fn selfhost_expr_prefix_list_push_and_continue %impure fn &Vec SelfhostToken imp
         Result::Ok next_out:
             selfhost_expr_prefix_list_from_range_loop tokens next_idx end next_out
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err selfhost_expr_prefix_build_error_new SelfhostExprPrefixBuildErrorKind::OutOfMemory item.span
 
 //: selfhost_expr_prefix_list_len: prefix expression item 数を[返/かえ]す

@@ -214,7 +214,7 @@ fn build_box_t_root %impure fn SelfhostNamedTypeId Result SelfhostResolvedTypeTr
                                         Result::Err _e:
                                             Result::Err "applied type node allocation failed"
                                 Result::Err e:
-                                    let owned %Vec SelfhostResolvedTypeNodeId v::vec_push_error_vec e
+                                    let owned %Vec SelfhostResolvedTypeNodeId v::into_owner e
                                     v::free owned
                                     selfhost_resolved_type_tree_free tree1
                                     Result::Err "type argument vector push failed"

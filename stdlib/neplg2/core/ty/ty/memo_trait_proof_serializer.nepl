@@ -650,7 +650,7 @@ fn selfhost_memo_trait_neplproof_serializer_payload_byte_push %impure fn Vec u8 
             Result::Ok next
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitNeplProofSerializerErrorKind::PayloadBytePushInvalid error
 
 //: selfhost_memo_trait_neplproof_serializer_payload_bytes_loop: borrowed payload bytes を[線形/せんけい]に copy する

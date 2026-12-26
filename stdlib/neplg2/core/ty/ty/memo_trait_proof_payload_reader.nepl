@@ -212,7 +212,7 @@ fn selfhost_memo_trait_neplproof_payload_reader_copy_byte_push %impure fn Vec u8
             Result::Ok next
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadBytesPushInvalid error
 
 //: selfhost_memo_trait_neplproof_payload_reader_copy_range_loop: byte range を owner vector へ[複写/ふくしゃ]する
@@ -250,7 +250,7 @@ fn selfhost_memo_trait_neplproof_payload_reader_record_prefix_push %impure fn Ve
             Result::Ok next
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitNeplProofPayloadReaderErrorKind::RecordPrefixPushInvalid error
 
 //: selfhost_memo_trait_neplproof_payload_reader_record_prefix_loop: indexed prefix bytes を[複写/ふくしゃ]する
@@ -356,7 +356,7 @@ fn selfhost_memo_trait_neplproof_payload_reader_decode_one_result %impure fn &Se
                                                     Result::Ok selfhost_memo_trait_neplproof_payload_reader_step_new next_arena next_key_ids next_offset
                                                 Result::Err e:
                                                     let error %StdErrorKind field::get e "error"
-                                                    v::free v::vec_push_error_vec e
+                                                    v::free v::into_owner e
                                                     selfhost_canonical_type_key_arena_free next_arena
                                                     Result::Err SelfhostMemoTraitNeplProofPayloadReaderErrorKind::MaterializedKeyIdPushInvalid error
                                         Result::Err copy_error:
@@ -805,7 +805,7 @@ fn selfhost_memo_trait_neplproof_payload_reader_stage0_append_payload_loop %impu
                             selfhost_memo_trait_neplproof_payload_reader_stage0_append_payload_loop next payload add idx 1 n
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err error
                 Option::None:
                     v::free bytes

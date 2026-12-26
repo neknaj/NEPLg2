@@ -548,8 +548,8 @@ pub fn selfhost_checked_expr_tree_add_node %impure fn SelfhostCheckedExprTree im
                         Result::Ok next_nodes:
                             Result::Ok SelfhostCheckedExprNodeAlloc (SelfhostCheckedExprTree next_nodes arguments exprs) expr_id
                         Result::Err e:
-                            let error v::vec_push_error_kind &e
-                            v::free v::vec_push_error_vec e
+                            let error v::error_kind &e
+                            v::free v::into_owner e
                             v::free arguments
                             v::free exprs
                             Result::Err error

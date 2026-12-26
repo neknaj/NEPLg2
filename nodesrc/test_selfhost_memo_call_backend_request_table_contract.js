@@ -224,7 +224,7 @@ assertOrdered(
         "Result::Ok SelfhostMemoCallBackendRequestTable next_requests",
         "Result::Err e:",
         "let error %StdErrorKind field::get e \"error\"",
-        "v::free v::vec_push_error_vec e",
+        "v::free v::into_owner e",
         "RequestPushFailed error",
     ],
     "request table push must preserve owner cleanup and lower StdErrorKind",

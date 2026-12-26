@@ -590,25 +590,23 @@ assertMutationOrder(mapSection,
     'match data_mem_view &out0:', 'VecDataView::Empty:', 'VecDataView::Invalid _reason:', 'VecDataView::Data out_data:',
     'let out_buffer %OwnedBuffer .U field::get out0 "buffer"', 'let out_storage %VecStorage .U field::get out_buffer "storage"');
 assert.match(vecCode, /struct\s+VecPushRejected<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*item\s+<\.T>[\s\S]*struct\s+VecPushError<\.T>:[\s\S]*rejected\s+<VecPushRejected<\.T>>[\s\S]*error\s+<StdErrorKind>/, 'Vec.push failure payload must carry the consumed Vec owner, rejected item owner, and a copyable error kind');
-for (const [code, type, operation] of [
-    [vecMutationPushCode, 'VecPush', 'push'],
-    [vecMutationReplaceCode, 'VecReplace', 'replace'],
-]) {
-    const name = 'vec_' + operation;
-    assertMutationOrder(mutationSection(code, 'pub fn ' + name + '_error_rejected <.T>'),
+for (const [code, type] of [[vecMutationPushCode, 'VecPush'], [vecMutationReplaceCode, 'VecReplace']]) {
+    assertMutationOrder(mutationSection(code, 'pub fn error_kind <.T>'),
+        '%fn &' + type + 'Error .T StdErrorKind', '*field::get_ref e "error"');
+    assertMutationOrder(mutationSection(code, 'pub fn into_rejected <.T>'),
         '%fn ' + type + 'Error .T ' + type + 'Rejected .T', 'field::get e "rejected"');
-    assertMutationOrder(mutationSection(code, 'pub fn ' + name + '_rejected_with <.T,.R>'),
+    assertMutationOrder(mutationSection(code, 'pub fn with_rejected <.T,.R>'),
         '%impure fn ' + type + 'Rejected .T impure fn impure fn Vec .T impure fn .T .R .R',
         'let vec %Vec .T field::get rejected "vec"', 'let item %.T field::get rejected "item"', 'callback vec item');
-    assertMutationOrder(mutationSection(code, 'pub fn ' + name + '_error_vec <.T: Copy>'),
-        '%fn ' + type + 'Error .T Vec .T', name + '_error_rejected e', 'field::get rejected "vec"');
+    assertMutationOrder(mutationSection(code, 'pub fn into_owner <.T: Copy>'),
+        '%fn ' + type + 'Error .T Vec .T', 'into_rejected e', 'field::get rejected "vec"');
 }
 assert.match(vecCode, /struct\s+VecReplaceRejected<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*item\s+<\.T>[\s\S]*struct\s+VecReplaceError<\.T>:[\s\S]*rejected\s+<VecReplaceRejected<\.T>>[\s\S]*error\s+<StdErrorKind>/, 'Vec.replace_drop_old failure payload must carry the consumed Vec owner, rejected item owner, and a copyable error kind');
 assert.match(vecMutationPushCode, /(?:^|\n)\s*struct\s+VecReallocRegionError<\.T>:\s+region\s+%RegionToken\s+\.T\s+error\s+%StdErrorKind/);
 assert.doesNotMatch(vecMutationPushCode, /\bpub\s+(?:struct\s+VecReallocRegionError|fn\s+vec_realloc_region_(?:or_keep|error_kind|error_region))\b/, 'Vec grow RegionToken recovery helpers must not become public collection owner recovery surface');
 assert.doesNotMatch(vecMutationPushCode, /\bfn\s+vec_realloc_region_error_region\b/, 'Vec grow must not expose a standalone owner-moving error-region accessor; recovery stays inside the private grow/push boundary');
-assert.match(vecCode, /struct\s+VecTransformError<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*error\s+<StdErrorKind>[\s\S]*fn\s+vec_transform_error_with\s+<\.T,\.R>\s+<\(VecTransformError<\.T>,\(Vec<\.T>,StdErrorKind\)\*>\.R\)\*>\.R>[\s\S]*let\s+vec\s+<Vec<\.T>>\s+field::get\s+e\s+"vec"[\s\S]*let\s+error\s+<StdErrorKind>\s+field::get\s+e\s+"error"[\s\S]*callback\s+vec\s+error[\s\S]*fn\s+vec_transform_error_vec\s+<\.T:\s*Copy>\s+<\(VecTransformError<\.T>\)->Vec<\.T>>/, 'Vec transform failure payload must carry the consumed input Vec owner, provide an owner-preserving callback eliminator, and keep the Vec-only accessor Copy-only');
-assert.match(vecCode, /struct\s+VecSortError<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*error\s+<StdErrorKind>[\s\S]*fn\s+vec_sort_error_with\s+<\.T,\.R>\s+<\(VecSortError<\.T>,\(Vec<\.T>,StdErrorKind\)\*>\.R\)\*>\.R>[\s\S]*let\s+vec\s+<Vec<\.T>>\s+field::get\s+e\s+"vec"[\s\S]*let\s+error\s+<StdErrorKind>\s+field::get\s+e\s+"error"[\s\S]*callback\s+vec\s+error[\s\S]*fn\s+vec_sort_error_vec\s+<\.T:\s*Copy>\s+<\(VecSortError<\.T>\)->Vec<\.T>>/, 'Vec sort failure payload must carry the consumed input Vec owner, provide an owner-preserving callback eliminator, and keep the Vec-only accessor Copy-only');
+assert.match(vecCode, /struct\s+VecTransformError<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*error\s+<StdErrorKind>[\s\S]*fn\s+with_error\s+<\.T,\.R>\s+<\(VecTransformError<\.T>,\(Vec<\.T>,StdErrorKind\)\*>\.R\)\*>\.R>[\s\S]*let\s+vec\s+<Vec<\.T>>\s+field::get\s+e\s+"vec"[\s\S]*let\s+error\s+<StdErrorKind>\s+field::get\s+e\s+"error"[\s\S]*callback\s+vec\s+error[\s\S]*fn\s+into_owner\s+<\.T:\s*Copy>\s+<\(VecTransformError<\.T>\)->Vec<\.T>>/, 'Vec transform failure payload must carry the consumed input Vec owner, provide an owner-preserving callback eliminator, and keep the Vec-only accessor Copy-only');
+assert.match(vecCode, /struct\s+VecSortError<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*error\s+<StdErrorKind>[\s\S]*fn\s+with_error\s+<\.T,\.R>\s+<\(VecSortError<\.T>,\(Vec<\.T>,StdErrorKind\)\*>\.R\)\*>\.R>[\s\S]*let\s+vec\s+<Vec<\.T>>\s+field::get\s+e\s+"vec"[\s\S]*let\s+error\s+<StdErrorKind>\s+field::get\s+e\s+"error"[\s\S]*callback\s+vec\s+error[\s\S]*fn\s+into_owner\s+<\.T:\s*Copy>\s+<\(VecSortError<\.T>\)->Vec<\.T>>/, 'Vec sort failure payload must carry the consumed input Vec owner, provide an owner-preserving callback eliminator, and keep the Vec-only accessor Copy-only');
 assertMutationOrder(mutationSection(vecMutationPushCode, 'fn vec_realloc_region_or_keep <.T>'),
     '%impure fn RegionToken .T impure fn i32 Result RegionToken .T VecReallocRegionError .T',
     'le new_cap 0', 'max_alloc_payload_bytes', 'gt new_cap max_count',

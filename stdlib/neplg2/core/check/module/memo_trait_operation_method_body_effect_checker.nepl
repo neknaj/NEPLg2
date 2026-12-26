@@ -405,12 +405,12 @@ fn selfhost_memo_trait_operation_method_body_effect_checker_stage0_block %impure
                                     Result::Err e
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             selfhost_hir_module_free module
                             Result::Err error
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     selfhost_hir_module_free module
                     Result::Err error
         Result::Err e:

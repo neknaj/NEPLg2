@@ -871,7 +871,7 @@ pub fn selfhost_drop_resource_graph_walker_input_push_body %impure fn SelfhostDr
                             Result::Ok SelfhostDropResourceGraphWalkerInput next_bodies places edges unsupported
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             v::free places
                             v::free edges
                             v::free unsupported
@@ -893,7 +893,7 @@ pub fn selfhost_drop_resource_graph_walker_input_push_place %impure fn SelfhostD
                     Result::Ok SelfhostDropResourceGraphWalkerInput bodies next_places edges unsupported
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free bodies
                     v::free edges
                     v::free unsupported
@@ -915,7 +915,7 @@ pub fn selfhost_drop_resource_graph_walker_input_push_edge %impure fn SelfhostDr
                     Result::Ok SelfhostDropResourceGraphWalkerInput bodies places next_edges unsupported
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free bodies
                     v::free places
                     v::free unsupported
@@ -937,7 +937,7 @@ pub fn selfhost_drop_resource_graph_walker_input_push_unsupported %impure fn Sel
                     Result::Ok SelfhostDropResourceGraphWalkerInput bodies places edges next_unsupported
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free bodies
                     v::free places
                     v::free edges

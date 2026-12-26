@@ -12,7 +12,7 @@ const checks = [
         relPath: "stdlib/platforms/wasix/tui/text/wrap.nepl",
         forbiddenPatterns: [
             ["old Vec str prose notation", /Vec<str>/],
-            ["old TUI Vec str helper postfix", /\bv::(?:vec_empty|push|vec_push_error_vec|new)<str>/],
+            ["old TUI Vec str helper postfix", /\bv::(?:vec_empty|push|into_owner|new)<str>/],
         ],
     },
     {
@@ -32,7 +32,7 @@ const checks = [
         relPath: "stdlib/neplg2/core/mono/mono.nepl",
         forbiddenPatterns: [
             ["old Option mono instance prose notation", /Option<SelfhostMonoInstanceId>/],
-            ["old mono record Vec helper postfix", /\bv::(?:new|push|vec_push_error_kind)<SelfhostMonoInstanceRecord>/],
+            ["old mono record Vec helper postfix", /\bv::(?:new|push|error_kind)<SelfhostMonoInstanceRecord>/],
         ],
     },
     {

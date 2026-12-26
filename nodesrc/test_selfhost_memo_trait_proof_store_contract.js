@@ -234,7 +234,7 @@ assert.match(
 );
 assert.match(
     source,
-    /Result::Err index_error:[\s\S]*v::free v::vec_push_error_vec index_error[\s\S]*v::free next_records[\s\S]*selfhost_canonical_type_key_arena_free next_key_arena[\s\S]*selfhost_memo_trait_proof_store_push_error_from_std error/,
+    /Result::Err index_error:[\s\S]*v::free v::into_owner index_error[\s\S]*v::free next_records[\s\S]*selfhost_canonical_type_key_arena_free next_key_arena[\s\S]*selfhost_memo_trait_proof_store_push_error_from_std error/,
     "stable push must clean up both records and key arena if the stable index append fails after the record append",
 );
 assert.match(

@@ -247,7 +247,7 @@ fn selfhost_memo_call_backend_request_table_push %impure fn SelfhostMemoCallBack
             Result::Ok SelfhostMemoCallBackendRequestTable next_requests
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoCallBackendRequestCollectorErrorKind::RequestPushFailed error
 
 //: selfhost_memo_call_backend_request_traversal_state_fail: collector failure で traversal owner を[閉/と]じる
@@ -547,17 +547,17 @@ fn selfhost_memo_call_backend_request_table_stage0_build_accepting_module %impur
                                                                             Result::Err e
                                                                 Result::Err e:
                                                                     let error %StdErrorKind field::get e "error"
-                                                                    v::free v::vec_push_error_vec e
+                                                                    v::free v::into_owner e
                                                                     selfhost_hir_module_free module3
                                                                     Result::Err error
                                                         Result::Err e:
                                                             let error %StdErrorKind field::get e "error"
-                                                            v::free v::vec_push_error_vec e
+                                                            v::free v::into_owner e
                                                             selfhost_hir_module_free module3
                                                             Result::Err error
                                                 Result::Err e:
                                                     let error %StdErrorKind field::get e "error"
-                                                    v::free v::vec_push_error_vec e
+                                                    v::free v::into_owner e
                                                     selfhost_hir_module_free module3
                                                     Result::Err error
                                         Result::Err e:

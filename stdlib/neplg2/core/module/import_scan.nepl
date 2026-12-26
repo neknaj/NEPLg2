@@ -365,7 +365,7 @@ pub fn selfhost_scan_module_imports_with_file_id %impure fn str impure fn i32 Re
                                     match v::push out record:
                                         Result::Ok added: Result::Ok added
                                         Result::Err e:
-                                            v::free v::vec_push_error_vec e
+                                            v::free v::into_owner e
                                             Result::Err selfhost_import_scan_oom_diag record.span
     current
 

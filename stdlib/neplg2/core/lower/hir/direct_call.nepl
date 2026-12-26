@@ -782,7 +782,7 @@ fn selfhost_hir_lower_direct_call_arguments %impure fn SelfhostHirModule impure 
                                     selfhost_hir_lower_direct_call_arguments next_module next_child_ids checked_arguments argument_count add idx 1 call_span
                                 Result::Err e:
                                     selfhost_hir_module_free next_module
-                                    v::free v::vec_push_error_vec e
+                                    v::free v::into_owner e
                                     Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildIdPushFailed call_span
                         Result::Err e:
                             v::free child_ids
@@ -902,7 +902,7 @@ fn selfhost_hir_lower_checked_tree_argument_range %impure fn SelfhostHirModule i
                                     selfhost_hir_lower_checked_tree_argument_range next_module next_child_ids tree argument_range add idx 1 call_span fuel
                                 Result::Err e:
                                     selfhost_hir_module_free next_module
-                                    v::free v::vec_push_error_vec e
+                                    v::free v::into_owner e
                                     Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildIdPushFailed call_span
                         Result::Err e:
                             v::free child_ids
@@ -998,7 +998,7 @@ fn selfhost_hir_lower_checked_tree_block_result_node %impure fn SelfhostHirModul
                                     Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildRangeAllocFailed node.span
                         Result::Err e:
                             selfhost_hir_module_free body_module
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildIdPushFailed node.span
                 Result::Err _e:
                     selfhost_direct_call_lower_free_module_error body_module SelfhostDirectCallLowerErrorKind::ChildIdsAllocFailed node.span
@@ -1041,7 +1041,7 @@ fn selfhost_hir_lower_checked_tree_expr_range %impure fn SelfhostHirModule impur
                                     selfhost_hir_lower_checked_tree_expr_range next_module next_child_ids tree expr_range add idx 1 block_span fuel
                                 Result::Err e:
                                     selfhost_hir_module_free next_module
-                                    v::free v::vec_push_error_vec e
+                                    v::free v::into_owner e
                                     Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildIdPushFailed block_span
                         Result::Err e:
                             v::free child_ids

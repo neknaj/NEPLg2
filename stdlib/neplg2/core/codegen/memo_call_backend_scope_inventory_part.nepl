@@ -2752,8 +2752,8 @@ fn push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventor
         Result::Ok next_type_params:
             Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory entry_block_id next_type_params params result_ty effect span blocks
         Result::Err e:
-            let error %StdErrorKind v::vec_push_error_kind &e
-            v::free v::vec_push_error_vec e
+            let error %StdErrorKind v::error_kind &e
+            v::free v::into_owner e
             v::free params
             v::free blocks
             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionTypeParameterPushFailed error
@@ -2781,8 +2781,8 @@ fn push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventor
         Result::Ok next_params:
             Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory entry_block_id type_params next_params result_ty effect span blocks
         Result::Err e:
-            let error %StdErrorKind v::vec_push_error_kind &e
-            v::free v::vec_push_error_vec e
+            let error %StdErrorKind v::error_kind &e
+            v::free v::into_owner e
             v::free type_params
             v::free blocks
             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionParameterPushFailed error
@@ -2810,8 +2810,8 @@ fn push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventor
         Result::Ok next_blocks:
             Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory entry_block_id type_params params result_ty effect span next_blocks
         Result::Err e:
-            let error %StdErrorKind v::vec_push_error_kind &e
-            v::free v::vec_push_error_vec e
+            let error %StdErrorKind v::error_kind &e
+            v::free v::into_owner e
             v::free type_params
             v::free params
             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::BlockPushFailed error
@@ -3111,7 +3111,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_projection_malformed_sym
                             let rejected %bool match v::push records wrong:
                                 Result::Err e:
                                     v::free bytes
-                                    v::free v::vec_push_error_vec e
+                                    v::free v::into_owner e
                                     false
                                 Result::Ok wrong_records:
                                     let malformed %SelfhostResourceIrCanonicalSymbolTable SelfhostResourceIrCanonicalSymbolTable wrong_records bytes

@@ -169,7 +169,7 @@ fn selfhost_memo_trait_artifact_word_codec_push_byte %impure fn Vec u8 impure fn
             Result::Ok next
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitArtifactWordWriteErrorKind::PushFailed error
 
 //: selfhost_memo_trait_artifact_word_codec_push_word_result: output bytes に little-endian word を[追加/ついか]する

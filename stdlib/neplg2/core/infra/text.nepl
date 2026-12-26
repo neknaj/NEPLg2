@@ -128,7 +128,7 @@ pub fn source_text_push_line_start %impure fn Vec i32 impure fn i32 SourceTextLi
         Result::Ok next_starts:
             SourceTextLineStartPush SourceTextLineStartPushState::Ok next_starts
         Result::Err e:
-            SourceTextLineStartPush SourceTextLineStartPushState::Err v::vec_push_error_vec e
+            SourceTextLineStartPush SourceTextLineStartPushState::Err v::into_owner e
 
 //: source_text_collect_line_starts: source を 1 [回/かい][走査/そうさ]して line start table を[作/つく]る
 //:

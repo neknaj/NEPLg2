@@ -575,7 +575,7 @@ fn selfhost_memo_trait_public_surface_normalizer_push_item_result %impure fn Vec
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err push_error:
-            v::free v::vec_push_error_vec push_error
+            v::free v::into_owner push_error
             Result::Err SelfhostMemoTraitPublicSurfaceNormalizerErrorKind::InputVectorAllocationFailed
 
 //: selfhost_memo_trait_public_surface_normalizer_push_dependency_result: dependency evidence を stream へ[追加/ついか]する
@@ -741,7 +741,7 @@ fn selfhost_memo_trait_public_surface_normalizer_stage0_push_dependency_evidence
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err push_error:
-            v::free v::vec_push_error_vec push_error
+            v::free v::into_owner push_error
             Result::Err SelfhostMemoTraitPublicSurfaceNormalizerErrorKind::InputVectorAllocationFailed
 
 //: selfhost_memo_trait_public_surface_normalizer_stage0_push_reexport_evidence_result: stage0 re-export vector へ evidence を[追加/ついか]する
@@ -750,7 +750,7 @@ fn selfhost_memo_trait_public_surface_normalizer_stage0_push_reexport_evidence_r
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err push_error:
-            v::free v::vec_push_error_vec push_error
+            v::free v::into_owner push_error
             Result::Err SelfhostMemoTraitPublicSurfaceNormalizerErrorKind::InputVectorAllocationFailed
 
 //: selfhost_memo_trait_public_surface_normalizer_stage0_push_declaration_evidence_result: stage0 declaration vector へ evidence を[追加/ついか]する
@@ -759,7 +759,7 @@ fn selfhost_memo_trait_public_surface_normalizer_stage0_push_declaration_evidenc
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err push_error:
-            v::free v::vec_push_error_vec push_error
+            v::free v::into_owner push_error
             Result::Err SelfhostMemoTraitPublicSurfaceNormalizerErrorKind::InputVectorAllocationFailed
 
 //: selfhost_memo_trait_public_surface_normalizer_stage0_dependency_vec_result: stage0 dependency evidence vector を[作/つく]る

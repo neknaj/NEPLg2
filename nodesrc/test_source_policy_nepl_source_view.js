@@ -37,7 +37,7 @@ pub fn data_mem_view <.T: Copy> %fn &Vec .T VecDataView .T \\v:
 pub fn realloc_region_bytes_keep <.T> %fn RegionToken .T fn i32 Result RegionToken .T RegionReallocError .T \\region\\new_size:
     Result::Ok region
 
-pub fn vec_push_rejected_with <.T,.R> %impure fn VecPushRejected .T impure fn impure fn Vec .T impure fn .T .R .R \\rejected\\callback:
+pub fn with_rejected <.T,.R> %impure fn VecPushRejected .T impure fn impure fn Vec .T impure fn .T .R .R \\rejected\\callback:
     callback
 
 pub fn read_byte %fn i32 i32 \\addr:
@@ -83,7 +83,7 @@ assert.match(
 );
 assert.match(
     legacy,
-    /pub\s+fn\s+vec_push_rejected_with\s+<\.T,\.R>\s+<\(VecPushRejected<\.T>,\(Vec<\.T>,\.T\)\*>\.R\)\*>\.R>\s+\(rejected,callback\):/,
+    /pub\s+fn\s+with_rejected\s+<\.T,\.R>\s+<\(VecPushRejected<\.T>,\(Vec<\.T>,\.T\)\*>\.R\)\*>\.R>\s+\(rejected,callback\):/,
     "legacyTypeSyntaxView must render nested impure owner-recovery callback signatures",
 );
 assert.match(

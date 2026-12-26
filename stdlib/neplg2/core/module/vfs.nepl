@@ -135,7 +135,7 @@ pub fn selfhost_vfs_add %impure fn SelfhostVirtualFileSystem impure fn str impur
             Result::Ok SelfhostVirtualFileSystem files
         Result::Err e:
             let error %StdErrorKind e.error
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_vfs_len: VFS に[登録/とうろく]された file 数を[返/かえ]す

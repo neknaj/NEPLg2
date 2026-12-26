@@ -253,7 +253,7 @@ pub fn selfhost_module_import_specs %impure fn &SelfhostModuleAst Result Vec Sel
                                             match v::push out spec:
                                                 Result::Ok added: Result::Ok added
                                                 Result::Err e:
-                                                    v::free v::vec_push_error_vec e
+                                                    v::free v::into_owner e
                                                     Result::Err selfhost_import_diag item.span SelfhostParserDiagnosticCode::OutOfMemory "could not store the import directive" "the import table ran out of memory"
                                 else: Result::Ok out
     current

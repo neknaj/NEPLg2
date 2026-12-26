@@ -56,8 +56,8 @@ fn push <.Record: ResourceTableRecord&Copy> %impure fn ResourceTable .Record imp
         Result::Ok records:
             Result::Ok ResourceTable records
         Result::Err failure:
-            let cause v::vec_push_error_kind &failure
-            v::free v::vec_push_error_vec failure
+            let cause v::error_kind &failure
+            v::free v::into_owner failure
             Result::Err ResourceTableRecord::table_error (ResourceTableUpdate::Push record) cause
 
 impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord:

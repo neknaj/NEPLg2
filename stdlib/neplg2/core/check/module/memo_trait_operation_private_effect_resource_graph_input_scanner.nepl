@@ -907,7 +907,7 @@ pub fn selfhost_private_effect_resource_graph_walker_input_push_body %impure fn 
                             Result::Ok SelfhostPrivateEffectResourceGraphWalkerInput next_bodies places edges unsupported
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             v::free places
                             v::free edges
                             v::free unsupported
@@ -929,7 +929,7 @@ pub fn selfhost_private_effect_resource_graph_walker_input_push_place %impure fn
                     Result::Ok SelfhostPrivateEffectResourceGraphWalkerInput bodies next_places edges unsupported
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free bodies
                     v::free edges
                     v::free unsupported
@@ -951,7 +951,7 @@ pub fn selfhost_private_effect_resource_graph_walker_input_push_edge %impure fn 
                     Result::Ok SelfhostPrivateEffectResourceGraphWalkerInput bodies places next_edges unsupported
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free bodies
                     v::free places
                     v::free unsupported
@@ -973,7 +973,7 @@ pub fn selfhost_private_effect_resource_graph_walker_input_push_unsupported %imp
                     Result::Ok SelfhostPrivateEffectResourceGraphWalkerInput bodies places edges next_unsupported
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free bodies
                     v::free places
                     v::free edges

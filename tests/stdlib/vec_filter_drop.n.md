@@ -45,7 +45,7 @@ fn main %impure fn void i32 \void:
             free out
             if correct 0 1
         Result::Err e:
-            e |> vec_transform_error_with @recover_filter
+            e |> with_error @recover_filter
 ```
 
 ## vec_filter_handles_empty_and_extreme_predicates

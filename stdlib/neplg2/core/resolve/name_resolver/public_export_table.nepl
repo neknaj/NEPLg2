@@ -508,7 +508,7 @@ fn selfhost_public_export_push %impure fn Vec SelfhostPublicExportEntry impure f
                     match v::push entries entry:
                         Result::Ok next: Result::Ok next
                         Result::Err e:
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err SelfhostPublicExportTableErrorKind::OutOfMemory
 
 //: [宣言/せんげん]の[種別/しゅべつ]と[束縛/そくばく]の ID を[取得/しゅとく]する。[公開/こうかい][名/めい]には[登録/とうろく][済/ず]みの[文字列/もじれつ]を[再利用/さいりよう]する。

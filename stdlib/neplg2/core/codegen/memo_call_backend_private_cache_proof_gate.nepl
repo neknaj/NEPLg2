@@ -4561,8 +4561,8 @@ fn selfhost_memo_call_backend_private_cache_proof_table_push %impure fn Selfhost
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheProofTable next_records
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
-                    v::free v::vec_push_error_vec e
+                    let error %StdErrorKind v::error_kind &e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofRecordPushFailed error
 
 //: selfhost_memo_call_backend_private_cache_resource_proof_record_new: Resource observation record を[作/つく]る
@@ -4639,8 +4639,8 @@ fn selfhost_memo_call_backend_private_cache_resource_proof_table_push %impure fn
                                 Result::Ok next_records:
                                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceProofTable next_records
                                 Result::Err e:
-                                    let error %StdErrorKind v::vec_push_error_kind &e
-                                    v::free v::vec_push_error_vec e
+                                    let error %StdErrorKind v::error_kind &e
+                                    v::free v::into_owner e
                                     Result::Err SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofRecordPushFailed error
                 Result::Err e:
                     selfhost_memo_call_backend_private_cache_resource_proof_table_free table
@@ -4690,8 +4690,8 @@ fn selfhost_memo_call_backend_private_cache_observation_ban_table_push %impure f
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheObservationBanTable next_records
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
-                    v::free v::vec_push_error_vec e
+                    let error %StdErrorKind v::error_kind &e
+                    v::free v::into_owner e
                     Result::Err error
 
 //: selfhost_memo_call_backend_private_cache_resource_graph_id_new: graph id を[作/つく]る
@@ -4894,8 +4894,8 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_input_push_body %impu
                                 Result::Ok next_bodies:
                                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceGraphInput next_bodies places edges
                                 Result::Err e:
-                                    let error %StdErrorKind v::vec_push_error_kind &e
-                                    v::free v::vec_push_error_vec e
+                                    let error %StdErrorKind v::error_kind &e
+                                    v::free v::into_owner e
                                     v::free places
                                     v::free edges
                                     Result::Err SelfhostMemoCallBackendPrivateCacheResourceGraphProducerErrorKind::GraphBodyPushFailed error
@@ -4917,9 +4917,9 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_input_push_place %imp
                 Result::Ok next_places:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceGraphInput bodies next_places edges
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
+                    let error %StdErrorKind v::error_kind &e
                     v::free bodies
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free edges
                     Result::Err SelfhostMemoCallBackendPrivateCacheResourceGraphProducerErrorKind::GraphPlacePushFailed error
         Result::Err e:
@@ -4937,10 +4937,10 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_input_push_edge %impu
                 Result::Ok next_edges:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceGraphInput bodies places next_edges
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
+                    let error %StdErrorKind v::error_kind &e
                     v::free bodies
                     v::free places
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoCallBackendPrivateCacheResourceGraphProducerErrorKind::GraphEdgePushFailed error
         Result::Err e:
             selfhost_memo_call_backend_private_cache_resource_graph_input_free input
@@ -5152,8 +5152,8 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_input_push_body %imp
                 Result::Ok next_bodies:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceWalkerInput next_bodies places edges unsupported
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
-                    v::free v::vec_push_error_vec e
+                    let error %StdErrorKind v::error_kind &e
+                    v::free v::into_owner e
                     v::free places
                     v::free edges
                     v::free unsupported
@@ -5174,9 +5174,9 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_input_push_place %im
                 Result::Ok next_places:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceWalkerInput bodies next_places edges unsupported
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
+                    let error %StdErrorKind v::error_kind &e
                     v::free bodies
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free edges
                     v::free unsupported
                     Result::Err SelfhostMemoCallBackendPrivateCacheResourceWalkerInputScannerErrorKind::WalkerPlaceEventPushFailed error
@@ -5196,10 +5196,10 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_input_push_edge %imp
                 Result::Ok next_edges:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceWalkerInput bodies places next_edges unsupported
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
+                    let error %StdErrorKind v::error_kind &e
                     v::free bodies
                     v::free places
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free unsupported
                     Result::Err SelfhostMemoCallBackendPrivateCacheResourceWalkerInputScannerErrorKind::WalkerEdgeEventPushFailed error
         Result::Err e:
@@ -5218,11 +5218,11 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_input_push_unsupport
                 Result::Ok next_unsupported:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceWalkerInput bodies places edges next_unsupported
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
+                    let error %StdErrorKind v::error_kind &e
                     v::free bodies
                     v::free places
                     v::free edges
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoCallBackendPrivateCacheResourceWalkerInputScannerErrorKind::WalkerUnsupportedEventPushFailed error
         Result::Err e:
             selfhost_memo_call_backend_private_cache_resource_walker_input_free input
@@ -5307,8 +5307,8 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_event_table_push %impu
         Result::Ok next_events:
             Result::Ok SelfhostMemoCallBackendPrivateCacheActualWalkerEventTable next_events scope_origin expected_event_count add emitted_event_count 1
         Result::Err e:
-            let error %StdErrorKind v::vec_push_error_kind &e
-            v::free v::vec_push_error_vec e
+            let error %StdErrorKind v::error_kind &e
+            v::free v::into_owner e
             Result::Err SelfhostMemoCallBackendPrivateCacheActualWalkerEventNormalizerErrorKind::ActualWalkerEventPushFailed error
 
 //: selfhost_memo_call_backend_private_cache_resource_walker_body_identity_eq: walker body identity が同じか[返/かえ]す
@@ -8289,13 +8289,13 @@ fn selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_mod
                                                                 Result::Err e:
                                                                     Result::Err e
                                                         Result::Err e:
-                                                            let error %StdErrorKind v::vec_push_error_kind &e
-                                                            v::free v::vec_push_error_vec e
+                                                            let error %StdErrorKind v::error_kind &e
+                                                            v::free v::into_owner e
                                                             selfhost_hir_module_free module3
                                                             Result::Err error
                                                 Result::Err e:
-                                                    let error %StdErrorKind v::vec_push_error_kind &e
-                                                    v::free v::vec_push_error_vec e
+                                                    let error %StdErrorKind v::error_kind &e
+                                                    v::free v::into_owner e
                                                     selfhost_hir_module_free module3
                                                     Result::Err error
                                         Result::Err e:
@@ -10862,8 +10862,8 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_operation_table_push %
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheActualWalkerOperationTable next_records
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
-                    v::free v::vec_push_error_vec e
+                    let error %StdErrorKind v::error_kind &e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualWalkerOperationPushFailed error
 
 //: selfhost_memo_call_backend_private_cache_actual_walker_traversal_source_record_new: traversal source record を[作/つく]る
@@ -10910,8 +10910,8 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_traversal_source_table
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheActualWalkerTraversalSourceTable next_records
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
-                    v::free v::vec_push_error_vec e
+                    let error %StdErrorKind v::error_kind &e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualWalkerTraversalSourcePushFailed error
 
 //: selfhost_memo_call_backend_private_cache_actual_traversal_producer_source_vocabulary_new: source vocabulary summary を[作/つく]る
@@ -11261,8 +11261,8 @@ fn selfhost_memo_call_backend_private_cache_region_proof_table_push %impure fn S
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheRegionProofTable next_records
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
-                    v::free v::vec_push_error_vec e
+                    let error %StdErrorKind v::error_kind &e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionProofRecordPushFailed error
 
 //: selfhost_memo_call_backend_private_cache_actual_walker_traversal_source_collector_fail_with_sources: collector 失敗時に source table owner を[閉/と]じる
@@ -11965,8 +11965,8 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_resolution_tab
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheActualTraversalBodyResolutionTable next_records
                 Result::Err e:
-                    let error %StdErrorKind v::vec_push_error_kind &e
-                    v::free v::vec_push_error_vec e
+                    let error %StdErrorKind v::error_kind &e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoCallBackendPrivateCacheActualTraversalBodyInputAvailabilityErrorKind::ActualTraversalBodyResolutionPushFailed error
 
 //: selfhost_memo_call_backend_private_cache_actual_traversal_body_resolution_status_result: lowering availability status を[検査/けんさ]する
@@ -14908,8 +14908,8 @@ fn selfhost_memo_call_backend_private_cache_region_fresh_witness_table_push %imp
                                 Result::Ok next_records:
                                     Result::Ok SelfhostMemoCallBackendPrivateCacheRegionFreshWitnessTable next_records
                                 Result::Err e:
-                                    let error %StdErrorKind v::vec_push_error_kind &e
-                                    v::free v::vec_push_error_vec e
+                                    let error %StdErrorKind v::error_kind &e
+                                    v::free v::into_owner e
                                     Result::Err SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionFreshWitnessRecordPushFailed error
                 Result::Err e:
                     selfhost_memo_call_backend_private_cache_region_fresh_witness_table_free table

@@ -66,12 +66,12 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                                         Result::Ok edges0:
                                             match vec::push edges0 left:
                                                 Result::Err error:
-                                                    vec::free vec::vec_push_error_vec error
+                                                    vec::free vec::into_owner error
                                                     none
                                                 Result::Ok edges1:
                                                     match vec::push edges1 right:
                                                         Result::Err error:
-                                                            vec::free vec::vec_push_error_vec error
+                                                            vec::free vec::into_owner error
                                                             none
                                                         Result::Ok edges:
                                                             match vec::with_capacity<GuiSfntSimpleGlyphRenderStrokeJoinClosureRecord> 2:
@@ -81,13 +81,13 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                                                                 Result::Ok joins0:
                                                                     match vec::push joins0 left_join:
                                                                         Result::Err error:
-                                                                            vec::free vec::vec_push_error_vec error
+                                                                            vec::free vec::into_owner error
                                                                             vec::free edges
                                                                             none
                                                                         Result::Ok joins1:
                                                                             match vec::push joins1 right_join:
                                                                                 Result::Err error:
-                                                                                    vec::free vec::vec_push_error_vec error
+                                                                                    vec::free vec::into_owner error
                                                                                     vec::free edges
                                                                                     none
                                                                                 Result::Ok joins:
@@ -99,14 +99,14 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                                                                                         Result::Ok geometries0:
                                                                                             match vec::push geometries0 left_geometry:
                                                                                                 Result::Err error:
-                                                                                                    vec::free vec::vec_push_error_vec error
+                                                                                                    vec::free vec::into_owner error
                                                                                                     vec::free joins
                                                                                                     vec::free edges
                                                                                                     none
                                                                                                 Result::Ok geometries1:
                                                                                                     match vec::push geometries1 right_geometry:
                                                                                                         Result::Err error:
-                                                                                                            vec::free vec::vec_push_error_vec error
+                                                                                                            vec::free vec::into_owner error
                                                                                                             vec::free joins
                                                                                                             vec::free edges
                                                                                                             none

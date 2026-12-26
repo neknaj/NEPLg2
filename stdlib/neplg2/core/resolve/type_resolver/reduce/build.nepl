@@ -57,7 +57,7 @@ fn selfhost_type_reduce_build_state_push_node %impure fn SelfhostTypeReduceBuild
         Result::Ok next_nodes:
             Result::Ok selfhost_type_reduce_step_new (selfhost_type_reduce_build_state_new next_nodes function_args type_args) node_id next_index
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             v::free function_args
             v::free type_args
             Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span
@@ -69,7 +69,7 @@ fn selfhost_type_reduce_build_state_push_node %impure fn SelfhostTypeReduceBuild
 //:
 //: [契約/けいやく]:
 //: - 成功時は caller が owner となる `Vec SelfhostResolvedTypeNodeId` を返します。
-//: - `v::push` 失敗時は `v::vec_push_error_vec` から回収した push error vector owner を閉じ、`StdErrorKind` を返します。
+//: - `v::push` 失敗時は `v::into_owner` から回収した push error vector owner を閉じ、`StdErrorKind` を返します。
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok(params)`: `param` だけを含む vector です。
@@ -86,7 +86,7 @@ fn selfhost_type_reduce_single_param_vec %impure fn SelfhostResolvedTypeNodeId R
                     Result::Ok next_params
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err error
         Result::Err e:
             Result::Err e
@@ -121,7 +121,7 @@ fn selfhost_type_reduce_append_inner_args_loop %impure fn Vec SelfhostResolvedTy
                             selfhost_type_reduce_append_inner_args_loop next_params state inner add idx 1 n
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err error
                 Option::None:
                     v::free params
@@ -161,7 +161,7 @@ fn append_arguments %impure fn Vec SelfhostResolvedTypeNodeId impure fn &Vec Sel
                             match v::push items id:
                                 Result::Ok next: Result::Ok next
                                 Result::Err e:
-                                    v::free v::vec_push_error_vec e
+                                    v::free v::into_owner e
                                     Result::Err SelfhostTypeReduceErrorKind::OutOfMemory
     current
 
@@ -346,7 +346,7 @@ fn selfhost_type_reduce_generic_arg_build_fail %impure fn SelfhostTypeReduceBuil
 //: [契約/けいやく]:
 //: - 成功時は `state` と push 済み `params` を `SelfhostTypeReduceGenericArgBuild` へ移します。
 //: - `v::push` が失敗した場合は、push error が返す vector owner、`state`、既存 `params` owner を閉じ、`SelfhostTypeReduceErrorKind::OutOfMemory` を返します。
-//: - push error vector cleanup は `v::vec_push_error_vec` から回収した owner に対して行います。
+//: - push error vector cleanup は `v::into_owner` から回収した owner に対して行います。
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok`: 追加後の owner payload と `next_index` です。
@@ -359,7 +359,7 @@ fn selfhost_type_reduce_generic_arg_push %impure fn SelfhostTypeReduceBuildState
         Result::Ok next_params:
             Result::Ok SelfhostTypeReduceGenericArgBuild state next_params next_index
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             selfhost_type_reduce_build_state_free state
             Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span
 

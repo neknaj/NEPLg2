@@ -371,7 +371,7 @@ fn selfhost_memo_trait_public_reexport_export_table_push_evidence_result %impure
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err push_error:
-            v::free v::vec_push_error_vec push_error
+            v::free v::into_owner push_error
             Result::Err SelfhostMemoTraitPublicReExportExportTableErrorKind::InputVectorAllocationFailed
 
 //: selfhost_memo_trait_public_reexport_export_table_push_input_result: input 1 件を evidence vector へ[追加/ついか]する
@@ -530,7 +530,7 @@ fn selfhost_memo_trait_public_reexport_export_table_stage0_push_input %impure fn
         Result::Ok next_items:
             Result::Ok next_items
         Result::Err push_error:
-            v::free v::vec_push_error_vec push_error
+            v::free v::into_owner push_error
             Result::Err SelfhostMemoTraitPublicReExportExportTableErrorKind::InputVectorAllocationFailed
 
 //: selfhost_memo_trait_public_reexport_export_table_stage0_input_vec_result: accepted path 用 input vector を[作/つく]る

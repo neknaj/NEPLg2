@@ -720,7 +720,7 @@ pub fn selfhost_private_effect_resource_graph_input_push_body %impure fn Selfhos
                             Result::Ok SelfhostPrivateEffectResourceGraphInput next_bodies places edges
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             v::free places
                             v::free edges
                             Result::Err SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed error
@@ -746,7 +746,7 @@ pub fn selfhost_private_effect_resource_graph_input_push_place %impure fn Selfho
                             Result::Ok SelfhostPrivateEffectResourceGraphInput bodies next_places edges
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             v::free bodies
                             v::free edges
                             Result::Err SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed error
@@ -772,7 +772,7 @@ pub fn selfhost_private_effect_resource_graph_input_push_edge %impure fn Selfhos
                             Result::Ok SelfhostPrivateEffectResourceGraphInput bodies places next_edges
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             v::free bodies
                             v::free places
                             Result::Err SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed error

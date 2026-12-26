@@ -168,14 +168,14 @@ fn main %impure fn void i32 \void:
                                                             let shown checks_print_report checks1
                                                             checks_exit_code shown
                                                 Result::Err _e:
-                                                    let returned %Vec SelfhostTypeId vec_push_error_vec _e
+                                                    let returned %Vec SelfhostTypeId into_owner _e
                                                     free returned
                                                     selfhost_type_arena_free selfhost_type_arena_alloc_into_arena alloc2
                                                     let checks1 checks_push checks0 Result::Err "second param push failed"
                                                     let shown checks_print_report checks1
                                                     checks_exit_code shown
                                         Result::Err _e:
-                                            let returned %Vec SelfhostTypeId vec_push_error_vec _e
+                                            let returned %Vec SelfhostTypeId into_owner _e
                                             free returned
                                             selfhost_type_arena_free selfhost_type_arena_alloc_into_arena alloc2
                                             let checks1 checks_push checks0 Result::Err "first param push failed"
@@ -275,8 +275,8 @@ fn add_one_arg_function %impure fn SelfhostTypeArena impure fn SelfhostTypeId im
                 Result::Ok params1:
                     selfhost_type_arena_add_function arena params1 result_id
                 Result::Err e:
-                    let error %StdErrorKind vec_push_error_kind &e
-                    let returned %Vec SelfhostTypeId vec_push_error_vec e
+                    let error %StdErrorKind error_kind &e
+                    let returned %Vec SelfhostTypeId into_owner e
                     free returned
                     selfhost_type_arena_free arena
                     Result::Err error
@@ -474,8 +474,8 @@ fn add_single_arg_applied %impure fn SelfhostTypeArena impure fn SelfhostNamedTy
                 Result::Ok params1:
                     selfhost_type_arena_add_applied_named arena nominal_id params1
                 Result::Err e:
-                    let error %StdErrorKind vec_push_error_kind &e
-                    let returned %Vec SelfhostTypeId vec_push_error_vec e
+                    let error %StdErrorKind error_kind &e
+                    let returned %Vec SelfhostTypeId into_owner e
                     free returned
                     selfhost_type_arena_free arena
                     Result::Err error
@@ -669,8 +669,8 @@ fn add_one_arg_function %impure fn SelfhostTypeArena impure fn SelfhostTypeId im
                 Result::Ok params1:
                     selfhost_type_arena_add_function arena params1 result_id
                 Result::Err e:
-                    let error %StdErrorKind vec_push_error_kind &e
-                    let returned %Vec SelfhostTypeId vec_push_error_vec e
+                    let error %StdErrorKind error_kind &e
+                    let returned %Vec SelfhostTypeId into_owner e
                     free returned
                     selfhost_type_arena_free arena
                     Result::Err error

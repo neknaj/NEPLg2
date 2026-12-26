@@ -54,7 +54,7 @@ function assertDiagsByValueObserverClosesOwner(name, valueType) {
 function assertDiagsPushClosesRecoveredVecOwner() {
     const ident = '([A-Za-z_][A-Za-z0-9_]*)';
     const pattern = new RegExp(
-        String.raw`fn\s+diags_push\s+<\(Diags,Diag\)\*>Diags>\s+\(ds,\s*d\):[\s\S]*?let\s+${ident}\s+<Vec<Diag>>\s+field::get\s+ds\s+"items"[\s\S]*?match\s+vec_push::push\s+\1\s+d:[\s\S]*?Result::Err\s+e:[\s\S]*?vec_cleanup::free\s+vec_push::vec_push_error_vec\s+e[\s\S]*?Diags\s+diag_empty_diag_vec`,
+        String.raw`fn\s+diags_push\s+<\(Diags,Diag\)\*>Diags>\s+\(ds,\s*d\):[\s\S]*?let\s+${ident}\s+<Vec<Diag>>\s+field::get\s+ds\s+"items"[\s\S]*?match\s+vec_push::push\s+\1\s+d:[\s\S]*?Result::Err\s+e:[\s\S]*?vec_cleanup::free\s+vec_push::into_owner\s+e[\s\S]*?Diags\s+diag_empty_diag_vec`,
     );
 
     assert.match(
@@ -122,7 +122,7 @@ assert.match(code.diags, /fn\s+diags_free\s+<\(Diags\)\*>unit>\s+\(ds\):\s+vec_c
 assertDiagsByValueObserverClosesOwner('diags_len', 'i32');
 assertDiagsByValueObserverClosesOwner('diags_has_errors', 'bool');
 assert.match(code.diags, /match\s+level:[\s\S]*DiagLevel::Error:[\s\S]*DiagLevel::Log:[\s\S]*DiagLevel::Info:[\s\S]*DiagLevel::Warn:/, 'diags_has_errors_loop must branch by exhaustive DiagLevel match arms');
-assert.match(code.diags, /fn\s+diags_one\s+<\(Diag\)\*>Diags>\s+\(d\):[\s\S]*match\s+vec_push::push\s+items0\s+d:[\s\S]*Result::Err\s+e:[\s\S]*vec_cleanup::free\s+vec_push::vec_push_error_vec\s+e[\s\S]*Diags\s+diag_empty_diag_vec/, 'diags_one must close the recovered Vec owner before converting push failure to an empty Diags sentinel');
+assert.match(code.diags, /fn\s+diags_one\s+<\(Diag\)\*>Diags>\s+\(d\):[\s\S]*match\s+vec_push::push\s+items0\s+d:[\s\S]*Result::Err\s+e:[\s\S]*vec_cleanup::free\s+vec_push::into_owner\s+e[\s\S]*Diags\s+diag_empty_diag_vec/, 'diags_one must close the recovered Vec owner before converting push failure to an empty Diags sentinel');
 assertDiagsPushClosesRecoveredVecOwner();
 
 assert.match(code.outcome, /struct\s+Outcome<\.T,\s*\.E>:[\s\S]*result\s+<Result<\.T,\s*\.E>>[\s\S]*diags\s+<Option<Diags>>/, 'Outcome must keep result and Diags as separate axes');

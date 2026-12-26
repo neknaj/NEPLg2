@@ -110,8 +110,8 @@ assert.match(ttyCode, /pub\s+fn\s+restore_mode\s+<\(TtyState\)\*>i32>\s+\(old_st
 assert.doesNotMatch(ttyCode, /\b(?:alloc_raw|dealloc_raw)\b/, 'TTY state owner allocation must not use raw i32 allocation APIs');
 assert.doesNotMatch(ttyCode, /fn\s+get_tty_state\s+<\(\)\*>i32>/, 'TTY state acquisition must not return raw i32 sentinel values');
 assert.doesNotMatch(ttyCode, /pub\s+fn\s+enter_raw_mode\s+<\(\)\*>i32>|pub\s+fn\s+restore_mode\s+<\(i32\)\*>/, 'TTY raw mode APIs must not expose raw i32 state owners');
-assert.match(ansiCode, /fn\s+set_fg_color\s+<\(AnsiColor\)\*>unit>\s+\(color\):[\s\S]*print\s+ansi_color_code\s+color/, 'set_fg_color must use typed AnsiColor conversion');
-assert.match(ansiCode, /fn\s+set_bg_color\s+<\(AnsiColor\)\*>unit>\s+\(color\):[\s\S]*print\s+ansi_background_color_code\s+color/, 'set_bg_color must use typed AnsiColor conversion');
+assert.match(ansiCode, /fn\s+set_fg_color\s+<\(AnsiColor\)\*>unit>\s+\(color\):\s+(?:print\s+ansi_color_code\s+color|ansi_color_code\s+color\s+\|>\s+print)\b/, 'set_fg_color must use typed AnsiColor conversion');
+assert.match(ansiCode, /fn\s+set_bg_color\s+<\(AnsiColor\)\*>unit>\s+\(color\):\s+(?:print\s+ansi_background_color_code\s+color|ansi_background_color_code\s+color\s+\|>\s+print)\b/, 'set_bg_color must use typed AnsiColor conversion');
 assert.match(styleCode, /fn\s+style_text\s+<\(AnsiTextStyle,str\)\*>str>\s+\(style,\s*s\):[\s\S]*ansi_text_style_code\s+style[\s\S]*ansi_reset_code/, 'style_text must use typed AnsiTextStyle conversion');
 assert.match(boxCode, /fn\s+line_box_styled\s+<\(AnsiTextStyle,str,i32\)\*>str>\s+\(style,\s*content,\s*cols\):[\s\S]*style_text\s+style\s+body/, 'line_box_styled must accept typed AnsiTextStyle instead of numeric color codes');
 assert.doesNotMatch(code, /fn\s+(?:set_fg_color|set_bg_color)\s+<\(i32\)\*>/, 'TUI color setters must not accept raw i32 ANSI color codes');
@@ -128,7 +128,7 @@ assert.match(bufferWrapCode, /fn\s+buffer_set_wrapped_text\s+<\(i32,i32,i32,i32,
 assert.match(bufferWrapCode, /fn\s+buffer_set_wrapped_text[\s\S]*buffer_set_line/, 'TUI buffer wrap module must delegate raw slot updates to storage');
 assert.match(bufferPresentCode, /fn\s+buffer_present_diff\s+<\(i32\)\*>unit>\s+\(b\):[\s\S]*move_cursor[\s\S]*print/, 'TUI buffer present module must own cursor output policy');
 assert.match(textWrapCode, /fn\s+tui_empty_str_vec\s+<\(\)->Vec<str>>\s+\(\):\s+v::vec_empty\b/, 'text_wrap_lines allocation fallback must use typed empty Vec storage');
-assert.match(textWrapCode, /fn\s+tui_push_str\s+<\(Vec<str>,str\)->TuiStrPushRes>\s+\(items,\s*item\):[\s\S]*match\s+v::push\s+items\s+item:[\s\S]*Result::Err\s+e:[\s\S]*TuiStrPushRes\s+v::vec_push_error_vec\s+e\s+false/, 'text_wrap_lines push must preserve the Vec owner and convert grow failure to ok=false');
+assert.match(textWrapCode, /fn\s+tui_push_str\s+<\(Vec<str>,str\)\*>TuiStrPushRes>\s+\(items,\s*item\):[\s\S]*match\s+v::push\s+items\s+item:[\s\S]*Result::Err\s+e:[\s\S]*TuiStrPushRes\s+v::into_owner\s+e\s+false/, 'text_wrap_lines push must preserve the Vec owner and convert grow failure to ok=false');
 assert.match(textWrapCode, /fn\s+text_wrap_lines\s+<\(str,i32\)\*>Vec<str>>\s+\(text,\s*cols\):[\s\S]*let\s+initial\s+<Result<Vec<str>,StdErrorKind>>\s+v::new[\s\S]*match\s+initial:[\s\S]*Result::Err\s+_e:[\s\S]*set\s+failed\s+true/, 'text_wrap_lines must handle Vec allocation failure');
 assert.match(textWrapCode, /while\s+and\s+lt\s+i\s+n\s+not\s+failed:/, 'text_wrap_lines must stop scanning after line accumulation failure');
 assert.match(textWrapCode, /let\s+pushed_tail\s+<TuiStrPushRes>\s+tui_push_str\s+out\s+tail/, 'text_wrap_lines tail accumulation must go through checked push');

@@ -1193,7 +1193,7 @@ fn selfhost_memo_trait_neplproof_index_validation_record_push %impure fn Vec Sel
             Result::Ok next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_memo_trait_neplproof_index_validation_index_push: stage0 index vector へ entry を[追加/ついか]する
@@ -1206,7 +1206,7 @@ fn selfhost_memo_trait_neplproof_index_validation_index_push %impure fn Vec Self
             Result::Ok next_indexes
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_memo_trait_neplproof_index_validation_stage0_records_two: 2 record の stage0 vector を[作/つく]る

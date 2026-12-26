@@ -217,7 +217,7 @@ assertOrdered(
         "Result::Err SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder",
         "Result::Err e:",
         "let error %StdErrorKind field::get e \"error\"",
-        "v::free v::vec_push_error_vec e",
+        "v::free v::into_owner e",
         "Result::Err SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed error",
     ],
     "proof table push must reject placeholder module origins and recover Vec owners on push failure",

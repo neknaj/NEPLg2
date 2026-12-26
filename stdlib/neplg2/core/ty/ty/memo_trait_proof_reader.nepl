@@ -621,7 +621,7 @@ fn selfhost_memo_trait_neplproof_reader_record_word_push %impure fn Vec i32 impu
             Result::Ok out
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitNeplProofReaderErrorKind::RecordPushInvalid error
 
 //: selfhost_memo_trait_neplproof_reader_record_words_loop: 1 record の fixed-width word を[線形/せんけい]に[読/よ]む
@@ -786,7 +786,7 @@ fn selfhost_memo_trait_neplproof_reader_record_push %impure fn Vec SelfhostMemoT
             Result::Ok next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitNeplProofReaderErrorKind::RecordPushInvalid error
 
 //: selfhost_memo_trait_neplproof_reader_records_loop: record table を先頭から順に[読/よ]む
@@ -878,7 +878,7 @@ fn selfhost_memo_trait_neplproof_reader_index_word_push %impure fn Vec i32 impur
             Result::Ok out
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitNeplProofReaderErrorKind::IndexPushInvalid error
 
 //: selfhost_memo_trait_neplproof_reader_index_words_loop: 1 index entry の fixed-width word を[線形/せんけい]に[読/よ]む
@@ -945,7 +945,7 @@ fn selfhost_memo_trait_neplproof_reader_index_push %impure fn Vec SelfhostMemoTr
             Result::Ok next_indexes
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitNeplProofReaderErrorKind::IndexPushInvalid error
 
 //: selfhost_memo_trait_neplproof_reader_indexes_loop: serialized index table を先頭から順に[読/よ]む

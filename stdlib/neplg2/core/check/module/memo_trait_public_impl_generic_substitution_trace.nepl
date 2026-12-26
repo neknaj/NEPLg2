@@ -228,7 +228,7 @@ pub fn selfhost_memo_trait_public_impl_generic_substitution_trace_table_push %im
             Result::Ok SelfhostMemoTraitPublicImplGenericSubstitutionTraceTable next_records
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err SelfhostMemoTraitPublicImplGenericSubstitutionTraceErrorKind::TracePushFailed error
 
 //: selfhost_memo_trait_public_impl_generic_substitution_trace_schema_version: trace evidence schema version
@@ -729,11 +729,11 @@ fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_build_ident
                             selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_build_identity_finish entries2 fingerprint_hash0 mode
                         Result::Err e:
                             let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
+                            v::free v::into_owner e
                             Result::Err SelfhostMemoTraitPublicImplGenericSubstitutionTraceErrorKind::TracePushFailed error
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     Result::Err SelfhostMemoTraitPublicImplGenericSubstitutionTraceErrorKind::TracePushFailed error
         Result::Err e:
             Result::Err SelfhostMemoTraitPublicImplGenericSubstitutionTraceErrorKind::TraceTableAllocFailed e

@@ -110,10 +110,10 @@ for (const relPath of walkNeplFiles(collectionsRoot)) {
             const generics = parseGenericParameters(signature?.afterName ?? '');
             const typeSignature = parseTypeSignature(signature?.afterName ?? '');
             if (signature && generics.length > 0 && isOwnerReturningErrorAccessor(typeSignature)) {
-                ownerAccessorInspected.push(`${relPath}:${signature.name}`);
+                ownerAccessorInspected.push(recoverySignature(relPath, signature.name, typeSignature));
                 const ownerPreservingErrorRecovery = classifyOwnerPreservingErrorRecovery(signature.name, typeSignature);
                 if (ownerPreservingErrorRecovery) {
-                    ownerPreservingErrorRecoveryInspected.push(`${relPath}:${signature.name}`);
+                    ownerPreservingErrorRecoveryInspected.push(recoverySignature(relPath, signature.name, typeSignature));
                 }
                 const missingCopy = generics.filter((generic) => !/\bCopy\b/.test(generic.bound ?? ''));
                 if (missingCopy.length > 0 && !ownerPreservingErrorRecovery) {
@@ -173,8 +173,8 @@ for (const relPath of walkNeplFiles(collectionsRoot)) {
             }
             if (ownerSurfaceCopyRequirement && ownerSurfaceCopyRequirement.size > 0) {
                 const ownerPreservingErrorRecovery = classifyOwnerPreservingErrorRecovery(signature.name, typeSignature);
-                if (ownerPreservingErrorRecovery && !ownerPreservingErrorRecoveryInspected.includes(`${relPath}:${signature.name}`)) {
-                    ownerPreservingErrorRecoveryInspected.push(`${relPath}:${signature.name}`);
+                if (ownerPreservingErrorRecovery && !ownerPreservingErrorRecoveryInspected.includes(recoverySignature(relPath, signature.name, typeSignature))) {
+                    ownerPreservingErrorRecoveryInspected.push(recoverySignature(relPath, signature.name, typeSignature));
                 }
                 const ownerPreservingPopRecovery = classifyOwnerPreservingPopRecovery(signature.name, typeSignature);
                 if (ownerPreservingPopRecovery && !ownerPreservingPopRecoveryInspected.includes(`${relPath}:${signature.name}`)) {
@@ -332,34 +332,35 @@ assert.ok(
 );
 
 assert.ok(
-    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/push.nepl:vec_push_error_rejected'),
+    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/push.nepl:into_rejected(VecPushError)'),
     'collection owner accessor policy must allow Vec.push rejected owner recovery only when the accessor returns the Vec and rejected item together',
 );
 assert.ok(
-    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/push.nepl:vec_push_rejected_with'),
+    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/push.nepl:with_rejected(VecPushRejected)'),
     'collection owner accessor policy must allow Vec.push rejected payload elimination only when Vec and rejected item are passed to the same callback',
 );
 assert.ok(
-    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/replace.nepl:vec_replace_error_rejected'),
+    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/replace.nepl:into_rejected(VecReplaceError)'),
     'collection owner accessor policy must allow Vec.replace_drop_old rejected owner recovery only when the accessor returns the Vec and rejected item together',
 );
 assert.ok(
-    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/replace.nepl:vec_replace_rejected_with'),
+    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/replace.nepl:with_rejected(VecReplaceRejected)'),
     'collection owner accessor policy must allow Vec.replace_drop_old rejected payload elimination only when Vec and rejected item are passed to the same callback',
 );
 assert.ok(
-    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/types.nepl:vec_transform_error_with'),
+    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/types.nepl:with_error(VecTransformError)'),
     'collection owner accessor policy must allow Vec transform error elimination only when Vec owner and error kind are passed to the same callback',
 );
 assert.ok(
-    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/types.nepl:vec_sort_error_with'),
+    ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/types.nepl:with_error(VecSortError)'),
     'collection owner accessor policy must allow Vec sort error elimination only when Vec owner and error kind are passed to the same callback',
 );
 
 for (const expected of [
-    'stdlib/alloc/collections/vec/mutation/push.nepl:vec_push_error_vec',
-    'stdlib/alloc/collections/vec/types.nepl:vec_transform_error_vec',
-    'stdlib/alloc/collections/vec/types.nepl:vec_sort_error_vec',
+    'stdlib/alloc/collections/vec/mutation/push.nepl:into_owner(VecPushError)',
+    'stdlib/alloc/collections/vec/mutation/replace.nepl:into_owner(VecReplaceError)',
+    'stdlib/alloc/collections/vec/types.nepl:into_owner(VecTransformError)',
+    'stdlib/alloc/collections/vec/types.nepl:into_owner(VecSortError)',
     'stdlib/alloc/collections/stack/types.nepl:stack_push_error_stack',
     'stdlib/alloc/collections/queue/types.nepl:queue_push_error_queue',
     'stdlib/alloc/collections/deque/types.nepl:deque_push_error_deque',
@@ -685,40 +686,29 @@ function isOwnerReturningPopAccessor(name, typeSignature) {
         && /<\./.test(functionType.returnType);
 }
 
+function recoverySignature(path, name, typeSignature) {
+    const input = parseFunctionType(typeSignature)?.parameters[0]?.trim().split('<')[0];
+    return `${path}:${name}(${input})`;
+}
+
 function classifyOwnerPreservingErrorRecovery(name, typeSignature) {
     if (!typeSignature) {
         return null;
     }
-    if (name === 'vec_transform_error_with') {
-        return classifyOwnerPreservingVecTransformErrorEliminator(typeSignature);
+    if (name === 'with_error') {
+        return classifyOwnerPreservingVecErrorEliminator(typeSignature);
     }
-    if (name === 'vec_sort_error_with') {
-        return classifyOwnerPreservingVecSortErrorEliminator(typeSignature);
-    }
-    if (/_rejected_with$/.test(name)) {
+    if (name === 'with_rejected') {
         return classifyOwnerPreservingRejectedEliminator(typeSignature);
     }
-    if (!/_error_rejected$/.test(name)) {
+    if (name !== 'into_rejected') {
         return null;
     }
-
-    const functionType = parseUnaryFunctionType(typeSignature);
-    if (!functionType) {
+    const type = parseUnaryFunctionType(typeSignature);
+    const error = type?.parameter.trim().match(/^Vec(Push|Replace)Error<\.(\w+)>$/);
+    if (!error || !sameTypeText(type.returnType, `Vec${error[1]}Rejected<.${error[2]}>`)) {
         return null;
     }
-
-    const parameter = functionType.parameter.trim();
-    const returnType = functionType.returnType.trim();
-    if (parameter.startsWith('&')) {
-        return null;
-    }
-    if (!/\b[A-Za-z_][A-Za-z0-9_]*Error<\./.test(parameter)) {
-        return null;
-    }
-    if (!/\b[A-Za-z_][A-Za-z0-9_]*Rejected<\./.test(returnType)) {
-        return null;
-    }
-
     return { kind: 'owner-preserving-error-recovery' };
 }
 
@@ -729,7 +719,7 @@ function classifyOwnerPreservingRejectedEliminator(typeSignature) {
     }
 
     const rejected = functionType.parameters[0].trim();
-    const rejectedMatch = rejected.match(/^[A-Za-z_][A-Za-z0-9_]*Rejected<\.(\w+)>$/);
+    const rejectedMatch = rejected.match(/^Vec(?:Push|Replace)Rejected<\.(\w+)>$/);
     if (!rejectedMatch) {
         return null;
     }
@@ -744,14 +734,14 @@ function classifyOwnerPreservingRejectedEliminator(typeSignature) {
     return { kind: 'owner-preserving-rejected-eliminator' };
 }
 
-function classifyOwnerPreservingVecTransformErrorEliminator(typeSignature) {
+function classifyOwnerPreservingVecErrorEliminator(typeSignature) {
     const functionType = parseFunctionType(typeSignature);
     if (!functionType || functionType.parameters.length !== 2) {
         return null;
     }
 
     const errorPayload = functionType.parameters[0].trim();
-    const errorMatch = errorPayload.match(/^VecTransformError<\.(\w+)>$/);
+    const errorMatch = errorPayload.match(/^Vec(?:Transform|Sort)Error<\.(\w+)>$/);
     if (!errorMatch) {
         return null;
     }
@@ -763,29 +753,7 @@ function classifyOwnerPreservingVecTransformErrorEliminator(typeSignature) {
         return null;
     }
 
-    return { kind: 'owner-preserving-transform-error-eliminator' };
-}
-
-function classifyOwnerPreservingVecSortErrorEliminator(typeSignature) {
-    const functionType = parseFunctionType(typeSignature);
-    if (!functionType || functionType.parameters.length !== 2) {
-        return null;
-    }
-
-    const errorPayload = functionType.parameters[0].trim();
-    const errorMatch = errorPayload.match(/^VecSortError<\.(\w+)>$/);
-    if (!errorMatch) {
-        return null;
-    }
-
-    const genericName = errorMatch[1];
-    const callback = functionType.parameters[1].replace(/\s+/g, '');
-    const returnType = functionType.returnType.replace(/\s+/g, '');
-    if (callback !== `(Vec<.${genericName}>,StdErrorKind)*>${returnType}`) {
-        return null;
-    }
-
-    return { kind: 'owner-preserving-sort-error-eliminator' };
+    return { kind: 'owner-preserving-vec-error-eliminator' };
 }
 
 function classifyOwnerPreservingPopRecovery(name, typeSignature) {

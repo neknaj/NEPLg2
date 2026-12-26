@@ -496,7 +496,7 @@ fn selfhost_trait_body_method_segment_push %impure fn Vec SelfhostTraitBodyMetho
         Result::Ok next_out:
             Result::Ok next_out
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             Result::Err selfhost_trait_body_method_segment_error_new SelfhostTraitBodyMethodSegmentErrorKind::OutOfMemory source_span_empty_unchecked 0 0
 
 //: selfhost_trait_body_method_segment_from_method_line_result: method header line から segment と次 index を[作/つく]る
@@ -654,8 +654,8 @@ fn selfhost_trait_body_method_segment_stage0_push %impure fn Vec SelfhostToken i
         Result::Ok next_tokens:
             Result::Ok next_tokens
         Result::Err e:
-            let error %StdErrorKind v::vec_push_error_kind &e
-            v::free v::vec_push_error_vec e
+            let error %StdErrorKind v::error_kind &e
+            v::free v::into_owner e
             Result::Err error
 
 //: selfhost_trait_body_method_segment_stage0_fixture_kind: accepted fixture の token kind を[返/かえ]す

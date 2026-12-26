@@ -23,8 +23,8 @@ pub fn push_diagnostic %impure fn SelfhostDiagnostics impure fn SelfhostDiagnost
         Result::Ok items:
             Result::Ok SelfhostDiagnostics items
         Result::Err e:
-            let kind v::vec_push_error_kind &e
-            v::free v::vec_push_error_vec e
+            let kind v::error_kind &e
+            v::free v::into_owner e
             Result::Err kind
 
 //: [診断/しんだん][列/れつ]を[借用/しゃくよう]し、[全件数/ぜんけんすう]を O(1) で[返/かえ]す。

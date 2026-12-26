@@ -247,7 +247,7 @@ pub fn selfhost_module_graph_push %impure fn SelfhostModuleGraph impure fn Selfh
         Result::Ok next_nodes:
             Result::Ok SelfhostModuleGraph next_nodes graph.edges
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             v::free graph.edges
             Result::Err selfhost_module_graph_oom_diag span
 
@@ -257,7 +257,7 @@ pub fn selfhost_module_graph_push %impure fn SelfhostModuleGraph impure fn Selfh
         Result::Ok next_edges:
             Result::Ok SelfhostModuleGraph graph.nodes next_edges
         Result::Err e:
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             v::free graph.nodes
             Result::Err selfhost_module_graph_oom_diag span
 

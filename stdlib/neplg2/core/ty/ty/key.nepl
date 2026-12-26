@@ -314,7 +314,7 @@ fn selfhost_canonical_type_key_push_node %impure fn SelfhostCanonicalTypeKeyAren
             Result::Ok selfhost_canonical_type_key_arena_alloc_new next_arena key_id
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             v::free args
             Result::Err selfhost_canonical_type_key_project_error_from_std error source_type_id
 
@@ -334,7 +334,7 @@ fn selfhost_canonical_type_key_fill_args %impure fn SelfhostCanonicalTypeKeyAren
                     selfhost_canonical_type_key_fill_args next arg sub remaining 1
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
-                    v::free v::vec_push_error_vec e
+                    v::free v::into_owner e
                     v::free nodes
                     Result::Err error
 
@@ -567,7 +567,7 @@ fn selfhost_canonical_type_key_copy_push_node %impure fn SelfhostCanonicalTypeKe
             Result::Ok selfhost_canonical_type_key_arena_alloc_new next_arena key_id
         Result::Err e:
             let error %StdErrorKind field::get e "error"
-            v::free v::vec_push_error_vec e
+            v::free v::into_owner e
             v::free args
             Result::Err selfhost_canonical_type_key_copy_error_from_std error
 
