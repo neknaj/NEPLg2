@@ -313,3 +313,108 @@ fn releasing_the_selected_address_does_not_release_the_other_input() {
         if place.root == PlaceRoot::Local("p".into()))
     ));
 }
+
+// ビルダーをそのまま返す経路と、追記の結果を返す経路が合流する。
+// 追記に失敗した場合、呼び出し先が入力を解放する。
+const FORWARD_RESULT: &str = r#"#entry main
+#target core
+#import "alloc/string/builder" as *
+#import "core/field" as *
+#import "core/result" as *
+
+struct PendingText:
+    out %StringBuilder
+
+fn forward %fn StringBuilder Result StringBuilder str \out:
+    sb_append_result out ","
+
+fn separate %fn StringBuilder fn bool Result StringBuilder str \out\first:
+    if first (Result::Ok out) (forward out)
+
+fn update %fn PendingText fn bool Result PendingText str \pending\first:
+    match separate (get pending "out") first:
+        Result::Err e:
+            Result::Err e
+        Result::Ok next:
+            Result::Ok PendingText next
+
+fn main %fn bool i32 \first:
+    let pending PendingText (unwrap_ok string_builder_new_result)
+    match update pending first:
+        Result::Err _:
+            1
+        Result::Ok updated:
+            string_builder_free get updated "out"
+            0
+"#;
+
+#[test]
+fn forwarding_a_call_and_returning_an_owner_have_distinct_exit_obligations() {
+    let branch = "    if first (Result::Ok out) (forward out)";
+    for path in [
+        branch,
+        "    if first (forward out) (Result::Ok out)",
+        "    match first:\n        true:\n            let result forward out\n            result\n        _:\n            Result::Ok out",
+    ] {
+        compile_resource_source_with_target(
+            &FORWARD_RESULT.replace(branch, path),
+            CompileTarget::Wasm,
+        )
+        .expect("the caller releases the owner on success and the callee on error");
+    }
+}
+
+#[test]
+fn forwarding_a_call_still_requires_releasing_only_the_returned_owner() {
+    let release = "            string_builder_free get updated \"out\"\n";
+    assert_compile_resource_source_reports_code(
+        &FORWARD_RESULT.replace(release, ""),
+        CompileTarget::Wasm,
+        "resource.owner.maybe_leak",
+    );
+    assert_compile_resource_source_reports_code(
+        &FORWARD_RESULT.replace(
+            release,
+            &format!("{release}            string_builder_free get pending \"out\"\n"),
+        ),
+        CompileTarget::Wasm,
+        "resource.cell.moved",
+    );
+}
+
+const LOCAL_ALLOCATION: &str = r#"#entry main
+#target core
+#import "alloc/string/builder" as *
+#import "core/field" as *
+#import "core/result" as *
+
+struct PendingText:
+    out %StringBuilder
+
+fn wrap %fn Result StringBuilder str Result PendingText str \r:
+    match r:
+        Result::Ok b:
+            Result::Ok PendingText b
+        Result::Err e:
+            Result::Err e
+
+fn create %fn void Result PendingText str \void:
+    string_builder_new_result |> wrap
+
+fn main %fn void i32 \void:
+    let text create |> unwrap_ok
+"#;
+
+#[test]
+fn a_local_allocation_returned_through_a_result_adapter_stays_owned() {
+    assert_compile_resource_source_reports_code(
+        &format!("{LOCAL_ALLOCATION}    0\n"),
+        CompileTarget::Wasm,
+        "resource.owner.leak",
+    );
+    compile_resource_source_with_target(
+        &format!("{LOCAL_ALLOCATION}    string_builder_free get text \"out\"\n    0\n"),
+        CompileTarget::Wasm,
+    )
+    .expect("the adapter transfers its successful allocation to the caller");
+}

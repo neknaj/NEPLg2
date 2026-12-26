@@ -11,7 +11,6 @@ use super::owner_check::ResourceOwnerCheckEngine;
 use super::owner_control::{OwnerMatchEngineEffectAccumulator, OwnerMatchPathState};
 use super::owner_raw_view::RawAddressViewTable;
 use super::owner_state::OwnerTable;
-use super::owner_summary_consumed::consumed_owner_parameters;
 use super::owner_summary_host_size_return::record_host_size_returns;
 use super::owner_summary_record::{OwnerParameterConditionSource, OwnerParameterStorageSource};
 use super::owner_summary_type_size_return::record_type_size_returns;
@@ -22,8 +21,7 @@ use super::owner_summary_variant_construct::construct_variant_for_value;
 use super::owner_summary_variant_path_conditions::record_owner_variant_path_condition;
 use super::owner_summary_variant_payload_conditions::OwnerVariantPayloadConditionAccumulator;
 use super::owner_summary_variant_profile::{OwnerVariantProfilePhase, OwnerVariantReturnProfile};
-use super::owner_summary_variant_return::record_variant_projection_returns;
-use super::owner_summary_variant_return_sources::returned_owner_returns_for_value;
+use super::owner_summary_variant_terminal::{record_path_owner_effects, return_variants};
 use super::owner_variant::PendingVariantOwnerEffects;
 use super::raw_realloc::PendingRawReallocs;
 use super::report::ResourceOwnerCheckDeferred;
@@ -668,6 +666,47 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
         profile.finish_sequential_replay(replay_timer, op, return_value, depth);
     }
     let terminal_timer = profile.start();
+    // 呼び出しの結果をそのまま返す経路では、呼び出し先で常に消費される引数は
+    // 既に移動済みで、遅延中の variant 別の操作には残っていない。
+    // 別の経路が同じ引数を返すときに備え、合流前の状態から消費を記録する。
+    if depth > 0
+        && !parameter_storage_sources.is_empty()
+        && !variant_owner_effects.has_result_effects(return_value)
+        && !ops.iter().any(|op| matches!(
+            op,
+            ResourceOp::Branch { output, .. } | ResourceOp::Match { output, .. }
+                if output == return_value
+        ))
+    {
+        for entry in return_variants(engine.types, return_value.ty) {
+            if variant_owner_effects.variant_is_unreachable(return_value, &entry.name) {
+                continue;
+            }
+            record_owner_variant_path_condition(
+                condition_out,
+                &variant_owner_effects,
+                parameter_condition_sources,
+                &entry.name,
+                &raw_aliases,
+                &raw_aliases,
+                None,
+                None,
+            );
+            record_path_owner_effects(
+                index_out,
+                source_out,
+                extent_out,
+                return_out,
+                &engine,
+                &owners,
+                &raw_aliases,
+                return_value,
+                &entry.name,
+                parameter_storage_sources,
+                parameter_condition_sources,
+            );
+        }
+    }
     variant_owner_effects.collect_result_owner_effect_summaries(
         &engine,
         &owners,
@@ -901,70 +940,19 @@ fn collect_variant_consumed_owner_parameters_from_path(
     record_host_size_returns(host_size_out, &path_raw_aliases, path_value);
     record_type_size_returns(type_size_out, &path_raw_aliases, path_value);
 
-    let (projection_returns, returned_sources) = returned_owner_returns_for_value(
+    record_path_owner_effects(
+        index_out,
+        source_out,
+        extent_out,
+        return_out,
+        &path_engine,
         &path_owners,
         &path_raw_aliases,
         path_value,
-        parameter_storage_sources,
-        parameter_condition_sources,
-    );
-    let ambiguous_return_sources = record_variant_projection_returns(
-        return_out,
-        path_engine.types,
-        path_value.ty,
         &constructed_variant.variant,
-        &projection_returns,
-        parameter_storage_sources,
-    );
-    let (indices, sources) =
-        consumed_owner_parameters(&path_owners, parameter_storage_sources, &returned_sources);
-    let extent_requirements = super::owner_extent::summarize_consumed_extent_requirements(
-        &path_raw_aliases,
         parameter_storage_sources,
         parameter_condition_sources,
-        &path_engine.owner_extent_requirements,
-        &indices,
-        &sources,
     );
-    let variant = super::variant_name::normalize_variant_name(&constructed_variant.variant);
-    for parameter_index in indices {
-        push_unique_variant_parameter_index(
-            index_out,
-            OwnerVariantParameterIndex {
-                variant: variant.clone(),
-                parameter_index,
-            },
-        );
-    }
-    for source in sources {
-        push_unique_variant_projection_source(
-            source_out,
-            OwnerVariantProjectionSource {
-                variant: variant.clone(),
-                source,
-            },
-        );
-    }
-    for source in ambiguous_return_sources {
-        push_unique_variant_projection_source(
-            source_out,
-            OwnerVariantProjectionSource {
-                variant: variant.clone(),
-                source,
-            },
-        );
-    }
-    for requirement in extent_requirements {
-        push_or_merge_variant_extent_requirement(
-            extent_out,
-            OwnerVariantConsumedExtentRequirement {
-                variant: variant.clone(),
-                owner: requirement.owner,
-                extent: requirement.extent,
-                operation: requirement.operation,
-            },
-        );
-    }
     profile.finish(terminal_timer, OwnerVariantProfilePhase::Terminal);
     let mut result = OwnerVariantTraversalResult {
         state: OwnerMatchPathState {
@@ -1009,42 +997,6 @@ fn collect_variant_consumed_owner_parameters_from_path(
         result.merge_eligible = false;
     }
     result
-}
-
-fn push_unique_variant_parameter_index(
-    out: &mut Vec<OwnerVariantParameterIndex>,
-    entry: OwnerVariantParameterIndex,
-) {
-    if !out.iter().any(|existing| existing == &entry) {
-        out.push(entry);
-    }
-}
-
-fn push_unique_variant_projection_source(
-    out: &mut Vec<OwnerVariantProjectionSource>,
-    entry: OwnerVariantProjectionSource,
-) {
-    if !out.iter().any(|existing| existing == &entry) {
-        out.push(entry);
-    }
-}
-
-fn push_or_merge_variant_extent_requirement(
-    out: &mut Vec<OwnerVariantConsumedExtentRequirement>,
-    entry: OwnerVariantConsumedExtentRequirement,
-) {
-    if let Some(existing) = out.iter_mut().find(|existing| {
-        existing.variant == entry.variant
-            && existing.owner == entry.owner
-            && existing.operation == entry.operation
-    }) {
-        existing.extent = super::owner_extent::merge_owner_extent_summaries(
-            existing.extent.clone(),
-            entry.extent,
-        );
-        return;
-    }
-    out.push(entry);
 }
 
 #[cfg(test)]

@@ -32,7 +32,7 @@ use super::place_utils::{
 use super::report::ResourceOwnerOperation;
 use super::storage_origin::StorageOriginTable;
 use super::summary::{
-    OwnerExtentSummary, OwnerProjectionReturnOwner, OwnerProjectionSource,
+    OwnerProjectionReturnOwner, OwnerProjectionSource,
     OwnerReturnSummary, OwnerVariantCondition, OwnerVariantConsumedExtentRequirement,
     OwnerVariantParameterIndex, OwnerVariantProjectionReturn, OwnerVariantProjectionSource,
 };
@@ -662,7 +662,7 @@ impl PendingVariantOwnerEffects {
         _engine: &ResourceOwnerCheckEngine<'_>,
         owners: &OwnerTable,
         raw_aliases: &RawCellAddressAliases,
-        _raw_views: &RawAddressViewTable,
+        raw_views: &RawAddressViewTable,
         result: &Place,
         parameter_storage_sources: &[OwnerParameterStorageSource],
         parameter_condition_sources: &[OwnerParameterConditionSource],
@@ -716,25 +716,63 @@ impl PendingVariantOwnerEffects {
         }
         for entry in self.returns.iter().filter(|entry| entry.result == *result) {
             match &entry.source {
-                PendingVariantOwnerReturnSource::Parameter { .. } => {
+                PendingVariantOwnerReturnSource::Parameter {
+                    returned_extent,
+                    extent_requirement,
+                    ..
+                } => {
                     let Some(source) = pending_return_source(entry, raw_aliases) else {
                         continue;
                     };
-                    for parameter_source in owner_projection_sources_for_place(
+                    let parameters = owner_projection_sources_for_place(
                         owners,
                         raw_aliases,
                         &source,
                         parameter_storage_sources,
-                    ) {
+                    );
+                    // 呼び出し先の仮引数が指す領域を、この関数の中で確保した場合がある。
+                    // 引数由来の候補がなくても、所有している領域を戻り値へ引き継ぐ。
+                    if parameters.is_empty() {
+                        let resolved = resolve_owner_alias_place(owners, raw_aliases, &source);
+                        let Some(OwnerState::Live { storage, extent }) = owners.state(&resolved)
+                        else {
+                            continue;
+                        };
+                        if owners.storage_ids.choices(storage).is_some()
+                            || raw_views.contains_non_owning(&resolved)
+                            || raw_views.contains_non_owning_projection(&resolved)
+                        {
+                            continue;
+                        }
+                        let extent = match returned_extent {
+                            super::model::OwnerStorageExtent::Unknown => &extent,
+                            known => known,
+                        };
+                        push_unique_variant_projection_return(
+                            return_out,
+                            OwnerVariantProjectionReturn {
+                                variant: normalize_variant_name(&entry.variant),
+                                suffix: entry.target_suffix.clone(),
+                                ty: entry.target_ty,
+                                source_condition: None,
+                                owner: OwnerProjectionReturnOwner::Fresh {
+                                    extent: summarize_owner_storage_extent_for_owner(
+                                        raw_aliases,
+                                        parameter_condition_sources,
+                                        &resolved,
+                                        extent,
+                                    ),
+                                },
+                            },
+                        );
+                        continue;
+                    }
+                    for parameter_source in parameters {
                         let source_condition =
                             super::owner_variant_utils::source_condition_for_projection_source(
                                 &parameter_source,
                             );
-                        if let PendingVariantOwnerReturnSource::Parameter {
-                            extent_requirement: Some(requirement),
-                            ..
-                        } = &entry.source
-                        {
+                        if let Some(requirement) = extent_requirement {
                             push_or_merge_variant_extent_requirement(
                                 extent_out,
                                 OwnerVariantConsumedExtentRequirement {
@@ -758,24 +796,12 @@ impl PendingVariantOwnerEffects {
                                 ty: entry.target_ty,
                                 source_condition,
                                 owner: OwnerProjectionReturnOwner::Parameter {
-                                    returned_extent: match &entry.source {
-                                        PendingVariantOwnerReturnSource::Parameter {
-                                            returned_extent,
-                                            ..
-                                        } => summarize_owner_storage_extent_for_owner(
-                                            raw_aliases,
-                                            parameter_condition_sources,
-                                            &source,
-                                            returned_extent,
-                                        ),
-                                        PendingVariantOwnerReturnSource::Fresh { .. }
-                                        | PendingVariantOwnerReturnSource::UnknownSource {
-                                            ..
-                                        }
-                                        | PendingVariantOwnerReturnSource::Maybe => {
-                                            OwnerExtentSummary::Unknown
-                                        }
-                                    },
+                                    returned_extent: summarize_owner_storage_extent_for_owner(
+                                        raw_aliases,
+                                        parameter_condition_sources,
+                                        &source,
+                                        returned_extent,
+                                    ),
                                     source: parameter_source,
                                 },
                             },

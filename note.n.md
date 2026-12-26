@@ -169887,3 +169887,9 @@ Rust の単体テスト 1,003 件、Resource IR 統合テスト 537 件が通過
 - [C05](doc/neplg2/implementation_progress.md) の `alloc/diag/diag` から `std/stdio` の条件付き読み込みを除いた。`plan.md` の永続的な `str` で結果を返す。`Diag` と `Diags` の文字列化は `core` と `alloc` のみで完結する。`plan.md` に診断関数の配置の規定はない。
 - `diag_print`、`diag_println`、`diags_print`、`diags_println` を使う場合は `std/diag` を読み込む。末尾の改行、診断順、値で渡した `Diags` の解放を維持した。出力の成否を扱う場合は、整形した文字列を `std/io/write` の `write_all` に渡す。
 - ホスト関数のない Wasm と標準出力を接続した Wasm で日本語、位置、補足、修正案、入力元を含む 2 件の診断を同じ期待値と照合した。診断の文書テスト 15 件、依存先と文書の検査 9 件、TypeScript の型検査が通過した。`trunk build` 後のエディタ検査の JSON は成功 13 件、失敗 0 件だった。
+
+## 2026-12-26　関数をまたいで返すビルダーの所有権
+
+- [戻り値と所有権の経路](doc/neplg2/resource_return_aliases.md)に、追記した結果をそのまま返す関数と、成功値を別の構造体に包んで返す関数を加えた。追記失敗時の解放済みの入力と、成功時に呼び出し側へ渡した領域を区別する。`plan.md` に従い、所有者を一度だけ使い切る規則を保つ。構文の変更はない。
+- Resource IR は、戻り値の選択肢ごとに消費した引数を分岐の合流前に記録する。関数内で得た所有者を別の関数が返す場合は、入力が指す領域の状態も使う。複数の所有者の候補を持つ領域や非所有の参照は新規確保と判定しない。
+- [回帰テスト](nepl-core/tests/resource_ir/owner_discard.rs)で分岐の順序、`match`、一時変数を介した返却、解放漏れ、移動後の再使用を検査した。Rust の単体テスト 1,007 件と Resource IR の 541 件、`trunk build` 後のエディタ検査 13 件が通過した。エディタ検査は JSON の失敗数が 0 であることを確認した。

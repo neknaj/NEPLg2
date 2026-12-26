@@ -63,3 +63,19 @@
 `TypeId` は各 `TypeCtx` の内部で型を識別する。Rust から [lower_hir_module](../../nepl-core/src/resource/lower.rs) と [compare_hir_resource_lowering_typed](../../nepl-core/src/resource/coverage.rs) を呼び出す際には、対象の HIR を生成した `TypeCtx` を両方に渡す。新しい `TypeCtx` を内部で生成していた `lower_hir_module_skeleton` と `compare_hir_resource_lowering` は廃止した。
 
 `CollectionSlotTransformRange` は入力と出力を合わせて 1 回の操作として数える。入力の保存先と初期化済み要素数、出力の保存先と初期化済み要素数は個別に照合する。[resource_ir_transform_coverage_counts_one_operation_and_checks_both_ranges](../../nepl-core/tests/resource_ir.rs) は、操作の欠落と重複に加え、四つの参照先をそれぞれ失った場合を検査する。
+
+## 呼び出しの結果を別の関数から返す
+
+ビルダーに区切りを追加する関数を例に取る。最初の要素なら入力をそのまま `Ok` に包む。二つ目以降なら追記関数の `Result` をそのまま返す。追記関数は成功時に更新したビルダーを返し、失敗時に入力の領域を解放する。
+
+| 経路 | 戻り値 | 呼び出し側の責任 |
+| --- | --- | --- |
+| 最初の要素 | `Ok` | 元の領域を引き継いだ値を使い切る |
+| 追記に成功 | `Ok` | 返された領域を使い切る。再確保でアドレスが変わることがある |
+| 追記に失敗 | `Err` | エラーを処理する。入力の領域は解放済みである |
+
+[経路別の要約](../../nepl-core/src/resource/owner_summary_variant_terminal.rs)は、入力が消費済みであることを、合流前の各経路で記録する。呼び出し先がすべての経路で入力を消費する場合、検査器はその場で移動を記録する。呼び出し元がこの結果をそのまま返す分岐でも、移動済みという情報を戻り値の各選択肢に対応させる。列挙型の選択肢は型検査で確定した型から取得する。
+
+もう一つの例は、関数内で確保した値を別の関数に渡し、`Ok` の中身を構造体で包み直す処理である。移動元が外側の関数の引数に対応しないときも、[所有権の検査](../../nepl-core/src/resource/owner_variant.rs)は現在の領域が生きているかを調べる。非所有の参照や複数の候補から選んだ領域を、新規に確保した領域とみなさない。
+
+[回帰テスト](../../nepl-core/tests/resource_ir/owner_discard.rs)では、分岐の順序や記法、関数の段数を変えた。呼び出し側で成功値だけを解放すると通り、返された領域を捨てると解放漏れ、入力を再使用すると移動後の使用と診断される。
