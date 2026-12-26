@@ -48,7 +48,7 @@ impl TextReader for Source:
 
 impl ByteReader for Source:
     fn read %impure fn Source Result ByteBuf StdErrorKind \_:
-        io_bytebuf_from_str_result "BC"
+        from_str "BC"
 
 fn main %impure fn void i32 \void:
     match %Result str StdErrorKind read (Source 1):
@@ -78,7 +78,7 @@ impl TextReader for Source:
 
 impl ByteReader for Source:
     fn read %impure fn Source Result ByteBuf StdErrorKind \_:
-        io_bytebuf_from_str_result "BC"
+        from_str "BC"
 
 fn main %impure fn void i32 \void:
     match %Result ByteBuf StdErrorKind read (Source 0):
@@ -110,7 +110,7 @@ impl TextReader for Source:
 
 impl ByteReader for Source:
     fn read %impure fn Source Result ByteBuf StdErrorKind \_:
-        io_bytebuf_from_str_result "BC"
+        from_str "BC"
 
 fn main %impure fn void i32 \void:
     match read (Source 1):

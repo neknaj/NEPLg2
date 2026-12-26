@@ -52,7 +52,7 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
-    let bytes %ByteBuf io_bytebuf_from_str "fs helper";
+    let bytes %ByteBuf unwrap_ok from_str "fs helper";
     let text %str fs_bytes_to_string bytes;
     set checks checks_push checks check_str_eq "fs helper" text;
     let shown checks_print_report checks;
@@ -126,7 +126,7 @@ stdout: mlstr:
 fn main %impure fn void i32 \void:
     let path %str "tmp/fs_write_to_bytes_case.bin"
     let mut checks checks_new;
-    match io_bytebuf_from_str_result "A\x00B":
+    match from_str "A\x00B":
         Result::Err _e:
             set checks checks_push checks Result::Err "alloc failed"
         Result::Ok data:

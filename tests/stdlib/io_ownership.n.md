@@ -13,7 +13,7 @@ ret: 17
 #import "alloc/diag/error" as *
 
 fn main %impure fn void i32 \void:
-    let bytes io_bytebuf_from_str "abc"
+    let bytes unwrap_ok from_str "abc"
     match write WriteStream::Fs bytes:
         Result::Err kind:
             match kind:
@@ -37,7 +37,7 @@ ret: 19
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    let input open (io_bytebuf_from_str "abc")
+    let input open (unwrap_ok from_str "abc")
     match close input:
         Result::Ok _:
             19

@@ -259,7 +259,7 @@ fn text_outlives_its_source_buffer() {
 #import "core/result" as *
 #import "alloc/io/bytebuf" as *
 fn main %fn void i32 \void:
-    let bytes io_bytebuf_from_str "aあb"
+    let bytes unwrap_ok from_str "aあb"
     let text &bytes |> from_utf8 1 4 |> unwrap_ok
     io_bytebuf_free bytes
     if eq text "あ" 1 0
@@ -271,12 +271,13 @@ fn main %fn void i32 \void:
 fn byte_buffer_can_be_moved_and_consumed_once() {
     let src = r#"#entry main
 #target core
+#import "core/result" as *
 #import "core/str" as *
 #import "alloc/io/bytebuf" as *
 fn main %fn void i32 \void:
-    let bytes io_bytebuf_from_str "a\x00b"
+    let bytes unwrap_ok from_str "a\x00b"
     let moved bytes
-    let text moved |> io_bytebuf_to_str
+    let text moved |> from_utf8 |> unwrap_ok
     if eq text "a\x00b" 1 0
 "#;
     assert_eq!(run_main_i32(src), 1);
@@ -286,9 +287,10 @@ fn main %fn void i32 \void:
 fn byte_buffer_cannot_be_borrowed_after_a_move() {
     let src = r#"#entry main
 #target core
+#import "core/result" as *
 #import "alloc/io/bytebuf" as *
 fn main %fn void i32 \void:
-    let buf io_bytebuf_from_str "あ"
+    let buf unwrap_ok from_str "あ"
     let moved buf
     let n io_bytebuf_len &buf
     io_bytebuf_free moved

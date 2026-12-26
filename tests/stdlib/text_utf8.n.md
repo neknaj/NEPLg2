@@ -22,7 +22,7 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
-    match text_bytebuf_to_utf8_str_result io_bytebuf_from_str "こんにちは":
+    match from_utf8 unwrap_ok from_str "こんにちは":
         Result::Ok text:
             set checks checks_push checks check_str_eq "こんにちは" text
         Result::Err _e:
@@ -70,7 +70,7 @@ fn expect_decoded %impure fn str impure fn Result CharUtf8Step StdErrorKind impu
                     check_eq_i32 expected_next next
 
 fn main %impure fn void i32 \void:
-    let bytes %ByteBuf io_bytebuf_from_str "Aあ"
+    let bytes %ByteBuf unwrap_ok from_str "Aあ"
     let checks:
         match io_bytebuf_ptr_ref &bytes:
             Option::Some data:
@@ -112,7 +112,7 @@ fn main %impure fn void i32 \void:
         Result::Err _e:
             set checks checks_push checks Result::Err "encode failed"
         Result::Ok bytes:
-            match text_bytebuf_to_utf8_str_result bytes:
+            match from_utf8 bytes:
                 Result::Err _e:
                     set checks checks_push checks Result::Err "encoded bytes rejected"
                 Result::Ok text:
@@ -158,7 +158,7 @@ fn main %impure fn void i32 \void:
                             unit;
                     set checks checks_push checks Result::Err e
                 Result::Ok _:
-                    match text_bytebuf_to_utf8_str_result io_bytebuf_finish_region region 1:
+                    match from_utf8 io_bytebuf_finish_region region 1:
                         Result::Ok text:
                             set checks checks_push checks Result::Err text
                         Result::Err e:
@@ -167,7 +167,7 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-## io_bytebuf_to_str_result_rejects_invalid_utf8
+## from_utf8_rejects_invalid_utf8
 
 このケースは、`alloc/io` の `ByteBuf -> str` 境界そのものが invalid UTF-8 を拒否することを確認します。
 raw bytes が必要な場合は `ByteBuf` のまま扱い、`str` に変換する経路では UTF-8 保証を破らないための回帰テストです。
@@ -203,7 +203,7 @@ fn main %impure fn void i32 \void:
                             unit;
                     set checks checks_push checks Result::Err e
                 Result::Ok _:
-                    match io_bytebuf_to_str_result io_bytebuf_finish_region region 1:
+                    match from_utf8 io_bytebuf_finish_region region 1:
                         Result::Ok text:
                             set checks checks_push checks Result::Err text
                         Result::Err e:
@@ -271,7 +271,7 @@ fn main %impure fn void i32 \void:
                             unit;
                     set checks checks_push checks Result::Err e
                 Result::Ok _:
-                    match text_bytebuf_to_utf8_str_result io_bytebuf_finish_region region 3:
+                    match from_utf8 io_bytebuf_finish_region region 3:
                         Result::Ok text:
                             set checks checks_push checks Result::Err text
                         Result::Err e:

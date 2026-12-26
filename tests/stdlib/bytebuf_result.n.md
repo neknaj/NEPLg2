@@ -16,9 +16,9 @@ stdout: "test_report name=\"io_bytebuf_result_roundtrip_preserves_bytes\" count=
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let ok %bool match io_bytebuf_from_str_result "A\x00B":
+    let ok %bool match from_str "A\x00B":
         Result::Ok bytes:
-            match io_bytebuf_to_str_result bytes:
+            match from_utf8 bytes:
                 Result::Ok text:
                     eq text "A\x00B"
                 Result::Err _e:
@@ -32,11 +32,11 @@ fn main %impure fn void i32 \void:
     test_report_exit_code shown
 ```
 
-## io_bytebuf_to_str_result_accepts_empty_buffer
+## from_utf8_accepts_empty_buffer
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
-stdout: "test_report name=\"io_bytebuf_to_str_result_accepts_empty_buffer\" count=1 failed=0\nassertion index=0 status=ok kind=bool label=\"empty buffer to empty string\" expected=\"true\" actual=\"true\" message=\"\"\n"
+stdout: "test_report name=\"from_utf8_accepts_empty_buffer\" count=1 failed=0\nassertion index=0 status=ok kind=bool label=\"empty buffer to empty string\" expected=\"true\" actual=\"true\" message=\"\"\n"
 ```neplg2
 #entry main
 #indent 4
@@ -48,19 +48,19 @@ stdout: "test_report name=\"io_bytebuf_to_str_result_accepts_empty_buffer\" coun
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let ok %bool match io_bytebuf_to_str_result io_bytebuf_empty:
+    let ok %bool match from_utf8 io_bytebuf_empty:
         Result::Ok text:
             eq text ""
         Result::Err _e:
             false
     let report:
-        test_report_new "io_bytebuf_to_str_result_accepts_empty_buffer"
+        test_report_new "from_utf8_accepts_empty_buffer"
         |> test_report_push assert "empty buffer to empty string" ok
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
 
-## io_bytebuf_to_str_result_accepts_finished_zero_length_region
+## from_utf8_accepts_finished_zero_length_region
 
 neplg2:test
 exit_code: 0
@@ -78,7 +78,7 @@ fn main %fn void i32 \void:
     match alloc_region<u8> 1:
         Result::Ok region:
             let bytes io_bytebuf_finish_region region 0
-            match io_bytebuf_to_str_result bytes:
+            match from_utf8 bytes:
                 Result::Ok text:
                     if eq text "" 0 1
                 Result::Err _:
@@ -122,11 +122,11 @@ fn main %fn void i32 \void:
                     if and same and length_ok capacity_ok 0 3
 ```
 
-## io_bytebuf_to_str_result_reports_invalid_utf8
+## from_utf8_reports_invalid_utf8
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
-stdout: "test_report name=\"io_bytebuf_to_str_result_reports_invalid_utf8\" count=1 failed=0\nassertion index=0 status=ok kind=bool label=\"invalid utf8 reports error\" expected=\"true\" actual=\"true\" message=\"\"\n"
+stdout: "test_report name=\"from_utf8_reports_invalid_utf8\" count=1 failed=0\nassertion index=0 status=ok kind=bool label=\"invalid utf8 reports error\" expected=\"true\" actual=\"true\" message=\"\"\n"
 ```neplg2
 #entry main
 #indent 4
@@ -145,7 +145,7 @@ fn main %impure fn void i32 \void:
                 Result::Ok b1:
                     match byte_builder_finish b1:
                         Result::Ok bytes:
-                            match io_bytebuf_to_str_result bytes:
+                            match from_utf8 bytes:
                                 Result::Ok _text:
                                     false
                                 Result::Err kind:
@@ -159,7 +159,7 @@ fn main %impure fn void i32 \void:
         Result::Err kind:
             false
     let report:
-        test_report_new "io_bytebuf_to_str_result_reports_invalid_utf8"
+        test_report_new "from_utf8_reports_invalid_utf8"
         |> test_report_push assert "invalid utf8 reports error" ok
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -184,9 +184,10 @@ stdout: "test_report name=\"std_io_text_read_propagates_bytebuf_result\" count=1
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let ok %bool match read ReadStream::Text "abc":
+    let input %Result ByteBuf StdErrorKind read ReadStream::Text "abc"
+    let ok %bool match input:
         Result::Ok bytes:
-            match io_bytebuf_to_str_result bytes:
+            match from_utf8 bytes:
                 Result::Ok text:
                     eq text "abc"
                 Result::Err _e:
@@ -276,9 +277,9 @@ stdout: "test_report name=\"stream_bytes_result_roundtrip_preserves_bytes\" coun
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let ok %bool match stream_bytes_from_str_result "CD":
+    let ok %bool match from_str "CD":
         Result::Ok bytes:
-            match stream_bytes_to_str_result bytes:
+            match from_utf8 bytes:
                 Result::Ok text:
                     eq text "CD"
                 Result::Err _e:
@@ -332,7 +333,7 @@ fn invalid_range %fn Result str StdErrorKind bool \value:
             false
 
 fn main %fn void i32 \void:
-    let buf unwrap_ok io_bytebuf_from_str_result "xあ\x00y"
+    let buf unwrap_ok from_str "xあ\x00y"
     let text &buf |> from_utf8 1 5 |> unwrap_ok
     assert invalid_boundary from_utf8 &buf 1 3
     assert invalid_boundary from_utf8 &buf 2 4

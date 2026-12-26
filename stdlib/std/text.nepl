@@ -1,14 +1,8 @@
-//: # text
-//: UTF-8 text [境界/きょうかい]で[使/つか]う checked [変換/へんかん]を[集/あつ]める facade
-//:
-//: ### [目的/もくてき]
-//: - filesystem や stdin から[入/はい]る `ByteBuf` を、UTF-8 として[検証/けんしょう]してから `str` へ[変換/へんかん]します。
-//: - root は通常利用者向けの checked conversion だけを再公開し、raw `MemPtr` helper は明示 submodule import に閉じます。
-//:
-//: ### [構成/こうせい]
-//: - `text/convert` は validated `ByteBuf` を checked `str` へ[変換/へんかん]します。
-//: - `text/validate` / `text/decode` は raw byte [列/れつ]を扱う boundary module なので、必要な実装だけが明示 import します。
+//: # UTF-8 の[変換/へんかん]
+//: `from_utf8` は `ByteBuf` の[全体/ぜんたい]または[指定/してい]した[区間/くかん]を[検証/けんしょう]し、`str` を[返/かえ]す。
+//: [全体/ぜんたい]の[変換/へんかん]はバッファを[消費/しょうひ]し、[区間/くかん]の[変換/へんかん]はバッファを[借用/しゃくよう]する。
+//: [生/なま]のメモリを[扱/あつか]う[操作/そうさ]には `std/text/validate` と `std/text/decode` を[使用/しよう]する。
 
 #indent 4
 
-pub #import "./text/convert" as @merge
+pub #import "alloc/io/bytebuf" as { from_utf8 }

@@ -18,17 +18,15 @@ function codeOnly(src) {
 const rootRelPath = 'stdlib/std/text.nepl';
 const validateRelPath = 'stdlib/std/text/validate.nepl';
 const decodeRelPath = 'stdlib/std/text/decode.nepl';
-const convertRelPath = 'stdlib/std/text/convert.nepl';
 
 const rootCode = codeOnly(read(rootRelPath));
 const validateCode = codeOnly(read(validateRelPath));
 const decodeCode = codeOnly(read(decodeRelPath));
-const convertCode = codeOnly(read(convertRelPath));
 
 assert.doesNotMatch(rootCode, /pub\s+#import\s+"\.\/text\/validate"\s+as\s+@merge/, 'std/text facade must not re-export raw validation helpers');
 assert.doesNotMatch(rootCode, /pub\s+#import\s+"\.\/text\/decode"\s+as\s+@merge/, 'std/text facade must not re-export raw decode helpers');
-assert.match(rootCode, /pub\s+#import\s+"\.\/text\/convert"\s+as\s+@merge/, 'std/text facade must re-export checked ByteBuf-to-str conversion');
-assert.match(read(rootRelPath), /raw `MemPtr` helper/, 'std/text root must document explicit raw helper imports');
+assert.match(rootCode, /pub\s+#import\s+"alloc\/io\/bytebuf"\s+as\s+\{\s*from_utf8\s*\}/, 'std/text must expose both checked conversion overloads');
+assert.match(read(rootRelPath), /`std\/text\/validate`.*`std\/text\/decode`/, 'std/text must document where to access raw helpers');
 
 assert.doesNotMatch(rootCode, /\bfn\s+/, 'std/text facade must not keep implementation functions');
 assert.doesNotMatch(rootCode, /\benum\s+/, 'std/text facade must not keep UTF-8 classifier enums');
@@ -43,7 +41,6 @@ for (const helper of [
 ]) {
     assert.match(validateCode, new RegExp(`\\b${helper}\\b`), `${helper} must stay in std/text/validate`);
     assert.doesNotMatch(decodeCode, new RegExp(`\\b(?:enum|fn)\\s+${helper}\\b`), `${helper} must not be defined in std/text/decode`);
-    assert.doesNotMatch(convertCode, new RegExp(`\\b(?:enum|fn)\\s+${helper}\\b`), `${helper} must not be defined in std/text/convert`);
 }
 
 assert.doesNotMatch(
@@ -79,22 +76,16 @@ for (const helper of [
 ]) {
     assert.match(decodeCode, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must stay in std/text/decode`);
     assert.doesNotMatch(validateCode, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must not be defined in std/text/validate`);
-    assert.doesNotMatch(convertCode, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must not be defined in std/text/convert`);
 }
 
-assert.match(
-    convertCode,
-    /\bfn\s+text_bytebuf_to_utf8_str_result\b/,
-    'text_bytebuf_to_utf8_str_result must stay in std/text/convert',
-);
 assert.doesNotMatch(
     validateCode,
-    /\bfn\s+text_bytebuf_to_utf8_str_result\b/,
+    /\bfn\s+from_utf8\b/,
     'std/text/validate must not own ByteBuf-to-str conversion',
 );
 assert.doesNotMatch(
     decodeCode,
-    /\bfn\s+text_bytebuf_to_utf8_str_result\b/,
+    /\bfn\s+from_utf8\b/,
     'std/text/decode must not own ByteBuf-to-str conversion',
 );
 
@@ -103,16 +94,4 @@ assert.match(
     /#import\s+"\.\/validate"\s+as\s+\*/,
     'std/text/decode must reuse UTF-8 validation helpers from std/text/validate',
 );
-assert.match(
-    convertCode,
-    /#import\s+"\.\/validate"\s+as\s+\*/,
-    'std/text/convert must validate via std/text/validate before converting to str',
-);
-assert.match(
-    convertCode,
-    /text_utf8_validate_mem[\s\S]*io_bytebuf_to_str_result/,
-    'std/text/convert must validate bytes before io_bytebuf_to_str_result',
-);
-
-
 console.log('stdlib text boundary regression passed');

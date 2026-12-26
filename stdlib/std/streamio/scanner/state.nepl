@@ -223,7 +223,7 @@ pub fn stream_scanner_cursor_new %fn void Result Vec i32 StreamScannerError \voi
 //:| #import "core/result" as *
 //:| #import "alloc/io" as *
 //:| #import "std/streamio/scanner" as *
-//:| let bytes %ByteBuf unwrap_ok io_bytebuf_from_str_result "abc";
+//:| let bytes %ByteBuf unwrap_ok from_str "abc";
 //:| let sc %StreamScanner unwrap_ok scanner_from_bytes bytes;
 //:| close sc;
 //: ```

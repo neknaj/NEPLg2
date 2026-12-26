@@ -214,7 +214,7 @@ fn main %impure fn void i32 \void:
     let expected_hash_value %GuiResourceHash gui_resource_hash 752165258
     let expected_hash %Option GuiResourceHash some expected_hash_value
     let request %GuiFontResourceRequest unwrap_ok gui_font_resource_request path none expected_hash GuiFontDecodePolicy::SfntOnly
-    let bytes %ByteBuf unwrap_ok io_bytebuf_from_str_result "AB"
+    let bytes %ByteBuf unwrap_ok from_str "AB"
     let resource %GuiFontResourceBytes gui_font_resource_bytes_new request GuiFontResourceSource::Vfs bytes
     let actual_hash %GuiResourceHash gui_font_resource_bytes_actual_hash &resource
     let resource_request %GuiFontResourceRequest gui_font_resource_bytes_request &resource
@@ -224,7 +224,7 @@ fn main %impure fn void i32 \void:
     let decode_policy %GuiFontDecodePolicy gui_font_resource_bytes_decode_policy &resource
     let resource_bytes %&ByteBuf gui_font_resource_bytes_ref &resource
     let expected_hash_ok %bool validate_hash_ok resource_bytes expected_hash
-    let mismatch_bytes %ByteBuf unwrap_ok io_bytebuf_from_str_result "AB"
+    let mismatch_bytes %ByteBuf unwrap_ok from_str "AB"
     let wrong_hash %GuiResourceHash gui_resource_hash 0
     let wrong_expected %Option GuiResourceHash some wrong_hash
     let mismatch_ok %bool validate_hash_mismatch &mismatch_bytes wrong_expected

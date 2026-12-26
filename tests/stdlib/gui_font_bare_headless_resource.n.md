@@ -27,7 +27,7 @@ fn source_is_embedded %fn GuiFontResourceSource bool \source:
 fn headless_fixture_ok %fn void bool \void:
     let path %GuiFontResourcePath unwrap_ok gui_font_resource_path_result "fonts/Test.ttf"
     let request %GuiFontResourceRequest unwrap_ok gui_font_resource_request path none none GuiFontDecodePolicy::SfntOnly
-    let bytes %ByteBuf unwrap_ok io_bytebuf_from_str_result "AB"
+    let bytes %ByteBuf unwrap_ok from_str "AB"
     let resource %GuiFontResourceBytes unwrap_ok gui_headless_font_resource_request_bytes &request "fonts/Test.ttf" bytes
     let source %GuiFontResourceSource gui_font_resource_bytes_source &resource
     let source_ok %bool source_is_embedded source

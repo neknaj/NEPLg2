@@ -19,6 +19,13 @@ exit_code: 0
 #target std
 
 #import "alloc/gui/font" as *
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/contour_endpoint" as * with tests
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/path_command_stream" as * with tests
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/path_command_tag" as * with tests
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/point_x" as * with tests
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/point_y" as * with tests
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_source_contour" as * with tests
+#import "alloc/gui/font/registered_face_simple_glyph_indexed_outline_storage" as * with tests
 #import "alloc/io" as *
 #import "core/gui" as *
 #import "core/math" as *
@@ -831,7 +838,7 @@ fn append_invalid_face_registered_case %impure fn TestReport TestReport \report0
                     test_report_push report2 assert_eq_i32 "invalid face owner len" 96 owner_len
 
 fn append_malformed_registered_case %impure fn TestReport TestReport \report0:
-    let bytes %ByteBuf unwrap_ok io_bytebuf_from_str_result "AB"
+    let bytes %ByteBuf unwrap_ok from_str "AB"
     let resource %GuiFontResourceBytes registered_face_resource_from_bytes bytes none GuiFontDecodePolicy::SfntOnly
     let registered_request %GuiFontRegisteredFaceRequest unwrap_ok gui_font_registered_face_request_from_raw 7 11
     match gui_font_registered_face_register_bytes registered_request resource:

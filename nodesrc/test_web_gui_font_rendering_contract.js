@@ -48269,7 +48269,7 @@ assertMatch(
 );
 assertNoMatch(
     guiFontSfntCurveLookupTests,
-    /\bio_bytebuf_from_str_result\b/,
+    /\bfrom_str\b/,
     "gui font sfnt curve lookup smoke must not build binary SFNT data from UTF-8 text",
 );
 

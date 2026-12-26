@@ -283,7 +283,7 @@ function assertStringBuilderOwnerBoundary(code) {
 
     assert.match(
         code,
-        /\bbyte_builder_finish\b[\s\S]*\bio_bytebuf_to_str_result\b/,
+        /\bbyte_builder_finish\b[\s\S]*\bfrom_utf8\b/,
         'StringBuilder build must finalize through ByteBuilder and ByteBuf typed owner boundaries',
     );
 }

@@ -18,7 +18,16 @@
 | `str_range_eq s i j p` | `s \|> range_eq i j p` | 半開区間 [i, j) の一致 |
 | `str_utf8_is_boundary s i` | `s \|> is_char_boundary i` | 文字境界か |
 
-[ByteBuf の from_utf8](../../stdlib/alloc/io/bytebuf.nepl) はバッファを借用し、指定範囲の UTF-8 を検査してから永続値 `str` を作る。失敗しても所有権は呼び出し元に残る。[文字列の回帰テスト](../../nepl-core/tests/string.rs) は元のバッファを解放してから返り値を読む。
+[ByteBuf の変換](../../stdlib/alloc/io/bytebuf.nepl)は型と引数の個数で所有権の扱いが決まる。`std/text` と `std/streamio` は必要な定義を再公開する。
+
+| 呼び出し | 結果 | 入力の扱い |
+|---|---|---|
+| `from_str text` | `Result ByteBuf StdErrorKind` | 文字列を複製する。確保失敗は `OutOfMemory` である。 |
+| `from_str_range text start end` | `Result ByteBuf StdErrorKind` | 文字境界を検査し、バイト位置の半開区間を複製する。 |
+| `from_utf8 buf` | `Result str StdErrorKind` | バッファの所有権を受け取り、変換に失敗した場合も領域を解放する。 |
+| `from_utf8 &buf start end` | `Result str StdErrorKind` | 指定したバイト区間を借用する。成功時も失敗時も所有権は呼び出し元に残る。 |
+
+UTF-8 として不正なバイト列は `InvalidUtf8`、範囲外の添字は `IndexOutOfBounds` である。[文字列の回帰テスト](../../nepl-core/tests/string.rs)は元のバッファを解放してから返り値を読む。[確保と解放の検査](../../nodesrc/test_bytebuf_range.cts)は変換に使う領域の確保に失敗した場合も扱う。
 
 ## JSON と HTML は置換規則を分け、UTF-8 の走査を共有する
 

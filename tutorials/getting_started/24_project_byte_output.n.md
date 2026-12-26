@@ -29,7 +29,7 @@ fn make_text_bytes %fn void Result str str \void:
             byte_builder_error_free e
             Result::Err "could not build UTF-8 bytes"
         Result::Ok bytes:
-            match io_bytebuf_to_str_result bytes:
+            match from_utf8 bytes:
                 Result::Err _:
                     Result::Err "UTF-8 decoding failed"
                 Result::Ok text:

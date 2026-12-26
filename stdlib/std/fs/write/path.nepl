@@ -75,7 +75,7 @@ pub fn fs_write_to_bytes_errno %impure fn str impure fn ByteBuf Result unit i32 
 //: - text artifact を file として保存します。
 //:
 //: 実装(アルゴリズム):
-//: - `io_bytebuf_from_str_result` で byte buffer へ複製し、`fs_write_to_bytes` に委譲します。
+//: - `from_str` で byte buffer へ複製し、`fs_write_to_bytes` に委譲します。
 //:
 //: 注意(重要):
 //: - UTF-8 検証や改行変換は行わず、str の byte 表現をそのまま保存します。
@@ -109,7 +109,7 @@ pub fn fs_write_to_bytes_errno %impure fn str impure fn ByteBuf Result unit i32 
 //:                     3
 //: ```
 pub fn fs_write_to_string %impure fn str impure fn str Result unit FsError \path\text:
-    match io_bytebuf_from_str_result text:
+    match from_str text:
         Result::Ok bytes:
             fs_write_to_bytes path bytes
         Result::Err e:

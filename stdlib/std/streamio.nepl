@@ -8,7 +8,7 @@
 //: ### [構成/こうせい]
 //: - `std/streamio/input` は stdin / in-memory text / in-memory bytes の read adapter を提供します。
 //: - `std/streamio/output` は stdout / stderr の write adapter を提供します。
-//: - `std/streamio/writer` は buffered writer、`std/streamio/scanner` は token scanner、`std/streamio/bytes` は byte/text helper を提供します。
+//: - `std/streamio/writer` は buffered writer、`std/streamio/scanner` は token scanner を提供する。`from_str` と `from_utf8` は `alloc/io/bytebuf` から再公開する。
 //:
 //: ### [注意/ちゅうい]
 //: - `StdoutStream` / `StderrStream` は `std/stdio` の Result API を[通/とお]して write error を `StdErrorKind::IoError` として[返/かえ]します。
@@ -29,7 +29,7 @@
 //:| #import "std/streamio" as *
 //:| #import "std/iotarget" as *
 //: fn main %impure fn void i32 \void:
-//:     let bytes0 %ByteBuf stream_bytes_from_str "ab";
+//:     let bytes0 %ByteBuf unwrap_ok from_str "ab";
 //:     let _len %i32 io_bytebuf_len_ref &bytes0;
 //:     io_bytebuf_free bytes0;
 //:     let sc %StreamScanner unwrap_ok open ReadStream::Text "1 2";
@@ -49,5 +49,5 @@
 pub #import "./streamio/input" as *
 pub #import "./streamio/output" as *
 pub #import "./streamio/writer" as *
-pub #import "./streamio/bytes" as *
+pub #import "alloc/io/bytebuf" as { from_utf8, from_str }
 pub #import "./streamio/scanner" as *

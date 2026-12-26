@@ -12896,7 +12896,7 @@ fn make_text_bytes <()* >Result<ByteBuf, StdErrorKind>> ():
 fn main <()* >str> ():
     match make_text_bytes:
         Result::Ok bytes:
-            match text_bytebuf_to_utf8_str_result bytes:
+            match from_utf8 bytes:
                 Result::Ok text:
                     text
                 Result::Err _e:
@@ -12914,7 +12914,7 @@ fn main <()* >str> ():
         .filter(|diagnostic| {
             let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_text_bytes__")
-                || function.starts_with("text_bytebuf_to_utf8_str_result__")
+                || function.starts_with("from_utf8__")
                 || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -15772,7 +15772,7 @@ fn byte_builder_text <()*>Result<str,str>> ():
                                 Result::Err _e:
                                     Result<str,str>::Err "byte builder finish"
                                 Result::Ok bytes:
-                                    match io_bytebuf_to_str_result bytes:
+                                    match from_utf8 bytes:
                                         Result::Err _e:
                                             Result<str,str>::Err "byte builder decode"
                                         Result::Ok text:

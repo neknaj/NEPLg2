@@ -30,7 +30,7 @@
 //:         Result::Ok CountSink add get sink "total" n
 //:
 //: fn main %impure fn void i32 \void:
-//:     let bytes0 %ByteBuf io_bytebuf_from_str "AB";
+//:     let bytes0 %ByteBuf unwrap_ok from_str "AB";
 //:     match write (CountSink 3) bytes0:
 //:         Result::Ok sink1:
 //:             if eq get sink1 "total" 5 0 1

@@ -35,7 +35,7 @@ stdout: "AB\n"
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    let bytes0 %ByteBuf stream_bytes_from_str "AB\n"
+    let bytes0 %ByteBuf unwrap_ok from_str "AB\n"
     unwrap_ok open WriteStream::Stdio
     |> write bytes0
     |> flush
@@ -51,13 +51,14 @@ neplg2:test
 #indent 4
 #target std
 
+#import "core/result" as *
 #import "std/streamio" as *
 #import "std/test" as *
 #import "alloc/string" as *
 
 fn main %impure fn void i32 \void:
-    let bytes0 %ByteBuf stream_bytes_from_str "A\x00B\n"
-    let text %str stream_bytes_to_str bytes0
+    let bytes0 %ByteBuf unwrap_ok from_str "A\x00B\n"
+    let text %str unwrap_ok from_utf8 bytes0
     if eq text "A\x00B\n" 0 1
 ```
 
@@ -469,7 +470,7 @@ stdout: "CD\n"
 
 fn main %impure fn void i32 \void:
     let output %WriteStream WriteStream::Stdio
-    let bytes0 %ByteBuf stream_bytes_from_str "CD\n"
+    let bytes0 %ByteBuf unwrap_ok from_str "CD\n"
     unwrap_ok open output
     |> write bytes0
     |> flush

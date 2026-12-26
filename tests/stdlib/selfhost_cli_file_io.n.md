@@ -127,7 +127,7 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let path %str "tmp/selfhost_file_io_binary_artifact.bin"
-    match io_bytebuf_from_str_result "A\x00B":
+    match from_str "A\x00B":
         Result::Err _e:
             1
         Result::Ok bytes:

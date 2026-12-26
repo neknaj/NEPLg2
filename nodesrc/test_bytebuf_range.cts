@@ -47,3 +47,41 @@ fn main %fn i32 i32 \start:
         assert.equal(run.live.size, 0, context);
     }
 });
+
+test("UTF-8 の検証失敗と文字列の確保失敗でも、変換に渡した領域を一度だけ解放する", () => {
+    const module = compile(imports + String.raw`
+#import "core/mem" as *
+fn main %impure fn i32 i32 \byte:
+    match bytes::io_bytebuf_alloc_region 1:
+        Result::Err _:
+            -1
+        Result::Ok region:
+            match store_u8 (region_ptr &region) byte:
+                Result::Err _:
+                    let _ dealloc_region<u8> region
+                    -2
+                Result::Ok _:
+                    match bytes::from_utf8 (bytes::io_bytebuf_finish_region region 1):
+                        Result::Err error:
+                            match error:
+                                StdErrorKind::InvalidUtf8: -3
+                                StdErrorKind::OutOfMemory: -4
+                                _: -5
+                        Result::Ok text:
+                            if eq text "A" 1 0
+`, {
+        ...allocatorFiles(),
+        "/stdlib/alloc/io/bytebuf.nepl": fs.readFileSync(path.join(__dirname, "../stdlib/alloc/io/bytebuf.nepl"), "utf8"),
+    });
+    for (const [byte, failAt, expected, allocations] of [
+        [0x41, 1, -1, 1], [0x41, 2, -4, 2], [0x41, 0, 1, 2],
+        [0x80, 0, -3, 1], [0xc2, 0, -3, 1], [0xff, 0, -3, 1],
+    ] as const) {
+        const run = observe(module, byte, failAt);
+        const context = `byte=${byte} fail=${failAt}`;
+        assert.equal(run.result, expected, context);
+        assert.equal(run.requests.length, allocations, context);
+        assert.equal(run.frees, failAt === 1 ? 0 : 1, context);
+        assert.equal(run.live.size, expected === 1 ? 1 : 0, context);
+    }
+});

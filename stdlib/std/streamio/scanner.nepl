@@ -70,7 +70,7 @@ pub fn open %impure fn ReadStream Result StreamScanner StreamScannerError \targe
                 Result::Err _e:
                     Result::Err StreamScannerError::InputReadFailed
         ReadStream::Text text:
-            match io_bytebuf_from_str_result text:
+            match from_str text:
                 Result::Ok bytes:
                     scanner_from_bytes bytes
                 Result::Err _e:

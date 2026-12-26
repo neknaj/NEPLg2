@@ -22,17 +22,23 @@ const fsPathEntryCode = implementation('stdlib/std/fs/path/entry.nepl');
 const fsDirReadFdCode = implementation('stdlib/std/fs/dir/read_fd.nepl');
 
 assert.match(ioRootCode, /pub\s+#import\s+"\.\/io\/bytebuf"\s+as\s+\*/, 'alloc/io root must re-export checked ByteBuf APIs');
-assert.doesNotMatch(ioRootCode, /fn\s+io_bytebuf_to_str_result\b/, 'alloc/io root must not own ByteBuf UTF-8 conversion');
-const conversion = ioCode.match(/(?:^|\n)pub\s+fn\s+io_bytebuf_to_str_result\b[^\n]*(?:\n[ \t]+[^\n]*)*/)?.[0];
+assert.doesNotMatch(ioRootCode, /fn\s+from_utf8\b/, 'alloc/io root must not own ByteBuf UTF-8 conversion');
+const overloads = ioCode.match(/(?:^|\n)pub\s+fn\s+from_utf8\b[^\n]*(?:\n[ \t]+[^\n]*)*/g);
+assert.equal(overloads?.length, 2, 'both the slice and owned conversions must be defined in alloc/io/bytebuf');
+const conversion = overloads.find(body => /\bfrom_utf8\s+&buf\s+0\s+io_bytebuf_len\s+&buf/.test(body));
+const range = overloads.find(body => body !== conversion);
 assert.ok(conversion, 'ByteBuf conversion must be defined in alloc/io/bytebuf');
-assert.match(conversion, /string_utf8_validate_mem\s+data\s+byte_len[\s\S]*Result::Ok\s+_:[\s\S]*string_from_mem_unchecked_result\s+data\s+byte_len/, 'validate the input before copying it to str');
-assert.match(conversion, /Result::Err\s+\w+:\s+Result::Err\s+StdErrorKind::InvalidUtf8/, 'report invalid UTF-8 separately from allocation failure');
+assert.match(range, /string_utf8_validate_mem\s+p\s+n[\s\S]*Result::Ok\s+_:[\s\S]*string_from_mem_unchecked_result\s+p\s+n/, 'validate the requested interval before copying it to str');
+assert.equal(range.match(/\bstring_utf8_validate_mem\b/g)?.length, 1, 'validate the selected input once');
+assert.doesNotMatch(range, /\bio_bytebuf_free\b/, 'the range conversion only borrows its input');
+assert.doesNotMatch(conversion, /\bstring_utf8_validate_mem\b/, 'consuming the buffer must not repeat validation');
+assert.match(range, /Result::Err\s+\w+:\s+Result::Err\s+StdErrorKind::InvalidUtf8/, 'report invalid UTF-8 separately from allocation failure');
 assert.equal(conversion.match(/\bio_bytebuf_free\s+buf\b/g)?.length, 1, 'release the input at the common exit');
 assert.match(conversion, /\n    io_bytebuf_free\s+buf\n    \w+\s*$/, 'release the input after selecting the conversion result');
 
 assert.match(fsCode, /pub\s+#import\s+"\.\/fs\/error"\s+as\s+\*/, 'std/fs root must re-export typed fs errors');
 assert.match(fsErrorCode, /pub\s+enum\s+FsErrorKind:[\s\S]*InvalidUtf8[\s\S]*pub\s+struct\s+FsError:/, 'std/fs/error must expose typed error kind and payload');
-assert.match(fsBytesCode, /fn\s+fs_bytes_to_string_result\s+<\(ByteBuf\)\*>Result<str,\s*FsError>>\s+\(buf\):[\s\S]*io_bytebuf_to_str_result\s+buf[\s\S]*fs_error_from_std_error\s+FsOperation::BytesToString\s+e/, 'fs_bytes_to_string_result must return FsError from the checked ByteBuf-to-str boundary');
+assert.match(fsBytesCode, /fn\s+fs_bytes_to_string_result\s+<\(ByteBuf\)\*>Result<str,\s*FsError>>\s+\(buf\):[\s\S]*from_utf8\s+buf[\s\S]*fs_error_from_std_error\s+FsOperation::BytesToString\s+e/, 'fs_bytes_to_string_result must return FsError from the checked ByteBuf-to-str boundary');
 assert.match(fsBytesCode, /fn\s+fs_bytes_to_string_errno_result\s+<\(ByteBuf\)\*>Result<str,i32>>\s+\(buf\):[\s\S]*fs_bytes_to_string_result\s+buf[\s\S]*fs_error_to_errno\s+e/, 'errno compatibility must be an explicit wrapper over typed fs text conversion');
 assert.match(fsReadCode, /fn\s+fs_read_to_string\s+<\(str\)\*>Result<str,\s*FsError>>\s+\(path\):[\s\S]*fs_bytes_to_string_result\s+bytes/, 'fs_read_to_string must use checked ByteBuf-to-str conversion and preserve FsError');
 assert.doesNotMatch(fsPathCode, /fn\s+fs_string_from_bytes\b/, 'std/fs/path root must not own directory entry UTF-8 conversion');

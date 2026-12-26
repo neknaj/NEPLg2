@@ -16,7 +16,6 @@
 #import "core/result" as *
 #import "std/fs/constants" as *
 #import "std/fs/error" as *
-#import "std/text" as *
 
 //: fs_bytes_to_string_result: `ByteBuf` を UTF-8 検証して str に変換する
 //:
@@ -24,7 +23,7 @@
 //: - バイト列が UTF-8 として妥当な場合だけ str 形式に詰め直し、invalid UTF-8 と確保失敗を `FsError` として返します。
 //:
 //: 実装(アルゴリズム):
-//: - `io_bytebuf_to_str_result` を使い、所有 buffer を UTF-8 検証つきで str 形式へ詰め替えます。
+//: - `from_utf8` を使い、所有 buffer を UTF-8 検証つきで str 形式へ詰め替えます。
 //: - `StdErrorKind` は `FsError` へ写します。
 //:
 //: 注意(重要):
@@ -34,7 +33,7 @@
 //: 計算量:
 //: - O(n)
 pub fn fs_bytes_to_string_result %impure fn ByteBuf Result str FsError \buf:
-    match io_bytebuf_to_str_result buf:
+    match from_utf8 buf:
         Result::Ok text:
             Result::Ok text
         Result::Err e:
@@ -87,11 +86,12 @@ pub fn fs_bytes_to_string_errno_result %impure fn ByteBuf Result str i32 \buf:
 //:| #entry main
 //:| #indent 4
 //:| #target std
+//:| #import "core/result" as *
 //:| #import "std/fs/bytes" as *
 //:| #import "alloc/io" as *
 //:| #import "alloc/string" as *
 //: fn main %impure fn void i32 \void:
-//:     let text %str fs_bytes_to_string io_bytebuf_from_str "A";
+//:     let text %str fs_bytes_to_string unwrap_ok from_str "A";
 //:     if eq text "A" 0 1
 //: ```
 pub fn fs_bytes_to_string %impure fn ByteBuf str \buf:
@@ -116,7 +116,7 @@ pub fn fs_bytes_to_string %impure fn ByteBuf str \buf:
 //: [計算量/けいさんりょう]:
 //: - O(n)
 pub fn fs_bytes_to_utf8_string_result %impure fn ByteBuf Result str FsError \buf:
-    match text_bytebuf_to_utf8_str_result buf:
+    match from_utf8 buf:
         Result::Ok text:
             Result::Ok text
         Result::Err e:

@@ -34,7 +34,7 @@
 //:         Result::Ok CountSink add total n
 //:
 //: fn main %impure fn void i32 \void:
-//:     let bytes0 %ByteBuf io_bytebuf_from_str "AB";
+//:     let bytes0 %ByteBuf unwrap_ok from_str "AB";
 //:     let checks match (CountSink 3) |> write bytes0:
 //:         Result::Ok sink1:
 //:             let total %i32 get sink1 "total"
@@ -73,7 +73,7 @@
 //:
 //: impl ByteReader for ByteReaderFixture:
 //:     fn read %impure fn ByteReaderFixture Result ByteBuf StdErrorKind \stream:
-//:         io_bytebuf_from_str_result "R"
+//:         from_str "R"
 //:
 //: fn main %impure fn void i32 \void:
 //:     let reader %ByteReaderFixture ByteReaderFixture 0
@@ -81,7 +81,7 @@
 //:         Result::Err _e:
 //:             ""
 //:         Result::Ok bytes:
-//:             match io_bytebuf_to_str_result bytes:
+//:             match from_utf8 bytes:
 //:                 Result::Ok s:
 //:                     s
 //:                 Result::Err _e:
@@ -134,7 +134,7 @@ trait ByteReader:
 //:         Result::Ok next
 //:
 //: fn main %impure fn void i32 \void:
-//:     let bytes %ByteBuf io_bytebuf_from_str "AB"
+//:     let bytes %ByteBuf unwrap_ok from_str "AB"
 //:     let writer %ByteWriterFixture ByteWriterFixture 3
 //:     let ok %i32 match ByteWriter::write writer bytes:
 //:         Result::Ok _stream:
@@ -373,13 +373,13 @@ trait Close:
 //:
 //: impl ByteReader for ReadBytesFixture:
 //:     fn read %impure fn ReadBytesFixture Result ByteBuf StdErrorKind \stream:
-//:         io_bytebuf_from_str_result "B"
+//:         from_str "B"
 //:
 //: fn main %impure fn void i32 \void:
 //:     let reader %ReadBytesFixture ReadBytesFixture 0
 //:     let text %str match read reader:
 //:         Result::Ok bytes:
-//:             match io_bytebuf_to_str_result bytes:
+//:             match from_utf8 bytes:
 //:                 Result::Ok s:
 //:                     s
 //:                 Result::Err _e:
@@ -432,7 +432,7 @@ pub fn read <.T: ByteReader> %impure fn .T Result ByteBuf StdErrorKind \stream:
 //:         Result::Ok next
 //:
 //: fn main %impure fn void i32 \void:
-//:     let bytes %ByteBuf io_bytebuf_from_str "XY"
+//:     let bytes %ByteBuf unwrap_ok from_str "XY"
 //:     let writer %WriteBytesFixture WriteBytesFixture 2
 //:     let total %i32 match write writer bytes:
 //:         Result::Ok stream:

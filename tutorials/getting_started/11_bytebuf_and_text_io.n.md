@@ -18,11 +18,11 @@ stdout: mlstr:
 #import "std/test" as *
 
 fn roundtrip_text %impure fn str Result str str \text:
-    match io_bytebuf_from_str_result text:
+    match from_str text:
         Result::Err _e:
             Result::Err "encode failed"
         Result::Ok bytes:
-            match io_bytebuf_to_str_result bytes:
+            match from_utf8 bytes:
                 Result::Err _e:
                     Result::Err "decode failed"
                 Result::Ok out:
@@ -44,4 +44,4 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-`ByteBuf` は所有権を持つ buffer です。`io_bytebuf_to_str_result` のように引数を消費する関数へ渡した後は、同じ値を再利用しません。
+`ByteBuf` は所有権を持つ buffer です。`from_utf8` のように引数を消費する関数へ渡した後は、同じ値を再利用しません。

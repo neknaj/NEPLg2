@@ -14,7 +14,7 @@ const header = String.raw`#entry main
 #import "std/streamio" as *
 
 fn main %impure fn void i32 \void:
-    let bytes io_bytebuf_from_str "あ"
+    let bytes unwrap_ok from_str "あ"
 `;
 
 function check(body: string, requests: number[]) {

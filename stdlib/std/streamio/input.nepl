@@ -28,7 +28,6 @@ pub #import "alloc/io/traits" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "std/stdio" as *
-#import "std/text" as *
 #import "core/field" as *
 
 //: ## StdinStream
@@ -92,7 +91,7 @@ impl TextReader for StdinStream:
 //: [文字列/もじれつ]の UTF-8 [表現/ひょうげん]を[複製/ふくせい]する。
 impl ByteReader for TextInputStream:
     fn read %impure fn TextInputStream Result ByteBuf StdErrorKind \stream:
-        io_bytebuf_from_str_result get stream "text"
+        from_str get stream "text"
 
 //: [保持/ほじ]する[文字列/もじれつ]をそのまま[返/かえ]す。
 impl TextReader for TextInputStream:
@@ -112,7 +111,7 @@ impl ByteReader for ByteInputStream:
 //: UTF-8 の[検査/けんさ]と[変換/へんかん]の[後/あと]、バッファを[解放/かいほう]する。
 impl TextReader for ByteInputStream:
     fn read %impure fn ByteInputStream Result str StdErrorKind \stream:
-        text_bytebuf_to_utf8_str_result get stream "bytes"
+        from_utf8 get stream "bytes"
 
 //: [未読/みどく]のバッファを[解放/かいほう]する。
 impl Close for ByteInputStream:

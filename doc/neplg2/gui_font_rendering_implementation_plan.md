@@ -9343,7 +9343,7 @@ git diff --check
 - Source policy で curve segment API、payload enum、doubled coordinate field、no integer midpoint division、conditional lookahead decode、internal helper reuse、metadata 非依存、no curve segment `Vec` allocation を固定する。
 - `tests/stdlib/gui_font_sfnt_glyf_curve.n.md` を追加し、巨大化した `tests/stdlib/gui_font_sfnt_glyf.n.md` とは別に分類規則の doctest を保持する。
 - `tests/stdlib/gui_font_sfnt_glyf_curve_lookup.n.md` を追加し、public `gui_sfnt_lookup_simple_glyph_curve_segment` が最小 SFNT byte fixture から odd implied midpoint の `Quadratic` へ到達する smoke を保持する。
-- 現時点の compiler では `alloc/gui/font/sfnt/glyf` import の resource static check が 60 秒制限に近いため、public lookup smoke は `skip` 付きの仕様化 doctest とし、source policy で fixture、public lookup 呼び出し、`ByteBuilder` binary construction、`io_bytebuf_from_str_result` 禁止を固定する。
+- 現時点の compiler では `alloc/gui/font/sfnt/glyf` import の resource static check が 60 秒制限に近いため、public lookup smoke は `skip` 付きの仕様化 doctest とし、source policy で fixture、public lookup 呼び出し、`ByteBuilder` binary construction、文字列からの `from_str` によるバイナリ生成の禁止を固定する。
 
 完了条件:
 

@@ -21,9 +21,11 @@
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/path_command_sink" as *
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/path_command_stream" as *
 #import "alloc/gui/font/sfnt" as *
+#import "alloc/gui/font/sfnt/glyf" as * with tests
 #import "alloc/gui/render2d/compositor_batch_range" as *
 #import "alloc/gui/render2d/compositor_byte_storage" as *
 #import "alloc/gui/render2d/compositor_tile_plan" as *
+#import "alloc/gui/render2d/row_tile_plan" as *
 #import "alloc/gui/render2d/compositor_tile_payload" as *
 #import "alloc/gui/render2d/compositor_batch_drain" as *
 #import "alloc/gui/render2d/compositor_frame_entry" as *
@@ -4062,7 +4064,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_res
 
 #test
 fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_test_config %fn i32 fn GuiBlendMode GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationConfig \raw_id\blend:
-    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_config (alpha_mask_id_new raw_id) (gui_point_new 7 (sub 0 3)) (gui_paint_solid (rgba8888_new 11 22 33 44)) blend
+    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_config (alpha_mask_id_new raw_id) (gui_point_new 7 (sub 0 3)) (gui_paint_solid (rgba8888_new (cast 11) (cast 22) (cast 33) (cast 44))) blend
 
 #test
 fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_test_force_len_mismatch %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskOwner GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskOwner \owner:
@@ -4356,16 +4358,23 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_test_completed_owner unit:
         Option::None: none
         Option::Some packed:
-            let config %GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationConfig gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_config (alpha_mask_id_new raw_id) (gui_point_new 7 (sub 0 3)) (gui_paint_solid (rgba8888_new 11 22 33 44)) GuiBlendMode::SourceOver
+            let config %GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationConfig gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_config (alpha_mask_id_new raw_id) (gui_point_new 7 (sub 0 3)) (gui_paint_solid (rgba8888_new (cast 11) (cast 22) (cast 33) (cast 44))) GuiBlendMode::SourceOver
             match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_start packed config:
                 Result::Err error:
                     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_start_error_free error
                     none
                 Result::Ok reservation: some reservation
 
-//: extension fixtureへprepared commandを一度だけ貸し出すbool test seam
+//: ## check_registration
+//: テストの[条件/じょうけん]と[登録/とうろく]したリソースを[検査関数/けんさかんすう]に[渡/わた]す。
+//: [所有権/しょゆうけん]はテーブルとリソースの[両方/りょうほう]を[一度/いちど]だけ[移動/いどう]する。
 #test
-pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_with_prepared_test_contract %impure fn i32 fn i32 impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner fn i32 bool \raw_id\mode\callback:
+fn check_registration <.T> %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableRegistrationOwner impure fn .T impure fn (impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner impure fn .T bool) bool \registration\condition\check:
+    check field::get registration "table" field::get registration "resource" condition
+
+//: [準備/じゅんび]したコマンドをコールバックに[一度/いちど]だけ[渡/わた]し、[検査結果/けんさけっか]を[返/かえ]す。
+#test
+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_with_prepared_test_contract %impure fn i32 impure fn i32 impure fn (impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner impure fn i32 bool) bool \raw_id\mode\callback:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_new 1:
         Result::Err _: false
         Result::Ok table:
@@ -4379,13 +4388,14 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource
                             gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_register_error_free error
                             false
                         Result::Ok registration:
-                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_registration_owner_with registration \next_table\resource:
-                                gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_free next_table
-                                match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command resource:
-                                    Result::Err error:
-                                        gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command_error_free error
-                                        false
-                                    Result::Ok prepared: callback prepared mode
+                            let next_table field::get registration "table"
+                            let resource field::get registration "resource"
+                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_free next_table
+                            match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command resource:
+                                Result::Err error:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command_error_free error
+                                    false
+                                Result::Ok prepared: callback prepared mode
 
 #test
 fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_test_prepared_success %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner bool \prepared:
@@ -4523,7 +4533,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                                     let surface %&GuiRgba8888SoftwareSurfaceOwner field::get_ref &next "surface"
                                     let pixel_ok %bool match gui_rgba8888_software_surface_read_pixel surface 7 3:
                                         Result::Err _: false
-                                        Result::Ok color: and and and eq rgba8888_r &color 11 eq rgba8888_g &color 22 eq rgba8888_b &color 33 eq rgba8888_a &color 21
+                                        Result::Ok color: and and and eq rgba8888_r &color (cast 11) eq rgba8888_g &color (cast 22) eq rgba8888_b &color (cast 33) eq rgba8888_a &color (cast 21)
                                     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_poll next 1:
                                         Result::Err error:
                                             gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_owner_free gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_step_error_owner error
@@ -4664,7 +4674,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                             and kind_ok owner_ok
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_complete_test_forged_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner fn bool bool \prepared\forge_cached_count:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_complete_test_forged_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner impure fn bool bool \prepared\forge_cached_count:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_step_test_owner prepared:
         Option::None: false
         Option::Some owner:
@@ -4707,7 +4717,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Ok prepared: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_complete_test_forged_prepared prepared false
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_complete_test_forged_contract %impure fn i32 fn bool bool \raw_id\forge_cached_count:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_complete_test_forged_contract %impure fn i32 impure fn bool bool \raw_id\forge_cached_count:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_new 1:
         Result::Err _: false
         Result::Ok table:
@@ -4802,7 +4812,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                                 Result::Ok completed: some completed
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner fn bool bool \prepared\force_failure:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner impure fn bool bool \prepared\force_failure:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_completed prepared:
         Option::None: false
         Option::Some completed:
@@ -4849,7 +4859,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                             and and and width_ok height_ok dirty_ok free_ok
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner fn bool bool \table\resource\force_failure:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner impure fn bool bool \table\resource\force_failure:
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_free table
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command resource:
         Result::Err error:
@@ -4858,7 +4868,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Ok prepared: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_prepared prepared force_failure
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_contract %impure fn i32 fn bool bool \raw_id\force_failure:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_contract %impure fn i32 impure fn bool bool \raw_id\force_failure:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_new 1:
         Result::Err _: false
         Result::Ok table:
@@ -4872,9 +4882,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                             gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_register_error_free error
                             false
                         Result::Ok registration:
-                            if force_failure:
-                                then gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_registration_owner_with registration \table\resource: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_registered table resource true
-                                else gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_registration_owner_with registration \table\resource: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_registered table resource false
+                            check_registration registration force_failure @gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_registered
 
 #test
 pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_normal_contract %impure fn unit bool \_unit:
@@ -4885,7 +4893,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_contract 191 true
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner fn i32 bool \prepared\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner impure fn i32 bool \prepared\mode:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_completed prepared:
         Option::None: false
         Option::Some completed:
@@ -4977,7 +4985,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                             and eq mode 2 and and stage_ok kind_ok and category_ok recovery_ok
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner fn i32 bool \table\resource\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner impure fn i32 bool \table\resource\mode:
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_free table
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command resource:
         Result::Err error:
@@ -4986,7 +4994,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Ok prepared: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_prepared prepared mode
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_contract %impure fn i32 fn i32 bool \raw_id\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_contract %impure fn i32 impure fn i32 bool \raw_id\mode:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_new 1:
         Result::Err _: false
         Result::Ok table:
@@ -4999,7 +5007,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                         Result::Err error:
                             gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_register_error_free error
                             false
-                        Result::Ok registration: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_registration_owner_with registration \table\resource: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_registered table resource mode
+                        Result::Ok registration: check_registration registration mode @gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_registered
 
 #test
 pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_normal_contract %impure fn unit bool \_unit:
@@ -5014,7 +5022,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_frame_entry_bridge_test_contract 221 2
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner fn bool bool \prepared\invalid_config:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner impure fn bool bool \prepared\invalid_config:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_completed prepared:
         Option::None: false
         Option::Some completed:
@@ -5024,12 +5032,12 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
             match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_batch_range completed config:
                 Result::Ok range:
                     let metadata %GuiRgba8888CompositorFrameEntryMetadata gui_rgba8888_compositor_batch_range_owner_metadata &range
-                    let range_ok %bool and and and eq gui_rgba8888_compositor_batch_range_owner_batch_index &range 0 eq gui_rgba8888_compositor_batch_range_owner_row_start &range 3 eq gui_rgba8888_compositor_batch_range_owner_row_count &range 1
-                    let metadata_ok %bool and and and eq gui_rgba8888_compositor_frame_entry_metadata_frame_id &metadata 261 eq gui_rgba8888_compositor_frame_entry_metadata_row_start &metadata 3 eq gui_rgba8888_compositor_frame_entry_metadata_row_count &metadata 1
+                    let range_ok %bool and and eq gui_rgba8888_compositor_batch_range_owner_batch_index &range 0 eq gui_rgba8888_compositor_batch_range_owner_row_start &range 3 eq gui_rgba8888_compositor_batch_range_owner_row_count &range 1
+                    let metadata_ok %bool and and eq gui_rgba8888_compositor_frame_entry_metadata_frame_id &metadata 261 eq gui_rgba8888_compositor_frame_entry_metadata_row_start &metadata 3 eq gui_rgba8888_compositor_frame_entry_metadata_row_count &metadata 1
                     let free_ok %bool match gui_rgba8888_compositor_batch_range_owner_free range:
                         Result::Ok _: true
                         Result::Err _: false
-                    and and not invalid_config range_ok metadata_ok free_ok
+                    and and and not invalid_config range_ok metadata_ok free_ok
                 Result::Err error:
                     let stage_ok %bool match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_error_stage &error:
                         GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchRangeBridgeErrorStage::FrameEntryBridge: true
@@ -5058,13 +5066,16 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                             match gui_rgba8888_software_surface_dirty_owner_free owner:
                                 Result::Ok _: true
                                 Result::Err _: false
-                        other:
-                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_recovery_free other
+                        GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchRangeBridgeRecovery::Completed value:
+                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchRangeBridgeRecovery::Completed value)
                             false
-                    and and and invalid_config stage_ok kind_ok category_ok recovery_ok
+                        GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchRangeBridgeRecovery::Entry value:
+                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchRangeBridgeRecovery::Entry value)
+                            false
+                    and and and and invalid_config stage_ok kind_ok category_ok recovery_ok
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner fn bool bool \table\resource\invalid_config:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner impure fn bool bool \table\resource\invalid_config:
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_free table
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command resource:
         Result::Err error:
@@ -5073,7 +5084,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Ok prepared: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_prepared prepared invalid_config
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_contract %impure fn i32 fn bool bool \raw_id\invalid_config:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_contract %impure fn i32 impure fn bool bool \raw_id\invalid_config:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_new 1:
         Result::Err _: false
         Result::Ok table:
@@ -5086,7 +5097,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                         Result::Err error:
                             gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_register_error_free error
                             false
-                        Result::Ok registration: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_registration_owner_with registration \table\resource: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_registered table resource invalid_config
+                        Result::Ok registration: check_registration registration invalid_config @gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_registered
 
 #test
 pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_range_bridge_test_normal_contract %impure fn unit bool \_unit:
@@ -5103,7 +5114,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Err _: false
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner fn bool bool \prepared\invalid_config:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner impure fn bool bool \prepared\invalid_config:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_completed prepared:
         Option::None: false
         Option::Some completed:
@@ -5119,7 +5130,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                     let free_ok %bool match gui_rgba8888_compositor_byte_storage_owner_free storage:
                         Result::Ok _: true
                         Result::Err _: false
-                    and and not invalid_config metadata_ok count_ok bytes_ok free_ok
+                    and and and and not invalid_config metadata_ok count_ok bytes_ok free_ok
                 Result::Err error:
                     let stage_ok %bool match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_error_stage &error:
                         GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorByteStorageBridgeErrorStage::BatchRangeBridge: true
@@ -5151,13 +5162,19 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                             match gui_rgba8888_software_surface_dirty_owner_free owner:
                                 Result::Ok _: true
                                 Result::Err _: false
-                        other:
-                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_recovery_free other
+                        GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorByteStorageBridgeRecovery::Completed value:
+                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorByteStorageBridgeRecovery::Completed value)
                             false
-                    and and and invalid_config stage_ok kind_ok category_ok recovery_ok
+                        GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorByteStorageBridgeRecovery::Entry value:
+                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorByteStorageBridgeRecovery::Entry value)
+                            false
+                        GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorByteStorageBridgeRecovery::Range value:
+                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorByteStorageBridgeRecovery::Range value)
+                            false
+                    and and and and invalid_config stage_ok kind_ok category_ok recovery_ok
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner fn bool bool \table\resource\invalid_config:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner impure fn bool bool \table\resource\invalid_config:
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_free table
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command resource:
         Result::Err error:
@@ -5166,7 +5183,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Ok prepared: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_prepared prepared invalid_config
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_contract %impure fn i32 fn bool bool \raw_id\invalid_config:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_contract %impure fn i32 impure fn bool bool \raw_id\invalid_config:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_new 1:
         Result::Err _: false
         Result::Ok table:
@@ -5179,7 +5196,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                         Result::Err error:
                             gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_register_error_free error
                             false
-                        Result::Ok registration: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_registration_owner_with registration \table\resource: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_registered table resource invalid_config
+                        Result::Ok registration: check_registration registration invalid_config @gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_registered
 
 #test
 pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_normal_contract %impure fn unit bool \_unit:
@@ -5190,7 +5207,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_byte_storage_bridge_test_contract 291 true
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner fn i32 bool \prepared\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner impure fn i32 bool \prepared\mode:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_completed prepared:
         Option::None: false
         Option::Some completed:
@@ -5211,7 +5228,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                     let free_ok %bool match gui_rgba8888_compositor_tile_plan_owner_free plan:
                         Result::Ok _: true
                         Result::Err _: false
-                    and and eq mode 0 metadata_ok plan_ok descriptor_ok free_ok
+                    and and and and eq mode 0 metadata_ok plan_ok descriptor_ok free_ok
                 Result::Err error:
                     let stage gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_error_stage &error
                     let category_ok %bool match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_error_category_value &error:
@@ -5235,10 +5252,19 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                                     match gui_rgba8888_software_surface_dirty_owner_free owner:
                                         Result::Ok _: true
                                         Result::Err _: false
-                                other:
-                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free other
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Completed value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Completed value)
                                     false
-                            and and stage_ok kind_ok category_ok recovery_ok
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Entry value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Entry value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Range value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Range value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Storage value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Storage value)
+                                    false
+                            and and and stage_ok kind_ok category_ok recovery_ok
                         else:
                             let stage_ok %bool match stage:
                                 GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeErrorStage::TilePlanPrepare: true
@@ -5258,13 +5284,22 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                                     match gui_rgba8888_compositor_byte_storage_owner_free storage:
                                         Result::Ok _: storage_ok
                                         Result::Err _: false
-                                other:
-                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free other
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Completed value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Completed value)
                                     false
-                            and and eq mode 2 stage_ok kind_ok category_ok recovery_ok
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::DirtyOwner value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::DirtyOwner value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Entry value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Entry value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Range value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeRecovery::Range value)
+                                    false
+                            and and and and eq mode 2 stage_ok kind_ok category_ok recovery_ok
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner fn i32 bool \table\resource\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner impure fn i32 bool \table\resource\mode:
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_free table
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command resource:
         Result::Err error:
@@ -5273,7 +5308,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Ok prepared: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_prepared prepared mode
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_contract %impure fn i32 fn i32 bool \raw_id\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_contract %impure fn i32 impure fn i32 bool \raw_id\mode:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_new 1:
         Result::Err _: false
         Result::Ok table:
@@ -5286,7 +5321,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                         Result::Err error:
                             gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_register_error_free error
                             false
-                        Result::Ok registration: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_registration_owner_with registration \table\resource: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_registered table resource mode
+                        Result::Ok registration: check_registration registration mode @gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_registered
 
 #test
 pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_plan_bridge_test_normal_contract %impure fn unit bool \_unit:
@@ -5307,7 +5342,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Err _: false
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner fn i32 bool \prepared\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner impure fn i32 bool \prepared\mode:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_completed prepared:
         Option::None: false
         Option::Some completed:
@@ -5315,7 +5350,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                 then gui_rgba8888_compositor_frame_entry_config 0 2
                 else gui_rgba8888_compositor_frame_entry_config 261 2
             let tile_config %GuiRgba8888RowTilePlanConfig GuiRgba8888RowTilePlanConfig 1
-            let tile_index %i32 if eq mode 2: then 1 else 0
+            let tile_index %i32 if eq mode 2 1 0
             match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_payload completed frame_config tile_config tile_index:
                 Result::Ok payload:
                     let descriptor_ok %bool match gui_rgba8888_compositor_tile_payload_owner_descriptor_checked &payload:
@@ -5332,11 +5367,12 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                         Result::Err bounds_kind:
                             match bounds_kind:
                                 GuiRgba8888RowTilePayloadReadErrorKind::PayloadIndexOutOfBounds: true
+                                _: false
                         Result::Ok _: false
                     let free_ok %bool match gui_rgba8888_compositor_tile_payload_owner_free payload:
                         Result::Ok _: true
                         Result::Err _: false
-                    and and eq mode 0 descriptor_ok plan_ok count_ok bytes_ok bounds_ok free_ok
+                    and and and and and and eq mode 0 descriptor_ok plan_ok count_ok bytes_ok bounds_ok free_ok
                 Result::Err error:
                     let stage gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_error_stage &error
                     let kind gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_error_kind &error
@@ -5361,10 +5397,22 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                                     match gui_rgba8888_software_surface_dirty_owner_free owner:
                                         Result::Ok _: true
                                         Result::Err _: false
-                                other:
-                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free other
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Completed value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Completed value)
                                     false
-                            and and stage_ok kind_ok category_ok recovery_ok
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Entry value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Entry value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Range value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Range value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Storage value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Storage value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Plan value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Plan value)
+                                    false
+                            and and and stage_ok kind_ok category_ok recovery_ok
                         else:
                             let stage_ok %bool match stage:
                                 GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeErrorStage::TilePayloadPrepare: true
@@ -5392,13 +5440,25 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                                     match gui_rgba8888_compositor_tile_plan_owner_free plan:
                                         Result::Ok _: plan_ok
                                         Result::Err _: false
-                                other:
-                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free other
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Completed value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Completed value)
                                     false
-                            and and eq mode 2 stage_ok kind_ok category_ok recovery_ok
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::DirtyOwner value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::DirtyOwner value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Entry value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Entry value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Range value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Range value)
+                                    false
+                                GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Storage value:
+                                    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeRecovery::Storage value)
+                                    false
+                            and and and and eq mode 2 stage_ok kind_ok category_ok recovery_ok
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner fn i32 bool \table\resource\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner impure fn i32 bool \table\resource\mode:
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_free table
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command resource:
         Result::Err error:
@@ -5407,7 +5467,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Ok prepared: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_prepared prepared mode
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_contract %impure fn i32 fn i32 bool \raw_id\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_contract %impure fn i32 impure fn i32 bool \raw_id\mode:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_new 1:
         Result::Err _: false
         Result::Ok table:
@@ -5420,7 +5480,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                         Result::Err error:
                             gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_register_error_free error
                             false
-                        Result::Ok registration: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_registration_owner_with registration \table\resource: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_registered table resource mode
+                        Result::Ok registration: check_registration registration mode @gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_registered
 
 #test
 pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_normal_contract %impure fn unit bool \_unit:
@@ -5435,12 +5495,12 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_payload_bridge_test_contract 351 2
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner fn i32 bool \prepared\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_prepared %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePreparedCommandOwner impure fn i32 bool \prepared\mode:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_dirty_owner_bridge_test_completed prepared:
         Option::None: false
         Option::Some completed:
             let config %GuiRgba8888CompositorFrameEntryConfig gui_rgba8888_compositor_frame_entry_config 251 2
-            let budget %i32 if eq mode 2: then sub 0 1 else mode
+            let budget %i32 if eq mode 2 (sub 0 1) mode
             match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_compositor_batch_drain_budget completed config budget:
                 Result::Ok terminal:
                     if eq mode 0:
@@ -5498,13 +5558,16 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                             match gui_rgba8888_compositor_frame_entry_owner_free entry:
                                 Result::Ok _: metadata_ok
                                 Result::Err _: false
-                        other:
-                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_recovery_free other
+                        GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchDrainRecovery::Completed value:
+                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchDrainRecovery::Completed value)
+                            false
+                        GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchDrainRecovery::DirtyOwner value:
+                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_recovery_free (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchDrainRecovery::DirtyOwner value)
                             false
                     and eq mode 2 and and stage_ok kind_ok and category_ok recovery_ok
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner fn i32 bool \table\resource\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_registered %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableOwner impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskRegisteredResourceOwner impure fn i32 bool \table\resource\mode:
     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_free table
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command resource:
         Result::Err error:
@@ -5513,7 +5576,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
         Result::Ok prepared: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_prepared prepared mode
 
 #test
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_contract %impure fn i32 fn i32 bool \raw_id\mode:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_contract %impure fn i32 impure fn i32 bool \raw_id\mode:
     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_new 1:
         Result::Err _: false
         Result::Ok table:
@@ -5526,7 +5589,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                         Result::Err error:
                             gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_register_error_free error
                             false
-                        Result::Ok registration: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_registration_owner_with registration \table\resource: gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_registered table resource mode
+                        Result::Ok registration: check_registration registration mode @gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_registered
 
 #test
 pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_batch_drain_test_continuation_contract %impure fn unit bool \_unit:
@@ -5556,7 +5619,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource
                     let paint %GuiPaint gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_owner_paint &reservation
                     let color %Rgba8888 gui_paint_color &paint
                     let packed_owner gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_owner_packed_owner reservation
-                    let ok %bool and and and and and and and and eq alpha_mask_id_raw &id 41 eq gui_rect_x &rect 7 eq gui_rect_y &rect (sub 0 3) eq gui_rect_width &rect 2 eq gui_rect_height &rect 1 and eq rgba8888_r &color 11 eq rgba8888_a &color 44 eq gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_owner_alpha_cells_len &packed_owner 2
+                    let ok %bool and and and and and and eq alpha_mask_id_raw &id 41 eq gui_rect_x &rect 7 eq gui_rect_y &rect (sub 0 3) eq gui_rect_width &rect 2 eq gui_rect_height &rect 1 and eq rgba8888_r &color (cast 11) eq rgba8888_a &color (cast 44) eq gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_owner_alpha_cells_len &packed_owner 2
                     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_owner_free packed_owner
                     ok
 

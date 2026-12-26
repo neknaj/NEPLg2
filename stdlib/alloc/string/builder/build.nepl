@@ -27,7 +27,7 @@ pub fn try_build %fn StringBuilder Result str StdErrorKind \sb:
             byte_builder_error_free e
             Result::Err kind
         Result::Ok bytes:
-            io_bytebuf_to_str_result bytes
+            from_utf8 bytes
 
 //: `try_build` で[文字列/もじれつ]を[確定/かくてい]し、[失敗/しっぱい]した[場合/ばあい]は[説明文/せつめいぶん]を[返/かえ]す。
 pub fn sb_build_result %fn StringBuilder Result str str \sb:

@@ -35,7 +35,7 @@ fn main %impure fn void i32 \void:
     unwrap_ok fs_close_raw_errno source
     unwrap_ok stdio_write_fd_bytebuf_result 1 data
     let dest unwrap_ok fs_open_write_raw_errno "output"
-    unwrap_ok fs_write_fd_bytes_raw_errno dest io_bytebuf_from_str "短"
+    unwrap_ok fs_write_fd_bytes_raw_errno dest unwrap_ok from_str "短"
     unwrap_ok fs_close_raw_errno dest
     if and eq wrong_rights 28 eq nul 28 0 1`;
 

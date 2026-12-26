@@ -19,7 +19,7 @@ fn main %impure fn void i32 \void:
         Result::Err _:
             1
         Result::Ok _:
-            match file::fs_write_fd_bytes_raw_errno 1 io_bytebuf_from_str "あB":
+            match file::fs_write_fd_bytes_raw_errno 1 unwrap_ok from_str "あB":
                 Result::Ok _:
                     0
                 Result::Err _:

@@ -205,7 +205,7 @@ assert.match(writeFdCode, /\bWriteError::Host\s+(\w+):\s+Result::Err\s+\1\b/, 'f
 assert.doesNotMatch(writeFdCode, /\b(?:MemPtr|wasi_fd_write|mem_ptr_addr|dealloc_ptr|store_i32)\b/, 'fs must not reconstruct raw spans from ByteBuf');
 assert.match(writeFdCode, /\bfn\s+fs_write_fd_bytes\b[\s\S]*Result<unit,FsError>[\s\S]*fs_write_fd_bytes_raw_errno\s+fd\s+bytes[\s\S]*fs_error_from_errno\s+FsOperation::WriteFd\s+e/, 'fs_write_fd_bytes normal API must be a typed wrapper over the raw errno boundary');
 assert.match(writePathCode, /\bfn\s+fs_write_to_bytes\b[\s\S]*\bResult<unit,\s*FsError>[\s\S]*\bfs_open_write\s+path[\s\S]*\bfs_write_fd_bytes\s+fd\s+bytes[\s\S]*\bfs_close_raw_errno\s+fd/, 'path write API must stay typed in std/fs/write/path and only use raw close when remapping close-after-write');
-assert.match(writePathCode, /\bfn\s+fs_write_to_string\b[\s\S]*\bResult<unit,\s*FsError>[\s\S]*\bio_bytebuf_from_str_result\s+text[\s\S]*\bfs_write_to_bytes\s+path\s+bytes/, 'string write API must build ByteBuf then delegate with FsError in std/fs/write/path');
+assert.match(writePathCode, /\bfn\s+fs_write_to_string\b[\s\S]*\bResult<unit,\s*FsError>[\s\S]*\bfrom_str\s+text[\s\S]*\bfs_write_to_bytes\s+path\s+bytes/, 'string write API must build ByteBuf then delegate with FsError in std/fs/write/path');
 assert.match(writePathCode, /\bfn\s+fs_write_to_string_errno\b[\s\S]*\bfs_write_to_string\s+path\s+text[\s\S]*\bfs_error_to_errno\s+e/, 'path text write errno compatibility must be an explicit wrapper over typed write');
 assert.doesNotMatch(writePathCode, /\b(?:alloc_ptr|realloc_ptr|fs_fd_write_from_result)\b/, 'std/fs/write/path must not own fd scratch raw write loop');
 

@@ -210,7 +210,7 @@ fn main %impure fn void i32 \void:
         Result::Err _e:
             unit
         Result::Ok b0:
-            match io_bytebuf_from_str_result "ABCDEFGHIJ":
+            match from_str "ABCDEFGHIJ":
                 Result::Err _e:
                     byte_builder_free b0
                 Result::Ok src:

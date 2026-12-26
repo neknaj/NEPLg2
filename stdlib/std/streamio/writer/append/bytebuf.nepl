@@ -31,7 +31,7 @@ pub fn stream_writer_bytebuf_byte_at %fn &ByteBuf fn i32 Option i32 \bytes\idx:
 //:| #import "std/streamio/writer/append/bytebuf" as *
 //: fn main %impure fn void unit \void:
 //:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
-//:     let bytes unwrap_ok io_bytebuf_from_str_result "abc"
+//:     let bytes unwrap_ok from_str "abc"
 //:     close unwrap_ok append_bytebuf_result w bytes
 //: ```
 pub fn append_bytebuf_result %impure fn StreamWriter impure fn ByteBuf Result StreamWriter StreamWriterError \w\bytes:

@@ -39,7 +39,7 @@ const fileWriter = String.raw`#entry main
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    match fs_write_fd_bytes_raw_errno 3 io_bytebuf_from_str "AあB":
+    match fs_write_fd_bytes_raw_errno 3 unwrap_ok from_str "AあB":
         Result::Ok _:
             0
         Result::Err code:

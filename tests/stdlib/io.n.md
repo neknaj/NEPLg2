@@ -47,7 +47,7 @@ stdout: "pipe bytes\n"
 
 fn main %impure fn void i32 \void:
     let output %WriteStream WriteStream::Stdio
-    let bytes0 %ByteBuf stream_bytes_from_str "pipe bytes\n"
+    let bytes0 %ByteBuf unwrap_ok from_str "pipe bytes\n"
     match output |> write bytes0:
         Result::Ok out:
             match flush out:

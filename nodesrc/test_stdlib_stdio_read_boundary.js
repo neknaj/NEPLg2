@@ -383,12 +383,12 @@ assert.match(
 assert.doesNotMatch(
     readTextSrc,
     /#import\s+"std\/text"\s+as\s+\*/,
-    'std/stdio/read/text must import std/text/convert directly instead of the std/text root facade',
+    'stdio must obtain text conversion directly from alloc/io/bytebuf',
 );
 assert.match(
     readTextCode,
-    /#import\s+"std\/text\/convert"\s+as\s+\*/,
-    'std/stdio/read/text must import UTF-8 ByteBuf conversion from the direct std/text/convert submodule',
+    /#import\s+"alloc\/io\/bytebuf"\s+as\s+\*/,
+    'stdio must import ByteBuf and both from_utf8 overloads together',
 );
 assert.doesNotMatch(
     readBytesSrc,
@@ -464,7 +464,7 @@ assert.doesNotMatch(
 );
 assert.match(
     readTextCode,
-    new RegExp(`${fnSignaturePattern('stdio_read_line_result', [], 'Result str StdErrorKind', { effect: 'impure' })}\\s+\\\\void:[\\s\\S]*\\bmatch\\s+stdio_read_line_buffer_result\\b[\\s\\S]*\\btext_bytebuf_to_utf8_str_result\\s+bytes\\b`),
+    new RegExp(`${fnSignaturePattern('stdio_read_line_result', [], 'Result str StdErrorKind', { effect: 'impure' })}\\s+\\\\void:[\\s\\S]*\\bmatch\\s+stdio_read_line_buffer_result\\b[\\s\\S]*\\bfrom_utf8\\s+bytes\\b`),
     'stdio_read_line_result must delegate raw line reading to read/buffer and only perform UTF-8 conversion',
 );
 assert.doesNotMatch(
@@ -475,8 +475,8 @@ assert.doesNotMatch(
 
 assert.match(
     readTextCode,
-    new RegExp(`${fnSignaturePattern('stdio_read_all_text_result', [], 'Result str StdErrorKind', { effect: 'impure' })}\\s+\\\\void:[\\s\\S]*stdio_read_all_bytes_result[\\s\\S]*text_bytebuf_to_utf8_str_result`),
-    'stdio_read_all_text_result must convert the read/bytes result through std/text',
+    new RegExp(`${fnSignaturePattern('stdio_read_all_text_result', [], 'Result str StdErrorKind', { effect: 'impure' })}\\s+\\\\void:[\\s\\S]*stdio_read_all_bytes_result[\\s\\S]*from_utf8`),
+    'stdio_read_all_text_result must convert the read/bytes result through alloc/io/bytebuf',
 );
 
 const readLineMatch = readTextCode.match(

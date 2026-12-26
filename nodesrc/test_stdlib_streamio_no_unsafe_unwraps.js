@@ -19,7 +19,6 @@ const outputRelPath = 'stdlib/std/streamio/output.nepl';
 const outputTypesRelPath = 'stdlib/std/streamio/output/types.nepl';
 const outputStdoutRelPath = 'stdlib/std/streamio/output/stdout.nepl';
 const outputStderrRelPath = 'stdlib/std/streamio/output/stderr.nepl';
-const bytesRelPath = 'stdlib/std/streamio/bytes.nepl';
 const scannerRelPath = 'stdlib/std/streamio/scanner.nepl';
 const scannerCursorRelPath = 'stdlib/std/streamio/scanner/cursor.nepl';
 const scannerErrorRelPath = 'stdlib/std/streamio/scanner/error.nepl';
@@ -40,7 +39,6 @@ const outputSrc = fs.readFileSync(path.join(repoRoot, outputRelPath), 'utf8');
 const outputTypesSrc = fs.readFileSync(path.join(repoRoot, outputTypesRelPath), 'utf8');
 const outputStdoutSrc = fs.readFileSync(path.join(repoRoot, outputStdoutRelPath), 'utf8');
 const outputStderrSrc = fs.readFileSync(path.join(repoRoot, outputStderrRelPath), 'utf8');
-const bytesSrc = fs.readFileSync(path.join(repoRoot, bytesRelPath), 'utf8');
 const scannerSrc = fs.readFileSync(path.join(repoRoot, scannerRelPath), 'utf8');
 const scannerCursorSrc = fs.readFileSync(path.join(repoRoot, scannerCursorRelPath), 'utf8');
 const scannerErrorSrc = fs.readFileSync(path.join(repoRoot, scannerErrorRelPath), 'utf8');
@@ -62,7 +60,6 @@ const outputCode = legacyTypeSyntaxView(outputSrc);
 const outputTypesCode = legacyTypeSyntaxView(outputTypesSrc);
 const outputStdoutCode = legacyTypeSyntaxView(outputStdoutSrc);
 const outputStderrCode = legacyTypeSyntaxView(outputStderrSrc);
-const bytesCode = legacyTypeSyntaxView(bytesSrc);
 const scannerCode = legacyTypeSyntaxView(scannerSrc);
 const scannerStateCode = legacyTypeSyntaxView(scannerStateSrc);
 const scannerCursorCode = legacyTypeSyntaxView(scannerCursorSrc);
@@ -70,7 +67,7 @@ const scannerErrorCode = legacyTypeSyntaxView(scannerErrorSrc);
 const scannerNumberCode = legacyTypeSyntaxView(scannerNumberSrc);
 const scannerNumberIntCode = legacyTypeSyntaxView(scannerNumberIntSrc);
 const scannerNumberFloatCode = legacyTypeSyntaxView(scannerNumberFloatSrc);
-const code = `${facadeCode}\n${inputCode}\n${outputCode}\n${outputTypesCode}\n${outputStdoutCode}\n${outputStderrCode}\n${writerCode}\n${writerStateCode}\n${writerAppendCode}\n${writerAppendTextCode}\n${writerAppendByteBufCode}\n${writerAppendIntegerCode}\n${writerAppendFloatCode}\n${bytesCode}\n${scannerCode}\n${scannerCursorCode}\n${scannerErrorCode}\n${scannerNumberCode}\n${scannerNumberIntCode}\n${scannerNumberFloatCode}\n${scannerStateCode}`;
+const code = `${facadeCode}\n${inputCode}\n${outputCode}\n${outputTypesCode}\n${outputStdoutCode}\n${outputStderrCode}\n${writerCode}\n${writerStateCode}\n${writerAppendCode}\n${writerAppendTextCode}\n${writerAppendByteBufCode}\n${writerAppendIntegerCode}\n${writerAppendFloatCode}\n${scannerCode}\n${scannerCursorCode}\n${scannerErrorCode}\n${scannerNumberCode}\n${scannerNumberIntCode}\n${scannerNumberFloatCode}\n${scannerStateCode}`;
 
 assert.match(
     facadeCode,
@@ -191,8 +188,8 @@ assert.doesNotMatch(
 );
 assert.match(
     facadeCode,
-    /pub\s+#import\s+"\.\/streamio\/bytes"\s+as\s+\*/,
-    `${relPath} must re-export the bytes module`,
+    /pub\s+#import\s+"alloc\/io\/bytebuf"\s+as\s+\{\s*from_utf8,\s*from_str\s*\}/,
+    `${relPath} must re-export the checked ByteBuf conversions`,
 );
 assert.match(
     facadeCode,

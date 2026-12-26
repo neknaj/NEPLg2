@@ -148,7 +148,7 @@ fn byte_builder_text %impure fn void Result str str \void:
                                     byte_builder_error_free e
                                     Result::Err "byte builder finish"
                                 Result::Ok bytes:
-                                    match io_bytebuf_to_str_result bytes:
+                                    match from_utf8 bytes:
                                         Result::Err _e:
                                             Result::Err "byte builder decode"
                                         Result::Ok text:

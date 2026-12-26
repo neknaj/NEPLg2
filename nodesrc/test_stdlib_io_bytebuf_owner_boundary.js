@@ -172,44 +172,45 @@ assert.match(
     'ByteBuf string conversion must finish by moving the RegionToken owner into ByteBuf',
 );
 
-const fromStrMatch = code.match(/(?:pub\s+)?fn\s+io_bytebuf_from_str_result\b([\s\S]*?)\n(?:pub\s+)?fn\s+io_bytebuf_from_str\b/);
-assert.ok(fromStrMatch, 'io_bytebuf_from_str_result body must be found');
+assert.match(code, /fn\s+from_str\b[^\n]*\n\s+from_str_range\s+text\s+0\s+len\s+text\b/, 'from_str must copy the entire UTF-8 range');
+const fromStrMatch = code.match(/(?:pub\s+)?fn\s+from_str_range\b([\s\S]*?)\n(?:pub\s+)?fn\s+from_utf8\b/);
+assert.ok(fromStrMatch, 'from_str_range body must be found');
 const fromStr = fromStrMatch[1];
 
 assert.match(
     fromStr,
     /\bmatch\s+io_bytebuf_alloc_region\s+byte_len\b/,
-    'io_bytebuf_from_str_result must allocate through io_bytebuf_alloc_region',
+    'from_str_range must allocate through io_bytebuf_alloc_region',
 );
 
 assert.match(
     fromStr,
     /\blet\s+out_data\s+<MemPtr<u8>>\s+io_bytebuf_region_ptr\s+&region\b/,
-    'io_bytebuf_from_str_result must derive copy destination from a RegionToken reference',
+    'from_str_range must derive copy destination from a RegionToken reference',
 );
 
 assert.match(
     fromStr,
     /\bResult::Ok\s+io_bytebuf_finish_region\s+region\s+byte_len\b/,
-    'io_bytebuf_from_str_result must transfer the output owner into ByteBuf exactly at finish',
+    'from_str_range must transfer the output owner into ByteBuf exactly at finish',
 );
 
 assert.doesNotMatch(
     fromStr,
     /\blet\s+(?:out_raw|data_raw)\b/,
-    'io_bytebuf_from_str_result must not keep raw pointer intermediates for copied buffers',
+    'from_str_range must not keep raw pointer intermediates for copied buffers',
 );
 
 assert.doesNotMatch(
     fromStr,
     /\bmatch\s+alloc_ptr<u8>\s+byte_len\b/,
-    'io_bytebuf_from_str_result must not bypass the RegionToken owner boundary',
+    'from_str_range must not bypass the RegionToken owner boundary',
 );
 
 assert.doesNotMatch(
     fromStr,
     /\bmem_ptr_addr\s+out\b/,
-    'io_bytebuf_from_str_result must not transfer the output owner into a raw-address local',
+    'from_str_range must not transfer the output owner into a raw-address local',
 );
 
 assert.doesNotMatch(
