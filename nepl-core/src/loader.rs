@@ -16,6 +16,7 @@ use crate::source_map::{CompilerMemoryType, SourceCapabilityUseSite};
 use crate::span::FileId;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::result::Result;
@@ -498,6 +499,8 @@ type ShallowTypeArityHintCache = BTreeMap<PathBuf, ShallowTypeArityHintCacheEntr
 struct ShallowTypeArityHintCacheEntry {
     surface: CachedAritySurface,
     complete_hints: Option<Vec<(String, usize)>>,
+    // 結合元の宣言は同じ読み込みの中だけで共有し、外部向けの要約には混ぜない。
+    merged_declarations: Option<Rc<Vec<(String, usize)>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -613,14 +616,23 @@ impl CachedAritySurface {
         paths
     }
 
-    fn public_reexport_paths(&self) -> Vec<PathBuf> {
+    fn has_merged_parts(&self) -> bool {
+        self.edges
+            .iter()
+            .any(|edge| matches!(edge.import_clause, Some(ImportClause::Merge)))
+    }
+
+    fn exported_type_arity_paths(&self) -> Vec<PathBuf> {
         let mut paths = Vec::new();
         let mut seen = BTreeSet::new();
         let mut reexport_edges = self.edges.iter().collect::<Vec<_>>();
         reexport_edges.sort_by_key(|edge| edge.source_order);
         for edge in reexport_edges
             .into_iter()
-            .filter(|edge| edge.public_reexport_eligible())
+            .filter(|edge| {
+                edge.public_reexport_eligible()
+                    || matches!(edge.import_clause, Some(ImportClause::Merge))
+            })
         {
             push_unique_canonical_path(&mut paths, &mut seen, &edge.target_path);
         }
@@ -1179,13 +1191,20 @@ impl Loader {
             source.to_string(),
             SourceCapabilities::none(),
         );
-        let surface = self.source_arity_surface(&canon, file_id, source, Some(session_cache));
+        let mut shallow = ShallowTypeArityHintCache::new();
+        let surface = self.shallow_type_arity_surface(
+            &canon, file_id, source, &mut shallow, Some(session_cache),
+        );
+        self.prepare_merged_dependencies(
+            &canon, file_id, &surface, &mut shallow, provider, session_cache,
+        )?;
         let mut visiting = BTreeSet::new();
         let mut computed = BTreeMap::new();
         let dependencies = self.dependency_aggregate_public_surface_hashes_for_paths(
             surface.preload_paths(true),
             provider,
             session_cache,
+            &mut shallow,
             &mut visiting,
             &mut computed,
         )?;
@@ -1219,6 +1238,7 @@ impl Loader {
             &canon,
             provider,
             session_cache,
+            &mut ShallowTypeArityHintCache::new(),
             &mut visiting,
             &mut computed,
         )
@@ -1300,10 +1320,6 @@ impl Loader {
             &canon,
             file_id,
             &src,
-            sm,
-            cache,
-            processing,
-            imported_once,
             shallow_type_arity_cache,
             is_root,
         )?;
@@ -1369,10 +1385,6 @@ impl Loader {
             &canon,
             file_id,
             &src,
-            sm,
-            cache,
-            processing,
-            imported_once,
             shallow_type_arity_cache,
             is_root,
             provider,
@@ -1442,10 +1454,6 @@ impl Loader {
             &canon,
             file_id,
             &src,
-            sm,
-            cache,
-            processing,
-            imported_once,
             shallow_type_arity_cache,
             is_root,
         )?;
@@ -1517,10 +1525,6 @@ impl Loader {
             &canon,
             file_id,
             &src,
-            sm,
-            cache,
-            processing,
-            imported_once,
             shallow_type_arity_cache,
             is_root,
             provider,
@@ -1565,10 +1569,6 @@ impl Loader {
         base: &PathBuf,
         file_id: FileId,
         src: &str,
-        _sm: &mut SourceMap,
-        _cache: &mut BTreeMap<PathBuf, Module>,
-        processing: &mut BTreeSet<PathBuf>,
-        _imported_once: &BTreeSet<PathBuf>,
         shallow_type_arity_cache: &mut ShallowTypeArityHintCache,
         is_root: bool,
     ) -> Result<Vec<(String, usize)>, LoaderError> {
@@ -1590,25 +1590,15 @@ impl Loader {
         let mut hints = Vec::new();
         for path in paths {
             let mut visited = BTreeSet::new();
-            let canon = canonicalize_path(&path);
-            if processing.contains(&canon) {
-                let shallow_hints = self.shallow_type_arity_hints_from_file(
-                    &path,
-                    file_id,
-                    &mut visited,
-                    shallow_type_arity_cache,
-                )?;
-                push_loader_type_arity_hints(&mut hints, shallow_hints.hints);
-                continue;
-            }
             let shallow_hints = self.shallow_type_arity_hints_from_file(
-                &canon,
+                &path,
                 file_id,
                 &mut visited,
                 shallow_type_arity_cache,
             )?;
             push_loader_type_arity_hints(&mut hints, shallow_hints.hints);
         }
+        extend_with_merged_declarations(base, shallow_type_arity_cache, &mut hints);
         Ok(hints)
     }
 
@@ -1617,10 +1607,6 @@ impl Loader {
         base: &PathBuf,
         file_id: FileId,
         src: &str,
-        _sm: &mut SourceMap,
-        _cache: &mut BTreeMap<PathBuf, Module>,
-        processing: &mut BTreeSet<PathBuf>,
-        _imported_once: &BTreeSet<PathBuf>,
         shallow_type_arity_cache: &mut ShallowTypeArityHintCache,
         is_root: bool,
         provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
@@ -1642,21 +1628,8 @@ impl Loader {
         let mut hints = Vec::new();
         for path in paths {
             let mut visited = BTreeSet::new();
-            let canon = canonicalize_path(&path);
-            if processing.contains(&canon) {
-                let shallow_hints = self.shallow_type_arity_hints_from_file_with(
-                    &canon,
-                    file_id,
-                    &mut visited,
-                    shallow_type_arity_cache,
-                    provider,
-                    session_cache.as_deref_mut(),
-                )?;
-                push_loader_type_arity_hints(&mut hints, shallow_hints.hints);
-                continue;
-            }
             let shallow_hints = self.shallow_type_arity_hints_from_file_with(
-                &canon,
+                &path,
                 file_id,
                 &mut visited,
                 shallow_type_arity_cache,
@@ -1665,6 +1638,7 @@ impl Loader {
             )?;
             push_loader_type_arity_hints(&mut hints, shallow_hints.hints);
         }
+        extend_with_merged_declarations(base, shallow_type_arity_cache, &mut hints);
         Ok(hints)
     }
 
@@ -1792,6 +1766,7 @@ impl Loader {
             let entry = ShallowTypeArityHintCacheEntry {
                 surface,
                 complete_hints: None,
+                merged_declarations: None,
             };
             shallow_type_arity_cache.insert(canon.clone(), entry);
         }
@@ -1799,7 +1774,7 @@ impl Loader {
             .get(canon)
             .expect("a source or cached local shallow arity surface is available")
             .clone();
-        let dependency_paths = entry.surface.public_reexport_paths();
+        let dependency_paths = entry.surface.exported_type_arity_paths();
         let mut hints = entry.surface.local_type_arity_hints;
         let mut complete = true;
         for dep in dependency_paths {
@@ -1833,6 +1808,7 @@ impl Loader {
             let entry = ShallowTypeArityHintCacheEntry {
                 surface,
                 complete_hints: None,
+                merged_declarations: None,
             };
             shallow_type_arity_cache.insert(canon.clone(), entry);
         }
@@ -1840,7 +1816,7 @@ impl Loader {
             .get(canon)
             .expect("a source or cached local shallow arity surface is available")
             .clone();
-        let dependency_paths = entry.surface.public_reexport_paths();
+        let dependency_paths = entry.surface.exported_type_arity_paths();
         let mut hints = entry.surface.local_type_arity_hints;
         let mut complete = true;
         for dep in dependency_paths {
@@ -1876,6 +1852,7 @@ impl Loader {
             ShallowTypeArityHintCacheEntry {
                 surface: surface.clone(),
                 complete_hints: None,
+                merged_declarations: None,
             },
         );
         surface
@@ -1894,11 +1871,46 @@ impl Loader {
             .preload_paths(is_root)
     }
 
+    /// 依存先を個別に解析する前に、同じモジュールの宣言を先読みする。
+    /// 通常 import の先読みは用いず、外部依存に対するキャッシュの迂回規則を保つ。
+    fn prepare_merged_dependencies(
+        &self,
+        canon: &PathBuf,
+        file_id: FileId,
+        surface: &CachedAritySurface,
+        shallow: &mut ShallowTypeArityHintCache,
+        provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
+        session_cache: &mut LoaderSessionCache,
+    ) -> Result<(), LoaderError> {
+        if !surface.has_merged_parts()
+            || shallow
+                .get(canon)
+                .is_some_and(|entry| entry.merged_declarations.is_some())
+        {
+            return Ok(());
+        }
+        for edge in &surface.edges {
+            if matches!(edge.import_clause, Some(ImportClause::Merge)) {
+                self.shallow_type_arity_hints_from_file_with(
+                    &edge.target_path,
+                    file_id,
+                    &mut BTreeSet::new(),
+                    shallow,
+                    provider,
+                    Some(session_cache),
+                )?;
+            }
+        }
+        extend_with_merged_declarations(canon, shallow, &mut Vec::new());
+        Ok(())
+    }
+
     fn dependency_aggregate_public_surface_hashes_for_paths(
         &self,
         paths: Vec<PathBuf>,
         provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
         session_cache: &mut LoaderSessionCache,
+        shallow: &mut ShallowTypeArityHintCache,
         visiting: &mut BTreeSet<PathBuf>,
         computed: &mut BTreeMap<PathBuf, u64>,
     ) -> Result<Vec<(PathBuf, u64)>, LoaderError> {
@@ -1909,6 +1921,7 @@ impl Loader {
                 &canon,
                 provider,
                 session_cache,
+                shallow,
                 visiting,
                 computed,
             )?;
@@ -1922,6 +1935,7 @@ impl Loader {
         canon: &PathBuf,
         provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
         session_cache: &mut LoaderSessionCache,
+        shallow: &mut ShallowTypeArityHintCache,
         visiting: &mut BTreeSet<PathBuf>,
         computed: &mut BTreeMap<PathBuf, u64>,
     ) -> Result<u64, LoaderError> {
@@ -1942,7 +1956,12 @@ impl Loader {
         }
 
         let src = provider(canon)?;
-        let source_hash = fnv1a64(src.as_bytes());
+        let mut source_hash = fnv1a64(src.as_bytes());
+        // 同じ部品のソースでも、結合元の型宣言によって前置型の区切りが変わる。
+        if let Some(declarations) = shallow.get(canon).and_then(|entry| entry.merged_declarations.as_ref()) {
+            hash_str(&mut source_hash, "merged-type-arities-v1");
+            hash_u64(&mut source_hash, hash_type_arity_hints(declarations));
+        }
         let closed_source_key = if session_cache.content_addressed_stdlib_namespace {
             let key = session_cache.dependency_aggregate_public_surface_closed_source_key_for(
                 &self.stdlib_root,
@@ -1966,11 +1985,15 @@ impl Loader {
             src.clone(),
             SourceCapabilities::none(),
         );
-        let surface = self.source_arity_surface(canon, file_id, &src, Some(session_cache));
+        let surface = self.shallow_type_arity_surface(
+            canon, file_id, &src, shallow, Some(session_cache),
+        );
+        self.prepare_merged_dependencies(canon, file_id, &surface, shallow, provider, session_cache)?;
         let dependencies = self.dependency_aggregate_public_surface_hashes_for_paths(
             surface.preload_paths(false),
             provider,
             session_cache,
+            shallow,
             visiting,
             computed,
         )?;
@@ -1994,33 +2017,18 @@ impl Loader {
             return Ok(hash);
         }
 
-        let mut module_sm = SourceMap::new();
-        let module_file_id = module_sm.add_with_capabilities(
-            path_to_source_label(canon),
-            src.clone(),
-            SourceCapabilities::none(),
-        );
-        let mut module_cache = BTreeMap::new();
-        let mut processing = BTreeSet::new();
-        processing.insert(canon.clone());
-        let imported_once = BTreeSet::new();
-        let mut shallow_type_arity_cache = BTreeMap::new();
         let type_arity_hints = self.imported_type_arity_hints_with(
             canon,
-            module_file_id,
+            file_id,
             &src,
-            &mut module_sm,
-            &mut module_cache,
-            &mut processing,
-            &imported_once,
-            &mut shallow_type_arity_cache,
+            shallow,
             false,
             provider,
             Some(session_cache),
         )?;
         let (module, _) = self.parse_provider_module_with_session_cache(
             canon,
-            module_file_id,
+            file_id,
             src,
             type_arity_hints,
             Some(&surface),
@@ -2347,13 +2355,14 @@ impl Loader {
                     edge_materializer.as_deref_mut(),
                     staged_materialized_public_surfaces_out,
                 )?;
-                let probe = self.push_nepl_meta_dependency_edge_probe_with(
+                let probe = self.nepl_meta_dependency_edge_probe_with(
                     &target,
                     None,
                     sm,
                     provider,
                     session_cache.as_deref_mut(),
-                    None,
+                    shallow_type_arity_cache,
+                    nepl_meta_edge_probes.is_some() || edge_materializer.is_some(),
                 );
                 let mut materialized_surface = Vec::new();
                 let mut materialized_surface_out = if materialized_public_surfaces.is_some() {
@@ -2443,13 +2452,14 @@ impl Loader {
                                 staged_materialized_public_surfaces_out,
                             )?
                         };
-                        let probe = self.push_nepl_meta_dependency_edge_probe_with(
+                        let probe = self.nepl_meta_dependency_edge_probe_with(
                             &target,
                             Some(&clause),
                             sm,
                             provider,
                             session_cache.as_deref_mut(),
-                            None,
+                            shallow_type_arity_cache,
+                            nepl_meta_edge_probes.is_some() || edge_materializer.is_some(),
                         );
                         let mut materialized_surface = Vec::new();
                         let mut materialized_surface_out = if materialized_public_surfaces.is_some()
@@ -2562,15 +2572,20 @@ impl Loader {
         })
     }
 
-    fn push_nepl_meta_dependency_edge_probe_with(
+    fn nepl_meta_dependency_edge_probe_with(
         &self,
         target: &PathBuf,
         import_clause: Option<&ImportClause>,
         sm: &SourceMap,
         provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
         session_cache: Option<&mut LoaderSessionCache>,
-        probes: Option<&mut Vec<NeplMetaDependencyEdgePreTypecheckProbe>>,
+        shallow: &mut ShallowTypeArityHintCache,
+        requested: bool,
     ) -> Option<NeplMetaDependencyEdgePreTypecheckProbe> {
+        // 通常の読み込みで依存先を単独のモジュールとして再解析する必要はない。
+        if !requested {
+            return None;
+        }
         let Some(session_cache) = session_cache else {
             return None;
         };
@@ -2601,10 +2616,13 @@ impl Loader {
         let target_surface =
             self.source_arity_surface(&target, file_id, &source, Some(session_cache));
         let Ok(dependency_public_surface_hash) = self
-            .dependency_aggregate_public_surface_hash_for_path_with_cache(
-                target.clone(),
+            .dependency_aggregate_public_surface_hash_for_path_with(
+                &target,
                 provider,
                 session_cache,
+                shallow,
+                &mut BTreeSet::new(),
+                &mut BTreeMap::new(),
             )
         else {
             return None;
@@ -2619,9 +2637,6 @@ impl Loader {
             dependency_public_surface_hash,
             import_clause: import_clause.map(nepl_meta_import_clause),
         };
-        if let Some(probes) = probes {
-            probes.push(probe.clone());
-        }
         Some(probe)
     }
 
@@ -2938,6 +2953,61 @@ fn push_loader_artifact<T>(target: &mut Option<&mut Vec<T>>, value: T) {
 
 fn import_not_seen(imported_once: &mut BTreeSet<PathBuf>, target: &PathBuf) -> bool {
     imported_once.insert(canonicalize_path(target))
+}
+
+/// `@merge` 配下の宣言は、親と兄弟のソースを解析するときにも必要になる。
+/// 先読みした宣言だけをたどり、各部品が通常の import で導入した型は共有しない。
+/// 結合元のヒントを含めた結果を構文解析キャッシュのキーに使う。
+fn extend_with_merged_declarations(
+    base: &PathBuf,
+    cache: &mut ShallowTypeArityHintCache,
+    hints: &mut Vec<(String, usize)>,
+) {
+    let Some(entry) = cache.get(base) else {
+        return;
+    };
+    if let Some(declarations) = &entry.merged_declarations {
+        push_loader_type_arity_hints(hints, declarations.as_ref().clone());
+        return;
+    }
+    let merged = |edge: &SourceImportEdge| matches!(edge.import_clause, Some(ImportClause::Merge));
+    if !entry.surface.edges.iter().any(merged) {
+        return;
+    }
+    let mut stack = alloc::vec![base.clone()];
+    let mut members = BTreeSet::new();
+    let mut declarations = Vec::new();
+    while let Some(path) = stack.pop() {
+        let Some(member) = cache.get(&path) else {
+            continue;
+        };
+        if !members.insert(path) {
+            continue;
+        }
+        push_loader_type_arity_hints(
+            &mut declarations,
+            member.surface.local_type_arity_hints.clone(),
+        );
+        for edge in member
+            .surface
+            .edges
+            .iter()
+            .rev()
+            .filter(|edge| merged(edge))
+        {
+            stack.push(edge.target_path.clone());
+        }
+    }
+    let declarations = Rc::new(declarations);
+    for path in members {
+        if path != *base {
+            if let Some(member) = cache.get_mut(&path) {
+                member
+                    .merged_declarations
+                    .get_or_insert_with(|| Rc::clone(&declarations));
+            }
+        }
+    }
 }
 
 fn canonicalize_shallow_type_arity_path(
@@ -3741,6 +3811,7 @@ mod tests {
                     implicit_default_prelude: false,
                 },
                 complete_hints: None,
+                merged_declarations: None,
             },
         );
 
@@ -4598,6 +4669,70 @@ mod tests {
     }
 
     #[test]
+    fn merged_type_arity_changes_invalidate_sibling_parse_cache() {
+        let entry = canonicalize_path(&PathBuf::from("C:/nepl-test/user/main.nepl"));
+        let root = PathBuf::from("C:/nepl-test/stdlib");
+        let mut sources = BTreeMap::new();
+        let key = |name| canonicalize_path(&stdlib_path(&root, &[name]));
+        sources.insert(
+            key("facade.nepl"),
+            String::from("#import \"ops\" as @merge\n#import \"types\" as @merge\n"),
+        );
+        sources.insert(
+            key("ops.nepl"),
+            String::from("pub fn read %fn &Pair Item i32 fn i32 i32 \\item\\y: y\n"),
+        );
+        let mut session = LoaderSessionCache::new("merge-types");
+        let mut previous_misses = 0;
+        let mut aggregate = LoaderSessionCache::new("merge-aggregate");
+        let mut hashes = Vec::new();
+        for (source, misses) in [
+            (
+                "struct Pair<.T>:\n    a %.T\nstruct Item<.T>:\n    b %.T\n",
+                3,
+            ),
+            (
+                "struct Pair<.T,.U>:\n    a %.T\n    b %.U\nstruct Item:\n    b %i32\n",
+                3,
+            ),
+            (
+                "struct Pair<.T,.U>:\n    a %.T\n    b %.U\nstruct Item:\n    b %i32\n",
+                0,
+            ),
+        ] {
+            sources.insert(key("types.nepl"), String::from(source));
+            let mut provider = |path: &PathBuf| {
+                sources
+                    .get(path)
+                    .cloned()
+                    .ok_or_else(|| LoaderError::Io(format!("{path:?}")))
+            };
+            Loader::new(root.clone())
+                .load_inline_with_provider_and_cache(
+                    entry.clone(),
+                    String::from("#no_prelude\n#import \"facade\" as *\n"),
+                    &mut provider,
+                    &mut session,
+                )
+                .unwrap();
+            let current = session.stats().parsed_module_misses;
+            assert_eq!(current - previous_misses, misses);
+            previous_misses = current;
+            let hash = Loader::new(root.clone())
+                .dependency_aggregate_public_surface_hash_for_path_with_cache(
+                    key("facade.nepl"),
+                    &mut provider,
+                    &mut aggregate,
+                )
+                .unwrap();
+            hashes.push(hash);
+        }
+        assert_ne!(hashes[0], hashes[1]);
+        assert_eq!(hashes[1], hashes[2]);
+        assert_eq!(aggregate.stats().parsed_module_misses, 6);
+    }
+
+    #[test]
     fn provider_session_cache_misses_when_imported_type_arity_hints_change() {
         let entry_path = canonicalize_path(&PathBuf::from("C:/nepl-test/user/main.nepl"));
         let stdlib_root = PathBuf::from("C:/nepl-test/stdlib");
@@ -4749,7 +4884,7 @@ mod tests {
             "preload paths should be derived from source-order import edges",
         );
         assert_eq!(
-            surface.public_reexport_paths(),
+            surface.exported_type_arity_paths(),
             vec![
                 canonicalize_path(&stdlib_path(&stdlib_root, &["types.nepl"])),
                 canonicalize_path(&stdlib_path(&stdlib_root, &["included.nepl"])),

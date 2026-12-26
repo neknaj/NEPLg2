@@ -6,6 +6,14 @@
 
 `#import "dep" as { name as value }` は、呼び出し元のスコープに `value` を導入する。`#import "dep" as data` は `data::name` から参照できる関数を、修飾なしの `name` の候補に加えない。[check_shadow](../../nepl-core/src/typecheck/binding_rules.rs) はこの可視範囲で `noshadow` と外側の宣言を隠す束縛を検査する。関数間ではシグネチャと型制約の一致も検査する。
 
+## `@merge` によるファイルの結合
+
+`#import "./table" as @merge` と `#import "./ops" as @merge` を同じファイルに記述すると、`ops.nepl` は `table.nepl` の型を、`table.nepl` は `ops.nepl` の関数を参照できる。さらに結合した子ファイルも、この範囲で非公開の宣言を参照できる。外部から通常の import で参照できるのは公開された宣言である。二つのモジュールが同じファイルを取り込んでも、各モジュール固有の非公開関数を相互に参照することはできない。
+
+前置型 `&Table i32` の末尾を決定するには、`Table` が型引数を一つ取ることを構文解析前に知る必要がある。ローダーは `@merge` で到達する各ファイルの宣言を先読みし、型名と型引数の個数を共有する。通常の非公開 import はそのファイルに限って参照する。型引数の個数が変化したときは、本文に変更のないファイルも再解析し、依存する公開宣言の情報を再計算する。
+
+[名前解決の検査](../../nepl-core/tests/resolve/import_boundaries.rs)は読み込み順を反転し、実ファイルと仮想ファイルで結果を照合する。[キャッシュの検査](../../nepl-core/src/loader.rs)は型引数の個数を変えた場合と同じ入力を再度処理する場合を比較する。
+
 ## エディタが示す候補と型検査の結果
 
 [NameResolutionTrace](../../nepl-core/src/name_trace.rs) は、型検査前に参照できる定義を記録する。同じブロックで `let x 1` に続けて `let x x` を記述すると、初期化式の `x` は最初の定義を参照する。`_` に定義や参照を割り当てない。

@@ -189,7 +189,7 @@ impl TraceBuilder {
                         continue;
                     }
                     let def = &self.trace.defs[id];
-                    if def.span.file_id == span.file_id {
+                    if self.imports.same_module(source, def.span.file_id.0) {
                         if def.name == name {
                             candidates.push(id);
                         }

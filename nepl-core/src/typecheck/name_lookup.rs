@@ -15,7 +15,9 @@ pub(super) fn visible_unqualified(
     id: &Ident,
     binding: &Binding,
 ) -> bool {
-    if binding.span.file_id != id.span.file_id && binding.visibility != Visibility::Pub {
+    if binding.visibility != Visibility::Pub
+        && !imports.same_module(binding.span.file_id.0, id.span.file_id.0)
+    {
         return false;
     }
     imports.binding_is_visible_unqualified(
@@ -76,7 +78,8 @@ impl<'a> BlockChecker<'a> {
     }
 
     fn binding_is_local_to_lookup_file(&self, id: &Ident, binding: &Binding) -> bool {
-        binding.span.file_id == id.span.file_id
+        self.import_resolution
+            .same_module(binding.span.file_id.0, id.span.file_id.0)
     }
 
     pub(super) fn lookup_all_unqualified_any_defined(&self, id: &Ident) -> Vec<&Binding> {

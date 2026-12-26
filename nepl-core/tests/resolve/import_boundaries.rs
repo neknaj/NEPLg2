@@ -215,3 +215,141 @@ fn relative_imports_use_the_source_directory_even_without_loader_metadata() {
     let local = map.add("C:/project/a/types.nepl", LOCAL.to_string());
     assert_eq!(names(&map), vec![(local.0, "local_value".to_string())]);
 }
+
+const MERGED: [(&str, &str); 4] = [
+    (
+        "lib.nepl",
+        r#"#import "./a" as @merge
+#import "./b" as @merge
+fn base %fn i32 i32 \n: n
+pub fn run %fn i32 i32 \n: first n
+"#,
+    ),
+    (
+        "a.nepl",
+        r#"#import "./leaf" as @merge
+fn first %fn i32 i32 \n: nested n
+"#,
+    ),
+    (
+        "b.nepl",
+        r#"fn second %fn i32 i32 \n: base n
+"#,
+    ),
+    (
+        "leaf.nepl",
+        r#"fn nested %fn i32 i32 \n: second n
+"#,
+    ),
+];
+
+#[test]
+fn merge_files_share_private_declarations_in_both_directions() {
+    let src = r#"#entry main
+#no_prelude
+#import "lib" as lib
+fn main %fn void i32 \void: lib::run 19
+"#;
+    typecheck_virtual(src, &MERGED);
+    let (module, map) = load_virtual_sources(src, &MERGED);
+    let trace = nepl_core::name_trace::NameResolutionTrace::analyze(&module, Some(&map), false);
+    for name in ["base", "first", "second", "nested"] {
+        let reference = trace.refs.iter().find(|r| r.name == name).unwrap();
+        let definition = trace.defs.iter().find(|d| d.name == name).unwrap();
+        assert_eq!(reference.candidate_def_ids, [definition.id], "{name}");
+    }
+}
+
+#[test]
+fn importing_a_module_does_not_expose_its_private_parts() {
+    for (mode, call) in [
+        ("*", "first 19"),
+        ("lib", "lib::base 19"),
+        ("lib", "lib::nested 19"),
+    ] {
+        let src = format!("#entry main\n#no_prelude\n#import \"lib\" as {mode}\nfn main %fn void i32 \\void: {call}\n");
+        let (module, map) = load_virtual_sources(&src, &MERGED);
+        let result = nepl_core::typecheck::typecheck(
+            &module,
+            CompileTarget::Wasm,
+            BuildProfile::Debug,
+            Some(&map),
+        );
+        let errors = result
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect::<Vec<_>>();
+        assert!(!errors.is_empty(), "{src}");
+        assert!(
+            errors.iter().all(|d| d.primary.span.file_id.0 == 0),
+            "{src}: {errors:#?}"
+        );
+    }
+}
+
+#[test]
+fn distinct_modules_can_share_a_part_without_sharing_all_declarations() {
+    let src = r#"#entry main
+#no_prelude
+#import "left" as l
+#import "right" as r
+fn main %fn void i32 \void: r::value l::value 5
+"#;
+    let files = [
+        ("left.nepl", "#import \"./shared\" as @merge\nfn unique %fn i32 i32 \\x: x\npub fn value %fn i32 i32 \\x: common unique x\n"),
+        ("right.nepl", "#import \"./shared\" as @merge\npub fn value %fn i32 i32 \\x: common x\n"),
+        ("shared.nepl", "fn common %fn i32 i32 \\x: x\n"),
+    ];
+    typecheck_virtual(src, &files);
+    let (module, map) = load_virtual_sources(src, &files);
+    let resolution = ImportResolution::from_module(&module, Some(&map));
+    let id = |suffix: &str| source_file_id(&map, suffix);
+    assert!(resolution.same_module(id("left.nepl"), id("shared.nepl")));
+    assert!(resolution.same_module(id("right.nepl"), id("shared.nepl")));
+    assert!(!resolution.same_module(id("left.nepl"), id("right.nepl")));
+}
+
+#[test]
+fn merged_type_arities_do_not_depend_on_sibling_order() {
+    let src = r#"#entry main
+#no_prelude
+#import "lib" as *
+fn invoke %fn &Parcel i32 fn i32 i32 \item\y: read item y
+fn main %fn void i32 \void:
+    let item %Parcel i32 Parcel 7
+    invoke &item 19
+"#;
+    for (a, b) in [("table", "ops"), ("ops", "table")] {
+        let parent = format!(
+            r#"#import "./{a}" as @merge
+#import "./{b}" as @merge
+struct Root<.T>:
+    data %.T
+pub fn read %fn &Parcel i32 fn i32 i32 \item\y:
+    let root Root y
+    local_read item &root y
+"#
+        );
+        let files = [
+            ("lib.nepl", parent.as_str()),
+            ("table.nepl", "pub struct Parcel<.T>:\n    value %.T\n"),
+            ("ops.nepl", "#import \"./nested\" as @merge\n"),
+            (
+                "nested.nepl",
+                r#"fn local_read %fn &Parcel i32 fn &Root i32 fn i32 i32 \item\root\y: y
+"#,
+            ),
+        ];
+        typecheck_virtual(src, &files);
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in files {
+            std::fs::write(dir.path().join(name), text).unwrap();
+        }
+        let entry = dir.path().join("main.nepl");
+        std::fs::write(&entry, src).unwrap();
+        nepl_core::loader::Loader::new(dir.path().to_path_buf())
+            .load(&entry)
+            .unwrap();
+    }
+}

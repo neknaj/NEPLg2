@@ -46,6 +46,7 @@ pub type UnqualifiedImportVisibilityMap = BTreeMap<u32, BTreeMap<u32, Unqualifie
 pub struct ImportResolution {
     qualified_targets: QualifiedImportTargets,
     unqualified_visibility: UnqualifiedImportVisibilityMap,
+    merge_anchors: BTreeMap<u32, BTreeSet<u32>>,
 }
 
 impl ImportResolution {
@@ -53,10 +54,22 @@ impl ImportResolution {
         module: &crate::ast::Module,
         source_map: Option<&SourceMap>,
     ) -> ImportResolution {
+        let (unqualified_visibility, merge_anchors) =
+            unqualified_import_data(module, source_map);
         ImportResolution {
             qualified_targets: build_qualified_import_targets(module, source_map),
-            unqualified_visibility: build_unqualified_import_visibility(module, source_map),
+            unqualified_visibility,
+            merge_anchors,
         }
+    }
+
+    /// 同じ `@merge` の起点から到達できるファイルは宣言を共有する。
+    /// 二つの起点が共通の部品を取り込んでも、起点同士の宣言は共有しない。
+    pub fn same_module(&self, left: u32, right: u32) -> bool {
+        left == right || matches!(
+            (self.merge_anchors.get(&left), self.merge_anchors.get(&right)),
+            (Some(a), Some(b)) if !a.is_disjoint(b)
+        )
     }
 
     pub fn qualified_lookup_names(
@@ -114,7 +127,7 @@ impl ImportResolution {
         binding_file: u32,
         binding_name: &str,
     ) -> bool {
-        if binding_file == source_file {
+        if self.same_module(source_file, binding_file) {
             return binding_name == name;
         }
         let Some(imports) = self.unqualified_visibility.get(&source_file) else {
@@ -393,8 +406,15 @@ pub fn build_unqualified_import_visibility(
     module: &crate::ast::Module,
     source_map: Option<&SourceMap>,
 ) -> UnqualifiedImportVisibilityMap {
+    unqualified_import_data(module, source_map).0
+}
+
+fn unqualified_import_data(
+    module: &crate::ast::Module,
+    source_map: Option<&SourceMap>,
+) -> (UnqualifiedImportVisibilityMap, BTreeMap<u32, BTreeSet<u32>>) {
     let Some(source_map) = source_map else {
-        return BTreeMap::new();
+        return (BTreeMap::new(), BTreeMap::new());
     };
     let mut directives: Vec<&Directive> = module.directives.iter().collect();
     for item in &module.root.items {
@@ -474,7 +494,13 @@ pub fn build_unqualified_import_visibility(
         }
     }
     expand_unqualified_import_visibility_through_public_exports(&mut out, &public_reexports);
-    out
+    let mut anchors = BTreeMap::<u32, BTreeSet<u32>>::new();
+    for &root in merge_import_targets.keys() {
+        for file in expand_files_through_merge_imports(BTreeSet::from([root]), &merge_import_targets) {
+            anchors.entry(file).or_default().insert(root);
+        }
+    }
+    (out, anchors)
 }
 
 pub fn build_qualified_import_targets(
