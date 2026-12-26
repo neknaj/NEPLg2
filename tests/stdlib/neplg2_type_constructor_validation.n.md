@@ -333,7 +333,7 @@ fn build_result_i32_str_unit_list %impure fn void Result SelfhostTypePrefixList 
             Result::Err "prefix item allocation failed"
 
 fn reduce_list_with_constructors %impure fn str impure fn SelfhostTypePrefixList impure fn &SelfhostTypeConstructorTable Result SelfhostResolvedTypeTreeRoot str \source\list\constructors:
-    match selfhost_type_prefix_list_reduce_with_constructors source constructors &list:
+    match reduce source constructors &list:
         Result::Ok root:
             free list
             Result::Ok root
@@ -342,7 +342,7 @@ fn reduce_list_with_constructors %impure fn str impure fn SelfhostTypePrefixList
             Result::Err "reduce failed"
 
 fn reduce_list_error_kind_with_constructors %impure fn str impure fn SelfhostTypePrefixList impure fn &SelfhostTypeConstructorTable Result SelfhostTypeReduceErrorKind str \source\list\constructors:
-    match selfhost_type_prefix_list_reduce_with_constructors source constructors &list:
+    match reduce source constructors &list:
         Result::Ok root:
             selfhost_resolved_type_tree_root_free root
             free list
@@ -382,7 +382,7 @@ fn check_applied_arg_kind %fn &SelfhostResolvedTypeTree fn SelfhostResolvedTypeN
 fn check_error_kind %fn Result SelfhostTypeReduceErrorKind str fn SelfhostTypeReduceErrorKind Result unit str \result\expected:
     match result:
         Result::Ok actual:
-            if selfhost_type_reduce_error_kind_eq actual expected Result::Ok unit Result::Err "unexpected error kind"
+            if eq actual expected Result::Ok unit Result::Err "unexpected error kind"
         Result::Err e:
             Result::Err e
 
@@ -473,9 +473,9 @@ fn main %impure fn void i32 \void:
     let item selfhost_type_prefix_item_new SelfhostTypePrefixItemKind::NamedType 0 span
     let values %Vec SelfhostTypePrefixItem unwrap_ok v::new
     let list selfhost_type_prefix_list_new unwrap_ok v::push values item
-    let plan unwrap_ok selfhost_type_reduce_plan_from_prefix_list &source &list
+    let plan unwrap_ok prepare_plan &source Option::None Option::None &list
     let constructors unwrap_ok selfhost_type_constructor_table_new
-    let bound unwrap_ok selfhost_type_bound_plan_from_reduce_plan_with_constructors &source &constructors &plan
+    let bound unwrap_ok prepare_plan &source (Option::Some &constructors) Option::None &list
     let expected source_span_empty_unchecked 7 7
     assert eq 1 len &list
     assert eq 1 len &plan
@@ -483,15 +483,63 @@ fn main %impure fn void i32 \void:
     assert eq expected end_span &list
     assert eq expected end_span &plan
     assert eq expected end_span &bound
-    let simple_error unwrap_err selfhost_type_prefix_list_validate_at &plan 1
-    let bound_error unwrap_err selfhost_type_prefix_list_validate_at_bound &bound 1
+    let simple_error unwrap_err validate_at &plan 1
+    let bound_error unwrap_err validate_at &bound 1
     free bound
     selfhost_type_constructor_table_free constructors
     free plan
     free list
-    assert selfhost_type_reduce_error_kind_eq simple_error.kind SelfhostTypeReduceErrorKind::UnexpectedEnd
-    assert selfhost_type_reduce_error_kind_eq bound_error.kind SelfhostTypeReduceErrorKind::UnexpectedEnd
+    assert eq simple_error.kind SelfhostTypeReduceErrorKind::UnexpectedEnd
+    assert eq bound_error.kind SelfhostTypeReduceErrorKind::UnexpectedEnd
     assert eq expected simple_error.span
     assert eq expected bound_error.span
+    0
+```
+
+## 部分式の縮約と末尾の診断
+
+末尾の `.1` は不正な型ラベルである。部分式の縮約は先頭の `i32` だけを消費する。全体の縮約では、最初の未消費項目の範囲に `TrailingItems` を報告する。型構築子と型パラメータの表を渡した場合にも境界は一致する。
+
+neplg2:test
+exit_code: 0
+```neplg2
+#target core
+#entry main
+#no_prelude
+#import "alloc/collections/vec" as v
+#import "core/math" as *
+#import "core/result" as *
+#import "core/test" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/type_resolver" as *
+
+fn verify_prefix %impure fn SelfhostTypePrefixReducePrefixResult unit \result:
+    assert eq 1 next_index &result
+    assert eq 1 token_count &result
+    free result
+
+fn verify_trailing %impure fn SelfhostTypeReduceError impure fn SelfhostSourceSpan unit \error\span:
+    assert eq SelfhostTypeReduceErrorKind::TrailingItems error.kind
+    assert eq span error.span
+
+fn main %impure fn void i32 \void:
+    let text "i32 .1"
+    let first selfhost_type_prefix_item_new SelfhostTypePrefixItemKind::NamedType 0 source_span_new_unchecked 7 0 3
+    let span source_span_new_unchecked 7 4 6
+    let tail selfhost_type_prefix_item_new SelfhostTypePrefixItemKind::DotMarker 1 span
+    let items %Vec SelfhostTypePrefixItem unwrap_ok v::new
+    let list selfhost_type_prefix_list_new unwrap_ok v::push (unwrap_ok v::push items first) tail
+    let constructors unwrap_ok selfhost_type_constructor_table_new
+    let params unwrap_ok selfhost_type_parameter_env_new
+    verify_prefix unwrap_ok reduce_prefix text &list
+    verify_prefix unwrap_ok reduce_prefix text &constructors &list
+    verify_prefix unwrap_ok reduce_prefix text &constructors &params &list
+    verify_trailing (unwrap_err reduce text &list) span
+    verify_trailing (unwrap_err reduce text &constructors &list) span
+    verify_trailing (unwrap_err reduce text &constructors &params &list) span
+    selfhost_type_parameter_env_free params
+    selfhost_type_constructor_table_free constructors
+    free list
     0
 ```

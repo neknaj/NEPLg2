@@ -121,8 +121,9 @@ impl Copy for SelfhostTypePrefixItemKind:
 //:
 //: [契約/けいやく]:
 //: - `kind` は token kind を type resolver 用に縮約した `SelfhostTypePrefixItemKind` です。
-//: - `token_index` は元 token table の index です。後段 diagnostic はこの index と `span` を使い、source text の再走査に依存しません。
-//: - `span` は元 token の `SelfhostSourceSpan` です。span の妥当性は parser/token boundary の authority に従います。
+//: - `token_index` は元のトークン列での開始位置、`token_count` はこの項目を構成するトークン数である。
+//: - 連続するドットと識別子からなる `.T` は 2 トークンで 1 項目を構成する。単独の `.` は 1 トークンを占める。
+//: - `span` は全トークンの UTF-8 バイト範囲を保持する `SelfhostSourceSpan` である。
 //:
 //: [計算量/けいさんりょう]:
 //: - struct は固定サイズ payload で、constructor と copy は `O(1)` です。
@@ -139,6 +140,7 @@ impl Copy for SelfhostTypePrefixItemKind:
 pub struct SelfhostTypePrefixItem:
     kind %SelfhostTypePrefixItemKind
     token_index %i32
+    token_count %i32
     span %SelfhostSourceSpan
 
 impl Clone for SelfhostTypePrefixItem:
@@ -343,7 +345,7 @@ pub fn selfhost_type_prefix_build_error_kind_eq %fn SelfhostTypePrefixBuildError
 //: - `kind` が `VoidMarker` の場合は 0 引数関数 marker の証跡です。`unit` は caller が `NamedType` として渡します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `SelfhostTypePrefixItem`: 渡された `kind`, `token_index`, `span` をそのまま保持する payload です。
+//: - `SelfhostTypePrefixItem` は `kind`、`token_index`、`span` とトークン数 1 を保持する。
 //:
 //: [計算量/けいさんりょう]:
 //: - 固定サイズ payload を作るだけなので `O(1)` です。
@@ -354,4 +356,4 @@ pub fn selfhost_type_prefix_build_error_kind_eq %fn SelfhostTypePrefixBuildError
 //: [type boundary]:
 //: - 返り値は type tree ではありません。後段 reducer が `SelfhostTypePrefixItemKind` を読んで型式境界を決めます。
 pub fn selfhost_type_prefix_item_new %fn SelfhostTypePrefixItemKind fn i32 fn SelfhostSourceSpan SelfhostTypePrefixItem \kind\token_index\span:
-    SelfhostTypePrefixItem kind token_index span
+    SelfhostTypePrefixItem kind token_index 1 span

@@ -15,7 +15,7 @@ for (const needle of [
   "selfhost_resolved_enum_session_definition_parameter_name_span",
   "selfhost_type_parameter_env_add_checked",
   "selfhost_type_prefix_list_from_syntax_range",
-  "selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters",
+  "reduce *source selfhost_resolved_enum_session_constructors session &env &prefix",
   "selfhost_type_project_root_with_constructors_into_arena",
   "selfhost_type_arena_applied_arg arena actual_type ordinal",
   "selfhost_type_parameter_binding_new_unchecked 0 ordinal",

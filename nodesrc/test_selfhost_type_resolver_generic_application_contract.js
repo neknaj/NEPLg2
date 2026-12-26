@@ -88,29 +88,47 @@ assert.doesNotMatch(
     "type resolver comments must not describe generic application as a future slice",
 );
 
-const reduceWithConstructors = topLevelBlock(source, "fn", "selfhost_type_prefix_list_reduce_with_constructors");
+const reducers = [...source.matchAll(/^pub fn (reduce|reduce_prefix) %([^\n]+)\n    ([^\n]+)/gm)];
+for (const name of ["reduce", "reduce_prefix"]) {
+    const overloads = reducers.filter(([, op]) => op === name);
+    assert.deepEqual(
+        overloads.map(([, , signature]) => signature.split(" Result ")[0]).sort(),
+        [
+            "impure fn str impure fn &SelfhostTypePrefixList",
+            "impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypePrefixList",
+            "impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv impure fn &SelfhostTypePrefixList",
+        ].sort(),
+        name + " must distinguish plain, constructor, and type parameter inputs",
+    );
+    for (const [, , signature, body] of overloads) {
+        assert.match(body, /\bprepare_plan &source\b/);
+        assert.equal(body.includes("Option::Some constructors"), signature.includes("&SelfhostTypeConstructorTable"));
+        assert.equal(body.includes("Option::Some type_parameters"), signature.includes("&SelfhostTypeParameterEnv"));
+    }
+}
+assert.doesNotMatch(source, /\b(?:SelfhostTypeReducePlan|SelfhostTypeReducePlanItem)\b/);
+const preparePlan = topLevelBlock(source, "fn", "prepare_plan");
+assert.match(preparePlan, /v::with_capacity n[\s\S]*classify_type_item source constructors parameters item[\s\S]*v::push items/);
+const reduced = topLevelBlock(source, "fn", "reduce_checked");
 assert.match(
-    reduceWithConstructors,
-    /selfhost_type_bound_plan_from_reduce_plan_with_constructors[\s\S]*selfhost_type_prefix_list_validate_at_bound/,
-    "constructor-aware reducer must bind constructor lookup once before validation",
+    reduced,
+    /validate_at plan 0[\s\S]*TrailingItems[\s\S]*selfhost_resolved_type_tree_new[\s\S]*build_at plan 0 state/,
+    "the same plan must determine the input boundary before the result tree is allocated",
 );
-assert.match(
-    reduceWithConstructors,
-    /selfhost_type_prefix_list_build_at_bound/,
-    "constructor-aware reducer must build from the same bound plan used by validation",
-);
+assert.doesNotMatch(reduced, /constructor_table_find|parameter_env_find/);
+assert.match(source, /impl Eq for SelfhostTypeReduceErrorKind:/);
 
-const validateNamed = topLevelBlock(source, "fn", "selfhost_type_prefix_list_validate_bound_named");
+const validateNamed = topLevelBlock(source, "fn", "validate_named");
 assert.match(
     validateNamed,
-    /selfhost_type_constructor_kind_arg_count[\s\S]*selfhost_type_prefix_list_validate_generic_args_loop_bound/,
+    /selfhost_type_constructor_kind_arg_count[\s\S]*validate_generic_args_loop/,
     "named type validation must consume kind-driven generic arguments from a bound constructor",
 );
 
-const buildNamed = topLevelBlock(source, "fn", "selfhost_type_prefix_list_build_bound_named");
+const buildNamed = topLevelBlock(source, "fn", "build_named");
 assert.match(
     buildNamed,
-    /selfhost_type_constructor_kind_arg_count[\s\S]*selfhost_type_prefix_list_build_generic_args_loop_bound[\s\S]*selfhost_type_reduce_add_applied_named_from_params/,
+    /selfhost_type_constructor_kind_arg_count[\s\S]*build_generic_args_loop[\s\S]*selfhost_type_reduce_add_applied_named_from_params/,
     "named type build must lower kind-driven generic arguments into Applied nodes",
 );
 

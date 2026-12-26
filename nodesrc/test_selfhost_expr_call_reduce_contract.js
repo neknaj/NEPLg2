@@ -838,7 +838,7 @@ assert.doesNotMatch(
 );
 assert.match(
     source,
-    /selfhost_type_prefix_list_reduce_prefix source &type_prefix[\s\S]*SelfhostTypeExpectationSource::ExplicitAscription[\s\S]*selfhost_expr_ascription_projection_new allocated expectation tail/,
+    /reduce_prefix source &type_prefix[\s\S]*token_count &reduced[\s\S]*SelfhostTypeExpectationSource::ExplicitAscription[\s\S]*selfhost_expr_ascription_projection_new allocated expectation tail/,
     "type ascription projection must use prefix-boundary reduction and explicit expectation evidence",
 );
 const stage1 = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/stage1.nepl")

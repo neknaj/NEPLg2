@@ -536,7 +536,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
     }),
     moduleRequirement("stdlib/neplg2/core/resolve/type_resolver/reduce.nepl", ["purpose", "contract", "current", "complexity", "authorityBoundary", "ownerBoundary", "typeBoundary", "errorVariant"], {
         requiredPatterns: [
-            requiredPattern("plain reduce plan boundary", /\bSelfhostTypeReducePlan\b/),
+            requiredPattern("shared validation and construction", /validate_at.*build_at/),
             requiredPattern("bound reduce plan boundary", /\bSelfhostTypeBoundPlan\b/),
             requiredPattern("resolved tree root output", /\bSelfhostResolvedTypeTreeRoot\b/),
             requiredPattern("zero-argument void marker", /fn void T|void.*0 引数 marker/),
@@ -544,7 +544,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
             requiredPattern("generic argument missing error", /\bSelfhostTypeReduceErrorKind::GenericTypeArgumentMissing\b/),
             requiredPattern("invalid type label", /\bSelfhostTypeReduceErrorKind::InvalidTypeLabel\b/),
             requiredPattern("trailing items error", /\bTrailingItems\b/),
-            requiredPattern("no import graph scan", /import graph/),
+            requiredPattern("name lookup uses caller tables", /呼び出し元の表.*再探索しない/),
         ],
     }),
     moduleRequirement("stdlib/neplg2/core/resolve/type_resolver/reduce/build.nepl", ["purpose", "contract", "current", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], {
@@ -553,10 +553,10 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
             requiredPattern("reduce step owner result", /\bSelfhostTypeReduceStep\b/),
             requiredPattern("function argument range", /\bSelfhostResolvedFunctionArgRange\b/),
             requiredPattern("empty function argument range", /\bSelfhostResolvedFunctionArgRange::Empty\b/),
-            requiredPattern("void marker is not node", /void.*型 node ではない/),
+            requiredPattern("void marker does not construct a node", /void.*ノードを生成しない/),
             requiredPattern("unit remains normal type", /unit.*通常の型/),
             requiredPattern("internal invariant or out of memory", /\bSelfhostTypeReduceErrorKind::(?:InternalInvariant|OutOfMemory)\b/),
-            requiredPattern("source text is not reread", /source text を読まず/),
+            requiredPattern("constructor lookup is complete before build", /型構築子.*検索.*SelfhostTypeBoundPlan/),
         ],
     }),
     moduleRequirement("stdlib/neplg2/core/resolve/type_resolver/reduce/model.nepl", ["purpose", "contract", "current", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], {
@@ -573,7 +573,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
     }),
     moduleRequirement("stdlib/neplg2/core/resolve/type_resolver/reduce/plan.nepl", ["purpose", "contract", "current", "complexity", "authorityBoundary", "ownerBoundary", "typeBoundary", "errorVariant"], {
         requiredPatterns: [
-            requiredPattern("reduce plan owner", /\bSelfhostTypeReducePlan\b/),
+            requiredPattern("prefix diagnostics are deferred", /未消費の項目を診断しない/),
             requiredPattern("bound plan owner", /\bSelfhostTypeBoundPlan\b/),
             requiredPattern("constructor table authority", /\bSelfhostTypeConstructorTable\b/),
             requiredPattern("type parameter environment authority", /\bSelfhostTypeParameterEnv\b/),
@@ -1249,14 +1249,6 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("into tree owner move", /\bselfhost_type_reduce_step_into_tree\b/),
         requiredPattern("into build state owner move", /\bselfhost_type_reduce_step_into_build_state\b/),
     ]),
-    typeReduceModelRequirement("SelfhostTypeReducePlan", ["purpose", "contract", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary"], [
-        requiredPattern("plan free owner", /\bfree\b/),
-        requiredPattern("source text authority", /source text|source string/),
-        requiredPattern("plan item payload", /\bSelfhostTypeReducePlanItem\b/),
-    ]),
-    typeReduceModelRequirement("selfhost_type_reduce_error_kind_eq", ["purpose", "contract", "returns", "complexity", "errorVariant"], [
-        requiredPattern("all variants in match", /\bEmptyInput\b[\s\S]*\bUnexpectedEnd\b[\s\S]*\bVoidAsType\b[\s\S]*\bFunctionMissingArgument\b[\s\S]*\bFunctionMissingResult\b[\s\S]*\bGenericTypeArgumentMissing\b[\s\S]*\bInvalidTypeLabel\b[\s\S]*\bUnsupportedTypePrefixItem\b[\s\S]*\bTrailingItems\b[\s\S]*\bOutOfMemory\b[\s\S]*\bInternalInvariant\b/),
-    ]),
     typeReduceModelRequirement("selfhost_type_reduce_build_state_new", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
         requiredPattern("type args owner", /\btype_args\b/),
     ]),
@@ -1282,7 +1274,7 @@ const DOC_SECTION_REQUIREMENTS = [
     typeReduceModelRequirement("selfhost_type_reduce_step_into_build_state", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
         requiredPattern("build state owner", /\bSelfhostTypeReduceBuildState\b/),
     ]),
-    typeReduceModelRequirement("selfhost_type_prefix_reduce_prefix_result_free", ["contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
+    typeReduceModelRequirement("free", ["contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
         requiredPattern("resolved tree root free", /\bselfhost_resolved_type_tree_root_free\b|\bSelfhostResolvedTypeTreeRoot\b/),
     ]),
     typeReduceModelRequirement("selfhost_type_reduce_fail", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
@@ -1292,154 +1284,116 @@ const DOC_SECTION_REQUIREMENTS = [
     typeReduceModelRequirement("selfhost_type_reduce_empty_span", ["purpose", "contract", "returns", "complexity", "authorityBoundary"], [
         requiredPattern("empty source span", /\bsource_span_empty_unchecked\b/),
     ]),
-    typeReduceModelRequirement("selfhost_type_reduce_dispatch_kind_error", ["purpose", "contract", "returns", "complexity", "errorVariant", "typeBoundary"], [
-        requiredPattern("void marker maps to void as type", /\bSelfhostTypeReduceDispatchKind::VoidMarker\b[\s\S]*\bSelfhostTypeReduceErrorKind::VoidAsType\b/),
-        requiredPattern("unsupported item maps to unsupported error", /\bUnsupportedTypePrefixItem\b/),
+    typeReducePlanRequirement("SelfhostTypeBoundName", ["purpose", "contract", "complexity"], [
+        requiredPattern("parameters and constructors", /Constructor.*TypeParameter/),
+        requiredPattern("inference and unresolved names", /Inference.*Unresolved/),
     ]),
-    typeReducePlanRequirement("selfhost_type_reduce_dispatch_kind", ["purpose", "contract", "returns", "complexity", "typeBoundary"], [
-        requiredPattern("void marker dispatch", /\bSelfhostTypeReduceDispatchKind::VoidMarker\b/),
-        requiredPattern("unsupported dispatch", /\bSelfhostTypeReduceDispatchKind::UnsupportedTypePrefixItem\b/),
-    ]),
-    typeReducePlanRequirement("selfhost_type_reduce_primitive_from_lexeme", ["purpose", "contract", "returns", "complexity", "typeBoundary"], [
-        requiredPattern("unit primitive", /\bSelfhostPrimitiveTypeKind::Unit\b/),
-        requiredPattern("void is not primitive", /void.*primitive type ではない/),
-    ]),
-    typeReducePlanRequirement("selfhost_type_reduce_primitive_from_span", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "typeBoundary"], [
-        requiredPattern("source read boundary", /source text を読む/),
-        requiredPattern("primitive type kind", /\bSelfhostPrimitiveTypeKind\b/),
-    ]),
-    typeReducePlanRequirement("selfhost_type_reduce_plan_item_from_prefix_item", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("void marker item", /\bVoidMarker\b/),
-        requiredPattern("unsupported type prefix item", /\bSelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem\b|\bUnsupportedTypePrefixItem\b/),
-    ]),
-    typeReducePlanRequirement("selfhost_type_reduce_plan_from_prefix_list_loop", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "ownerBoundary", "errorVariant", "typeBoundary"], [
-        requiredPattern("source primitive authority", /source text から primitive 判定/),
-        requiredPattern("unexpected end error", /\bSelfhostTypeReduceErrorKind::UnexpectedEnd\b/),
-        requiredPattern("out of memory error", /\bSelfhostTypeReduceErrorKind::OutOfMemory\b/),
-    ]),
-    typeReducePlanRequirement("selfhost_type_reduce_plan_from_prefix_list", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "ownerBoundary", "errorVariant", "typeBoundary"], [
-        requiredPattern("reduce plan owner", /\bSelfhostTypeReducePlan\b/),
-        requiredPattern("reduce plan free", /\bfree\b/),
-    ]),
-    typeReducePlanRequirement("selfhost_type_prefix_list_validate_at", ["purpose", "contract", "returns", "complexity", "typeBoundary", "errorVariant"], [
-        requiredPattern("void as type error", /\bSelfhostTypeReduceErrorKind::VoidAsType\b/),
-        requiredPattern("unexpected end error", /\bSelfhostTypeReduceErrorKind::UnexpectedEnd\b/),
-    ]),
-    typeReducePlanRequirement("selfhost_type_prefix_list_validate_function_nonvoid_arg", ["purpose", "contract", "returns", "complexity", "typeBoundary", "errorVariant"], [
-        requiredPattern("function missing result", /\bSelfhostTypeReduceErrorKind::FunctionMissingResult\b/),
-        requiredPattern("non void argument", /void marker ではない/),
-    ]),
-    typeReducePlanRequirement("selfhost_type_prefix_list_validate_function", ["purpose", "contract", "returns", "complexity", "typeBoundary", "errorVariant"], [
-        requiredPattern("void function marker", /\bfn void T\b/),
-        requiredPattern("unit argument function", /\bfn unit T\b/),
-        requiredPattern("function missing argument", /\bSelfhostTypeReduceErrorKind::FunctionMissingArgument\b/),
-        requiredPattern("function missing result", /\bSelfhostTypeReduceErrorKind::FunctionMissingResult\b/),
+    typeReducePlanRequirement("SelfhostTypeReduceDispatchKind", ["purpose", "contract", "complexity"], [
+        requiredPattern("typed payloads", /PrimitiveType.*NamedType/),
+        requiredPattern("deferred diagnostics", /InvalidTypeLabel.*UnsupportedTypePrefixItem/),
     ]),
     typeReducePlanRequirement("SelfhostTypeBoundPlanItem", ["purpose", "contract", "complexity", "typeBoundary"], [
-        requiredPattern("constructor branch", /\bConstructor\b/),
-        requiredPattern("type parameter branch", /\bTypeParameter\b/),
-        requiredPattern("inferred label", /\bInference\b/),
-        requiredPattern("unresolved branch", /\bUnresolved\b/),
+        requiredPattern("cumulative token count", /consumed_tokens/),
     ]),
     typeReducePlanRequirement("SelfhostTypeBoundPlan", ["purpose", "contract", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary"], [
-        requiredPattern("bound plan free owner", /\bfree\b/),
+        requiredPattern("bound plan cleanup", /\bfree\b/),
         requiredPattern("bound item payload", /\bSelfhostTypeBoundPlanItem\b/),
         requiredPattern("constructor arity and label binding", /型構築子の引数の個数.*ラベルの束縛/),
-        requiredPattern("type parameter authority", /type parameter/),
     ]),
-    typeReduceRequirement("SelfhostTypeReduceGenericArgBuild", ["purpose", "contract", "complexity", "ownerBoundary"], [
+    typeReducePlanRequirement("primitive_from_span", ["purpose", "contract", "returns", "complexity", "typeBoundary"], [
+        requiredPattern("unit and void classification", /SelfhostPrimitiveTypeKind::Unit.*void/),
+        requiredPattern("range comparison", /string::range_eq/),
+    ]),
+    typeReducePlanRequirement("bind_name", ["purpose", "contract", "returns", "complexity"], [
+        requiredPattern("Self lookup", /Self.*型パラメータ環境/),
+        requiredPattern("unresolved names", /SelfhostTypeBoundName::Unresolved/),
+    ]),
+    typeReducePlanRequirement("bind_label", ["purpose", "contract", "returns", "complexity"], [
+        requiredPattern("label lookup", /ドット.*型パラメータ環境/),
+    ]),
+    typeReducePlanRequirement("classify_type_item", ["purpose", "contract", "returns", "complexity", "errorVariant"], [
+        requiredPattern("void marker and label validation", /VoidMarker.*InvalidTypeLabel/),
+        requiredPattern("unsupported item", /SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem/),
+    ]),
+    typeReducePlanRequirement("prepare_plan", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
+        requiredPattern("single shared plan", /SelfhostTypeBoundPlanItem.*共有/),
+        requiredPattern("out of memory and unexpected end", /UnexpectedEnd.*OutOfMemory/),
+        requiredPattern("failure cleanup", /v::free/),
+    ]),
+    typeReducePlanRequirement("validate_named", ["purpose", "contract", "returns", "complexity"], [
+        requiredPattern("constructor arity", /型構築子の引数の個数/),
+    ]),
+    typeReducePlanRequirement("validate_generic_args_loop", ["purpose", "contract", "returns", "complexity"], [
+        requiredPattern("missing type argument", /GenericTypeArgumentMissing/),
+    ]),
+    typeReducePlanRequirement("validate_function", ["purpose", "contract", "returns", "complexity"], [
+        requiredPattern("function diagnostics", /FunctionMissingArgument.*FunctionMissingResult/),
+    ]),
+    typeReducePlanRequirement("validate_at", ["purpose", "contract", "returns", "complexity", "typeBoundary"], [
+        requiredPattern("bound plan input", /SelfhostTypeBoundPlan/),
+        requiredPattern("end and void errors", /UnexpectedEnd.*VoidAsType/),
+    ]),
+    typeReduceRequirement("reduce_checked", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
+        requiredPattern("plan shared through build", /validate_at.*build_at/),
+        requiredPattern("trailing items take precedence over allocation", /TrailingItems.*OutOfMemory/),
+    ]),
+    typeReduceRequirement("reduce_plan", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
+        requiredPattern("free after validation or build", /reduce_checked.*free/),
+    ]),
+    typeReduceRequirement("reduce_complete", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
+        requiredPattern("resolved root", /SelfhostResolvedTypeTreeRoot/),
+    ]),
+    typeReduceRequirement("reduce", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
+        requiredPattern("resolved root output", /SelfhostResolvedTypeTreeRoot/),
+        requiredPattern("shared plan", /prepare_plan/),
+        requiredPattern("trailing items", /TrailingItems/),
+        requiredPattern("input and allocation errors", /EmptyInput.*OutOfMemory/),
+    ]),
+    typeReduceRequirement("reduce_prefix", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
+        requiredPattern("prefix result", /SelfhostTypePrefixReducePrefixResult/),
+        requiredPattern("shared plan", /prepare_plan/),
+        requiredPattern("unconsumed tail", /未消費部分/),
+        requiredPattern("input and allocation errors", /EmptyInput.*OutOfMemory/),
+    ]),
+    typeReduceModelRequirement("into_root", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
+        requiredPattern("consume prefix result", /SelfhostTypePrefixReducePrefixResult.*消費/),
+    ]),
+    typeReduceBuildRequirement("SelfhostTypeReduceGenericArgBuild", ["purpose", "contract", "complexity", "ownerBoundary"], [
         requiredPattern("reduce build state owner payload", /\bSelfhostTypeReduceBuildState\b/),
         requiredPattern("generic arg vector owner payload", /\bVec SelfhostResolvedTypeNodeId\b/),
     ]),
-    typeReduceRequirement("selfhost_type_reduce_generic_arg_build_new", ["purpose", "contract", "returns", "complexity", "ownerBoundary"]),
-    typeReduceRequirement("selfhost_type_reduce_generic_arg_build_fail", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
+    typeReduceBuildRequirement("selfhost_type_reduce_generic_arg_build_fail", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
         requiredPattern("state cleanup helper", /\bselfhost_type_reduce_build_state_free\b/),
         requiredPattern("generic argument vector cleanup", /\bv::free\b/),
         requiredPattern("typed reduce error kind", /\bSelfhostTypeReduceErrorKind\b/),
     ]),
-    typeReduceRequirement("selfhost_type_reduce_generic_arg_push", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
+    typeReduceBuildRequirement("selfhost_type_reduce_generic_arg_push", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
         requiredPattern("out of memory branch", /\bSelfhostTypeReduceErrorKind::OutOfMemory\b/),
         requiredPattern("push error vector cleanup", /\bvec_push_error_vec\b/),
     ]),
-    typeReduceRequirement("selfhost_type_reduce_push_node_with_state", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("resolved node variants", /\bSelfhostResolvedTypeNode::\{Primitive, Named, Parameter, Applied, Function\}\b|\bSelfhostResolvedTypeNode::(?:Applied|Function)\b/),
-        requiredPattern("node id from table length", /\bSelfhostResolvedTypeNodeId\b/),
-        requiredPattern("out of memory branch", /\bSelfhostTypeReduceErrorKind::OutOfMemory\b/),
-    ]),
-    typeReduceRequirement("selfhost_type_reduce_copy_applied_args", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
-        requiredPattern("index out of bounds branch", /\bStdErrorKind::IndexOutOfBounds\b/),
-        requiredPattern("applied arg vector owner", /\bVec SelfhostResolvedTypeNodeId\b/),
-    ]),
-    typeReduceRequirement("selfhost_type_reduce_add_applied_named_from_params", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
+    typeReduceBuildRequirement("selfhost_type_reduce_add_applied_named_from_params", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("applied type arg range", /\bSelfhostResolvedAppliedTypeArgRange\b/),
         requiredPattern("applied node variant", /\bSelfhostResolvedTypeNode::Applied\b/),
         requiredPattern("internal invariant branch", /\bSelfhostTypeReduceErrorKind::InternalInvariant\b/),
         requiredPattern("out of memory branch", /\bSelfhostTypeReduceErrorKind::OutOfMemory\b/),
     ]),
-    typeReduceRequirement("selfhost_type_prefix_list_reduce_prefix_from_plan", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("plain plan borrow boundary", /\bSelfhostTypeReducePlan\b/),
-        requiredPattern("prefix reduce result", /\bSelfhostTypePrefixReducePrefixResult\b/),
-        requiredPattern("trailing items not checked", /\bTrailingItems\b/),
+    typeReduceBuildRequirement("append_arguments", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
+        requiredPattern("shared argument storage", /関数の引数.*型引数/),
+        requiredPattern("failure cleanup", /v::free/),
+        requiredPattern("distinguish invariant from allocation failure", /InternalInvariant.*OutOfMemory/),
     ]),
-    typeReduceRequirement("selfhost_type_prefix_list_reduce_prefix_from_bound_plan", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("bound plan borrow boundary", /\bSelfhostTypeBoundPlan\b/),
-        requiredPattern("void marker no resolved node", /void.*SelfhostResolvedTypeNode/),
-        requiredPattern("generic and label errors", /\bSelfhostTypeReduceErrorKind::(?:GenericTypeArgumentMissing|InvalidTypeLabel|VoidAsType)\b/),
+    typeReduceBuildRequirement("build_named", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
+        requiredPattern("applied type node", /SelfhostResolvedTypeNode::Applied/),
+        requiredPattern("type parameters and inference", /型パラメータ.*推論変数/),
     ]),
-    typeReduceRequirement("selfhost_type_prefix_list_validate_at_bound", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("bound plan authority", /\bSelfhostTypeBoundPlan\b/),
-        requiredPattern("void marker error", /\bSelfhostTypeReduceErrorKind::VoidAsType\b/),
-        requiredPattern("generic missing error", /\bSelfhostTypeReduceErrorKind::GenericTypeArgumentMissing\b/),
-        requiredPattern("invalid type label", /\bSelfhostTypeReduceErrorKind::InvalidTypeLabel\b/),
-        requiredPattern("void function marker", /\bfn void T\b/),
-        requiredPattern("unit argument function", /\bfn unit T\b/),
+    typeReduceBuildRequirement("build_at", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
+        requiredPattern("validation and binding", /validate_at.*SelfhostTypeBoundPlan/),
+        requiredPattern("cleanup", /selfhost_type_reduce_fail/),
+        requiredPattern("end and void errors", /UnexpectedEnd.*VoidAsType/),
     ]),
-    typeReduceRequirement("selfhost_type_prefix_list_build_at_bound", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("bound plan authority", /\bSelfhostTypeBoundPlan\b/),
-        requiredPattern("reduce step owner", /\bSelfhostTypeReduceStep\b/),
-        requiredPattern("applied node", /\bSelfhostResolvedTypeNode::Applied\b/),
-        requiredPattern("parameter node", /\bSelfhostResolvedTypeNode::Parameter\b/),
-        requiredPattern("empty function arg range", /\bSelfhostResolvedFunctionArgRange::Empty\b/),
-        requiredPattern("out of memory error", /\bSelfhostTypeReduceErrorKind::OutOfMemory\b/),
-    ]),
-    typeReduceRequirement("selfhost_type_prefix_list_reduce", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("resolved root owner", /\bSelfhostResolvedTypeTreeRoot\b/),
-        requiredPattern("trailing items error", /\bSelfhostTypeReduceErrorKind::TrailingItems\b/),
-        requiredPattern("empty input error", /\bSelfhostTypeReduceErrorKind::EmptyInput\b/),
-        requiredPattern("void as type error", /\bSelfhostTypeReduceErrorKind::VoidAsType\b/),
-        requiredPattern("no constructor lookup", /constructor lookup は行いません/),
-    ]),
-    typeReduceRequirement("selfhost_type_prefix_list_reduce_prefix", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("prefix result owner", /\bSelfhostTypePrefixReducePrefixResult\b/),
-        requiredPattern("prefix result free", /\bselfhost_type_prefix_reduce_prefix_result_free\b/),
-        requiredPattern("trailing items not returned", /\bTrailingItems\b/),
-        requiredPattern("next index boundary", /\bnext_index\b/),
-    ]),
-    typeReduceRequirement("selfhost_type_prefix_list_reduce_with_constructors", ["purpose", "contract", "current", "returns", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("constructor table boundary", /\bSelfhostTypeConstructorTable\b/),
-        requiredPattern("bound plan owner free", /\bfree\b/),
-        requiredPattern("generic argument missing", /\bSelfhostTypeReduceErrorKind::GenericTypeArgumentMissing\b/),
-        requiredPattern("linear constructor lookup", /線形検索/),
-    ]),
-    typeReduceRequirement("selfhost_type_prefix_list_reduce_prefix_with_constructors", ["purpose", "contract", "current", "returns", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("constructor table boundary", /\bSelfhostTypeConstructorTable\b/),
-        requiredPattern("prefix result owner", /\bSelfhostTypePrefixReducePrefixResult\b/),
-        requiredPattern("generic argument missing", /\bSelfhostTypeReduceErrorKind::GenericTypeArgumentMissing\b/),
-        requiredPattern("trailing items not returned", /\bTrailingItems\b/),
-    ]),
-    typeReduceRequirement("selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters", ["purpose", "contract", "current", "returns", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("constructor table boundary", /\bSelfhostTypeConstructorTable\b/),
-        requiredPattern("type parameter env boundary", /\bSelfhostTypeParameterEnv\b/),
-        requiredPattern("invalid type label", /\bSelfhostTypeReduceErrorKind::InvalidTypeLabel\b/),
-        requiredPattern("trailing items error", /\bSelfhostTypeReduceErrorKind::TrailingItems\b/),
-        requiredPattern("resolver local id current", /\bSelfhostTypeParameterId\b/),
-    ]),
-    typeReduceRequirement("selfhost_type_prefix_list_reduce_prefix_with_constructors_and_type_parameters", ["purpose", "contract", "current", "returns", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("constructor table boundary", /\bSelfhostTypeConstructorTable\b/),
-        requiredPattern("type parameter env boundary", /\bSelfhostTypeParameterEnv\b/),
-        requiredPattern("prefix result owner", /\bSelfhostTypePrefixReducePrefixResult\b/),
-        requiredPattern("invalid type label", /\bSelfhostTypeReduceErrorKind::InvalidTypeLabel\b/),
-        requiredPattern("linear type parameter lookup", /線形検索/),
+    typeReduceBuildRequirement("build_function", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
+        requiredPattern("zero and nonzero argument construction", /selfhost_type_reduce_add_function_empty_params.*build_function_nonvoid_arg/),
+        requiredPattern("missing argument", /FunctionMissingArgument/),
     ]),
     typeReduceBuildRequirement("selfhost_type_reduce_build_state_push_node", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("build state owner", /\bSelfhostTypeReduceBuildState\b/),
@@ -1452,10 +1406,6 @@ const DOC_SECTION_REQUIREMENTS = [
     ]),
     typeReduceBuildRequirement("selfhost_type_reduce_append_inner_args_loop", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("inner function arg range", /inner function.*argument range|function argument range/),
-        requiredPattern("index out of bounds branch", /\bStdErrorKind::IndexOutOfBounds\b/),
-    ]),
-    typeReduceBuildRequirement("selfhost_type_reduce_copy_function_args", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
-        requiredPattern("function arg table", /function argument table/),
         requiredPattern("index out of bounds branch", /\bStdErrorKind::IndexOutOfBounds\b/),
     ]),
     typeReduceBuildRequirement("selfhost_type_reduce_add_function_from_params", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
@@ -1473,23 +1423,9 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("nested void result not flattened", /fn A fn void C|flatten せず/),
         requiredPattern("internal invariant branch", /\bSelfhostTypeReduceErrorKind::InternalInvariant\b/),
     ]),
-    typeReduceBuildRequirement("selfhost_type_reduce_atom_node_unchecked", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "typeBoundary"], [
-        requiredPattern("primitive node", /\bSelfhostResolvedTypeNode::Primitive\b/),
-        requiredPattern("named node", /\bSelfhostResolvedTypeNode::Named\b/),
-        requiredPattern("plan authority", /\bSelfhostTypeReducePlanItem\b/),
-    ]),
-    typeReduceBuildRequirement("selfhost_type_prefix_list_build_at", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("plain plan input", /\bSelfhostTypeReducePlan\b/),
-        requiredPattern("validate before build", /\bselfhost_type_prefix_list_validate_at\b/),
-        requiredPattern("unexpected end error", /\bSelfhostTypeReduceErrorKind::UnexpectedEnd\b/),
-    ]),
-    typeReduceBuildRequirement("selfhost_type_prefix_list_build_function_nonvoid_arg", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("non-void argument", /non-void|void でない/),
+    typeReduceBuildRequirement("build_function_nonvoid_arg", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
+        requiredPattern("nonempty argument list", /一つ以上の引数/),
         requiredPattern("function flattening helper", /\bselfhost_type_reduce_add_function_nonempty_params\b/),
-    ]),
-    typeReduceBuildRequirement("selfhost_type_prefix_list_build_function", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
-        requiredPattern("void function split", /\bfn void T\b|void.*argument subtree/),
-        requiredPattern("function missing argument", /\bSelfhostTypeReduceErrorKind::FunctionMissingArgument\b/),
     ]),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "SelfhostExprArgumentMatchErrorKind", ["purpose", "contract"]),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "SelfhostExprArgumentMatchError", ["purpose", "contract"]),
@@ -1524,9 +1460,8 @@ const DOC_SECTION_REQUIREMENTS = [
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_head_projection_into_arena", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_projection_free", ["purpose", "contract", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_head_projection_free", ["purpose", "contract", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_first_token_is_percent", ["purpose", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_push_type_item", ["purpose", "contract", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_type_items_loop", ["purpose", "contract", "returns", "complexity"]),
+    requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "reduce_annotation", ["purpose", "contract", "returns", "complexity", "ownerBoundary"]),
+    requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "project_annotation", ["purpose", "contract", "returns", "complexity", "ownerBoundary"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_type_prefix_list_from_range", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_type_span_from_range", ["purpose", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_tail_span_from_tokens", ["purpose", "returns", "complexity"]),
@@ -1548,7 +1483,6 @@ const DOC_SECTION_REQUIREMENTS = [
             "selfhost_expr_ascription_head_projection_free",
         ],
     }),
-    requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_project_expectation_with_constructors", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/block_body.nepl", "selfhost_block_body_result_segment_span", ["purpose", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/block_body.nepl", "selfhost_block_body_result_from_expression_segment", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/block_body.nepl", "selfhost_block_body_result_from_single_segment", ["purpose", "contract", "returns", "complexity"]),
@@ -2119,14 +2053,14 @@ const SECTION_PATTERNS = {
     complexity: /\[計算量\/けいさんりょう\]/,
     doctest: /\bneplg2:test\b/,
     errorVariant: /\b(SelfhostCheckerDiagnosticCode::[A-Za-z0-9_]+|SelfhostDiagnosticCode::Checker|SelfhostTypePrefixBuildErrorKind(?:::[A-Za-z0-9_]+)?|SelfhostTypeConstructorTableErrorKind(?:::[A-Za-z0-9_]+)?|SelfhostTypeParameterEnvErrorKind(?:::[A-Za-z0-9_]+)?|SelfhostTypeProjectErrorKind(?:::[A-Za-z0-9_]+)?|SelfhostTypeReduceErrorKind(?:::[A-Za-z0-9_]+)?|StdErrorKind::[A-Za-z0-9_]+|SelfhostProofRefutation::[A-Za-z0-9_]+|SelfhostEffectBoundaryError::[A-Za-z0-9_]+|SelfhostResourceCellTransitionError::[A-Za-z0-9_]+|SelfhostOwnerTransitionError::[A-Za-z0-9_]+|SelfhostBorrowAccessError::[A-Za-z0-9_]+|SelfhostLifetimeOutlivesError::[A-Za-z0-9_]+)\b/,
-    authorityBoundary: /\b(authority|typed evidence|parser-provided evidence|parser\/proof|proof layer|source spelling|source text|kind stream|message .*authority|diagnostic kind の authority|表示.*authority)\b/,
+    authorityBoundary: /名前の解決には呼び出し元の表|識別子を比較する|型構築子の表と型パラメータの環境|\b(authority|typed evidence|parser-provided evidence|parser\/proof|proof layer|source spelling|source text|kind stream|message .*authority|diagnostic kind の authority|表示.*authority)\b/,
     effectBoundary: /\b(SelfhostEffectKind::[A-Za-z0-9_]+|SelfhostEffectContext::[A-Za-z0-9_]+|SelfhostEffectBoundaryError::[A-Za-z0-9_]+|SelfhostProofEvidence::EffectAllowed|SelfhostEffectEscapeState::[A-Za-z0-9_]+)\b/,
     resourceBoundary: /\b(SelfhostResourceCellState::[A-Za-z0-9_]+|SelfhostResourceCellEventKind::[A-Za-z0-9_]+|SelfhostResourceCellTransitionError::[A-Za-z0-9_]+|SelfhostOwnerState::[A-Za-z0-9_]+|SelfhostOwnerEventKind::[A-Za-z0-9_]+|SelfhostOwnerTransitionError::[A-Za-z0-9_]+|SelfhostBorrowState::[A-Za-z0-9_]+|SelfhostBorrowRequestKind::[A-Za-z0-9_]+|SelfhostBorrowAccessError::[A-Za-z0-9_]+|SelfhostLifetimeRelation::[A-Za-z0-9_]+|SelfhostLifetimeOutlivesError::[A-Za-z0-9_]+|SelfhostProofEvidence::(ResourceCellTransition|OwnerTransition|ResourceBorrowAccess|LifetimeOutlives)|SelfhostProofRefutation::(ResourceCellTransitionInvalid|OwnerTransitionInvalid|BorrowAccessInvalid|LifetimeOutlivesInvalid))\b/,
-    typeBoundary: /\b(SelfhostTypeKind(?:::)?[A-Za-z0-9_]*|selfhost_type_kind_eq|SelfhostTypeKindMismatch|SelfhostTypeRecord(?:::)?[A-Za-z0-9_]*|SelfhostTypeArenaAlloc|SelfhostTypeArena|SelfhostTypeId|SelfhostNamedTypeId|SelfhostTypeParameterId|SelfhostTypeParameter|SelfhostTypeParameterEnv|SelfhostTypeParameterEnvAddResult|SelfhostTypeParameterEnvErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeParameterEnvError|SelfhostTypeParameterBinding|SelfhostPrimitiveTypeKind(?:::)?[A-Za-z0-9_]*|SelfhostResolvedTypeNode(?:::)?[A-Za-z0-9_]*|SelfhostResolvedTypeTreeRoot|SelfhostResolvedTypeTree|SelfhostResolvedTypeNodeId|SelfhostResolvedAppliedType|SelfhostResolvedAppliedTypeArgRange|SelfhostResolvedFunctionType|SelfhostResolvedFunctionArgRange(?:::)?[A-Za-z0-9_]*|SelfhostTypePrefixList|SelfhostTypePrefixItemKind(?:::)?[A-Za-z0-9_]*|SelfhostTypePrefixItem|SelfhostTypePrefixBuildErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypePrefixBuildError|SelfhostTypeConstructor(?:::)?[A-Za-z0-9_]*|SelfhostTypeConstructorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeConstructorTable|SelfhostTypeConstructorAddResult|SelfhostTypeConstructorTableErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeConstructorTableError|SelfhostTypeProjectErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeReduceDispatchKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeReduceErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeReducePlan|SelfhostTypeReducePlanItem|SelfhostTypeBoundPlan|SelfhostTypeBoundPlanItem|SelfhostTypeReduceBuildState|SelfhostTypeReduceStep|SelfhostTypePrefixReducePrefixResult|SelfhostTraitImplRelation(?:::)?[A-Za-z0-9_]*|SelfhostTraitImplCoherenceError(?:::)?[A-Za-z0-9_]*|SelfhostTraitImplCoherenceIssue|SelfhostProofEvidence::(TypeKindCompatible|TraitImplNonOverlapping)|SelfhostProofRefutation::(TypeKindMismatch|TraitImplCoherenceInvalid))\b/,
+    typeBoundary: /\b(SelfhostTypeKind(?:::)?[A-Za-z0-9_]*|selfhost_type_kind_eq|SelfhostTypeKindMismatch|SelfhostTypeRecord(?:::)?[A-Za-z0-9_]*|SelfhostTypeArenaAlloc|SelfhostTypeArena|SelfhostTypeId|SelfhostNamedTypeId|SelfhostTypeParameterId|SelfhostTypeParameter|SelfhostTypeParameterEnv|SelfhostTypeParameterEnvAddResult|SelfhostTypeParameterEnvErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeParameterEnvError|SelfhostTypeParameterBinding|SelfhostPrimitiveTypeKind(?:::)?[A-Za-z0-9_]*|SelfhostResolvedTypeNode(?:::)?[A-Za-z0-9_]*|SelfhostResolvedTypeTreeRoot|SelfhostResolvedTypeTree|SelfhostResolvedTypeNodeId|SelfhostResolvedAppliedType|SelfhostResolvedAppliedTypeArgRange|SelfhostResolvedFunctionType|SelfhostResolvedFunctionArgRange(?:::)?[A-Za-z0-9_]*|SelfhostTypePrefixList|SelfhostTypePrefixItemKind(?:::)?[A-Za-z0-9_]*|SelfhostTypePrefixItem|SelfhostTypePrefixBuildErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypePrefixBuildError|SelfhostTypeConstructor(?:::)?[A-Za-z0-9_]*|SelfhostTypeConstructorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeConstructorTable|SelfhostTypeConstructorAddResult|SelfhostTypeConstructorTableErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeConstructorTableError|SelfhostTypeProjectErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeReduceDispatchKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeReduceErrorKind(?:::)?[A-Za-z0-9_]*|SelfhostTypeBoundName|SelfhostTypeBoundPlan|SelfhostTypeBoundPlanItem|SelfhostTypeReduceBuildState|SelfhostTypeReduceStep|SelfhostTypePrefixReducePrefixResult|SelfhostTraitImplRelation(?:::)?[A-Za-z0-9_]*|SelfhostTraitImplCoherenceError(?:::)?[A-Za-z0-9_]*|SelfhostTraitImplCoherenceIssue|SelfhostProofEvidence::(TypeKindCompatible|TraitImplNonOverlapping)|SelfhostProofRefutation::(TypeKindMismatch|TraitImplCoherenceInvalid))\b/,
     rawBoundary: /\b(SelfhostRawBackendKind(?:::)?[A-Za-z0-9_]*|SelfhostRawBackendItemKind(?:::)?[A-Za-z0-9_]*|SelfhostRawBackendItemFact|SelfhostRawBackendState(?:::)?[A-Za-z0-9_]*|SelfhostRawBackendOpenBlock|SelfhostProofObligation::RawBackendTransition|SelfhostProofEvidence::RawBackendTransition|SelfhostProofRefutation::(RawBackendTextWithoutBlock|RawBackendBlockEmpty)|selfhost_raw_backend_text_matches)\b/,
     directiveBoundary: /\b(SelfhostModuleDirectiveKind(?:::)?[A-Za-z0-9_]*|SelfhostModuleDirectiveFact|SelfhostModuleDirectiveState(?:::)?[A-Za-z0-9_]*|SelfhostModuleDirectiveSeenBoth|SelfhostModuleDirectiveDuplicate|SelfhostProofObligation::ModuleDirectiveTransition|SelfhostProofEvidence::ModuleDirectiveTransition|SelfhostProofRefutation::ModuleDirectiveDuplicate)\b/,
     moduleBoundary: /\b(SelfhostModuleDeclarationKind(?:::)?[A-Za-z0-9_]*|SelfhostModuleDeclarationHeadKind(?:::)?[A-Za-z0-9_]*|SelfhostModuleDeclarationVisibility(?:::)?[A-Za-z0-9_]*|SelfhostModuleDeclarationHeader|SelfhostModuleDeclarationFact|SelfhostModuleDeclarationHeaderIssue|SelfhostModuleItemKind(?:::)?[A-Za-z0-9_]*|SelfhostSyntaxRange(?:::)?[A-Za-z0-9_]*|SelfhostSourceSpan|SelfhostProofObligation::ModuleDeclarationHeaderAvailable|SelfhostProofEvidence::ModuleDeclarationHeaderAvailable|SelfhostProofRefutation::(ModuleDeclarationHeaderMissing|ModuleDeclarationHeaderInvalid|FactObligationMismatch)|selfhost_module_item_kind_declaration|selfhost_syntax_range_is_(?:valid|nonempty)|selfhost_syntax_range_span_is_inside|source_span_is_valid|selfhost_proof_span_contains_span)\b/,
-    ownerBoundary: /\b(owner|cleanup obligation|cleanup|borrow|未処理 owner|owner 変換|解放)\b/,
+    ownerBoundary: /\b(owner|cleanup obligation|cleanup|borrow|未処理 owner|owner 変換)\b|所有権|解放|借用/,
 };
 
 function requirement(relPath, name, sections, options = {}) {

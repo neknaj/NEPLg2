@@ -1,24 +1,23 @@
-#indent 4
-
-//: # type_resolver/reduce/plan: source-dependent type reduce plan
+//: # type_resolver/reduce/plan
 //:
 //: [目的/もくてき]:
-//: - `SelfhostTypePrefixList` と source text から、validate/build が共有する `SelfhostTypeReducePlan` と `SelfhostTypeBoundPlan` を作ります。
-//: - primitive type name の判定、`void` marker の分類、constructor / type parameter lookup はこの phase に閉じ込め、build 層が source text や import graph を再探索しないようにします。
+//: - 前置型式の各項目を一度分類し、型構築子と型パラメータの束縛を確定する。
+//: - 検査と構文木の構築は同じ `SelfhostTypeBoundPlan` を参照する。
 //:
 //: [契約/けいやく]:
-//: - `unit` は primitive type として `SelfhostPrimitiveTypeKind::Unit` に分類します。`void` は `SelfhostTypeReduceDispatchKind::VoidMarker` であり、通常型としては `SelfhostTypeReduceErrorKind::VoidAsType` に進みます。
-//: - constructor-aware path は `SelfhostTypeConstructorTable` を、generic binder path は `SelfhostTypeParameterEnv` をこの boundary でだけ参照します。
-//: - `.T` は型パラメータの環境、`T` は型構築子の表で解決する。未束縛のラベルは `SelfhostTypeBoundName::Inference` に分類する。
-//: - plan owner は `free`、bound plan owner は `free` で閉じます。
+//: - 型名を表す文字列の複製を避け、元の UTF-8 バイト範囲で識別子を比較する。
+//: - 型ラベルの誤りは該当項目に記録する。部分式の縮約では未消費の項目を診断しない。
 //:
 //: [現状/げんじょう]:
-//: - 組み込み型の判定にはソースの区間を直接使用する。`SelfhostTypeReducePlanItem` は名前の複製を保持しない。
-//: - constructor / type parameter lookup は線形検索です。高速化する場合も、この module の lookup boundary を保ったまま table index 化します。
+//: - `SelfhostTypeConstructorTable` と `SelfhostTypeParameterEnv` は線形検索する。
+//: - `SelfhostTypeReduceDispatchKind::VoidMarker` が引数以外の位置にある場合、`SelfhostTypeReduceErrorKind::VoidAsType` を報告する。
+//: - `unit` は `SelfhostPrimitiveTypeKind::Unit`、未束縛の型ラベルは `SelfhostTypeBoundName::Inference` に分類する。
+//: - `SelfhostTypeBoundPlan` は項目列を所有し、呼び出し元が `free` で解放する。
 //:
 //: [計算量/けいさんりょう]:
-//: - plain plan 作成は item 数を `m` として `O(m)` です。
-//: - constructor-aware plan 作成は `O(m * c)`、type parameter-aware plan 作成は `O(m * (c + p))` です。`c` は constructor 数、`p` は type parameter 数です。
+//: - 項目数を n とすると、名前の探索を除く走査と追加領域は O(n) である。
+
+#indent 4
 
 #import "alloc/collections/vec" as v
 #import "core/str" as string
@@ -35,252 +34,18 @@
 #import "../typeparam" as *
 #import "./model" as *
 
-//: selfhost_type_reduce_dispatch_kind: prefix item kind を reducer dispatch kind へ[写/うつ]す
+//: SelfhostTypeBoundName: 型名または型ラベルの束縛結果
 //:
 //: [目的/もくてき]:
-//: - parser/tokenizer 由来の `SelfhostTypePrefixItemKind` を reducer 内部の `SelfhostTypeReduceDispatchKind` に正規化します。
+//: - 型構築子、型パラメータ、推論変数および未解決の型名を区別する。
 //:
 //: [契約/けいやく]:
-//: - `FunctionMarker` は function type の先頭、`SelfhostTypeReduceDispatchKind::VoidMarker` は `fn void T` の 0 引数 marker、`NamedType` は primitive または named constructor 候補です。
-//: - `DotMarker` は `SelfhostTypeReduceDispatchKind::TypeLabel` に変換する。未対応の記号は `SelfhostTypeReduceDispatchKind::UnsupportedTypePrefixItem` に分類する。
-//:
-//: [戻/もど]り[値/ち]:
-//: - reducer の dispatch kind です。
+//: - `Constructor` は型構築子の定義、`TypeParameter` は束縛済みの型パラメータを保持する。
+//: - `Inference` は匿名の `.` または未束縛の型ラベルの参照元を保持する。`Unresolved` は未解決の型名を表す。
 //:
 //: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-fn selfhost_type_reduce_dispatch_kind %fn &str fn SelfhostSourceSpan fn SelfhostTypePrefixItemKind SelfhostTypeReduceDispatchKind \source\span\kind:
-    match kind:
-        SelfhostTypePrefixItemKind::FunctionMarker:
-            SelfhostTypeReduceDispatchKind::Function
-        SelfhostTypePrefixItemKind::VoidMarker:
-            SelfhostTypeReduceDispatchKind::VoidMarker
-        SelfhostTypePrefixItemKind::NamedType:
-            SelfhostTypeReduceDispatchKind::NamedType
-        SelfhostTypePrefixItemKind::DotMarker:
-            if:
-                and (source_span_is_valid *source span) (and (lt span.start span.end) (eq string::byte_at_or *source span.start 0 '.'))
-                then:
-                    let start add span.start 1
-                    if:
-                        or (eq start span.end) (keyword::is_identifier *source start span.end)
-                        then: SelfhostTypeReduceDispatchKind::TypeLabel *source
-                        else: SelfhostTypeReduceDispatchKind::InvalidTypeLabel
-                else: SelfhostTypeReduceDispatchKind::InvalidTypeLabel
-        _:
-            SelfhostTypeReduceDispatchKind::UnsupportedTypePrefixItem
-
-//: selfhost_type_reduce_primitive_from_lexeme: type name lexeme を primitive type kind へ[写/うつ]す
-//:
-//: [目的/もくてき]:
-//: - `unit`、`bool`、`i32` などの予約 primitive type name を `SelfhostPrimitiveTypeKind` に変換します。
-//:
-//: [契約/けいやく]:
-//: - `unit` は通常の primitive type として `SelfhostPrimitiveTypeKind::Unit` を返します。
-//: - `void` は primitive type ではないため、この関数では `None` です。`VoidMarker` は prefix item kind で別管理します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Some(kind)`: primitive type name です。
-//: - `None` は組み込み型以外の名前を示す。
-//:
-//: [計算量/けいさんりょう]:
-//: - 現在の固定 primitive 名数に対して `O(1)` です。
-fn selfhost_type_reduce_primitive_from_lexeme %fn str fn i32 fn i32 Option SelfhostPrimitiveTypeKind \source\start\end:
-    if:
-        string::range_eq source start end "unit"
-        then:
-            some SelfhostPrimitiveTypeKind::Unit
-        else:
-            if:
-                string::range_eq source start end "bool"
-                then:
-                    some SelfhostPrimitiveTypeKind::Bool
-                else:
-                    if:
-                        string::range_eq source start end "i32"
-                        then:
-                            some SelfhostPrimitiveTypeKind::I32
-                        else:
-                            if:
-                                string::range_eq source start end "i64"
-                                then:
-                                    some SelfhostPrimitiveTypeKind::I64
-                                else:
-                                    if:
-                                        string::range_eq source start end "u8"
-                                        then:
-                                            some SelfhostPrimitiveTypeKind::U8
-                                        else:
-                                            if:
-                                                string::range_eq source start end "char"
-                                                then:
-                                                    some SelfhostPrimitiveTypeKind::Char
-                                                else:
-                                                    if:
-                                                        string::range_eq source start end "str"
-                                                        then:
-                                                            some SelfhostPrimitiveTypeKind::Str
-                                                        else:
-                                                            if:
-                                                                string::range_eq source start end "f32"
-                                                                then:
-                                                                    some SelfhostPrimitiveTypeKind::F32
-                                                                else:
-                                                                    if:
-                                                                        string::range_eq source start end "f64"
-                                                                        then:
-                                                                            some SelfhostPrimitiveTypeKind::F64
-                                                                        else:
-                                                                            if:
-                                                                                string::range_eq source start end "never"
-                                                                                then:
-                                                                                    some SelfhostPrimitiveTypeKind::Never
-                                                                                else:
-                                                                                    none
-
-//: selfhost_type_reduce_primitive_from_span: source span から primitive type kind を[読/よ]む
-//:
-//: [目的/もくてき]:
-//: - `SelfhostTypePrefixItem` が指すバイト列を組み込み型の名前と比較する。
-//:
-//: [契約/けいやく]:
-//: - source text を読むのは plan phase の authority boundary です。build phase はこの関数を呼びません。
-//: - 戻り値の `SelfhostPrimitiveTypeKind` は、この span が primitive type かどうかについての typed authority です。
-//: - span の妥当性は `SelfhostTypePrefixList` 作成側の責務です。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Some(kind)`: span が primitive type name です。
-//: - `None`: primitive ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 比較する組み込み型の個数と名前の長さには上限があり、時間と追加領域は `O(1)` である。
-fn selfhost_type_reduce_primitive_from_span %fn &str fn SelfhostSourceSpan Option SelfhostPrimitiveTypeKind \source\span:
-    selfhost_type_reduce_primitive_from_lexeme *source span.start span.end
-
-//: selfhost_type_reduce_plan_item_new: reduce plan item payload を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - dispatch kind、span、primitive hint、分類 bool を 1 つの Copy payload にまとめます。
-//:
-//: [契約/けいやく]:
-//: - この関数は owner を持たず、source lookup も行いません。caller が分類済み payload を渡します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `SelfhostTypeReducePlanItem` です。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-fn selfhost_type_reduce_plan_item_new %fn SelfhostTypeReduceDispatchKind fn SelfhostSourceSpan fn SelfhostPrimitiveTypeKind fn bool fn bool fn bool fn bool SelfhostTypeReducePlanItem \dispatch_kind\span\primitive\is_function\is_void\is_primitive\is_named:
-    SelfhostTypeReducePlanItem dispatch_kind span primitive is_function is_void is_primitive is_named
-
-//: selfhost_type_reduce_plan_item_from_prefix_item: prefix item を reduce plan item へ[分類/ぶんるい]する
-//:
-//: [目的/もくてき]:
-//: - prefix item を関数、void、組み込み型、名前付き型、型ラベル、未対応の記号に分類する。
-//:
-//: [契約/けいやく]:
-//: - `NamedType` item は source span を読んで primitive type か named type かを分けます。
-//: - source spelling authority はこの関数で `SelfhostTypeReducePlanItem` に閉じ込めます。
-//: - `VoidMarker` は `is_void = true` の item にし、primitive や named type にはしません。
-//: - unsupported item は span と dispatch kind を保持し、validate が `SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem` へ変換します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - 1 item 分の `SelfhostTypeReducePlanItem` です。
-//:
-//: [計算量/けいさんりょう]:
-//: - 組み込み型の判定に必要な時間と追加領域は `O(1)` である。
-fn selfhost_type_reduce_plan_item_from_prefix_item %fn &str fn SelfhostTypePrefixItem SelfhostTypeReducePlanItem \source\item:
-    let span %SelfhostSourceSpan item.span
-    let dispatch_kind %SelfhostTypeReduceDispatchKind selfhost_type_reduce_dispatch_kind source span item.kind
-    match dispatch_kind:
-        SelfhostTypeReduceDispatchKind::Function:
-            selfhost_type_reduce_plan_item_new dispatch_kind span SelfhostPrimitiveTypeKind::Error true false false false
-        SelfhostTypeReduceDispatchKind::VoidMarker:
-            selfhost_type_reduce_plan_item_new dispatch_kind span SelfhostPrimitiveTypeKind::Error false true false false
-        SelfhostTypeReduceDispatchKind::TypeLabel _:
-            selfhost_type_reduce_plan_item_new dispatch_kind span SelfhostPrimitiveTypeKind::Error false false false true
-        SelfhostTypeReduceDispatchKind::NamedType:
-            match selfhost_type_reduce_primitive_from_span source span:
-                Option::Some primitive:
-                    selfhost_type_reduce_plan_item_new SelfhostTypeReduceDispatchKind::PrimitiveType span primitive false false true false
-                Option::None:
-                    selfhost_type_reduce_plan_item_new SelfhostTypeReduceDispatchKind::NamedType span SelfhostPrimitiveTypeKind::Error false false false true
-        _:
-            selfhost_type_reduce_plan_item_new dispatch_kind span SelfhostPrimitiveTypeKind::Error false false false false
-
-//: selfhost_type_reduce_plan_new: reduce plan owner を[作/つく]る
-//:
-//: [契約/けいやく]:
-//: - `items` owner は返却 plan へ移動します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `SelfhostTypeReducePlan` owner です。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-pub fn selfhost_type_reduce_plan_new %impure fn Vec SelfhostTypeReducePlanItem SelfhostTypeReducePlan \items:
-    SelfhostTypeReducePlan items
-
-//: free: reduce plan owner を[解放/かいほう]する
-//:
-//: [契約/けいやく]:
-//: - `plan` owner を消費し、item vector を閉じます。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `unit` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - item vector owner の解放に比例します。
-pub fn free %impure fn SelfhostTypeReducePlan unit \plan:
-    v::free field::get plan "items"
-
-//: len: reduce plan item 数を[返/かえ]す
-//:
-//: [戻/もど]り[値/ち]:
-//: - plan item vector の長さです。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-pub fn len %fn &SelfhostTypeReducePlan i32 \plan:
-    let items %&Vec SelfhostTypeReducePlanItem field::get_ref plan "items"
-    v::len items
-
-//: get: reduce plan item を index で[返/かえ]す
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Some(item)`: `idx` が範囲内です。
-//: - `None`: `idx` が負または範囲外です。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-pub fn get %fn &SelfhostTypeReducePlan fn i32 Option SelfhostTypeReducePlanItem \plan\idx:
-    let items %&Vec SelfhostTypeReducePlanItem field::get_ref plan "items"
-    v::get items idx
-
-//: 型名を解決する前の列の末尾を、最後の項目と同じファイル内の長さ 0 の範囲で表す。
-//: 空列には位置の情報がないため、ファイル番号と位置をともに 0 とする。計算量は O(1) である。
-pub fn end_span %fn &SelfhostTypeReducePlan SelfhostSourceSpan \plan:
-    match get plan (sub (len plan) 1):
-        Option::Some item:
-            let span item.span
-            source_span_empty_unchecked span.file_id span.end
-        Option::None:
-            source_span_empty_unchecked 0 0
-
-//: SelfhostTypeBoundName: named-looking type item の束縛結果
-//:
-//: [目的/もくてき]:
-//: - source span から constructor table / type parameter environment を引く処理を、validate/build の前に 1 回だけ行います。
-//: - 入力の範囲を保持したまま束縛を決定し、名前の複製を省く。
-//:
-//: [場合分/ばあいわ]け:
-//: - `NotNamed`: function marker、void marker、primitive など、named lookup の対象ではない item です。
-//: - `Constructor(constructor)`: named type constructor table に束縛されました。
-//: - `TypeParameter(parameter)`: generic binder の type parameter に束縛されました。
-//: - `Inference` は未束縛のラベルまたは匿名の `.` を表す。
-//: - `Unresolved`: constructor / parameter のどちらにも束縛されず、後続 diagnostic 用に named node として残します。
+//: - O(1)
 pub enum SelfhostTypeBoundName:
-    NotNamed
     Constructor %SelfhostTypeConstructor
     TypeParameter %SelfhostTypeParameter
     Inference %str
@@ -294,27 +59,47 @@ impl Copy for SelfhostTypeBoundName:
     fn copy_mark %fn SelfhostTypeBoundName SelfhostTypeBoundName \self:
         self
 
-//: SelfhostTypeBoundPlanItem: lookup 済み type reduce plan item
+//: SelfhostTypeReduceDispatchKind: 型式の項目と、各分類に必要な情報
 //:
 //: [目的/もくてき]:
-//: - `SelfhostTypeReducePlanItem` の lexical classification に、constructor / type parameter lookup 結果を加えます。
-//: - 検証と構築で同じ束縛を参照する。
+//: - 関数、引数なしを示す記号、組み込み型、型名、診断対象を区別する。
 //:
 //: [契約/けいやく]:
-//: - `is_named == true` の項目は `Constructor`、`TypeParameter`、`Inference`、`Unresolved` のいずれかである。
-//: - 組み込み型には `i32` などの名前を用いる。`.i32` はラベルとして解決する。
+//: - `PrimitiveType` は組み込み型の種別、`NamedType` は名前の束縛結果を持つ。
+//: - `Invalid` は `InvalidTypeLabel` または `UnsupportedTypePrefixItem` を保持する。
 //:
 //: [計算量/けいさんりょう]:
-//: - Copy payload であり、access と clone は `O(1)` です。lookup 自体の計算量は bound plan 作成関数の契約に属します。
+//: - O(1)
+pub enum SelfhostTypeReduceDispatchKind:
+    Function
+    VoidMarker
+    PrimitiveType %SelfhostPrimitiveTypeKind
+    NamedType %SelfhostTypeBoundName
+    Invalid %SelfhostTypeReduceErrorKind
+
+impl Clone for SelfhostTypeReduceDispatchKind:
+    fn clone %fn &SelfhostTypeReduceDispatchKind SelfhostTypeReduceDispatchKind \self:
+        *self
+
+impl Copy for SelfhostTypeReduceDispatchKind:
+    fn copy_mark %fn SelfhostTypeReduceDispatchKind SelfhostTypeReduceDispatchKind \self:
+        self
+
+//: SelfhostTypeBoundPlanItem: 型式の一項目とソース上の位置
+//:
+//: [目的/もくてき]:
+//: - 縮約に必要な分類と診断範囲を対応付ける。
+//:
+//: [契約/けいやく]:
+//: - `dispatch_kind` は `SelfhostTypeReduceDispatchKind` の値、`span` は元の UTF-8 バイト範囲である。
+//: - `consumed_tokens` はこの項目の末尾までに消費したトークン数である。先頭の `%` は含まない。
+//:
+//: [計算量/けいさんりょう]:
+//: - O(1)
 pub struct SelfhostTypeBoundPlanItem:
     dispatch_kind %SelfhostTypeReduceDispatchKind
     span %SelfhostSourceSpan
-    primitive %SelfhostPrimitiveTypeKind
-    bound_name %SelfhostTypeBoundName
-    is_function %bool
-    is_void %bool
-    is_primitive %bool
-    is_named %bool
+    consumed_tokens %i32
 
 impl Clone for SelfhostTypeBoundPlanItem:
     fn clone %fn &SelfhostTypeBoundPlanItem SelfhostTypeBoundPlanItem \self:
@@ -324,36 +109,19 @@ impl Copy for SelfhostTypeBoundPlanItem:
     fn copy_mark %fn SelfhostTypeBoundPlanItem SelfhostTypeBoundPlanItem \self:
         self
 
-//: SelfhostTypeBoundPlan: lookup 済み reducer plan
+//: SelfhostTypeBoundPlan: 検査と構築が共有する型式の列
 //:
 //: [目的/もくてき]:
-//: - prefix item 列を validate/build が共有する bound item table として保持します。
-//: - source text、constructor table、type parameter environment は binding phase でだけ参照し、後段へ探索範囲を広げません。
+//: - 型構築子の引数の個数と型ラベルの束縛を、ソース上の順序で保持する。
 //:
 //: [契約/けいやく]:
-//: - `items` owner は `selfhost_type_bound_plan_new` でこの plan へ移動し、`free` で閉じます。
-//: - `SelfhostTypeBoundPlan` は型構築子の引数の個数とラベルの束縛を保持する。
-//: - この型は source text や constructor table owner を保持しません。lookup 後の Copy payload だけを保持するため、後続 stage の依存範囲を `SelfhostTypeBoundPlanItem` vector に閉じます。
+//: - `items` は `Vec SelfhostTypeBoundPlanItem` の所有権を持つ。使用後に `free` で解放する。
+//: - 型構築子の表と型パラメータの環境は借用し、束縛結果のみを保存する。
 //:
 //: [計算量/けいさんりょう]:
-//: - 長さ取得と index access は `O(1)` です。作成時の lookup 計算量は constructor 数 `c` と type parameter 数 `p` に比例します。
+//: - 項目数を n とすると、保存領域は O(n) である。
 pub struct SelfhostTypeBoundPlan:
     items %Vec SelfhostTypeBoundPlanItem
-
-//: selfhost_type_bound_plan_item_new: bound plan item を[作/つく]る
-//:
-//: [契約/けいやく]:
-//: - 引数は `SelfhostTypeReducePlanItem` から得た lexical classification と、binding phase で得た `bound_name` です。
-//: - この関数は payload を組み立てるだけで、source lookup や vector owner の操作は行いません。
-fn selfhost_type_bound_plan_item_new %fn SelfhostTypeReduceDispatchKind fn SelfhostSourceSpan fn SelfhostPrimitiveTypeKind fn SelfhostTypeBoundName fn bool fn bool fn bool fn bool SelfhostTypeBoundPlanItem \dispatch_kind\span\primitive\bound_name\is_function\is_void\is_primitive\is_named:
-    SelfhostTypeBoundPlanItem dispatch_kind span primitive bound_name is_function is_void is_primitive is_named
-
-//: selfhost_type_bound_plan_new: bound plan owner を[作/つく]る
-//:
-//: [契約/けいやく]:
-//: - `items` owner はこの plan に移動します。caller は返却後に同じ `items` owner を直接使いません。
-pub fn selfhost_type_bound_plan_new %impure fn Vec SelfhostTypeBoundPlanItem SelfhostTypeBoundPlan \items:
-    SelfhostTypeBoundPlan items
 
 //: free: bound plan の item buffer を[解放/かいほう]する
 //:
@@ -392,360 +160,321 @@ pub fn end_span %fn &SelfhostTypeBoundPlan SelfhostSourceSpan \plan:
         Option::None:
             source_span_empty_unchecked 0 0
 
-//: selfhost_type_bound_name_with_constructors: constructor table だけで named item を[束縛/そくばく]する
+//: primitive_from_span: 組み込み型名の判定
 //:
 //: [目的/もくてき]:
-//: - generic binder がない type annotation で、source span の spelling を constructor table に対応させます。
+//: - ソースの指定範囲から組み込み型を判定する。
 //:
-//: [場合分/ばあいわ]け:
-//: - constructor が見つかれば `Constructor` を返します。
-//: - 見つからなければ `Unresolved` を返し、projection 側の unknown named type diagnostic に委ねます。
+//: [契約/けいやく]:
+//: - `unit` は `SelfhostPrimitiveTypeKind::Unit` である。`void` は引数なしを表す記号として別に扱う。
+//: - 範囲の比較には `string::range_eq` を使い、部分文字列を確保しない。
 //:
-//: [計算量/けいさんりょう]:
-//: - constructor table の線形検索により `O(c)` です。
-fn selfhost_type_bound_name_with_constructors %fn &str fn &SelfhostTypeConstructorTable fn SelfhostTypeReducePlanItem SelfhostTypeBoundName \source\constructors\item:
-    match item.dispatch_kind:
-        SelfhostTypeReduceDispatchKind::TypeLabel text:
-            SelfhostTypeBoundName::Inference text
-        _:
-            match selfhost_type_constructor_table_find_span constructors source item.span:
-                Option::Some constructor: SelfhostTypeBoundName::Constructor constructor
-                Option::None: SelfhostTypeBoundName::Unresolved
-
-//: selfhost_type_bound_name_with_constructors_and_type_parameters: constructor と type parameter を同じ lookup 境界で[束縛/そくばく]する
-//:
-//: [目的/もくてき]:
-//: - 型パラメータと型構築子を区別し、検証と構築の両段階で束縛を共有する。
-//:
-//: [場合分/ばあいわ]け:
-//: - `.T` が束縛済みの場合は `TypeParameter`、未束縛の場合は `Inference` を返す。
-//: - `.` は出現ごとに新たな推論変数を表す。
-//: - `T` は型構築子を参照する。暗黙の trait 引数 `Self` は型パラメータの環境を先に照合する。
-//: - 型構築子が未登録の場合は `Unresolved` を返す。
+//: [戻/もど]り[値/ち]:
+//: - 組み込み型に一致すれば `Some`、その他は `None` を返す。
 //:
 //: [計算量/けいさんりょう]:
-//: - type parameter table と constructor table の線形検索により `O(p + c)` です。
-fn selfhost_type_bound_name_with_constructors_and_type_parameters %fn &str fn &SelfhostTypeConstructorTable fn &SelfhostTypeParameterEnv fn SelfhostTypeReducePlanItem SelfhostTypeBoundName \source\constructors\type_parameters\item:
-    let span item.span
-    match item.dispatch_kind:
-        SelfhostTypeReduceDispatchKind::TypeLabel text:
-            let start add span.start 1
+//: - O(1)
+fn primitive_from_span %fn str fn SelfhostSourceSpan Option SelfhostPrimitiveTypeKind \source\span:
+    let start span.start
+    let end span.end
+    match sub end start:
+        2:
             if:
-                eq start span.end
-                then: SelfhostTypeBoundName::Inference text
-                else:
-                    let name source_span_new_unchecked span.file_id start span.end
-                    match selfhost_type_parameter_env_find_span type_parameters source name:
-                        Option::Some parameter: SelfhostTypeBoundName::TypeParameter parameter
-                        Option::None: SelfhostTypeBoundName::Inference text
-        _:
+                string::range_eq source start end "u8"
+                then: Option::Some SelfhostPrimitiveTypeKind::U8
+                else: Option::None
+        3:
+            if:
+                string::range_eq source start end "i32"
+                then: Option::Some SelfhostPrimitiveTypeKind::I32
+                else if:
+                    string::range_eq source start end "i64"
+                    then: Option::Some SelfhostPrimitiveTypeKind::I64
+                    else if:
+                        string::range_eq source start end "f32"
+                        then: Option::Some SelfhostPrimitiveTypeKind::F32
+                        else if:
+                            string::range_eq source start end "f64"
+                            then: Option::Some SelfhostPrimitiveTypeKind::F64
+                            else if:
+                                string::range_eq source start end "str"
+                                then: Option::Some SelfhostPrimitiveTypeKind::Str
+                                else: Option::None
+        4:
+            if:
+                string::range_eq source start end "unit"
+                then: Option::Some SelfhostPrimitiveTypeKind::Unit
+                else if:
+                    string::range_eq source start end "bool"
+                    then: Option::Some SelfhostPrimitiveTypeKind::Bool
+                    else if:
+                        string::range_eq source start end "char"
+                        then: Option::Some SelfhostPrimitiveTypeKind::Char
+                        else: Option::None
+        5:
+            if:
+                string::range_eq source start end "never"
+                then: Option::Some SelfhostPrimitiveTypeKind::Never
+                else: Option::None
+        _: Option::None
+
+//: bind_name: 型名を型構築子または Self に束縛する
+//:
+//: [目的/もくてき]:
+//: - 通常の型名を型構築子の表と照合する。
+//:
+//: [契約/けいやく]:
+//: - `Self` に限り型パラメータ環境を先に検索する。通常の識別子 `T` と型ラベル `.T` は区別する。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 一致する定義がなければ `SelfhostTypeBoundName::Unresolved` を返す。
+//:
+//: [計算量/けいさんりょう]:
+//: - 探索した識別子の総バイト数に比例する。
+fn bind_name %fn &str fn Option &SelfhostTypeConstructorTable fn Option &SelfhostTypeParameterEnv fn SelfhostSourceSpan SelfhostTypeBoundName \source\constructors\parameters\span:
+    let receiver %Option SelfhostTypeParameter match parameters:
+        Option::Some env:
             if:
                 string::range_eq *source span.start span.end "Self"
-                then:
-                    match selfhost_type_parameter_env_find type_parameters "Self":
+                then: selfhost_type_parameter_env_find env "Self"
+                else: Option::None
+        Option::None: Option::None
+    match receiver:
+        Option::Some parameter: SelfhostTypeBoundName::TypeParameter parameter
+        Option::None:
+            match constructors:
+                Option::Some table:
+                    match selfhost_type_constructor_table_find_span table source span:
+                        Option::Some constructor: SelfhostTypeBoundName::Constructor constructor
+                        Option::None: SelfhostTypeBoundName::Unresolved
+                Option::None: SelfhostTypeBoundName::Unresolved
+
+//: bind_label: 型ラベルの名前を照合する
+//:
+//: [目的/もくてき]:
+//: - 型パラメータへの参照と推論変数を区別する。
+//:
+//: [契約/けいやく]:
+//: - `.` は出現ごとに独立した推論変数を表す。`.T` は先頭のドットを除いた範囲を型パラメータ環境と照合する。
+//: - 未束縛のラベルでは同名の出現を照合するために元のソースを保持する。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 型パラメータまたは推論変数の束縛を返す。
+//:
+//: [計算量/けいさんりょう]:
+//: - 探索した識別子の総バイト数に比例する。
+fn bind_label %fn &str fn Option &SelfhostTypeParameterEnv fn SelfhostSourceSpan SelfhostTypeBoundName \source\parameters\span:
+    let start add span.start 1
+    if:
+        eq start span.end
+        then: SelfhostTypeBoundName::Inference *source
+        else:
+            match parameters:
+                Option::None: SelfhostTypeBoundName::Inference *source
+                Option::Some env:
+                    let name source_span_new_unchecked span.file_id start span.end
+                    match selfhost_type_parameter_env_find_span env source name:
                         Option::Some parameter: SelfhostTypeBoundName::TypeParameter parameter
-                        Option::None: selfhost_type_bound_name_with_constructors source constructors item
-                else: selfhost_type_bound_name_with_constructors source constructors item
+                        Option::None: SelfhostTypeBoundName::Inference *source
 
-//: selfhost_type_bound_plan_item_from_reduce_item_with_constructors: reduce item に constructor lookup 結果を[付/つ]ける
-//:
-//: [契約/けいやく]:
-//: - `item.is_named` が false の場合は source lookup を行わず、`NotNamed` を入れます。
-//: - function marker、void marker、primitive は reduce plan 側の classification を保ち、constructor として再解釈しません。
-fn selfhost_type_bound_plan_item_from_reduce_item_with_constructors %fn &str fn &SelfhostTypeConstructorTable fn SelfhostTypeReducePlanItem SelfhostTypeBoundPlanItem \source\constructors\item:
-    if:
-        item.is_named
-        then:
-            let bound_name %SelfhostTypeBoundName selfhost_type_bound_name_with_constructors source constructors item
-            selfhost_type_bound_plan_item_new item.dispatch_kind item.span item.primitive bound_name item.is_function item.is_void item.is_primitive item.is_named
-        else:
-            selfhost_type_bound_plan_item_new item.dispatch_kind item.span item.primitive SelfhostTypeBoundName::NotNamed item.is_function item.is_void item.is_primitive item.is_named
-
-//: selfhost_type_bound_plan_item_from_reduce_item_with_constructors_and_type_parameters: reduce item に constructor / parameter lookup 結果を[付/つ]ける
-//:
-//: [契約/けいやく]:
-//: - `item.is_named` が true の item だけを generic binder の lookup 対象にします。
-//: - 型ラベルと名前付き型はそれぞれの名前空間で解決し、検証と構築で結果を共有する。
-fn selfhost_type_bound_plan_item_from_reduce_item_with_constructors_and_type_parameters %fn &str fn &SelfhostTypeConstructorTable fn &SelfhostTypeParameterEnv fn SelfhostTypeReducePlanItem SelfhostTypeBoundPlanItem \source\constructors\type_parameters\item:
-    if:
-        item.is_named
-        then:
-            let bound_name %SelfhostTypeBoundName selfhost_type_bound_name_with_constructors_and_type_parameters source constructors type_parameters item
-            selfhost_type_bound_plan_item_new item.dispatch_kind item.span item.primitive bound_name item.is_function item.is_void item.is_primitive item.is_named
-        else:
-            selfhost_type_bound_plan_item_new item.dispatch_kind item.span item.primitive SelfhostTypeBoundName::NotNamed item.is_function item.is_void item.is_primitive item.is_named
-
-//: selfhost_type_bound_plan_from_reduce_plan_loop_with_constructors: constructor lookup 済み item vector を[再帰/さいき]的に[構築/こうちく]する
-//:
-//: [場合分/ばあいわ]け:
-//: - 全 item を処理すると `Ok(out)` を返します。
-//: - `Vec::push` が失敗した場合は push error 内の vector owner を解放し、`OutOfMemory` を返します。
-//: - reduce plan の index が不整合なら `out` owner を解放し、`UnexpectedEnd` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(m * c)` です。`m` は残り item 数、`c` は constructor 数です。
-fn selfhost_type_bound_plan_from_reduce_plan_loop_with_constructors %impure fn &str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeReducePlan impure fn i32 impure fn i32 impure fn Vec SelfhostTypeBoundPlanItem Result Vec SelfhostTypeBoundPlanItem SelfhostTypeReduceError \source\constructors\plan\idx\n\out:
-    if:
-        ge idx n
-        then:
-            Result::Ok out
-        else:
-            match get plan idx:
-                Option::Some item:
-                    let bound_item %SelfhostTypeBoundPlanItem selfhost_type_bound_plan_item_from_reduce_item_with_constructors source constructors item
-                    match v::push out bound_item:
-                        Result::Ok next_out:
-                            selfhost_type_bound_plan_from_reduce_plan_loop_with_constructors source constructors plan add idx 1 n next_out
-                        Result::Err e:
-                            v::free v::vec_push_error_vec e
-                            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory item.span
-                Option::None:
-                    v::free out
-                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
-
-//: selfhost_type_bound_plan_from_reduce_plan_loop_with_constructors_and_type_parameters: generic binder 付き bound item vector を[再帰/さいき]的に[構築/こうちく]する
-//:
-//: [場合分/ばあいわ]け:
-//: - 全 item を処理すると `Ok(out)` を返します。
-//: - `Vec::push` が失敗した場合は push error 内の vector owner を解放し、`OutOfMemory` を返します。
-//: - reduce plan の index が不整合なら `out` owner を解放し、`UnexpectedEnd` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(m * (c + p))` です。`m` は残り item 数、`c` は constructor 数、`p` は type parameter 数です。
-fn selfhost_type_bound_plan_from_reduce_plan_loop_with_constructors_and_type_parameters %impure fn &str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv impure fn &SelfhostTypeReducePlan impure fn i32 impure fn i32 impure fn Vec SelfhostTypeBoundPlanItem Result Vec SelfhostTypeBoundPlanItem SelfhostTypeReduceError \source\constructors\type_parameters\plan\idx\n\out:
-    if:
-        ge idx n
-        then:
-            Result::Ok out
-        else:
-            match get plan idx:
-                Option::Some item:
-                    let bound_item %SelfhostTypeBoundPlanItem selfhost_type_bound_plan_item_from_reduce_item_with_constructors_and_type_parameters source constructors type_parameters item
-                    match v::push out bound_item:
-                        Result::Ok next_out:
-                            selfhost_type_bound_plan_from_reduce_plan_loop_with_constructors_and_type_parameters source constructors type_parameters plan add idx 1 n next_out
-                        Result::Err e:
-                            v::free v::vec_push_error_vec e
-                            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory item.span
-                Option::None:
-                    v::free out
-                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
-
-//: selfhost_type_bound_plan_from_reduce_plan_with_constructors: constructor lookup 済み plan を[作/つく]る
+//: classify_type_item: 前置型式の一項目を分類する
 //:
 //: [目的/もくてき]:
-//: - constructor-aware reducer の validate/build 前に source span lookup を 1 回だけ行います。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(m * c)` です。`m` は item 数、`c` は constructor table の entry 数です。
-pub fn selfhost_type_bound_plan_from_reduce_plan_with_constructors %impure fn &str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeReducePlan Result SelfhostTypeBoundPlan SelfhostTypeReduceError \source\constructors\plan:
-    let n %i32 len plan
-    let items_result %Result Vec SelfhostTypeBoundPlanItem StdErrorKind v::new
-    match items_result:
-        Result::Ok items:
-            match selfhost_type_bound_plan_from_reduce_plan_loop_with_constructors source constructors plan 0 n items:
-                Result::Ok bound_items:
-                    Result::Ok selfhost_type_bound_plan_new bound_items
-                Result::Err e:
-                    Result::Err e
-        Result::Err _e:
-            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
-
-//: selfhost_type_bound_plan_from_reduce_plan_with_constructors_and_type_parameters: constructor / parameter lookup 済み plan を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - generic binder がある reducer 境界で、type parameter と constructor の lookup 結果を先に固定します。
-//: - `.T` と `T` は独立した束縛を保持する。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(m * (c + p))` です。`m` は item 数、`c` は constructor 数、`p` は type parameter 数です。
-pub fn selfhost_type_bound_plan_from_reduce_plan_with_constructors_and_type_parameters %impure fn &str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv impure fn &SelfhostTypeReducePlan Result SelfhostTypeBoundPlan SelfhostTypeReduceError \source\constructors\type_parameters\plan:
-    let n %i32 len plan
-    let items_result %Result Vec SelfhostTypeBoundPlanItem StdErrorKind v::new
-    match items_result:
-        Result::Ok items:
-            match selfhost_type_bound_plan_from_reduce_plan_loop_with_constructors_and_type_parameters source constructors type_parameters plan 0 n items:
-                Result::Ok bound_items:
-                    Result::Ok selfhost_type_bound_plan_new bound_items
-                Result::Err e:
-                    Result::Err e
-        Result::Err _e:
-            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
-
-//: selfhost_type_reduce_plan_from_prefix_list_loop: prefix list から reduce plan item vector を[構築/こうちく]する
-//:
-//: [目的/もくてき]:
-//: - `SelfhostTypePrefixList` の各 item を `SelfhostTypeReducePlanItem` に分類し、validate/build が共有する plan item vector を作ります。
+//: - 型名と型ラベルの束縛を検査前に一度だけ決定する。
 //:
 //: [契約/けいやく]:
-//: - `out` は owner として受け取り、成功時は追加後 vector を返します。
-//: - source text から primitive 判定を行うのはこの loop であり、build 層には source string を渡しません。
-//: - `get` が `None` を返した場合は `out` を解放し、`SelfhostTypeReduceErrorKind::UnexpectedEnd` を返します。
+//: - `VoidMarker` は引数なしの記号である。ラベルの範囲と識別子を検査し、不正なら `InvalidTypeLabel` を記録する。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(out)`: 全 item を分類した vector owner です。
-//: - `Err(SelfhostTypeReduceErrorKind::OutOfMemory)`: vector 追加に失敗しました。
-//: - `Err(SelfhostTypeReduceErrorKind::UnexpectedEnd)`: input list の長さと item 取得が矛盾しました。
+//: - 未対応の項目は `SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem` として記録する。
 //:
 //: [計算量/けいさんりょう]:
-//: - item 数を `m`、primitive 判定に使う span 長合計を `s` として `O(m + s)` です。
-fn selfhost_type_reduce_plan_from_prefix_list_loop %impure fn &str impure fn &SelfhostTypePrefixList impure fn i32 impure fn i32 impure fn Vec SelfhostTypeReducePlanItem Result Vec SelfhostTypeReducePlanItem SelfhostTypeReduceError \source\list\idx\n\out:
-    if:
-        ge idx n
-        then:
-            Result::Ok out
-        else:
-            match get list idx:
-                Option::Some item:
-                    let plan_item %SelfhostTypeReducePlanItem selfhost_type_reduce_plan_item_from_prefix_item source item
-                    match v::push out plan_item:
-                        Result::Ok next_out:
-                            selfhost_type_reduce_plan_from_prefix_list_loop source list add idx 1 n next_out
-                        Result::Err e:
-                            v::free v::vec_push_error_vec e
-                            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory item.span
-                Option::None:
-                    v::free out
-                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span list
-
-//: selfhost_type_reduce_plan_from_prefix_list: prefix list 全体の reduce plan owner を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - source-dependent primitive / void / named classification を先に済ませ、後続 validate/build が同じ `SelfhostTypeReducePlan` を読むようにします。
-//:
-//: [契約/けいやく]:
-//: - `source` と `list` は借用で読み、owner は移動しません。
-//: - source text authority は返却される `SelfhostTypeReducePlan` の item payload に固定されます。
-//: - 成功時の plan owner は caller が `free` で閉じます。
-//: - allocation 失敗は `SelfhostTypeReduceErrorKind::OutOfMemory` として返します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(SelfhostTypeReducePlan)`: classified item vector owner です。
-//: - `Err(SelfhostTypeReduceError)`: plan item vector allocation / push / defensive index error です。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(m + s)` です。`m` は item 数、`s` は primitive 判定の span 長合計です。
-pub fn selfhost_type_reduce_plan_from_prefix_list %impure fn &str impure fn &SelfhostTypePrefixList Result SelfhostTypeReducePlan SelfhostTypeReduceError \source\list:
-    let n %i32 len list
-    let items_result %Result Vec SelfhostTypeReducePlanItem StdErrorKind v::new
-    match items_result:
-        Result::Ok items:
-            match selfhost_type_reduce_plan_from_prefix_list_loop source list 0 n items:
-                Result::Ok planned_items:
-                    Result::Ok selfhost_type_reduce_plan_new planned_items
-                Result::Err e:
-                    Result::Err e
-        Result::Err _e:
-            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
-
-//: selfhost_type_prefix_list_validate_at: plain reduce plan の index から型式を 1 つ[検査/けんさ]する
-//:
-//: [目的/もくてき]:
-//: - `SelfhostTypeReducePlan` の分類済み item を使い、1 個の type expression subtree がどこで終わるかを検査します。
-//:
-//: [契約/けいやく]:
-//: - primitive / named item は 1 item を消費します。
-//: - function marker は `selfhost_type_prefix_list_validate_function` が `fn void T` と `fn A T` を分けて処理します。
-//: - `void` が function argument marker 以外に出た場合は `SelfhostTypeReduceErrorKind::VoidAsType` へ変換します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(next_idx)`: type subtree を消費した後の index です。
-//: - `Err(SelfhostTypeReduceErrorKind::UnexpectedEnd)`: index が範囲外です。
-//: - その他の `Err(SelfhostTypeReduceError)`: dispatch kind に対応する typed error です。
-//:
-//: [計算量/けいさんりょう]:
-//: - 消費する subtree item 数を `n` として `O(n)` です。
-pub fn selfhost_type_prefix_list_validate_at %fn &SelfhostTypeReducePlan fn i32 Result i32 SelfhostTypeReduceError \plan\idx:
-    let n %i32 len plan
-    if:
-        ge idx n
-        then:
-            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
-        else:
-            match get plan idx:
-                Option::Some item:
-                    let span %SelfhostSourceSpan item.span
-                    let dispatch_kind %SelfhostTypeReduceDispatchKind item.dispatch_kind
-                    if:
-                        item.is_function
-                        then:
-                            selfhost_type_prefix_list_validate_function plan span idx
-                        else if:
-                            or item.is_primitive item.is_named
-                            then:
-                                Result::Ok add idx 1
-                            else:
-                                Result::Err SelfhostTypeReduceError (selfhost_type_reduce_dispatch_kind_error dispatch_kind) span
-                Option::None:
-                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
-
-//: selfhost_type_prefix_list_validate_function_nonvoid_arg: non-void 引数 function type を[検査/けんさ]する
-//:
-//: [目的/もくてき]:
-//: - `fn A B` の `A` を通常の type expression subtree として検査し、その直後に result type があることを確認します。
-//:
-//: [契約/けいやく]:
-//: - void marker ではない argument item だけを対象にします。
-//: - argument subtree の直後に result type がなければ `SelfhostTypeReduceErrorKind::FunctionMissingResult` を返します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(next_idx)`: result subtree まで消費した後の index です。
-//: - `Err(SelfhostTypeReduceErrorKind::FunctionMissingResult)`: result type がありません。
-//: - その他の `Err(SelfhostTypeReduceError)`: argument/result subtree の typed error です。
-//:
-//: [計算量/けいさんりょう]:
-//: - argument subtree と result subtree の item 数に比例します。
-fn selfhost_type_prefix_list_validate_function_nonvoid_arg %fn &SelfhostTypeReducePlan fn i32 fn SelfhostSourceSpan Result i32 SelfhostTypeReduceError \plan\arg_idx\fn_span:
-    let n %i32 len plan
-    match selfhost_type_prefix_list_validate_at plan arg_idx:
-        Result::Ok result_idx:
+//: - 項目と照合対象の識別子の総バイト数に比例する。
+fn classify_type_item %fn &str fn Option &SelfhostTypeConstructorTable fn Option &SelfhostTypeParameterEnv fn SelfhostTypePrefixItem SelfhostTypeReduceDispatchKind \source\constructors\parameters\item:
+    let span item.span
+    match item.kind:
+        SelfhostTypePrefixItemKind::FunctionMarker:
+            SelfhostTypeReduceDispatchKind::Function
+        SelfhostTypePrefixItemKind::VoidMarker:
+            SelfhostTypeReduceDispatchKind::VoidMarker
+        SelfhostTypePrefixItemKind::NamedType:
+            match primitive_from_span *source span:
+                Option::Some primitive: SelfhostTypeReduceDispatchKind::PrimitiveType primitive
+                Option::None: SelfhostTypeReduceDispatchKind::NamedType bind_name source constructors parameters span
+        SelfhostTypePrefixItemKind::DotMarker:
+            let valid and (source_span_is_valid *source span) (and (lt span.start span.end) (eq string::byte_at_or *source span.start 0 '.'))
             if:
-                ge result_idx n
+                valid
                 then:
-                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingResult fn_span
-                else:
-                    selfhost_type_prefix_list_validate_at plan result_idx
-        Result::Err e:
-            Result::Err e
+                    let start add span.start 1
+                    if:
+                        or (eq start span.end) (keyword::is_identifier *source start span.end)
+                        then: SelfhostTypeReduceDispatchKind::NamedType bind_label source parameters span
+                        else: SelfhostTypeReduceDispatchKind::Invalid SelfhostTypeReduceErrorKind::InvalidTypeLabel
+                else: SelfhostTypeReduceDispatchKind::Invalid SelfhostTypeReduceErrorKind::InvalidTypeLabel
+        _:
+            SelfhostTypeReduceDispatchKind::Invalid SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem
 
-//: selfhost_type_prefix_list_validate_function: plain reduce plan の function type を[検査/けんさ]する
+//: prepare_plan: 前置型式の分類と名前の束縛
 //:
 //: [目的/もくてき]:
-//: - `fn void T` と `fn A T` を区別し、function type subtree の終端 index を決めます。
+//: - 全項目の `SelfhostTypeBoundPlanItem` を一つの領域に格納し、検査と構築で共有する。
 //:
 //: [契約/けいやく]:
-//: - `void` marker は `fn` の第 1 引数位置でだけ 0 引数 marker として消費します。
-//: - `unit` は `void` ではないため、`fn unit T` は unit 型の引数を 1 個取る function type として検査します。
+//: - 入力と名前の表を借用する。分類時に型名を検索し、項目ごとに元の範囲を記録する。
+//: - 配列追加時の失敗では `v::free` により部分列を解放する。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(next_idx)`: function type subtree 全体を消費しました。
-//: - `Err(SelfhostTypeReduceErrorKind::FunctionMissingArgument)`: `fn` の直後に argument marker / argument type がありません。
-//: - `Err(SelfhostTypeReduceErrorKind::FunctionMissingResult)`: argument marker / argument type の後に result type がありません。
-//: - その他の `Err(SelfhostTypeReduceError)`: argument/result subtree の typed error です。
+//: - 成功時は `SelfhostTypeBoundPlan` の所有権を返す。空列は `EmptyInput`、範囲外は `UnexpectedEnd`、確保失敗は `OutOfMemory` である。
 //:
 //: [計算量/けいさんりょう]:
-//: - function type subtree の item 数に比例します。
-fn selfhost_type_prefix_list_validate_function %fn &SelfhostTypeReducePlan fn SelfhostSourceSpan fn i32 Result i32 SelfhostTypeReduceError \plan\fn_span\idx:
-    let n %i32 len plan
-    let arg_idx %i32 add idx 1
+//: - 項目数を n とすると、名前の探索を除く時間と追加領域は O(n) である。
+pub fn prepare_plan %impure fn &str impure fn Option &SelfhostTypeConstructorTable impure fn Option &SelfhostTypeParameterEnv impure fn &SelfhostTypePrefixList Result SelfhostTypeBoundPlan SelfhostTypeReduceError \source\constructors\parameters\list:
+    let n len list
     if:
-        ge arg_idx n
-        then:
-            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingArgument fn_span
+        eq n 0
+        then: Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
         else:
-            match get plan arg_idx:
-                Option::Some arg_item:
+            let initial %Result Vec SelfhostTypeBoundPlanItem StdErrorKind v::with_capacity n
+            let mut current %Result Vec SelfhostTypeBoundPlanItem SelfhostTypeReduceError match initial:
+                Result::Ok items: Result::Ok items
+                Result::Err _: Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
+            let mut pos 0
+            let mut consumed 0
+            while lt pos n:
+                do:
+                    set current match current:
+                        Result::Err error:
+                            set pos n
+                            Result::Err error
+                        Result::Ok items:
+                            let idx pos
+                            set pos add pos 1
+                            match get list idx:
+                                Option::None:
+                                    v::free items
+                                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span list
+                                Option::Some item:
+                                    let kind classify_type_item source constructors parameters item
+                                    set consumed add consumed item.token_count
+                                    match v::push items (SelfhostTypeBoundPlanItem kind item.span consumed):
+                                        Result::Ok next: Result::Ok next
+                                        Result::Err e:
+                                            v::free v::vec_push_error_vec e
+                                            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory item.span
+            match current:
+                Result::Ok items: Result::Ok SelfhostTypeBoundPlan items
+                Result::Err error: Result::Err error
+
+//: validate_generic_args_loop: 型構築子の型引数列を検査する
+//:
+//: [目的/もくてき]:
+//: - 型構築子の宣言が要求する個数の型式を順次消費する。
+//:
+//: [契約/けいやく]:
+//: - 型引数の不足時には型構築子の範囲を `GenericTypeArgumentMissing` の位置とする。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 最後の引数の直後の位置または最初の診断を返す。
+//:
+//: [計算量/けいさんりょう]:
+//: - 消費した項目数に比例する。
+fn validate_generic_args_loop %fn &SelfhostTypeBoundPlan fn i32 fn i32 fn SelfhostSourceSpan Result i32 SelfhostTypeReduceError \plan\idx\remaining\span:
+    if:
+        le remaining 0
+        then:
+            Result::Ok idx
+        else:
+            let n %i32 len plan
+            if:
+                ge idx n
+                then:
+                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing span
+                else:
+                    match validate_at plan idx:
+                        Result::Ok next_idx:
+                            validate_generic_args_loop plan next_idx sub remaining 1 span
+                        Result::Err e:
+                            Result::Err e
+
+//: validate_named: 型名の束縛に応じて引数を検査する
+//:
+//: [目的/もくてき]:
+//: - 型構築子の引数の個数を型引数列の長さに反映する。
+//:
+//: [契約/けいやく]:
+//: - 型パラメータ、推論変数、未解決の型名は単独の型式として扱う。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 消費後の位置または型引数の診断を返す。
+//:
+//: [計算量/けいさんりょう]:
+//: - 消費した項目数に比例する。
+fn validate_named %fn &SelfhostTypeBoundPlan fn SelfhostTypeBoundName fn SelfhostSourceSpan fn i32 Result i32 SelfhostTypeReduceError \plan\name\span\idx:
+    match name:
+        SelfhostTypeBoundName::Constructor constructor:
+            let count selfhost_type_constructor_kind_arg_count constructor.kind
+            validate_generic_args_loop plan add idx 1 count span
+        SelfhostTypeBoundName::TypeParameter _: Result::Ok add idx 1
+        SelfhostTypeBoundName::Inference _: Result::Ok add idx 1
+        SelfhostTypeBoundName::Unresolved: Result::Ok add idx 1
+
+//: validate_function: 関数型の引数と結果を検査する
+//:
+//: [目的/もくてき]:
+//: - `fn void T` と `fn A T` の境界を決定する。
+//:
+//: [契約/けいやく]:
+//: - `void` を引数なしの記号として消費する。通常の引数では入れ子の型式を一つ検査する。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 引数または結果の欠落を `FunctionMissingArgument` または `FunctionMissingResult` として関数の位置に報告する。
+//:
+//: [計算量/けいさんりょう]:
+//: - 消費した項目数に比例する。
+fn validate_function %fn &SelfhostTypeBoundPlan fn SelfhostSourceSpan fn i32 Result i32 SelfhostTypeReduceError \plan\span\idx:
+    let arg add idx 1
+    match get plan arg:
+        Option::None:
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingArgument span
+        Option::Some item:
+            let after %Result i32 SelfhostTypeReduceError match item.dispatch_kind:
+                SelfhostTypeReduceDispatchKind::VoidMarker: Result::Ok add arg 1
+                _: validate_at plan arg
+            match after:
+                Result::Err error: Result::Err error
+                Result::Ok result_at:
                     if:
-                        arg_item.is_void
-                        then:
-                            let result_idx %i32 add idx 2
-                            if:
-                                ge result_idx n
-                                then:
-                                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingResult fn_span
-                                else:
-                                    selfhost_type_prefix_list_validate_at plan result_idx
-                        else:
-                            selfhost_type_prefix_list_validate_function_nonvoid_arg plan arg_idx fn_span
-                Option::None:
-                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingArgument fn_span
+                        ge result_at len plan
+                        then: Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingResult span
+                        else: validate_at plan result_at
+
+//: validate_at: 指定位置から型式を一つ検査する
+//:
+//: [目的/もくてき]:
+//: - 構文木の確保に先立ち、型式の境界を決定する。
+//:
+//: [契約/けいやく]:
+//: - `SelfhostTypeBoundPlan` を借用し、型名を再検索しない。`VoidMarker` は引数の位置に限り有効である。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 成功時は次の位置、入力不足時は `UnexpectedEnd`、単独の `void` には `VoidAsType` を返す。
+//:
+//: [計算量/けいさんりょう]:
+//: - 消費した項目数に比例する。
+pub fn validate_at %fn &SelfhostTypeBoundPlan fn i32 Result i32 SelfhostTypeReduceError \plan\idx:
+    match get plan idx:
+        Option::None:
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
+        Option::Some item:
+            match item.dispatch_kind:
+                SelfhostTypeReduceDispatchKind::Function:
+                    validate_function plan item.span idx
+                SelfhostTypeReduceDispatchKind::VoidMarker:
+                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::VoidAsType item.span
+                SelfhostTypeReduceDispatchKind::PrimitiveType _:
+                    Result::Ok add idx 1
+                SelfhostTypeReduceDispatchKind::NamedType name:
+                    validate_named plan name item.span idx
+                SelfhostTypeReduceDispatchKind::Invalid kind:
+                    Result::Err SelfhostTypeReduceError kind item.span

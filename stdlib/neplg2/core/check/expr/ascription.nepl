@@ -242,138 +242,33 @@ pub fn selfhost_expr_ascription_head_projection_free %impure fn SelfhostExprAscr
     let allocated %SelfhostTypeArenaAlloc field::get projection "allocated"
     selfhost_type_arena_free selfhost_type_arena_alloc_into_arena allocated
 
-//: selfhost_expr_ascription_first_token_is_percent: range の先頭 token が `%` かを[調/しら]べる
+//: selfhost_expr_ascription_type_prefix_list_from_range: 式の型注釈から型式の項目を取得する
 //:
 //: [目的/もくてき]:
-//: - `SelfhostSyntaxRange` を `%T expr` として投影する前に、先頭 token が type ascription marker であることを確認します。
-//: - 範囲外 access を `false` に畳み、caller が `NotTypeAscription` または invalid range として明示的に扱えるようにします。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `true`: `idx` に token があり、その kind が `TokenKind::Percent` です。
-//: - `false`: token が存在しない、または kind が `%` ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - Vec index 取得と token kind match だけなので O(1) です。
-fn selfhost_expr_ascription_first_token_is_percent %fn &Vec SelfhostToken fn i32 bool \tokens\idx:
-    match v::get tokens idx:
-        Option::Some token:
-            match token.kind:
-                TokenKind::Percent:
-                    true
-                _:
-                    false
-        Option::None:
-            false
-
-//: selfhost_expr_ascription_push_type_item: type prefix item を Vec owner へ[追加/ついか]する
-//:
-//: [目的/もくてき]:
-//: - `%T expr` の `%` 直後から読んだ型 token を、type resolver が読む prefix item list に追加します。
-//: - Vec push の失敗を `OutOfMemory` の builder error として保持し、panic や unchecked unwrap へ逃がしません。
+//: - 宣言の型ラベルと同じ規則で `.T` を一つの項目として抽出する。
 //:
 //: [契約/けいやく]:
-//: - 成功時、`items` owner は返り値の Vec に移ります。
-//: - push 失敗時、push error が返した Vec owner をこの関数が解放します。
+//: - `type_prefix_for_expression` に範囲と先頭の `%` の検査を委ねる。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(next_items)`: `item` を追加した Vec owner です。
-//: - `Err(TypePrefixBuildFailed(OutOfMemory))`: Vec push に失敗しました。
+//: - 型式の候補列を返す。範囲と記号の誤りは式の診断に変換し、確保失敗は元の原因を保持する。
 //:
 //: [計算量/けいさんりょう]:
-//: - Vec push は償却 O(1) です。再確保が起きる場合は要素数に依存します。
-fn selfhost_expr_ascription_push_type_item %impure fn Vec SelfhostTypePrefixItem impure fn SelfhostTypePrefixItem impure fn SelfhostSourceSpan Result Vec SelfhostTypePrefixItem SelfhostExprAscriptionError \items\item\span:
-    match v::push items item:
-        Result::Ok next_items:
-            Result::Ok next_items
-        Result::Err e:
-            v::free v::vec_push_error_vec e
-            Result::Err SelfhostExprAscriptionError::TypePrefixBuildFailed SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::OutOfMemory span
-
-//: selfhost_expr_ascription_type_items_loop: token range から type prefix item を[左/ひだり]から[集/あつ]める
-//:
-//: [目的/もくてき]:
-//: - `%T expr` の `%` より後ろを読み、型式として解釈できる token だけを prefix item Vec に積みます。
-//: - 型式として扱えない token に到達した時点で、そこを式本体の先頭候補として残すため loop を止めます。
-//:
-//: [契約/けいやく]:
-//: - `idx >= end` または型 token でない token に到達した場合は、現在の Vec owner を成功として返します。
-//: - token Vec 範囲外に到達した場合は `items` を解放し、invalid range error を返します。
-//: - この関数は型式の arity 解決までは行いません。prefix item list の境界候補だけを作ります。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(items)`: 読み取れた type prefix item の Vec owner です。
-//: - `Err(error)`: OOM または token range 不整合です。
-//:
-//: [計算量/けいさんりょう]:
-//: - 読み取る token 数を n とすると O(n) です。
-fn selfhost_expr_ascription_type_items_loop %impure fn &Vec SelfhostToken impure fn i32 impure fn i32 impure fn Vec SelfhostTypePrefixItem Result Vec SelfhostTypePrefixItem SelfhostExprAscriptionError \tokens\idx\end\items:
-    if:
-        ge idx end
-        then:
-            Result::Ok items
-        else:
-            match v::get tokens idx:
-                Option::Some token:
-                    match selfhost_type_prefix_item_from_token token idx:
-                        Option::Some item:
-                            match selfhost_expr_ascription_push_type_item items item token.span:
-                                Result::Ok next_items:
-                                    selfhost_expr_ascription_type_items_loop tokens add idx 1 end next_items
-                                Result::Err e:
-                                    Result::Err e
-                        Option::None:
-                            Result::Ok items
-                Option::None:
-                    v::free items
-                    Result::Err SelfhostExprAscriptionError::InvalidExpressionRange source_span_empty_unchecked 0 0
-
-//: selfhost_expr_ascription_type_prefix_list_from_range: `%T expr` range から型prefix list を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - syntax range が `%` で始まる ascription であることを確認し、type resolver に渡す `SelfhostTypePrefixList` を構築します。
-//: - token range の不整合、`%` でない先頭、Vec allocation failure を Result で分けます。
-//:
-//: [契約/けいやく]:
-//: - `SelfhostSyntaxRange::Empty` は必ず `EmptyExpressionRange` です。
-//: - range の first/count が token Vec の外へ出る場合は `InvalidExpressionRange` として fail-closed にします。
-//: - 成功時、type prefix list は Vec owner を保持します。caller は reducer へ渡した後に必ず解放します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(prefix_list)`: `%` 直後から読み取った型prefix item list です。
-//: - `Err(error)`: empty/invalid range、not-ascription、または type prefix build failure です。
-//:
-//: [計算量/けいさんりょう]:
-//: - range内で型tokenとして読める部分の長さを n とすると O(n) です。
+//: - 走査したトークン数に比例する。
 fn selfhost_expr_ascription_type_prefix_list_from_range %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange Result SelfhostTypePrefixList SelfhostExprAscriptionError \tokens\syntax_range:
-    match syntax_range:
-        SelfhostSyntaxRange::Empty:
-            Result::Err SelfhostExprAscriptionError::EmptyExpressionRange source_span_empty_unchecked 0 0
-        SelfhostSyntaxRange::Range range:
-            if:
-                not selfhost_syntax_range_is_valid syntax_range
-                then:
-                    Result::Err SelfhostExprAscriptionError::InvalidExpressionRange range.span
-                else:
-                    let token_len %i32 v::len tokens
-                    if:
-                        or gt range.first_token token_len gt range.token_count sub token_len range.first_token
-                        then:
-                            Result::Err SelfhostExprAscriptionError::InvalidExpressionRange range.span
-                        else if:
-                            not selfhost_expr_ascription_first_token_is_percent tokens range.first_token
-                            then:
-                                Result::Err SelfhostExprAscriptionError::NotTypeAscription range.span
-                            else:
-                                let items_result %Result Vec SelfhostTypePrefixItem StdErrorKind v::new
-                                match items_result:
-                                    Result::Ok items:
-                                        match selfhost_expr_ascription_type_items_loop tokens add range.first_token 1 add range.first_token range.token_count items:
-                                            Result::Ok built_items:
-                                                Result::Ok selfhost_type_prefix_list_new built_items
-                                            Result::Err e:
-                                                Result::Err e
-                                    Result::Err _e:
-                                        Result::Err SelfhostExprAscriptionError::TypePrefixBuildFailed SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::OutOfMemory range.span
+    match type_prefix_for_expression tokens syntax_range:
+        Result::Ok items: Result::Ok items
+        Result::Err error:
+            match error.kind:
+                SelfhostTypePrefixBuildErrorKind::EmptySyntaxRange:
+                    Result::Err SelfhostExprAscriptionError::EmptyExpressionRange error.span
+                SelfhostTypePrefixBuildErrorKind::InvalidSyntaxRange:
+                    Result::Err SelfhostExprAscriptionError::InvalidExpressionRange error.span
+                SelfhostTypePrefixBuildErrorKind::TokenOutOfBounds:
+                    Result::Err SelfhostExprAscriptionError::InvalidExpressionRange error.span
+                SelfhostTypePrefixBuildErrorKind::MissingAnnotationMarker:
+                    Result::Err SelfhostExprAscriptionError::NotTypeAscription error.span
+                _: Result::Err SelfhostExprAscriptionError::TypePrefixBuildFailed error
 
 //: selfhost_expr_ascription_type_span_from_range: `%T` 部分の source span を[作/つく]る
 //:
@@ -384,16 +279,16 @@ fn selfhost_expr_ascription_type_prefix_list_from_range %impure fn &Vec Selfhost
 //: [戻/もど]り[値/ち]:
 //: - 正常な token 参照では `%T` 部分だけを覆う `SelfhostSourceSpan` です。
 //: - empty/range不整合では fallback として empty span または range span を返します。
-//: - `next_index` は `%` の直後から type prefix reducer が消費した item 数であり、`%` token 自体は数えません。
+//: - `consumed_tokens` は `%` 直後から消費したトークン数である。`.T` は 2 トークンを占める。
 //:
 //: [計算量/けいさんりょう]:
 //: - token 2 個の参照だけなので O(1) です。
-fn selfhost_expr_ascription_type_span_from_range %fn &Vec SelfhostToken fn SelfhostSyntaxRange fn i32 SelfhostSourceSpan \tokens\syntax_range\next_index:
+fn selfhost_expr_ascription_type_span_from_range %fn &Vec SelfhostToken fn SelfhostSyntaxRange fn i32 SelfhostSourceSpan \tokens\syntax_range\consumed_tokens:
     match syntax_range:
         SelfhostSyntaxRange::Empty:
             source_span_empty_unchecked 0 0
         SelfhostSyntaxRange::Range range:
-            let last_type_index %i32 add range.first_token next_index
+            let last_type_index %i32 add range.first_token consumed_tokens
             match v::get tokens range.first_token:
                 Option::Some percent_token:
                     match v::get tokens last_type_index:
@@ -424,7 +319,7 @@ fn selfhost_expr_ascription_tail_span_from_tokens %fn SelfhostToken fn SelfhostT
 //: - missing tail、range 不整合、token Vec 範囲外を typed error として分けます。
 //:
 //: [契約/けいやく]:
-//: - `next_index` は type prefix reducer が返した消費幅であり、`%` token 自体は含みません。
+//: - `consumed_tokens` は型式で消費したトークン数である。`%` 自体は含まない。
 //: - tail が存在しない場合、空 expression を成功扱いせず `MissingExpressionTail` を返します。
 //:
 //: [戻/もど]り[値/ち]:
@@ -433,12 +328,12 @@ fn selfhost_expr_ascription_tail_span_from_tokens %fn SelfhostToken fn SelfhostT
 //:
 //: [計算量/けいさんりょう]:
 //: - token 2 個の取得と arithmetic だけなので O(1) です。
-fn selfhost_expr_ascription_expression_tail_range %fn &Vec SelfhostToken fn SelfhostSyntaxRange fn i32 Result SelfhostSyntaxRange SelfhostExprAscriptionError \tokens\syntax_range\next_index:
+fn selfhost_expr_ascription_expression_tail_range %fn &Vec SelfhostToken fn SelfhostSyntaxRange fn i32 Result SelfhostSyntaxRange SelfhostExprAscriptionError \tokens\syntax_range\consumed_tokens:
     match syntax_range:
         SelfhostSyntaxRange::Empty:
             Result::Err SelfhostExprAscriptionError::EmptyExpressionRange source_span_empty_unchecked 0 0
         SelfhostSyntaxRange::Range range:
-            let tail_first %i32 add add range.first_token 1 next_index
+            let tail_first %i32 add add range.first_token 1 consumed_tokens
             let range_end %i32 add range.first_token range.token_count
             if:
                 ge tail_first range_end
@@ -464,7 +359,7 @@ fn selfhost_expr_ascription_expression_tail_range %fn &Vec SelfhostToken fn Self
 //: - type resolver の消費幅から、`%T` の直後に来る expression head token を計算します。
 //:
 //: [契約/けいやく]:
-//: - `next_index` は type prefix reducer が返した消費幅であり、`%` token 自体は含みません。
+//: - `consumed_tokens` は型式で消費したトークン数である。`%` 自体は含まない。
 //: - expression head が存在しない場合は `MissingExpressionTail` を返します。
 //:
 //: [戻/もど]り[値/ち]:
@@ -473,12 +368,12 @@ fn selfhost_expr_ascription_expression_tail_range %fn &Vec SelfhostToken fn Self
 //:
 //: [計算量/けいさんりょう]:
 //: - token 1 個の存在確認だけなので O(1) です。
-fn selfhost_expr_ascription_expression_first_token %fn &Vec SelfhostToken fn SelfhostSyntaxRange fn i32 Result i32 SelfhostExprAscriptionError \tokens\syntax_range\next_index:
+fn selfhost_expr_ascription_expression_first_token %fn &Vec SelfhostToken fn SelfhostSyntaxRange fn i32 Result i32 SelfhostExprAscriptionError \tokens\syntax_range\consumed_tokens:
     match syntax_range:
         SelfhostSyntaxRange::Empty:
             Result::Err SelfhostExprAscriptionError::EmptyExpressionRange source_span_empty_unchecked 0 0
         SelfhostSyntaxRange::Range range:
-            let first_token %i32 add add range.first_token 1 next_index
+            let first_token %i32 add add range.first_token 1 consumed_tokens
             let range_end %i32 add range.first_token range.token_count
             if:
                 ge first_token range_end
@@ -491,43 +386,84 @@ fn selfhost_expr_ascription_expression_first_token %fn &Vec SelfhostToken fn Sel
                         Option::None:
                             Result::Err SelfhostExprAscriptionError::InvalidExpressionRange range.span
 
-//: selfhost_expr_ascription_project_reduced: 解決済み型prefixを expectation と tail range へ[投影/とうえい]する
+//: reduce_annotation: 式注釈の型式を一つ縮約する
 //:
 //: [目的/もくてき]:
-//: - type prefix reducer が返した resolved type tree root を type arena に投影し、explicit ascription expectation を作ります。
-//: - 同時に `%T` の後ろの inner expression range を計算し、式検査が再度 token 境界を推測しないようにします。
+//: - 型構築子の表の有無に応じて `reduce_prefix` のオーバーロードを選択する。
 //:
 //: [契約/けいやく]:
-//: - 成功時、`reduced` はこの関数が解放し、arena owner は `SelfhostExprAscriptionProjection` 内の allocation owner へ移ります。
-//: - tail range 計算に失敗した場合は `reduced` と `arena` の両方をこの関数が閉じます。
-//: - type projection に失敗した場合は `selfhost_type_project_root_into_arena` が入力 arena を閉じます。この関数は `reduced` だけを閉じ、projection error を typed payload として返します。
-//: - この分担により、tail range 失敗と type projection 失敗のどちらでも arena owner は二重解放も漏れも起こしません。
+//: - 表を借用し、型式の候補列を縮約の成否にかかわらず `free` で解放する。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(projection)`: explicit expectation、inner expression range、arena allocation owner を保持します。
-//: - `Err(error)`: missing tail、invalid range、または type projection failure です。
+//: - 型式の縮約結果、または範囲と名前の診断を返す。
 //:
 //: [計算量/けいさんりょう]:
-//: - tail range と span 計算は O(1) です。type projection の実コストは resolved type tree の大きさに依存します。
-fn selfhost_expr_ascription_project_reduced %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn SelfhostTypeArena impure fn SelfhostTypePrefixReducePrefixResult Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\syntax_range\arena\reduced:
-    let next_index %i32 selfhost_type_prefix_reduce_prefix_result_next_index &reduced
-    match selfhost_expr_ascription_expression_tail_range tokens syntax_range next_index:
-        Result::Ok tail:
-            let ascription_span %SelfhostSourceSpan selfhost_expr_ascription_type_span_from_range tokens syntax_range next_index
-            let root %&SelfhostResolvedTypeTreeRoot selfhost_type_prefix_reduce_prefix_result_root &reduced
-            match selfhost_type_project_root_into_arena arena root:
-                Result::Ok allocated:
-                    let type_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated
-                    let expectation %SelfhostTypeExpectation selfhost_type_expectation_new type_id SelfhostTypeExpectationSource::ExplicitAscription ascription_span
-                    selfhost_type_prefix_reduce_prefix_result_free reduced
-                    Result::Ok selfhost_expr_ascription_projection_new allocated expectation tail
-                Result::Err e:
-                    selfhost_type_prefix_reduce_prefix_result_free reduced
-                    Result::Err SelfhostExprAscriptionError::TypeProjectFailed e
-        Result::Err e:
-            selfhost_type_prefix_reduce_prefix_result_free reduced
+//: - 候補列の構築、名前解決、縮約に要する時間に比例する。
+fn reduce_annotation %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange Result SelfhostTypePrefixReducePrefixResult SelfhostExprAscriptionError \tokens\source\constructors\syntax_range:
+    match selfhost_expr_ascription_type_prefix_list_from_range tokens syntax_range:
+        Result::Err error: Result::Err error
+        Result::Ok type_prefix:
+            let reduced %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError match constructors:
+                Option::None: reduce_prefix source &type_prefix
+                Option::Some table: reduce_prefix source table &type_prefix
+            free type_prefix
+            match reduced:
+                Result::Ok result: Result::Ok result
+                Result::Err error: Result::Err SelfhostExprAscriptionError::TypeReduceFailed error
+
+//: selfhost_expr_ascription_project_reduced: 型注釈が指定する型と後続の式の範囲を取得する
+//:
+//: [目的/もくてき]:
+//: - `token_count` で型注釈の末尾を求め、`ExplicitAscription` として期待型の根拠を記録する。
+//:
+//: [契約/けいやく]:
+//: - 縮約結果の所有権を受け取り、投影後に解放する。型構築子の検索には縮約時と同じ表を使う。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 期待型と式の範囲、または型の投影に関する診断を返す。
+//:
+//: [計算量/けいさんりょう]:
+//: - 型の投影と範囲の検査に要する時間に比例する。
+fn selfhost_expr_ascription_project_reduced %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange impure fn SelfhostTypeArena impure fn SelfhostTypePrefixReducePrefixResult Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\syntax_range\arena\reduced:
+    let consumed token_count &reduced
+    match selfhost_expr_ascription_expression_tail_range tokens syntax_range consumed:
+        Result::Err error:
+            free reduced
             selfhost_type_arena_free arena
-            Result::Err e
+            Result::Err error
+        Result::Ok tail:
+            let span selfhost_expr_ascription_type_span_from_range tokens syntax_range consumed
+            let tree_root root &reduced
+            let projected match constructors:
+                Option::None: selfhost_type_project_root_into_arena arena tree_root
+                Option::Some table: selfhost_type_project_root_with_constructors_into_arena arena &source table tree_root
+            free reduced
+            match projected:
+                Result::Err error: Result::Err SelfhostExprAscriptionError::TypeProjectFailed error
+                Result::Ok allocated:
+                    let type_id selfhost_type_arena_alloc_type_id &allocated
+                    let expectation selfhost_type_expectation_new type_id SelfhostTypeExpectationSource::ExplicitAscription span
+                    Result::Ok selfhost_expr_ascription_projection_new allocated expectation tail
+
+//: project_annotation: 注釈の縮約と期待型の投影を行う
+//:
+//: [目的/もくてき]:
+//: - 型構築子を使用する場合と使用しない場合に、同じ位置検査と所有権の移動を適用する。
+//:
+//: [契約/けいやく]:
+//: - 縮約に失敗すると型の表を解放する。成功時は後続の投影に所有権を移す。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 期待型と後続の式、または縮約と投影の診断を返す。
+//:
+//: [計算量/けいさんりょう]:
+//: - 縮約と投影に要する時間に比例する。
+fn project_annotation %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\arena\syntax_range:
+    match reduce_annotation tokens source constructors syntax_range:
+        Result::Ok reduced: selfhost_expr_ascription_project_reduced tokens source constructors syntax_range arena reduced
+        Result::Err error:
+            selfhost_type_arena_free arena
+            Result::Err error
 
 //: selfhost_expr_ascription_project_head_reduced: 解決済み型prefixを argument head projection へ[投影/とうえい]する
 //:
@@ -548,288 +484,166 @@ fn selfhost_expr_ascription_project_reduced %impure fn &Vec SelfhostToken impure
 //: [計算量/けいさんりょう]:
 //: - head token と span 計算は O(1) です。type projection の実コストは resolved type tree の大きさに依存します。
 fn selfhost_expr_ascription_project_head_reduced %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn SelfhostTypeArena impure fn SelfhostTypePrefixReducePrefixResult Result SelfhostExprAscriptionHeadProjection SelfhostExprAscriptionError \tokens\syntax_range\arena\reduced:
-    let next_index %i32 selfhost_type_prefix_reduce_prefix_result_next_index &reduced
-    match selfhost_expr_ascription_expression_first_token tokens syntax_range next_index:
+    let consumed_tokens %i32 token_count &reduced
+    match selfhost_expr_ascription_expression_first_token tokens syntax_range consumed_tokens:
         Result::Ok first_token:
-            let ascription_span %SelfhostSourceSpan selfhost_expr_ascription_type_span_from_range tokens syntax_range next_index
-            let root %&SelfhostResolvedTypeTreeRoot selfhost_type_prefix_reduce_prefix_result_root &reduced
+            let ascription_span %SelfhostSourceSpan selfhost_expr_ascription_type_span_from_range tokens syntax_range consumed_tokens
+            let root %&SelfhostResolvedTypeTreeRoot root &reduced
             match selfhost_type_project_root_into_arena arena root:
                 Result::Ok allocated:
                     let type_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated
                     let expectation %SelfhostTypeExpectation selfhost_type_expectation_new type_id SelfhostTypeExpectationSource::ExplicitAscription ascription_span
-                    selfhost_type_prefix_reduce_prefix_result_free reduced
+                    free reduced
                     Result::Ok selfhost_expr_ascription_head_projection_new allocated expectation first_token
                 Result::Err e:
-                    selfhost_type_prefix_reduce_prefix_result_free reduced
+                    free reduced
                     Result::Err SelfhostExprAscriptionError::TypeProjectFailed e
         Result::Err e:
-            selfhost_type_prefix_reduce_prefix_result_free reduced
+            free reduced
             selfhost_type_arena_free arena
             Result::Err e
 
-//: selfhost_expr_ascription_project_expectation: `%T expr` を expected type と inner expression range へ[投影/とうえい]する
+//: selfhost_expr_ascription_project_expectation: 式の期待型と注釈直後の範囲を求める
 //:
 //: [目的/もくてき]:
-//: - named constructor table を使わない最小入口です。primitive type、function type、type parameter projection が必要ない focused slice で使います。
-//: - expression checker の `%` 処理はこの関数を通し、`selfhost_call_reduce_prefix` に `%` item を直接渡しません。
+//: - 型構築子の表を使わずに組み込み型、関数型と型ラベルを解決する。
 //:
 //: [契約/けいやく]:
-//: - 成功時は projection が arena owner を保持します。caller は `into_arena` または `free` で必ず owner を閉じます。
-//: - 失敗時はこの関数が arena owner を解放し、typed sub-error を `SelfhostExprAscriptionError` に保持します。
-//: - named type constructor を必要とする注釈はこの入口では解決しません。constructor table が必要な場合は `selfhost_expr_ascription_project_expectation_with_constructors` を使います。
+//: - 型の表を消費し、成功時に投影結果へ所有権を移す。失敗時には表を解放する。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(projection)`: expected type、inner expression range、更新済み arena owner を含む projection です。
-//: - `Err(error)`: range 不備、型式縮約失敗、型投影失敗、inner expression 欠落のいずれかを示す typed error です。
+//: - 期待型と式の範囲を返す。後続の式がなければ `MissingExpressionTail` を返す。
 //:
 //: [計算量/けいさんりょう]:
-//: - type prefix candidate の走査は注釈範囲の token 数を k として O(k) です。
-//: - 型式縮約と arena projection は縮約された型式 tree の node 数に比例します。
-//:
-//: [使用例/しようれい]:
-//: - token buffer、source text、type arena owner、syntax range を同じ fixture で構築し、`%i32 1` から inner expression range を取り出します。
-//: - 成功時は `SelfhostExprAscriptionProjection` が arena owner を持つため、例でも `selfhost_expr_ascription_projection_free` で owner を閉じます。
+//: - 型式の抽出、縮約と投影に要する時間に比例する。
 //:
 //: neplg2:test
 //: ```neplg2
-//:| #entry main
-//:| #target std
-//:| #import "alloc/collections/vec" as v
-//:| #import "core/result" as *
-//:| #import "core/traits/copy" as *
-//:| #import "neplg2/core/check/expr/ascription" as *
-//:| #import "neplg2/core/infra/span" as *
-//:| #import "neplg2/core/syntax/ast/module_ast" as *
-//:| #import "neplg2/core/syntax/token" as *
-//:| #import "neplg2/core/ty/ty" as *
-//:
-//: fn push_token %impure fn Vec SelfhostToken impure fn SelfhostToken Result Vec SelfhostToken StdErrorKind \tokens\token:
-//:     match v::push tokens token:
-//:         Result::Ok next_tokens:
-//:             Result::Ok next_tokens
-//:         Result::Err e:
-//:             v::free v::vec_push_error_vec e
-//:             Result::Err StdErrorKind::OutOfMemory
-//:
-//: fn make_tokens %impure fn void Result Vec SelfhostToken StdErrorKind \void:
-//:     let tokens_result %Result Vec SelfhostToken StdErrorKind v::new
-//:     match tokens_result:
-//:         Result::Ok tokens0:
-//:             let percent_token %SelfhostToken selfhost_token_new TokenKind::Percent source_span_new_unchecked 0 0 1
-//:             match push_token tokens0 percent_token:
-//:                 Result::Ok tokens1:
-//:                     let type_token %SelfhostToken selfhost_token_new TokenKind::Ident source_span_new_unchecked 0 1 4
-//:                     match push_token tokens1 type_token:
-//:                         Result::Ok tokens2:
-//:                             let value_token %SelfhostToken selfhost_token_new TokenKind::IntLiteral source_span_new_unchecked 0 5 6
-//:                             push_token tokens2 value_token
-//:                         Result::Err e:
-//:                             Result::Err e
-//:                 Result::Err e:
-//:                     Result::Err e
-//:         Result::Err e:
-//:             Result::Err e
+//: #entry main
+//: #target core
+//: #no_prelude
+//: #import "alloc/collections/vec" as v
+//: #import "core/math" as *
+//: #import "core/result" as *
+//: #import "core/test" as *
+//: #import "neplg2/core/check/expr/ascription" as *
+//: #import "neplg2/core/infra/span" as *
+//: #import "neplg2/core/syntax/ast/module_ast" as *
+//: #import "neplg2/core/syntax/lexer" as *
+//: #import "neplg2/core/ty/ty" as *
 //:
 //: fn main %impure fn void i32 \void:
-//:     match make_tokens:
-//:         Result::Ok tokens:
-//:             match selfhost_type_arena_new:
-//:                 Result::Ok arena:
-//:                     let source %str "%i32 1"
-//:                     let range %SelfhostSyntaxRange selfhost_syntax_range_new_unchecked 0 3 source_span_new_unchecked 0 0 6
-//:                     match selfhost_expr_ascription_project_expectation &tokens source arena range:
-//:                         Result::Ok projection:
-//:                             let tail %SelfhostSyntaxRange selfhost_expr_ascription_projection_tail &projection
-//:                             let tail_ok %bool selfhost_syntax_range_is_nonempty tail
-//:                             selfhost_expr_ascription_projection_free projection
-//:                             v::free tokens
-//:                             if:
-//:                                 tail_ok
-//:                                 then:
-//:                                     0
-//:                                 else:
-//:                                     1
-//:                         Result::Err _e:
-//:                             v::free tokens
-//:                             1
-//:                 Result::Err _e:
-//:                     v::free tokens
-//:                     1
-//:         Result::Err _e:
-//:             1
+//:     let source "%.T x"
+//:     let tokens unwrap_ok lex_all source
+//:     let arena unwrap_ok selfhost_type_arena_new
+//:     let range selfhost_syntax_range_new_unchecked 0 4 source_span_new_unchecked 0 0 5
+//:     let projection unwrap_ok selfhost_expr_ascription_project_expectation &tokens source arena range
+//:     v::free tokens
+//:     let tail selfhost_expr_ascription_projection_tail &projection
+//:     selfhost_expr_ascription_projection_free projection
+//:     let first match tail:
+//:         SelfhostSyntaxRange::Range range: range.first_token
+//:         SelfhostSyntaxRange::Empty: -1
+//:     assert eq 3 first
+//:     0
 //: ```
 pub fn selfhost_expr_ascription_project_expectation %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\arena\syntax_range:
-    match selfhost_expr_ascription_type_prefix_list_from_range tokens syntax_range:
-        Result::Ok type_prefix:
-            let reduced_result %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError selfhost_type_prefix_list_reduce_prefix source &type_prefix
-            free type_prefix
-            match reduced_result:
-                Result::Ok reduced:
-                    selfhost_expr_ascription_project_reduced tokens syntax_range arena reduced
-                Result::Err e:
-                    selfhost_type_arena_free arena
-                    Result::Err SelfhostExprAscriptionError::TypeReduceFailed e
-        Result::Err e:
-            selfhost_type_arena_free arena
-            Result::Err e
+    project_annotation tokens source Option::None arena syntax_range
 
-//: selfhost_expr_ascription_project_head_expectation: `%T` head を expected type と expression start へ[投影/とうえい]する
+//: selfhost_expr_ascription_project_head_expectation: 型注釈に続く式の先頭を求める
 //:
 //: [目的/もくてき]:
-//: - argument-scope checker が、`%T literal next` から `%T` だけを型注釈として消費し、`literal` の token index を得られるようにします。
-//: - line-head 用の `selfhost_expr_ascription_project_expectation` と違い、後続 token 全体を inner expression range として返しません。
+//: - 型構築子の表を使わずに組み込み型、関数型と型ラベルを解決する。
 //:
 //: [契約/けいやく]:
-//: - named constructor table を使わない最小入口です。primitive type と function type の focused slice で使います。
-//: - 成功時は projection が arena owner を保持します。失敗時はこの関数が arena owner を解放します。
+//: - 型の表を消費し、成功時に投影結果へ所有権を移す。失敗時には表を解放する。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(projection)`: expected type、型式直後の expression token index、更新済み arena owner を含む head projection です。
-//: - `Err(error)`: `%T` として解釈できない range、型式縮約失敗、型投影失敗、式欠落のいずれかです。
+//: - 期待型と式の先頭トークン位置を返す。後続の式がなければ `MissingExpressionTail` を返す。
 //:
 //: [計算量/けいさんりょう]:
-//: - 注釈範囲の token 数を k として、type prefix item 収集は O(k) です。
-//: - 型式縮約と arena projection は型式 tree の node 数に比例します。
-//:
-//: [使用例/しようれい]:
-//: - token buffer、source text、type arena owner、argument-scope の syntax range を同じ fixture で構築し、`%i32 1 2` の `1` が inner expression head になることを確認します。
-//: - 成功時は `SelfhostExprAscriptionHeadProjection` が arena owner を持つため、例でも `selfhost_expr_ascription_head_projection_free` で owner を閉じます。
+//: - 型式の抽出、縮約と投影に要する時間に比例する。
 //:
 //: neplg2:test
 //: ```neplg2
-//:| #entry main
-//:| #target std
-//:| #import "alloc/collections/vec" as v
-//:| #import "core/math" as *
-//:| #import "core/result" as *
-//:| #import "core/traits/copy" as *
-//:| #import "neplg2/core/check/expr/ascription" as *
-//:| #import "neplg2/core/infra/span" as *
-//:| #import "neplg2/core/syntax/ast/module_ast" as *
-//:| #import "neplg2/core/syntax/token" as *
-//:| #import "neplg2/core/ty/ty" as *
-//:
-//: fn push_token %impure fn Vec SelfhostToken impure fn SelfhostToken Result Vec SelfhostToken StdErrorKind \tokens\token:
-//:     match v::push tokens token:
-//:         Result::Ok next_tokens:
-//:             Result::Ok next_tokens
-//:         Result::Err e:
-//:             v::free v::vec_push_error_vec e
-//:             Result::Err StdErrorKind::OutOfMemory
-//:
-//: fn make_tokens %impure fn void Result Vec SelfhostToken StdErrorKind \void:
-//:     let tokens_result %Result Vec SelfhostToken StdErrorKind v::new
-//:     match tokens_result:
-//:         Result::Ok tokens0:
-//:             let percent_token %SelfhostToken selfhost_token_new TokenKind::Percent source_span_new_unchecked 0 0 1
-//:             match push_token tokens0 percent_token:
-//:                 Result::Ok tokens1:
-//:                     let type_token %SelfhostToken selfhost_token_new TokenKind::Ident source_span_new_unchecked 0 1 4
-//:                     match push_token tokens1 type_token:
-//:                         Result::Ok tokens2:
-//:                             let first_value %SelfhostToken selfhost_token_new TokenKind::IntLiteral source_span_new_unchecked 0 5 6
-//:                             match push_token tokens2 first_value:
-//:                                 Result::Ok tokens3:
-//:                                     let second_value %SelfhostToken selfhost_token_new TokenKind::IntLiteral source_span_new_unchecked 0 7 8
-//:                                     push_token tokens3 second_value
-//:                                 Result::Err e:
-//:                                     Result::Err e
-//:                         Result::Err e:
-//:                             Result::Err e
-//:                 Result::Err e:
-//:                     Result::Err e
-//:         Result::Err e:
-//:             Result::Err e
+//: #entry main
+//: #target core
+//: #no_prelude
+//: #import "alloc/collections/vec" as v
+//: #import "core/math" as *
+//: #import "core/result" as *
+//: #import "core/test" as *
+//: #import "neplg2/core/check/expr/ascription" as *
+//: #import "neplg2/core/infra/span" as *
+//: #import "neplg2/core/syntax/ast/module_ast" as *
+//: #import "neplg2/core/syntax/lexer" as *
+//: #import "neplg2/core/ty/ty" as *
 //:
 //: fn main %impure fn void i32 \void:
-//:     match make_tokens:
-//:         Result::Ok tokens:
-//:             match selfhost_type_arena_new:
-//:                 Result::Ok arena:
-//:                     let source %str "%i32 1 2"
-//:                     let range %SelfhostSyntaxRange selfhost_syntax_range_new_unchecked 0 4 source_span_new_unchecked 0 0 8
-//:                     match selfhost_expr_ascription_project_head_expectation &tokens source arena range:
-//:                         Result::Ok projection:
-//:                             let first_token %i32 selfhost_expr_ascription_head_projection_expression_first_token &projection
-//:                             let head_ok %bool eq first_token 2
-//:                             selfhost_expr_ascription_head_projection_free projection
-//:                             v::free tokens
-//:                             if:
-//:                                 head_ok
-//:                                 then:
-//:                                     0
-//:                                 else:
-//:                                     1
-//:                         Result::Err _e:
-//:                             v::free tokens
-//:                             1
-//:                 Result::Err _e:
-//:                     v::free tokens
-//:                     1
-//:         Result::Err _e:
-//:             1
+//:     let source "%fn .T .T x"
+//:     let tokens unwrap_ok lex_all source
+//:     let arena unwrap_ok selfhost_type_arena_new
+//:     let range selfhost_syntax_range_new_unchecked 0 7 source_span_new_unchecked 0 0 11
+//:     let projection unwrap_ok selfhost_expr_ascription_project_head_expectation &tokens source arena range
+//:     v::free tokens
+//:     let first selfhost_expr_ascription_head_projection_expression_first_token &projection
+//:     selfhost_expr_ascription_head_projection_free projection
+//:     assert eq 6 first
+//:     0
 //: ```
 pub fn selfhost_expr_ascription_project_head_expectation %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange Result SelfhostExprAscriptionHeadProjection SelfhostExprAscriptionError \tokens\source\arena\syntax_range:
-    match selfhost_expr_ascription_type_prefix_list_from_range tokens syntax_range:
-        Result::Ok type_prefix:
-            let reduced_result %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError selfhost_type_prefix_list_reduce_prefix source &type_prefix
-            free type_prefix
-            match reduced_result:
-                Result::Ok reduced:
-                    selfhost_expr_ascription_project_head_reduced tokens syntax_range arena reduced
-                Result::Err e:
-                    selfhost_type_arena_free arena
-                    Result::Err SelfhostExprAscriptionError::TypeReduceFailed e
-        Result::Err e:
+    match reduce_annotation tokens source Option::None syntax_range:
+        Result::Ok reduced: selfhost_expr_ascription_project_head_reduced tokens syntax_range arena reduced
+        Result::Err error:
             selfhost_type_arena_free arena
-            Result::Err e
+            Result::Err error
 
-//: selfhost_expr_ascription_project_expectation_with_constructors: constructor table を使って `%T expr` を[投影/とうえい]する
+//: selfhost_expr_ascription_project_expectation: 式の期待型と注釈直後の範囲を求める
 //:
 //: [目的/もくてき]:
-//: - module surface から得た named type constructor table を使い、`%Vec i32 expr` のような ascription を expected type へ変換します。
-//: - 型式境界は constructor arity を見て決めるため、generic type の直後に式 token が続いても parser が境界を推測しません。
+//: - 型構築子の表を参照し、宣言された数の型引数を消費する。
 //:
 //: [契約/けいやく]:
-//: - 成功時は projection が arena owner を保持します。caller は `into_arena` または `free` で必ず owner を閉じます。
-//: - 失敗時はこの関数が arena owner を解放し、type reduce / type project の typed error を保持します。
-//: - constructor table は読み取り専用 input として扱い、この関数は table を更新しません。
+//: - 型の表を消費し、成功時に投影結果へ所有権を移す。失敗時には表を解放する。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(projection)`: named constructor を解決した expected type、inner expression range、更新済み arena owner です。
-//: - `Err(error)`: range 不備、type prefix build/reduce/project 失敗、inner expression 欠落のいずれかです。
+//: - 期待型と式の範囲を返す。後続の式がなければ `MissingExpressionTail` を返す。
 //:
 //: [計算量/けいさんりょう]:
-//: - 注釈範囲の token 数を k、型式 tree の node 数を t として、おおよそ O(k + t) です。
-//: - named constructor lookup の実コストは constructor table 実装に依存しますが、この関数は expression tail 全体を探索しません。
-pub fn selfhost_expr_ascription_project_expectation_with_constructors %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\arena\syntax_range:
-    match selfhost_expr_ascription_type_prefix_list_from_range tokens syntax_range:
-        Result::Ok type_prefix:
-            let reduced_result %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError selfhost_type_prefix_list_reduce_prefix_with_constructors source constructors &type_prefix
-            free type_prefix
-            match reduced_result:
-                Result::Ok reduced:
-                    let next_index %i32 selfhost_type_prefix_reduce_prefix_result_next_index &reduced
-                    match selfhost_expr_ascription_expression_tail_range tokens syntax_range next_index:
-                        Result::Ok tail:
-                            let ascription_span %SelfhostSourceSpan selfhost_expr_ascription_type_span_from_range tokens syntax_range next_index
-                            let root %&SelfhostResolvedTypeTreeRoot selfhost_type_prefix_reduce_prefix_result_root &reduced
-                            match selfhost_type_project_root_with_constructors_into_arena arena &source constructors root:
-                                Result::Ok allocated:
-                                    let type_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated
-                                    let expectation %SelfhostTypeExpectation selfhost_type_expectation_new type_id SelfhostTypeExpectationSource::ExplicitAscription ascription_span
-                                    selfhost_type_prefix_reduce_prefix_result_free reduced
-                                    Result::Ok selfhost_expr_ascription_projection_new allocated expectation tail
-                                Result::Err e:
-                                    selfhost_type_prefix_reduce_prefix_result_free reduced
-                                    Result::Err SelfhostExprAscriptionError::TypeProjectFailed e
-                        Result::Err e:
-                            selfhost_type_prefix_reduce_prefix_result_free reduced
-                            selfhost_type_arena_free arena
-                            Result::Err e
-                Result::Err e:
-                    selfhost_type_arena_free arena
-                    Result::Err SelfhostExprAscriptionError::TypeReduceFailed e
-        Result::Err e:
-            selfhost_type_arena_free arena
-            Result::Err e
+//: - 型式の抽出、縮約と投影に要する時間に比例する。
+//:
+//: neplg2:test
+//: ```neplg2
+//: #entry main
+//: #target core
+//: #no_prelude
+//: #import "alloc/collections/vec" as v
+//: #import "core/math" as *
+//: #import "core/result" as *
+//: #import "core/test" as *
+//: #import "neplg2/core/check/expr/ascription" as *
+//: #import "neplg2/core/infra/span" as *
+//: #import "neplg2/core/syntax/ast/module_ast" as *
+//: #import "neplg2/core/syntax/lexer" as *
+//: #import "neplg2/core/ty/ty" as *
+//: #import "neplg2/core/resolve/type_resolver" as *
+//:
+//: fn main %impure fn void i32 \void:
+//:     let source "%i32 1"
+//:     let tokens unwrap_ok lex_all source
+//:     let arena unwrap_ok selfhost_type_arena_new
+//:     let range selfhost_syntax_range_new_unchecked 0 3 source_span_new_unchecked 0 0 6
+//:     let constructors unwrap_ok selfhost_type_constructor_table_new
+//:     let projection unwrap_ok selfhost_expr_ascription_project_expectation &tokens source &constructors arena range
+//:     selfhost_type_constructor_table_free constructors
+//:     v::free tokens
+//:     let tail selfhost_expr_ascription_projection_tail &projection
+//:     selfhost_expr_ascription_projection_free projection
+//:     let first match tail:
+//:         SelfhostSyntaxRange::Range range: range.first_token
+//:         SelfhostSyntaxRange::Empty: -1
+//:     assert eq 2 first
+//:     0
+//: ```
+pub fn selfhost_expr_ascription_project_expectation %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\arena\syntax_range:
+    project_annotation tokens source (Option::Some constructors) arena syntax_range

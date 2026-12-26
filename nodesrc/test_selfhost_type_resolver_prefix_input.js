@@ -58,7 +58,14 @@ assert.match(
     "unit token must remain a normal named type item",
 );
 
-const fromRange = topLevelBlock(source, "fn", "selfhost_type_prefix_list_from_syntax_range");
+const fromRange = topLevelBlock(source, "fn", "collect_type_prefix");
+assert.match(topLevelBlock(source, "fn", "selfhost_type_prefix_list_from_syntax_range"), /collect_type_prefix tokens syntax_range false/);
+assert.match(topLevelBlock(source, "fn", "type_prefix_for_expression"), /collect_type_prefix tokens syntax_range true/);
+assert.match(
+    topLevelBlock(source, "fn", "selfhost_type_prefix_list_from_range_loop"),
+    /label_span tokens pos end token\.span[\s\S]*SelfhostTypePrefixItem kind token_index \(sub pos token_index\) span/,
+    "adjacent dot and identifier tokens must keep their original combined width",
+);
 assert.match(
     fromRange,
     /not selfhost_type_prefix_first_token_is_percent/,
@@ -70,10 +77,10 @@ assert.match(
     "builder must skip the % marker when creating resolver input items",
 );
 
-const reducePrefix = topLevelBlock(source, "fn", "selfhost_type_prefix_list_reduce_prefix");
+const reducePrefix = topLevelBlock(source, "fn", "reduce_prefix");
 assert.match(
     reducePrefix,
-    /selfhost_type_prefix_list_reduce_prefix_from_plan &plan/,
+    /reduce_plan \(prepare_plan &source Option::None Option::None list\) false/,
     "prefix reducer must share the same validate/build path as full reduction",
 );
 assert.doesNotMatch(
@@ -83,8 +90,11 @@ assert.doesNotMatch(
 );
 assert.match(
     source,
-    /pub fn selfhost_type_prefix_reduce_prefix_result_next_index %fn &SelfhostTypePrefixReducePrefixResult i32/,
+    /pub fn next_index %fn &SelfhostTypePrefixReducePrefixResult i32/,
     "prefix reduce result must expose the next type-prefix index",
 );
+
+assert.match(source, /pub fn token_count %fn &SelfhostTypePrefixReducePrefixResult i32/);
+assert.match(topLevelBlock(source, "fn", "reduce_checked"), /item\.consumed_tokens[\s\S]*SelfhostTypePrefixReducePrefixResult tree_root actual consumed/);
 
 console.log("selfhost type resolver prefix input contract passed");

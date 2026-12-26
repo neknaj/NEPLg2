@@ -33,7 +33,7 @@ fn reduce_header_with_type_parameters %impure fn str impure fn &SelfhostTypeCons
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters source constructors type_parameters &list:
+                    match reduce source constructors type_parameters &list:
                         Result::Ok root:
                             free list
                             v::free tokens
@@ -315,7 +315,7 @@ fn check_kind %impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypePa
             match prefix:
                 Result::Err _: Result::Err "type prefix rejected"
                 Result::Ok items:
-                    let result selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters source constructors params &items
+                    let result reduce source constructors params &items
                     free items
                     match result:
                         Result::Err _: Result::Err "type reduction failed"

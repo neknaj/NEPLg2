@@ -309,7 +309,7 @@ fn selfhost_enum_payload_project_range %impure fn SelfhostTypeArena impure fn &S
             selfhost_enum_payload_fail arena (SelfhostResolvedEnumPayloadProjectionErrorKind::Prefix e.kind) e.span
         Result::Ok prefix:
             let source %&str selfhost_resolved_enum_session_source session
-            match selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters *source selfhost_resolved_enum_session_constructors session &env &prefix:
+            match reduce *source selfhost_resolved_enum_session_constructors session &env &prefix:
                 Result::Err e:
                     free prefix
                     selfhost_type_parameter_env_free env

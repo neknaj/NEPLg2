@@ -114,7 +114,7 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce source &list:
+                    match reduce source &list:
                         Result::Ok root:
                             free list
                             v::free tokens
@@ -221,7 +221,7 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce source &list:
+                    match reduce source &list:
                         Result::Ok root:
                             free list
                             v::free tokens
@@ -298,6 +298,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/result" as *
 #import "neplg2/core/resolve/type_resolver" as *
@@ -311,7 +312,7 @@ fn reduce_header_error_kind %impure fn str Result SelfhostTypeReduceErrorKind st
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce source &list:
+                    match reduce source &list:
                         Result::Ok root:
                             selfhost_resolved_type_tree_root_free root
                             free list
@@ -334,7 +335,7 @@ fn main %impure fn void i32 \void:
         Result::Ok kind:
             let checks1 checks_push checks0:
                 if:
-                    selfhost_type_reduce_error_kind_eq kind SelfhostTypeReduceErrorKind::VoidAsType
+                    eq kind SelfhostTypeReduceErrorKind::VoidAsType
                     then:
                         Result::Ok unit
                     else:
@@ -379,7 +380,7 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce source &list:
+                    match reduce source &list:
                         Result::Ok root:
                             free list
                             v::free tokens
@@ -478,7 +479,7 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce source &list:
+                    match reduce source &list:
                         Result::Ok root:
                             free list
                             v::free tokens
@@ -561,7 +562,7 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce source &list:
+                    match reduce source &list:
                         Result::Ok root:
                             free list
                             v::free tokens
@@ -695,7 +696,7 @@ fn reduce_header_with_constructors %impure fn str impure fn &SelfhostTypeConstru
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce_with_constructors source constructors &list:
+                    match reduce source constructors &list:
                         Result::Ok root:
                             free list
                             v::free tokens
@@ -832,6 +833,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
@@ -846,7 +848,7 @@ fn reduce_header_error_kind_with_constructors %impure fn str impure fn &Selfhost
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce_with_constructors source constructors &list:
+                    match reduce source constructors &list:
                         Result::Ok root:
                             selfhost_resolved_type_tree_root_free root
                             free list
@@ -875,7 +877,7 @@ fn main %impure fn void i32 \void:
                             selfhost_type_constructor_table_free constructors
                             let checks1 checks_push checks0:
                                 if:
-                                    selfhost_type_reduce_error_kind_eq kind SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing
+                                    eq kind SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing
                                     then:
                                         Result::Ok unit
                                     else:
@@ -923,7 +925,7 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce source &list:
+                    match reduce source &list:
                         Result::Ok root:
                             free list
                             v::free tokens
@@ -1012,7 +1014,7 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    match selfhost_type_prefix_list_reduce source &list:
+                    match reduce source &list:
                         Result::Ok root:
                             free list
                             v::free tokens

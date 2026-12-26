@@ -61,7 +61,7 @@ fn add_param %impure fn SelfhostTypeParameterEnv impure fn str impure fn i32 Res
             Result::Err "type parameter add failed"
 
 fn reduce_list_with_type_parameters %impure fn SelfhostTypePrefixList impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv Result SelfhostResolvedTypeTreeRoot str \list\constructors\params:
-    match selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters "Result .T .E" constructors params &list:
+    match reduce "Result .T .E" constructors params &list:
         Result::Ok root:
             free list
             Result::Ok root

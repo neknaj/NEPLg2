@@ -520,7 +520,7 @@ pub fn selfhost_check_expr_reduce_body_segment_with_constructors_and_arena %impu
             if:
                 selfhost_check_expr_head_starts_with_percent tokens segment.head
                 then:
-                    match selfhost_expr_ascription_project_expectation_with_constructors tokens source constructors arena segment.head:
+                    match selfhost_expr_ascription_project_expectation tokens source constructors arena segment.head:
                         Result::Ok projection:
                             selfhost_check_expr_reduce_body_segment_with_projected_ascription tokens source projection scope value_types signatures candidates expected
                         Result::Err e:

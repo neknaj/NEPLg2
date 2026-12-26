@@ -14,8 +14,11 @@ const source = String.raw`#target core
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/str" as string
 #import "core/traits/eq" as *
+#import "neplg2/core/check/expr/ascription" as *
 #import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/resolve/type_resolver" as *
 #import "neplg2/core/syntax/lexer" as *
 #import "neplg2/core/syntax/parser/module_parser" as *
@@ -93,8 +96,8 @@ fn check_annotation %impure fn bool impure fn &SelfhostTypeConstructorTable impu
                 Result::Ok items:
                     let reduced if:
                         simple
-                        then: selfhost_type_prefix_list_reduce text &items
-                        else: selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters text constructors params &items
+                        then: reduce text &items
+                        else: reduce text constructors params &items
                     free items
                     match reduced:
                         Result::Err _: -1
@@ -139,6 +142,66 @@ fn check_parameter %impure fn &SelfhostTypeConstructorTable impure fn i32 i32 \c
                             selfhost_type_parameter_env_free params
                             summary
 
+fn tail_error %fn SelfhostExprAscriptionError i32 \error:
+    match error:
+        SelfhostExprAscriptionError::MissingExpressionTail _: -12
+        _: -1
+
+fn check_ascription %impure fn &SelfhostTypeConstructorTable impure fn i32 i32 \constructors\mode:
+    let sample rem_s mode 10
+    let text match sample:
+        0: "%.T x"
+        1: "%. x"
+        2: "%fn .T .T x"
+        3: "%i32 x"
+        4: "%.T2 x"
+        5: "%.T 42"
+        _: "%.T"
+    let n match sample:
+        0: 4
+        1: 3
+        2: 7
+        3: 3
+        4: 4
+        5: 4
+        _: 3
+    match lex_all text:
+        Result::Err _: -1
+        Result::Ok tokens:
+            match selfhost_type_arena_new:
+                Result::Err _:
+                    v::free tokens
+                    -1
+                Result::Ok arena:
+                    let syntax_range selfhost_syntax_range_new_unchecked 0 n source_span_new_unchecked 0 0 string::len text
+                    if:
+                        lt mode 30
+                        then:
+                            let result selfhost_expr_ascription_project_head_expectation &tokens text arena syntax_range
+                            v::free tokens
+                            match result:
+                                Result::Err error: tail_error error
+                                Result::Ok projection:
+                                    let first selfhost_expr_ascription_head_projection_expression_first_token &projection
+                                    let expected selfhost_expr_ascription_head_projection_expectation &projection
+                                    selfhost_expr_ascription_head_projection_free projection
+                                    add (mul 100 first) expected.span.end
+                        else:
+                            let result if:
+                                lt mode 40
+                                then: selfhost_expr_ascription_project_expectation &tokens text arena syntax_range
+                                else: selfhost_expr_ascription_project_expectation &tokens text constructors arena syntax_range
+                            v::free tokens
+                            match result:
+                                Result::Err error: tail_error error
+                                Result::Ok projection:
+                                    let tail selfhost_expr_ascription_projection_tail &projection
+                                    let expected selfhost_expr_ascription_projection_expectation &projection
+                                    selfhost_expr_ascription_projection_free projection
+                                    match tail:
+                                        SelfhostSyntaxRange::Range range: add (mul 100 range.first_token) expected.span.end
+                                        SelfhostSyntaxRange::Empty: -2
+
 fn main %impure fn i32 i32 \mode:
     match selfhost_type_constructor_table_new:
         Result::Err _: -1
@@ -147,7 +210,10 @@ fn main %impure fn i32 i32 \mode:
                 Result::Err _: -1
                 Result::Ok added:
                     let constructors selfhost_type_constructor_add_result_into_table added
-                    let summary check_parameter &constructors mode
+                    let summary if:
+                        ge mode 20
+                        then: check_ascription &constructors mode
+                        else: check_parameter &constructors mode
                     selfhost_type_constructor_table_free constructors
                     summary
 `;
@@ -181,5 +247,26 @@ test("推論変数を登録する各段階の確保に失敗した場合も所�
     assert.ok(complete.requests.length > 0);
     for (let i = 1; i <= complete.requests.length; ++i) {
         assert.equal(run(3, i).result, -1, `allocation ${i}`);
+    }
+});
+
+test("型ラベルを含む式注釈から式の先頭と注釈の末尾を復元する", () => {
+    // 先頭のトークン番号と注釈の終了バイト位置を照合する。末尾に式がない場合は専用の診断を要求する。
+    const expected = [303, 202, 609, 204, 304, 303, -12];
+    for (const base of [20, 30, 40]) {
+        for (const [index, answer] of expected.entries()) {
+            assert.equal(run(base + index).result, answer, `mode ${base + index}`);
+        }
+    }
+});
+
+test("式注釈の各段階で確保に失敗した場合も入力と構築中の表を解放する", () => {
+    for (const mode of [22, 32, 42]) {
+        const complete = run(mode);
+        assert.equal(complete.result, 609);
+        assert.ok(complete.requests.length > 0);
+        for (let i = 1; i <= complete.requests.length; ++i) {
+            assert.equal(run(mode, i).result, -1, `mode ${mode}, allocation ${i}`);
+        }
     }
 });

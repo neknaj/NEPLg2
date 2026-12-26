@@ -1,10 +1,8 @@
-#indent 4
-
 //: # type_resolver/reduce/model: type prefix reduction の共有 model
 //:
 //: [目的/もくてき]:
-//: - `reduce/plan.nepl`、`reduce/build.nepl`、`reduce.nepl` が共有する error enum、dispatch kind、plan item、build state、prefix result payload を定義します。
-//: - 型式縮約は `SelfhostTypePrefixList` を `SelfhostResolvedTypeTreeRoot` へ変換する処理であり、この module はその途中で使う typed payload と owner 移動規則を一箇所に集めます。
+//: - `reduce/plan.nepl`、`reduce/build.nepl`、`reduce.nepl` が共有する診断の種別、構築中の型の表、部分式の縮約結果を定義する。
+//: - 前置型式の縮約中に使用する表と、その所有権の移動規則を定義する。
 //:
 //: [契約/けいやく]:
 //: - 失敗理由は `SelfhostTypeReduceErrorKind` の enum variant で表し、表示文言や diagnostic formatting とは分離します。
@@ -13,12 +11,14 @@
 //: - `SelfhostTypeReduceBuildState` は `nodes`、`function_args`、`type_args` の owner をまとめ、成功時は `SelfhostTypeReduceStep` または `SelfhostResolvedTypeTree` へ移し、失敗時は `selfhost_type_reduce_build_state_free` または `selfhost_type_reduce_fail` が閉じます。
 //:
 //: [現状/げんじょう]:
-//: - plan item は source text から切り出した primitive 判定結果を Copy payload として保持し、build 層は source text を再読しません。
+//: - 入力の分類と名前の束縛は `reduce/plan.nepl` で行う。
 //: - `SelfhostTypeReduceBuildState` は persistent artifact ではなく、1 回の reducer build 内でだけ有効な owner container です。
 //:
 //: [計算量/けいさんりょう]:
 //: - この module の constructor / accessor は基本 `O(1)` です。
 //: - free helper は保持する `Vec` owner の解放に比例します。
+
+#indent 4
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field
@@ -26,6 +26,7 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/ty/ty" as *
 #import "../resolved" as *
@@ -68,27 +69,6 @@ pub enum SelfhostTypeReduceErrorKind:
     TrailingItems
     OutOfMemory
     InternalInvariant
-
-//: SelfhostTypeReduceDispatchKind: reducer が現在 item に対して行う処理分類
-//:
-//: [目的/もくてき]:
-//: - prefix item の分類を数値ではなく enum にし、dispatch の分岐漏れを静的検査で検出できる形にします。
-pub enum SelfhostTypeReduceDispatchKind:
-    Function
-    VoidMarker
-    PrimitiveType
-    NamedType
-    TypeLabel %str
-    InvalidTypeLabel
-    UnsupportedTypePrefixItem
-
-impl Clone for SelfhostTypeReduceDispatchKind:
-    fn clone %fn &SelfhostTypeReduceDispatchKind SelfhostTypeReduceDispatchKind \self:
-        *self
-
-impl Copy for SelfhostTypeReduceDispatchKind:
-    fn copy_mark %fn SelfhostTypeReduceDispatchKind SelfhostTypeReduceDispatchKind \self:
-        self
 
 impl Clone for SelfhostTypeReduceErrorKind:
     fn clone %fn &SelfhostTypeReduceErrorKind SelfhostTypeReduceErrorKind \self:
@@ -148,11 +128,13 @@ pub struct SelfhostTypeReduceStep:
 //: - parser に型式境界を決めさせず、kind / constructor arity / type parameter environment を見た reducer が `next_index` を決めます。
 //:
 //: [契約/けいやく]:
-//: - `root` は resolved type tree owner です。caller は projection 後に `selfhost_type_prefix_reduce_prefix_result_free` で解放します。
-//: - `next_index` は `%` を除いた `SelfhostTypePrefixList` 内の次 item index です。元 token stream では `percent_token_index + 1 + next_index` が内側 expression の先頭候補になります。
+//: - `root` は resolved type tree owner です。caller は projection 後に `free` で解放します。
+//: - `next_index` は `%` を除く型式の項目数である。`token_count` は消費した元のトークン数である。
+//: - `.T` は 1 項目で 2 トークンを占める。式の先頭は `percent_token_index + 1 + token_count` である。
 pub struct SelfhostTypePrefixReducePrefixResult:
     root %SelfhostResolvedTypeTreeRoot
     next_index %i32
+    token_count %i32
 
 //: SelfhostTypeReduceBuildState: reduction build 中の owner state
 //:
@@ -172,126 +154,54 @@ pub struct SelfhostTypeReduceBuildState:
     function_args %Vec SelfhostResolvedTypeNodeId
     type_args %Vec SelfhostResolvedTypeNodeId
 
-//: SelfhostTypeReducePlanItem: source 参照を使う前処理済み item
-//:
-//: [目的/もくてき]:
-//: - source text から primitive 名を読む処理を、resolved tree owner を消費する build 層から分離します。
-//: - build 層はこの Copy payload だけを読み、source string には触れません。
-pub struct SelfhostTypeReducePlanItem:
-    dispatch_kind %SelfhostTypeReduceDispatchKind
-    span %SelfhostSourceSpan
-    primitive %SelfhostPrimitiveTypeKind
-    is_function %bool
-    is_void %bool
-    is_primitive %bool
-    is_named %bool
-
-impl Clone for SelfhostTypeReducePlanItem:
-    fn clone %fn &SelfhostTypeReducePlanItem SelfhostTypeReducePlanItem \self:
-        *self
-
-impl Copy for SelfhostTypeReducePlanItem:
-    fn copy_mark %fn SelfhostTypeReducePlanItem SelfhostTypeReducePlanItem \self:
-        self
-
-//: SelfhostTypeReducePlan: reducer の source-dependent 前処理結果
-//:
-//: [目的/もくてき]:
-//: - prefix list と source text から、検証と build が共有する dispatch / span / primitive hint を作ります。
-//: - plan は Copy item の `Vec` だけを所有し、resolved tree の owner とは独立して解放できます。
-//:
-//: [契約/けいやく]:
-//: - `items` owner は `selfhost_type_reduce_plan_new` で plan へ移動し、`free` で閉じます。
-//: - `items` の要素は `SelfhostTypeReducePlanItem` です。
-//: - plan は `source text` から得た primitive / function / void / named classification の authority です。build 層は source string を再読せず、この plan item を信頼します。
-//: - bound plan を作る関数はこの plan を借用で読みます。bound plan 作成後も caller が plain plan owner を解放します。
-//:
-//: [計算量/けいさんりょう]:
-//: - 長さ取得と index access は `O(1)` です。plan 作成は item 数と primitive spelling の合計長に比例します。
-pub struct SelfhostTypeReducePlan:
-    items %Vec SelfhostTypeReducePlanItem
-
-//: selfhost_type_reduce_error_kind_eq: reduce error kind が同じ分類か[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `SelfhostTypeReduceErrorKind` を enum の網羅的な `match` で比較し、tests / source policy が typed error classification を使えるようにします。
-//:
-//: [契約/けいやく]:
-//: - `EmptyInput`、`UnexpectedEnd`、`VoidAsType`、`FunctionMissingArgument`、`FunctionMissingResult`、`GenericTypeArgumentMissing`、`InvalidTypeLabel`、`UnsupportedTypePrefixItem`、`TrailingItems`、`OutOfMemory`、`InternalInvariant` をすべて明示的に分岐します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - 同じ variant なら `true`、違う variant なら `false` です。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-pub fn selfhost_type_reduce_error_kind_eq %fn SelfhostTypeReduceErrorKind fn SelfhostTypeReduceErrorKind bool \a\b:
-    match a:
-        SelfhostTypeReduceErrorKind::EmptyInput:
-            match b:
-                SelfhostTypeReduceErrorKind::EmptyInput:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::UnexpectedEnd:
-            match b:
-                SelfhostTypeReduceErrorKind::UnexpectedEnd:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::VoidAsType:
-            match b:
-                SelfhostTypeReduceErrorKind::VoidAsType:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::FunctionMissingArgument:
-            match b:
-                SelfhostTypeReduceErrorKind::FunctionMissingArgument:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::FunctionMissingResult:
-            match b:
-                SelfhostTypeReduceErrorKind::FunctionMissingResult:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing:
-            match b:
-                SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::InvalidTypeLabel:
-            match b:
-                SelfhostTypeReduceErrorKind::InvalidTypeLabel:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem:
-            match b:
-                SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::TrailingItems:
-            match b:
-                SelfhostTypeReduceErrorKind::TrailingItems:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::OutOfMemory:
-            match b:
-                SelfhostTypeReduceErrorKind::OutOfMemory:
-                    true
-                _:
-                    false
-        SelfhostTypeReduceErrorKind::InternalInvariant:
-            match b:
-                SelfhostTypeReduceErrorKind::InternalInvariant:
-                    true
-                _:
-                    false
+//: 同じ種類の診断を等値とする。UTF-8 バイト範囲と発生位置は呼び出し元で個別に比較する。
+impl Eq for SelfhostTypeReduceErrorKind:
+    fn eq %fn SelfhostTypeReduceErrorKind fn SelfhostTypeReduceErrorKind bool \a\b:
+        match a:
+            SelfhostTypeReduceErrorKind::EmptyInput:
+                match b:
+                    SelfhostTypeReduceErrorKind::EmptyInput: true
+                    _: false
+            SelfhostTypeReduceErrorKind::UnexpectedEnd:
+                match b:
+                    SelfhostTypeReduceErrorKind::UnexpectedEnd: true
+                    _: false
+            SelfhostTypeReduceErrorKind::VoidAsType:
+                match b:
+                    SelfhostTypeReduceErrorKind::VoidAsType: true
+                    _: false
+            SelfhostTypeReduceErrorKind::FunctionMissingArgument:
+                match b:
+                    SelfhostTypeReduceErrorKind::FunctionMissingArgument: true
+                    _: false
+            SelfhostTypeReduceErrorKind::FunctionMissingResult:
+                match b:
+                    SelfhostTypeReduceErrorKind::FunctionMissingResult: true
+                    _: false
+            SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing:
+                match b:
+                    SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing: true
+                    _: false
+            SelfhostTypeReduceErrorKind::InvalidTypeLabel:
+                match b:
+                    SelfhostTypeReduceErrorKind::InvalidTypeLabel: true
+                    _: false
+            SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem:
+                match b:
+                    SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem: true
+                    _: false
+            SelfhostTypeReduceErrorKind::TrailingItems:
+                match b:
+                    SelfhostTypeReduceErrorKind::TrailingItems: true
+                    _: false
+            SelfhostTypeReduceErrorKind::OutOfMemory:
+                match b:
+                    SelfhostTypeReduceErrorKind::OutOfMemory: true
+                    _: false
+            SelfhostTypeReduceErrorKind::InternalInvariant:
+                match b:
+                    SelfhostTypeReduceErrorKind::InternalInvariant: true
+                    _: false
 
 //: selfhost_type_reduce_build_state_new: build state owner payload を[作/つく]る
 //:
@@ -584,23 +494,23 @@ pub fn selfhost_type_reduce_step_into_build_state %impure fn SelfhostTypeReduceS
     let type_args %Vec SelfhostResolvedTypeNodeId field::get step "type_args"
     selfhost_type_reduce_build_state_new nodes function_args type_args
 
-//: selfhost_type_prefix_reduce_prefix_result_new: prefix reduce result を[作/つく]る
+//: into_root: 部分式の縮約結果から構文木を取り出す
 //:
 //: [目的/もくてき]:
-//: - 先頭 1 型式だけを縮約する API の返却 payload を作ります。
+//: - 全項目を検査した呼び出し元に根の所有権を移す。
 //:
 //: [契約/けいやく]:
-//: - `root` owner は返却 result へ移動します。caller は projection 後に `selfhost_type_prefix_reduce_prefix_result_free` で閉じます。
+//: - `SelfhostTypePrefixReducePrefixResult` を消費する。次の位置が必要な場合は事前に `next_index` で取得する。
 //:
 //: [戻/もど]り[値/ち]:
-//: - resolved root owner と `next_index` を持つ `SelfhostTypePrefixReducePrefixResult` です。
+//: - 複製せずに `SelfhostResolvedTypeTreeRoot` を返す。
 //:
 //: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-pub fn selfhost_type_prefix_reduce_prefix_result_new %impure fn SelfhostResolvedTypeTreeRoot impure fn i32 SelfhostTypePrefixReducePrefixResult \root\next_index:
-    SelfhostTypePrefixReducePrefixResult root next_index
+//: - O(1)
+pub fn into_root %impure fn SelfhostTypePrefixReducePrefixResult SelfhostResolvedTypeTreeRoot \result:
+    result.root
 
-//: selfhost_type_prefix_reduce_prefix_result_root: resolved type root を borrow で[返/かえ]す
+//: root: resolved type root を borrow で[返/かえ]す
 //:
 //: [契約/けいやく]:
 //: - result owner は移動せず、borrowed `SelfhostResolvedTypeTreeRoot` だけを返します。
@@ -610,20 +520,20 @@ pub fn selfhost_type_prefix_reduce_prefix_result_new %impure fn SelfhostResolved
 //:
 //: [計算量/けいさんりょう]:
 //: - `O(1)` です。
-pub fn selfhost_type_prefix_reduce_prefix_result_root %fn &SelfhostTypePrefixReducePrefixResult &SelfhostResolvedTypeTreeRoot \result:
+pub fn root %fn &SelfhostTypePrefixReducePrefixResult &SelfhostResolvedTypeTreeRoot \result:
     field::get_ref result "root"
 
-//: selfhost_type_prefix_reduce_prefix_result_next_index: 消費済み type prefix item 数を[返/かえ]す
+//: next_index: 消費済み type prefix item 数を[返/かえ]す
 //:
 //: [戻/もど]り[値/ち]:
 //: - `%` を除いた type prefix list 内で、次に expression 側が読むべき item index です。
 //:
 //: [計算量/けいさんりょう]:
 //: - `O(1)` です。
-pub fn selfhost_type_prefix_reduce_prefix_result_next_index %fn &SelfhostTypePrefixReducePrefixResult i32 \result:
+pub fn next_index %fn &SelfhostTypePrefixReducePrefixResult i32 \result:
     *field::get_ref result "next_index"
 
-//: selfhost_type_prefix_reduce_prefix_result_free: prefix reduce result の resolved tree owner を[解放/かいほう]する
+//: free: prefix reduce result の resolved tree owner を[解放/かいほう]する
 //:
 //: [契約/けいやく]:
 //: - `result` owner を消費し、内部の `SelfhostResolvedTypeTreeRoot` owner を閉じます。
@@ -633,7 +543,7 @@ pub fn selfhost_type_prefix_reduce_prefix_result_next_index %fn &SelfhostTypePre
 //:
 //: [計算量/けいさんりょう]:
 //: - resolved tree の vector owner 解放に比例します。
-pub fn selfhost_type_prefix_reduce_prefix_result_free %impure fn SelfhostTypePrefixReducePrefixResult unit \result:
+pub fn free %impure fn SelfhostTypePrefixReducePrefixResult unit \result:
     selfhost_resolved_type_tree_root_free field::get result "root"
 
 //: selfhost_type_reduce_fail: build state を[閉/と]じて typed reduce error を[返/かえ]す
@@ -671,28 +581,6 @@ pub fn selfhost_type_reduce_fail %impure fn SelfhostTypeReduceBuildState impure 
 pub fn selfhost_type_reduce_empty_span %fn void SelfhostSourceSpan \void:
     source_span_empty_unchecked 0 0
 
-//: selfhost_type_reduce_dispatch_kind_error: dispatch kind を reduce error kind へ[写/うつ]す
-//:
-//: [目的/もくてき]:
-//: - validate/build dispatch が型式として不正な item を見つけたとき、typed error kind を決定します。
-//:
-//: [契約/けいやく]:
-//: - `SelfhostTypeReduceDispatchKind::VoidMarker` は `SelfhostTypeReduceErrorKind::VoidAsType` です。
-//: - `UnsupportedTypePrefixItem` は同名の error kind です。
-//: - それ以外の dispatch mismatch は defensive `UnexpectedEnd` に畳み、caller が fail-closed に扱います。
-//:
-//: [戻/もど]り[値/ち]:
-//: - dispatch kind に対応する `SelfhostTypeReduceErrorKind` です。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-pub fn selfhost_type_reduce_dispatch_kind_error %fn SelfhostTypeReduceDispatchKind SelfhostTypeReduceErrorKind \kind:
-    match kind:
-        SelfhostTypeReduceDispatchKind::VoidMarker:
-            SelfhostTypeReduceErrorKind::VoidAsType
-        SelfhostTypeReduceDispatchKind::InvalidTypeLabel:
-            SelfhostTypeReduceErrorKind::InvalidTypeLabel
-        SelfhostTypeReduceDispatchKind::UnsupportedTypePrefixItem:
-            SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem
-        _:
-            SelfhostTypeReduceErrorKind::UnexpectedEnd
+//: 型式の縮約で消費したトークン数を返す。先頭の `%` は含まない。計算量は O(1) である。
+pub fn token_count %fn &SelfhostTypePrefixReducePrefixResult i32 \result:
+    *field::get_ref result "token_count"

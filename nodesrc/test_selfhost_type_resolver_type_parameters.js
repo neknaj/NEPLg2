@@ -80,22 +80,22 @@ assert.match(
 const boundNameWithTypeParameters = topLevelBlock(
     source,
     "fn",
-    "selfhost_type_bound_name_with_constructors_and_type_parameters",
+    "bind_label",
 );
 assert.match(
     boundNameWithTypeParameters,
-    /SelfhostTypeReduceDispatchKind::TypeLabel text:[\s\S]*let start add span\.start 1[\s\S]*selfhost_type_parameter_env_find_span[\s\S]*SelfhostTypeBoundName::TypeParameter[\s\S]*SelfhostTypeBoundName::Inference[\s\S]*selfhost_type_bound_name_with_constructors /,
-    "labels must bind through the parameter environment and plain names through constructors",
+    /let start add span\.start 1[\s\S]*selfhost_type_parameter_env_find_span[\s\S]*SelfhostTypeBoundName::TypeParameter[\s\S]*SelfhostTypeBoundName::Inference /,
+    "unbound labels must create inference variables after the parameter lookup",
 );
 
-const validateNamed = topLevelBlock(source, "fn", "selfhost_type_prefix_list_validate_bound_named");
+const validateNamed = topLevelBlock(source, "fn", "validate_named");
 assert.match(
     validateNamed,
-    /SelfhostTypeBoundName::TypeParameter _parameter:[\s\S]*Result::Ok add idx 1/,
+    /SelfhostTypeBoundName::TypeParameter _:[\s\S]*Result::Ok add idx 1/,
     "validation must consume a bound type parameter as exactly one type expression",
 );
 
-const buildNamed = topLevelBlock(source, "fn", "selfhost_type_prefix_list_build_bound_named");
+const buildNamed = topLevelBlock(source, "fn", "build_named");
 assert.match(
     buildNamed,
     /SelfhostTypeBoundName::TypeParameter parameter:[\s\S]*SelfhostResolvedTypeNode::Parameter[\s\S]*parameter\.parameter_id/,
@@ -103,7 +103,7 @@ assert.match(
 );
 assert.match(
     buildNamed,
-    /SelfhostTypeBoundName::Inference text:[\s\S]*selfhost_type_reduce_inference_atom &state text item\.span/,
+    /SelfhostTypeBoundName::Inference text:[\s\S]*selfhost_type_reduce_inference_atom &state text span/,
     "unknown and anonymous labels must remain inference variables",
 );
 assert.match(
@@ -112,20 +112,15 @@ assert.match(
     "unknown unprefixed names must remain named nodes for downstream diagnostics",
 );
 
-const reduceWithTypeParameters = topLevelBlock(
-    source,
-    "fn",
-    "selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters",
-);
-assert.match(
-    reduceWithTypeParameters,
-    /selfhost_type_bound_plan_from_reduce_plan_with_constructors_and_type_parameters[\s\S]*selfhost_type_prefix_list_validate_at_bound/,
-    "type-parameter-aware reducer must bind constructor and parameter lookup before validation",
-);
-assert.match(
-    reduceWithTypeParameters,
-    /selfhost_type_prefix_list_build_at_bound/,
-    "type-parameter-aware reducer must build with the same bound plan used by validation",
-);
+const classify = topLevelBlock(source, "fn", "classify_type_item");
+assert.match(classify, /SelfhostTypePrefixItemKind::DotMarker:[\s\S]*keyword::is_identifier[\s\S]*bind_label source parameters span/);
+assert.match(classify, /SelfhostTypePrefixItemKind::NamedType:[\s\S]*primitive_from_span[\s\S]*bind_name source constructors parameters span/);
+const bindName = topLevelBlock(source, "fn", "bind_name");
+assert.match(bindName, /"Self"[\s\S]*selfhost_type_parameter_env_find env "Self"[\s\S]*selfhost_type_constructor_table_find_span/);
+for (const name of ["validate_at", "build_at"]) {
+    const step = topLevelBlock(source, "fn", name);
+    assert.match(step, /&SelfhostTypeBoundPlan/);
+    assert.doesNotMatch(step, /constructor_table_find|parameter_env_find/);
+}
 
 console.log("selfhost type resolver type parameter contract passed");

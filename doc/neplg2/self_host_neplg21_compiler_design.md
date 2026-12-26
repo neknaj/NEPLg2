@@ -910,10 +910,12 @@ Performance acceptance:
 - kind-directed type application resolver を実装する。
 - imported type constructor arity と local declaration header を prefix type reduction に使う。
 - `void` を型として登録しない。
-- parser の `%` annotation range は、`resolve/type_resolver` で `%` marker を除いた flat type prefix item list へ変換する。ここでは `TypeId` を生成せず、`fn` / `void` / named type などの token role と span/token index だけを保持する。
+- `resolve/type_resolver/input.nepl` は宣言と式の型注釈から先頭の `%` を除いて項目列を作る。各項目は元のトークン位置、トークン数、UTF-8 バイト範囲を持つ。隣接した `.` と識別子は 1 項目、2 トークンである。例えば `%.T x` では型式が 1 項目を消費し、`x` のトークン番号は 0 始まりで 3 となる。
 - type prefix item list は `resolved` tree へ縮約する。`resolved` tree は `TypeId` 割当前の arena-local node table であり、primitive / named type reference / generic type parameter / inference variable / applied named type / function type node を保持する。
 - `fn i32 fn i32 i32` のように result が nonempty function type の場合は、部分適用を導入せず multi-argument function type へ flatten する。`fn void fn unit unit` のように 0 引数 function が function を返す場合は、`void` marker の境界で flatten せず nested function type として保持する。
-- reducer は source-dependent primitive detection と syntax validation を `reduce/plan.nepl`、owner table への build を `reduce/build.nepl`、共有 payload を `reduce/model.nepl` に分ける。constructor / type parameter lookup が必要な経路では `SelfhostTypeBoundPlan` を作り、validate / build は同じ束縛結果を共有する。旧 constructor-aware validate/build helper は公開 surface から外し、build 層は source string を読まず、plan が作った enum / bool / span payload だけを消費する。
+- `reduce` は型式全体を縮約し、`reduce_prefix` は先頭の型式を一つ縮約する。双方とも入力列に加え、型構築子の表のみを渡す形式、型構築子の表と型パラメータ環境を渡す形式をオーバーロードとして提供する。
+- `reduce/plan.nepl` は入力を一度走査して `SelfhostTypeBoundPlan` を作る。組み込み型、型名、型ラベル、関数、`void`、診断対象をそれぞれの情報とともに保持する。`validate_at` と `reduce/build.nepl` の `build_at` はこの列を借用する。入力全体の縮約では、未消費の先頭項目を構文木の確保前に `TrailingItems` として報告する。
+- `reduce_prefix` は消費した項目数 `next_index` とトークン数 `token_count` を区別する。`check/expr/ascription.nepl` は `token_count` から型注釈の末尾と後続の式の開始位置を決定する。後続の式がない場合は `MissingExpressionTail` を報告する。
 - `project.nepl` は `resolved` tree root と `SelfhostTypeArena` を受け取り、primitive / function type を arena-local `SelfhostTypeId` へ投影する。constructor table なし API は named type / applied named type を `UnsupportedNamedType` として fail-closed にする。
 - `constructor.nepl` は module surface / local declaration header から構築される named type constructor table の最小形を持つ。table 登録時に `SelfhostTypeConstructorKind` へ arity を正規化し、負 arity、予約名、同一 table 内の重複名を `SelfhostTypeConstructorTableErrorKind` として拒否する。table lookup は `source + span` から一時 name key を切り出し、arena へは `SelfhostNamedTypeId` だけを保存する。
 - `project.nepl` の lookup 付き API は arity 0 の named constructor を `SelfhostTypeRecord::Named` へ投影する。unknown named type と bare generic constructor は typed error として fail-closed にし、既存の constructor table なし API は named を拒否し続ける。
@@ -934,7 +936,7 @@ Issue slice:
 
 Performance acceptance:
 
-- type constructor lookup は module surface から構築した table と `SelfhostTypeBoundPlan` を使い、prefix type ごとに import graph を再探索しない。constructor / type parameter lookup は validate と build の両方で繰り返さず、binding phase で 1 回に固定する。
+- 型構築子の解決にはモジュールの公開情報から構築した表を使う。型構築子と型パラメータの照合は `SelfhostTypeBoundPlan` の作成時に各項目につき一度行う。
 - canonical type key を生成し、artifact / cache key へ `TypeId` を入れない。現 checkpoint では type parameter binding を含む structural key tree と equality までを実装済みであり、cross-arena serialized key / fingerprint は interface artifact 接続時に追加する。
 
 ### Phase 6: Type checker and higher-order functions
