@@ -145,7 +145,7 @@ class EditorInputHandler {
     async handleHover(pos, clientX, clientY) {
         const diagnostic = this.editor.diagnostics.find(d => pos >= d.startIndex && pos < d.endIndex);
         if (diagnostic) {
-            this.editor.domUI.showPopup(diagnostic.message, clientX, clientY);
+            this.editor.domUI.showDiagnostic(diagnostic, clientX, clientY);
             return;
         }
         if (!this.editor.languageProvider)

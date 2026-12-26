@@ -223,7 +223,10 @@ impl<'a> BlockChecker<'a> {
                                     self.ctx.type_to_string(*pty)
                                 );
                             }
-                            stats.record_rejection(OverloadCandidateRejection::ArgumentType);
+                            stats.record_rejection(OverloadCandidateRejection::ArgumentType {
+                                index: idx,
+                                out_of_range: true,
+                            });
                             ok = false;
                             break;
                         }
@@ -248,7 +251,10 @@ impl<'a> BlockChecker<'a> {
                                 self.ctx.type_to_string(*pty)
                             );
                         }
-                        stats.record_rejection(OverloadCandidateRejection::ArgumentType);
+                        stats.record_rejection(OverloadCandidateRejection::ArgumentType {
+                            index: idx,
+                            out_of_range: false,
+                        });
                         ok = false;
                         break;
                     }

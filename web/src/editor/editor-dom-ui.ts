@@ -20,11 +20,49 @@ class EditorDOMUI {
     }
 
     showPopup(content, x, y) {
-        this.popup.classList.remove('hidden');
-        this.popup.style.display = 'block';
         this.popup.textContent = content;
-        this.popup.style.left = `${x + 10}px`;
-        this.popup.style.top = `${y + 10}px`;
+        this.placePopup(x, y);
+    }
+
+    placePopup(x, y) {
+        const popup = this.popup;
+        popup.classList.remove('hidden');
+        popup.style.display = 'block';
+        popup.style.left = '0px';
+        popup.style.top = '0px';
+        const { width, height } = popup.getBoundingClientRect();
+        const left = Math.min(x + 10, window.innerWidth - width - 12);
+        const top = y + height + 22 <= window.innerHeight ? y + 10 : y - height - 10;
+        popup.style.left = `${Math.max(12, left)}px`;
+        popup.style.top = `${Math.max(12, top)}px`;
+    }
+
+    showDiagnostic(diagnostic, x, y) {
+        this.popup.replaceChildren();
+        this.appendDiagnostic(this.popup, diagnostic);
+        this.placePopup(x, y);
+    }
+
+    appendDiagnostic(container, diagnostic) {
+        const line = (kind, text) => {
+            const row = document.createElement('div');
+            row.className = `diagnostic-${kind}`;
+            row.textContent = text;
+            container.appendChild(row);
+        };
+        if (diagnostic.code) line('code', `${diagnostic.severity}[${diagnostic.code}]`);
+        line('message', diagnostic.message);
+        for (const help of diagnostic.helps || []) line('help', `help: ${help}`);
+        for (const label of diagnostic.secondary || []) {
+            let location = label.location;
+            if (label.range) {
+                const { row, col } = this.editor.utils.getPosFromIndex(label.range.startIndex, this.editor.lines);
+                const column = Array.from(this.editor.lines[row].slice(0, col)).length;
+                location = `${row + 1}:${column + 1}`;
+            }
+            line('related', location ? `${location}  ${label.message}` : label.message);
+        }
+        for (const note of diagnostic.notes || []) line('note', `note: ${note}`);
     }
 
     hidePopup() {
@@ -39,7 +77,7 @@ class EditorDOMUI {
             const { row, col } = this.editor.utils.getPosFromIndex(diag.startIndex, this.editor.lines);
             const li = document.createElement('li');
             li.className = `severity-${diag.severity}`;
-            li.textContent = diag.message;
+            this.appendDiagnostic(li, diag);
             const locationSpan = document.createElement('span');
             locationSpan.className = 'problem-location';
             locationSpan.textContent = `[${row + 1}, ${col + 1}]`;

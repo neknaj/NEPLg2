@@ -790,6 +790,7 @@ canvas {
     position: fixed;
     display: none;
     max-width: min(520px, calc(100vw - 24px));
+    overflow-wrap: anywhere;
     padding: 10px 12px;
     border: 1px solid var(--border-subtle);
     border-radius: 10px;
@@ -801,6 +802,26 @@ canvas {
     line-height: 1.5;
     z-index: 60;
     pointer-events: none;
+}
+
+.diagnostic-code {
+    font: 12px/1.5 var(--font-mono);
+    color: var(--text-secondary);
+}
+
+.diagnostic-message {
+    font-weight: 600;
+}
+
+.diagnostic-help {
+    color: var(--text-accent);
+    margin: 4px 0;
+}
+
+.diagnostic-related,
+.diagnostic-note {
+    color: #bbcadc;
+    margin-top: 3px;
 }
 
 .popup-menu {

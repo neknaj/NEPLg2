@@ -4,7 +4,6 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::ast::Effect;
 use crate::diagnostic::type_display::type_name;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::TypeDiagnosticCode;
@@ -13,11 +12,11 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
-use super::overload_candidate::{OverloadAmbiguityReason, OverloadCandidateStats};
+use super::overload_candidate::{OverloadAmbiguityReason, OverloadCandidateStats, MAX_CANDIDATES};
 use super::type_expectation::TypeExpectation;
 use super::StackEntry;
 
-const MAX_CANDIDATES: usize = 4;
+mod argument;
 
 pub(super) struct CallSite<'a> {
     pub(super) ctx: &'a TypeCtx,
@@ -119,8 +118,8 @@ impl CallSite<'_> {
                 self.span,
             )
             .with_help("use an argument type that implements the traits required by one definition")
-        } else if let Some(mismatch) = self.callback_effect_mismatch(bindings, explicit_type_args) {
-            mismatch
+        } else if let Some(rejections) = stats.closest_argument_rejections() {
+            return self.argument_error(bindings, rejections);
         } else {
             type_error(
                 TypeDiagnosticCode::OverloadNoMatch,
@@ -133,72 +132,6 @@ impl CallSite<'_> {
             diagnostic = self.label_candidate(diagnostic, binding);
         }
         note_omitted_candidates(diagnostic, bindings.len())
-    }
-
-    /// 引数の個数と明示した型引数の個数が合う全候補が、同じ位置で
-    /// 同じ effect を要求するときに限り、引数の effect が異なることを報告する。
-    fn callback_effect_mismatch(
-        &self,
-        bindings: &[Binding],
-        explicit: &[TypeId],
-    ) -> Option<Diagnostic> {
-        let candidates = bindings
-            .iter()
-            .filter_map(|binding| {
-                let TypeKind::Function {
-                    type_params,
-                    params,
-                    ..
-                } = self.ctx.get_ref(self.ctx.resolve_id(binding.ty))
-                else {
-                    return None;
-                };
-                (params.len() == self.args.len()
-                    && (explicit.is_empty() || type_params.len() == explicit.len()))
-                .then_some(params)
-            })
-            .collect::<Vec<_>>();
-        if candidates.is_empty() {
-            return None;
-        }
-        for (index, arg) in self.args.iter().enumerate() {
-            let TypeKind::Function { effect, .. } = self.ctx.get_ref(self.ctx.resolve_id(arg.ty))
-            else {
-                continue;
-            };
-            if !candidates.iter().all(|params| {
-                matches!(
-                    self.ctx.get_ref(self.ctx.resolve_id(params[index])),
-                    TypeKind::Function { effect: required, .. } if required != effect
-                )
-            }) {
-                continue;
-            }
-            let (required, help) = match effect {
-                Effect::Impure => (
-                    "a pure function",
-                    "pass a pure function here and perform any I/O separately",
-                ),
-                Effect::Pure => (
-                    "an impure function",
-                    "this parameter requires a function declared with '%impure fn'",
-                ),
-            };
-            let actual = type_name(self.ctx, arg.ty);
-            return Some(
-                type_error(
-                    TypeDiagnosticCode::OverloadNoMatch,
-                    format!(
-                        "argument {} of `{}` requires {required}, found `{actual}`",
-                        index + 1,
-                        self.name
-                    ),
-                    arg.expr.span,
-                )
-                .with_help(help),
-            );
-        }
-        None
     }
 
     fn describe_call(&self, mut diagnostic: Diagnostic) -> Diagnostic {

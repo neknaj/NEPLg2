@@ -18,6 +18,8 @@ export type AnalysisDiagnostic = {
         span?: AnalysisSpan;
         message?: string | null;
     }>;
+    notes?: string[];
+    helps?: string[];
     severity?: string;
     code?: string | null;
     code_message?: string | null;
@@ -151,12 +153,21 @@ export type EditorToken = {
     type: EditorTokenType;
 };
 
+export type EditorDiagnosticLabel = {
+    message: string;
+    range: { startIndex: number; endIndex: number } | null;
+    location: string | null;
+};
+
 export type EditorDiagnostic = {
     startIndex: number;
     endIndex: number;
     code: string | null;
     codeMessage: string | null;
     message: string;
+    secondary?: EditorDiagnosticLabel[];
+    notes?: string[];
+    helps?: string[];
     severity: 'error' | 'warning';
 };
 
@@ -958,6 +969,28 @@ function definitionCandidates(prepared: PreparedLanguageAnalysis, resolution: An
         }));
 }
 
+// 関連箇所は同じファイル内の範囲と、他のファイルの固定位置に分ける。
+// 外部の宣言位置に編集中のテキストのオフセットを適用しない。
+function diagnosticLabels(prepared: PreparedLanguageAnalysis, item: AnalysisDiagnostic): EditorDiagnosticLabel[] {
+    const primary = diagnosticPrimarySpan(item);
+    const activePath = prepared.activePath ?? spanFilePath(primary);
+    return analysisArray(item?.secondary).flatMap(label => {
+        const message = optionalString(label?.message);
+        if (!message) return [];
+        const span = label.span;
+        const path = spanFilePath(span);
+        const external = path && activePath
+            ? !analysisPathsEqual(path, activePath)
+            : primary?.file_id != null && span?.file_id != null && span.file_id !== primary.file_id;
+        const local = !external && span ? spanFromPrepared(prepared, span) : null;
+        const range = local ? { startIndex: local.startIndex, endIndex: local.endIndex } : null;
+        const location = external && path && span?.start_line != null && span?.start_col != null
+            ? `${path}:${span.start_line + 1}:${span.start_col + 1}`
+            : external ? path : null;
+        return [{ message, range, location }];
+    });
+}
+
 function collectDiagnostics(prepared: PreparedLanguageAnalysis): EditorDiagnostic[] {
     const output: EditorDiagnostic[] = [];
     const pushFrom = (items?: AnalysisDiagnostic[]) => {
@@ -970,12 +1003,18 @@ function collectDiagnostics(prepared: PreparedLanguageAnalysis): EditorDiagnosti
                 continue;
             }
             const span = primarySpan ? spanFromPrepared(prepared, primarySpan) : null;
+            const secondary = diagnosticLabels(prepared, item);
+            const notes = analysisArray(item?.notes).filter(note => typeof note === 'string');
+            const helps = analysisArray(item?.helps).filter(help => typeof help === 'string');
             output.push({
                 startIndex: span ? span.startIndex : 0,
                 endIndex: span ? span.endIndex : 0,
                 code: optionalString(item?.code),
                 codeMessage: optionalString(item?.code_message),
                 message: String(item?.message ?? 'diagnostic'),
+                ...(secondary.length ? { secondary } : {}),
+                ...(notes.length ? { notes } : {}),
+                ...(helps.length ? { helps } : {}),
                 severity: normalizeSeverity(item?.severity),
             });
         }
@@ -1207,7 +1246,22 @@ export function remapEditorUpdatePayloadForTextChange(previousText: string, next
         .sort((left, right) => left.startIndex - right.startIndex || left.endIndex - right.endIndex);
 
     const diagnostics = (previousPayload.diagnostics || [])
-        .map((diagnostic) => remapRange(diagnostic))
+        .map((diagnostic) => {
+            const mapped = remapRange(diagnostic);
+            if (!mapped || !diagnostic.secondary?.length) return mapped;
+            const secondary: EditorDiagnosticLabel[] = [];
+            for (const label of diagnostic.secondary) {
+                if (!label.range) {
+                    secondary.push(label);
+                    continue;
+                }
+                const range = remapRange(label.range);
+                // 宣言が編集された場合は再解析まで古い訂正案を表示しない。
+                if (!range) return null;
+                secondary.push({ ...label, range });
+            }
+            return { ...mapped, secondary };
+        })
         .filter((diagnostic): diagnostic is EditorDiagnostic => Boolean(diagnostic))
         .sort((left, right) => left.startIndex - right.startIndex || left.endIndex - right.endIndex);
 

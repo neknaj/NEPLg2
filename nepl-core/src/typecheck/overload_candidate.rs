@@ -49,7 +49,7 @@ pub(super) enum OverloadCandidateRejection {
     UserArity,
     DeclaredExpectedResult,
     InstantiatedNotFunction,
-    ArgumentType,
+    ArgumentType { index: usize, out_of_range: bool },
     ExpectedResult,
     GenericConstraintConflict,
     TraitBoundUndetermined,
@@ -72,7 +72,7 @@ impl OverloadCandidateRejection {
                 OverloadCandidateMaterializationPhase::BeforeInstantiation
             }
             OverloadCandidateRejection::InstantiatedNotFunction
-            | OverloadCandidateRejection::ArgumentType
+            | OverloadCandidateRejection::ArgumentType { .. }
             | OverloadCandidateRejection::ExpectedResult
             | OverloadCandidateRejection::GenericConstraintConflict
             | OverloadCandidateRejection::TraitBoundUndetermined
@@ -80,6 +80,43 @@ impl OverloadCandidateRejection {
                 OverloadCandidateMaterializationPhase::AfterInstantiation
             }
         }
+    }
+}
+
+pub(super) const MAX_CANDIDATES: usize = 4;
+
+/// 結果型を満たし、先頭から最も多くの引数が一致した候補を記録する。
+/// 型推論の巻き戻し後にも有効な宣言の添字だけを保存する。
+#[derive(Default)]
+pub(super) struct ArgumentRejections {
+    pub(super) index: usize,
+    pub(super) count: usize,
+    pub(super) out_of_range: bool,
+    declarations: [usize; MAX_CANDIDATES],
+}
+
+impl ArgumentRejections {
+    fn record(&mut self, declaration: usize, index: usize, out_of_range: bool) {
+        if index < self.index {
+            return;
+        }
+        if index > self.index {
+            self.index = index;
+            self.count = 0;
+        }
+        self.out_of_range = (self.count == 0 || self.out_of_range) && out_of_range;
+        if self.count < MAX_CANDIDATES {
+            self.declarations[self.count] = declaration;
+        }
+        self.count += 1;
+    }
+
+    pub(super) fn declarations<'b>(&self, bindings: &'b [Binding]) -> Vec<&'b Binding> {
+        self.declarations
+            .iter()
+            .take(self.count)
+            .map(|&i| &bindings[i])
+            .collect()
     }
 }
 
@@ -95,7 +132,7 @@ pub(super) struct OverloadCandidateStats {
     user_arity: usize,
     declared_expected_result: usize,
     instantiated_not_function: usize,
-    argument_type: usize,
+    arguments: ArgumentRejections,
     expected_result: usize,
     generic_constraint_conflict: usize,
     trait_bound_undetermined: usize,
@@ -134,14 +171,29 @@ impl OverloadCandidateStats {
             OverloadCandidateRejection::InstantiatedNotFunction => {
                 self.instantiated_not_function += 1
             }
-            OverloadCandidateRejection::ArgumentType => self.argument_type += 1,
+            OverloadCandidateRejection::ArgumentType {
+                index,
+                out_of_range,
+            } => {
+                self.arguments
+                    .record(self.considered - 1, index, out_of_range);
+            }
             OverloadCandidateRejection::ExpectedResult => self.expected_result += 1,
             OverloadCandidateRejection::GenericConstraintConflict => {
                 self.generic_constraint_conflict += 1
             }
-            OverloadCandidateRejection::TraitBoundUndetermined => self.trait_bound_undetermined += 1,
+            OverloadCandidateRejection::TraitBoundUndetermined => {
+                self.trait_bound_undetermined += 1
+            }
             OverloadCandidateRejection::TraitBoundUnsatisfied => self.trait_bound_unsatisfied += 1,
         }
+    }
+
+    pub(super) fn closest_argument_rejections(&self) -> Option<&ArgumentRejections> {
+        (self.arguments.count > 0
+            && self.trait_bound_unsatisfied == 0
+            && self.trait_bound_undetermined == 0)
+            .then_some(&self.arguments)
     }
 
     pub(super) fn pre_materialized_rejections(&self) -> usize {

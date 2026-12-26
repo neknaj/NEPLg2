@@ -49,7 +49,18 @@ const cases: [string, string, string[], number, number][] = [
 declare global {
     interface Window {
         playgroundScreen: Terminal;
-        panelManager: { getFocusedTerminalRuntime(): { terminal: { screen: Terminal } } };
+        panelManager: {
+            getFocusedTerminalRuntime(): { terminal: { screen: Terminal } };
+            getFirstEditorRuntime(): { editor: {
+                setLanguage(id: string): void;
+                replaceDocument(doc: { path: string; text: string; editable: boolean }): void;
+                getRawEditor(): {
+                    text: string;
+                    diagnostics: { code: string; startIndex: number; endIndex: number }[];
+                    inputHandler: { handleHover(pos: number, x: number, y: number): Promise<void> };
+                };
+            } };
+        };
     }
 }
 
@@ -254,6 +265,47 @@ async function checkCompactLayout(page: Page) {
     }
 }
 
+async function checkOverloadDiagnostic(page: Page) {
+    const source = String.raw`#entry main
+#target core
+#no_prelude
+fn combine %fn bool fn bool bool \p\_: p
+fn combine %fn i32 fn i32 i32 \n\_: n
+fn main %fn void i32 \void:
+    // 引数の型を照合する。𠮷
+    combine true 2
+`;
+    await page.evaluate(text => {
+        const editor = window.panelManager.getFirstEditorRuntime().editor;
+        editor.setLanguage("nepl");
+        editor.replaceDocument({ path: "/work/argument.nepl", text, editable: true });
+    }, source);
+    await page.waitForFunction(() => window.panelManager.getFirstEditorRuntime().editor.getRawEditor()
+        .diagnostics.some(d => d.code === "type.overload.no_match"));
+    for (const width of [1140, 320]) {
+        await page.setViewportSize({ width, height: 720 });
+        const location = await page.evaluate(async () => {
+            const editor = window.panelManager.getFirstEditorRuntime().editor.getRawEditor();
+            const diagnostic = editor.diagnostics.find(d => d.code === "type.overload.no_match")!;
+            await editor.inputHandler.handleHover(diagnostic.startIndex, innerWidth - 4, innerHeight - 3);
+            const popup = document.querySelector("#general-popup")!;
+            const rect = popup.getBoundingClientRect();
+            return {
+                token: editor.text.slice(diagnostic.startIndex, diagnostic.endIndex),
+                inside: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
+                overflow: popup.scrollWidth > popup.clientWidth,
+            };
+        });
+        assert.deepEqual(location, { token: "true", inside: true, overflow: false });
+        const popup = page.locator("#general-popup");
+        assert.equal(await popup.locator(".diagnostic-code").textContent(), "error[type.overload.no_match]");
+        assert.match(await popup.locator(".diagnostic-message").innerText(), /argument 1.*bool.*expected .i32/);
+        assert.match(await popup.locator(".diagnostic-help").innerText(), /i32.*both arguments/);
+        assert.match((await popup.locator(".diagnostic-related").allTextContents()).join("\n"), /5:4.*candidate .combine %fn i32/);
+        assert.match((await popup.locator(".diagnostic-note").allTextContents()).join("\n"), /argument types.*bool.*i32/);
+    }
+}
+
 test("Playground in Chrome", { timeout: 128000 }, async t => {
     const dist = process.env.NEPL_DIST || (fs.existsSync("dist/index.html") ? "dist" : "web/dist");
     assert.ok(fs.existsSync(path.join(dist, "index.html")), "Run trunk build before the browser tests.");
@@ -276,5 +328,6 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     await t.test("WASI stdin handles interactive lines, paste and EOF", () => checkRepl(page));
     await t.test("WASI exit status is distinct from a trap", () => checkCommandExit(page));
     await t.test("output and cursor match tmux", () => compareTerminal(page));
+    await t.test("overload diagnostics include the failing argument, declaration and help", () => checkOverloadDiagnostic(page));
     assert.deepEqual(errors, []);
 });

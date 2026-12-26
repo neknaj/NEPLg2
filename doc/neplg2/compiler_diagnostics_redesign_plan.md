@@ -1,7 +1,7 @@
 # NEPLg2 compiler diagnostic redesign plan
 
 作成日: 2026-04-29
-更新日: 2026-12-24
+更新日: 2026-12-26
 
 ## 読者が修正箇所を判断できる診断
 
@@ -12,6 +12,19 @@
 `diagnostic/render.rs` は CLI と Web のテキスト表示で位置、根拠、修正案を同じ順に示す。ソースの範囲は UTF-8 のバイト位置、テキストの行と桁は 1 から数えた行番号と文字位置、下線は表示幅で扱う。表示幅には [UnicodeWidthStr::width](https://docs.rs/unicode-width/0.2.2/unicode_width/trait.UnicodeWidthStr.html#tymethod.width) を使う。構造化された診断の位置は各クライアントの規約に従う。
 
 [詳細なラベルと修正案を分ける Rust の指針](https://rustc-dev-guide.rust-lang.org/diagnostics.html)、[関連する型の違いを示す Elm の例](https://elm-lang.org/news/compiler-errors-for-humans)、[誤りがあっても他の箇所の検査を続ける Gleam の例](https://gleam.run/news/gleam-version-1/) を参考にした。NEPL では一つの候補選択の失敗が外側の関数とパイプの両方に伝わるため、同じ失敗に依存する式を識別して重複する診断を抑える。
+
+### オーバーロードの引数と修正箇所
+
+[候補選択](../../nepl-core/src/typecheck/overload_selection.rs)で全候補を除外した場合、期待される戻り値型に適合し、先頭から最も多くの引数が一致した定義を調べる。例えば `x` の型を `u8`、`y` の型を `i32` とすると、式 `add x y` の診断は次のように変わる。
+
+| 期待される戻り値型 | 不一致の位置 | 根拠 |
+|---|---|---|
+| `i32` | 第 1 引数 `x` | `i32` を返す定義は両引数に `i32` を要求する。 |
+| 指定なし | 第 2 引数 `y` | 第 1 引数を受理する定義は第 2 引数にも `u8` を要求する。 |
+
+[診断](../../nepl-core/src/typecheck/overload_diagnostic/argument.rs)は不一致の引数を指し、関連箇所に型の根拠と定義位置を示す。複数の引数型が可能な場合は候補を列挙する。表示上限の 4 定義を超えた場合や、型変数が未解決の場合は、受理する型の断定を避ける。文字リテラルが `u8` の範囲を超える場合は、そのコードポイントと許容範囲を示す。[宣言順、引数の順序、パイプの検査](../../nepl-core/tests/overload/diagnostic.rs)では、診断コードと対象の式を確認する。
+
+[Web エディタ](../../web/src/editor-core/language-analysis.ts)は原文の診断、関連箇所、補足説明、修正案を保持する。別ファイルの宣言にはファイル名と行・桁を付す。編集中のファイルで関連箇所の内容が変わった場合は、再解析までその診断を保留する。[Chrome の検査](../../web/test_playground.cts)で対象の式とポップアップの表示を照合する。
 
 ## 目的
 
