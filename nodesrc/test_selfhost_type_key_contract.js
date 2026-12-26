@@ -52,6 +52,7 @@ assert.deepEqual(
     enumVariants(key, "SelfhostCanonicalTypeKeyProjectErrorKind"),
     [
         "MissingTypeRecord",
+        "InferenceVariableUnresolved",
         "MissingTypeArgument",
         "MissingFunctionArgument",
         "InvalidAppliedArgumentRange",
@@ -98,6 +99,11 @@ for (const variant of ["Primitive", "Named", "Parameter", "Applied", "Function"]
         `canonical projection must handle ${variant} type records`,
     );
 }
+assert.match(
+    projectNode,
+    /^\s*SelfhostTypeRecord::InferenceVariable\s+\w+:\s*selfhost_canonical_type_key_project_fail key_arena SelfhostCanonicalTypeKeyProjectErrorKind::InferenceVariableUnresolved type_id\s*$/m,
+    "an unresolved inference variable must fail projection at the source type id",
+);
 assert.match(projectNode, /\bselfhost_canonical_type_key_push_node\b/, "projection must push canonical key nodes through the arena helper");
 assert.match(projectNode, /\bSelfhostCanonicalTypeKeyNode::Parameter\b/, "projection must emit canonical parameter key nodes instead of failing closed");
 
@@ -105,25 +111,23 @@ const equalityBlock = topLevelBlock(key, "fn", "selfhost_canonical_type_key_equa
 assert.doesNotMatch(equalityBlock, /\bselfhost_type_id_eq\b/, "canonical key equality must not use arena-local TypeId equality");
 const nodeEqualityBlock = topLevelBlock(key, "fn", "selfhost_canonical_type_key_nodes_equal");
 assert.match(nodeEqualityBlock, /\bSelfhostCanonicalTypeKeyNode::Parameter\b[\s\S]*\bselfhost_type_parameter_binding_eq\b/, "canonical key equality must compare parameter keys by binder identity");
+const projectApplied = topLevelBlock(key, "fn", "selfhost_canonical_type_key_project_applied");
+const projectFunction = topLevelBlock(key, "fn", "selfhost_canonical_type_key_project_function");
+const projectArgs = topLevelBlock(key, "fn", "selfhost_canonical_type_key_project_args_loop");
 assert.match(
-    key,
-    /\bselfhost_canonical_type_key_project_applied\b[\s\S]*selfhost_applied_type_arg_range_is_valid/,
-    "applied projection must validate its source argument range",
+    projectApplied,
+    /selfhost_applied_type_arg_range_is_valid[\s\S]*selfhost_type_arena_type_arg_len[\s\S]*selfhost_canonical_type_key_project_args_loop[^\n]*@selfhost_type_arena_applied_arg SelfhostCanonicalTypeKeyProjectErrorKind::MissingTypeArgument/,
+    "applied projection must validate the range and read the applied type arguments",
 );
 assert.match(
-    key,
-    /\bselfhost_canonical_type_key_project_function\b[\s\S]*selfhost_function_type_arg_range_is_valid/,
-    "function projection must validate its source argument range",
+    projectFunction,
+    /selfhost_function_type_arg_range_is_valid[\s\S]*selfhost_type_arena_function_arg_len[\s\S]*selfhost_canonical_type_key_project_args_loop[^\n]*@selfhost_type_arena_function_arg SelfhostCanonicalTypeKeyProjectErrorKind::MissingFunctionArgument/,
+    "function projection must validate the range and read the function arguments",
 );
 assert.match(
-    key,
-    /\bselfhost_canonical_type_key_project_type_args_loop\b[\s\S]*selfhost_type_arena_applied_arg\b[\s\S]*selfhost_canonical_type_key_project_node/,
-    "applied projection must recursively project each type argument once",
-);
-assert.match(
-    key,
-    /\bselfhost_canonical_type_key_project_function_args_loop\b[\s\S]*selfhost_type_arena_function_arg\b[\s\S]*selfhost_canonical_type_key_project_node/,
-    "function projection must recursively project each function argument once",
+    projectArgs,
+    /read_arg types type_id idx[\s\S]*selfhost_canonical_type_key_project_node types key_arena arg_type_id[\s\S]*selfhost_canonical_type_key_store_arg next_arena arg_key_id args idx/,
+    "projection must recursively project each argument and store its root in the parent's argument range",
 );
 assert.match(
     key,
@@ -142,7 +146,7 @@ assert.match(
 );
 assert.match(
     key,
-    /fn selfhost_canonical_type_key_copy_args_loop[\s\S]*selfhost_canonical_type_key_arena_arg source_arena source_args idx[\s\S]*selfhost_canonical_type_key_copy_node_result source_arena target_arena source_arg[\s\S]*selfhost_canonical_type_key_copy_push_arg_id next_arena copied_arg[\s\S]*MissingSourceArgument/,
+    /fn selfhost_canonical_type_key_copy_args_loop[\s\S]*selfhost_canonical_type_key_arena_arg source_arena source_args idx[\s\S]*selfhost_canonical_type_key_copy_node_result source_arena target_arena source_arg[\s\S]*selfhost_canonical_type_key_store_arg next_arena copied_arg target_args idx[\s\S]*MissingSourceArgument/,
     "canonical key copy must rebuild argument edges through copied target key ids and reject missing source arguments",
 );
 assert.match(
