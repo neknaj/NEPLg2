@@ -244,7 +244,7 @@ impl PendingVariantOwnerEffects {
             snapshot_return_availability(matching_returns, engine, owners, raw_aliases);
         let mut applied_targets = BTreeMap::<AppliedOwnerSourceKey, Vec<Place>>::new();
         for (index, entry) in matching_returns.iter().enumerate() {
-            if should_skip_unavailable_alternative(matching_returns, &available, index) {
+            if should_skip_return_alternative(matching_returns, &available, index) {
                 continue;
             }
             let target = summary_projection_place(result, &entry.target_suffix, entry.target_ty);
@@ -636,7 +636,7 @@ impl PendingVariantOwnerEffects {
         let available =
             snapshot_return_availability(&matching_returns, engine, owners, raw_aliases);
         for (index, entry) in matching_returns.iter().enumerate() {
-            if should_skip_unavailable_alternative(&matching_returns, &available, index) {
+            if should_skip_return_alternative(&matching_returns, &available, index) {
                 continue;
             }
             if let Some(source) = apply_pending_variant_owner_return(
@@ -767,6 +767,7 @@ impl PendingVariantOwnerEffects {
                                     ),
                                 },
                             },
+                            parameter_storage_sources,
                         );
                         continue;
                     }
@@ -808,6 +809,7 @@ impl PendingVariantOwnerEffects {
                                     source: parameter_source,
                                 },
                             },
+                            parameter_storage_sources,
                         );
                     }
                 }
@@ -830,6 +832,7 @@ impl PendingVariantOwnerEffects {
                                 ),
                             },
                         },
+                        parameter_storage_sources,
                     );
                 }
                 PendingVariantOwnerReturnSource::UnknownSource { extent } => {
@@ -851,6 +854,7 @@ impl PendingVariantOwnerEffects {
                                 ),
                             },
                         },
+                        parameter_storage_sources,
                     );
                 }
                 PendingVariantOwnerReturnSource::Maybe => {
@@ -863,6 +867,7 @@ impl PendingVariantOwnerEffects {
                             source_condition: entry.source_condition.clone(),
                             owner: OwnerProjectionReturnOwner::Maybe,
                         },
+                        parameter_storage_sources,
                     );
                 }
             }
@@ -1061,7 +1066,7 @@ fn snapshot_return_availability(
     owners: &OwnerTable,
     raw_aliases: &RawCellAddressAliases,
 ) -> Vec<PendingReturnAvailability> {
-    returns
+    let mut availability: Vec<_> = returns
         .iter()
         .map(|entry| {
             let source = pending_return_source(entry, raw_aliases);
@@ -1076,15 +1081,53 @@ fn snapshot_return_availability(
                 source,
                 source_identity,
                 transferable,
+                ambiguous: false,
             }
         })
-        .collect()
+        .collect();
+    if returns.len() > 1 {
+        mark_ambiguous_return_sources(returns, &mut availability);
+    }
+    availability
+}
+
+/// 同じバリアントの同じ位置へ複数の引数が到達しても、実際に返す値は一つだけである。
+/// 同一領域または排他的な経路と証明できない場合、各引数の解放義務を元の場所に残す。
+fn mark_ambiguous_return_sources(
+    returns: &[PendingVariantOwnerReturn],
+    availability: &mut [PendingReturnAvailability],
+) {
+    let mut by_target = BTreeMap::new();
+    for (index, entry) in returns.iter().enumerate() {
+        if availability[index].source.is_none() {
+            continue;
+        }
+        let target = (
+            &entry.result,
+            &entry.variant,
+            &entry.target_suffix,
+            entry.target_ty,
+        );
+        let previous: &mut Vec<usize> = by_target.entry(target).or_default();
+        for &earlier in previous.iter() {
+            let left = &availability[earlier];
+            let right = &availability[index];
+            if left.source_identity != right.source_identity
+                && !places_are_mutually_exclusive(left.source.as_ref(), right.source.as_ref())
+            {
+                availability[earlier].ambiguous = true;
+                availability[index].ambiguous = true;
+            }
+        }
+        previous.push(index);
+    }
 }
 
 struct PendingReturnAvailability {
     source: Option<Place>,
     source_identity: Option<AppliedOwnerSourceKey>,
     transferable: bool,
+    ambiguous: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -1157,7 +1200,7 @@ fn owner_source_state_key(state: OwnerState) -> Option<OwnerSourceStateKey> {
     }
 }
 
-fn should_skip_unavailable_alternative(
+fn should_skip_return_alternative(
     returns: &[PendingVariantOwnerReturn],
     available: &[PendingReturnAvailability],
     index: usize,
@@ -1165,6 +1208,9 @@ fn should_skip_unavailable_alternative(
     let Some(entry_availability) = available.get(index) else {
         return false;
     };
+    if entry_availability.ambiguous {
+        return true;
+    }
     if entry_availability.transferable {
         return false;
     }
@@ -1351,6 +1397,7 @@ mod alternative_tests {
             source: Some(source.clone()),
             source_identity: Some(AppliedOwnerSourceKey::Place(source)),
             transferable,
+            ambiguous: false,
         }
     }
 
@@ -1506,22 +1553,22 @@ mod alternative_tests {
         let a = pending("A");
         let b = pending("B");
         let returns = vec![a.clone(), b.clone()];
-        assert!(!should_skip_unavailable_alternative(
+        assert!(!should_skip_return_alternative(
             &returns,
             &[availability("A", false), availability("B", false)],
             0
         ));
-        assert!(should_skip_unavailable_alternative(
+        assert!(should_skip_return_alternative(
             &returns,
             &[availability("A", false), availability("B", true)],
             0
         ));
-        assert!(!should_skip_unavailable_alternative(
+        assert!(!should_skip_return_alternative(
             &returns,
             &[availability("A", true), availability("B", false)],
             0
         ));
-        assert!(should_skip_unavailable_alternative(
+        assert!(should_skip_return_alternative(
             &returns,
             &[availability("A", true), availability("B", false)],
             1

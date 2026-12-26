@@ -80,82 +80,36 @@ pub(super) fn push_unique_variant_consumed_source(
     }
 }
 
+/// 数値の候補は、呼び出し側で実際の所有者が確定するまで個別に保持する。
+pub(super) fn distinct_return_only_sources(
+    left: &OwnerVariantProjectionReturn,
+    right: &OwnerVariantProjectionReturn,
+    parameters: &[OwnerParameterStorageSource],
+) -> bool {
+    use super::summary::OwnerProjectionReturnOwner::Parameter;
+    let (Parameter { source: a, .. }, Parameter { source: b, .. }) = (&left.owner, &right.owner)
+    else {
+        return false;
+    };
+    a != b
+        && [a, b].iter().all(|source| {
+            parameters
+                .iter()
+                .any(|p| p.return_only && &p.source == *source)
+        })
+}
+
 pub(super) fn push_unique_variant_projection_return(
     out: &mut Vec<OwnerVariantProjectionReturn>,
     entry: OwnerVariantProjectionReturn,
+    parameter_storage_sources: &[OwnerParameterStorageSource],
 ) {
-    if out.iter().any(|existing| {
-        existing.variant == entry.variant
-            && existing.suffix == entry.suffix
-            && existing.ty == entry.ty
-            && existing.source_condition == entry.source_condition
-            && existing.owner == entry.owner
-    }) {
-        return;
-    }
-    let Some(existing) = out.iter_mut().find(|existing| {
-        existing.variant == entry.variant
-            && existing.suffix == entry.suffix
-            && existing.ty == entry.ty
-            && !return_conditions_are_mutually_exclusive(
-                existing.source_condition.as_ref(),
-                entry.source_condition.as_ref(),
-            )
-    }) else {
-        out.push(entry);
-        return;
-    };
-    if existing.source_condition != entry.source_condition {
-        existing.source_condition = None;
-    }
-    let entry_owner_extent = projection_return_owner_extent(&entry.owner);
-    match (&mut existing.owner, entry.owner) {
-        (
-            super::summary::OwnerProjectionReturnOwner::Parameter {
-                source: existing_source,
-                returned_extent,
-            },
-            super::summary::OwnerProjectionReturnOwner::Parameter {
-                source,
-                returned_extent: next_extent,
-            },
-        ) if existing_source == &source => {
-            *returned_extent = super::owner_extent::merge_owner_extent_summaries(
-                returned_extent.clone(),
-                next_extent,
-            );
-        }
-        (
-            super::summary::OwnerProjectionReturnOwner::Fresh { extent },
-            super::summary::OwnerProjectionReturnOwner::Fresh {
-                extent: next_extent,
-            },
-        ) => {
-            *extent =
-                super::owner_extent::merge_owner_extent_summaries(extent.clone(), next_extent);
-        }
-        (
-            super::summary::OwnerProjectionReturnOwner::UnknownSource { extent },
-            super::summary::OwnerProjectionReturnOwner::UnknownSource {
-                extent: next_extent,
-            },
-        ) => {
-            *extent =
-                super::owner_extent::merge_owner_extent_summaries(extent.clone(), next_extent);
-        }
-        (super::summary::OwnerProjectionReturnOwner::Maybe, _) => {}
-        (_, super::summary::OwnerProjectionReturnOwner::Maybe) => {
-            existing.owner = super::summary::OwnerProjectionReturnOwner::Maybe;
-        }
-        _ => {
-            existing.owner = super::summary::OwnerProjectionReturnOwner::UnknownSource {
-                extent: super::owner_extent::merge_owner_extent_summaries(
-                    projection_return_owner_extent(&existing.owner),
-                    entry_owner_extent,
-                ),
-            };
-        }
-    }
+    super::owner_summary_variant_return::push_unique_variant_projection_return(
+        out,
+        entry,
+        parameter_storage_sources,
+        &mut Vec::new(),
+    );
 }
 
 pub(super) fn return_conditions_are_mutually_exclusive(
@@ -216,21 +170,6 @@ pub(super) fn source_condition_for_projection_source(
         suffix: source.suffix[..=end].to_vec(),
         ty: source.ty,
     })
-}
-
-fn projection_return_owner_extent(
-    owner: &super::summary::OwnerProjectionReturnOwner,
-) -> super::summary::OwnerExtentSummary {
-    match owner {
-        super::summary::OwnerProjectionReturnOwner::Parameter {
-            returned_extent, ..
-        } => returned_extent.clone(),
-        super::summary::OwnerProjectionReturnOwner::Fresh { extent }
-        | super::summary::OwnerProjectionReturnOwner::UnknownSource { extent } => extent.clone(),
-        super::summary::OwnerProjectionReturnOwner::Maybe => {
-            super::summary::OwnerExtentSummary::Unknown
-        }
-    }
 }
 
 #[cfg(test)]
@@ -318,6 +257,7 @@ mod tests {
                         source_condition,
                         owner,
                     },
+                    &[],
                 );
             }
             assert_eq!(returns.len(), 2, "{returns:#?}");

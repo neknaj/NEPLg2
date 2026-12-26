@@ -335,3 +335,67 @@ fn nested_return_requires_cleanup_for_both_outer_variants() {
         );
     }
 }
+
+/// 戻り値の候補である整数と、実際の割り当てに由来する所有者を分けて検査する。
+fn alternative_owners(
+    first: &str,
+    second: &str,
+    on_some: &str,
+    on_none: &str,
+) -> ResourceOwnerCheckReport {
+    let source = format!(
+        r#"#target core
+#entry main
+#no_prelude
+#import "core/math" as *
+#import "core/option" as *
+#import "core/mem/allocator" as *
+
+fn select %fn i32 fn i32 Option i32 \x\y:
+    if gt x y some x some y
+
+fn main %fn void i32 \void:
+    let a %i32 {first}
+    let b %i32 {second}
+    match select a b:
+        Option::Some value:
+            {on_some}
+        Option::None:
+            {on_none}
+    0
+"#
+    );
+    let (module, types) = monomorphize_resource_source(&source);
+    check_resource_owner_obligations(&lower_hir_module(&module, &types), &types)
+}
+
+#[test]
+fn integer_candidates_in_a_shared_payload_do_not_create_owners() {
+    let report = alternative_owners("1", "3", "let _ value", "unit");
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    let report = alternative_owners("alloc_raw 8", "a", "dealloc_raw value 8", "dealloc_raw a 8");
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+}
+
+#[test]
+fn selecting_between_addresses_does_not_release_either_of_them() {
+    let both = "dealloc_raw a 8\n            dealloc_raw b 8";
+    for (a, b, on_none) in [
+        ("alloc_raw 8", "alloc_raw 8", both),
+        ("alloc_raw 8", "99", "dealloc_raw a 8"),
+        ("99", "alloc_raw 8", "dealloc_raw b 8"),
+    ] {
+        let report = alternative_owners(a, b, "dealloc_raw value 8", on_none);
+        assert!(
+            report.diagnostics.iter().any(|d| matches!(
+                d,
+                ResourceOwnerDiagnostic::OwnerLeaked { .. }
+                    | ResourceOwnerDiagnostic::OwnerMaybeLeaked { .. }
+            )),
+            "{a} {b}: {:#?}",
+            report.diagnostics
+        );
+    }
+    let report = alternative_owners("alloc_raw 8", "alloc_raw 8", both, both);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+}

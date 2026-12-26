@@ -64,6 +64,7 @@ pub(super) fn record_variant_projection_returns(
                         source,
                     },
                 },
+                parameter_storage_sources,
                 &mut ambiguous_parameter_sources,
             );
         }
@@ -86,6 +87,7 @@ pub(super) fn record_variant_projection_returns(
                         source: source.clone(),
                     },
                 },
+                parameter_storage_sources,
                 &mut ambiguous_parameter_sources,
             );
         }
@@ -101,6 +103,7 @@ pub(super) fn record_variant_projection_returns(
                         extent: projection.returns_fresh_owner_extent.clone(),
                     },
                 },
+                parameter_storage_sources,
                 &mut ambiguous_parameter_sources,
             );
         }
@@ -114,6 +117,7 @@ pub(super) fn record_variant_projection_returns(
                     source_condition: None,
                     owner: OwnerProjectionReturnOwner::Maybe,
                 },
+                parameter_storage_sources,
                 &mut ambiguous_parameter_sources,
             );
         }
@@ -152,15 +156,17 @@ fn root_parameter_source(
         .map(|entry| entry.source.clone())
 }
 
-fn push_unique_variant_projection_return(
+pub(super) fn push_unique_variant_projection_return(
     out: &mut Vec<OwnerVariantProjectionReturn>,
     entry: OwnerVariantProjectionReturn,
+    parameter_storage_sources: &[OwnerParameterStorageSource],
     ambiguous_parameter_sources: &mut Vec<OwnerProjectionSource>,
 ) {
     if out.iter().any(|existing| {
         existing.variant == entry.variant
             && existing.suffix == entry.suffix
             && existing.ty == entry.ty
+            && existing.source_condition == entry.source_condition
             && existing.owner == entry.owner
     }) {
         return;
@@ -169,6 +175,9 @@ fn push_unique_variant_projection_return(
         existing.variant == entry.variant
             && existing.suffix == entry.suffix
             && existing.ty == entry.ty
+            && !super::owner_variant_utils::distinct_return_only_sources(
+                existing, &entry, parameter_storage_sources,
+            )
             && !super::owner_variant_utils::return_conditions_are_mutually_exclusive(
                 existing.source_condition.as_ref(),
                 entry.source_condition.as_ref(),
