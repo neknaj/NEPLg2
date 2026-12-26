@@ -12,7 +12,7 @@ use super::{BlockChecker, StackEntry};
 impl<'a> BlockChecker<'a> {
     /// 前置記法の引数は、まだ適用していない最も内側の呼び出しに属する。
     /// その呼び出しの引数がそろうまで、外側からは式全体が一つの引数に見える。
-    fn pending_consumer(
+    pub(super) fn pending_consumer(
         &mut self,
         stack: &[StackEntry],
         inner_pos: usize,

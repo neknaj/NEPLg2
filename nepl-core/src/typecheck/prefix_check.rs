@@ -714,6 +714,9 @@ impl<'a> BlockChecker<'a> {
                     expected
                         .filter(|e| e.base_depth() == stack.len())
                         .map(|e| e.target())
+                        .or_else(|| self.following_argument_expectation(
+                            stack, stack.len(), base_depth, expected, &expr.items[idx + 1..],
+                        ))
                         .or_else(|| self.infer_expected_from_outer_consumer(
                             stack, stack.len(), base_depth, 0, expected,
                         ))
@@ -1804,7 +1807,7 @@ impl<'a> BlockChecker<'a> {
             }
 
             let has_more_items = idx + 1 < expr.items.len();
-            let more_arguments = has_more_items && !next_is_pipe;
+            let following = if next_is_pipe { &[][..] } else { &expr.items[idx + 1..] };
             let delay_overloaded_nullary = pipe_pending.is_none()
                 && stack.len() == base_depth + 1
                 && stack
@@ -1856,7 +1859,7 @@ impl<'a> BlockChecker<'a> {
                     &mut open_calls,
                     pending_base.unwrap_or(0),
                     reduction_expected,
-                    more_arguments,
+                    following,
                 );
                 // std::eprintln!("  Stack after reduce: {:?}", stack.iter().map(|e| self.ctx.type_to_string(e.ty)).collect::<Vec<_>>());
 
@@ -1873,7 +1876,7 @@ impl<'a> BlockChecker<'a> {
                         &mut open_calls,
                         0,
                         reduction_expected,
-                        more_arguments,
+                        following,
                     );
                 }
             }

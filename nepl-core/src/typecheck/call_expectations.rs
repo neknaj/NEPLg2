@@ -4,16 +4,19 @@
 //! producer of `Result (Vec .) .`. Only facts shared by the viable candidates
 //! are passed upstream. Normal overload selection still checks each call.
 
+mod argument_shape;
+
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::ast::{Literal, PrefixItem, Symbol};
+use crate::ast::{PrefixItem, Symbol};
 use crate::types::{TypeId, TypeKind};
 
 use super::env::{Binding, BindingKind};
 use super::model::EntryOrigin;
 use super::overload_candidate::CandidateTraitFailure;
+use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
 
 /// 引数の期待型を求める間も、宣言された制約と呼び出し側の型引数を保持する。
@@ -22,6 +25,13 @@ use super::{BlockChecker, StackEntry};
 pub(super) enum CallSignature<'a> {
     Declared(&'a Binding, &'a [TypeId]),
     Value(TypeId),
+}
+
+fn earlier_argument_types(args: &[StackEntry]) -> impl Iterator<Item = (usize, TypeId)> + '_ {
+    args.iter()
+        .enumerate()
+        .filter(|(_, arg)| !matches!(arg.origin, EntryOrigin::CharLiteral))
+        .map(|(i, arg)| (i, arg.ty))
 }
 
 impl BlockChecker<'_> {
@@ -70,40 +80,88 @@ impl BlockChecker<'_> {
                 .map(|binding| CallSignature::Declared(binding, &[]))
                 .collect()
         };
-        // An expression of unknown extent may consume the following items.
-        // Only use arguments whose positions are unambiguous at this point.
         let mut known = Vec::new();
-        let mut arity = Some(args.len() + 1);
-        for (idx, arg) in args.iter().enumerate() {
-            let ty = match arg {
-                PrefixItem::Literal(Literal::Int(_), _) => self.ctx.i32(),
-                PrefixItem::Literal(Literal::Float(_), _) => self.ctx.f32(),
-                PrefixItem::Literal(Literal::Bool(_), _) => self.ctx.bool(),
-                PrefixItem::Literal(Literal::Str(_), _) => self.ctx.str(),
-                PrefixItem::Literal(Literal::Unit, _) => self.ctx.unit(),
-                PrefixItem::Literal(Literal::Char(_), _) => continue,
-                PrefixItem::Symbol(Symbol::Ident(name, _, false)) => {
-                    let Some(value) = self.lookup_unqualified_value_for_read(name, false) else {
-                        arity = None;
-                        break;
-                    };
-                    if matches!(
-                        self.ctx.get(self.ctx.resolve_id(value.ty)),
-                        TypeKind::Function { .. }
-                    ) {
-                        arity = None;
-                        break;
-                    }
-                    value.ty
-                }
-                _ => {
-                    arity = None;
-                    break;
-                }
-            };
-            known.push((idx + 1, ty));
-        }
+        let mut rest = args;
+        let arity =
+            self.collect_argument_types(&mut rest, 1..args.len() + 1, &signatures, &mut known);
         self.project_argument_type(&signatures, 0, expected, &known, arity)
+    }
+
+    /// `f (g x) y` と `f g x y` で、同じ呼び出しに属する y の型から g の
+    /// 結果型を求める。各段の候補が引数の個数で一致するときだけ外側に進む。
+    pub(super) fn following_argument_expectation(
+        &mut self,
+        stack: &[StackEntry],
+        inner_pos: usize,
+        min_func_pos: usize,
+        expected: Option<TypeExpectation>,
+        mut following: &[PrefixItem],
+    ) -> Option<TypeId> {
+        if following.is_empty() || matches!(following[0], PrefixItem::Pipe(_)) {
+            return None;
+        }
+        let base = expected.map_or(min_func_pos, |e| min_func_pos.max(e.base_depth()));
+        let mut end = inner_pos;
+        let mut calls = Vec::new();
+        let mut known = Vec::new();
+        // 内側の呼び出しから順に、後続の各引数がどの呼び出しに属するかを求める。
+        while let Some(pos) = self.pending_consumer(stack, end, base) {
+            let entry = &stack[pos];
+            let TypeKind::Function { params, .. } = self.ctx.get_ref(self.ctx.resolve_id(entry.ty))
+            else {
+                break;
+            };
+            let first = end - pos;
+            if entry.assign.is_some()
+                || first > params.len()
+                || (!entry.type_args.is_empty() && entry.call_candidates().is_empty())
+                || entry.call_candidates().iter().any(
+                    |b| !matches!(b.kind, BindingKind::Func { arity, .. } if arity == params.len()),
+                )
+            {
+                break;
+            }
+            let arity = params.len();
+            calls.push((pos, end, known.len()));
+            if first < arity
+                && self.collect_argument_types(
+                    &mut following,
+                    first..arity,
+                    &entry.call_signatures(),
+                    &mut known,
+                ) != Some(arity)
+            {
+                break;
+            }
+            end = pos;
+            if following.is_empty() && expected.is_none() {
+                break;
+            }
+        }
+        if known.is_empty() {
+            return None;
+        }
+        // 結果の期待型は外側から内側へ伝える。各段ではその呼び出しの引数だけを使う。
+        let mut result = expected
+            .filter(|e| {
+                calls
+                    .last()
+                    .is_some_and(|&(pos, _, _)| pos == e.base_depth())
+            })
+            .map(|e| e.target());
+        for (pos, end, start) in calls.into_iter().rev() {
+            let earlier = &stack[pos + 1..end];
+            known.extend(earlier_argument_types(earlier));
+            result = self.project_argument_type(
+                &stack[pos].call_signatures(),
+                earlier.len(),
+                result,
+                &known[start..],
+                None,
+            );
+            known.truncate(start);
+        }
+        result
     }
 
     /// In `f g h x` each open call consumes the value produced by the
@@ -142,12 +200,7 @@ impl BlockChecker<'_> {
         expected: Option<TypeId>,
     ) -> Option<TypeId> {
         let signatures = entry.call_signatures();
-        let known = previous
-            .iter()
-            .enumerate()
-            .filter(|(_, arg)| !matches!(arg.origin, EntryOrigin::CharLiteral))
-            .map(|(i, arg)| (i, arg.ty))
-            .collect::<Vec<_>>();
+        let known = earlier_argument_types(previous).collect::<Vec<_>>();
         self.project_argument_type(&signatures, previous.len(), expected, &known, None)
     }
 
@@ -155,6 +208,18 @@ impl BlockChecker<'_> {
         &mut self,
         signatures: &[CallSignature<'_>],
         index: usize,
+        expected: Option<TypeId>,
+        known: &[(usize, TypeId)],
+        arity: Option<usize>,
+    ) -> Option<TypeId> {
+        self.project_call_type(signatures, Some(index), expected, known, arity)
+    }
+
+    /// index があるときは仮引数、ないときは結果の型を候補間で照合する。
+    fn project_call_type(
+        &mut self,
+        signatures: &[CallSignature<'_>],
+        index: Option<usize>,
         expected: Option<TypeId>,
         known: &[(usize, TypeId)],
         arity: Option<usize>,
@@ -180,7 +245,9 @@ impl BlockChecker<'_> {
                 self.ctx.rollback(checkpoint);
                 continue;
             };
-            if index >= params.len() || arity.is_some_and(|arity| params.len() != arity) {
+            if index.is_some_and(|i| i >= params.len())
+                || arity.is_some_and(|arity| params.len() != arity)
+            {
                 self.ctx.rollback(checkpoint);
                 continue;
             }
@@ -213,7 +280,7 @@ impl BlockChecker<'_> {
                 self.ctx.rollback(checkpoint);
                 continue;
             }
-            let input = self.ctx.resolve_id(params[index]);
+            let input = self.ctx.resolve_id(index.map_or(result, |i| params[i]));
             self.ctx.commit(checkpoint);
             common = Some(match common {
                 None => input,

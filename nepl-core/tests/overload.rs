@@ -9,6 +9,8 @@ mod diagnostic;
 mod function_values;
 #[path = "overload/grouped_arguments.rs"]
 mod grouped_arguments;
+#[path = "overload/following_arguments.rs"]
+mod following_arguments;
 #[path = "overload/pipe_chain.rs"]
 mod pipe_chain;
 #[path = "overload/trait_arguments.rs"]

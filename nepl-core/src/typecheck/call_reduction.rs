@@ -3,7 +3,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::ast::{Ident, MatchPattern};
+use crate::ast::{Ident, MatchPattern, PrefixItem};
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirExpr, HirExprKind};
 use crate::span::Span;
@@ -145,7 +145,7 @@ impl<'a> BlockChecker<'a> {
         open_calls: &mut Vec<usize>,
         min_func_pos: usize,
         expected: Option<TypeExpectation>,
-        more_arguments: bool,
+        following: &[PrefixItem],
     ) {
         let label = if min_func_pos == 0 {
             "reduce_calls"
@@ -176,7 +176,9 @@ impl<'a> BlockChecker<'a> {
             }
 
             // 内側の呼び出しを一つの値に簡約するたびに、外側の引数の個数を数え直す。
-            if more_arguments && self.unresolved_overloaded_entry_has_larger_arity(stack, func_pos) {
+            if !following.is_empty()
+                && self.unresolved_overloaded_entry_has_larger_arity(stack, func_pos)
+            {
                 break;
             }
             let chosen_callable = self.choose_callable_type_by_available_arity(
@@ -222,14 +224,26 @@ impl<'a> BlockChecker<'a> {
             let expected_ret = expected.and_then(|expectation| {
                 expectation.call_result_expectation_after_args(stack.len(), args_to_take)
             });
-            let outer_expected = self
-                .infer_expected_from_outer_consumer(
-                    stack,
-                    func_pos,
-                    min_func_pos,
-                    args_to_take,
-                    expected,
+            let from_following = if expected_ret.is_none()
+                && !following.is_empty()
+                && stack.len() == func_pos + 1 + args_to_take
+                && (self.is_unresolved_overloaded_callable_entry(&stack[func_pos])
+                    || super::hir_finalize::type_contains_unbound_var_outside(
+                        self.ctx, result, &[],
+                    ))
+            {
+                self.following_argument_expectation(
+                    stack, func_pos, min_func_pos, expected, following,
                 )
+            } else {
+                None
+            };
+            let outer_expected = from_following
+                .or_else(|| {
+                    self.infer_expected_from_outer_consumer(
+                        stack, func_pos, min_func_pos, args_to_take, expected,
+                    )
+                })
                 .map(|target| TypeExpectation::outer_consumer_argument(target, 0));
             let expected_ret = expected_ret.or(outer_expected);
 
@@ -308,7 +322,7 @@ impl<'a> BlockChecker<'a> {
         open_calls: &mut Vec<usize>,
         expected: Option<TypeExpectation>,
     ) {
-        self.reduce_calls_from(stack, open_calls, 0, expected, false);
+        self.reduce_calls_from(stack, open_calls, 0, expected, &[]);
     }
 
     pub(super) fn resolve_dotted_field_symbol(
@@ -379,7 +393,7 @@ impl<'a> BlockChecker<'a> {
             open_calls,
             min_func_pos,
             expected,
-            false,
+            &[],
         );
     }
 
