@@ -27,6 +27,7 @@ const safeRootReexports = [
     'builder',
     'slice',
     'split',
+    'number',
     'integer',
     'float',
     'concat',
@@ -108,6 +109,7 @@ for (const relPath of [
 for (const relPath of [
     'stdlib/alloc/string.nepl',
     'stdlib/alloc/string/builder.nepl',
+    'stdlib/alloc/string/number.nepl',
     'stdlib/alloc/string/integer.nepl',
     'stdlib/alloc/string/float.nepl',
 ]) {

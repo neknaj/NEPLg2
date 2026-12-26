@@ -1,14 +1,8 @@
 //: # string/integer/parse
-//: string から integer への変換
-//:
-//: [目的/もくてき]:
-//: - str を i32 / i64 / u128 / i128 として解析する API と範囲検査 helper をまとめます。
-//: - digit/radix 変換は common に委譲し、parse 側は符号処理、overflow 検査、縮小変換の責務に集中します。
-//:
-//: [注意/ちゅうい]:
-//: - 接頭辞 0x / 0b / 0o は扱いません。入力文字列本体だけを解析します。
-//: - 範囲外、無効 digit、空入力はいずれも Result::Err 1 を返します。
-//: - 現状の parse error payload は `i32` であり、typed enum error ではありません。typed enum error への整理は `ISS-20260606T054938514Z-STRING-INTEGER-PARSE-ERROR-KIND-COLLAPSED-I32-6E8B1A2C` で追跡します。
+//: `i32`、`i64`、`u128`、`i128` の[整数/せいすう]を十進、二進、八進、十六進の[文字列/もじれつ]から[解析/かいせき]する。
+//: `parse` は `NumberText` を `Result i32 IntegerParseError` に[変換/へんかん]する。不正な桁の[位置/いち]は元の[文字列/もじれつ]の UTF-8 バイト[位置/いち]である。
+//: `to_i32`、`to_i32_range`、`to_i32_radix` は互換性のため、[失敗/しっぱい]時に一律に `Result::Err 1` を[返/かえ]す。
+//: ほかの[整数/せいすう][型/かた]のエラー分類は `ISS-20260606T054938514Z-STRING-INTEGER-PARSE-ERROR-KIND-COLLAPSED-I32-6E8B1A2C` で扱う。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -54,36 +48,185 @@
 #import "core/cast" as *
 #import "core/char" as *
 #import "core/field" as *
-#import "core/option" as *
 #import "core/str" as *
-#import "alloc/string/byte_index" as *
 #import "./common" as *
+#import "../number" as *
 
-//: integer_parse_byte_or_invalid: 範囲外 byte access を整数 parser 内部 sentinel へ変換する
+//: [入力/にゅうりょく]のうち[指定/してい]した基数で使用できない 1 文字を示す。
+//: `[start, end)` は `NumberText.source` の[先頭/せんとう]を基準にした UTF-8 バイト[区間/くかん]である。
 //:
-//: [目的/もくてき]:
-//: - `checked_string_byte_at` の `Option` を、integer parser 内部の byte scanner が扱う `i32` byte 値へ変換します。
-//: - 範囲外は digit や sign と一致しない `-1` に畳み、上位 parser が `Result::Err 1` へ変換できるようにします。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let bad unwrap_err parse 10 (NumberText "前1雪" 3 7 false)
+//:     match bad:
+//:         IntegerParseError::InvalidDigit digit: sub digit.end digit.start
+//:         _: 0
+//: ```
+pub struct IntegerDigit:
+    radix %i32
+    start %i32
+    end %i32
+
+impl Clone for IntegerDigit:
+    fn clone %fn &IntegerDigit IntegerDigit \digit: *digit
+impl Copy for IntegerDigit:
+    fn copy_mark %fn IntegerDigit IntegerDigit \digit: digit
+
+//: [整数/せいすう][解析/かいせき]で最初に検出したエラーを表す。`InvalidRange` は添字の[範囲/はんい]、[順序/じゅんじょ]、UTF-8 の文字[境界/きょうかい]の誤りを含む。
+//: `EmptyInput` と `SignWithoutDigits` は、空の本体に負号が付くかで区別する。[区間/くかん]に符号 1 文字だけを渡した場合も `SignWithoutDigits` とする。
+//: `UnexpectedPrefix` は、本体に残った基数の接頭辞のうち桁として解釈できない文字を指す。
+//: `InvalidDigit` はほかの不正な文字を指す。正と負の桁あふれは別の種類とする。
 //:
-//: [契約/けいやく]:
-//: - `idx` が `s` の byte 範囲内なら、その byte 値を返します。
-//: - `idx` が範囲外なら `-1` を返します。
-//: - この helper は `str` owner を作らず、入力を借用して読むだけです。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let bad unwrap_err parse 10 (NumberText "2147483648" 0 10 false)
+//:     match bad:
+//:         IntegerParseError::PositiveOverflow: 1
+//:         _: 0
+//: ```
+pub enum IntegerParseError:
+    InvalidRadix %i32
+    InvalidRange
+    EmptyInput
+    SignWithoutDigits
+    UnexpectedPrefix %IntegerDigit
+    InvalidDigit %IntegerDigit
+    PositiveOverflow
+    NegativeOverflow
+
+impl Clone for IntegerParseError:
+    fn clone %fn &IntegerParseError IntegerParseError \error: *error
+impl Copy for IntegerParseError:
+    fn copy_mark %fn IntegerParseError IntegerParseError \error: error
+
+//: [先頭/せんとう]から `index` の直前までは ASCII の数字である。次の UTF-8 文字[境界/きょうかい]までを不正な 1 文字の[範囲/はんい]とする。
+//: `0b` の `b` が十六進の有効な桁となる場合など、[解析/かいせき]済みの桁を接頭辞と解釈しない。[計算量/けいさんりょう]は O(1) である。
+fn invalid_integer_digit %fn i32 fn NumberText fn i32 IntegerParseError \radix\digits\index:
+    let mut end add index 1
+    while and lt end digits.end (not is_char_boundary digits.source end):
+        do: set end add end 1
+    let digit IntegerDigit radix index end
+    let byte byte_at_or digits.source index -1
+    let sign or eq byte '-' eq byte '+'
+    if and sign eq (sub digits.end digits.start) 1:
+        then: IntegerParseError::SignWithoutDigits
+        else:
+            let leading_zero and eq index (add digits.start 1) eq (byte_at_or digits.source digits.start -1) '0'
+            let prefix or (or eq byte 'x' eq byte 'X') or (or eq byte 'o' eq byte 'O') (or eq byte 'b' eq byte 'B')
+            if and leading_zero prefix:
+                then: IntegerParseError::UnexpectedPrefix digit
+                else: IntegerParseError::InvalidDigit digit
+
+//: 基数と[区間/くかん]を[検査/けんさ]した後に各桁を[変換/へんかん]する。`byte_at_or` と `digit_or` は無効な[入力/にゅうりょく]に -1 を[返/かえ]す。
+//: i32 の下限を扱うため、[値/あたい]を常に 0 以下に保って累積する。乗算と減算の前に限界[値/あたい]を基数で割った商と余りに[照合/しょうごう]する。
+//: 絶対[値/あたい]が 2^31 となった場合は後続の桁も[検査/けんさ]し、最終[値/あたい]が正の場合に限り `PositiveOverflow` とする。
+fn parse_integer_digits %fn i32 fn NumberText Result i32 IntegerParseError \radix\digits:
+    let bound -2147483648
+    let quotient div_s bound radix
+    let remainder sub 0 (rem_s bound radix)
+    let mut i digits.start
+    let mut value 0
+    let mut invalid -1
+    let mut overflow false
+    while and lt i digits.end and lt invalid 0 (not overflow):
+        do:
+            let digit digit_or (byte_at_or digits.source i -1) -1
+            if and ge digit 0 lt digit radix:
+                then:
+                    if or gt value quotient and eq value quotient le digit remainder:
+                        then: set value sub (mul value radix) digit
+                        else: set overflow true
+                else: set invalid i
+            set i add i 1
+    if ge invalid 0:
+        then: Result::Err invalid_integer_digit radix digits invalid
+        else:
+            if digits.negative:
+                then:
+                    if overflow:
+                        then: Result::Err IntegerParseError::NegativeOverflow
+                        else: Result::Ok value
+                else:
+                    if or overflow eq value bound:
+                        then: Result::Err IntegerParseError::PositiveOverflow
+                        else: Result::Ok sub 0 value
+
+//: [指定/してい]した基数で[入力/にゅうりょく]の[区間/くかん]を[整数/せいすう]に[変換/へんかん]する。基数は 2、8、10、16 に限る。
+//: 符号は `digits.negative` で[指定/してい]し、[区間/くかん]から符号と基数の接頭辞を除く。基数、[区間/くかん]、各桁の順で[検査/けんさ]する。
+//: [失敗/しっぱい]時は `IntegerParseError` に原因と不正な桁の[位置/いち]を保持する。[計算量/けいさんりょう]は[区間/くかん]のバイト数に比例し、[追加/ついか][領域/りょういき]は一定である。
 //:
-//: [現状/げんじょう]:
-//: - `Option::None` の理由は保持せず、内部 sentinel `-1` に畳みます。
-//: - public API の error payload はこの sentinel ではなく、`to_i32` / `to_i128_radix` などの `Result::Err 1` です。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let number parse 16 (NumberText "-0x80000000" 3 11 true)
+//:     if eq (unwrap_ok number) -2147483648 1 0
+//: ```
+pub fn parse %fn i32 fn NumberText Result i32 IntegerParseError \radix\digits:
+    match validate_radix radix:
+        Result::Err _: Result::Err IntegerParseError::InvalidRadix radix
+        Result::Ok _:
+            let range and le digits.start digits.end and (is_char_boundary digits.source digits.start) (is_char_boundary digits.source digits.end)
+            if range:
+                then:
+                    if eq digits.start digits.end:
+                        then:
+                            if digits.negative:
+                                then: Result::Err IntegerParseError::SignWithoutDigits
+                                else: Result::Err IntegerParseError::EmptyInput
+                        else: parse_integer_digits radix digits
+                else: Result::Err IntegerParseError::InvalidRange
+
+//: [区間/くかん]で[指定/してい]した十進数を `i32` に[変換/へんかん]する。明示的に基数 10 を渡した場合と同じ `IntegerParseError` を[返/かえ]す。
 //:
-//: [注意/ちゅうい]:
-//: - sentinel を public contract として公開しないため、通常の利用者はこの helper を直接呼びません。
-//: - 無効 digit、空入力、範囲外 byte access の詳細分類は現状すべて `Result::Err 1` に畳まれます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 123
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let parsed %Result i32 IntegerParseError parse (NumberText "xy123" 2 5 false)
+//:     unwrap_ok parsed
+//: ```
+pub fn parse %fn NumberText Result i32 IntegerParseError \digits:
+    parse 10 digits
+
+//: 従来の `to_i32` 系の[戻/もど]り[値/ち]に合わせ、[解析/かいせき]時の[失敗/しっぱい]を `Result::Err 1` に[変換/へんかん]する。
+//: エラーの種類を[判定/はんてい]する場合は `parse` の[結果/けっか]を直接[照合/しょうごう]する。
+fn legacy_i32 %fn Result i32 IntegerParseError Result i32 i32 \result:
+    match result:
+        Result::Ok value: Result::Ok value
+        Result::Err _: Result::Err 1
+
+//: [文字列/もじれつ]またはその一部の[先頭/せんとう]に負号がある場合は、符号と数字の[区間/くかん]を分離する。[範囲/はんい]外の[入力/にゅうりょく]には空の[区間/くかん]を[指定/してい]して[解析/かいせき]時に拒否する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
-//: stdout: "test_report name=\"alloc_string_integer_parse_byte_or_invalid_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"clean decimal accepted\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"trailing invalid byte rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: stdout: "test_report name=\"alloc_string_integer_body_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"clean decimal accepted\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"trailing invalid byte rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
 //: ```neplg2
 //:| #entry main
 //:| #indent 4
@@ -111,140 +254,18 @@
 //:     let clean %Result i32 i32 to_i32 "12"
 //:     let trailing %Result i32 i32 to_i32 "12x"
 //:     let report:
-//:         test_report_new "alloc_string_integer_parse_byte_or_invalid_doc"
+//:         test_report_new "alloc_string_integer_body_doc"
 //:         |> test_report_push assert "clean decimal accepted" result_i32_eq clean 12
 //:         |> test_report_push assert "trailing invalid byte rejected" result_i32_err trailing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-fn integer_parse_byte_or_invalid %fn str fn i32 i32 \s\idx:
-    match checked_string_byte_at s idx:
-        Option::Some b:
-            b
-        Option::None:
-            -1
-
-//: decimal_digit_from_byte_or_invalid: ASCII 10 進 digit を i32 へ変換する
-//:
-//: [目的/もくてき]:
-//: - `to_i32` の 10 進専用 parser が、基数付き parser の `Result` 分岐を経由せず digit 判定できるようにします。
-//:
-//: [実装/じっそう]:
-//: - byte が `'0'` から `'9'` の範囲なら 0..9 を返します。
-//: - それ以外の byte は sentinel として -1 を返し、呼び出し側が `Result::Err` へ変換します。
-//:
-//: [注意/ちゅうい]:
-//: - この helper は 10 進専用です。2 / 8 / 16 進の digit 判定は `digit_from_char` を使います。
-fn decimal_digit_from_byte_or_invalid %fn i32 i32 \byte:
-    if:
-        and ge byte '0' le byte '9'
-        then:
-            sub byte '0'
+fn integer_body %fn str fn i32 fn i32 NumberText \source\start\end:
+    if or lt start 0 or le end start gt end len source:
+        then: NumberText source 0 0 false
         else:
-            -1
-
-//: i32_decimal_step_allowed: 次の 10 進 digit を i32 範囲内で追加できるか判定する
-//:
-//: [目的/もくてき]:
-//: - `acc * 10 + digit` または `acc * 10 - digit` が i32 の範囲外へ出る前に拒否します。
-//:
-//: [実装/じっそう]:
-//: - 正数は `2147483647` を上限にします。
-//: - 負数は負のまま累積し、`-2147483648` を正しく受理します。
-//:
-//: [注意/ちゅうい]:
-//: - `2147483648` は i32 正数として保持できないため、負数だけを負方向に累積する設計にしています。
-fn i32_decimal_step_allowed %fn i32 fn i32 fn bool bool \acc\digit\has_minus:
-    if:
-        has_minus
-        then:
-            if:
-                gt acc -214748364
-                then:
-                    true
-                else:
-                    and eq acc -214748364 le digit 8
-        else:
-            if:
-                lt acc 214748364
-                then:
-                    true
-                else:
-                    and eq acc 214748364 le digit 7
-
-//: parse_i32_decimal_digits_range: 10 進 i32 本体を byte 範囲から読む
-//:
-//: [目的/もくてき]:
-//: - 文字列全体を切り出さず、`s[start..end]` の digit だけを i32 として解析します。
-//: - scanner が token を範囲として保持できるようにし、slice allocation と UTF-8 boundary proof を不要にします。
-//:
-//: [実装/じっそう]:
-//: - `start` から `end` 未満まで ASCII digit を走査します。
-//: - 正数は正の accumulator、負数は負の accumulator へ直接累積します。
-//:
-//: [注意/ちゅうい]:
-//: - 少なくとも 1 digit が必要です。空範囲は `Result::Err 1` です。
-//: - 範囲外、逆順範囲、無効 digit、表現域外入力はいずれも `Result::Err 1` です。
-//: - この helper は 10 進専用であり、radix 付き API からは呼びません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(end - start)
-fn parse_i32_decimal_digits_range %fn str fn i32 fn i32 fn bool Result i32 i32 \s\start\end\has_minus:
-    let n %i32 len s;
-    let mut i %i32 start;
-    let mut acc %i32 0;
-    let mut digits_valid %i32 1;
-    if:
-        or lt start 0 or le end start lt n end
-        then:
-            set digits_valid 0;
-        else:
-            while lt i end:
-                do:
-                    let digit_chr %i32 integer_parse_byte_or_invalid s i;
-                    let digit %i32 decimal_digit_from_byte_or_invalid digit_chr;
-                    if:
-                        lt digit 0
-                        then:
-                            set digits_valid 0;
-                            set i n;
-                        else:
-                            if:
-                                i32_decimal_step_allowed acc digit has_minus
-                                then:
-                                    if:
-                                        has_minus
-                                        then:
-                                            set acc sub mul acc 10 digit;
-                                        else:
-                                            set acc add mul acc 10 digit;
-                                    set i add i 1;
-                                else:
-                                    set digits_valid 0;
-                                    set i n;
-    if:
-        eq digits_valid 1
-        then:
-            Result::Ok acc
-        else:
-            Result::Err 1
-
-//: parse_i32_decimal_digits_from: 10 進 i32 本体を開始 index から末尾まで読む
-//:
-//: [目的/もくてき]:
-//: - `to_i32` が `to_i128_radix` / `parse_u128_radix_digits_from` の大きい proof graph を経由せず、i32 の範囲だけを検査します。
-//:
-//: [実装/じっそう]:
-//: - 末尾 index を `len s` とし、範囲 parser へ委譲します。
-//:
-//: [注意/ちゅうい]:
-//: - 少なくとも 1 digit が必要です。`""` と `"-"` は `Result::Err 1` です。
-//: - この helper は 10 進専用であり、radix 付き API からは呼びません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n - start)
-fn parse_i32_decimal_digits_from %fn str fn i32 fn bool Result i32 i32 \s\start\has_minus:
-    parse_i32_decimal_digits_range s start len s has_minus
+            let minus eq (byte_at_or source start -1) '-'
+            NumberText source (if minus (add start 1) start) end minus
 
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -299,58 +320,15 @@ fn parse_i32_decimal_digits_from %fn str fn i32 fn bool Result i32 i32 \s\start\
 //:     test_report_exit_code shown
 //: ```
 
-//: to_i32: 10 進文字列を i32 として解析する
-//:
-//: [目的/もくてき]:
-//: - 符号付き 10 進文字列を `i32` に変換します。
-//:
-//: [実装/じっそう]:
-//: - 10 進専用の軽い parser で直接 i32 範囲を検査します。
-//: - 負数は負の accumulator へ累積するため、`-2147483648` を overflow せず受理できます。
-//:
-//: [注意/ちゅうい]:
-//: - 負号は先頭 1 byte の `-` だけを受理します。
-//: - 空文字列、無効な digit、表現域外入力はいずれも `Result::Err 1` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
+//: 符号付きの十進[文字列/もじれつ]を `i32` に[変換/へんかん]する。[先頭/せんとう]の負号を除く各バイトを十進の桁として[検査/けんさ]する。
+//: 空[文字列/もじれつ]、無効な桁、表現[範囲/はんい]を超える[値/あたい]には `Result::Err 1` を[返/かえ]す。実行時間は[入力/にゅうりょく]長に比例する。
 pub fn to_i32 %fn str Result i32 i32 \s:
-    let n %i32 len s;
-    if:
-        eq n 0
-        then:
-            Result::Err 1
-        else:
-            let first %i32 integer_parse_byte_or_invalid s 0;
-            let has_minus %bool eq first '-';
-            let start %i32 if has_minus:
-                then 1
-                else 0
-            parse_i32_decimal_digits_from s start has_minus
+    legacy_i32 parse 10 integer_body s 0 len s
 
-//: to_i32_range: 文字列の byte 範囲を 10 進 i32 として解析する
-//:
-//: [目的/もくてき]:
-//: - scanner が `str_slice_result` で token 文字列を確保せず、元の文字列と byte 範囲だけで数値 token を解析できるようにします。
-//: - `to_i32` と同じ 10 進 i32 の範囲検査を、`s[start..end]` に対して行います。
-//:
-//: [実装/じっそう]:
-//: - 範囲先頭の `-` だけを負号として扱い、その後の digit 範囲を `parse_i32_decimal_digits_range` へ渡します。
-//: - 負数は負の accumulator へ累積するため、`-2147483648` を overflow せず受理できます。
-//:
-//: [注意/ちゅうい]:
-//: - 範囲は byte index です。`start` と `end` は token scanner が持つ境界をそのまま渡します。
-//: - 空範囲、`-` だけの範囲、範囲外、無効 digit、表現域外入力はいずれも `Result::Err 1` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(end - start)
+//: [入力/にゅうりょく]の半開[区間/くかん] `[start, end)` を十進の[整数/せいすう]として[解析/かいせき]する。[先頭/せんとう]の負号を[区間/くかん]に含める。
+//: エラーの[条件/じょうけん]は `to_i32` と同じであり、[範囲/はんい]外の添字と空[区間/くかん]も拒否する。実行時間は[区間/くかん]のバイト数に比例する。
 pub fn to_i32_range %fn str fn i32 fn i32 Result i32 i32 \s\start\end:
-    let first %i32 integer_parse_byte_or_invalid s start;
-    let has_minus %bool eq first '-';
-    let digit_start %i32 if has_minus:
-        then add start 1
-        else start
-    parse_i32_decimal_digits_range s digit_start end has_minus
+    legacy_i32 parse 10 integer_body s start end
 
 //: to_i32_radix: 指定基数の文字列を i32 として解析する
 //:
@@ -361,11 +339,11 @@ pub fn to_i32_range %fn str fn i32 fn i32 Result i32 i32 \s\start\end:
 //: [契約/けいやく]:
 //: - `radix` が 2 / 8 / 10 / 16 で、入力が `i32` 表現域に収まる場合は `Result::Ok` を返します。
 //: - 先頭の `-` は符号として扱い、すべての対応基数で受理します。
-//: - 接頭辞 `0b` / `0o` / `0x` は解釈しません。接頭辞を含む入力は digit 不正として `Result::Err 1` になります。
+//: - 基数の接頭辞は除去せず、各文字を桁として[検査/けんさ]する。十六進数の `0b` は 11 として受理する。
 //: - invalid radix、無効 digit、空入力、表現域外入力はいずれも `Result::Err 1` を返します。
 //:
 //: [実装/じっそう]:
-//: - `to_i64_radix` で共通解析を行い、最後に `-2147483648..2147483647` の範囲を検査してから `i32` へ縮小します。
+//: - [先頭/せんとう]の負号を分離し、[区間/くかん]を受け取る `parse` に渡す。各桁の[追加/ついか]前に表現可能な[範囲/はんい]を[検査/けんさ]する。
 //:
 //: [現状/げんじょう]:
 //: - parse error の payload は現状互換の `i32` であり、typed enum error ではありません。
@@ -416,16 +394,7 @@ pub fn to_i32_range %fn str fn i32 fn i32 Result i32 i32 \s\start\end:
 //:     test_report_exit_code shown
 //: ```
 pub fn to_i32_radix %fn str fn i32 Result i32 i32 \s\radix:
-    match to_i64_radix s radix:
-        Result::Ok v64:
-            if:
-                and ge v64 %i64 cast -2147483648 le v64 %i64 cast 2147483647
-                then:
-                    Result::Ok %i32 cast v64
-                else:
-                    Result::Err 1
-        Result::Err e:
-            Result::Err e
+    legacy_i32 parse radix integer_body s 0 len s
 
 //: to_i64: 10 進文字列を i64 として解析する
 //:
@@ -536,6 +505,7 @@ pub fn i128_fits_i64 %fn i128 bool \v:
 //:| #import "core/result" as *
 //:| #import "core/cast" as *
 //:| #import "core/math" as *
+//:| #import "core/str" as *
 //:| #import "alloc/string/integer/parse" as *
 //:| #import "alloc/string/integer/format" as *
 //:
@@ -609,6 +579,7 @@ pub fn to_i64_radix %fn str fn i32 Result i64 i32 \s\radix:
 //:| #import "std/test" as *
 //:| #import "core/result" as *
 //:| #import "core/math" as *
+//:| #import "core/str" as *
 //:| #import "alloc/string/integer/parse" as *
 //:| #import "alloc/string/integer/format" as *
 //:
@@ -655,7 +626,7 @@ pub fn to_u128 %fn str Result u128 i32 \s:
 //: - 接頭辞 `0b` / `0o` / `0x` は解釈しません。
 //:
 //: [実装/じっそう]:
-//: - 各 byte を `digit_from_char` で数値化し、`res = res * radix + digit` を `u128_mul_small` と `u128_add_small` で構築します。
+//: - 各 byte を `digit_or` で数値化し、`res = res * radix + digit` を `u128_mul_small` と `u128_add_small` で構築します。
 //: - 更新前に `u128_max / radix` の商と余りで範囲を確認し、ラップする入力を拒否します。
 //:
 //: [現状/げんじょう]:
@@ -723,7 +694,7 @@ pub fn to_u128_radix %fn str fn i32 Result u128 i32 \s\radix:
 //: - signed parse では先頭 `-` を消すための一時 `str` を作らず、開始 index だけを変えて同じ処理を使います。
 //:
 //: [実装/じっそう]:
-//: - `start` から末尾までを `digit_from_char` で数値化し、`res = res * radix + digit` を構築します。
+//: - `start` から末尾までを `digit_or` で数値化し、`res = res * radix + digit` を構築します。
 //: - 更新前に `u128_max / radix` の商と余りで overflow を検査します。
 //:
 //: [注意/ちゅうい]:
@@ -775,26 +746,19 @@ fn parse_u128_radix_digits_from %fn str fn i32 fn i32 Result u128 i32 \s\radix\s
         else:
             while lt i n:
                 do:
-                    let digit_chr %i32 integer_parse_byte_or_invalid s i;
-                    match digit_from_char digit_chr:
-                        Result::Ok digit:
-                            if:
-                                ge digit radix
+                    let digit digit_or (byte_at_or s i -1) -1
+                    if and ge digit 0 lt digit radix:
+                        then:
+                            if u128_can_mul_add_small res digit max_quotient max_remainder:
                                 then:
-                                    set digits_valid 0;
-                                    set i n;
+                                    set res u128_add_small u128_mul_small res radix digit
+                                    set i add i 1
                                 else:
-                                    if:
-                                        u128_can_mul_add_small res digit max_quotient max_remainder
-                                        then:
-                                            set res u128_add_small u128_mul_small res radix digit;
-                                            set i add i 1;
-                                        else:
-                                            set digits_valid 0;
-                                            set i n;
-                        Result::Err _:
-                            set digits_valid 0;
-                            set i n;
+                                    set digits_valid 0
+                                    set i n
+                        else:
+                            set digits_valid 0
+                            set i n
     if:
         eq digits_valid 1
         then:
@@ -983,6 +947,7 @@ pub fn i128_magnitude_allowed %fn u128 fn bool bool \mag\neg:
 //:| #import "std/test" as *
 //:| #import "core/result" as *
 //:| #import "core/math" as *
+//:| #import "core/str" as *
 //:| #import "alloc/string/integer/parse" as *
 //:| #import "alloc/string/integer/format" as *
 //:
@@ -1055,6 +1020,7 @@ pub fn to_i128 %fn str Result i128 i32 \s:
 //:| #import "std/test" as *
 //:| #import "core/result" as *
 //:| #import "core/math" as *
+//:| #import "core/str" as *
 //:| #import "alloc/string/integer/parse" as *
 //:| #import "alloc/string/integer/format" as *
 //:
@@ -1103,7 +1069,7 @@ pub fn to_i128_radix %fn str fn i32 Result i128 i32 \s\radix:
                 then:
                     Result::Err 1
                 else:
-                    let first %i32 integer_parse_byte_or_invalid s 0;
+                    let first %i32 byte_at_or s 0 -1;
                     let has_minus %bool eq first '-';
                     let start %i32 if has_minus:
                         then 1

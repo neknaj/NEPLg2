@@ -1,0 +1,52 @@
+//: # [数値/すうち]の表記と符号
+//: [入力/にゅうりょく]中の[数値/すうち]の[区間/くかん]を、部分[文字列/もじれつ]を作成せずに[整数/せいすう]と浮動小数点数の[解析/かいせき]に渡す。
+//: たとえば `-0x2a` の本体は `NumberText "-0x2a" 3 5 true` であり、基数は `parse` の第 1 [引数/ひきすう]に[指定/してい]する。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let digits NumberText "前0x2a後" 5 7 false
+//:     unwrap_ok parse 16 digits
+//: ```
+
+#indent 4
+
+#import "core/traits/copy" as *
+
+//: `source` の UTF-8 バイト列の半開[区間/くかん] `[start, end)` に、[先頭/せんとう]の符号と基数の接頭辞を除いた本体を[指定/してい]する。
+//: `negative` は本体に負号を適用するかを表す。浮動小数点数の指数部の符号は[区間/くかん]に含める。
+//: [区間/くかん]の[範囲/はんい]、空[入力/にゅうりょく]、桁の妥当性は[解析/かいせき]時に[検査/けんさ]する。[入力/にゅうりょく]の[参照/さんしょう]と[位置/いち]だけを保持し、[追加/ついか][領域/りょういき]は一定である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let digits NumberText "- 12" 2 4 true
+//:     let number %Result i32 IntegerParseError parse digits
+//:     if eq (unwrap_ok number) -12 1 0
+//: ```
+pub struct NumberText:
+    source %str
+    start %i32
+    end %i32
+    negative %bool
+
+impl Clone for NumberText:
+    fn clone %fn &NumberText NumberText \self:
+        *self
+
+impl Copy for NumberText:
+    fn copy_mark %fn NumberText NumberText \self:
+        self

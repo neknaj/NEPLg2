@@ -33,14 +33,18 @@ const pipeCandidatesEnd = implementation.indexOf("fn selfhost_call_reduce_pipe_a
 assert.notEqual(pipeCandidatesEnd, -1, "pipe candidate reducer must remain before ascribed target reducer");
 const pipeCandidates = implementation.slice(pipeCandidatesStart, pipeCandidatesEnd);
 
-function assertLiteralPayloadDoc(name, requiredParts) {
-    const markerIndex = literalPayload.search(new RegExp(`^//: ${name}(?=:|\\r?$)`, "m"));
-    assert.notEqual(markerIndex, -1, `${name} must have a named doc comment`);
-    const fnIndex = literalPayload.indexOf(`fn ${name} `, markerIndex);
-    assert.notEqual(fnIndex, -1, `${name} doc comment must be immediately before its function declaration`);
-    const doc = literalPayload.slice(markerIndex, fnIndex);
-    for (const part of requiredParts) {
-        assert.ok(doc.includes(part), `${name} doc comment must include ${part}`);
+function assertLiteralPayloadDoc(name, requiredParts, count = 1) {
+    const declarations = [...literalPayload.matchAll(new RegExp(`^(?:pub )?fn ${name} `, "gm"))];
+    assert.equal(declarations.length, count, `${name} must have ${count} documented declaration(s)`);
+    for (const { index } of declarations) {
+        const preceding = literalPayload.slice(0, index).trimEnd().split(/\r?\n/);
+        let start = preceding.length;
+        while (start && preceding[start - 1].startsWith("//:")) --start;
+        const doc = preceding.slice(start).join("\n");
+        assert.match(doc, new RegExp(`^//: ${name}(?=:|$)`, "m"));
+        for (const part of requiredParts) {
+            assert.ok(doc.includes(part), `${name} doc comment must include ${part}`);
+        }
     }
 }
 
@@ -383,43 +387,41 @@ for (const [type, variant] of [
     assert.notEqual(start, -1, `missing literal constructor for ${type}`);
     assert.equal(argumentPayload.slice(start).split("\n", 2)[1].trim(), body);
 }
-assert.match(
-    source,
-    /selfhost_literal_argument_bool_from_lexeme[\s\S]*string::eq lexeme "true"[\s\S]*string::eq lexeme "false"[\s\S]*selfhost_checked_argument_literal/,
-    "bool literal arguments must store semantic bool payloads in checked arguments",
-);
-assert.match(
-    source,
-    /SelfhostLiteralI32RadixPlan[\s\S]*selfhost_literal_argument_i32_radix_plan_from_lexeme[\s\S]*or eq prefix_second 'x' eq prefix_second 'X'[\s\S]*selfhost_literal_i32_radix_plan_new 16[\s\S]*or eq prefix_second 'b' eq prefix_second 'B'[\s\S]*selfhost_literal_i32_radix_plan_new 2[\s\S]*or eq prefix_second 'o' eq prefix_second 'O'[\s\S]*selfhost_literal_i32_radix_plan_new 8[\s\S]*selfhost_literal_argument_i32_unsupported_radix_marker[\s\S]*I32RadixUnsupported[\s\S]*selfhost_literal_argument_i32_body_from_plan[\s\S]*string::to_i32_radix body plan\.radix[\s\S]*selfhost_checked_argument_literal/,
-    "i32 literal arguments must normalize decimal, hex, binary, and octal spelling to semantic i32 payloads without rereading source during HIR lowering",
-);
-assert.match(
-    source,
-    /selfhost_literal_argument_f32_from_lexeme[\s\S]*string::to_f32 lexeme[\s\S]*SelfhostLiteralArgumentErrorKind::F32Invalid[\s\S]*SelfhostExprPrefixItemKind::FloatLiteral:[\s\S]*selfhost_checked_argument_literal/,
-    "f32 literal arguments must normalize float spelling to semantic f32 payloads without rereading source during HIR lowering",
-);
-assertLiteralPayloadDoc("selfhost_literal_argument_negative_checked_with_source", [
-    "[目的/もくてき]",
-    "[契約/けいやく]",
-    "[戻/もど]り[値/ち]",
-    "[計算量/けいさんりょう]",
-    "token 間 whitespace を意味値に混ぜません",
-    "semantic lexeme authority",
-]);
-assert.match(
-    literalPayload,
-    /fn selfhost_literal_argument_negative_numeric_lexeme_from_source[\s\S]*string::str_slice_result source operand_item\.span\.start operand_item\.span\.end[\s\S]*string::concat_result "-" operand_lexeme/,
-    "negative numeric literal payload creation must concatenate '-' with the operand token spelling instead of slicing the joined span",
-);
-assert.match(
-    literalPayload,
-    /pub fn selfhost_literal_argument_negative_checked_with_source[\s\S]*SelfhostExprPrefixItemKind::IntLiteral:[\s\S]*selfhost_literal_argument_negative_numeric_lexeme_from_source source operand_item signed_item\.span SelfhostLiteralArgumentErrorKind::I32Invalid[\s\S]*selfhost_checked_argument_literal start_index next_index value_type signed_item\.span value[\s\S]*SelfhostExprPrefixItemKind::FloatLiteral:[\s\S]*selfhost_literal_argument_negative_numeric_lexeme_from_source source operand_item signed_item\.span SelfhostLiteralArgumentErrorKind::F32Invalid[\s\S]*selfhost_checked_argument_literal start_index next_index value_type signed_item\.span value/,
-    "negative numeric literal payload creation must preserve typed i32/f32 payload paths",
-);
+assertContainsInOrder(literalPayload, [
+    "fn bool_value ", 'text::range_eq source span.start span.end "true"',
+    'text::range_eq source span.start span.end "false"', "BoolInvalid",
+    "SelfhostExprPrefixItemKind::BoolLiteral:", "bool_value source item.span", "selfhost_checked_argument_literal",
+], "bool arguments must compare the complete source range and store their semantic value");
+assertContainsInOrder(literalPayload, [
+    "fn integer_radix ", "lt (sub body.end body.start) 2", "text::byte_at_or source (add body.start 1) -1",
+    "or eq marker 'x' eq marker 'X'", "then: 16", "or eq marker 'b' eq marker 'B'", "then: 2",
+    "or eq marker 'o' eq marker 'O'", "then: 8", "if (or lower upper) 0 10",
+    "fn integer_error_span ", "IntegerParseError::InvalidDigit digit:", "SelfhostSourceSpan span.file_id digit.start digit.end",
+    "IntegerParseError::UnexpectedPrefix digit:", "SelfhostSourceSpan span.file_id digit.start digit.end",
+    "fn checked_number ", "source_span_contains joined_span body", "integer_radix source body", "I32RadixUnsupported",
+    "let first if eq radix 10 body.start (add body.start 2)", "NumberText source first body.end negative",
+    "string::parse radix digits", "selfhost_checked_argument_literal", "integer_error_span error joined_span", "I32Invalid span",
+], "integer literal checking must skip a known radix prefix and keep signs and invalid-digit errors");
+assertContainsInOrder(literalPayload, [
+    "fn checked_number ", "SelfhostExprPrefixItemKind::FloatLiteral:",
+    "%Result f32 i32 string::parse (NumberText source body.start body.end negative)",
+    "selfhost_checked_argument_literal", "F32Invalid",
+], "float literal checking must choose the f32 parser by its return type");
+assertContainsInOrder(literalPayload, [
+    "pub fn selfhost_literal_argument_checked_with_source ",
+    "minus_item.token_index", "TokenOutOfBounds", "operand_item.token_index", "TokenOutOfBounds",
+    'text::range_eq source minus_item.span.start minus_item.span.end "-"',
+    "checked_number source operand_item true joined_span", "F32Invalid joined_span", "I32Invalid joined_span",
+    "pub fn selfhost_literal_argument_checked_with_source ", "item.token_index", "TokenOutOfBounds",
+], "separate sign and operand tokens must retain the combined diagnostic range but parse only the operand");
+const numberChecking = [
+    literalPayload.slice(literalPayload.indexOf("fn bool_value "), literalPayload.indexOf("fn quoted_range_valid ")),
+    literalPayload.slice(literalPayload.indexOf("fn checked_literal ")),
+].join("\n");
 assert.doesNotMatch(
-    source,
-    /selfhost_literal_argument_i32_from_lexeme[\s\S]*(?:string::starts_with_at lexeme [0-9]+ "i32"|byte_at lexeme add [^\n]+(?:'i'|'u'|'f'))/,
-    "i32 literal payload parsing must not scan past the numeric token to recover suffix syntax",
+    numberChecking,
+    /\b(?:str_slice(?:_result)?|concat(?:_result)?|string_builder\w*|sb_\w+|starts_with_at)\b/,
+    "bool and numeric payloads must not allocate token text or scan past the numeric token for a suffix",
 );
 const escapeDecoder = readRepoFile(repoRoot, "stdlib/neplg2/core/syntax/escape.nepl");
 const literalLexer = readRepoFile(repoRoot, "stdlib/neplg2/core/syntax/lexer/literal.nepl");
@@ -447,45 +449,14 @@ assertContainsInOrder(literalPayload, [
     "CharEscapeUnsupported", "CharInvalidScalar", "string::str_next_char_result source start",
     "CharMultipleScalars", "SelfhostExprPrefixItemKind::CharLiteral:", "selfhost_checked_argument_literal",
 ], "char literal arguments must contain a single decoded scalar");
-for (const name of ["quoted_range_valid", "next_escape", "append_segment", "decode_string_body", "string_value", "char_value"]) {
-    assertLiteralPayloadDoc(name, ["[目的/もくてき]", "[契約/けいやく]", "[戻/もど]り[値/ち]", "[計算量/けいさんりょう]"]);
-}
+const literalSections = ["[目的/もくてき]", "[契約/けいやく]", "[戻/もど]り[値/ち]", "[計算量/けいさんりょう]"];
 for (const name of [
-    "selfhost_literal_argument_error_new",
-    "selfhost_literal_argument_bool_from_lexeme",
-    "selfhost_literal_i32_radix_plan_new",
-    "selfhost_literal_argument_i32_unsupported_radix_marker",
-    "selfhost_literal_argument_i32_radix_plan_from_lexeme",
-    "selfhost_literal_argument_i32_body_from_plan",
-    "selfhost_literal_argument_i32_from_lexeme",
-    "selfhost_literal_argument_f32_from_lexeme",
-    "checked_literal",
-    "selfhost_literal_argument_checked_with_source",
+    "bool_value", "integer_radix", "integer_error_span", "checked_number", "checked_literal",
+    "quoted_range_valid", "next_escape", "append_segment", "decode_string_body", "string_value", "char_value",
 ]) {
-    assertLiteralPayloadDoc(name, ["[目的/もくてき]", "[計算量/けいさんりょう]"]);
+    assertLiteralPayloadDoc(name, literalSections);
 }
-for (const name of [
-    "selfhost_literal_argument_bool_from_lexeme",
-    "selfhost_literal_argument_i32_radix_plan_from_lexeme",
-    "selfhost_literal_argument_i32_body_from_plan",
-    "selfhost_literal_argument_i32_from_lexeme",
-    "selfhost_literal_argument_f32_from_lexeme",
-    "checked_literal",
-    "selfhost_literal_argument_checked_with_source",
-]) {
-    assertLiteralPayloadDoc(name, ["[戻/もど]り[値/ち]"]);
-}
-for (const name of [
-    "selfhost_literal_argument_error_new",
-    "selfhost_literal_i32_radix_plan_new",
-    "selfhost_literal_argument_i32_unsupported_radix_marker",
-    "selfhost_literal_argument_i32_radix_plan_from_lexeme",
-    "selfhost_literal_argument_i32_body_from_plan",
-    "selfhost_literal_argument_f32_from_lexeme",
-    "checked_literal",
-]) {
-    assertLiteralPayloadDoc(name, ["[契約/けいやく]"]);
-}
+assertLiteralPayloadDoc("selfhost_literal_argument_checked_with_source", literalSections, 2);
 assert.match(
     source,
     /selfhost_expr_argument_match_literal_with_source[\s\S]*selfhost_literal_argument_checked_with_source tokens source item item_index next_index expected_type[\s\S]*selfhost_type_arena_free arena[\s\S]*selfhost_expr_argument_match_error_from_literal literal_error/,
@@ -493,13 +464,13 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_expr_argument_negative_numeric_kind[\s\S]*SelfhostExprPrefixItemKind::IntLiteral:[\s\S]*SelfhostExprPrefixItemKind::FloatLiteral:[\s\S]*Option::None/,
+    /fn is_numeric_literal[\s\S]*SelfhostExprPrefixItemKind::IntLiteral: true[\s\S]*SelfhostExprPrefixItemKind::FloatLiteral: true[\s\S]*_: false/,
     "negative literal argument matching must accept only int and float literal followers",
 );
 assert.match(
     source,
-    /fn selfhost_expr_argument_match_negative_literal_with_source[\s\S]*NegativeLiteralMissingOperand[\s\S]*selfhost_expr_argument_negative_numeric_kind operand_item[\s\S]*source_span_join_result minus_item\.span operand_item\.span[\s\S]*selfhost_expr_prefix_item_new literal_kind minus_item\.token_index joined_span[\s\S]*selfhost_literal_argument_negative_checked_with_source tokens source minus_item operand_item signed_item item_index next_index expected_type/,
-    "negative literal argument matching must use joined span for diagnostics while payload lexeme construction stays in literal_payload",
+    /fn selfhost_expr_argument_match_negative_literal_with_source[\s\S]*NegativeLiteralMissingOperand[\s\S]*is_numeric_literal operand_item[\s\S]*source_span_join_result minus_item\.span operand_item\.span[\s\S]*selfhost_expr_argument_item_matches_type &arena operand_item expected_type[\s\S]*selfhost_literal_argument_checked_with_source tokens source minus_item operand_item joined_span item_index next_index expected_type/,
+    "negative literal argument matching must pass both the operand span and the joined diagnostic span",
 );
 assert.match(
     source,

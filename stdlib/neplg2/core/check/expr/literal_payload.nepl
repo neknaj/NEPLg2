@@ -1,28 +1,15 @@
 #indent 4
 
 //: # check/expr/literal_payload
-//: source-backed argument checker が literal token から checked payload を作る境界 module です。
-//:
-//: [目的/もくてき]:
-//: - `argument.nepl` は argument の型一致と consume-width を管理します。この module は、その成功済み literal item について、source text から意味値を一度だけ取り出して `SelfhostCheckedArgument` に保存します。
-//: - HIR lowering が token buffer や source text を再読しないよう、bool / i32 / f32 / char / string の値 payload を check/expr 側で確定します。
-//: - literal decode の失敗を `UnsupportedArgumentExpression` や文字列診断に潰さず、enum error として caller へ返します。
-//:
-//: [契約/けいやく]:
-//: - この module は HIR を import しません。出力は `SelfhostCheckedArgument` だけです。
-//: - `IntLiteral` は、接頭辞なしの 10 進表記、`0x` / `0X` 16 進表記、`0b` / `0B` 2 進表記、`0o` / `0O` 8 進表記を i32 payload へ正規化します。
-//: - `FloatLiteral` は Rust 実装の現 checkpoint と同じく f32 payload へ正規化します。`f64` defaulting や suffix 解決は後続の numeric literal 設計で扱います。
-//: - `-1` / `- 1` / `-1.5` は source-backed argument matcher が `MinusMarker` と直後の数値 literal item を 1 個の checked argument として消費し、この module が `-` と operand token spelling だけを連結した semantic lexeme を作ります。
-//: - [基数/きすう]の[接頭辞/せっとうじ]に[続/つづ]く ASCII [英数字/えいすうじ]と `_` は 1 [個/こ]のトークンに[属/ぞく]する。[基数/きすう]に[合/あ]わない[桁/けた]や[接尾辞/せつびじ]を `I32Invalid` として[報告/ほうこく]する。
-//: - `StringLiteral` と `CharLiteral` は[元/もと]のソースの[範囲/はんい]を[直接/ちょくせつ][参照/さんしょう]する。[字句解析/じくかいせき]と[共通/きょうつう]の `decode_escape` で[復号/ふくごう]し、[値/あたい]だけを[記録/きろく]する。
-//:
-//: [計算量/けいさんりょう]:
-//: - bool / i32 の lexeme 解析は lexeme 長 n に対して O(n) です。
-//: - char の simple literal / simple escape / `\xHH` は O(1)、`\u{...}` は hex digit 数 d に対して O(d) です。仕様上 d は高々 6 です。
-//: - string の検査と escape decode は string token 長 n に対して O(n) です。escape がない場合は builder を作らず `str_slice_result` で quote を外します。
+//: [型/かた]を[照合/しょうごう]したリテラルの[値/あたい]を `SelfhostCheckedArgument` に保存する。HIR への[変換/へんかん]時にソースを再[解析/かいせき]する必要はない。
+//: `bool` と[数値/すうち]は[入力/にゅうりょく][区間/くかん]を直接[参照/さんしょう]する。負号と[数値/すうち]の間の空白を除外し、[診断/しんだん]には負号から[末尾/まつび]までの[範囲/はんい]を用いる。
+//: [整数/せいすう]は十進、二進、八進、十六進を受理する。浮動小数点数は `f32` の丸め[境界/きょうかい]を用いて[値/あたい]を決定する。
+//: 文字と[文字列/もじれつ]のエスケープは字句[解析/かいせき]と同じ `decode_escape` で復号する。無効な表記には種類とソース[範囲/はんい]を付して[返/かえ]す。
 
 #import "alloc/collections/vec" as v
 #import "alloc/string" as string
+#import "alloc/string/number" as *
+#import "alloc/string/integer/parse" as *
 #import "alloc/string/builder" as *
 #import "core/str" as text
 #import "neplg2/core/syntax/escape" as *
@@ -36,26 +23,10 @@
 #import "neplg2/core/ty/ty" as *
 #import "./argument_payload" as *
 
-//: SelfhostLiteralArgumentErrorKind: literal payload 生成の失敗分類
-//:
-//: [目的/もくてき]:
-//: - source-backed literal decode の失敗を、call reducer の typed error へ写像できるようにします。
-//:
-//: [分類/ぶんるい]:
-//: - `TokenOutOfBounds`: prefix item が指す token index が token buffer の範囲外です。
-//: - `BoolInvalid`: bool token の lexeme が `true` / `false` ではありません。
-//: - `I32Invalid`: i32 として解析できない integer lexeme です。空の基数付き本体、無効 digit、表現域外の値もここに含めます。
-//: - `I32RadixUnsupported`: `0z` のような unknown radix marker が 1 token として渡った場合に、selfhost checker が decimal fallback せず拒否するための分類です。
-//: - `F32Invalid`: f32 として解析できない float lexeme です。parser/lexer の不整合を 0.0 などに丸めず fail-closed にします。
-//: - `StringMalformed`: quote 境界を確認できない string literal token です。
-//: - `StringEscapeUnsupported`: Rust 側 string literal と対応していない escape spelling です。
-//: - `StringEscapeMalformed`: `\xHH` の hex digit 不足など、escape spelling の構造が壊れています。
-//: - `StringSliceFailed`: escape を含まない fast path で quote を外す slice を作れない string literal です。
-//: - `StringBuildFailed`: escape decode path で semantic string owner を構築できませんでした。
-//: - `CharMalformed`: quote 境界、empty body、hex / unicode escape 形式など、char literal の構造が不正です。
-//: - `CharEscapeUnsupported`: Rust 側 lexer と対応していない escape spelling です。
-//: - `CharInvalidScalar`: `\u{...}` が Unicode scalar value ではありません。
-//: - `CharMultipleScalars`: char literal body が 1 scalar value ではありません。
+//: リテラルの[解析/かいせき]に[失敗/しっぱい]した原因を表す。`TokenOutOfBounds` は[入力/にゅうりょく]トークンの添字の誤りを示す。
+//: `I32RadixUnsupported` は `0z` など未[定義/ていぎ]の基数の接頭辞を表す。既知の基数に対する桁の不足、不正な桁、桁あふれは `I32Invalid` とする。
+//: [文字列/もじれつ]の[解析/かいせき]では表記の誤り、部分[文字列/もじれつ]の[取得/しゅとく][失敗/しっぱい]、[出力/しゅつりょく][領域/りょういき]の[確保/かくほ][失敗/しっぱい]を区別する。
+//: 文字の[解析/かいせき]ではエスケープの種類と Unicode スカラー[値/あたい]の妥当性、復号後の文字数を[検査/けんさ]する。
 pub enum SelfhostLiteralArgumentErrorKind:
     TokenOutOfBounds
     BoolInvalid
@@ -80,10 +51,7 @@ impl Copy for SelfhostLiteralArgumentErrorKind:
     fn copy_mark %fn SelfhostLiteralArgumentErrorKind SelfhostLiteralArgumentErrorKind \self:
         self
 
-//: SelfhostLiteralArgumentError: literal payload 生成の typed error
-//:
-//: [目的/もくてき]:
-//: - error kind と span を保持し、argument checker が call reduction error へ正確に写像できるようにします。
+//: [解析/かいせき]に[失敗/しっぱい]したリテラルの種類とソース[範囲/はんい]を保持する。不正な桁は該当する文字を指し、それ以外の負数の診断には負号を含める。
 pub struct SelfhostLiteralArgumentError:
     kind %SelfhostLiteralArgumentErrorKind
     span %SelfhostSourceSpan
@@ -96,279 +64,88 @@ impl Copy for SelfhostLiteralArgumentError:
     fn copy_mark %fn SelfhostLiteralArgumentError SelfhostLiteralArgumentError \self:
         self
 
-//: selfhost_literal_argument_error_new: literal payload error を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - literal token の範囲確認や意味値解析に失敗した位置を、後続の argument checker / call reducer が失わない形でまとめます。
-//:
-//: [契約/けいやく]:
-//: - `kind` は表示文ではなく enum payload です。診断表示や翻訳は、この error を受け取る別層で行います。
-//: - `span` は原因となった literal item の span を渡します。caller が別の fallback span を混ぜると、エラー位置が曖昧になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。
-pub fn selfhost_literal_argument_error_new %fn SelfhostLiteralArgumentErrorKind fn SelfhostSourceSpan SelfhostLiteralArgumentError \kind\span:
-    SelfhostLiteralArgumentError kind span
+//: bool_value
+//: [目的/もくてき]　[指定/してい][区間/くかん]を `true` と `false` に[照合/しょうごう]する。
+//: [契約/けいやく]　1 トークン全体の表記を[検査/けんさ]する。前後の空白を許容しない。
+//: [戻/もど]り[値/ち]　いずれにも一致しない場合は `BoolInvalid` を[返/かえ]す。
+//: [計算量/けいさんりょう]　[比較/ひかく]する定数は最大 5 バイトであり、[計算量/けいさんりょう]は O(1) である。
+fn bool_value %fn str fn SelfhostSourceSpan Result bool SelfhostLiteralArgumentError \source\span:
+    let truth text::range_eq source span.start span.end "true"
+    let valid or truth (text::range_eq source span.start span.end "false")
+    if and valid (source_span_is_valid source span):
+        then: Result::Ok truth
+        else: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::BoolInvalid span
 
-//: selfhost_literal_argument_bool_from_lexeme: bool literal の lexeme を[意味値/いみち]へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - lexer が `BoolLiteral` と分類した token spelling を、HIR へ渡せる `bool` payload に正規化します。
-//: - raw source text を lowering へ渡さないため、checker 境界で `true` / `false` のどちらかへ確定します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(true)`: lexeme が `true` です。
-//: - `Ok(false)`: lexeme が `false` です。
-//: - `Err(BoolInvalid)`: token kind と lexeme が矛盾しています。lexer / prefix item 生成の不整合を隠さず fail-closed にします。
-//:
-//: [計算量/けいさんりょう]:
-//: - 固定文字列との比較だけなので、lexeme 長 n に対して O(n) です。
-fn selfhost_literal_argument_bool_from_lexeme %fn str fn SelfhostSourceSpan Result bool SelfhostLiteralArgumentError \lexeme\span:
-    if:
-        string::eq lexeme "true"
-        then:
-            Result::Ok true
+//: integer_radix
+//: [目的/もくてき]　[整数/せいすう]トークンの接頭辞を調べ、基数を求める。
+//: [契約/けいやく]　`body` は[検査/けんさ]済みの[区間/くかん]である。2 バイト以上ある場合だけ 2 バイト目を[取得/しゅとく]する。
+//: [戻/もど]り[値/ち]　`0b`、`0o`、`0x` は大文字と小文字を区別せずに扱う。[先頭/せんとう]が `0` で次の英字が未対応なら 0、接頭辞を省略した場合は 10 を[返/かえ]す。
+//: [計算量/けいさんりょう]　[先頭/せんとう]の最大 2 バイトを[参照/さんしょう]するため O(1) である。
+fn integer_radix %fn str fn SelfhostSourceSpan i32 \source\body:
+    if or lt (sub body.end body.start) 2 ne (text::byte_at_or source body.start -1) '0':
+        then: 10
         else:
-            if:
-                string::eq lexeme "false"
-                then:
-                    Result::Ok false
+            let marker text::byte_at_or source (add body.start 1) -1
+            if or eq marker 'x' eq marker 'X':
+                then: 16
                 else:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::BoolInvalid span
-
-//: SelfhostLiteralI32RadixPlan: integer literal の解析基数と digit 範囲を[保持/ほじ]する
-//:
-//: [目的/もくてき]:
-//: - lexer が保持した raw lexeme から、`string::to_i32_radix` に渡す本体範囲と基数を分離します。
-//: - prefix 判定と数値変換を 1 つの関数に混ぜると、将来 suffix / numeric defaulting を追加するときに診断境界が曖昧になるため、typed record として切り出します。
-//:
-//: [契約/けいやく]:
-//: - `digits_start` は `lexeme` 内の byte offset です。
-//: - `has_minus` が `true` の場合、caller は `digits_start` から末尾までの slice の前に ASCII `-` を付けて radix parser へ渡します。
-//: - `radix` は現時点では `2`、`8`、`10`、`16` のいずれかです。unknown radix marker は plan を作らず typed error として返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - 構築と copy は O(1) です。
-struct SelfhostLiteralI32RadixPlan:
-    radix %i32
-    digits_start %i32
-    has_minus %bool
-
-impl Clone for SelfhostLiteralI32RadixPlan:
-    fn clone %fn &SelfhostLiteralI32RadixPlan SelfhostLiteralI32RadixPlan \self:
-        *self
-
-impl Copy for SelfhostLiteralI32RadixPlan:
-    fn copy_mark %fn SelfhostLiteralI32RadixPlan SelfhostLiteralI32RadixPlan \self:
-        self
-
-//: selfhost_literal_i32_radix_plan_new: i32 literal radix plan を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - prefix 判定済みの解析情報を 1 record にまとめ、実際の数値 parse 関数へ渡します。
-//:
-//: [契約/けいやく]:
-//: - `digits_start` は byte offset です。char index や source 全体の offset ではありません。
-//: - `has_minus` は lexeme 先頭が負号である場合だけ `true` にします。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_i32_radix_plan_new %fn i32 fn i32 fn bool SelfhostLiteralI32RadixPlan \radix\digits_start\has_minus:
-    SelfhostLiteralI32RadixPlan radix digits_start has_minus
-
-//: selfhost_literal_argument_i32_unsupported_radix_marker: unknown radix marker か[判定/はんてい]する
-//:
-//: [目的/もくてき]:
-//: - `0x` / `0b` / `0o` 以外の alphabetic radix marker が同一 token として渡されたとき、10 進 parse へ落ちて別の値として扱われないようにします。
-//: - numeric suffix は lexer が integer token に含めない契約なので、この関数は suffix 解決を行いません。
-//:
-//: [契約/けいやく]:
-//: - `marker` は prefix の 2 byte 目です。`0x` / `0X`、`0b` / `0B`、`0o` / `0O` は対応済みなので `false` です。
-//: - alphabetic ではない marker は unknown radix marker とみなしません。たとえば `01` は 10 進 token として扱います。
-//: - `true` の場合、caller は `I32RadixUnsupported` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-fn selfhost_literal_argument_i32_unsupported_radix_marker %fn i32 bool \marker:
-    let lower_alpha %bool and ge marker 'a' le marker 'z'
-    let upper_alpha %bool and ge marker 'A' le marker 'Z'
-    let hex_marker %bool or eq marker 'x' eq marker 'X'
-    let binary_marker %bool or eq marker 'b' eq marker 'B'
-    let octal_marker %bool or eq marker 'o' eq marker 'O'
-    let supported_marker %bool or hex_marker or binary_marker octal_marker
-    and or lower_alpha upper_alpha not supported_marker
-
-//: selfhost_literal_argument_i32_radix_plan_from_lexeme: integer lexeme の基数 plan を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - 基数接頭辞付き整数を i32 payload として受理できるよう、token spelling から radix と digit 範囲を決めます。
-//: - 10 進、2 進、8 進、16 進のいずれも、最終的な桁検査と overflow 検査は `alloc/string` の integer parser に委譲します。
-//:
-//: [契約/けいやく]:
-//: - `0x` / `0X` は 16 進として扱います。接頭辞そのものは `to_i32_radix` に渡さず、digit 本体だけを渡します。
-//: - `0b` / `0B` は 2 進、`0o` / `0O` は 8 進として扱います。これらも接頭辞を取り除いた digit 本体だけを parser に渡します。
-//: - 先頭 `-` の直後に基数接頭辞がある場合も plan としては保持します。現行 selfhost lexer は `-` を別 token にしますが、将来 parser が Rust 側と同じ結合を行っても符号を失わないためです。
-//: - `0z` のような unknown alphabetic radix marker が同一 token として渡った場合は `I32RadixUnsupported` です。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(plan)`: `plan.radix` と `plan.digits_start` に従って数値本体を parse できます。
-//: - `Err(I32RadixUnsupported)`: unknown radix marker がありました。
-//:
-//: [計算量/けいさんりょう]:
-//: - 先頭 3 byte だけを調べるため O(1) です。
-fn selfhost_literal_argument_i32_radix_plan_from_lexeme %fn str fn SelfhostSourceSpan Result SelfhostLiteralI32RadixPlan SelfhostLiteralArgumentError \lexeme\span:
-    let n %i32 string::len lexeme
-    if:
-        lt n 2
-        then:
-            Result::Ok selfhost_literal_i32_radix_plan_new 10 0 false
-        else:
-            match string::byte_at lexeme 0:
-                Option::Some first:
-                    let has_minus %bool eq first '-'
-                    let prefix_index %i32 if has_minus:
-                        then 1
-                        else 0
-                    if:
-                        lt n add prefix_index 2
-                        then:
-                            Result::Ok selfhost_literal_i32_radix_plan_new 10 0 has_minus
+                    if or eq marker 'b' eq marker 'B':
+                        then: 2
                         else:
-                            match string::byte_at lexeme prefix_index:
-                                Option::Some prefix_first:
-                                    match string::byte_at lexeme add prefix_index 1:
-                                        Option::Some prefix_second:
-                                            if:
-                                                eq prefix_first '0'
-                                                then:
-                                                    if:
-                                                        or eq prefix_second 'x' eq prefix_second 'X'
-                                                        then:
-                                                            Result::Ok selfhost_literal_i32_radix_plan_new 16 add prefix_index 2 has_minus
-                                                        else:
-                                                            if:
-                                                                or eq prefix_second 'b' eq prefix_second 'B'
-                                                                then:
-                                                                    Result::Ok selfhost_literal_i32_radix_plan_new 2 add prefix_index 2 has_minus
-                                                                else:
-                                                                    if:
-                                                                        or eq prefix_second 'o' eq prefix_second 'O'
-                                                                        then:
-                                                                            Result::Ok selfhost_literal_i32_radix_plan_new 8 add prefix_index 2 has_minus
-                                                                        else:
-                                                                            if:
-                                                                                selfhost_literal_argument_i32_unsupported_radix_marker prefix_second
-                                                                                then:
-                                                                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32RadixUnsupported span
-                                                                                else:
-                                                                                    Result::Ok selfhost_literal_i32_radix_plan_new 10 0 has_minus
-                                                else:
-                                                    Result::Ok selfhost_literal_i32_radix_plan_new 10 0 has_minus
-                                        Option::None:
-                                            Result::Ok selfhost_literal_i32_radix_plan_new 10 0 has_minus
-                                Option::None:
-                                    Result::Ok selfhost_literal_i32_radix_plan_new 10 0 has_minus
-                Option::None:
-                    Result::Ok selfhost_literal_i32_radix_plan_new 10 0 false
+                            if or eq marker 'o' eq marker 'O':
+                                then: 8
+                                else:
+                                    let lower and ge marker 'a' le marker 'z'
+                                    let upper and ge marker 'A' le marker 'Z'
+                                    if (or lower upper) 0 10
 
-//: selfhost_literal_argument_i32_body_from_plan: radix parser に渡す body 文字列を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - `0x` / `0X`、`0b` / `0B`、`0o` / `0O` 接頭辞を取り除いた digit body を作ります。
-//: - 負号付き基数 literal が将来 parser から渡された場合でも、`-` を保持した body にして `to_i32_radix` へ渡します。
-//:
-//: [契約/けいやく]:
-//: - `Result::Ok` で返す文字列は接頭辞を含みません。
-//: - `plan.has_minus` が `true` かつ `plan.digits_start` が 0 でない場合だけ builder を使います。通常の 10 進 literal と正の基数付き literal は `str_slice_result` の fast path です。
-//: - body が空の場合でもここでは `Ok("")` になり得ます。空 digit の拒否は `to_i32_radix` に委譲し、数値 parser の contract に集約します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(body)`: `body` は radix parser へ渡せる接頭辞なしの digit 文字列です。負号が必要な場合は先頭に `-` を含みます。
-//: - `Err(I32Invalid)`: slice / builder / UTF-8 境界の不整合により body を作れませんでした。
-//:
-//: [計算量/けいさんりょう]:
-//: - slice fast path は O(n) の文字列構築です。負号付き prefix 除去 path も O(n) です。
-fn selfhost_literal_argument_i32_body_from_plan %fn str fn SelfhostLiteralI32RadixPlan fn SelfhostSourceSpan Result str SelfhostLiteralArgumentError \lexeme\plan\span:
-    let n %i32 string::len lexeme
-    if:
-        and plan.has_minus gt plan.digits_start 0
-        then:
-            match string::string_builder_with_capacity_result n:
-                Result::Ok sb0:
-                    match string::sb_append_result sb0 "-":
-                        Result::Ok sb1:
-                            match string::sb_append_slice_result sb1 lexeme plan.digits_start n:
-                                Result::Ok sb2:
-                                    match string::sb_build_result sb2:
-                                        Result::Ok body:
-                                            Result::Ok body
-                                        Result::Err _e:
-                                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32Invalid span
-                                Result::Err _e:
-                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32Invalid span
-                        Result::Err _e:
-                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32Invalid span
-                Result::Err _e:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32Invalid span
-        else:
-            match string::str_slice_result lexeme plan.digits_start n:
-                Result::Ok body:
-                    Result::Ok body
-                Result::Err _e:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32Invalid span
+//: integer_error_span
+//: [目的/もくてき]　[整数/せいすう][解析/かいせき]で検出したエラーをソース上の[診断/しんだん][位置/いち]に対応させる。
+//: [契約/けいやく]　`IntegerDigit` は[解析/かいせき]時に[入力/にゅうりょく]の[範囲/はんい]と UTF-8 の文字[境界/きょうかい]を[検査/けんさ]している。
+//: [戻/もど]り[値/ち]　不正な桁と接頭辞は該当する 1 文字、それ以外は負号を含むリテラル全体を指す。
+//: [計算量/けいさんりょう]　[記録/きろく]済みの[位置/いち]を[参照/さんしょう]するため、O(1) である。
+fn integer_error_span %fn IntegerParseError fn SelfhostSourceSpan SelfhostSourceSpan \error\span:
+    match error:
+        IntegerParseError::InvalidDigit digit: SelfhostSourceSpan span.file_id digit.start digit.end
+        IntegerParseError::UnexpectedPrefix digit: SelfhostSourceSpan span.file_id digit.start digit.end
+        _: span
 
-//: selfhost_literal_argument_i32_from_lexeme: i32 literal を[意味値/いみち]へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - type checker が expected type として i32 を確認した literal を、HIR `I32Literal` payload に渡せる値へ変換します。
-//: - 10 進 / 16 進 / 2 進 / 8 進の default i32 化をこの境界で行い、numeric suffix や unknown radix の未対応状態を lowering へ持ち込みません。
-//: - `0x` / `0X`、`0b` / `0B`、`0o` / `0O` 接頭辞はそれぞれ 16 / 2 / 8 進として扱い、値が i32 に収まる場合だけ accepted payload にします。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(value)`: lexeme は i32 として解析できました。
-//: - `Err(I32RadixUnsupported)`: unknown radix marker です。
-//: - `Err(I32Invalid)`: digit 不正、空本体、表現域外などにより i32 として解析できません。
-//:
-//: [計算量/けいさんりょう]:
-//: - radix plan 作成は O(1)、body 構築と parse は lexeme 長 n に対して O(n) です。
-fn selfhost_literal_argument_i32_from_lexeme %fn str fn SelfhostSourceSpan Result i32 SelfhostLiteralArgumentError \lexeme\span:
-    match selfhost_literal_argument_i32_radix_plan_from_lexeme lexeme span:
-        Result::Ok plan:
-            match selfhost_literal_argument_i32_body_from_plan lexeme plan span:
-                Result::Ok body:
-                    match string::to_i32_radix body plan.radix:
+//: checked_number
+//: [目的/もくてき]　[数値/すうち]トークンを[検査/けんさ]し、式木に[格納/かくのう]する[値/あたい]を確定する。
+//: [契約/けいやく]　`body` は[数値/すうち]トークンの[範囲/はんい]である。基数の接頭辞を除いた[区間/くかん]と `negative` を渡し、[結果/けっか]には `joined_span` 全体を[記録/きろく]し、不正な桁の[診断/しんだん]には該当する 1 [文字/もじ]の[範囲/はんい]を用いる。
+//: [戻/もど]り[値/ち]　[整数/せいすう]の基数、桁、[範囲/はんい]の誤りを[診断/しんだん]する。浮動小数点数の表記に誤りがあれば `F32Invalid` を[返/かえ]す。
+//: [計算量/けいさんりょう]　[計算量/けいさんりょう]はトークンの長さに比例し、[追加/ついか][領域/りょういき]は一定である。
+fn checked_number %fn str fn SelfhostExprPrefixItem fn bool fn SelfhostSourceSpan fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source\operand\negative\joined_span\start_index\next_index\value_type:
+    let body operand.span
+    let valid and (source_span_is_valid source joined_span) (source_span_contains joined_span body)
+    match operand.kind:
+        SelfhostExprPrefixItemKind::IntLiteral:
+            if valid:
+                then:
+                    let radix integer_radix source body
+                    if eq radix 0:
+                        then: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32RadixUnsupported joined_span
+                        else:
+                            let first if eq radix 10 body.start (add body.start 2)
+                            let digits NumberText source first body.end negative
+                            match string::parse radix digits:
+                                Result::Ok value:
+                                    Result::Ok selfhost_checked_argument_literal start_index next_index value_type joined_span value
+                                Result::Err error:
+                                    let span integer_error_span error joined_span
+                                    Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32Invalid span
+                else: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32Invalid joined_span
+        SelfhostExprPrefixItemKind::FloatLiteral:
+            if valid:
+                then:
+                    let result %Result f32 i32 string::parse (NumberText source body.start body.end negative)
+                    match result:
                         Result::Ok value:
-                            Result::Ok value
-                        Result::Err _e:
-                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32Invalid span
-                Result::Err e:
-                    Result::Err e
-        Result::Err e:
-            Result::Err e
-
-//: selfhost_literal_argument_f32_from_lexeme: f32 literal を[意味値/いみち]へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - type checker が expected type として f32 を確認した literal を、HIR `F32Literal` payload に渡せる値へ変換します。
-//: - Rust 実装では float literal が `ctx.f32()` と `HirExprKind::LiteralF32` へ落ちるため、selfhost でも同じ checkpoint 境界に合わせます。
-//:
-//: [契約/けいやく]:
-//: - `lexeme` は `FloatLiteral` token の spelling です。別 token の spelling を渡した場合は `F32Invalid` として失敗させます。
-//: - 失敗時に 0.0 などへ silent fallback してはいけません。Zenn 方針に従い、typed enum error を返して caller が診断へ写像します。
-//: - suffix 付き float や f64 defaulting はこの関数では扱いません。現行 lexer が suffix を別 token にする境界を維持し、後続 issue で仕様化します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(value)`: lexeme は f32 として解析できました。
-//: - `Err(F32Invalid)`: digit 不正、途中で切れた指数部、別 token spelling などにより f32 として解析できません。
-//:
-//: [計算量/けいさんりょう]:
-//: - `alloc/string` の float parser に従い、lexeme 長 n に対して O(n) です。
-fn selfhost_literal_argument_f32_from_lexeme %fn str fn SelfhostSourceSpan Result f32 SelfhostLiteralArgumentError \lexeme\span:
-    match string::to_f32 lexeme:
-        Result::Ok value:
-            Result::Ok value
-        Result::Err _e:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::F32Invalid span
+                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type joined_span value
+                        Result::Err _:
+                            Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::F32Invalid joined_span
+                else: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::F32Invalid joined_span
+        _: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32Invalid joined_span
 
 //: quoted_range_valid
 //:
@@ -436,7 +213,7 @@ fn append_segment %fn StringBuilder fn str fn i32 fn i32 fn SelfhostSourceSpan R
                 Result::Ok next:
                     Result::Ok next
                 Result::Err _:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringBuildFailed span
+                    Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::StringBuildFailed span
 
 //: decode_string_body
 //:
@@ -470,12 +247,12 @@ fn decode_string_body %fn str fn SelfhostSourceSpan fn i32 fn i32 fn i32 Result 
                                     SelfhostLiteralArgumentErrorKind::StringEscapeUnsupported
                                 _:
                                     SelfhostLiteralArgumentErrorKind::StringEscapeMalformed
-                            Result::Err selfhost_literal_argument_error_new kind span
+                            Result::Err SelfhostLiteralArgumentError kind span
                         Result::Ok decoded:
                             match string::try_append buffer decoded.value:
                                 Result::Err _:
                                     set pos end
-                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringBuildFailed span
+                                    Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::StringBuildFailed span
                                 Result::Ok next:
                                     set pos next_escape source decoded.next end
                                     append_segment next source decoded.next pos span
@@ -487,7 +264,7 @@ fn decode_string_body %fn str fn SelfhostSourceSpan fn i32 fn i32 fn i32 Result 
                 Result::Ok value:
                     Result::Ok value
                 Result::Err _:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringBuildFailed span
+                    Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::StringBuildFailed span
 
 //: string_value
 //:
@@ -506,7 +283,7 @@ fn string_value %fn str fn SelfhostSourceSpan Result str SelfhostLiteralArgument
     if:
         not quoted_range_valid source span '"'
         then:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringMalformed span
+            Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::StringMalformed span
         else:
             let start add span.start 1
             let end sub span.end 1
@@ -520,7 +297,7 @@ fn string_value %fn str fn SelfhostSourceSpan Result str SelfhostLiteralArgument
                         Result::Ok value:
                             Result::Ok value
                         Result::Err _:
-                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::StringSliceFailed span
+                            Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::StringSliceFailed span
 
 //: char_value
 //:
@@ -541,7 +318,7 @@ fn char_value %fn str fn SelfhostSourceSpan Result char SelfhostLiteralArgumentE
     if:
         or le end start not quoted_range_valid source span '\''
         then:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
+            Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::CharMalformed span
         else:
             if:
                 eq (text::byte_at_or source start -1) '\\'
@@ -553,7 +330,7 @@ fn char_value %fn str fn SelfhostSourceSpan Result char SelfhostLiteralArgumentE
                                 then:
                                     Result::Ok decoded.value
                                 else:
-                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMultipleScalars span
+                                    Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::CharMultipleScalars span
                         Result::Err e:
                             let kind match e.kind:
                                 EscapeErrorKind::Unsupported:
@@ -562,70 +339,37 @@ fn char_value %fn str fn SelfhostSourceSpan Result char SelfhostLiteralArgumentE
                                     SelfhostLiteralArgumentErrorKind::CharInvalidScalar
                                 _:
                                     SelfhostLiteralArgumentErrorKind::CharMalformed
-                            Result::Err selfhost_literal_argument_error_new kind span
+                            Result::Err SelfhostLiteralArgumentError kind span
                 else:
                     match string::str_next_char_result source start:
                         Result::Err _:
-                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMalformed span
+                            Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::CharMalformed span
                         Result::Ok decoded:
                             if:
                                 eq decoded.next end
                                 then:
                                     Result::Ok decoded.value
                                 else:
-                                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::CharMultipleScalars span
+                                    Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::CharMultipleScalars span
 
-//: checked_literal: ソース[範囲/はんい]と[種別/しゅべつ]に[基/もと]づきリテラルの[値/あたい]を[決定/けってい]する
-//:
-//: [目的/もくてき]:
-//: - prefix item の literal kind ごとに、checker が保存すべき payload variant を選びます。
-//: - bool / i32 / f32 / char / string は値 payload にし、値 payload がまだ設計されていない literal は `TypedExpression` として fail-closed lowering に残します。
-//: - `CharLiteral` は semantic `char` payload として保存します。後続 lowering は Rust 実装と同じ i32-backed HIR literal へ変換します。
-//:
-//: [契約/けいやく]:
-//: - caller は、`item` が expected type と一致することを先に確認しています。この関数は型一致ではなく、値 payload の構築だけを担当します。
-//: - `item.span` は 1 トークンの[範囲/はんい]を[表/あらわ]す。[負数/ふすう]は `selfhost_literal_argument_negative_checked_with_source` が[符号/ふごう]と[数値/すうち]を[合成/ごうせい]する。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(argument)`: checked argument payload を構築できました。
-//: - `Err(error)`: literal spelling を意味値にできません。caller は owner を解放し、call reduction error へ写像します。
-//:
-//: [計算量/けいさんりょう]:
-//: - Unit / unsupported literal は O(1)、bool / i32 / f32 / string は lexeme 長 n に対して O(n) です。
+//: checked_literal
+//: [目的/もくてき]　リテラルの種類に応じて[引数/ひきすう]の[値/あたい]を確定する。
+//: [契約/けいやく]　[呼/よ]び[出/だ]し元で[期待型/きたいがた]との一致を[検査/けんさ]する。負号を別のトークンで受け取る場合は `checked_number` に負号の有無を渡す。
+//: [戻/もど]り[値/ち]　[値/あたい]を含む[検査/けんさ]済みの[引数/ひきすう]または[解析/かいせき]に[失敗/しっぱい]した箇所を[返/かえ]す。
+//: [計算量/けいさんりょう]　[数値/すうち]と[文字列/もじれつ]は[入力/にゅうりょく]の長さに比例する。真偽[値/あたい]、文字、単位[型/かた]は O(1) である。
 fn checked_literal %fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source\item\start_index\next_index\value_type:
     match item.kind:
         SelfhostExprPrefixItemKind::UnitValue:
             Result::Ok selfhost_checked_argument_unit_value start_index next_index value_type item.span
         SelfhostExprPrefixItemKind::BoolLiteral:
-            match string::str_slice_result source item.span.start item.span.end:
-                Result::Err _:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::BoolInvalid item.span
-                Result::Ok lexeme:
-                    match selfhost_literal_argument_bool_from_lexeme lexeme item.span:
-                        Result::Ok value:
-                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
-                        Result::Err e:
-                            Result::Err e
+            match bool_value source item.span:
+                Result::Ok value:
+                    Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
+                Result::Err e: Result::Err e
         SelfhostExprPrefixItemKind::IntLiteral:
-            match string::str_slice_result source item.span.start item.span.end:
-                Result::Err _:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32Invalid item.span
-                Result::Ok lexeme:
-                    match selfhost_literal_argument_i32_from_lexeme lexeme item.span:
-                        Result::Ok value:
-                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
-                        Result::Err e:
-                            Result::Err e
+            checked_number source item false item.span start_index next_index value_type
         SelfhostExprPrefixItemKind::FloatLiteral:
-            match string::str_slice_result source item.span.start item.span.end:
-                Result::Err _:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::F32Invalid item.span
-                Result::Ok lexeme:
-                    match selfhost_literal_argument_f32_from_lexeme lexeme item.span:
-                        Result::Ok value:
-                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
-                        Result::Err e:
-                            Result::Err e
+            checked_number source item false item.span start_index next_index value_type
         SelfhostExprPrefixItemKind::StringLiteral:
             match string_value source item.span:
                 Result::Ok value:
@@ -641,102 +385,36 @@ fn checked_literal %fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTy
         _:
             Result::Ok selfhost_checked_argument_typed_expression start_index next_index value_type item.span
 
-//: selfhost_literal_argument_negative_numeric_lexeme_from_source: 負号と operand token spelling から semantic lexeme を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - `MinusMarker` と numeric operand の間に空白があっても、Rust parser と同じく `-` と operand token の spelling だけを結合した lexeme を作ります。
-//: - joined span は診断範囲として使い、数値 parser へ渡す文字列 authority にはしません。`- 1` をそのまま slice して `"- 1"` として解析する退行を防ぎます。
-//:
-//: [契約/けいやく]:
-//: - `operand_item` は `IntLiteral` または `FloatLiteral` の prefix item です。この関数は kind を再判定せず、caller が `literal_error_kind` を選びます。
-//: - `span` は戻り値 payload と error の診断範囲です。実際の lexeme には、span 内の空白を含めません。
-//: - `str_slice_result` または `concat_result` が失敗した場合は、caller が渡した literal error kind で fail-closed にします。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(lexeme)`: `-` と operand token spelling を連結した semantic numeric lexeme です。
-//: - `Err(error)`: operand span の slice または semantic lexeme 構築に失敗しました。
-//:
-//: [計算量/けいさんりょう]:
-//: - operand token spelling 長 n に対して O(n) です。
-fn selfhost_literal_argument_negative_numeric_lexeme_from_source %fn str fn SelfhostExprPrefixItem fn SelfhostSourceSpan fn SelfhostLiteralArgumentErrorKind Result str SelfhostLiteralArgumentError \source\operand_item\span\literal_error_kind:
-    match string::str_slice_result source operand_item.span.start operand_item.span.end:
-        Result::Ok operand_lexeme:
-            match string::concat_result "-" operand_lexeme:
-                Result::Ok signed_lexeme:
-                    Result::Ok signed_lexeme
-                Result::Err _e:
-                    Result::Err selfhost_literal_argument_error_new literal_error_kind span
-        Result::Err _e:
-            Result::Err selfhost_literal_argument_error_new literal_error_kind span
+//: selfhost_literal_argument_checked_with_source
+//: [目的/もくてき]　負号と[整数/せいすう]または浮動小数点数の 2 トークンを一つの[引数/ひきすう]にまとめる。
+//: [契約/けいやく]　`operand_item.span` の[区間/くかん]だけを[数値/すうち]として[解析/かいせき]する。負号との間の空白は含めない。[診断/しんだん]には `joined_span` を用いる。
+//: [戻/もど]り[値/ち]　どちらかのトークンが存在しない場合は `TokenOutOfBounds` を[返/かえ]す。表記の誤りは[型/かた]ごとに区別する。
+//: [計算量/けいさんりょう]　[解析/かいせき]の[計算量/けいさんりょう]は[数値/すうち]の長さに比例する。符号と[数値/すうち]を連結するための[追加/ついか][領域/りょういき]を必要としない。
+pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn SelfhostExprPrefixItem fn SelfhostSourceSpan fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\minus_item\operand_item\joined_span\start_index\next_index\value_type:
+    let n v::len tokens
+    if or lt minus_item.token_index 0 ge minus_item.token_index n:
+        then: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::TokenOutOfBounds minus_item.span
+        else:
+            if or lt operand_item.token_index 0 ge operand_item.token_index n:
+                then: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::TokenOutOfBounds operand_item.span
+                else:
+                    let minus selfhost_expr_prefix_item_kind_eq minus_item.kind SelfhostExprPrefixItemKind::MinusMarker
+                    let joined and (source_span_contains joined_span minus_item.span) and (eq joined_span.start minus_item.span.start) and (le minus_item.span.end operand_item.span.start) (eq joined_span.end operand_item.span.end)
+                    let sign text::range_eq source minus_item.span.start minus_item.span.end "-"
+                    if and minus and joined sign:
+                        then: checked_number source operand_item true joined_span start_index next_index value_type
+                        else:
+                            match operand_item.kind:
+                                SelfhostExprPrefixItemKind::FloatLiteral:
+                                    Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::F32Invalid joined_span
+                                _: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32Invalid joined_span
 
-//: selfhost_literal_argument_negative_checked_with_source: `MinusMarker` と numeric operand から checked payload を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - source-backed argument checker が 2 item consume-width を確定した負数 numeric argument を、semantic `i32` / `f32` payload へ変換します。
-//: - prefix list の flat 性を保ちながら、数値 parser へは `-` と operand token spelling だけを渡し、token 間 whitespace を意味値に混ぜません。
-//:
-//: [契約/けいやく]:
-//: - `minus_item.kind` は `MinusMarker`、`operand_item.kind` は `IntLiteral` または `FloatLiteral`、`signed_item.kind` は operand と同じ numeric kind です。
-//: - `signed_item.span` は診断と checked argument span に使う joined span です。semantic lexeme authority は `operand_item.span` の slice と `-` の連結です。
-//: - token index は minus と operand の両方を範囲確認します。どちらかが範囲外なら `TokenOutOfBounds` を返し、panic や unchecked unwrap へ逃がしません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(argument)`: HIR lowering に渡せる checked numeric literal payload です。`next_index` は caller が決めた 2 item consume-width の終端です。
-//: - `Err(error)`: token 範囲、semantic lexeme 構築、または numeric parse の失敗です。
-//:
-//: [計算量/けいさんりょう]:
-//: - token 取得は O(1)、semantic lexeme 構築と numeric parse は operand spelling 長 n に対して O(n) です。
-pub fn selfhost_literal_argument_negative_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn SelfhostExprPrefixItem fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\minus_item\operand_item\signed_item\start_index\next_index\value_type:
-    match v::get tokens minus_item.token_index:
-        Option::Some _minus_token:
-            match v::get tokens operand_item.token_index:
-                Option::Some _operand_token:
-                    match signed_item.kind:
-                        SelfhostExprPrefixItemKind::IntLiteral:
-                            match selfhost_literal_argument_negative_numeric_lexeme_from_source source operand_item signed_item.span SelfhostLiteralArgumentErrorKind::I32Invalid:
-                                Result::Ok lexeme:
-                                    match selfhost_literal_argument_i32_from_lexeme lexeme signed_item.span:
-                                        Result::Ok value:
-                                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type signed_item.span value
-                                        Result::Err e:
-                                            Result::Err e
-                                Result::Err e:
-                                    Result::Err e
-                        SelfhostExprPrefixItemKind::FloatLiteral:
-                            match selfhost_literal_argument_negative_numeric_lexeme_from_source source operand_item signed_item.span SelfhostLiteralArgumentErrorKind::F32Invalid:
-                                Result::Ok lexeme:
-                                    match selfhost_literal_argument_f32_from_lexeme lexeme signed_item.span:
-                                        Result::Ok value:
-                                            Result::Ok selfhost_checked_argument_literal start_index next_index value_type signed_item.span value
-                                        Result::Err e:
-                                            Result::Err e
-                                Result::Err e:
-                                    Result::Err e
-                        _:
-                            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::I32Invalid signed_item.span
-                Option::None:
-                    Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::TokenOutOfBounds operand_item.span
-        Option::None:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::TokenOutOfBounds minus_item.span
-
-//: selfhost_literal_argument_checked_with_source: literal item から checked payload を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - source-backed argument checker が型一致を確認した後で呼び、実値が必要な literal だけを typed payload へ変換します。
-//: - token buffer の範囲確認、item span からの lexeme 復元、literal 値解析をこの境界にまとめ、lower/hir 側へ source 依存を漏らしません。
-//: - この関数は 1 token で完結する literal item 用です。`MinusMarker + numeric operand` の負数 argument は、token 間 whitespace を除外する必要があるため `selfhost_literal_argument_negative_checked_with_source` を使います。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(argument)`: HIR lowering に渡せる checked argument payload です。
-//: - `Err(error)`: token 参照または literal decode が失敗しました。caller は arena owner を解放して typed call-reduction error へ写像します。
-//:
-//: [計算量/けいさんりょう]:
-//: - token 取得は O(1) です。
-//: - lexeme 復元と literal 値解析は item spelling 長 n に対して O(n) です。
-//: - HIR record や name scope は参照しないため、この境界で追加の探索空間を増やしません。
+//: selfhost_literal_argument_checked_with_source
+//: [目的/もくてき]　1 トークンで完結するリテラルの[値/あたい]を[検査/けんさ]済みの[引数/ひきすう]に[変換/へんかん]する。
+//: [契約/けいやく]　[型/かた]の一致は[呼/よ]び[出/だ]し元で[検査/けんさ]する。[入力/にゅうりょく]に含まれるトークンの添字と[範囲/はんい]を用いる。
+//: [戻/もど]り[値/ち]　トークンが存在しない場合は `TokenOutOfBounds` を[返/かえ]す。[値/あたい]の[解析/かいせき]で生じたエラーには原因の[区間/くかん]を保持する。
+//: [計算量/けいさんりょう]　トークンの[参照/さんしょう]は O(1) である。[数値/すうち]と[文字列/もじれつ]の[解析/かいせき]時間は[入力/にゅうりょく]長に比例する。
 pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\item\start_index\next_index\value_type:
-    match v::get tokens item.token_index:
-        Option::Some _token:
-            checked_literal source item start_index next_index value_type
-        Option::None:
-            Result::Err selfhost_literal_argument_error_new SelfhostLiteralArgumentErrorKind::TokenOutOfBounds item.span
+    if or lt item.token_index 0 ge item.token_index v::len tokens:
+        then: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::TokenOutOfBounds item.span
+        else: checked_literal source item start_index next_index value_type

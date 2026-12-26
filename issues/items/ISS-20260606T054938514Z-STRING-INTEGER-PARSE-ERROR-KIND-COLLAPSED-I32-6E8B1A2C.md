@@ -7,7 +7,7 @@ resolved: false
 priority: P2
 type: architecture
 created: 2026-06-06
-updated: 2026-06-06
+updated: 2026-12-26
 target: "stdlib/alloc/string/integer/parse.nepl"
 ---
 
@@ -53,3 +53,14 @@ target: "stdlib/alloc/string/integer/parse.nepl"
 - `node nodesrc/test_stdlib_string_integer_boundary.js`
 - `node nodesrc/test_stdlib_documentation_contract.js`
 - focused `nodesrc/tests.js` for `stdlib/alloc/string/integer/parse.nepl`
+
+## 2026-12-26 の対応範囲
+
+`i32` を返す `parse` は、基数の明示と省略のいずれでも `Result i32 IntegerParseError` を返す。
+`InvalidRadix`、`InvalidRange`、`EmptyInput`、`SignWithoutDigits`、`UnexpectedPrefix`、`InvalidDigit`、`PositiveOverflow`、`NegativeOverflow` を区別する。
+不正な桁および本体に残った接頭辞の診断には、基数と入力文字列中の UTF-8 バイト区間を保持する。
+`to_i32`、`to_i32_range`、`to_i32_radix` は従来の呼び出しとの互換性を保つため、公開関数の境界で失敗を `Result::Err 1` に変換する。
+
+[整数の変換例](../../tests/stdlib/string_number.n.md)では全種類を `match` で区別し、正負の限界値と多バイト文字の範囲を検査する。
+[エラー型の検査](../../nodesrc/test_stdlib_string_integer_boundary.js)では `parse` における整数のエラーコードへの変換を禁止する。
+`i64`、`i128`、`u128` を対象とする型付き API の設計と移行は未完了である。

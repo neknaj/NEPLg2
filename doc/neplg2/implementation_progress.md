@@ -5,7 +5,7 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 75 件のうち 56 件を検証済み（74.7%）。残り 19 件。**
+**全 76 件のうち 57 件を検証済み（75.0%）。残り 19 件。**
 
 ### 当初の計画
 
@@ -27,11 +27,11 @@
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 1 | 1 | 0 | 0 | 0 | 100.0% |
 | B　名前解決と型検査 | 4 | 4 | 0 | 0 | 0 | 100.0% |
-| C　標準ライブラリと利用例 | 4 | 3 | 1 | 0 | 0 | 75.0% |
+| C　標準ライブラリと利用例 | 5 | 4 | 1 | 0 | 0 | 80.0% |
 | D　Resource IR と所有権 | 7 | 7 | 0 | 0 | 0 | 100.0% |
 | E　コンパイルと実行 | 1 | 0 | 1 | 0 | 0 | 0.0% |
 | F　セルフホスト版 | 2 | 2 | 0 | 0 | 0 | 100.0% |
-| 小計 | 19 | 17 | 2 | 0 | 0 | 89.5% |
+| 小計 | 20 | 18 | 2 | 0 | 0 | 90.0% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -104,6 +104,7 @@
 | C14 | 検証済み | 同順位の要素を含む Vec を整列し、各要素の個数と安定ソートにおける相対順序を保持する。 | [11 種類の整列](../../nodesrc/test_vec_sort.cts)で 3 種類のキーからなる長さ 0〜6 の全 1,093 列を検査した。単調列と全要素が等しい列でもクイックソートの再帰が入力長に比例しないことを確認した。[順序の条件](../../tests/stdlib/traits_order.n.md)では NaN を含む比較と型ごとの実装を検査した。 |
 | C15 | 検証済み | BTreeMap と BTreeSet で比較不能なキーを拒否し、既存の要素と所有権を保持する。 | [順序と容量の検査](../../tests/stdlib/btree_order.n.md)で NaN と独自の順序を持つキー、満杯時の同順位の挿入、容量の倍増と探索区間の境界を照合した。 |
 | C16 | 検証済み | 入出力の種類と型に応じて read、write、writeln、flush、close を選択する。 | [独自の入出力型](../../tests/stdlib/io_trait_overloads.n.md)に対し、読み取り結果の型と書き込む値の型による選択、曖昧な場合の診断、出力先と本文が同じ型の場合の順序を Wasm と LLVM で確認した。[所有権の検査](../../nodesrc/test_io_ownership.cts)では出力の失敗と未読入力の終了時にバッファの解放を確認した。 |
+| C17 | 検証済み | 範囲と符号を指定して整数・浮動小数点数を読み、不正な桁の位置と丸めの境界を保持する。 | [数値を表す範囲](../../stdlib/alloc/string/number.nepl)を受ける `parse` の戻り型から `i32`、`f32`、`f64` を選択する。[整数解析](../../stdlib/alloc/string/integer/parse.nepl)では原因と元の文字列のバイト位置を返す。[浮動小数点数](../../nodesrc/test_stdlib_string_number.cts)の丸めをゼロ、非正規化数、正規化数、無限大の境界で照合した。[使用例](../../tests/stdlib/string_number.n.md)の値と診断は Wasm と LLVM で一致した。 |
 
 ### D　Resource IR と所有権
 
@@ -141,7 +142,7 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| F01 | 検証済み | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | [共通入力](../../nodesrc/test_selfhost_lexer_rust_parity.cts)で 9 例の 203 トークンと、不正なエスケープを含む 35 件の診断コードと範囲を両処理系で照合した。[復号](../../stdlib/neplg2/core/syntax/escape.nepl)では UTF-8 の文字境界を保つ。[長い入力の検査](../../nodesrc/test_selfhost_lexer_scans.cts)は 32,768 バイトの空白と識別子、4,096 個のトークンを扱う。 |
+| F01 | 検証済み | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | [共通入力](../../nodesrc/test_selfhost_lexer_rust_parity.cts)で 9 例の 203 トークンと、不正なエスケープを含む 35 件の診断コードと範囲を両処理系で照合した。[復号](../../stdlib/neplg2/core/syntax/escape.nepl)では UTF-8 の文字境界を保つ。[長い入力の検査](../../nodesrc/test_selfhost_lexer_scans.cts)は 32,768 バイトの空白と識別子、4,096 個のトークンを扱う。 [整数の診断](../../tests/stdlib/neplg2_negative_literal.n.md)では負号と数値を別々のトークンとして処理し、不正な桁に `type.literal.int_invalid` を表示する。Rust 版と 12 例の診断範囲が一致した。 |
 | F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | [共通入力](../../nodesrc/test_selfhost_delimiter_parity.cts)の括弧・宣言 23 例と `_` の 22 例が期待と一致した。[引数検査](../../tests/stdlib/neplg2_grouped_argument.n.md)のコンパイル時間の中央値は 66.36 秒から 43.79 秒に短縮した（`d6e674e1c`、各 3 回）。`compiler_check` は前置式と型ワイルドカードの 18 例中 6 例、[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例中 6 例を誤って受理した。 [パイプの検査](../../stdlib/neplg2/core/check/expr/stage1_pipe.nepl)は左辺の欠落を演算子の位置で報告する。[型パラメータと具体型](../../nodesrc/test_selfhost_type_labels.cts)の名前を区別し、引数の型と戻り値から候補を絞る。 [パイプとブロック](../../tests/stdlib/neplg2_expr_pipe.n.md)で変数や呼び出しを左辺に置き、候補の宣言順と選択した定義の ID を照合した。[確保失敗の検査](../../nodesrc/test_selfhost_expr_allocation.cts)で 3 例の計 81 箇所を調べ、解放漏れは 0 件であった。 [型の縮約](../../stdlib/neplg2/core/resolve/type_resolver/reduce.nepl)では入力を読み取る処理を共通化し、`%.T x` の型注釈と後続の値を分ける。関数型を注釈した場合の消費位置と値を省いた場合の診断を[検査](../../tests/stdlib/neplg2_type_resolver_type_parameters.n.md)した。 |
 | F03 | 未着手 | 局所関数の型パラメータと取り込みを検査する。 | [局所関数](../../tests/compiler/nested_generics.n.md)の 14 例で、セルフホスト版は第 2、3、4、8、10〜13 例を誤って受理した。型パラメータと自由変数の参照先を照合する。 |
 | F04 | 未着手 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [名前の有効範囲と初期化順序](../../tests/compiler/shadowing.n.md)の 33 例で、セルフホスト版は 9 例を誤って受理した。`fn noshadow f` を含む第 20、21 例はどちらも構文解析を通過する。第 20 例の再定義を拒否する検査が必要である。 |

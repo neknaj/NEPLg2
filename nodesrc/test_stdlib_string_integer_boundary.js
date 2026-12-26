@@ -69,6 +69,7 @@ for (const name of [
 for (const name of [
     'digit_to_char_lower',
     'digit_from_char',
+    'digit_or',
     'validate_radix',
 ]) {
     assert.doesNotMatch(rootCode, new RegExp(`fn\\s+${name}\\b`), `${rootRelPath} must not own ${name}`);
@@ -137,6 +138,32 @@ assert.match(
     /fn\s+from_i128_radix[\s\S]*string_builder_with_capacity_result[\s\S]*sb_append_byte_result[\s\S]*sb_append_result[\s\S]*sb_build_result/,
     'negative i128 formatting must prepend the sign through StringBuilder ownership APIs',
 );
+const integerChecks = parseCode.slice(parseCode.indexOf("pub enum IntegerParseError:"), parseCode.indexOf("fn legacy_i32 "));
+assert.equal((integerChecks.match(/pub fn parse %fn (?:i32 fn )?NumberText Result i32 IntegerParseError /g) || []).length, 2);
+assert.doesNotMatch(integerChecks, /Result::Err\s+1\b/, 'the typed i32 parser must preserve the cause of failure');
+for (const kind of [
+    "InvalidRadix", "InvalidRange", "EmptyInput", "SignWithoutDigits",
+    "UnexpectedPrefix", "InvalidDigit", "PositiveOverflow", "NegativeOverflow",
+]) {
+    assert.ok(integerChecks.includes("IntegerParseError::" + kind), "the parser must report " + kind);
+}
+assert.match(
+    integerChecks,
+    /match validate_radix radix:[\s\S]*is_char_boundary digits\.source digits\.start[\s\S]*is_char_boundary digits\.source digits\.end[\s\S]*parse_integer_digits radix digits/,
+    'the i32 parser must validate the radix and both UTF-8 boundaries before reading a digit',
+);
+assert.match(
+    integerChecks,
+    /fn\s+parse_integer_digits\b[\s\S]*digit_or\s+\(byte_at_or\s+digits\.source\s+i\s+-1\)\s+-1[\s\S]*ge\s+digit\s+0\s+lt\s+digit\s+radix/,
+    'the i32 parser must reject out-of-range bytes, invalid digits and digits outside the radix',
+);
+assert.match(
+    integerChecks,
+    /fn\s+parse_integer_digits\b[\s\S]*div_s\s+bound\s+radix[\s\S]*rem_s\s+bound\s+radix[\s\S]*le\s+digit\s+remainder[\s\S]*set\s+value\s+sub\s+\(mul\s+value\s+radix\)\s+digit/,
+    'the i32 parser must check the bounds before multiplying and subtracting each digit',
+);
+assert.match(parseSrc, /fn legacy_i32 [\s\S]*Result::Err _:\s*Result::Err 1/);
+assert.equal((parseSrc.match(/^\s*legacy_i32 parse /gm) || []).length, 3, 'only the three compatibility entry points erase error details');
 assert.match(
     parseCode,
     /fn\s+to_u128_radix[\s\S]*u128_can_mul_add_small/,

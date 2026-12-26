@@ -33,39 +33,48 @@ pub fn digit_to_char_lower %fn i32 i32 \v:
         else:
             add 'a' sub v 10
 
-//: digit_from_char: 1 文字を数値へ変換する
+//: ASCII の `0` から `9`、`a` から `f`、`A` から `F` を 0 から 15 に[変換/へんかん]する。ほかの[入力/にゅうりょく]には `fallback` を[返/かえ]す。
+//: 基数の[範囲/はんい]は[呼/よ]び[出/だ]し側で[検査/けんさ]する。`fallback` に -1 を[指定/してい]すれば全ての有効な桁と区別できる。[計算量/けいさんりょう]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - `0-9`、`a-f`、`A-F` を数値 0..15 へ変換します。
-//: - 基数付きの文字列解析で各文字の意味を判定する時に使います。
-//:
-//: [実装/じっそう]:
-//: - ASCII 範囲を順に判定し、対応する値へ写像します。
-//: - 数字でも英字でもない場合は `Result::Err 1` を返します。
-//:
-//: [注意/ちゅうい]:
-//: - 返る値が基数未満かどうかの判定は、この関数ではなく呼び出し側が行います。
-//: - 英字は大小どちらも受理します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-pub fn digit_from_char %fn i32 Result i32 i32 \ch:
-    if:
-        and ge ch '0' le ch '9'
-        then:
-            Result::Ok sub ch '0'
+//: neplg2:test
+//: ret: 15
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/integer/common/radix" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     add (digit_or 'd' 0) (digit_or '?' 2)
+//: ```
+pub fn digit_or %fn i32 fn i32 i32 \ch\fallback:
+    if and ge ch '0' le ch '9':
+        then: sub ch '0'
         else:
-            if:
-                and ge ch 'a' le ch 'f'
-                then:
-                    Result::Ok add 10 sub ch 'a'
+            if and ge ch 'a' le ch 'f':
+                then: add 10 sub ch 'a'
                 else:
-                    if:
-                        and ge ch 'A' le ch 'F'
-                        then:
-                            Result::Ok add 10 sub ch 'A'
-                        else:
-                            Result::Err 1
+                    if and ge ch 'A' le ch 'F':
+                        then: add 10 sub ch 'A'
+                        else: fallback
+
+//: ASCII の十六進数字を[値/あたい]に[変換/へんかん]する。大文字と小文字を同じ[値/あたい]に対応させ、不正な文字には `Result::Err 1` を[返/かえ]す。
+//: 基数が 16 より小さい場合は、得られた[値/あたい]が基数未満であることを[呼/よ]び[出/だ]し側で[検査/けんさ]する。
+//:
+//: neplg2:test
+//: ret: 15
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/integer/common/radix" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     unwrap_ok digit_from_char 'F'
+//: ```
+pub fn digit_from_char %fn i32 Result i32 i32 \ch:
+    let value digit_or ch -1
+    if lt value 0 (Result::Err 1) (Result::Ok value)
 
 //: validate_radix: 文字列変換で使える基数かを判定する
 //:

@@ -79,14 +79,21 @@ assert.doesNotMatch(
 );
 assert.match(
     parseCode,
-    /fn\s+to_f64[\s\S]*let\s+mut\s+has_digit\s+<i32>\s+0[\s\S]*eq\s+has_digit\s+0[\s\S]*set\s+parse_ok\s+0/,
-    'to_f64 must reject strings without any digit',
+    /fn\s+decimal_value[\s\S]*let\s+mut\s+has_digit\s+false[\s\S]*set\s+has_digit\s+true[\s\S]*if\s+has_digit:[\s\S]*decimal_exponent[\s\S]*else:\s*Result::Err\s+1/,
+    'floating-point parsing must require a digit in the significand before accepting an exponent',
 );
 assert.match(
     parseCode,
-    /fn\s+float_parse_byte_or_invalid[\s\S]*checked_string_byte_at[\s\S]*Option::Some[\s\S]*Option::None:[\s\S]*-1/,
-    'float parse byte helper must convert checked byte access through Option instead of unchecked string indexing',
+    /fn\s+decimal_value[\s\S]*lt\s+i\s+0[\s\S]*le\s+n\s+i[\s\S]*gt\s+n\s+len\s+s[\s\S]*byte_at_or\s+s\s+i\s+-1/,
+    'float parsing must bound the nonempty source interval and read each byte through core/str',
 );
+assert.match(
+    parseCode,
+    /fn\s+decimal_exponent[\s\S]*lt\s+i\s+end[\s\S]*byte_at_or\s+source\s+i\s+-1[\s\S]*gt\s+digit\s+9[\s\S]*set\s+valid\s+false/,
+    'the exponent must contain a digit, and invalid suffixes must fail even after saturation',
+);
+assert.doesNotMatch(parseCode, /\b(?:load_u8|string_byte_at_unchecked)\b/);
+
 assert.match(
     parseSrc,
     /整数部と小数部を合わせて少なくとも 1 桁の digit が必要です[\s\S]*末尾に未消費 byte が残る入力は `Result::Err` とします[\s\S]*`nan` \/ `inf` などの記号名は `Result::Err` とします/,

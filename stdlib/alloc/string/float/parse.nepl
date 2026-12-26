@@ -64,34 +64,16 @@
 #import "core/math" as *
 #import "core/cast" as *
 #import "core/char" as *
-#import "core/option" as *
 #import "core/str" as *
-#import "alloc/string/byte_index" as *
+#import "../number" as *
+#import "./round" as @merge
 
-//: float_parse_byte_or_invalid: 範囲外 byte access を scanner 用 sentinel へ変換する
-//:
-//: [目的/もくてき]:
-//: - `checked_string_byte_at` の `Option` を、float parser 内部の byte scanner が扱う `i32` byte 値へ変換します。
-//: - 範囲外は ASCII digit や記号と一致しない `-1` に畳み、caller 側の clean end-of-input 検査で拒否できるようにします。
-//:
-//: [契約/けいやく]:
-//: - `idx` が `s` の byte 範囲内なら、その byte 値を返します。
-//: - `idx` が範囲外なら `-1` を返します。
-//: - この helper は `str` owner を作らず、入力を借用して読むだけです。
-//:
-//: [現状/げんじょう]:
-//: - `Option::None` の理由は保持せず、`-1` sentinel に畳みます。
-//:
-//: [注意/ちゅうい]:
-//: - public API の error payload はこの helper の sentinel ではなく、`to_f64` / `to_f32` の `Result::Err 1` です。
-//: - sentinel を public contract として公開しないため、通常の利用者はこの helper を直接呼びません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: [文字列/もじれつ]の[先頭/せんとう]の正負の符号を取り除き、仮数から[末尾/まつび]までを[解析/かいせき]の[対象/たいしょう]とする。
+//: 空[文字列/もじれつ]や符号だけの[文字列/もじれつ]は `parse` で拒否する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
-//: stdout: "test_report name=\"alloc_string_float_parse_byte_or_invalid_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"clean byte accepted\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"trailing byte rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: stdout: "test_report name=\"alloc_string_float_body_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"clean byte accepted\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"trailing byte rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
 //: ```neplg2
 //:| #entry main
 //:| #indent 4
@@ -117,18 +99,49 @@
 //:     let clean %Result f64 i32 to_f64 "12"
 //:     let trailing %Result f64 i32 to_f64 "12x"
 //:     let report:
-//:         test_report_new "alloc_string_float_parse_byte_or_invalid_doc"
+//:         test_report_new "alloc_string_float_body_doc"
 //:         |> test_report_push assert_f64_ok_any "clean byte accepted" clean
 //:         |> test_report_push assert_f64_err "trailing byte rejected" trailing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-fn float_parse_byte_or_invalid %fn str fn i32 i32 \s\idx:
-    match checked_string_byte_at s idx:
-        Option::Some b:
-            b
-        Option::None:
-            -1
+fn float_body %fn str NumberText \source:
+    let head byte_at_or source 0 -1
+    let signed or eq head '-' eq head '+'
+    NumberText source (if signed 1 0) (len source) (eq head '-')
+
+//: 仮数の後に指数部がない場合は 0 を[返/かえ]す。指数部がある場合は `e` または `E`、任意の符号、1 桁以上の十進数字を要求する。
+//: 仮数の小数点の[位置/いち]による補正は最大でも[入力/にゅうりょく]長である。指数の絶対[値/あたい]が `i32` の上限と 343 の和を超えると、
+//: 補正後も `f64` で区別できる[範囲/はんい]を超える。以降は乗算を省略し、[末尾/まつび]まで各桁の妥当性を[検査/けんさ]する。
+fn decimal_exponent %fn str fn i32 fn i32 Result i64 i32 \source\start\end:
+    let zero %i64 cast 0
+    if eq start end:
+        then: Result::Ok zero
+        else:
+            let marker byte_at_or source start -1
+            let mut i add start 1
+            let head if lt i end (byte_at_or source i -1) -1
+            let minus eq head '-'
+            if or minus eq head '+':
+                then: set i add i 1
+                else: unit
+            let mut valid and (or eq marker 'e' eq marker 'E') lt i end
+            let ten %i64 cast 10
+            let limit %i64 add (%i64 cast 2147483647) (%i64 cast 343)
+            let mut exponent %i64 zero
+            while and valid lt i end:
+                do:
+                    let digit sub (byte_at_or source i -1) '0'
+                    if or lt digit 0 gt digit 9:
+                        then: set valid false
+                        else:
+                            if lt exponent limit:
+                                then: set exponent add (mul exponent ten) (%i64 cast digit)
+                                else: unit
+                    set i add i 1
+            if valid:
+                then: Result::Ok if minus (sub zero exponent) exponent
+                else: Result::Err 1
 
 //: to_f64: 10 進浮動小数文字列を f64 として解析する
 //:
@@ -143,7 +156,7 @@ fn float_parse_byte_or_invalid %fn str fn i32 i32 \s\idx:
 //: - `nan` / `inf` などの記号名は `Result::Err` とします。
 //:
 //: [実装/じっそう]:
-//: - 符号、整数部、小数部、指数部を byte 走査で読み取り、10 倍/10 分の 1 を繰り返して値を組み立てます。
+//: - 符号を分離し、[区間/くかん]を受け取る `parse` に仮数と指数の[解析/かいせき]を委ねる。
 //:
 //: [現状/げんじょう]:
 //: - parse error の payload は現状互換の `i32` であり、typed enum error ではありません。
@@ -157,7 +170,7 @@ fn float_parse_byte_or_invalid %fn str fn i32 i32 \s\idx:
 //: - special value の parse / format round-trip 方針は `ISS-20260606T053000000Z-STRING-FLOAT-PARSE-SPECIAL-VALUE-POLICY-MISSING-7C18B2D4` で追跡します。
 //:
 //: [計算量/けいさんりょう]:
-//: - O(n + |exponent|)
+//: - O(n)。n は[入力/にゅうりょく]のバイト数である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -212,231 +225,127 @@ fn float_parse_byte_or_invalid %fn str fn i32 i32 \s\idx:
 //:     test_report_exit_code shown
 //: ```
 pub fn to_f64 %fn str Result f64 i32 \s:
-    let n %i32 len s;
-    let mut i %i32 0;
-    let mut parse_ok %i32 1;
-    let mut has_minus %i32 0;
-    let mut int_part %f64 cast 0;
-    let mut frac_part %f64 cast 0;
-    let mut frac_scale %f64 cast 1;
-    let mut has_digit %i32 0;
-    let ten %f64 cast 10;
-    let mut out_res %Result f64 i32 Result::Err 1;
+    parse float_body s
 
-    if:
-        eq n 0
-        then:
-            set parse_ok 0;
+//: [先頭/せんとう]の符号を除いた[区間/くかん]を[解析/かいせき]する。[整数/せいすう]部と小数部を合わせて 1 桁以上の十進数字を要求する。
+//: 18 桁を超える有効数字は仮数から除き、桁数で指数を補正する。丸めの[判定/はんてい]には[入力/にゅうりょく]の全有効桁を用いる。
+//: `single` が真の場合は `f32` で丸めた[結果/けっか]を `f64` に拡張して[返/かえ]す。最後に符号を適用し、負のゼロを保持する。
+//: 実行時間は[区間/くかん]のバイト数に比例し、[追加/ついか][領域/りょういき]は一定である。
+//: `byte_at_or` は[範囲/はんい]外で -1 を[返/かえ]す。無効な[入力/にゅうりょく]では `Result::Err 1` を[返/かえ]す。
+fn decimal_value %fn NumberText fn bool Result f64 i32 \input\single:
+    let s input.source
+    let n input.end
+    let mut i input.start
+    if or lt i 0 or le n i gt n len s:
+        then: Result::Err 1
         else:
-            let first %i32 float_parse_byte_or_invalid s 0;
-            if:
-                eq first '-'
-                then:
-                    set has_minus 1;
-                    set i 1;
-                else:
-                    if:
-                        eq first '+'
-                        then:
-                            set i 1;
-                        else:
-                            unit;
-
-            let mut done_int %i32 0;
-            while and eq parse_ok 1 eq done_int 0:
+            let zero %i64 cast 0
+            let one %i64 cast 1
+            let ten %i64 cast 10
+            let mut mantissa %i64 zero
+            let mut shift %i64 zero
+            let mut significant 0
+            let mut exact true
+            let mut point -1
+            let mut first -1
+            let mut last -1
+            let mut has_digit false
+            let mut scanning true
+            while and scanning lt i n:
                 do:
-                    if:
-                        lt i n
+                    let b byte_at_or s i -1
+                    let d sub b '0'
+                    if and ge d 0 le d 9:
                         then:
-                            let b %i32 float_parse_byte_or_invalid s i;
-                            let d %i32 sub b '0';
-                            if:
-                                and ge d 0 le d 9
+                            set has_digit true
+                            if ne d 0:
                                 then:
-                                    set has_digit 1;
-                                    let scaled %f64 mul int_part ten;
-                                    let dv %f64 cast d;
-                                    let next_int %f64 add scaled dv;
-                                    set int_part next_int;
-                                    set i add i 1;
-                                else:
-                                    set done_int 1;
-                        else:
-                            set done_int 1;
-
-            let mut has_dot %i32 0;
-            if:
-                and eq parse_ok 1 lt i n
-                then:
-                    let dot %i32 float_parse_byte_or_invalid s i;
-                    if:
-                        eq dot '.'
-                        then:
-                            set has_dot 1;
-                        else:
-                            unit;
-                else:
-                    unit;
-
-            if:
-                eq has_dot 1
-                then:
-                    set i add i 1;
-                    let mut done_frac %i32 0;
-                    while and eq parse_ok 1 eq done_frac 0:
-                        do:
-                            if:
-                                lt i n
+                                    if lt first 0:
+                                        then: set first i
+                                        else: unit
+                                    set last i
+                                else: unit
+                            if ge point 0:
+                                then: set shift sub shift one
+                                else: unit
+                            if lt significant 18:
                                 then:
-                                    let b %i32 float_parse_byte_or_invalid s i;
-                                    let d %i32 sub b '0';
-                                    if:
-                                        and ge d 0 le d 9
-                                        then:
-                                            set has_digit 1;
-                                            let next_scale %f64 div frac_scale ten;
-                                            set frac_scale next_scale;
-                                            let dv %f64 cast d;
-                                            let addv %f64 mul dv frac_scale;
-                                            let next_frac %f64 add frac_part addv;
-                                            set frac_part next_frac;
-                                            set i add i 1;
-                                        else:
-                                            set done_frac 1;
+                                    set mantissa add (mul mantissa ten) (%i64 cast d)
+                                    if ne mantissa zero:
+                                        then: set significant add significant 1
+                                        else: unit
                                 else:
-                                    set done_frac 1;
-                else:
-                    unit;
-
-            let mut exp_val %i32 0;
-            let mut exp_neg %i32 0;
-            let mut has_exp %i32 0;
-            if:
-                and eq parse_ok 1 lt i n
-                then:
-                    let eb %i32 float_parse_byte_or_invalid s i;
-                    if:
-                        or eq eb 'e' eq eb 'E'
-                        then:
-                            set has_exp 1;
+                                    set shift add shift one
+                                    set exact and exact eq d 0
+                            set i add i 1
                         else:
-                            unit;
-                else:
-                    unit;
-
-            if:
-                eq has_exp 1
-                then:
-                    set i add i 1;
-                    if:
-                        lt i n
-                        then:
-                            let sb %i32 float_parse_byte_or_invalid s i;
-                            if:
-                                eq sb '-'
+                            if and (lt point 0) eq b '.':
                                 then:
-                                    set exp_neg 1;
-                                    set i add i 1;
-                                else:
-                                    if:
-                                        eq sb '+'
-                                        then:
-                                            set i add i 1;
-                                        else:
-                                            unit;
-                        else:
-                            set parse_ok 0;
-
-                    let mut exp_digits %i32 0;
-                    let mut done_exp %i32 0;
-                    while and eq parse_ok 1 eq done_exp 0:
-                        do:
-                            if:
-                                lt i n
-                                then:
-                                    let b %i32 float_parse_byte_or_invalid s i;
-                                    let d %i32 sub b '0';
-                                    if:
-                                        and ge d 0 le d 9
-                                        then:
-                                            set exp_digits 1;
-                                            set exp_val %i32 add %i32 mul exp_val 10 d;
-                                            set i add i 1;
-                                        else:
-                                            set done_exp 1;
-                                else:
-                                    set done_exp 1;
-                    if:
-                        eq exp_digits 0
-                        then:
-                            set parse_ok 0;
-                        else:
-                            unit;
-                else:
-                    unit;
-
-            if:
-                ne i n
+                                    set point i
+                                    set i add i 1
+                                else: set scanning false
+            if has_digit:
                 then:
-                    set parse_ok 0;
-                else:
-                    unit;
+                    match decimal_exponent s i n:
+                        Result::Err error: Result::Err error
+                        Result::Ok exponent:
+                            let power add shift exponent
+                            let shifted add power (%i64 cast significant)
+                            let bounded if or gt power (%i64 cast 343) lt power (%i64 cast -343) zero shifted
+                            let order %i32 cast bounded
+                            let digits DecimalDigits s first last point order
+                            let value rounded_value digits mantissa power exact single
+                            Result::Ok if input.negative (neg value) value
+                else: Result::Err 1
 
-            if:
-                eq has_digit 0
-                then:
-                    set parse_ok 0;
-                else:
-                    unit;
-
-            let mut out %f64 add int_part frac_part;
-            let mut k %i32 0;
-            while and eq parse_ok 1 lt k exp_val:
-                do:
-                    if:
-                        eq exp_neg 1
-                        then:
-                            let next_out %f64 div out ten;
-                            set out next_out;
-                        else:
-                            let next_out %f64 mul out ten;
-                            set out next_out;
-                    set k add k 1;
-
-            if:
-                eq parse_ok 1
-                then:
-                    if:
-                        eq has_minus 1
-                        then:
-                            let zero %f64 cast 0;
-                            let signed_out %f64 sub zero out;
-                            set out_res Result::Ok signed_out;
-                        else:
-                            set out_res Result::Ok out;
-                else:
-                    set out_res Result::Err 1;
-
-    out_res
-
-//: to_f32: 10 進浮動小数文字列を f32 として解析する
+//: [入力/にゅうりょく][区間/くかん]の十進表記を `f64` で最も近い[値/あたい]に[変換/へんかん]する。正確な中点では仮数の最下位ビットが 0 の[値/あたい]を[返/かえ]す。
 //:
-//: [目的/もくてき]:
-//: - `to_f64` と同じ表記を受理し、結果を `f32` に縮小します。
+//: neplg2:test
+//: ret: 120
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let value %Result f64 i32 parse (NumberText "1.2e2" 0 5 false)
+//:     cast unwrap_ok value
+//: ```
+pub fn parse %fn NumberText Result f64 i32 \input:
+    decimal_value input false
+
+//: [入力/にゅうりょく][区間/くかん]の十進表記を `f32` で最も近い[値/あたい]に[変換/へんかん]する。`f64` の近似[値/あたい]を得た後、`f32` の丸め[境界/きょうかい]を用いて補正する。
 //:
-//: [契約/けいやく]:
-//: - `to_f64 s` が `Result::Ok v64` なら、`v64` を `f32` へ cast して `Result::Ok` で返します。
-//: - `to_f64 s` が `Result::Err e` なら、同じ `e` を `Result::Err` で返します。
-//:
-//: [実装/じっそう]:
-//: - `to_f64` による解析結果を `f32` に cast します。
-//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let value %Result f32 i32 parse (NumberText "前1.25後" 3 7 true)
+//:     if eq (unwrap_ok value) -1.25 1 0
+//: ```
+pub fn parse %fn NumberText Result f32 i32 \input:
+    let value decimal_value input true
+    match value:
+        Result::Ok v64: Result::Ok %f32 cast v64
+        Result::Err error: Result::Err error
+
+//: to_f32 は十進表記の[文字列/もじれつ]を `f32` として[解析/かいせき]する。
+//: `to_f64` と同じ表記を受理し、不正な[入力/にゅうりょく]には `Result::Err 1` を[返/かえ]す。
+//: `f32` の中点と[入力/にゅうりょく]を直接[比較/ひかく]し、`f64` からの縮小で生じる二重丸めを防ぐ。
 //: [現状/げんじょう]:
 //: - parse error の payload は `to_f64` と同じく現状互換の `i32` です。
 //: - typed enum error への整理は `ISS-20260606T052400000Z-STRING-FLOAT-PARSE-ERROR-KIND-COLLAPSED-I32-4B21D9A7` で追跡します。
 //:
 //: [注意/ちゅうい]:
-//: - `f32` への丸めや overflow は backend の cast に従います。
+//: - 絶対[値/あたい]が大きすぎる場合は符号付きの無限大を[返/かえ]す。
 //:
 //: [計算量/けいさんりょう]:
 //: - `to_f64` に従います。
@@ -480,8 +389,4 @@ pub fn to_f64 %fn str Result f64 i32 \s:
 //:     test_report_exit_code shown
 //: ```
 pub fn to_f32 %fn str Result f32 i32 \s:
-    match to_f64 s:
-        Result::Ok v64:
-            Result::Ok %f32 cast v64
-        Result::Err e:
-            Result::Err e
+    parse float_body s

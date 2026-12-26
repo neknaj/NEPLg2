@@ -1,0 +1,282 @@
+//: # 十進表記から二進浮動小数点数への丸め
+//: 通常の短い[入力/にゅうりょく]は、仮数と 10 のべきを[対象/たいしょう]の[型/かた]で正確に表現し、1 回の乗除算で丸める。
+//: それ以外は近似[値/あたい]と隣接する[値/あたい]の中点を十進で厳密に求め、もとの[文字列/もじれつ]と[比較/ひかく]して最近接偶数丸めを行う。
+//: 中点の十進表記は最大 768 桁である。各桁を下位から順に計算し、多倍長[整数/せいすう]の作業[領域/りょういき]を[確保/かくほ]しない。
+//:
+//: neplg2:test
+//: ret: 1065353217
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let above unwrap_ok to_f32 "1.00000005960464477539062500000001"
+//:     reinterpret_f32_to_i32 above
+//: ```
+
+#indent 4
+
+#import "core/math" as *
+#import "core/cast" as *
+#import "core/str" as *
+
+//: `source` 中の仮数の最初と最後の非ゼロの桁の[位置/いち]を `first` と `last` に[記録/きろく]する。小数点がない場合の `point` は -1 である。
+//: `order` は[先頭/せんとう]の有効数字が表す十進の指数に 1 を加えた[値/あたい]である。たとえば `0.0123` では -1 となる。
+struct DecimalDigits:
+    source %str
+    first %i32
+    last %i32
+    point %i32
+    order %i32
+
+impl Clone for DecimalDigits:
+    fn clone %fn &DecimalDigits DecimalDigits \x: *x
+impl Copy for DecimalDigits:
+    fn copy_mark %fn DecimalDigits DecimalDigits \x: x
+
+//: `5^(224 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 4 までである。
+fn power_5_224 %fn i32 str \n:
+    match n:
+        1: "3709206150687421385731735261547639513367564778757791002453039058917581340095629358997312082723208437536338919136001159027049567384892725385725498199462890625"
+        2: "13758210268297397763667897526170065161360224664295482687804518709187165186228035782046256351936415984866562007864681289743809729483076688138689000775561590089077540942492315433079966305645224459264885892815950336399244485230678125897498848681247288853784423224176824141471754681109729290255927480757236480712890625"
+        3: "51032038149619545781814798413336296394253352706414568779817889639889233543433592148920220594520320584436240472116490278088813857798607351778631891651526358457761278485502262591940310599572661654529988233610164247225102029127391345355315682842994220096328995508774010311522891304964489656240214005979325754313857196432704491492115509523101272862505079257141946661065860002112084346221049211543813655210169606830235963694254245335592268251190262162708677351474761962890625"
+        4: "189288349786683953755640255602884245064349149424763548384506032263073252581267072194920632702505297487986568417368798520204553504509250400657480764871904971161474091257172399063850308505931586602650806746911913818604120310658162711611620381473664514645738536736001475008950252923424873496245086861343716544006328403453168563743333015883199415470701468310317481105458968061417503974595943492021963970291127224092957726114498628565565657243918219424897669676666547840283755879623956413783339017722469079935803884174229185800945662149221783616758202752135210544353426543186955161160306957725263377056990066193975508213043212890625"
+        _: "1"
+
+//: `5^(16 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 13 までである。
+fn power_5_16 %fn i32 str \n:
+    match n:
+        1: "152587890625"
+        2: "23283064365386962890625"
+        3: "3552713678800500929355621337890625"
+        4: "542101086242752217003726400434970855712890625"
+        5: "82718061255302767487140869206996285356581211090087890625"
+        6: "12621774483536188886587657044524579674771302961744368076324462890625"
+        7: "1925929944387235853055977942584927318538101648215388195239938795566558837890625"
+        8: "293873587705571876992184134305561419454666389193021880377187926569604314863681793212890625"
+        9: "44841550858394146269559346665277316200968382140048504696226185084473314645947539247572422027587890625"
+        10: "6842277657836020854119773355907793609766904013068924666782559979930620520927053718196475529111921787261962890625"
+        11: "1044048714879763924273647057481047608912186281291034647641381832875155719135597796355663380296618925058282911777496337890625"
+        12: "159309191113245227702888039776771180559110455519261878607388585338616290151305816094308987472018268594098344692611135542392730712890625"
+        13: "24308653429145084793531500210078610314805672534067059113676236776522261070450716567124784465334818816238150740449697195799672044813632965087890625"
+        _: "1"
+
+//: `2^(320 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 3 までである。
+fn power_2_320 %fn i32 str \n:
+    match n:
+        1: "2135987035920910082395021706169552114602704522356652769947041607822219725780640550022962086936576"
+        2: "4562440617622195218641171605700291324893228507248559930579192517899275167208677386505912811317371399778642309573594407310688704721375437998252661319722214188251994674360264950082874192246603776"
+        3: "9745314011399999080353382387875188310876226857595007526867906457212948690766426102465615065882010259225304916231408668183459169865203094046577987296312653419531277699956473029870789655490053648352799593479218378873685597925394874945746363615468965612827738803104277547081828589991914110976"
+        _: "1"
+
+//: `2^(32 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 9 までである。
+fn power_2_32 %fn i32 str \n:
+    match n:
+        1: "4294967296"
+        2: "18446744073709551616"
+        3: "79228162514264337593543950336"
+        4: "340282366920938463463374607431768211456"
+        5: "1461501637330902918203684832716283019655932542976"
+        6: "6277101735386680763835789423207666416102355444464034512896"
+        7: "26959946667150639794667015087019630673637144422540572481103610249216"
+        8: "115792089237316195423570985008687907853269984665640564039457584007913129639936"
+        9: "497323236409786642155382248146820840100456150797347717440463976893159497012533375533056"
+        _: "1"
+
+//: 十進の定数を 8 桁ずつに分け、下位から `index` 番目の[区間/くかん]を[整数/せいすう]として[返/かえ]す。[区間/くかん]の上位が不足する場合は 0 で補う。
+fn constant_block %fn str fn i32 i64 \source\index:
+    let end sub (len source) (mul index 8)
+    let mut i if lt end 8 0 (sub end 8)
+    let mut value 0
+    while lt i end:
+        do:
+            set value add (mul value 10) (sub (byte_at_or source i '0') '0')
+            set i add i 1
+    cast value
+
+//: [入力/にゅうりょく]の仮数から、10^`position` を最下位の桁とする 8 桁を取り出す。小数点と仮数の[範囲/はんい]外の桁を計算に含めない。
+//: `first` との加算前に添字の差を[検査/けんさ]し、長い[文字列/もじれつ]の[末尾/まつび]でも `i32` の桁あふれを防ぐ。
+fn source_block %fn DecimalDigits fn i32 i64 \digits\position:
+    let mut offset sub (sub digits.order 8) position
+    let mut value 0
+    let mut count 0
+    while lt count 8:
+        do:
+            set value mul value 10
+            if and ge offset 0 le offset (sub digits.last digits.first):
+                then:
+                    let mut index add digits.first offset
+                    if and ge digits.point digits.first ge index digits.point:
+                        then: set index add index 1
+                        else: unit
+                    if le index digits.last:
+                        then: set value add value (sub (byte_at_or digits.source index '0') '0')
+                        else: unit
+                else: unit
+            set count add count 1
+            set offset add offset 1
+    cast value
+
+//: [入力/にゅうりょく]と中点 `m × 2^k` の大小関係を -1、0、1 で[返/かえ]す。`k < 0` の場合、`m × 5^(-k) × 10^k` として[比較/ひかく]する。
+//: 2 と 5 のべきは、二つの表の[値/あたい]と端数の積である。表の[値/あたい]の積は 10^8 を基数とする筆算で下位から 1 [区間/くかん]ずつ求める。
+//: 端数は最大 5^15、`m` は 2^54 未満である。`m` を 2 [区間/くかん]に分けると、繰り上がりを含む各積和は `i64` の[範囲/はんい]に収まる。
+//: [入力/にゅうりょく]で中点の最下位より小さい[位置/いち]に非ゼロの桁があれば、[初期値/しょきち]を 1 とする。上位で差があるたびに[比較/ひかく][結果/けっか]を[更新/こうしん]する。
+fn compare_midpoint %fn DecimalDigits fn i64 fn i32 i32 \digits\m\k:
+    let negative lt k 0
+    let exponent if negative (sub 0 k) k
+    let a if negative (power_5_224 (div_s exponent 224)) (power_2_320 (div_s exponent 320))
+    let b if negative (power_5_16 (rem_s (div_s exponent 16) 14)) (power_2_32 (rem_s (div_s exponent 32) 10))
+    let count if negative (rem_s exponent 16) (rem_s exponent 32)
+    let factor %i64 cast (if negative 5 2)
+    let zero %i64 cast 0
+    let mut scalar %i64 cast 1
+    let mut i 0
+    while lt i count:
+        do:
+            set scalar mul scalar factor
+            set i add i 1
+    let na div_s (add (len a) 7) 8
+    let nb div_s (add (len b) 7) 8
+    let radix %i64 cast 100000000
+    let high div_s m radix
+    let low rem_s m radix
+    let dot and ge digits.point digits.first le digits.point digits.last
+    let span sub (sub digits.last digits.first) (if dot 1 0)
+    let mut position if negative k 0
+    let mut relation if lt (sub digits.order (add position 1)) span 1 0
+    let mut carry zero
+    let mut carry_scalar zero
+    let mut carry_m zero
+    let mut previous zero
+    let mut column 0
+    while or lt column (add (add na nb) 5) lt position digits.order:
+        do:
+            let mut j if ge column nb (add (sub column nb) 1) 0
+            let mut product carry
+            while and lt j na le j column:
+                do:
+                    let lhs constant_block a j
+                    let rhs constant_block b (sub column j)
+                    set product add product (mul lhs rhs)
+                    set j add j 1
+            set carry div_s product radix
+            let scaled add (mul (rem_s product radix) scalar) carry_scalar
+            set carry_scalar div_s scaled radix
+            let current rem_s scaled radix
+            let full add (add (mul current low) (mul previous high)) carry_m
+            set previous current
+            set carry_m div_s full radix
+            let expected rem_s full radix
+            let actual source_block digits position
+            if ne actual expected:
+                then: set relation if lt actual expected -1 1
+                else: unit
+            set position add position 8
+            set column add column 1
+    relation
+
+//: 正の浮動小数点数のビット列 `lower` と、その直後のビット列が表す[値/あたい]の中点を求めて[入力/にゅうりょく]と[比較/ひかく]する。
+//: 正規化数の仮数には暗黙の 1 を加える。ゼロと非正規化数には最小正規化数と同じ指数を適用する。
+//: [区間/くかん]幅の半分を足した[値/あたい]は `(2 × 仮数 + 1) × 2^(指数 - 仮数部の幅 - 1)` である。
+fn compare_boundary %fn DecimalDigits fn i64 fn i32 fn i32 i32 \digits\lower\width\bias:
+    let one %i64 cast 1
+    let hidden shl one (%i64 cast width)
+    let exponent %i32 cast (div_s lower hidden)
+    let fraction rem_s lower hidden
+    let significand if eq exponent 0 fraction (add hidden fraction)
+    let unbiased sub (if eq exponent 0 1 exponent) bias
+    compare_midpoint digits (add (add significand significand) one) (sub unbiased (add width 1))
+
+//: 近似[値/あたい]から隣接[区間/くかん]を調べ、[入力/にゅうりょく]に最も近い[値/あたい]のビット列を[返/かえ]す。中点では最下位ビットが 0 の側を[選択/せんたく]する。
+//: 0 の下側と無限大の上側は[検査/けんさ]を省略する。移動した方向の[境界/きょうかい]だけを再[検査/けんさ]し、既に[比較/ひかく]した中点の再計算を避ける。
+fn rounded_bits %fn DecimalDigits fn i64 fn i32 fn i32 i64 \digits\estimate\width\bias:
+    let zero %i64 cast 0
+    let one %i64 cast 1
+    let infinity shl (%i64 cast (add (mul bias 2) 1)) (%i64 cast width)
+    let mut bits estimate
+    let mut direction 0
+    let mut searching true
+    while searching:
+        do:
+            let odd eq (and bits one) one
+            set searching false
+            if and le direction 0 gt bits zero:
+                then:
+                    let lower sub bits one
+                    let relation compare_boundary digits lower width bias
+                    if or lt relation 0 (and odd eq relation 0):
+                        then:
+                            set bits lower
+                            set direction -1
+                            set searching true
+                        else: unit
+                else: unit
+            if and ge direction 0 lt bits infinity:
+                then:
+                    let relation compare_boundary digits bits width bias
+                    if or gt relation 0 (and odd eq relation 0):
+                        then:
+                            set bits add bits one
+                            set direction 1
+                            set searching true
+                        else: unit
+                else: unit
+    bits
+
+//: 仮数を十進の指数に従って拡大または縮小する。仮数は 0 以上 10^18 以下の[整数/せいすう]である。
+//: 指数の絶対[値/あたい]が 343 を超える場合、0 以外の仮数は拡大で無限大、縮小で 0 になるため、計算を 343 桁に制限する。
+//: 10^22 までは `f64` で正確に表現できるため、最大 22 桁分をまとめて演算する。
+fn scale_decimal %fn i64 fn i64 f64 \mantissa\exponent:
+    let zero %i64 cast 0
+    let shrink lt exponent zero
+    let magnitude if shrink (sub zero exponent) exponent
+    let mut remaining if gt magnitude (%i64 cast 343) 343 (%i32 cast magnitude)
+    let ten %f64 cast 10
+    let mut value %f64 cast mantissa
+    while gt remaining 0:
+        do:
+            let count if gt remaining 22 22 remaining
+            let mut scale %f64 cast 1
+            let mut j 0
+            while lt j count:
+                do:
+                    set scale mul scale ten
+                    set j add j 1
+            set value if shrink (div value scale) (mul value scale)
+            set remaining sub remaining count
+    value
+
+//: 直接[変換/へんかん]では `f32` の 24 ビットまたは `f64` の 53 ビットで表現できる仮数と、正確な 10 のべきだけを用いる。
+//: この[条件/じょうけん]の外では近似[値/あたい]の両側の中点と[入力/にゅうりょく]を[比較/ひかく]する。`f32` の場合も最終的な丸めは `f32` の中点によって決定する。
+//: ゼロと無限大しか取り得ない指数では、仮数の補正後も[値/あたい]が変わらないため中点の[検査/けんさ]を省略する。
+fn rounded_value %fn DecimalDigits fn i64 fn i64 fn bool fn bool f64 \digits\mantissa\power\exact\single:
+    let zero %i64 cast 0
+    let one %i64 cast 1
+    let limit %i64 cast (if single 10 22)
+    let precision %i64 cast (if single 24 53)
+    let magnitude if lt power zero (sub zero power) power
+    let direct and exact and lt mantissa (shl one precision) le magnitude limit
+    let estimated scale_decimal mantissa power
+    if or eq mantissa zero gt magnitude (%i64 cast 343):
+        then: estimated
+        else:
+            if single:
+                then:
+                    if direct:
+                        then:
+                            let v %f32 cast mantissa
+                            let scale %f32 cast (scale_decimal one magnitude)
+                            cast (if lt power zero (div v scale) (mul v scale))
+                        else:
+                            let bits %i64 cast (reinterpret_f32_to_i32 (%f32 cast estimated))
+                            let nearest rounded_bits digits bits 23 127
+                            cast (reinterpret_i32_to_f32 (%i32 cast nearest))
+                else:
+                    if direct:
+                        then: estimated
+                        else:
+                            let bits reinterpret_f64_to_i64 estimated
+                            reinterpret_i64_to_f64 (rounded_bits digits bits 52 1023)

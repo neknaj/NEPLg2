@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// パイプの候補を宣言順と逆順の両方で試し、名前解決や候補の試行における確保失敗を検査する。
+// 名前解決、パイプ、数値リテラル、末尾のブロックで確保に失敗した場合の診断と解放を検査する。
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
 const path: typeof import("node:path") = require("node:path");
 const { test }: typeof import("node:test") = require("node:test");
@@ -22,15 +22,19 @@ pub fn allocation_case %impure fn i32 i32 \mode:
         0: check_expression "x |> add x" ExpressionScope::BooleanInteger ExpressionCheck::SelectedTarget PipeSelection 1 (SelfhostDefId 2) 2
         1: check_expression "x |> add x" ExpressionScope::IntegerBoolean ExpressionCheck::SelectedTarget PipeSelection 0 (SelfhostDefId 1) 2
         2: check_expression "x |> add false" ExpressionScope::BooleanInteger SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate
+        3: check_expression "1 |> add 2 |> add 3" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget PipeSelection 1 (SelfhostDefId 1) 2
+        4: check_expression "add 1:\n    unit; add 1 1" ExpressionScope::Binary ExpressionCheck::BlockSequence
+        5: check_expression "add 1 1" ExpressionScope::UnaryBinary ExpressionCheck::Prefix
+        6: check_expression "1 |> add 2" ExpressionScope::Duplicate SelfhostCallReduceErrorKind::PipeTargetAmbiguous
         _: 2
 `;
 
-test("パイプの候補を検査する際に確保が失敗した場合、正常な選択や型不一致として処理せず試行中の領域を解放する", () => {
+test("式の検査で確保に失敗した場合は候補の選択を中止し、試行中の領域を解放する", () => {
     const files = loadStdlibVfsFromFs(path.resolve(__dirname, "..", "stdlib"));
     const stage = "/stdlib/neplg2/core/check/expr/stage1.nepl";
     assert.ok(files[stage]);
     const module = compile(source, { ...files, ...allocatorFiles(), [stage]: files[stage] + fixture });
-    for (const mode of [0, 1, 2]) {
+    for (const mode of [0, 1, 2, 3, 4, 5, 6]) {
         const success = observe(module, mode);
         assert.equal(success.result, 0, `mode ${mode}`);
         assert.equal(success.live.size, 0, `mode ${mode}`);

@@ -82,7 +82,7 @@ const contracts = [
     },
     {
         rel: ['stdlib', 'alloc', 'string', 'integer', 'parse.nepl'],
-        name: 'alloc_string_integer_parse_byte_or_invalid_doc',
+        name: 'alloc_string_integer_body_doc',
         count: 2,
     },
     {
@@ -183,7 +183,7 @@ const contracts = [
     },
     {
         rel: ['stdlib', 'alloc', 'string', 'float', 'parse.nepl'],
-        name: 'alloc_string_float_parse_byte_or_invalid_doc',
+        name: 'alloc_string_float_body_doc',
         count: 2,
     },
     {
@@ -565,14 +565,14 @@ for (const [rel, snippets] of [
     [
         ['stdlib', 'alloc', 'string', 'integer', 'parse.nepl'],
         [
-            'str を i32 / i64 / u128 / i128 として解析する API と範囲検査 helper をまとめます',
-            '現状の parse error payload は `i32` であり、typed enum error ではありません',
+            '`i32`、`i64`、`u128`、`i128` の[整数/せいすう]',
+            '`Result i32 IntegerParseError` に[変換/へんかん]する',
             'ISS-20260606T054938514Z-STRING-INTEGER-PARSE-ERROR-KIND-COLLAPSED-I32-6E8B1A2C',
-            '`Option::None` の理由は保持せず、内部 sentinel `-1` に畳みます',
-            'public API の error payload はこの sentinel ではなく',
-            '接頭辞 `0b` / `0o` / `0x` は解釈しません',
+            '`byte_at_or` と `digit_or` は無効な[入力/にゅうりょく]に -1 を[返/かえ]す',
+            '`to_i32`、`to_i32_range`、`to_i32_radix` は互換性のため',
+            '基数の接頭辞は除去せず、各文字を桁として[検査/けんさ]する',
             'invalid radix、無効 digit、空入力、表現域外入力はいずれも `Result::Err 1`',
-            '`to_i64_radix` で共通解析を行い',
+            'i32 の下限を扱うため、[値/あたい]を常に 0 以下に保って累積する',
             '`i128_fits_i64` で符号拡張 bit pattern を確認',
             '更新前に `u128_max / radix` の商と余りで範囲を確認し、ラップする入力を拒否します',
             'signed parse では先頭 `-` を消すための一時 `str` を作らず',
@@ -639,10 +639,10 @@ for (const [rel, snippets] of [
             'すべての parse error は `Result::Err 1` に畳まれます',
             'ISS-20260606T052400000Z-STRING-FLOAT-PARSE-ERROR-KIND-COLLAPSED-I32-4B21D9A7',
             'ISS-20260606T053000000Z-STRING-FLOAT-PARSE-SPECIAL-VALUE-POLICY-MISSING-7C18B2D4',
-            '範囲外 byte access を scanner 用 sentinel へ変換する',
-            '`Option::None` の理由は保持せず、`-1` sentinel に畳みます',
-            'sentinel を public contract として公開しない',
-            '`to_f64 s` が `Result::Ok v64` なら、`v64` を `f32` へ cast',
+            '`byte_at_or` は[範囲/はんい]外で -1 を[返/かえ]す',
+            '無効な[入力/にゅうりょく]では `Result::Err 1` を[返/かえ]す',
+            '18 桁を超える有効数字は仮数から除き、桁数で指数を補正する',
+            '`f32` の中点と[入力/にゅうりょく]を直接[比較/ひかく]し、`f64` からの縮小で生じる二重丸めを防ぐ',
         ],
     ],
 ]) {
