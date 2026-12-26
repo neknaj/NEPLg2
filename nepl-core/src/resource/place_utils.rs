@@ -196,6 +196,18 @@ pub(super) fn call_uses_checked_mem_ptr_wrapper(types: &TypeCtx, args: &[Place])
         .unwrap_or(false)
 }
 
+/// 型付き一括転送は、個数が 0 のとき両ポインタを参照しない。
+fn checked_bulk_transfer_is_empty(types: &TypeCtx, args: &[Place]) -> bool {
+    let [dst, src, count] = args else {
+        return false;
+    };
+    count.root == PlaceRoot::I32Constant(0)
+        && count.projections.is_empty()
+        && types.same_type(count.ty, types.i32())
+        && type_is_raw_pointer(types, dst.ty)
+        && type_is_raw_pointer(types, src.ty)
+}
+
 pub(super) fn checked_mem_ptr_wrapper_arg_indices(
     types: &TypeCtx,
     operation: RawMemoryOp,
@@ -208,6 +220,11 @@ pub(super) fn checked_mem_ptr_wrapper_arg_indices(
         | RawMemoryOp::StoreU8
         | RawMemoryOp::FillBytes
         | RawMemoryOp::Fill => &[0],
+        RawMemoryOp::BulkCopy | RawMemoryOp::BulkMove
+            if checked_bulk_transfer_is_empty(types, args) =>
+        {
+            &[]
+        }
         RawMemoryOp::BulkCopy | RawMemoryOp::BulkMove => &[0, 1],
         RawMemoryOp::Alloc
         | RawMemoryOp::Dealloc

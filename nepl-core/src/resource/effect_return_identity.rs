@@ -1,6 +1,6 @@
 use super::effect_check::ResourceEffectBoundaryEngine;
 use super::effect_identity::RawIdentityTable;
-use super::effect_summary::{RawIdentityParameterReturn, RawIdentityReturnProjection};
+use super::effect_summary::{ParameterReturn, RawIdentityReturnProjection};
 use super::function_alias::FunctionAliasTable;
 use super::model::{Place, ResourceCallTarget};
 use super::place_utils::place_with_checked_suffix;
@@ -85,25 +85,9 @@ impl ResourceEffectBoundaryEngine<'_> {
         identities: &mut RawIdentityTable,
         output: &Place,
         args: &[Place],
-        parameter_return: &RawIdentityParameterReturn,
+        parameter_return: &ParameterReturn,
     ) {
-        let Some(arg) = args.get(parameter_return.parameter_index) else {
-            return;
-        };
-        let Some(source) = place_with_checked_suffix(
-            self.types,
-            arg,
-            &parameter_return.source_projections,
-            parameter_return.source_ty,
-        ) else {
-            return;
-        };
-        let Some(target) = place_with_checked_suffix(
-            self.types,
-            output,
-            &parameter_return.return_projections,
-            parameter_return.return_ty,
-        ) else {
+        let Some((source, target)) = parameter_return.resolve(self.types, args, output) else {
             return;
         };
         identities.merge_identity(&source, &target);

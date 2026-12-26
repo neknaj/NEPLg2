@@ -71,6 +71,7 @@ pub enum ResourceEffectBoundaryDiagnostic {
     CheckedMemPtrOutsideBoundary {
         function: String,
         operation: RawMemoryOp,
+        argument_index: usize,
         place: Place,
         span: Span,
     },

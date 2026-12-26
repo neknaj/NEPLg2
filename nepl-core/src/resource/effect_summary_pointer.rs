@@ -7,12 +7,12 @@ use super::effect_identity::RawIdentityTable;
 use super::effect_pointer_alias::RawPointerAliasTable;
 use super::effect_raw_memory_identity::RawMemoryIdentityTable;
 use super::effect_summary::{
-    RawIdentityReturnSummary, RawIdentityReturnSummaryIndex, RawPointerParameterReturn,
+    ParameterReturn, RawIdentityReturnSummary, RawIdentityReturnSummaryIndex,
     RawPointerReturnSummary, RawPointerReturnSummaryIndex,
 };
 use super::effect_summary_pointer_filter::filter_raw_pointer_return_summary;
 use super::effect_summary_pointer_seed::summary_seed_can_carry_raw_pointer;
-use super::effect_summary_seed::parameter_summary_seed_places;
+use super::effect_summary_seed::{parameter_summary_seed_places, ParameterReturnSummaries};
 use super::function_alias::FunctionAliasTable;
 use super::model::{Place, ResourceFunction, ResourceModule, ResourceTerminator};
 use super::place_utils::place_suffix_after_prefix;
@@ -99,6 +99,8 @@ fn function_raw_pointer_return_summary(
             types,
         );
     }
+    parameter_returns.sort_unstable();
+    parameter_returns.dedup();
     let mut summary = RawPointerReturnSummary {
         function: function.name.clone(),
         parameter_returns,
@@ -136,14 +138,19 @@ fn update_raw_pointer_return_summary(
 }
 
 fn push_parameter_pointer_returns(
-    target: &mut Vec<RawPointerParameterReturn>,
+    target: &mut Vec<ParameterReturn>,
     parameter_index: usize,
     function: &ResourceFunction,
     parameter: &Place,
     pointer_summaries: &RawPointerReturnSummaryIndex<'_>,
     types: Option<&TypeCtx>,
 ) {
-    for seed in parameter_summary_seed_places(function, parameter) {
+    for seed in parameter_summary_seed_places(
+        function,
+        parameter,
+        types,
+        ParameterReturnSummaries::Pointer(pointer_summaries),
+    ) {
         if !summary_seed_can_carry_raw_pointer(types, parameter, &seed) {
             continue;
         }
@@ -158,16 +165,13 @@ fn push_parameter_pointer_returns(
         ) {
             let source_projections =
                 place_suffix_after_prefix(&seed, parameter).unwrap_or_default();
-            push_unique_parameter_return(
-                target,
-                RawPointerParameterReturn {
-                    parameter_index,
-                    source_projections,
-                    source_ty: seed.ty,
-                    return_projections: returned.0,
-                    return_ty: returned.1,
-                },
-            );
+            target.push(ParameterReturn {
+                parameter_index,
+                source_projections,
+                source_ty: seed.ty,
+                return_projections: returned.0,
+                return_ty: returned.1,
+            });
         }
     }
 }
@@ -212,28 +216,18 @@ fn function_returned_pointer_alias_projections(
         } = &block.terminator
         {
             for returned in pointer_aliases.projection_aliases_under(place, seed) {
+                // 戻り値に含まれる位置を列挙する。バイトオフセットは値から
+                // 計算した別のアドレスであり、戻り値内のフィールドを表さない。
+                if returned.0.iter().any(|projection| {
+                    matches!(projection, super::model::PlaceProjection::StorageOffset(_))
+                }) {
+                    continue;
+                }
                 push_unique_return_projection(&mut projections, returned);
             }
         }
     }
     projections
-}
-
-fn push_unique_parameter_return(
-    target: &mut Vec<RawPointerParameterReturn>,
-    projection: RawPointerParameterReturn,
-) {
-    if !target.iter().any(|existing| existing == &projection) {
-        target.push(projection);
-    }
-    target.sort_by(|left, right| {
-        left.parameter_index
-            .cmp(&right.parameter_index)
-            .then_with(|| left.source_projections.cmp(&right.source_projections))
-            .then_with(|| left.source_ty.cmp(&right.source_ty))
-            .then_with(|| left.return_projections.cmp(&right.return_projections))
-            .then_with(|| left.return_ty.cmp(&right.return_ty))
-    });
 }
 
 fn push_unique_return_projection(

@@ -61,6 +61,9 @@ pub(super) fn move_pointer_alias(
 #[derive(Debug, Clone, Default)]
 pub(super) struct RawIdentityTable {
     groups: Vec<RawIdentityGroup>,
+    // 合流後の別名集合には、どれかの経路で到達する全ての由来が含まれる。
+    // 由来を証明できない入力は射影ごとに保持し、別の経路の確保記録と混同しない。
+    unproven: Vec<Place>,
 }
 
 #[derive(Debug, Clone)]
@@ -159,12 +162,36 @@ impl RawIdentityTable {
         self.union_group(core::slice::from_ref(place), origins);
     }
 
+    pub(super) fn mark_unproven(&mut self, place: &Place) {
+        push_unique_place(&mut self.unproven, place.clone());
+    }
+
+    pub(super) fn has_unproven_source(&self, place: &Place) -> bool {
+        self.unproven
+            .iter()
+            .any(|input| place_has_prefix(place, input))
+    }
+
+    fn projected_unproven_sources(&self, source: &Place, target: &Place) -> Vec<Place> {
+        let mut projected = Vec::new();
+        for input in &self.unproven {
+            if let Some(place) = replace_place_prefix(input, source, target) {
+                push_unique_place(&mut projected, place);
+            } else if place_has_prefix(source, input) {
+                push_unique_place(&mut projected, target.clone());
+            }
+        }
+        projected
+    }
+
     pub(super) fn copy_identity(&mut self, source: &Place, target: &Place) {
         if source == target {
             return;
         }
         let groups = self.groups_with_replaced_prefix(source, target, true);
+        let unproven = self.projected_unproven_sources(source, target);
         self.clear(target);
+        self.unproven.extend(unproven);
         for group in groups {
             self.union_group(&group.places, &group.origins);
         }
@@ -175,8 +202,10 @@ impl RawIdentityTable {
             return;
         }
         let groups = self.groups_with_replaced_prefix(source, target, true);
+        let unproven = self.projected_unproven_sources(source, target);
         self.clear(target);
         self.clear(source);
+        self.unproven.extend(unproven);
         for mut group in groups {
             group
                 .places
@@ -186,12 +215,16 @@ impl RawIdentityTable {
     }
 
     pub(super) fn merge_identity(&mut self, source: &Place, target: &Place) {
+        let unproven = self.projected_unproven_sources(source, target);
+        push_unique_places(&mut self.unproven, &unproven);
         for group in self.groups_with_replaced_prefix(source, target, false) {
             self.union_group(&group.places, &group.origins);
         }
     }
 
     pub(super) fn clear(&mut self, place: &Place) {
+        self.unproven
+            .retain(|existing| !place_has_prefix(existing, place));
         for group in &mut self.groups {
             group
                 .places
@@ -203,6 +236,7 @@ impl RawIdentityTable {
     pub(super) fn merge_paths(paths: &[RawIdentityTable]) -> Self {
         let mut out = RawIdentityTable::default();
         for path in paths {
+            push_unique_places(&mut out.unproven, &path.unproven);
             for group in &path.groups {
                 out.union_group(&group.places, &group.origins);
             }

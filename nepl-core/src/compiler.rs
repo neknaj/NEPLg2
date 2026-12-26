@@ -3741,8 +3741,8 @@ mod tests {
                 crate::diagnostic_codes::ResourceRawDiagnosticCode::MemoryOutsideBoundary,
             ))
         );
-        assert!(error.message.contains("raw memory operation 'store'"));
-        assert!(error.message.contains("outside raw-memory boundary"));
+        assert_eq!(error.message, "cannot write to a raw address here");
+        assert!(error.helps.iter().any(|help| help.contains("`MemPtr`")));
     }
 
     #[test]
@@ -3761,8 +3761,8 @@ mod tests {
                 crate::diagnostic_codes::ResourceRawDiagnosticCode::MemoryOutsideBoundary,
             ))
         );
-        assert!(error.message.contains("raw address view 'mem_ptr_offset'"));
-        assert!(error.message.contains("outside raw-memory boundary"));
+        assert_eq!(error.message, "cannot apply an unchecked offset to a `MemPtr` here");
+        assert!(error.helps.iter().any(|help| help.contains("`region_ptr_at`")));
     }
 
     #[test]
@@ -3781,10 +3781,8 @@ mod tests {
                 crate::diagnostic_codes::ResourceRawDiagnosticCode::MemoryOutsideBoundary,
             ))
         );
-        assert!(error
-            .message
-            .contains("raw address alias 'internal_helper'"));
-        assert!(error.message.contains("outside raw-memory boundary"));
+        assert_eq!(error.message, "cannot create a `MemPtr` from a raw address here");
+        assert!(error.helps.iter().any(|help| help.contains("`region_ptr`")));
     }
 
     #[test]
@@ -4405,53 +4403,95 @@ fn resource_effect_boundary_diagnostic_to_error(
         .with_note("A function type does not carry permission to access raw memory. An indirect caller could bypass the check at the call site.")
         .with_help("Use the typed API in `core/mem` and pass a function that operates on a `MemPtr` or a `RegionToken`."),
         crate::resource::ResourceEffectBoundaryDiagnostic::RawMemoryOutsideBoundary {
-            function,
             operation,
             span,
-        } => Diagnostic::error_with_code(
-            code,
-            format!(
-                "function '{}' uses raw memory operation '{}' outside raw-memory boundary",
-                function, operation
-            ),
-            *span,
-        ),
+            ..
+        } => {
+            let (message, help) = match operation {
+                RawMemoryOp::BulkCopy => (
+                    "cannot copy data between raw addresses here",
+                    "Use `mem_copy` from `core/mem` with two `MemPtr` arguments and an element count.",
+                ),
+                RawMemoryOp::BulkMove => (
+                    "cannot move data between raw addresses here",
+                    "Use `mem_move` from `core/mem` with two `MemPtr` arguments and an element count.",
+                ),
+                RawMemoryOp::Load | RawMemoryOp::LoadU8 => (
+                    "cannot read from a raw address here",
+                    "Use a typed load from `core/mem` with a `MemPtr` obtained from the region.",
+                ),
+                RawMemoryOp::Store | RawMemoryOp::StoreU8 | RawMemoryOp::FillBytes | RawMemoryOp::Fill => (
+                    "cannot write to a raw address here",
+                    "Use a typed store or fill from `core/mem` with a `MemPtr` obtained from the region.",
+                ),
+                RawMemoryOp::Alloc | RawMemoryOp::Realloc | RawMemoryOp::Dealloc => (
+                    "cannot manage an allocation by its raw address here",
+                    "Use `alloc_region` and keep its `RegionToken` until you release it with `dealloc_region`.",
+                ),
+                RawMemoryOp::MemorySize | RawMemoryOp::MemoryGrow => (
+                    "cannot access the size of linear memory here",
+                    "Use `alloc_region` from `core/mem` to request storage for a number of elements.",
+                ),
+            };
+            Diagnostic::error_with_code(code, message, *span).with_help(help)
+        }
         crate::resource::ResourceEffectBoundaryDiagnostic::RawAddressViewOutsideBoundary {
-            function,
             kind,
             span,
-        } => Diagnostic::error_with_code(
-            code,
-            format!(
-                "function '{}' creates raw address view '{}' outside raw-memory boundary",
-                function, kind
-            ),
-            *span,
-        ),
+            ..
+        } => {
+            use crate::resource::RawAddressViewKind;
+            let (message, help) = match kind {
+                RawAddressViewKind::MemPtrOffset => (
+                    "cannot apply an unchecked offset to a `MemPtr` here",
+                    "use `region_ptr_at` to check the offset against the region's bounds",
+                ),
+                RawAddressViewKind::Offset => (
+                    "cannot calculate an offset from a raw address here",
+                    "obtain a checked pointer with `region_ptr_at` and keep the region alive",
+                ),
+                RawAddressViewKind::NonOwningProjection | RawAddressViewKind::InternalHelper => (
+                    "cannot expose the raw address of this storage here",
+                    "keep the owner and access its contents through a `MemPtr` from `region_ptr`",
+                ),
+            };
+            Diagnostic::error_with_code(code, message, *span).with_help(help)
+        }
         crate::resource::ResourceEffectBoundaryDiagnostic::RawAddressAliasOutsideBoundary {
-            function,
             kind,
             span,
-        } => Diagnostic::error_with_code(
-            code,
-            format!(
-                "function '{}' creates raw address alias '{}' outside raw-memory boundary",
-                function, kind
-            ),
-            *span,
-        ),
+            ..
+        } => {
+            let (message, help) = match kind {
+                crate::resource::RawAddressAliasKind::InternalHelper => (
+                    "cannot create a `MemPtr` from a raw address here",
+                    "obtain a pointer from an allocated region with `region_ptr` or `region_ptr_at`",
+                ),
+                crate::resource::RawAddressAliasKind::OwnerTokenConstruct => (
+                    "cannot create a `RegionToken` from a raw address here",
+                    "use `alloc_region` to allocate a region and obtain its owner token",
+                ),
+                crate::resource::RawAddressAliasKind::Transparent => (
+                    "cannot create an alias for a raw address here",
+                    "use the checked memory operations in `core/mem`",
+                ),
+            };
+            Diagnostic::error_with_code(code, message, *span).with_help(help)
+        }
         crate::resource::ResourceEffectBoundaryDiagnostic::CheckedMemPtrOutsideBoundary {
-            function,
-            operation,
-            place,
+            argument_index,
             span,
+            ..
         } => Diagnostic::error_with_code(
             code,
             format!(
-                "function '{}' uses checked MemPtr raw memory operation '{}' without proven pointer provenance: {:?}",
-                function, operation, place
+                "cannot verify the origin of the `MemPtr` in argument {}",
+                argument_index + 1
             ),
             *span,
+        )
+        .with_help(
+            "derive the pointer from an allocated region with `region_ptr` or `region_ptr_at` and keep the region alive through this access",
         ),
         crate::resource::ResourceEffectBoundaryDiagnostic::RawAddressEscapeFromInternalAlloc {
             function,

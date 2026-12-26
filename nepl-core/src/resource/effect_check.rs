@@ -4,6 +4,7 @@ use alloc::{string::String, vec::Vec};
 
 use crate::{ast::Effect, span::Span, types::TypeCtx};
 
+use super::effect_checked_memptr::record_pointer_origin;
 use super::effect_counts::ResourceEffectCounts;
 use super::effect_diagnostic::{ResourceEffectBoundaryDiagnostic, ResourceEffectCallKind};
 use super::effect_identity::{
@@ -24,6 +25,7 @@ use super::private_cache_mask::PrivateCacheMaskProofIndex;
 use super::private_cache_taint::{
     construct_private_cache_taint_fields, PrivateCacheRegionTaintTable,
 };
+use super::raw_pointer_type::type_can_carry_checked_pointer_input;
 
 pub(super) struct ResourceEffectBoundaryEngine<'a> {
     pub(super) function: &'a str,
@@ -41,6 +43,13 @@ pub(super) struct ResourceEffectBoundaryEngine<'a> {
 impl ResourceEffectBoundaryEngine<'_> {
     pub(super) fn check_function(&mut self, function: &ResourceFunction) {
         let mut identities = RawIdentityTable::default();
+        if let Some(types) = self.types.filter(|_| self.propagate_return_provenance) {
+            for param in &function.params {
+                if type_can_carry_checked_pointer_input(types, param.place.ty) {
+                    identities.mark_unproven(&param.place);
+                }
+            }
+        }
         let mut pointer_aliases = RawPointerAliasTable::default();
         let mut function_aliases = FunctionAliasTable::default();
         let mut raw_memory_identities = RawMemoryIdentityTable::default();
@@ -188,6 +197,9 @@ impl ResourceEffectBoundaryEngine<'_> {
                 self.report_raw_address_alias_boundary_use(*kind, *span);
                 identities.copy_identity(source, target);
                 copy_pointer_alias(pointer_aliases, raw_memory_identities, source, target);
+                if self.track_alloc_identities && *kind == RawAddressAliasKind::InternalHelper {
+                    record_pointer_origin(identities, pointer_aliases, target);
+                }
                 private_cache_taints.copy_taint(source, target);
             }
             ResourceOp::RawAddressView {

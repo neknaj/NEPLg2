@@ -10,7 +10,8 @@ use crate::hir::{FuncRef, HirExpr, HirExprKind, HirModule};
 use crate::resource_primitives::type_is_raw_pointer;
 use crate::types::TypeCtx;
 
-use super::model::RawMemoryOp;
+use super::lower::LoweringEnvironment;
+use super::model::{Place, RawMemoryOp};
 
 /// 定義で確定した操作を、単相化後の関数名と外部関数の局所名から参照する。
 /// 通常の関数は宣言した effect を用いるため、この表には登録しない。
@@ -64,6 +65,33 @@ impl<'a> CalleeEffects<'a> {
 
 pub(super) fn raw_memory_op_from_intrinsic(name: &str) -> Option<RawMemoryOp> {
     raw_memory_intrinsic_op_from_name(name)
+}
+
+/// 確認済みの型付き一括転送について、個数を表す整数リテラルを Resource IR に残す。
+/// 外部関数や任意の同名関数には、標準ライブラリの 0 件時の契約を適用しない。
+pub(super) fn preserve_checked_bulk_count(
+    callee: &FuncRef,
+    args: &[HirExpr],
+    places: &mut [Place],
+    env: &LoweringEnvironment,
+) {
+    let (FuncRef::User(name, _, _), [dst, src, count], [_, _, count_place]) =
+        (callee, args, places)
+    else {
+        return;
+    };
+    let HirExprKind::LiteralI32(value) = count.kind else {
+        return;
+    };
+    if matches!(
+        env.function(name)
+            .and_then(|function| function.raw_memory_op),
+        Some(RawMemoryOp::BulkCopy | RawMemoryOp::BulkMove)
+    ) && type_is_raw_pointer(env.types, dst.ty)
+        && type_is_raw_pointer(env.types, src.ty)
+    {
+        *count_place = Place::i32_constant(value, count.ty);
+    }
 }
 
 pub(super) fn raw_memory_call_uses_direct_raw_address(

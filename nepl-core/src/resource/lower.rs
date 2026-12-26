@@ -42,7 +42,8 @@ use super::lower_raw_address::{
     push_named_raw_address_semantics, push_transparent_raw_address_return_projection,
 };
 use super::lower_raw_memory::{
-    raw_memory_call_uses_direct_raw_address, raw_memory_op_from_intrinsic, CalleeEffects,
+    preserve_checked_bulk_count, raw_memory_call_uses_direct_raw_address,
+    raw_memory_op_from_intrinsic, CalleeEffects,
 };
 use super::lower_temporary_scope::push_line_temporary_scope;
 use super::model::{
@@ -1067,12 +1068,15 @@ fn push_direct_call_skeleton(
     expr: &HirExpr,
     callee: &FuncRef,
     args: &[HirExpr],
-    arg_places: Vec<Place>,
+    mut arg_places: Vec<Place>,
     ops: &mut Vec<ResourceOp>,
     ctx: &mut LoweringContext,
     env: &LoweringEnvironment,
 ) -> Place {
     let effect = call_effect_skeleton(callee, env);
+    if matches!(effect, EffectOp::UnsafeMemory { .. }) {
+        preserve_checked_bulk_count(callee, args, &mut arg_places, env);
+    }
     ops.push(ResourceOp::CallEffect {
         effect: effect.clone(),
         span: expr.span,

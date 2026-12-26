@@ -4,7 +4,6 @@ use super::effect_pointer_alias::RawPointerAliasTable;
 use super::effect_raw_memory_identity::RawMemoryIdentityTable;
 use super::function_alias::FunctionAliasTable;
 use super::model::{Place, ResourceCallTarget};
-use super::place_utils::place_with_checked_suffix;
 
 impl ResourceEffectBoundaryEngine<'_> {
     pub(super) fn copy_call_return_pointer_alias(
@@ -25,23 +24,7 @@ impl ResourceEffectBoundaryEngine<'_> {
             return;
         };
         for parameter_return in &summary.parameter_returns {
-            let Some(arg) = args.get(parameter_return.parameter_index) else {
-                continue;
-            };
-            let Some(source) = place_with_checked_suffix(
-                self.types,
-                arg,
-                &parameter_return.source_projections,
-                parameter_return.source_ty,
-            ) else {
-                continue;
-            };
-            let Some(target) = place_with_checked_suffix(
-                self.types,
-                output,
-                &parameter_return.return_projections,
-                parameter_return.return_ty,
-            ) else {
+            let Some((source, target)) = parameter_return.resolve(self.types, args, output) else {
                 continue;
             };
             copy_pointer_alias(pointer_aliases, raw_memory_identities, &source, &target);
@@ -72,23 +55,7 @@ impl ResourceEffectBoundaryEngine<'_> {
                 continue;
             };
             for parameter_return in &summary.parameter_returns {
-                let Some(arg) = args.get(parameter_return.parameter_index) else {
-                    continue;
-                };
-                let Some(source) = place_with_checked_suffix(
-                    self.types,
-                    arg,
-                    &parameter_return.source_projections,
-                    parameter_return.source_ty,
-                ) else {
-                    continue;
-                };
-                let Some(target) = place_with_checked_suffix(
-                    self.types,
-                    output,
-                    &parameter_return.return_projections,
-                    parameter_return.return_ty,
-                ) else {
+                let Some((source, target)) = parameter_return.resolve(self.types, args, output) else {
                     continue;
                 };
                 copy_pointer_alias(pointer_aliases, raw_memory_identities, &source, &target);

@@ -39,6 +39,7 @@ impl ResourceEffectBoundaryEngine<'_> {
                         ResourceEffectBoundaryDiagnostic::CheckedMemPtrOutsideBoundary {
                             function: String::from(self.function),
                             operation: *operation,
+                            argument_index: index,
                             place: raw,
                             span,
                         },
@@ -56,11 +57,26 @@ enum CheckedMemPtrAccessProof {
     Unproven,
 }
 
+pub(super) fn record_pointer_origin(
+    identities: &mut RawIdentityTable,
+    pointer_aliases: &RawPointerAliasTable,
+    raw: &Place,
+) {
+    if checked_mem_ptr_access_proof(identities, pointer_aliases, raw)
+        == CheckedMemPtrAccessProof::Unproven
+    {
+        identities.mark_unproven(raw);
+    }
+}
+
 fn checked_mem_ptr_access_proof(
     identities: &RawIdentityTable,
     pointer_aliases: &RawPointerAliasTable,
     raw: &Place,
 ) -> CheckedMemPtrAccessProof {
+    if identities.has_unproven_source(raw) {
+        return CheckedMemPtrAccessProof::Unproven;
+    }
     if checked_mem_ptr_raw_has_internal_allocation_identity(identities, pointer_aliases, raw) {
         return CheckedMemPtrAccessProof::InternalAllocationIdentity;
     }

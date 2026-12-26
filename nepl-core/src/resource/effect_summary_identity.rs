@@ -8,7 +8,7 @@ use super::effect_pointer_alias::RawPointerAliasTable;
 use super::effect_raw_memory_identity::RawMemoryIdentityTable;
 use super::effect_return_summary_filter::raw_identity_return_projection_requires_summary;
 use super::effect_summary::{
-    RawIdentityParameterReturn, RawIdentityReturnProjection, RawIdentityReturnSummary,
+    ParameterReturn, RawIdentityReturnProjection, RawIdentityReturnSummary,
     RawIdentityReturnSummaryIndex, RawPointerReturnSummary, RawPointerReturnSummaryIndex,
 };
 use super::effect_summary_identity_seed::{
@@ -128,6 +128,8 @@ fn function_raw_identity_return_summary(
         pointer_summary_index,
         types,
     );
+    parameter_returns.sort_unstable();
+    parameter_returns.dedup();
     let mut summary = RawIdentityReturnSummary {
         function: function.name.clone(),
         parameter_returns,
@@ -197,7 +199,7 @@ fn update_raw_identity_return_summary(
 }
 
 fn push_parameter_identity_returns(
-    target: &mut Vec<RawIdentityParameterReturn>,
+    target: &mut Vec<ParameterReturn>,
     parameter_index: usize,
     function: &ResourceFunction,
     parameter: &Place,
@@ -221,16 +223,13 @@ fn push_parameter_identity_returns(
         ) {
             let source_projections =
                 place_suffix_after_prefix(&seed, parameter).unwrap_or_default();
-            push_unique_parameter_return(
-                target,
-                RawIdentityParameterReturn {
-                    parameter_index,
-                    source_projections,
-                    source_ty: seed.ty,
-                    return_projections: returned.projections,
-                    return_ty: returned.ty,
-                },
-            );
+            target.push(ParameterReturn {
+                parameter_index,
+                source_projections,
+                source_ty: seed.ty,
+                return_projections: returned.projections,
+                return_ty: returned.ty,
+            });
         }
     }
 }
@@ -308,23 +307,6 @@ fn function_returned_identity_projections_with_engine(
         }
     }
     projections
-}
-
-fn push_unique_parameter_return(
-    target: &mut Vec<RawIdentityParameterReturn>,
-    projection: RawIdentityParameterReturn,
-) {
-    if !target.iter().any(|existing| existing == &projection) {
-        target.push(projection);
-    }
-    target.sort_by(|left, right| {
-        left.parameter_index
-            .cmp(&right.parameter_index)
-            .then_with(|| left.source_projections.cmp(&right.source_projections))
-            .then_with(|| left.source_ty.cmp(&right.source_ty))
-            .then_with(|| left.return_projections.cmp(&right.return_projections))
-            .then_with(|| left.return_ty.cmp(&right.return_ty))
-    });
 }
 
 fn push_unique_return_projection(
