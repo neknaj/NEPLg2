@@ -80,10 +80,11 @@ pub fn mem_grow %fn i32 i32 \pages:
             br i1 %neg, label %fail, label %cont
         cont:
             %old = load i32, ptr @__nepl_pages, align 4
-            %new = add i32 %old, %pages
-            %too_large = icmp sgt i32 %new, 1024
+            %remaining = sub i32 1024, %old
+            %too_large = icmp sgt i32 %pages, %remaining
             br i1 %too_large, label %fail, label %ok
         ok:
+            %new = add i32 %old, %pages
             store i32 %new, ptr @__nepl_pages, align 4
             ret i32 %old
         fail:
@@ -427,3 +428,10 @@ pub fn load <.T> %fn i32 .T \ptr:
 //: - O(1)
 pub fn store <.T> %fn i32 fn .T unit \ptr\val:
     #intrinsic "store" <.T> (ptr, val)
+
+//: [大/おお]きな[拡張要求/かくちょうようきゅう]の[失敗後/しっぱいご]にページ[数/すう]が[変化/へんか]しないことを[検査/けんさ]する。
+#test
+pub fn oversized_growth_preserves_pages %impure fn void bool \void:
+    let old mem_size
+    let result mem_grow 2147483647
+    and (eq result -1) (eq mem_size old)

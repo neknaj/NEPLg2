@@ -227,5 +227,8 @@ test("性能比較は単位と測定条件を保ち、欠けた列を検出す�
         title: "出力", columns: ["入力", "変更前", "変更後"],
         values: [["あ", "0.3 ms", "0.2 ms"]], note: "各 6 回の中央値。",
     }]);
+    const compact = md.replace(/ *\| */g, "|");
+    assert.deepEqual(performanceTables(compact), performanceTables(md));
+    assert.deepEqual(performanceTables(compact.replace(/\|$/gm, "")), performanceTables(md));
     assert.throws(() => performanceTables(md.replace("0.3 ms |", "")), /列/);
 });

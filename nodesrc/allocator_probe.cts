@@ -24,8 +24,8 @@ function allocatorFiles() {
 pub fn alloc_raw %fn i32 i32 \request:
     let size probe_request request`);
     replaceOnce("                    found\n", "                    probe_allocated found size\n                    found\n");
-    replaceOnce("                            add start header\n",
-        "                            probe_allocated (add start header) size\n                            add start header\n");
+    replaceOnce("                                    add start header\n",
+        "                                    probe_allocated (add start header) size\n                                    add start header\n");
     const dealloc = "pub fn dealloc_raw %fn i32 fn i32 unit \\ptr\\size:";
     replaceOnce(dealloc, dealloc + "\n    probe_free ptr size");
     return { ["/" + file]: source };

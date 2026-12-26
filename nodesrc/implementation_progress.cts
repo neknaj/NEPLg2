@@ -147,12 +147,14 @@ function performanceTables(markdown: string) {
     const tables = [];
     for (const block of blocks) {
         const [title, ...lines] = block.split("\n");
-        const start = lines.findIndex(line => line.startsWith("| "));
+        const start = lines.findIndex(line => line.trimStart().startsWith("|"));
         if (start < 0) continue;
         const rows = [];
         for (const line of lines.slice(start)) {
-            if (!line.startsWith("| ")) break;
-            rows.push(line.slice(1, -1).split("|").map(s => s.trim()));
+            const row = line.trim();
+            if (!row.startsWith("|")) break;
+            const cells = row.endsWith("|") ? row.slice(1, -1) : row.slice(1);
+            rows.push(cells.split("|").map(s => s.trim()));
         }
         const [columns, rule, ...values] = rows;
         if (!values.length || !rule.every(v => /^:?-{3,}:?$/.test(v))

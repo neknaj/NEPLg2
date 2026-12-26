@@ -20,7 +20,6 @@
 #import "core/math/i32" as *
 #import "core/math/bool" as *
 #import "core/result" as *
-#import "core/field" as *
 #import "./layout" as *
 #import "./raw" as *
 
@@ -29,58 +28,6 @@
 //: block header の先頭 address と header に保存された total size から、隣接判定に使う半開区間の終端を計算します。
 pub fn mem_block_end %fn i32 i32 \blk:
     add blk load_i32 blk
-
-//: ## FreeListInsertPosition
-//: free list の address-order insertion 位置
-//:
-//: [目的/もくてき]:
-//: - `prev < blk <= cur` になる挿入位置を、名前付き field で返します。
-//: - 匿名 tuple にせず field 名を持たせ、allocator の探索結果が何を表すのかを静的検査と読解の両方で明確にします。
-struct FreeListInsertPosition:
-    prev %i32
-    cur %i32
-
-//: free_list_find_insert_position: block を挿入する free list 位置を探す
-//:
-//: [目的/もくてき]:
-//: - free list は block address の昇順で保持されます。
-//: - `blk` より小さい最後の block を `prev`、`blk` 以上の最初の block を `cur` として返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)。free list の長さに比例します。
-fn free_list_find_insert_position %fn i32 FreeListInsertPosition \blk:
-    let mut prev %i32 0
-    let mut cur %i32 load_i32 4
-    let mut done %bool false
-    while and ne cur 0 not done:
-        do:
-            if:
-                lt cur blk
-                then:
-                    set prev cur
-                    set cur load_i32 add cur 4
-                else:
-                    set done true
-    FreeListInsertPosition prev cur
-
-//: free_list_link_between: block を探索済みの前後 node の間へ接続する
-//:
-//: [目的/もくてき]:
-//: - `free_list_find_insert_position` が返した `prev` と `cur` の間に `blk` を挿入します。
-//: - free list head の更新と `prev.next` の更新を同じ境界へ集約し、caller は挿入後の coalesce だけに集中できます。
-//:
-//: [注意/ちゅうい]:
-//: - `blk` の size field は呼び出し前に初期化済みでなければなりません。
-fn free_list_link_between %fn i32 fn i32 fn i32 unit \prev\blk\cur:
-    let blk_next_ptr %i32 add blk 4
-    store_i32 blk_next_ptr cur
-    if:
-        cond:
-            eq prev 0
-        then:
-            store_i32 4 blk
-        else:
-            store_i32 add prev 4 blk
 
 //: free_list_coalesce_next: block と次 block が隣接するとき 1 つに結合する
 //:
@@ -114,6 +61,16 @@ fn free_list_coalesce_prev %fn i32 fn i32 unit \prev\blk:
         else:
             unit
 
+//: [整列/せいれつ]したブロックの[開始位置/かいしいち]を[求/もと]める。
+//: `total` はヘッダーを[含/ふく]む 8 バイトの[正/せい]の[倍数/ばいすう]である。
+//: [整列/せいれつ]または[加算/かさん]によって[終端/しゅうたん]が[符号付/ふごうつ]き 32 ビットの[上限/じょうげん]を[超/こ]える[場合/ばあい]は 0 を[返/かえ]す。
+fn extension_start %fn i32 fn i32 i32 \heap\total:
+    if or (lt heap 0) (gt heap 2147483640):
+        then 0
+        else:
+            let start align8 (if lt heap 8 8 heap)
+            if gt total (sub 2147483640 start) 0 start
+
 //: alloc_raw: ヒープから領域を確保する（生ポインタAPI）
 //:
 //: 目的:
@@ -124,11 +81,12 @@ fn free_list_coalesce_prev %fn i32 fn i32 unit \prev\blk:
 //:
 //: 注意(重要):
 //: - size<=0 の場合は 0 を返します。
-//: - `size + header` の整列計算が i32 範囲を超える場合も 0 を返し、wrap した block size を作りません。
+//: - ヘッダーを含むサイズまたはヒープの終端が 2,147,483,640 バイトを超える場合は 0 を返す。
+//: - 必要なページ数は終端の直前のバイト位置から算出する。ページ数の比較と拡張にはバイト数への再変換を要しない。
 //: - 返り値 0 は失敗を意味します。
 //:
 //: 計算量:
-//: - 平均 O(1) / 最悪 O(n)
+//: - 空きブロック数を n とすると、最悪 O(n) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -190,7 +148,6 @@ pub fn alloc_raw %fn i32 i32 \size:
                                         else:
                                             let prev_next_ptr %i32 add prev 4
                                             store_i32 prev_next_ptr next
-                                    store_i32 cur blk_sz
                             set found add cur header
                             set cur 0
                         else:
@@ -202,39 +159,23 @@ pub fn alloc_raw %fn i32 i32 \size:
                 then:
                     found
                 else:
-                    let heap_ptr0 %i32 load_i32 0
-                    let heap_ptr %i32 if lt heap_ptr0 8 8 heap_ptr0
-                    let start %i32 align8 heap_ptr
-                    let new_heap %i32 add start total
-                    let cur_pages %i32 mem_size
-                    let cur_bytes %i32 mul cur_pages 65536
-                    let mut grow_ok %bool true
-                    if:
-                        cond:
-                            le new_heap cur_bytes
-                        then:
-                            unit
+                    let start extension_start (load_i32 0) total
+                    if eq start 0:
+                        then 0
                         else:
-                            let need_bytes %i32 sub new_heap cur_bytes
-                            let need_round %i32 add need_bytes 65535
-                            let grow_pages %i32 div_s need_round 65536
-                            let prev_pages %i32 mem_grow grow_pages
-                            if:
-                                cond:
-                                    lt prev_pages 0
+                            let end add start total
+                            let required_pages add 1 (div_s (sub end 1) 65536)
+                            let current_pages mem_size
+                            let ready:
+                                if le required_pages current_pages:
+                                    then true
+                                    else ge (mem_grow (sub required_pages current_pages)) 0
+                            if ready:
                                 then:
-                                    set grow_ok false
-                                else:
-                                    unit
-                    if:
-                        cond:
-                            grow_ok
-                        then:
-                            store_i32 0 new_heap
-                            store_i32 start total
-                            add start header
-                        else:
-                            0
+                                    store_i32 start total
+                                    store_i32 0 end
+                                    add start header
+                                else 0
 
 //: dealloc_raw: 領域を解放する（生ポインタAPI）
 //:
@@ -242,7 +183,9 @@ pub fn alloc_raw %fn i32 i32 \size:
 //: - ptr を free list に戻します。
 //:
 //: 実装(アルゴリズム):
-//: - ブロック先頭に total size を書き、address order の free list へ挿入します。
+//: - 探索中は前後のブロックのアドレスを整数で保持する。構造体の生成に伴う再確保を避ける。
+//: - リストの先頭はアドレス 4 に格納する。直前のブロックを 0 と表すと、先頭への挿入時も next のアドレスは `prev + 4` になる。
+//: - ブロックをアドレス順に空きリストへ挿入する。分割できなかった末尾の領域も再利用するため、ヘッダーに記録したブロック長を保持する。
 //: - 挿入位置の前後 block と隣接していれば、1 つの大きな free block に結合します。
 //:
 //: 注意(重要):
@@ -258,14 +201,15 @@ pub fn dealloc_raw %fn i32 fn i32 unit \ptr\size:
         then:
             unit
         else:
-            let header %i32 8
-            let total %i32 align8 add size header
-            let blk %i32 sub ptr header
-            let position %FreeListInsertPosition free_list_find_insert_position blk
-            let prev %i32 *get_ref &position "prev"
-            let cur %i32 *get_ref &position "cur"
-            store_i32 blk total
-            free_list_link_between prev blk cur
+            let blk sub ptr 8
+            let mut prev 0
+            let mut cur load_i32 4
+            while and (ne cur 0) (lt cur blk):
+                do:
+                    set prev cur
+                    set cur load_i32 (add cur 4)
+            store_i32 (add blk 4) cur
+            store_i32 (add prev 4) blk
             free_list_coalesce_next blk cur
             free_list_coalesce_prev prev blk
 
@@ -417,7 +361,7 @@ pub fn realloc %fn i32 fn i32 fn i32 Result i32 str \ptr\old_size\new_size:
 //: - `ptr<=0` または `size<0` を `Err` とし、それ以外は `dealloc_raw` 後に `Ok(unit)` を返します。
 //:
 //: 計算量:
-//: - O(1)
+//: - 空きブロック数を n とすると、最悪 O(n) である。
 pub fn dealloc %fn i32 fn i32 Result unit str \ptr\size:
     if:
         or le ptr 0 lt size 0
@@ -427,16 +371,75 @@ pub fn dealloc %fn i32 fn i32 Result unit str \ptr\size:
             dealloc_raw ptr size
             Result::Ok unit
 
-//: load_i32: i32 を読み出す
-//:
-//: 目的:
-//: - ptr から i32 をロードします。
-//:
-//: 実装(アルゴリズム):
-//: - wasm の i32.load を実行します。
-//:
-//: 注意(重要):
-//: - アラインメントは呼び出し側の責任です。
-//:
-//: 計算量:
-//: - O(1)
+//: [隣接/りんせつ]するブロックを[両方/りょうほう]の[順序/じゅんじょ]で[解放/かいほう]し、[結合後/けつごうご]の[確保位置/かくほいち]を[検査/けんさ]する。
+#test
+pub fn coalesces_adjacent_blocks %impure fn bool bool \reverse:
+    let expected add (extension_start (load_i32 0) 16) 8
+    let a alloc_raw 8
+    let b alloc_raw 8
+    let c alloc_raw 8
+    if reverse:
+        then:
+            dealloc_raw b 8
+            dealloc_raw a 8
+        else:
+            dealloc_raw a 8
+            dealloc_raw b 8
+    let merged alloc_raw 24
+    let ok and (gt expected 0) (eq merged expected)
+    dealloc_raw c 8
+    dealloc_raw merged 24
+    ok
+
+//: ページの[末尾/まつび]まで[確保/かくほ]し、[隣接/りんせつ]する[空/あ]きブロックの[結合/けつごう]でページ[数/すう]が[増加/ぞうか]しないことを[検査/けんさ]する。
+#test
+pub fn reuses_last_blocks %impure fn void bool \void:
+    let heap extension_start (load_i32 0) 8
+    let size 1024
+    let total align8 (add size 8)
+    let merged_size sub (mul total 2) 8
+    let filler_size sub (sub (sub (mul mem_size 65536) heap) (mul total 2)) 8
+    if le filler_size 0:
+        then false
+        else:
+            let filler alloc_raw filler_size
+            let expected add (extension_start (load_i32 0) total) 8
+            let a alloc_raw size
+            let b alloc_raw size
+            let before mem_size
+            dealloc_raw b size
+            dealloc_raw a size
+            let merged alloc_raw merged_size
+            let ok and (gt expected 0) (and (eq merged expected) (eq mem_size before))
+            dealloc_raw merged merged_size
+            dealloc_raw filler filler_size
+            ok
+
+//: [分割/ぶんかつ]に[必要/ひつよう]な 16 バイトに[満/み]たない[端数/はすう]を、[解放後/かいほうご]に[再利用/さいりよう]できることを[検査/けんさ]する。
+#test
+pub fn preserves_block_tail %impure fn void bool \void:
+    let expected add (extension_start (load_i32 0) 40) 8
+    let first alloc_raw 32
+    dealloc_raw first 32
+    let shorter alloc_raw 24
+    let reused eq shorter expected
+    dealloc_raw shorter 24
+    let full alloc_raw 32
+    let restored eq full expected
+    dealloc_raw full 32
+    and reused restored
+
+//: [前後/ぜんご]のブロックを[解放/かいほう]してから[中央/ちゅうおう]を[解放/かいほう]し、[全体/ぜんたい]を[再利用/さいりよう]できることを[検査/けんさ]する。
+#test
+pub fn coalesces_both_neighbors %impure fn void bool \void:
+    let expected add (extension_start (load_i32 0) 16) 8
+    let a alloc_raw 8
+    let b alloc_raw 8
+    let c alloc_raw 8
+    dealloc_raw a 8
+    dealloc_raw c 8
+    dealloc_raw b 8
+    let merged alloc_raw 40
+    let ok eq merged expected
+    dealloc_raw merged 40
+    ok

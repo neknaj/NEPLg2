@@ -51,7 +51,7 @@ jobs:
                   test -f dist/metrics.html
 
             - name: Check overloads, UTF-8 strings and formatted output in Wasm
-              run: node --test nodesrc/test_stdio_decimal.cts nodesrc/test_core_str.cts nodesrc/test_text_escape.cts nodesrc/test_stdlib_layers.cts nodesrc/test_overload_arity.cts nodesrc/test_wasi_command.cts
+              run: node --test nodesrc/test_stdio_decimal.cts nodesrc/test_core_str.cts nodesrc/test_std_error_eq.cts nodesrc/test_allocator_bounds.cts nodesrc/test_text_escape.cts nodesrc/test_stdlib_layers.cts nodesrc/test_overload_arity.cts nodesrc/test_wasi_command.cts
 
             - name: Test terminal input and GUI rendering in Chrome
               run: |
