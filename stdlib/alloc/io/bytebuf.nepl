@@ -388,6 +388,43 @@ pub fn io_bytebuf_byte_at %fn &ByteBuf fn i32 Option i32 \buf\idx:
         else:
             load_u8 mem_ptr_add io_bytebuf_data_ptr_ref buf idx
 
+//: ## eq
+//: [借用/しゃくよう]した 2 [個/こ]の `ByteBuf` をバイト[単位/たんい]で[比較/ひかく]する。
+//: [長/なが]さが[異/こと]なる[場合/ばあい]は O(1)、[一致/いっち]する[場合/ばあい]の[計算量/けいさんりょう]は O(n) である。
+//: UTF-8 の[妥当性/だとうせい]は[問/と]わない。[比較後/ひかくご]も[双方/そうほう]の[所有権/しょゆうけん]を[保持/ほじ]する。
+pub fn eq %fn &ByteBuf fn &ByteBuf bool \left\right:
+    equal_bytes left (io_bytebuf_data_ptr_ref right) (io_bytebuf_len right)
+
+//: ## eq
+//: `ByteBuf` と `str` の UTF-8 バイト[列/れつ]を[比較/ひかく]する。
+//: [文字列/もじれつ]への[変換/へんかん]や[正規化/せいきか]は[行/おこな]わない。
+//: [最悪/さいあく][計算量/けいさんりょう]は O(n)、[追加/ついか][領域/りょういき]は O(1) である。
+pub fn eq %fn &ByteBuf fn str bool \left\right:
+    equal_bytes left (string_data_ptr right) (len right)
+
+//: ## equal_bytes
+//: [呼/よ]び[出/だ]し[側/がわ]から[取得/しゅとく]した n バイトの[範囲/はんい]を[先頭/せんとう]から[比較/ひかく]する。
+//: [最初/さいしょ]に[異/こと]なるバイトで[終了/しゅうりょう]し、[空/から]の[範囲/はんい]は[参照/さんしょう]しない。
+fn equal_bytes %fn &ByteBuf fn MemPtr u8 fn i32 bool \left\right\n:
+    if:
+        ne (io_bytebuf_len left) n
+        then:
+            false
+        else:
+            let data io_bytebuf_data_ptr_ref left
+            let mut i 0
+            let mut same true
+            while and same lt i n:
+                do:
+                    set same match load_u8 mem_ptr_add data i:
+                        Option::None: false
+                        Option::Some a:
+                            match load_u8 mem_ptr_add right i:
+                                Option::None: false
+                                Option::Some b: eq a b
+                    set i add i 1
+            same
+
 //: io_bytebuf_free: `ByteBuf` が[持/も]つ storage owner を[閉/と]じる
 //:
 //: ### [目的/もくてき]
@@ -502,37 +539,44 @@ pub fn io_bytebuf_finish_region %fn RegionToken u8 fn i32 ByteBuf \region\byte_l
         else:
             ByteBuf (ByteBufStorage::Owned region) byte_len
 
-//: io_bytebuf_from_str_result: `str` を `ByteBuf` へ複製する
+//: ## io_bytebuf_from_str_result
 //:
-//: [目的/もくてき]:
-//: - text を binary I/O 用の所有 byte buffer へ変換し、確保失敗を `StdErrorKind::OutOfMemory` として返します。
-//:
-//: [実装/じっそう]:
-//: - 空文字列は確保せず `io_bytebuf_empty` を返します。
-//: - 非空の場合は `io_bytebuf_alloc_region` で本文長ぶんの領域を確保し、参照から得た pointer へ bulk copy します。
-//: - copy 後に `io_bytebuf_finish_region` で領域所有権を `ByteBuf` へ一度だけ移します。
-//:
-//: [注意/ちゅうい]:
-//: - 返った `ByteBuf` は呼び出し側が所有し、使い終わったら `io_bytebuf_free` してください。
-//: - UTF-8 検証や変換は行わず、`str` の byte 表現をそのまま複製します。
-//: - 出力領域の raw address を中間値として保持しません。owner は確定まで `RegionToken` に残します。
-//:
-//: [計算量/けいさんりょう]:
-//: - 入力長 n に対して O(n) です。
+//: [文字列/もじれつ]の UTF-8 バイト[列/れつ]を[所有/しょゆう]する `ByteBuf` を[返/かえ]す。
+//: [計算量/けいさんりょう]は n バイトの[入力/にゅうりょく]に[対/たい]して O(n) である。
+//: [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は `StdErrorKind::OutOfMemory` を[返/かえ]す。
 pub fn io_bytebuf_from_str_result %fn str Result ByteBuf StdErrorKind \text:
-    let byte_len %i32 len text
+    from_str_range text 0 len text
+
+//: ## from_str_range
+//:
+//: [文字列/もじれつ]のバイト[範囲/はんい] `[start, end)` を[独立/どくりつ]した `ByteBuf` に[複製/ふくせい]する。
+//: `0 ≤ start ≤ end ≤ len text` を[満/み]たさない[場合/ばあい]は `IndexOutOfBounds`、
+//: [端点/たんてん]が UTF-8 の[文字境界/もじきょうかい]にない[場合/ばあい]は `InvalidUtf8` を[返/かえ]す。
+//: [空/から]の[範囲/はんい]では[領域/りょういき]を[確保/かくほ]しない。[非空/ひくう]の[場合/ばあい]は
+//: m = end − start バイトを 1 [回/かい]だけ[複製/ふくせい]する。[計算量/けいさんりょう]は O(m) である。
+//: [呼/よ]び[出/だ]し[側/がわ]は[取得/しゅとく]した `ByteBuf` を[解放/かいほう]するか、[所有権/しょゆうけん]を[移動/いどう]する。
+pub fn from_str_range %fn str fn i32 fn i32 Result ByteBuf StdErrorKind \text\start\end:
     if:
-        eq byte_len 0
+        or lt start 0 or lt end start gt end len text
         then:
-            Result::Ok io_bytebuf_empty
-        else:
-            match io_bytebuf_alloc_region byte_len:
-                Result::Err e:
-                    Result::Err e
-                Result::Ok region:
-                    let out_data %MemPtr u8 io_bytebuf_region_ptr &region
-                    mem_copy mem_ptr_addr out_data mem_ptr_addr string_data_ptr text byte_len
-                    Result::Ok io_bytebuf_finish_region region byte_len
+            Result::Err StdErrorKind::IndexOutOfBounds
+        else if:
+            not and is_char_boundary text start is_char_boundary text end
+            then:
+                Result::Err StdErrorKind::InvalidUtf8
+            else if:
+                eq start end
+                then:
+                    Result::Ok io_bytebuf_empty
+                else:
+                    let byte_len sub end start
+                    match io_bytebuf_alloc_region byte_len:
+                        Result::Err e:
+                            Result::Err e
+                        Result::Ok region:
+                            let out_data %MemPtr u8 io_bytebuf_region_ptr &region
+                            mem_copy mem_ptr_addr out_data mem_ptr_addr mem_ptr_add (string_data_ptr text) start byte_len
+                            Result::Ok io_bytebuf_finish_region region byte_len
 
 //: io_bytebuf_from_str: `str` を `ByteBuf` へ複製する互換 facade
 //:
