@@ -1,11 +1,19 @@
 use alloc::collections::BTreeMap;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use crate::ast::TypeExpr;
 use crate::backend_scalar_type::BackendScalarType;
+use crate::diagnostic::Diagnostic;
+use crate::diagnostic_codes::ResolveDiagnosticCode;
+use crate::resolve::ImportedTypeNames;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
+
+use super::diagnostics::resolve_error;
+use super::driver_span::span_key;
 
 #[derive(Clone)]
 struct LabelBinding {
@@ -14,16 +22,73 @@ struct LabelBinding {
     parameter: Option<Span>,
 }
 
+/// シグネチャの先読みと式の検査で同じ注釈を読むため、診断は参照位置ごとに一度だけ保持する。
+#[derive(Default)]
+struct ImportedTypes {
+    names: ImportedTypeNames,
+    diagnostics: RefCell<BTreeMap<(u32, u32, u32), Diagnostic>>,
+}
+
 /// A label is visible from its declaration (or its first use) to the end of
 /// the enclosing scope. A scope inherits the identity of each outer variable.
 #[derive(Clone, Default)]
 pub(super) struct LabelEnv {
     bindings: Vec<LabelBinding>,
+    imported_types: Rc<ImportedTypes>,
 }
 
 impl LabelEnv {
-    pub(super) fn new() -> Self {
-        Self::default()
+    pub(super) fn with_imports(names: ImportedTypeNames) -> Self {
+        Self {
+            bindings: Vec::new(),
+            imported_types: Rc::new(ImportedTypes {
+                names,
+                diagnostics: RefCell::default(),
+            }),
+        }
+    }
+
+    fn import_entry(&self, name: &str, span: Span) -> Option<&Option<String>> {
+        self.imported_types.names.get(&span.file_id.0)?.get(name)
+    }
+
+    pub(super) fn imported_type(&self, name: &str, span: Span) -> Option<&String> {
+        self.import_entry(name, span).and_then(Option::as_ref)
+    }
+
+    fn declared_type_name<'a>(&'a self, name: &'a String, span: Span) -> Option<&'a String> {
+        let ambiguous = match self.import_entry(name, span) {
+            Some(Some(original)) => return Some(original),
+            Some(None) => true,
+            None if name.contains("::") => false,
+            None => return Some(name),
+        };
+        self.imported_types
+            .diagnostics
+            .borrow_mut()
+            .entry(span_key(span))
+            .or_insert_with(|| {
+                if ambiguous {
+                    resolve_error(
+                        ResolveDiagnosticCode::ImportAmbiguous,
+                        alloc::format!("more than one imported type is named `{name}`"),
+                        span,
+                    )
+                    .with_help("use distinct import aliases for the two types")
+                } else {
+                    resolve_error(
+                        ResolveDiagnosticCode::IdentifierUndefined,
+                        alloc::format!("cannot find a public type named `{name}`"),
+                        span,
+                    )
+                    .with_help("check the module alias and the public type names exported by that module")
+                }
+            });
+        None
+    }
+
+    pub(super) fn take_import_diagnostics(&self) -> Vec<Diagnostic> {
+        self.imported_types.diagnostics.take().into_values().collect()
     }
 
     fn binding(&self, name: &str) -> Option<&LabelBinding> {
@@ -149,6 +214,10 @@ pub(super) fn type_from_annotation(
                         return *id;
                     }
                 }
+                let Some(name) = labels.declared_type_name(name, t.span()) else {
+                    // 解決に失敗した名前を名義型として登録すると、後続の式で型不一致が連鎖する。
+                    return ctx.fresh_var(None);
+                };
                 if let Some(id) = ctx.lookup_named(name) {
                     id
                 } else {

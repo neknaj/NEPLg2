@@ -300,6 +300,72 @@ pub fn typecheck_with_materialized_public_surfaces(
     )
 }
 
+/// 型を前方参照できるように、対象構成で有効な公開宣言をシグネチャの検査前に収集する。
+fn imported_type_scope(
+    module: &crate::ast::Module,
+    import_resolution: &ImportResolution,
+    materialized_public_surfaces: &[MaterializedPublicSurfaceInput],
+    source_map: Option<&SourceMap>,
+    target: CompileTarget,
+    profile: BuildProfile,
+    test_mode: bool,
+) -> LabelEnv {
+    let mut exported = BTreeMap::<u32, BTreeSet<&str>>::new();
+    let mut declared = BTreeMap::new();
+    let mut enabled = true;
+    for item in &module.root.items {
+        if let Stmt::Directive(d) = item {
+            if let Some(active) = gate_allows(d, target, profile, test_mode) {
+                enabled = active;
+                continue;
+            }
+        }
+        if !enabled {
+            enabled = true;
+            continue;
+        }
+        let (name, visibility) = match item {
+            Stmt::EnumDef(e) => (&e.name, e.vis),
+            Stmt::StructDef(s) => (&s.name, s.vis),
+            _ => continue,
+        };
+        declared.insert(name.name.as_str(), name.span.file_id.0);
+        if visibility == Visibility::Pub {
+            exported
+                .entry(name.span.file_id.0)
+                .or_default()
+                .insert(&name.name);
+        }
+    }
+    for input in materialized_public_surfaces {
+        if materialized_public_surface_origin_matches(source_map, input) {
+            for entry in &input.table.entries {
+                if entry.exported
+                    && matches!(
+                        entry.surface,
+                        PublicSurfaceShape::Struct(_) | PublicSurfaceShape::Enum(_)
+                    )
+                {
+                    exported
+                        .entry(input.file_id.0)
+                        .or_default()
+                        .insert(&entry.name);
+                }
+            }
+        }
+    }
+    // 非修飾名は、値を検索するときと同様に同一モジュールの宣言を優先する。
+    let mut aliases = import_resolution.imported_type_names(&exported);
+    for (&file, names) in &mut aliases {
+        names.retain(|name, _| {
+            !declared
+                .get(name.as_str())
+                .is_some_and(|&owner| import_resolution.same_module(file, owner))
+        });
+    }
+    LabelEnv::with_imports(aliases)
+}
+
 pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     module: &crate::ast::Module,
     target: CompileTarget,
@@ -324,6 +390,15 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     let mut pending_drop_copy_checks: Vec<(TypeId, Span)> = Vec::new();
     let mut rejected_impl_spans: BTreeSet<(u32, u32, u32)> = BTreeSet::new();
     let import_resolution = ImportResolution::from_module(module, source_map);
+    let root_labels = imported_type_scope(
+        module,
+        &import_resolution,
+        materialized_public_surfaces,
+        source_map,
+        target,
+        profile,
+        test_mode,
+    );
     let mut materialized_public_surface_files = BTreeSet::new();
 
     let mut entry: Option<(String, Span)> = None;
@@ -373,7 +448,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 ));
                 return;
             }
-            let ty = type_from_expr(&mut ctx, &mut LabelEnv::new(), signature);
+            let ty = type_from_expr(&mut ctx, &mut root_labels.clone(), signature);
             if let TypeKind::Function {
                 params,
                 result,
@@ -537,7 +612,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         ));
                     }
                 }
-                let mut e_labels = LabelEnv::new();
+                let mut e_labels = root_labels.clone();
                 let mut tps = Vec::new();
                 for p in &e.type_params {
                     let id = ctx.fresh_var(Some(p.name.name.clone()));
@@ -634,7 +709,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         ));
                     }
                 }
-                let mut s_labels = LabelEnv::new();
+                let mut s_labels = root_labels.clone();
                 let mut tps = Vec::new();
                 for p in &s.type_params {
                     let id = ctx.fresh_var(Some(p.name.name.clone()));
@@ -722,7 +797,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 );
             }
             Stmt::Trait(t) => {
-                let mut f_labels = LabelEnv::new();
+                let mut f_labels = root_labels.clone();
                 let (tps, _bounds_vec, _bounds_map) = collect_type_params(
                     &mut ctx,
                     &mut f_labels,
@@ -897,7 +972,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 }
             };
             let trait_self_ty = trait_info.self_ty;
-            let mut f_labels = LabelEnv::new();
+            let mut f_labels = root_labels.clone();
             let (impl_type_params, _bounds_vec, impl_bounds_map) = collect_type_params(
                 &mut ctx,
                 &mut f_labels,
@@ -1125,7 +1200,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             continue;
         }
         if let Stmt::FnDef(f) = item {
-            let mut f_labels = LabelEnv::new();
+            let mut f_labels = root_labels.clone();
             let (ty, bounds_map) = super::signature::declare_signature(
                 &mut ctx,
                 &mut f_labels,
@@ -1388,6 +1463,19 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
     }
 
+    // シグネチャの型名を解決できない場合は、仮の型で本体を検査して派生エラーを出さない。
+    let missing_types = root_labels.take_import_diagnostics();
+    if !missing_types.is_empty() {
+        diagnostics.extend(missing_types);
+        return TypeCheckResult {
+            constructor_checks: super::ConstructorChecks::default(),
+            module: None,
+            diagnostics,
+            types: ctx,
+            public_signatures: TypedPublicSignatureTable::default(),
+            public_surface: TypedPublicSurfaceTable::default(),
+        };
+    }
     let mut functions = Vec::new();
     let mut pending_if = None;
     let mut seen_function_body_spans = BTreeSet::new();
@@ -1419,7 +1507,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             let f_ty = binding.ty;
             let (mut body_labels, type_param_bounds) = signature_scopes
                 .remove(&span_key(f.name.span))
-                .unwrap_or_default();
+                .unwrap_or_else(|| (root_labels.clone(), BoundEnv::new()));
             let mut nested_functions = super::captures::NestedFunctions::default();
             match check_function(
                 f,
@@ -1528,7 +1616,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 }
             };
             let mut impl_methods = Vec::new();
-            let mut f_labels = LabelEnv::new();
+            let mut f_labels = root_labels.clone();
             let (tps, _bounds_vec, impl_bounds_map) = collect_type_params(
                 &mut ctx,
                 &mut f_labels,
@@ -1747,6 +1835,10 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         &mut diagnostics,
     );
 
+    let import_errors = root_labels.take_import_diagnostics();
+    if !import_errors.is_empty() {
+        diagnostics.splice(..0, import_errors);
+    }
     let has_error = diagnostics
         .iter()
         .any(|d| matches!(d.severity, crate::diagnostic::Severity::Error));
@@ -2025,7 +2117,7 @@ fn main %fn void i32 \void:
     /// body なし import でも崩れないことを固定する。
     #[test]
     fn materialized_public_surface_typechecks_struct_constructor_without_dependency_body() {
-        let dep_source = "pub struct Pair:\n    left %i32\n    right %i32\n";
+        let dep_source = "pub struct Pair:\n    left %i32\n    right %i32\n\npub enum Check:\n    Done %i32\n    Empty\n";
         let mut dep_source_map = SourceMap::new();
         let dep_file = dep_source_map.add("project/dep.nepl", String::from(dep_source));
         let dep_module = parse_source(dep_file, dep_source);
@@ -2041,34 +2133,51 @@ fn main %fn void i32 \void:
             dep_checked.diagnostics
         );
 
-        let root_source =
-            "#no_prelude\n#import \"dep\" as *\nfn main %fn void Pair \\void:\n    Pair 1 2\n";
-        let mut root_source_map = SourceMap::new();
-        let root_file = root_source_map.add("project/root.nepl", String::from(root_source));
-        let materialized_dep_file =
-            root_source_map.add("project/dep.nepl", String::from(dep_source));
-        let root_module = parse_source(root_file, root_source);
-        let checked = typecheck_with_materialized_public_surfaces(
-            &root_module,
-            CompileTarget::Wasm,
-            BuildProfile::Debug,
-            Some(&root_source_map),
-            &[MaterializedPublicSurfaceInput {
-                table: dep_checked.public_surface,
-                module_path: String::from("project/dep.nepl"),
-                file_id: materialized_dep_file,
-            }],
-        );
+        for (alias, result, expression) in [
+            ("*", "Pair", "Pair 1 2"),
+            ("model", "model::Pair", "model::Pair 1 2"),
+            ("model", "model::Check", "model::Check::Done 7"),
+            ("model", "model::Check", "model::Check::Empty"),
+            ("model", "fn i32 fn i32 model::Pair", "@model::Pair"),
+            ("model", "fn i32 model::Check", "@model::Check::Done"),
+        ] {
+            let root_source = alloc::format!(
+                "#no_prelude\n#import \"dep\" as {alias}\nfn main %fn void {result} \\void:\n    {expression}\n"
+            );
+            let mut root_source_map = SourceMap::new();
+            let root_file = root_source_map.add("project/root.nepl", root_source.clone());
+            let materialized_dep_file =
+                root_source_map.add("project/dep.nepl", String::from(dep_source));
+            let root_module = parse_source(root_file, &root_source);
+            let checked = typecheck_with_materialized_public_surfaces(
+                &root_module,
+                CompileTarget::Wasm,
+                BuildProfile::Debug,
+                Some(&root_source_map),
+                &[MaterializedPublicSurfaceInput {
+                    table: dep_checked.public_surface.clone(),
+                    module_path: String::from("project/dep.nepl"),
+                    file_id: materialized_dep_file,
+                }],
+            );
 
-        assert!(
-            checked.diagnostics.is_empty(),
-            "root diagnostics: {:?}",
-            checked.diagnostics
-        );
-        assert!(
-            checked.module.is_some(),
-            "materialized struct constructor should typecheck"
-        );
+            if expression.starts_with('@') {
+                // 関数値の生成には、公開シグネチャに含まれない定義 ID が必要である。
+                assert!(checked.module.is_none(), "{expression}");
+                assert_eq!(checked.diagnostics.len(), 1, "{:?}", checked.diagnostics);
+                assert_eq!(
+                    checked.diagnostics[0].code.as_str(),
+                    "type.function_value.unresolved_identity"
+                );
+            } else {
+                assert!(
+                    checked.diagnostics.is_empty(),
+                    "{expression}: {:?}",
+                    checked.diagnostics
+                );
+                assert!(checked.module.is_some(), "{expression}");
+            }
+        }
     }
 
     /// materialized dependency file の source 定義が AST に残っていても、同じ file の

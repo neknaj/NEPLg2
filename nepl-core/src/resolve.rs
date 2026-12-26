@@ -34,6 +34,8 @@ pub enum UnqualifiedImportVisibility {
     Selected(BTreeMap<String, String>),
 }
 
+pub(crate) type ImportedTypeNames = BTreeMap<u32, BTreeMap<String, Option<String>>>;
+
 pub type UnqualifiedImportVisibilityMap = BTreeMap<u32, BTreeMap<u32, UnqualifiedImportVisibility>>;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -91,6 +93,61 @@ impl ImportResolution {
             }
         }
         Some(out)
+    }
+
+    /// 修飾名と選択 import の別名から、公開された型宣言の名前を引く。
+    /// 宣言のないメンバーや非公開の型に同名の別モジュールの型を割り当てない。
+    pub(crate) fn imported_type_names(
+        &self,
+        exported: &BTreeMap<u32, BTreeSet<&str>>,
+    ) -> ImportedTypeNames {
+        let mut by_file = ImportedTypeNames::new();
+        let mut add = |file, alias: String, original: &str| {
+            let names = by_file.entry(file).or_insert_with(BTreeMap::new);
+            let previous = names.entry(alias).or_insert_with(|| Some(original.to_string()));
+            if previous.as_deref() != Some(original) {
+                *previous = None;
+            }
+        };
+        for (&file, aliases) in &self.qualified_targets {
+            for (namespace, targets) in aliases {
+                for (target, visibility) in targets {
+                    let Some(names) = exported.get(target) else {
+                        continue;
+                    };
+                    match visibility {
+                        UnqualifiedImportVisibility::Hidden => {}
+                        UnqualifiedImportVisibility::All => {
+                            for name in names {
+                                add(file, alloc::format!("{namespace}::{name}"), name);
+                            }
+                        }
+                        UnqualifiedImportVisibility::Selected(selected) => {
+                            for (visible, original) in selected {
+                                if names.contains(original.as_str()) {
+                                    add(file, alloc::format!("{namespace}::{visible}"), original);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (&file, targets) in &self.unqualified_visibility {
+            for (target, visibility) in targets {
+                let UnqualifiedImportVisibility::Selected(selected) = visibility else {
+                    continue;
+                };
+                if let Some(names) = exported.get(target) {
+                    for (visible, original) in selected {
+                        if names.contains(original.as_str()) {
+                            add(file, visible.clone(), original);
+                        }
+                    }
+                }
+            }
+        }
+        by_file
     }
 
     pub fn has_qualified_targets(&self) -> bool {

@@ -1587,6 +1587,7 @@ impl Loader {
             None,
         );
         let paths = surface.preload_paths(is_root);
+        let aliases = imported_type_aliases(&surface.edges, false);
         let mut hints = Vec::new();
         for path in paths {
             let mut visited = BTreeSet::new();
@@ -1596,7 +1597,7 @@ impl Loader {
                 &mut visited,
                 shallow_type_arity_cache,
             )?;
-            push_loader_type_arity_hints(&mut hints, shallow_hints.hints);
+            push_imported_type_arity_hints(&mut hints, shallow_hints.hints, aliases.get(&path));
         }
         extend_with_merged_declarations(base, shallow_type_arity_cache, &mut hints);
         Ok(hints)
@@ -1625,6 +1626,7 @@ impl Loader {
             session_cache.as_deref_mut(),
         );
         let paths = surface.preload_paths(is_root);
+        let aliases = imported_type_aliases(&surface.edges, false);
         let mut hints = Vec::new();
         for path in paths {
             let mut visited = BTreeSet::new();
@@ -1636,7 +1638,7 @@ impl Loader {
                 provider,
                 session_cache.as_deref_mut(),
             )?;
-            push_loader_type_arity_hints(&mut hints, shallow_hints.hints);
+            push_imported_type_arity_hints(&mut hints, shallow_hints.hints, aliases.get(&path));
         }
         extend_with_merged_declarations(base, shallow_type_arity_cache, &mut hints);
         Ok(hints)
@@ -1775,6 +1777,7 @@ impl Loader {
             .expect("a source or cached local shallow arity surface is available")
             .clone();
         let dependency_paths = entry.surface.exported_type_arity_paths();
+        let aliases = imported_type_aliases(&entry.surface.edges, true);
         let mut hints = entry.surface.local_type_arity_hints;
         let mut complete = true;
         for dep in dependency_paths {
@@ -1787,7 +1790,7 @@ impl Loader {
                 continue;
             };
             complete &= dep_hints.complete;
-            push_loader_type_arity_hints(&mut hints, dep_hints.hints);
+            push_imported_type_arity_hints(&mut hints, dep_hints.hints, aliases.get(&dep));
         }
         ShallowTypeArityHints { hints, complete }
     }
@@ -1817,6 +1820,7 @@ impl Loader {
             .expect("a source or cached local shallow arity surface is available")
             .clone();
         let dependency_paths = entry.surface.exported_type_arity_paths();
+        let aliases = imported_type_aliases(&entry.surface.edges, true);
         let mut hints = entry.surface.local_type_arity_hints;
         let mut complete = true;
         for dep in dependency_paths {
@@ -1829,7 +1833,7 @@ impl Loader {
                 session_cache.as_deref_mut(),
             )?;
             complete &= dep_hints.complete;
-            push_loader_type_arity_hints(&mut hints, dep_hints.hints);
+            push_imported_type_arity_hints(&mut hints, dep_hints.hints, aliases.get(&dep));
         }
         Ok(ShallowTypeArityHints { hints, complete })
     }
@@ -3084,6 +3088,49 @@ fn usize_to_u32_saturating(value: usize) -> u32 {
 /// Import graphs can expose the same constructor through multiple facades. The
 /// parser needs a single arity for boundary detection, and duplicate entries
 /// with the same name should therefore refresh rather than accumulate.
+/// 依存先ごとに選択 import の別名をまとめる。再公開時には非公開の別名を除外する。
+fn imported_type_aliases(
+    edges: &[SourceImportEdge],
+    exported_only: bool,
+) -> BTreeMap<PathBuf, Vec<(&str, &str)>> {
+    let mut aliases = BTreeMap::new();
+    for edge in edges {
+        let Some(ImportClause::Selective(items)) = &edge.import_clause else {
+            continue;
+        };
+        if exported_only && !edge.public_reexport_eligible() {
+            continue;
+        }
+        for item in items {
+            if let Some(alias) = &item.alias {
+                aliases
+                    .entry(canonicalize_path(&edge.target_path))
+                    .or_insert_with(Vec::new)
+                    .push((item.name.as_str(), alias.as_str()));
+            }
+        }
+    }
+    aliases
+}
+
+/// 別名にも元の宣言と同じ型引数の個数を割り当てる。
+/// 同じ import に書いた別名を他の別名の定義に使うことはできない。
+fn push_imported_type_arity_hints(
+    target: &mut Vec<(String, usize)>,
+    mut source: Vec<(String, usize)>,
+    aliases: Option<&Vec<(&str, &str)>>,
+) {
+    if let Some(aliases) = aliases {
+        let declared = source.len();
+        for &(original, alias) in aliases {
+            if let Some((_, arity)) = source[..declared].iter().find(|(name, _)| name == original) {
+                source.push((alias.to_string(), *arity));
+            }
+        }
+    }
+    push_loader_type_arity_hints(target, source);
+}
+
 fn push_loader_type_arity_hints(target: &mut Vec<(String, usize)>, source: Vec<(String, usize)>) {
     for (name, arity) in source {
         if let Some((_, existing_arity)) = target.iter_mut().rev().find(|(known, _)| known == &name)

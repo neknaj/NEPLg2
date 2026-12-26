@@ -31,6 +31,25 @@ pub(super) fn visible_unqualified(
 impl<'a> BlockChecker<'a> {
     pub(super) fn lookup_qualified_bindings(&self, id: &Ident) -> Option<(String, Vec<Binding>)> {
         let (ns, member) = split_qualified_name(&id.name)?;
+        if let Some((visible, variant)) = id.name.rsplit_once("::") {
+            if let Some(owner) = self.labels.imported_type(visible, id.span) {
+                if let Some(info) = self.enums.get(owner) {
+                    let canonical = alloc::format!("{owner}::{variant}");
+                    let bindings = self
+                        .env
+                        .lookup_all_callables(&canonical)
+                        .into_iter()
+                        .filter(|b| {
+                            b.kind.is_enum_variant()
+                                && b.visibility == Visibility::Pub
+                                && b.span.file_id == info.span.file_id
+                        })
+                        .cloned()
+                        .collect();
+                    return Some((canonical, bindings));
+                }
+            }
+        }
         if self.enums.contains_key(ns) || self.traits.contains_key(ns) {
             return None;
         }

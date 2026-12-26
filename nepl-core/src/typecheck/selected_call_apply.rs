@@ -26,45 +26,38 @@ use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
 
 impl<'a> BlockChecker<'a> {
-    /// A reference used as a value gets its own inference variables. A
-    /// qualified direct call instantiates its signature during call selection.
+    /// 関数値ごとに独立した型変数を用意し、明示した型引数の制約を検査する。
     pub(super) fn function_reference(
         &mut self,
         binding: &Binding,
         explicit: &[TypeId],
         span: Span,
-        auto_call: bool,
     ) -> Option<FunctionValueIdentity> {
-        let (ty, args) = if auto_call {
-            (binding.ty, explicit.to_vec())
-        } else {
-            let (ty, args, mapping) = self.ctx.instantiate(binding.ty);
-            if !explicit.is_empty() && explicit.len() != args.len() {
-                self.diagnostics.push(super::overload_diagnostic::type_argument_count_error(
-                    self.ctx, &binding.name, span, core::slice::from_ref(binding), explicit.len(),
+        let (ty, args, mapping) = self.ctx.instantiate(binding.ty);
+        if !explicit.is_empty() && explicit.len() != args.len() {
+            self.diagnostics.push(super::overload_diagnostic::type_argument_count_error(
+                self.ctx, &binding.name, span, core::slice::from_ref(binding), explicit.len(),
+            ));
+            return None;
+        }
+        for (fresh, supplied) in args.iter().zip(explicit) {
+            if self.ctx.unify(*fresh, *supplied).is_err() {
+                self.diagnostics.push(type_error(
+                    TypeDiagnosticCode::OverloadTypeArgsMismatch,
+                    format!("the supplied type argument does not match `{}`", binding.name),
+                    span,
                 ));
                 return None;
             }
-            for (fresh, supplied) in args.iter().zip(explicit) {
-                if self.ctx.unify(*fresh, *supplied).is_err() {
-                    self.diagnostics.push(type_error(
-                        TypeDiagnosticCode::OverloadTypeArgsMismatch,
-                        format!("the supplied type argument does not match `{}`", binding.name),
-                        span,
-                    ));
-                    return None;
-                }
-            }
-            if let BindingKind::Func { type_param_bounds, .. } = &binding.kind {
-                self.check_selected_function_trait_bounds(
-                    &binding.name, binding.ty, ty, type_param_bounds, &mapping, span,
-                );
-            }
-            (ty, args)
-        };
+        }
+        if let BindingKind::Func { type_param_bounds, .. } = &binding.kind {
+            self.check_selected_function_trait_bounds(
+                &binding.name, binding.ty, ty, type_param_bounds, &mapping, span,
+            );
+        }
         match resolved_function_value_identity(binding, ty, args) {
             Ok(mut identity) => {
-                if !auto_call && binding.kind.constructor().is_some() {
+                if binding.kind.constructor().is_some() {
                     self.register_constructor_value(binding, &mut identity, span)?;
                 }
                 Some(identity)
@@ -414,7 +407,7 @@ impl<'a> BlockChecker<'a> {
                             return None;
                         }
                         if let Some(selected) = matched_binding.cloned() {
-                            let identity = self.function_reference(&selected, &[], arg_expr.span, false)?;
+                            let identity = self.function_reference(&selected, &[], arg_expr.span)?;
                             if self.ctx.unify(identity.function_ty, *param_ty).is_err() {
                                 self.diagnostics.push(type_error(
                                     TypeDiagnosticCode::OverloadNoMatch,

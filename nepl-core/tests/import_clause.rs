@@ -649,3 +649,202 @@ fn main <()->i32> ():
     };
     assert_undefined_identifier(&diags);
 }
+
+const NOMINAL_TYPES: &str = r#"
+#no_prelude
+pub struct Seat:
+    number %i32
+
+pub enum Slot<.T>:
+    Item %.T
+    Empty
+
+struct Hidden:
+    number %i32
+
+pub fn seat %fn i32 Seat \value: Seat value
+pub fn give %fn i32 Slot i32 \value: Slot::Item value
+"#;
+
+#[test]
+fn qualified_types_use_the_declaration_in_the_importing_file() {
+    let other = r#"
+#no_prelude
+pub struct Key:
+    number %i32
+"#;
+    let helper = r#"
+#no_prelude
+#import "other" as model
+pub fn helper %fn model::Key i32 \key: key.number
+pub fn value %fn void i32 \void: helper model::Key 4
+"#;
+    let main = r#"
+#entry main
+#target core
+#no_prelude
+#import "types" as model
+#import "helper" as h
+
+struct Envelope:
+    item %model::Seat
+
+fn read %fn model::Seat i32 \seat: seat.number
+
+fn main %fn void i32 \void:
+    let item Envelope model::seat h::value
+    read item.item
+"#;
+    compile_with_virtual_sources(
+        main,
+        &[
+            ("types.nepl", NOMINAL_TYPES),
+            ("other.nepl", other),
+            ("helper.nepl", helper),
+        ],
+    )
+    .expect("the same alias in another file must not change this type");
+}
+
+#[test]
+fn renamed_enum_keeps_its_arity_and_constructor_through_a_public_import() {
+    let facade = r#"
+#no_prelude
+pub #import "types" as { Slot as Room, give as supply }
+"#;
+    for (imports, name, give) in [
+        (
+            r#"#import "types" as { Slot as Room, give as supply }"#,
+            "Room",
+            "supply",
+        ),
+        (r#"#import "facade" as api"#, "api::Room", "api::supply"),
+    ] {
+        let main = format!(
+            r#"#entry main
+#target core
+#no_prelude
+{imports}
+
+fn read %fn {name} i32 i32 \value:
+    match value:
+        {name}::Item n: n
+        {name}::Empty: 0
+
+fn main %fn void i32 \void:
+    let build %fn i32 {name} i32 @{name}::Item
+    read build read {give} 6
+"#
+        );
+        compile_with_virtual_sources(
+            &main,
+            &[("types.nepl", NOMINAL_TYPES), ("facade.nepl", facade)],
+        )
+        .expect("a renamed enum should retain the arity of its declaration");
+    }
+}
+
+#[test]
+fn unknown_or_hidden_qualified_type_reports_the_name_even_in_an_unused_signature() {
+    let hidden_facade = "#no_prelude\n#import \"types\" as *\n";
+    for name in [
+        "model::Hidden",
+        "model::Missing",
+        "private_view::Seat",
+        "other::Seat",
+    ] {
+        let main = format!(
+            r#"#entry main
+#target core
+#no_prelude
+#import "types" as model
+#import "hidden_facade" as private_view
+
+fn read %fn {name} i32 \value: value.number
+fn main %fn void i32 \void: 0
+"#
+        );
+        let Err(CoreError::Diagnostics(errors)) = compile_with_virtual_sources(
+            &main,
+            &[
+                ("types.nepl", NOMINAL_TYPES),
+                ("hidden_facade.nepl", hidden_facade),
+            ],
+        ) else {
+            panic!("unexpected success for {name}");
+        };
+        assert_undefined_identifier(&errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let span = errors[0].primary.span;
+        assert_eq!(&main[span.start as usize..span.end as usize], name);
+        assert!(!errors[0].helps.is_empty());
+    }
+}
+
+#[test]
+fn conflicting_imported_type_names_are_not_resolved_by_declaration_order() {
+    let other = "#no_prelude\npub struct Key:\n    number %i32\n";
+    let a = r#"#import "types" as { Seat as Handle }"#;
+    let b = r#"#import "other" as { Key as Handle }"#;
+    for (first, second) in [(a, b), (b, a)] {
+        let main = format!(
+            "#entry main\n#target core\n#no_prelude\n{first}\n{second}\n\nfn read %fn Handle i32 \\value: value.number\nfn main %fn void i32 \\void: 0\n"
+        );
+        let Err(CoreError::Diagnostics(errors)) = compile_with_virtual_sources(
+            &main,
+            &[("types.nepl", NOMINAL_TYPES), ("other.nepl", other)],
+        ) else {
+            panic!("the conflicting aliases must be diagnosed");
+        };
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code.as_str(), "resolve.import.ambiguous");
+    }
+}
+
+#[test]
+fn local_type_takes_precedence_over_an_imported_alias() {
+    let main = r#"
+#entry main
+#target core
+#no_prelude
+#import "types" as { Seat as Local }
+
+struct Local:
+    flag %bool
+
+fn read %fn Local i32 \item: if item.flag 9 0
+
+fn main %fn void i32 \void:
+    read Local true
+"#;
+    compile_with_virtual_sources(main, &[("types.nepl", NOMINAL_TYPES)])
+        .expect("both annotation and constructor should use the local declaration");
+}
+
+#[test]
+fn unknown_qualified_type_in_a_binding_does_not_cause_dependent_type_errors() {
+    let main = r#"
+#entry main
+#target core
+#no_prelude
+#import "types" as model
+
+fn read %fn model::Seat i32 \item: item.number
+
+fn main %fn void i32 \void:
+    let item %model::Missing model::seat 6
+    read item
+"#;
+    let Err(CoreError::Diagnostics(errors)) =
+        compile_with_virtual_sources(main, &[("types.nepl", NOMINAL_TYPES)])
+    else {
+        panic!("the unknown type must be diagnosed");
+    };
+    assert_undefined_identifier(&errors);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let span = errors[0].primary.span;
+    assert_eq!(
+        &main[span.start as usize..span.end as usize],
+        "model::Missing"
+    );
+}

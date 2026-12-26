@@ -108,6 +108,7 @@ fn variant_aliases_do_not_hide_declared_items_or_lose_their_owner() {
         }
         assert_eq!(env.lookup_declared_item("Item").unwrap().span.start, 10);
         assert_eq!(env.lookup_all_callables("Item").len(), 2);
+        assert_eq!(env.lookup_all_callables_by_symbol("Boxed::Item").len(), 1);
         assert!(env.qualify_same_signature_func_symbols("Item", ty, &types));
         for name in ["Boxed::Item", "Item"] {
             let bindings = env.lookup_all_callables(name);

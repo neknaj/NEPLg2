@@ -438,6 +438,7 @@ impl Env {
         for scope in self.scopes.iter().rev() {
             for b in scope.callables.iter().filter(|b| {
                 b.defined
+                    && (b.kind.constructor().is_none() || b.name == symbol)
                     && matches!(
                         &b.kind,
                         BindingKind::Func { symbol: s, .. } if s == symbol

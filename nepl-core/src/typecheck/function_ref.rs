@@ -115,15 +115,18 @@ impl BlockChecker<'_> {
         auto_call: bool,
         qualified: bool,
     ) -> StackEntry {
-        let (ty, kind) = if binding.kind.is_callable()
-            && (!auto_call || qualified || binding.name != id.name)
-        {
-            let Some(identity) = self.function_reference(binding, &type_args, id.span, auto_call)
-            else {
+        let mut origin = explicit.into();
+        let (ty, kind) = if binding.kind.is_callable() && !auto_call {
+            let Some(identity) = self.function_reference(binding, &type_args, id.span) else {
                 return self.failed_call_result(id.span);
             };
             (identity.function_ty, HirExprKind::FnValue(identity))
         } else {
+            // 修飾名と別名は、既に可視性を検査した候補を直接適用する。
+            // 公開シグネチャから復元した宣言も、関数値の定義 ID なしで呼び出せる。
+            if binding.kind.is_callable() && (qualified || binding.name != id.name) {
+                origin = EntryOrigin::CallCandidates(vec![binding.clone()].into_boxed_slice());
+            }
             (binding.ty, HirExprKind::Var(binding.hir_name().into()))
         };
         StackEntry {
@@ -131,7 +134,7 @@ impl BlockChecker<'_> {
             expr: HirExpr { ty, kind, span: id.span },
             type_args,
             assign: None,
-            origin: explicit.into(),
+            origin,
             auto_call,
         }
     }
@@ -351,7 +354,7 @@ impl BlockChecker<'_> {
         };
         let span = entry.expr.span;
         if let [binding] = matches.as_slice() {
-            let Some(identity) = self.function_reference(binding, &entry.type_args, span, false)
+            let Some(identity) = self.function_reference(binding, &entry.type_args, span)
             else {
                 return false;
             };
