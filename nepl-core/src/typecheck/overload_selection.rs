@@ -61,7 +61,7 @@ impl<'a> BlockChecker<'a> {
         explicit_type_args: &[TypeId],
         expected_ret: Option<TypeExpectation>,
         span: Span,
-    ) -> Option<Binding> {
+    ) -> Option<(Binding, Option<TypeExpectation>)> {
         let use_expected = expected_ret.is_some() && bindings.len() > 1;
         if crate::log::is_verbose() && use_expected {
             if let Some(expectation) = expected_ret {
@@ -359,6 +359,25 @@ impl<'a> BlockChecker<'a> {
         }
 
         if candidates.is_empty() {
+            // ブロックの末尾では、引数だけで一意に決まる関数の結果型を
+            // 呼び出し側で検査する。型注釈と通常の仮引数にはこの規則を適用しない。
+            if expected_ret.is_some_and(TypeExpectation::is_block_result)
+                && stats.rejected_only_by_result()
+            {
+                let mark = self.diagnostics.len();
+                let selected = self.select_overload_candidate(
+                    name,
+                    bindings,
+                    args,
+                    explicit_type_args,
+                    None,
+                    span,
+                );
+                if selected.is_some() {
+                    return selected;
+                }
+                self.diagnostics.truncate(mark);
+            }
             if crate::log::is_verbose() {
                 let arg_tys = args
                     .iter()
@@ -394,7 +413,7 @@ impl<'a> BlockChecker<'a> {
         }
 
         match narrow_overload_candidates(self.ctx, self.current_effect, name, candidates) {
-            Ok(candidate) => Some(candidate.binding.clone()),
+            Ok(candidate) => Some((candidate.binding.clone(), expected_ret)),
             Err(ambiguity) => {
                 if crate::log::is_verbose() {
                     overload_selection_log!(

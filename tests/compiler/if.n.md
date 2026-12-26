@@ -1188,7 +1188,7 @@ fn main %fn void i32 \void:
 ## if_then_semicolon_turns_branch_into_unit_compile_fail
 
 neplg2:test[compile_fail]
-diag_code: type.annotation.mismatch
+diag_code: type.if.branches_mismatch
 ```neplg2
 #entry main
 #indent 4

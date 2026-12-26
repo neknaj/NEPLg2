@@ -231,6 +231,14 @@ enum TypeExpectationSource {
 
 [型検査](../../nepl-core/tests/overload/match_results.rs)では宣言順、列挙型、数値、真偽値、ワイルドカード、入れ子とパイプを組み合わせる。[Wasm と LLVM の共通例](../../tests/compiler/overload_match_results.n.md)には、先頭の分岐が `never` で後続の 2 分岐の型が異なる例を含む。
 
+## `block` の末尾と `if` の分岐
+
+型注釈を伴う `block` は末尾式に期待型を伝え、ブロック全体の結果を注釈と照合する。`if` は `then` と `else` の両方に期待型を伝える。条件式と各分岐の途中の文は独立に検査する。引数だけで候補が一意に決まり、ブロックの暗黙の期待型との不一致だけで候補が失われた場合は、呼び出しの戻り値をブロックの検査に渡す。型引数と trait 制約はこの場合も検査する。
+
+一方の分岐が制御を返さない場合は他方の結果型を採用する。到達可能な両分岐の結果型を統一できなければ、途中の型変数への束縛を破棄し、`type.if.branches_mismatch` で双方の末尾を示す。末尾の `;` によって値を破棄した場合は、該当する `;` を診断位置とする。両分岐が同じ型を返して型注釈だけに違反する場合は `type.annotation.mismatch` を報告する。
+
+[型検査の回帰テスト](../../nepl-core/tests/overload/match_results.rs)と[実行例](../../tests/compiler/overload_block_results.n.md)で、宣言順、入れ子の呼び出し、最後の式と途中の文を区別して検査する。
+
 ## セルフホストへの反映
 
 self-host compiler では、Rust 実装の flat な `pending_ascription` tuple をそのまま移植しない。`neplg2/core/check` または `neplg2/core/ty` 側で `TypeExpectation` 相当の typed model を先に用意し、式 checking と inference を別 entry として設計する。

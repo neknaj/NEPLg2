@@ -693,9 +693,12 @@ impl<'a> BlockChecker<'a> {
         for (idx, item) in expr.items.iter().enumerate() {
             // std::eprintln!("  Item: {:?}", item);
             let next_is_pipe = matches!(expr.items.get(idx + 1), Some(PrefixItem::Pipe(_)));
-            // 括弧と match は外側の引数位置から結果の期待型を引き継ぐ。
+            // 括弧、match、ブロックは外側の引数位置から結果の期待型を引き継ぐ。
             // パイプの先頭では最終結果の型から各段の入力型を求める。
-            let nested_expected = if matches!(item, PrefixItem::Group(..) | PrefixItem::Match(..)) {
+            let nested_expected = if matches!(
+                item,
+                PrefixItem::Group(..) | PrefixItem::Match(..) | PrefixItem::Block(..)
+            ) {
                 let pipe_source = next_is_pipe
                     && !is_local_pending_ascription(stack, pending_ascription, base_depth);
                 if pipe_source && stack.len() == pipe_base_depth(stack, base_depth) {
@@ -1675,23 +1678,22 @@ impl<'a> BlockChecker<'a> {
                     }
                 }
                 PrefixItem::Block(b, sp) => {
-                    // Treat blocks uniformly; parser now desugars `if:`/`if <cond>:`
-                    // layout forms into ordinary prefix items, so the checker
-                    // should not special-case `if` here.
-                    let block_expected = pending_ascription.and_then(|expectation| {
-                        (expectation.base_depth() == stack.len()).then_some(expectation.target())
-                    });
-                    let (blk, val_ty) = self.check_block(b, 0, true, block_expected)?;
-                    if block_expected.is_some() {
-                        pending_ascription = None;
-                    }
+                    let (blk, val_ty) = self.check_block(b, 0, true, nested_expected)?;
+                    // 末尾の値を捨てるブロックでは、unit を生じた記号を診断位置とする。
+                    let result_span = match (b.items.last(), blk.lines.last()) {
+                        (Some(crate::ast::Stmt::ExprSemi(expr, Some(semi))), Some(line))
+                            if line.drop_result && expr.span.file_id == line.expr.span.file_id
+                                && expr.span.start <= line.expr.span.start && line.expr.span.end <= expr.span.end => *semi,
+                        _ => *sp,
+                    };
+                    // ブロック内で候補を絞り込んだ後も、式全体の型注釈を検査する。
                     if let Some(ty) = val_ty {
                         stack.push(StackEntry {
                             ty,
                             expr: HirExpr {
                                 ty,
                                 kind: HirExprKind::Block(blk),
-                                span: *sp,
+                                span: result_span,
                             },
                             type_args: Vec::new(),
                             assign: None,
@@ -1704,7 +1706,7 @@ impl<'a> BlockChecker<'a> {
                         last_expr = Some(HirExpr {
                             ty: self.ctx.unit(),
                             kind: HirExprKind::Block(blk),
-                            span: *sp,
+                            span: result_span,
                         });
                     }
                 }

@@ -79,3 +79,144 @@ fn nonreturning_arm_does_not_hide_disagreement_between_returning_arms() {
         }
     }
 }
+
+#[test]
+fn enclosing_result_type_reaches_each_block_argument() {
+    for (body, expected) in [
+        ("if:\n        true\n        then:\n            pick 12\n        else:\n            pick 17", 12),
+        ("if false:\n        then:\n            pick 12\n        else:\n            17 |> pick", 17),
+        ("let x %i32 if:\n        true\n        then:\n            pick 8\n        else:\n            pick 4\n    x", 8),
+        ("keep if:\n        false\n        then:\n            pick 6\n        else:\n            pick 11", 11),
+    ] {
+        for src in cases(body) {
+            assert_eq!(run_main_i32(&src), expected, "{src}");
+        }
+    }
+}
+
+#[test]
+fn incompatible_if_results_are_rejected_with_and_without_an_expected_type() {
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        for body in [
+            "if:\n        true\n        then:\n            pick 12\n        else:\n            false",
+            "let value if:\n        false\n        then:\n            37\n        else:\n            false\n    17",
+            "let value if:\n        false\n        then:\n            true\n        else:\n            37\n    17",
+            "keep if:\n        true\n        then:\n            pick 12\n        else:\n            false",
+        ] {
+            for src in cases(body) {
+                let diagnostics = diagnostics_for_src_with_target(&src, target);
+                let errors = diagnostics.iter().filter(|d| d.severity == Severity::Error).collect::<Vec<_>>();
+                assert_eq!(errors.len(), 1, "{src}\n{diagnostics:#?}");
+                let d = errors[0];
+                assert_eq!(d.code, DiagnosticCode::Type(TypeDiagnosticCode::IfBranchesMismatch), "{src}\n{diagnostics:#?}");
+                let text = |s: nepl_core::span::Span| &src[s.start as usize..s.end as usize];
+                let yes = body.split("then:\n            ").nth(1).unwrap().lines().next().unwrap();
+                let no = body.split("else:\n            ").nth(1).unwrap().lines().next().unwrap();
+                assert_eq!(text(d.primary.span), no, "{src}\n{diagnostics:#?}");
+                assert_eq!(text(d.secondary[0].span), yes.split_whitespace().next().unwrap(), "{src}\n{diagnostics:#?}");
+                assert!(d.message.contains("`i32`") && d.message.contains("`bool`"));
+            }
+        }
+    }
+}
+
+#[test]
+fn diverging_if_arm_does_not_prevent_selection_in_the_other_arm() {
+    for (condition, yes, no) in [
+        ("true", "pick 12", "#intrinsic \"unreachable\" <> ()"),
+        ("false", "#intrinsic \"unreachable\" <> ()", "pick 12"),
+    ] {
+        let body = format!("if:\n        {condition}\n        then:\n            {yes}\n        else:\n            {no}");
+        for src in cases(&body) {
+            assert_eq!(run_main_i32(&src), 12, "{src}");
+        }
+    }
+}
+
+#[test]
+fn a_loop_prefers_unit_and_reports_incompatible_results_at_the_body() {
+    let condition = "while false:\n        pick 12\n    17";
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        for src in cases(condition) {
+            let src = src.replace(
+                "fn pick %fn i32 bool \\_: true",
+                "fn pick %fn bool bool \\_: true",
+            );
+            let diagnostics = diagnostics_for_src_with_target(&src, target);
+            let errors = diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .collect::<Vec<_>>();
+            assert_eq!(errors.len(), 1, "{src}\n{diagnostics:#?}");
+            assert_eq!(
+                errors[0].code,
+                DiagnosticCode::Type(TypeDiagnosticCode::WhileBodyMismatch)
+            );
+            let unit = src.replace(
+                "fn pick %fn bool bool \\_: true",
+                "fn pick %fn i32 unit \\_: ()",
+            );
+            let diagnostics = diagnostics_for_src_with_target(&unit, target);
+            assert!(
+                !diagnostics.iter().any(|d| d.severity == Severity::Error),
+                "{unit}\n{diagnostics:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn explicit_ascription_of_a_block_never_accepts_a_different_type() {
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        for body in [
+            "let x %i32 block:\n        true\n    0",
+            "let x %i32 if:\n        true\n        then:\n            false\n        else:\n            true\n    0",
+            "let x %i32 block:\n        just 1\n    0",
+        ] {
+            let src = cases(body)[0].replace(
+                "fn keep",
+                "fn just %fn i32 bool \\_: true\nfn just %fn bool bool \\_: true\nfn keep",
+            );
+            let diagnostics = diagnostics_for_src_with_target(&src, target);
+            let errors = diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .collect::<Vec<_>>();
+            assert_eq!(errors.len(), 1, "{src}\n{diagnostics:#?}");
+            let error = errors[0];
+            assert_eq!(
+                error.code,
+                DiagnosticCode::Type(TypeDiagnosticCode::AnnotationMismatch)
+            );
+            let span = error.primary.span;
+            assert_eq!(&src[span.start as usize..span.end as usize], "%i32");
+            assert!(error.message.contains("`i32`") && error.message.contains("`bool`"));
+        }
+    }
+}
+
+#[test]
+fn discarded_branch_value_is_diagnosed_at_the_semicolon() {
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        for (yes, no, label) in [("12;", "37", "then"), ("37", "12;", "else")] {
+            let body = format!("let value %i32 if:\n        true\n        then:\n            {yes}\n        else:\n            {no}\n    value");
+            let src = &cases(&body)[0];
+            let diagnostics = diagnostics_for_src_with_target(src, target);
+            let errors = diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .collect::<Vec<_>>();
+            assert_eq!(errors.len(), 1, "{src}\n{diagnostics:#?}");
+            let d = errors[0];
+            assert_eq!(
+                d.code,
+                DiagnosticCode::Type(TypeDiagnosticCode::IfBranchesMismatch)
+            );
+            let text = |s: nepl_core::span::Span| &src[s.start as usize..s.end as usize];
+            assert_eq!(text(d.primary.span), ";", "{src}\n{d:#?}");
+            assert_eq!(text(d.secondary[0].span), "37");
+            assert!(d.message.contains(label) && d.message.contains("`unit`"));
+            assert!(d.helps.iter().any(|h| h.contains("remove the final `;`")));
+        }
+    }
+}

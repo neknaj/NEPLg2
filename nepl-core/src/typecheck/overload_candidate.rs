@@ -208,6 +208,10 @@ impl OverloadCandidateStats {
         }
     }
 
+    pub(super) fn rejected_only_by_result(&self) -> bool {
+        self.considered > 0 && self.declared_expected_result + self.expected_result == self.considered
+    }
+
     pub(super) fn closest_argument_rejections(&self) -> Option<&ArgumentRejections> {
         (self.arguments.count > 0
             && self.trait_bound_unsatisfied == 0

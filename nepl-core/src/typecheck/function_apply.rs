@@ -148,7 +148,7 @@ impl<'a> BlockChecker<'a> {
                 }
                 {
                     let explicit_type_args = type_args.clone();
-                    let Some(binding) = self.select_overload_candidate(
+                    let Some((binding, expected_ret)) = self.select_overload_candidate(
                         name,
                         bindings,
                         &args,

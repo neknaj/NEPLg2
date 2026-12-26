@@ -1,12 +1,23 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use crate::diagnostic::type_display::type_name;
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirExpr, HirExprKind};
+use crate::span::Span;
 
 use super::control_special::ControlSpecialFunction;
 use super::diagnostics::type_error;
 use super::{BlockChecker, StackEntry};
+
+fn branch_result_span(expr: &HirExpr) -> Span {
+    if let HirExprKind::Block(body) = &expr.kind {
+        if let Some(line) = body.lines.last().filter(|line| !line.drop_result) {
+            return line.expr.span;
+        }
+    }
+    expr.span
+}
 
 pub(super) enum SpecialApplyResult {
     NotHandled,
@@ -45,7 +56,53 @@ impl<'a> BlockChecker<'a> {
                 args[0].expr.span,
             ));
         }
-        let branch_ty = self.ctx.unify(args[1].ty, args[2].ty).unwrap_or(args[1].ty);
+        let checkpoint = self.ctx.checkpoint();
+        let branch_ty = match self.ctx.unify(args[1].ty, args[2].ty) {
+            Ok(ty) => {
+                self.ctx.commit(checkpoint);
+                ty
+            }
+            Err(_) => {
+                self.ctx.rollback(checkpoint);
+                let discarded = args[1..].iter().position(|branch| {
+                    matches!(&branch.expr.kind, HirExprKind::Block(body) if body.lines.last().is_some_and(|line| {
+                        line.drop_result && self.ctx.resolve_id(line.expr.ty) != self.ctx.unit()
+                    }))
+                });
+                let (actual, other, label, other_label) = if discarded == Some(0) {
+                    (&args[1], &args[2], "then", "else")
+                } else {
+                    (&args[2], &args[1], "else", "then")
+                };
+                let expected = type_name(self.ctx, other.ty);
+                let found = type_name(self.ctx, actual.ty);
+                let (message, help) = if discarded.is_some() {
+                    (
+                        alloc::format!("the final `;` makes the `{label}` branch return `unit`, expected `{expected}`"),
+                        "remove the final `;` to return the last value, or make both branches return `unit`",
+                    )
+                } else {
+                    (
+                        alloc::format!("the `{label}` branch returns `{found}`, expected `{expected}`"),
+                        "make the last expressions of the `then` and `else` branches produce the same type",
+                    )
+                };
+                self.diagnostics.push(
+                    type_error(
+                        TypeDiagnosticCode::IfBranchesMismatch,
+                        message,
+                        branch_result_span(&actual.expr),
+                    )
+                    .with_secondary_label(
+                        branch_result_span(&other.expr),
+                        Some(alloc::format!("the `{other_label}` branch returns `{expected}`")),
+                    )
+                    .with_help(help),
+                );
+                // 外側の式には未確定の型を渡し、同じ原因による後続の診断を抑制する。
+                self.ctx.fresh_var(None)
+            }
+        };
         SpecialApplyResult::Handled(Some(StackEntry {
             ty: branch_ty,
             expr: HirExpr {

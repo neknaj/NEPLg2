@@ -123,7 +123,7 @@ fn main %impure fn void i32 \void:
 ## if_result_expected_i32_but_then_branch_semicolon_makes_unit
 
 neplg2:test[compile_fail]
-diag_code: type.annotation.mismatch
+diag_code: type.if.branches_mismatch
 ```neplg2
 #entry main
 #indent 4
