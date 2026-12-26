@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::cell_state::{raw_cell_address_prefix, CellTable};
-use super::cell_state_raw_range::InitializedRawRangeUnit;
+use super::cell_state_raw_range::{InitializedRawRangeUnit, ProjectedRawByteRanges};
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_raw_memory_access::raw_memory_load_reads_zero_initialized_runtime_cell;
@@ -240,6 +240,7 @@ impl PendingVariantRawCellInitializations {
         if self.variant_is_unreachable(scrutinee, &variant) {
             return;
         }
+        let mut ranges = ProjectedRawByteRanges::default();
         for range in &self.byte_ranges {
             if range.result != *scrutinee || range.variant != variant {
                 continue;
@@ -252,8 +253,9 @@ impl PendingVariantRawCellInitializations {
                 range.address_ty,
             );
             let count = pending_variant_count_place(types, raw_aliases, &range.count);
-            cells.mark_projected_raw_byte_range(&address, &count, range.unit, range.ty, raw_aliases);
+            ranges.push(&address, &count, range.unit, range.ty, raw_aliases);
         }
+        ranges.apply(cells);
         for condition in &self.value_conditions {
             if condition.result != *scrutinee || condition.variant != variant {
                 continue;

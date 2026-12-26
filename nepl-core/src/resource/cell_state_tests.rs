@@ -349,3 +349,43 @@ fn raw_move_clears_overlapping_initialized_raw_cell_entry() {
         CellState::Moved
     );
 }
+
+#[test]
+fn projected_ranges_replace_only_earlier_overlapping_facts_and_are_idempotent() {
+    use super::cell_state_raw_range::ProjectedRawByteRanges;
+    use super::initialized_alias::RawCellAddressAliases;
+
+    let types = TypeCtx::new();
+    let aliases = RawCellAddressAliases::default();
+    let data = Place::local(String::from("data"), types.i32());
+    let other = Place::local(String::from("other"), types.i32());
+    let old_count = Place::temporary(ResourceId(0), types.i32());
+    let count = Place::temporary(ResourceId(1), types.i32());
+    let mut cells = CellTable::default();
+    let bytes = InitializedRawRangeUnit::Bytes;
+    for base in [&data, &other] {
+        cells.mark_initialized_raw_byte_range(base, &old_count, bytes, types.u8());
+    }
+
+    for order in [[types.u8(), types.i32()], [types.i32(), types.u8()]] {
+        for _ in 0..2 {
+            let mut ranges = ProjectedRawByteRanges::default();
+            for ty in [order[0], order[1], order[0]] {
+                ranges.push(&data, &count, bytes, ty, &aliases);
+            }
+            ranges.apply(&mut cells);
+            let current = cells.initialized_raw_byte_ranges();
+            assert_eq!(current.len(), 3);
+            assert!(current
+                .iter()
+                .any(|r| r.address() == &other && r.count() == &old_count));
+            for ty in order {
+                assert!(current
+                    .iter()
+                    .any(|r| r.address() == &data && r.count() == &count && r.ty() == ty));
+            }
+        }
+    }
+    cells.mark_initialized_raw_byte_range(&data, &count, bytes, types.u8());
+    assert_eq!(cells.initialized_raw_byte_ranges().len(), 2);
+}

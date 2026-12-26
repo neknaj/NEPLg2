@@ -12,6 +12,46 @@ use super::initialized_alias::RawCellAddressAliases;
 use super::model::Place;
 use super::place_utils::replace_place_prefix;
 
+/// 一つの関数要約が同時に保証する初期化範囲。文字列のデータ領域には
+/// 同じアドレスと長さに対して u8 と i32 の両方の読み取り条件がある。
+#[derive(Default)]
+pub(super) struct ProjectedRawByteRanges(Vec<InitializedRawByteRange>);
+
+impl ProjectedRawByteRanges {
+    /// 型の異なる MemPtr では raw フィールドを選択した後に別名を解決する。
+    pub(super) fn push(
+        &mut self,
+        address: &Place,
+        count: &Place,
+        unit: InitializedRawRangeUnit,
+        ty: TypeId,
+        raw_aliases: &RawCellAddressAliases,
+    ) {
+        self.0.push(InitializedRawByteRange {
+            address: raw_aliases.canonicalize(address),
+            // 文字列の長さを格納するセルでは値の別名に先立って参照先を解決する。
+            count: raw_aliases.canonicalize_scalar(&raw_aliases.canonicalize(count)),
+            unit,
+            ty,
+        });
+    }
+
+    /// 呼び出し前の重複範囲を全て除去してから新しい条件を反映する。
+    /// 個別に置換すると同じ要約内の条件が消え、再帰呼び出しで収束しない。
+    pub(super) fn apply(self, cells: &mut CellTable) {
+        if self.0.is_empty() {
+            return;
+        }
+        cells.initialized_raw_byte_ranges.retain(|old| {
+            !self
+                .0
+                .iter()
+                .any(|new| raw_addresses_overlap(&old.address, &new.address))
+        });
+        cells.extend_initialized_raw_byte_ranges(self.0);
+    }
+}
+
 impl CellTable {
     pub(super) fn initialized_raw_byte_ranges(&self) -> &[InitializedRawByteRange] {
         &self.initialized_raw_byte_ranges
@@ -29,21 +69,6 @@ impl CellTable {
             range.ty == ty
                 && raw_byte_range_address_covers(range, address, raw_aliases, access_size_bytes)
         })
-    }
-
-    /// 関数の要約を適用する際は、フィールドを選択した後にアドレスを正規化する。
-    /// 型の異なる MemPtr が同じ領域を指す場合、共通の別名を持つのは raw フィールドである。
-    pub(super) fn mark_projected_raw_byte_range(
-        &mut self,
-        address: &Place,
-        count: &Place,
-        unit: InitializedRawRangeUnit,
-        ty: TypeId,
-        raw_aliases: &RawCellAddressAliases,
-    ) {
-        let address = raw_aliases.canonicalize(address);
-        let count = raw_aliases.canonicalize_scalar(count);
-        self.mark_initialized_raw_byte_range(&address, &count, unit, ty);
     }
 
     pub(super) fn mark_initialized_raw_byte_range(

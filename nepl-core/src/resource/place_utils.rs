@@ -442,6 +442,12 @@ pub(super) fn projection_result_type(
         }
         PlaceProjection::EnumPayload { variant } => enum_payload_type(types, base_ty, variant),
         PlaceProjection::Deref => reference_target_type(types, base_ty),
+        // str の領域内のオフセットはヘッダーから計算したバイトアドレスである。
+        PlaceProjection::StorageOffset(_)
+            if types.resolve_named_type_id(types.resolve_id(base_ty)) == types.str() =>
+        {
+            Some(types.i32())
+        }
         PlaceProjection::StorageOffset(_) => Some(base_ty),
     }
 }

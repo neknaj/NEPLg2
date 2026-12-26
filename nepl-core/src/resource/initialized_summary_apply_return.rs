@@ -1,6 +1,7 @@
 use crate::types::TypeCtx;
 
 use super::cell_state::CellTable;
+use super::cell_state_raw_range::ProjectedRawByteRanges;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_summary::RawCellInitializationFunctionSummary;
 use super::initialized_summary_byte_range_model::RawCellInitializationReturnCount;
@@ -31,6 +32,7 @@ pub(super) fn apply_return_initialization_summary(
             mark_known_raw_address(raw_aliases, &place);
         }
     }
+    let mut ranges = ProjectedRawByteRanges::default();
     for range in &summary.return_byte_ranges {
         let address = projected_place_with_concrete_type(
             types,
@@ -52,7 +54,7 @@ pub(super) fn apply_return_initialization_summary(
                 instantiate_summary_type(&summary.type_params, type_args, *ty),
             ),
         };
-        cells.mark_projected_raw_byte_range(
+        ranges.push(
             &address,
             &count,
             range.unit,
@@ -60,6 +62,7 @@ pub(super) fn apply_return_initialization_summary(
             raw_aliases,
         );
     }
+    ranges.apply(cells);
 }
 
 pub(super) fn mark_known_raw_address(raw_aliases: &mut RawCellAddressAliases, place: &Place) {
