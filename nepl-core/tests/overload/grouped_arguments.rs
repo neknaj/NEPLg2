@@ -71,3 +71,86 @@ fn an_explicit_inner_annotation_cannot_be_ignored_to_match_the_outer_call() {
         "{ds:?}"
     );
 }
+
+#[test]
+fn nested_cast_preserves_the_outer_result_annotation() {
+    for expression in [
+        "(%i32 cast (add first (%i64 cast second)))",
+        "(%i32 cast add first %i64 cast second)",
+        "%i32 cast add first %i64 cast second",
+    ] {
+        let src = format!(
+            r#"#target core
+#entry main
+#import "core/math" as *
+#import "core/cast" as *
+fn main %fn void i32 \void:
+    let first %i64 cast 21
+    let second 21
+    let order if false 0 {expression}
+    order
+"#
+        );
+        assert_eq!(run_main_i32(&src), 42, "{expression}");
+    }
+}
+
+#[test]
+fn result_expectations_resume_after_each_annotated_argument() {
+    for reverse in [false, true] {
+        for (expr, value) in [
+            ("let x %bool %bool make 7\n    if x 23 17", 23),
+            ("let x %bool make %i32 7\n    if x 23 17", 23),
+            ("let x %bool make %i32 make 7\n    if x 23 17", 23),
+            ("let x %bool make %i32 make %i32 make 7\n    if x 23 17", 23),
+            ("pair %bool make %i32 make 7 %bool make 9", 23),
+            ("make %i32 make 7", 7),
+            ("let x %bool make %i32 make 7 |> invert\n    if x 23 17", 17),
+        ] {
+            let src = source(reverse, expr).replace(
+                "fn main",
+                "fn invert %fn bool bool \\x: if x false true\nfn main",
+            );
+            assert_eq!(run_main_i32(&src), value, "{expr}");
+        }
+    }
+}
+
+#[test]
+fn a_local_annotation_alone_cannot_choose_the_result_of_an_outer_call() {
+    for reverse in [false, true] {
+        let src = source(reverse, "let ignored make %i32 make 7\n    1");
+        let ds = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+        let ambiguous: Vec<_> = ds
+            .iter()
+            .filter(|d| d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous))
+            .collect();
+        assert_eq!(ambiguous.len(), 1, "{ds:?}");
+        assert_eq!(
+            ambiguous[0].primary.span.start as usize,
+            src.find("make %i32").unwrap()
+        );
+    }
+}
+
+#[test]
+fn conflicting_result_annotations_keep_the_outer_annotation_span() {
+    for expr in [
+        "let x %bool %i32 make 7\n    0",
+        "let x %bool given %i32 make 7\n    0",
+    ] {
+        let src = source(false, expr).replace("fn main", "fn given %fn i32 i32 \\x: x\nfn main");
+        let ds = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+        let errors = ds
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect::<Vec<_>>();
+        assert_eq!(errors.len(), 1, "{ds:?}");
+        assert_eq!(
+            errors[0].code,
+            DiagnosticCode::Type(TypeDiagnosticCode::AnnotationMismatch)
+        );
+        let span = errors[0].primary.span;
+        assert_eq!(&src[span.start as usize..span.end as usize], "%bool");
+    }
+}

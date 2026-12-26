@@ -630,33 +630,34 @@ impl<'a> BlockChecker<'a> {
             .items
             .iter()
             .rposition(|item| matches!(item, PrefixItem::Pipe(_)));
-        // Expected type to apply once the annotated expression has produced
-        // exactly one stack value above the depth where the expectation started.
-        let mut pending_ascription: Option<TypeExpectation> =
+        // 内側の型注釈は、その式が値を一つ返すまで外側の期待型に優先する。
+        let mut pending_ascription =
             expected_last_ty.map(|t| TypeExpectation::block_result(t, base_depth));
+        let mut outer_ascriptions = Vec::new();
 
-        // Try to apply a pending ascription when the next expression is complete.
-        fn try_apply_pending_ascription(
+        fn apply_completed_ascriptions(
             this: &mut BlockChecker,
-            stack: &mut Vec<StackEntry>,
+            stack: &mut [StackEntry],
             pending: &mut Option<TypeExpectation>,
-        ) {
-            let Some(expectation) = *pending else {
-                return;
-            };
-            // The next expression is complete exactly when one value remains
-            // above the expectation's base depth.
-            if expectation.applies_at_stack_len(stack.len()) {
-                let top = stack.last().unwrap();
-                // A function reference is already a value. Only an unapplied
-                // callable or an assignment still needs operands.
-                if top.assign.is_none()
-                    && (!top.auto_call || !matches!(this.ctx.get(top.ty), TypeKind::Function { .. }))
-                {
-                    this.apply_ascription(stack.as_mut_slice(), expectation);
-                    *pending = None;
+            outer: &mut Vec<TypeExpectation>,
+        ) -> bool {
+            let mut applied = false;
+            while let Some(expectation) = *pending {
+                if !expectation.applies_at_stack_len(stack.len()) {
+                    break;
                 }
+                let top = stack.last().unwrap();
+                // 関数参照は値だが、自動適用する関数と代入はまだ引数を待っている。
+                if top.assign.is_some()
+                    || (top.auto_call && matches!(this.ctx.get(top.ty), TypeKind::Function { .. }))
+                {
+                    break;
+                }
+                this.apply_ascription(stack, expectation);
+                *pending = outer.pop();
+                applied = true;
             }
+            applied
         }
 
         // let と set はパイプ全体の結果を受け取る。& と * は左辺の式に含める。
@@ -1593,9 +1594,10 @@ impl<'a> BlockChecker<'a> {
                         ty_expr,
                         &mut |ty, span| annotation_labels.push((ty, span)),
                     );
-                    // record target type and current stack depth; do NOT treat as an expression
-                    pending_ascription =
-                        Some(TypeExpectation::explicit_ascription(ty, stack.len(), *span));
+                    let annotation = TypeExpectation::explicit_ascription(ty, stack.len(), *span);
+                    if let Some(outer) = pending_ascription.replace(annotation) {
+                        outer_ascriptions.push(outer);
+                    }
                 }
                 PrefixItem::Match(mexpr, _sp) => {
                     if let Some((hexpr, ty)) = self.check_match_expr(mexpr, nested_expected) {
@@ -1803,7 +1805,9 @@ impl<'a> BlockChecker<'a> {
             if !next_is_pipe
                 || is_local_pending_ascription(stack.as_slice(), pending_ascription, base_depth)
             {
-                try_apply_pending_ascription(self, stack, &mut pending_ascription);
+                apply_completed_ascriptions(
+                    self, stack, &mut pending_ascription, &mut outer_ascriptions,
+                );
             }
 
             let has_more_items = idx + 1 < expr.items.len();
@@ -1836,48 +1840,38 @@ impl<'a> BlockChecker<'a> {
                         pipe_base_depth(stack, base_depth),
                     ));
             if !delay_overloaded_nullary && !defer_for_pipe_expected {
-                let mut pending_base =
-                    pending_ascription.map(|expectation| expectation.base_depth());
-                let mut pipe_guard = false;
-                let reduction_expected = if next_is_pipe {
-                    pending_ascription.filter(|pending| {
-                        is_local_pending_ascription(stack.as_slice(), Some(*pending), base_depth)
-                    })
+                let pipe_guard = if next_is_pipe {
+                    stack.iter().rposition(is_assignment).map(|pos| pos + 1)
                 } else {
-                    pending_ascription
+                    None
                 };
-                if next_is_pipe {
-                    if let Some(assign_pos) = stack.iter().rposition(is_assignment) {
-                        let guard_pos = assign_pos + 1;
-                        pending_base =
-                            Some(pending_base.map_or(guard_pos, |base| base.max(guard_pos)));
-                        pipe_guard = true;
-                    }
-                }
-                self.reduce_calls_from(
-                    stack,
-                    &mut open_calls,
-                    pending_base.unwrap_or(0),
-                    reduction_expected,
-                    following,
-                );
-                // std::eprintln!("  Stack after reduce: {:?}", stack.iter().map(|e| self.ctx.type_to_string(e.ty)).collect::<Vec<_>>());
-
-                // Try applying pending ascription after call reduction.
-                if !next_is_pipe
-                    || is_local_pending_ascription(stack.as_slice(), pending_ascription, base_depth)
-                {
-                    try_apply_pending_ascription(self, stack, &mut pending_ascription);
-                }
-
-                if pending_base.is_some() && pending_ascription.is_none() && !pipe_guard {
+                // 一つの引数が完成すると外側の呼び出しも続けて完成し得る。
+                // 各段で期待型を復帰し、最後の引数の注釈を外側の呼び出しへ渡さない。
+                loop {
+                    let local = is_local_pending_ascription(stack, pending_ascription, base_depth);
+                    let min_pos = pending_ascription
+                        .map_or(0, |e| e.base_depth())
+                        .max(pipe_guard.unwrap_or(0));
                     self.reduce_calls_from(
                         stack,
                         &mut open_calls,
-                        0,
-                        reduction_expected,
+                        min_pos,
+                        pending_ascription.filter(|_| !next_is_pipe || local),
                         following,
                     );
+                    if (next_is_pipe && !local)
+                        || !apply_completed_ascriptions(
+                            self, stack, &mut pending_ascription, &mut outer_ascriptions,
+                        )
+                    {
+                        break;
+                    }
+                    if next_is_pipe
+                        && (pipe_guard.is_some() || pending_ascription.is_some())
+                        && !is_local_pending_ascription(stack, pending_ascription, base_depth)
+                    {
+                        break;
+                    }
                 }
             }
         }
@@ -1895,19 +1889,19 @@ impl<'a> BlockChecker<'a> {
             Some(PrefixItem::Symbol(Symbol::Let { .. }))
         );
         if leading_let {
-            let mut pending_base = pending_ascription.map(|expectation| expectation.base_depth());
-            let mut open_calls: Vec<usize> = Vec::new();
-            if let Some(base_len) = pending_base {
-                self.reduce_calls_guarded(stack, &mut open_calls, base_len, pending_ascription);
-            } else {
-                self.reduce_calls(stack, &mut open_calls, pending_ascription);
-            }
-            try_apply_pending_ascription(self, stack, &mut pending_ascription);
-            pending_base = pending_ascription.map(|expectation| expectation.base_depth());
-            if let Some(base_len) = pending_base {
-                self.reduce_calls_guarded(stack, &mut open_calls, base_len, pending_ascription);
-            } else {
-                self.reduce_calls(stack, &mut open_calls, pending_ascription);
+            let mut open_calls = Vec::new();
+            loop {
+                self.reduce_calls_guarded(
+                    stack,
+                    &mut open_calls,
+                    pending_ascription.map_or(0, |e| e.base_depth()),
+                    pending_ascription,
+                );
+                if !apply_completed_ascriptions(
+                    self, stack, &mut pending_ascription, &mut outer_ascriptions,
+                ) {
+                    break;
+                }
             }
         }
         self.check_annotation_labels(&annotation_labels, diagnostics_start);
