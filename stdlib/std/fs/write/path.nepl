@@ -104,7 +104,7 @@ pub fn fs_write_to_bytes_errno %impure fn str impure fn ByteBuf Result unit i32 
 //:         Result::Ok _:
 //:             match fs_read_to_string "tmp/fs_write_to_string_doctest.txt":
 //:                 Result::Ok text:
-//:                     if str_eq text "fs write" 0 2
+//:                     if eq text "fs write" 0 2
 //:                 Result::Err _e:
 //:                     3
 //: ```

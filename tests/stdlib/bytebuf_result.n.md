@@ -20,7 +20,7 @@ fn main %impure fn void i32 \void:
         Result::Ok bytes:
             match io_bytebuf_to_str_result bytes:
                 Result::Ok text:
-                    str_eq text "A\x00B"
+                    eq text "A\x00B"
                 Result::Err _e:
                     false
         Result::Err _e:
@@ -50,7 +50,7 @@ stdout: "test_report name=\"io_bytebuf_to_str_result_accepts_empty_buffer\" coun
 fn main %impure fn void i32 \void:
     let ok %bool match io_bytebuf_to_str_result io_bytebuf_empty:
         Result::Ok text:
-            str_eq text ""
+            eq text ""
         Result::Err _e:
             false
     let report:
@@ -80,7 +80,7 @@ fn main %fn void i32 \void:
             let bytes io_bytebuf_finish_region region 0
             match io_bytebuf_to_str_result bytes:
                 Result::Ok text:
-                    if str_eq text "" 0 1
+                    if eq text "" 0 1
                 Result::Err _:
                     2
         Result::Err _:
@@ -149,7 +149,7 @@ fn main %impure fn void i32 \void:
                                 Result::Ok _text:
                                     false
                                 Result::Err kind:
-                                    str_eq std_error_kind_str kind "InvalidUtf8"
+                                    eq std_error_kind_str kind "InvalidUtf8"
                         Result::Err e:
                             byte_builder_error_free e
                             false
@@ -188,7 +188,7 @@ fn main %impure fn void i32 \void:
         Result::Ok bytes:
             match io_bytebuf_to_str_result bytes:
                 Result::Ok text:
-                    str_eq text "abc"
+                    eq text "abc"
                 Result::Err _e:
                     false
         Result::Err _e:
@@ -280,7 +280,7 @@ fn main %impure fn void i32 \void:
         Result::Ok bytes:
             match stream_bytes_to_str_result bytes:
                 Result::Ok text:
-                    str_eq text "CD"
+                    eq text "CD"
                 Result::Err _e:
                     false
         Result::Err _e:
@@ -290,4 +290,63 @@ fn main %impure fn void i32 \void:
         |> test_report_push assert "stream byte roundtrip preserves bytes" ok
     let shown test_report_print_stdout report
     test_report_exit_code shown
+```
+
+## from_utf8_checks_a_borrowed_range_before_copying
+
+neplg2:test
+ret: 4
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/math" as *
+#import "core/test" as *
+#import "core/result" as *
+#import "core/option" as *
+#import "core/str" as *
+#import "core/traits/copy" as *
+#import "alloc/diag/error/types" as *
+#import "alloc/io/bytebuf" as *
+
+fn invalid_boundary %fn Result str StdErrorKind bool \value:
+    match value:
+        Result::Err reason:
+            match reason:
+                StdErrorKind::InvalidUtf8:
+                    true
+                _:
+                    false
+        Result::Ok _:
+            false
+
+fn invalid_range %fn Result str StdErrorKind bool \value:
+    match value:
+        Result::Err reason:
+            match reason:
+                StdErrorKind::IndexOutOfBounds:
+                    true
+                _:
+                    false
+        Result::Ok _:
+            false
+
+fn main %fn void i32 \void:
+    let buf unwrap_ok io_bytebuf_from_str_result "xあ\x00y"
+    let text &buf |> from_utf8 1 5 |> unwrap_ok
+    assert invalid_boundary from_utf8 &buf 1 3
+    assert invalid_boundary from_utf8 &buf 2 4
+    assert invalid_range from_utf8 &buf -1 3
+    assert invalid_range from_utf8 &buf 4 3
+    assert invalid_range from_utf8 &buf 0 2147483647
+    assert eq "" unwrap_ok from_utf8 &buf 6 6
+    assert eq 6 io_bytebuf_len &buf
+    assert eq 121 unwrap_or io_bytebuf_byte_at &buf 5 -1
+    io_bytebuf_free buf
+    assert eq text "あ\x00"
+    let empty io_bytebuf_empty
+    assert eq "" unwrap_ok from_utf8 &empty 0 0
+    assert invalid_range from_utf8 &empty 1 1
+    io_bytebuf_free empty
+    len text
 ```

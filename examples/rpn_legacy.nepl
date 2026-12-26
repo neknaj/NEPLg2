@@ -31,8 +31,7 @@
 #import "core/result" as *
 #import "core/field" as field
 #import "std/stdio" as *
-#import "alloc/string/access" as string_access
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "alloc/string/integer/parse" as string_parse
 #import "alloc/string/integer/format" as string_format
@@ -57,17 +56,17 @@ enum RpnLegacyOp:
 //: - `-5` のような負数 literal は `Option::None` として数値 parser へ渡します。
 fn operator_from_token %fn str Option RpnLegacyOp \token:
     if:
-        string_search::str_eq token "+"
+        string::eq token "+"
         then:
             Option::Some RpnLegacyOp::Add
         else:
             if:
-                string_search::str_eq token "-"
+                string::eq token "-"
                 then:
                     Option::Some RpnLegacyOp::Sub
                 else:
                     if:
-                        string_search::str_eq token "*"
+                        string::eq token "*"
                         then:
                             Option::Some RpnLegacyOp::Mul
                         else:
@@ -172,7 +171,7 @@ fn apply_op %impure fn Stack i32 impure fn RpnLegacyOp Result Stack i32 str \sta
 //: - 空 token や解析不能 token は、REPL 全体を落とさず値として処理します。
 fn process_token %impure fn Stack i32 impure fn str Result Stack i32 str \stack\token:
     if:
-        string_search::str_eq token ""
+        string::eq token ""
         then:
             ok stack
         else:
@@ -218,7 +217,7 @@ fn token_error_state %impure fn Result Stack i32 str impure fn str Result Stack 
 //: - token 配列を作らず、処理中の `Stack i32` owner だけを明示的に受け渡します。
 fn eval_line %impure fn str unit \line:
     let trimmed %str string_slice::str_trim line;
-    let n %i32 string_access::len trimmed;
+    let n %i32 string::len trimmed;
 
     let stack_init %Result Stack i32 Diag stk::new;
     match stack_init:
@@ -234,7 +233,7 @@ fn eval_line %impure fn str unit \line:
                         then:
                             true
                         else:
-                            match string_access::byte_at trimmed i:
+                            match string::byte_at trimmed i:
                                 Option::Some b:
                                     eq b 32
                                 Option::None:
@@ -276,7 +275,7 @@ fn eval_line %impure fn str unit \line:
                                     print_error string_concat::concat3 "stack has " string_format::from_i32 sp " values";
                                     stk::free stack
                 Result::Err msg:
-                    string_access::len msg;
+                    string::len msg;
                     unit
         Result::Err _:
             print_error "out of memory";
@@ -297,7 +296,7 @@ fn main %impure fn void unit \void:
             print_prompt;
             let input %str read_line;
             if:
-                eq string_access::len input 0
+                eq string::len input 0
                 then:
                     let bye_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Yellow;
                     println_style bye_style "bye";

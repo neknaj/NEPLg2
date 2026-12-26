@@ -25,7 +25,7 @@ assert.match(floatSrc, /pub #import "\.\/float\/parse" as \*/, 'alloc/string/flo
 
 for (const importPath of [
     'core/mem',
-    'alloc/string/access',
+    'core/str',
     'alloc/string/integer/format',
     'alloc/string/storage',
 ]) {
@@ -33,7 +33,7 @@ for (const importPath of [
 }
 
 for (const importPath of [
-    'alloc/string/access',
+    'core/str',
 ]) {
     assert.match(parseSrc, new RegExp(`#import "${importPath}" as \\*`), `string/float/parse must import ${importPath} directly`);
 }

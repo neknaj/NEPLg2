@@ -5,7 +5,7 @@
 //: [字句/じく][解析/かいせき]では[識別子/しきべつし]として[扱/あつか]い、[構文/こうぶん][解析/かいせき]で[使用/しよう][位置/いち]を[検査/けんさ]する。
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as search
+#import "core/str" as search
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -17,7 +17,7 @@
 fn is_underscore %fn str fn SelfhostToken bool \source\token:
     if:
         eq sub token.span.end token.span.start 1
-        then: search::str_starts_with_at source token.span.start "_"
+        then: search::starts_with_at source token.span.start "_"
         else: false
 
 //: [仮引数/かりひきすう]の[先頭/せんとう]か、let とその[修飾子/しゅうしょくし]の[直後/ちょくご]に[限/かぎ]る。

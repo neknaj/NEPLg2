@@ -23,7 +23,7 @@
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok s:
-//:             test_str_eq "Aあ" s
+//:             eq "Aあ" s
 //:     let report:
 //:         test_report_new "alloc_string_concat_module_doc"
 //:         |> test_report_push assert_str_eq "simple concat" "hello world" concat "hello " "world"
@@ -39,7 +39,7 @@
 #import "core/mem/raw" as *
 #import "core/result" as *
 #import "core/math/i32" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/storage" as *
 
 //: concat_result: 2 つの文字列を確保付きで連結する
@@ -75,12 +75,12 @@
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok s:
-//:             test_str_eq "abcd" s
+//:             eq "abcd" s
 //:     let utf8_ok %bool match concat_result "あ" "い":
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok s:
-//:             test_str_eq "あい" s
+//:             eq "あい" s
 //:     let report:
 //:         test_report_new "alloc_string_concat_result_doc"
 //:         |> test_report_push assert "result ascii" ascii_ok
@@ -133,7 +133,7 @@ pub fn concat_result %fn str fn str Result str str \a\b:
 //: fn main %impure fn void i32 \void:
 //:     let joined %str concat "hello" "世界"
 //:     let tail %str concat "" "tail"
-//:     let joined_ok %bool test_str_eq "hello世界" joined
+//:     let joined_ok %bool eq "hello世界" joined
 //:     let report:
 //:         test_report_new "alloc_string_concat_fallback_doc"
 //:         |> test_report_push assert "concat utf8" joined_ok
@@ -184,7 +184,7 @@ pub fn concat %fn str fn str str \a\b:
 //: fn main %impure fn void i32 \void:
 //:     let bracketed %str concat3 "[" "ok" "]"
 //:     let utf8 %str concat3 "" "あ" "い"
-//:     let utf8_ok %bool test_str_eq "あい" utf8
+//:     let utf8_ok %bool eq "あい" utf8
 //:     let report:
 //:         test_report_new "alloc_string_concat3_doc"
 //:         |> test_report_push assert_str_eq "concat3 bracket" "[ok]" bracketed

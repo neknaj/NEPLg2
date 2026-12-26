@@ -3,8 +3,7 @@
 //: # lexer/directive
 //: `#` directive と doc/mlstr 行の token 化を[定義/ていぎ]します。
 
-#import "alloc/string/access" as string_access
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "core/math" as *
 #import "core/option" as *
 #import "neplg2/core/infra/span" as *
@@ -62,8 +61,8 @@ impl Copy for SelfhostLexerDirectiveKind:
 //: [計算量/けいさんりょう]:
 //: - `word` の長さを m として O(m) です。
 pub fn lex_directive_word_at %fn str fn i32 fn i32 fn str bool \source\n\start\word:
-    let word_len %i32 string_access::len word
-    and string_search::str_starts_with_at source start word lex_directive_boundary source n add start word_len
+    let word_len %i32 string::len word
+    and string::starts_with_at source start word lex_directive_boundary source n add start word_len
 
 //: lex_directive_arg_start: directive 名の後ろの argument 開始 offset を[返/かえ]す
 pub fn lex_directive_arg_start %fn str fn i32 fn i32 fn i32 i32 \source\n\start\name_len:
@@ -108,7 +107,7 @@ pub fn lex_directive_kind_if_word %fn str fn i32 fn i32 fn str fn SelfhostLexerD
 //: lex_directive_kind_if_prefix: bracket directive 候補を prefix で検証する
 pub fn lex_directive_kind_if_prefix %fn str fn i32 fn str fn SelfhostLexerDirectiveKind fn SelfhostLexerDirectiveKind SelfhostLexerDirectiveKind \source\start\word\kind\fallback:
     if:
-        string_search::str_starts_with_at source start word
+        string::starts_with_at source start word
         then:
             kind
         else:

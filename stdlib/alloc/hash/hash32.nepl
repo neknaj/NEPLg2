@@ -44,7 +44,7 @@
 #import "core/math" as *
 #import "core/cast" as *
 #import "core/option" as *
-#import "alloc/string/access" as string
+#import "core/str" as string
 #import "alloc/string/byte_index" as string_byte_index
 #import "alloc/hash/fnv1a32" as *
 
@@ -119,7 +119,7 @@ pub fn mix %fn i32 i32 \x:
 //:| #target std
 //:| #import "alloc/hash/fnv1a32" as *
 //:| #import "alloc/hash/hash32" as *
-//:| #import "alloc/string/access" as string
+//:| #import "core/str" as string
 //:| #import "core/math" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:

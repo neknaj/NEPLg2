@@ -14,7 +14,7 @@ assert.match(graph, /pub enum SelfhostModuleGraphImportEdgeLookup:[\s\S]*Missing
 assert.match(graph, /match selfhost_module_graph_edge_at graph idx:[\s\S]*Option::None:[\s\S]*SelfhostModuleGraphImportEdgeLookup::Invariant/);
 assert.match(graph, /selfhost_module_graph_import_edge_exact_loop[\s\S]*eq count 0[\s\S]*::Missing[\s\S]*eq count 1[\s\S]*::Found edge[\s\S]*::Duplicate/);
 assert.match(graph, /let same_span %bool[\s\S]*eq edge\.span\.file_id span\.file_id[\s\S]*eq edge\.span\.start span\.start[\s\S]*eq edge\.span\.end span\.end/);
-assert.match(graph, /let matches %bool[\s\S]*string_search::str_eq edge\.from from[\s\S]*string_search::str_eq edge\.to to[\s\S]*same_span/);
+assert.match(graph, /let matches %bool[\s\S]*string::eq edge\.from from[\s\S]*string::eq edge\.to to[\s\S]*same_span/);
 assert.match(graph, /selfhost_module_graph_import_edge_exact %fn &SelfhostModuleGraph fn str fn str fn &SelfhostImportRecord[\s\S]*selfhost_import_record_span record/);
 assert.match(graph, /let found %bool match selfhost_module_graph_import_edge_exact[\s\S]*let missing %bool match selfhost_module_graph_import_edge_exact[\s\S]*let duplicate %bool match selfhost_module_graph_import_edge_exact/);
 

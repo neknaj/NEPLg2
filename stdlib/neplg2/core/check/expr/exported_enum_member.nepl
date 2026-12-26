@@ -7,7 +7,7 @@
 //: [owner boundary]: arenaとconstructor seedを消費し、成功時はorigin contextとchecked memberをmove-only ownerに束ねます。失敗時は内部table、query text、origin contextを逆順に閉じます。
 //: [type boundary]: producer-issued TypeIdはdirect Namedのnonproduction checkpointです。actual Match scrutineeのNamed / Applied TypeId、checked tree / HIR / Resource、stable keyは後続sliceで接続します。
 
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/math" as *
@@ -69,18 +69,18 @@ fn selfhost_checked_exported_enum_member_fail_owned %impure fn SelfhostTypeArena
 
 fn selfhost_checked_exported_enum_member_utf8_boundary %fn str fn i32 bool \source\idx:
     if:
-        or lt idx 0 gt idx string_access::str_byte_len source
+        or lt idx 0 gt idx string::len source
         then: false
         else if:
-            eq idx string_access::str_byte_len source
+            eq idx string::len source
             then: true
             else:
-                match string_access::byte_at source idx:
+                match string::byte_at source idx:
                     Option::Some byte: or lt byte 128 ge byte 192
                     Option::None: false
 
 fn selfhost_checked_exported_enum_member_span_valid %fn str fn i32 fn SelfhostSourceSpan bool \source\file_id\span:
-    and and and and and source_span_is_valid span eq span.file_id file_id lt span.start span.end le span.end string_access::str_byte_len source selfhost_checked_exported_enum_member_utf8_boundary source span.start selfhost_checked_exported_enum_member_utf8_boundary source span.end
+    and and and and and source_span_is_valid span eq span.file_id file_id lt span.start span.end le span.end string::len source selfhost_checked_exported_enum_member_utf8_boundary source span.start selfhost_checked_exported_enum_member_utf8_boundary source span.end
 
 fn selfhost_checked_exported_enum_member_finish %impure fn SelfhostQualifiedEnumImportTable impure fn SelfhostExportedEnumOriginContext impure fn str impure fn i32 impure fn str impure fn SelfhostSourceSpan Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \qualified\origin\source_path\source_file_id\source\member_span:
     match source_text_new source_file_id source_path source:

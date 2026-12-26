@@ -110,7 +110,7 @@ assert.match(
 );
 assert.match(
     scanner,
-    /string_search::str_eq name "MemoKey"[\s\S]*SelfhostMemoTraitSourceKind::MemoKeyTrait[\s\S]*string_search::str_eq name "MemoValue"[\s\S]*SelfhostMemoTraitSourceKind::MemoValueTrait/,
+    /string::eq name "MemoKey"[\s\S]*SelfhostMemoTraitSourceKind::MemoKeyTrait[\s\S]*string::eq name "MemoValue"[\s\S]*SelfhostMemoTraitSourceKind::MemoValueTrait/,
     "scanner may use source spelling only for candidate classification of MemoKey/MemoValue trait names",
 );
 assert.match(

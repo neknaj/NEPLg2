@@ -120,7 +120,7 @@ for (const snippet of [
 assert.doesNotMatch(
     hash32,
     /#import\s+"alloc\/string"\s+as\s+string/,
-    "hash32 must keep using the narrow alloc/string/access import for string length",
+    "hash32 must not import the allocation-bearing string API to read a length",
 );
 
 console.log("stdlib hash32 doc report contract passed");

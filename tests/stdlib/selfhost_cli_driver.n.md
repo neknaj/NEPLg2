@@ -140,7 +140,7 @@ fn main %impure fn void i32 \void:
                     let checks:
                         checks_new
                         |> checks_push assert_eq_i32 1 exit_code
-                        |> checks_push assert_str_eq "[{\"severity\":\"error\",\"code\":\"loader.source.file_not_found\",\"message\":\"source file is not registered in self-host VFS\",\"primary_label\":null,\"note\":\"missing.nepl\"}]" json
+                        |> checks_push assert_str_eq "missing file diagnostic" "[{\"severity\":\"error\",\"code\":\"loader.source.file_not_found\",\"message\":\"source file is not registered in self-host VFS\",\"primary_label\":null,\"note\":\"missing.nepl\"}]" json
                     let shown checks_print_report checks;
                     checks_exit_code shown
 ```

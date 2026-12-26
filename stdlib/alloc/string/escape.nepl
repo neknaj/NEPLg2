@@ -1,0 +1,56 @@
+//: # alloc/string/escape
+//: JSON と HTML で、[指定/してい]した ASCII [文字/もじ]だけを[置換/ちかん]する。
+//: [置換/ちかん]する[文字/もじ]の[前後/ぜんご]は UTF-8 の[文字/もじ][境界/きょうかい]に[一致/いっち]する。
+//: その[間/あいだ]のバイト[列/れつ]をまとめて[複製/ふくせい]し、[日本語/にほんご]や[結合/けつごう][文字/もじ]の[符号/ふごう]を[保持/ほじ]する。
+
+#indent 4
+
+#import "core/str" as *
+#import "alloc/string/builder" as *
+#import "alloc/string/builder_ext" as *
+#import "core/result" as *
+#import "core/option" as *
+#import "core/math" as *
+
+//: [直前/ちょくぜん]までの[未変換/みへんかん][部分/ぶぶん]と[置換/ちかん][後/ご]の[文字列/もじれつ]を[順/じゅん]に[追記/ついき]する。
+fn replace_at %fn StringBuilder fn str fn i32 fn i32 fn str Result StringBuilder str \out\s\start\end\text:
+    match sb_append_slice_result out s start end:
+        Result::Err e:
+            Result::Err e
+        Result::Ok next:
+            sb_append_result next text
+
+//: [半開/はんかい][区間/くかん] [start, end) の ASCII [文字/もじ]を replacement で[変換/へんかん]し、sb に[追記/ついき]する。
+//: replacement が[空/から][文字列/もじれつ]を[返/かえ]した[位置/いち]では[元/もと]の[文字/もじ]を[保持/ほじ]する。
+//: [範囲/はんい]が[不正/ふせい]な[場合/ばあい]や[領域/りょういき]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は sb を[解放/かいほう]し、[最初/さいしょ]のエラーを[返/かえ]す。
+//: replacement が[定数/ていすう][時間/じかん]なら、[入出力/にゅうしゅつりょく]のバイト[数/すう]の[合計/ごうけい] n に[対/たい]する[償却/しょうきゃく][計算量/けいさんりょう]は O(n) である。
+pub fn append_escaped %fn StringBuilder fn str fn i32 fn i32 fn (fn i32 str) Result StringBuilder str \sb\s\start\end\replacement:
+    if:
+        and le start end and is_char_boundary s start is_char_boundary s end
+        then:
+            let mut out %Result StringBuilder str Result::Ok sb
+            let mut first start
+            let mut i start
+            while lt i end:
+                do:
+                    let ch byte_at s i |> unwrap_or -1
+                    let text if and ge ch 0 lt ch 128 replacement ch ""
+                    if:
+                        gt len text 0
+                        then:
+                            set out match out:
+                                Result::Err e:
+                                    Result::Err e
+                                Result::Ok current:
+                                    replace_at current s first i text
+                            set first add i 1
+                        else unit
+                    set i add i 1
+            match out:
+                Result::Err e:
+                    Result::Err e
+                Result::Ok current:
+                    sb_append_slice_result current s first end
+        else:
+            string_builder_free sb
+            Result::Err "escape range must begin and end at UTF-8 character boundaries"

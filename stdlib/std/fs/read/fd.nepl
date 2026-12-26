@@ -185,7 +185,7 @@ fn fs_finish_read_buffer %impure fn RegionToken u8 impure fn i32 Result ByteBuf 
 //:     match fs_read_fd_bytes_raw_errno 0:
 //:         Result::Ok bytes:
 //:             let text %str fs_bytes_to_string bytes;
-//:             if str_eq text "fd bytes" 0 1
+//:             if eq text "fd bytes" 0 1
 //:         Result::Err _e:
 //:             1
 //: ```

@@ -30,8 +30,8 @@ pub struct TuiStrPushRes:
 pub fn tui_empty_str_vec %fn void Vec str \void:
     v::vec_empty
 
-//: tui_push_str: `Vec str` push を trap せず結果化する
-pub fn tui_push_str %fn Vec str fn str TuiStrPushRes \items\item:
+//: [行/ぎょう]を[追加/ついか]し、[失敗/しっぱい]した[場合/ばあい]も[元/もと]の[配列/はいれつ]を[返/かえ]す。
+pub fn tui_push_str %impure fn Vec str impure fn str TuiStrPushRes \items\item:
     match v::push items item:
         Result::Ok next:
             TuiStrPushRes next true

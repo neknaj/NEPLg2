@@ -41,7 +41,7 @@
 #import "core/option" as *
 #import "core/field" as field
 #import "std/stdio" as *
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "alloc/diag/error" as *
 #import "alloc/collections/stack" as stk
 #import "alloc/collections/vec" as v
@@ -136,7 +136,7 @@ fn cell_dec %fn i32 i32 \v:
 //: [目的/もくてき]:
 //: - ループ命令の対応位置を `Vec i32` に保存し、実行時の分岐を O(1) にします。
 fn compile_jumps %impure fn str Result Vec i32 str \code:
-    let code_len %i32 string_access::len code
+    let code_len %i32 string::len code
     match make_i32_vec code_len 0:
         Result::Err _:
             err "out of memory"
@@ -156,7 +156,7 @@ fn compile_jumps %impure fn str Result Vec i32 str \code:
                         do:
                             match stack_state:
                                 Result::Ok stk:
-                                    let ch %i32 match string_access::byte_at code pc:
+                                    let ch %i32 match string::byte_at code pc:
                                         Option::Some b:
                                             b
                                         Option::None:
@@ -202,7 +202,7 @@ fn compile_jumps %impure fn str Result Vec i32 str \code:
                                 Result::Ok stk:
                                     stk::free stk
                                 Result::Err msg:
-                                    string_access::len msg;
+                                    string::len msg;
                                     unit
                             v::free jump_table;
                             err error_msg
@@ -252,7 +252,7 @@ fn jump_target %fn &Vec i32 fn i32 i32 \jump_table\pc:
 //: [注意点/ちゅういてん]:
 //: - テープ長は呼び出し側から明示的に受け取り、内部表現には `Vec i32` を使います。
 fn eval_line %impure fn i32 impure fn str unit \tape_len\code:
-    let code_len %i32 string_access::len code;
+    let code_len %i32 string::len code;
     match make_i32_vec tape_len 0:
         Result::Err _:
             print_error "out of memory"
@@ -266,7 +266,7 @@ fn eval_line %impure fn i32 impure fn str unit \tape_len\code:
 
                     while lt pc code_len:
                         do:
-                            let cmd %i32 match string_access::byte_at code pc:
+                            let cmd %i32 match string::byte_at code pc:
                                 Option::Some b:
                                     b
                                 Option::None:
@@ -342,7 +342,7 @@ fn main %impure fn void unit \void:
             let input %str read_line;
 
             if:
-                eq string_access::len input 0
+                eq string::len input 0
                 then:
                     let bye_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Yellow;
                     println_style bye_style "bye";

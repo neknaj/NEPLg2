@@ -102,7 +102,7 @@ pub fn nm_heading_text %fn str fn i32 str \line\level:
 //: [計算量/けいさんりょう]:
 //: - O(1)
 pub fn is_fence_start %fn str bool \line:
-    str_starts_with line "```"
+    starts_with line "```"
 
 //: is_hr: horizontal rule 行を判定する
 //:
@@ -112,7 +112,7 @@ pub fn is_fence_start %fn str bool \line:
 //: [計算量/けいさんりょう]:
 //: - O(1)
 pub fn is_hr %fn str bool \line:
-    str_eq line "---"
+    eq line "---"
 
 //: is_section_break: section break 行を判定する
 //:
@@ -122,7 +122,7 @@ pub fn is_hr %fn str bool \line:
 //: [計算量/けいさんりょう]:
 //: - O(1)
 pub fn is_section_break %fn str bool \line:
-    str_eq line ";;;"
+    eq line ";;;"
 
 //: nm_is_block_boundary: paragraph を止める行か判定する
 //:

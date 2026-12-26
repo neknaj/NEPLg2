@@ -122,12 +122,12 @@ assert.match(
 );
 assert.doesNotMatch(
     functionBlock(code, "selfhost_memo_trait_method_signature_hash"),
-    /source\s+%str|\bsource\b|span|range|lexeme|str_slice|str_eq|path|display|diagnostic/i,
+    /source\s+%str|\bsource\b|span|range|lexeme|str_slice|\bstring::eq\b|\beq\s+(?:source|span|path|alias|display_name|diagnostic|lexeme)\b|path|display|diagnostic/i,
     "hash function must not read source text, spans, ranges, lexemes, paths, display names, or diagnostics",
 );
 assert.match(
     source,
-    /selfhost_memo_trait_method_signature_lexeme_at_eq: range 内 token の spelling が期待値と一致するか[\s\S]*canonical surface spelling の分類にだけ使います[\s\S]*selfhost_memo_trait_method_signature_lexeme_at_eq[\s\S]*string_slice::str_slice_result[\s\S]*string_search::str_eq/,
+    /selfhost_memo_trait_method_signature_lexeme_at_eq: range 内 token の spelling が期待値と一致するか[\s\S]*canonical surface spelling の分類にだけ使います[\s\S]*selfhost_memo_trait_method_signature_lexeme_at_eq[\s\S]*string_slice::str_slice_result[\s\S]*string::eq/,
     "lexeme helper may classify canonical surface spelling but must be documented as non-authority for fingerprints",
 );
 assert.match(

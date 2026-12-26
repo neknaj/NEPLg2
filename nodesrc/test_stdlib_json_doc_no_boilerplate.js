@@ -82,7 +82,7 @@ assert.match(
 assert.match(
     stdTestReportSrc,
     /#import "alloc\/encoding\/json\/escape" as json/,
-    'std/test/report must import the exact JSON escape module for qualified json::json_quote_string calls'
+    'std/test/report must import the exact JSON escape module for qualified json::quote calls'
 );
 
 console.log('stdlib json doc boilerplate regression passed');

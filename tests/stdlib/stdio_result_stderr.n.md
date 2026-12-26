@@ -86,5 +86,5 @@ fn main %impure fn void i32 \void:
         Result::Ok _:
             1
         Result::Err kind:
-            if str_eq std_error_kind_str kind "IoError" 0 2
+            if eq std_error_kind_str kind "IoError" 0 2
 ```

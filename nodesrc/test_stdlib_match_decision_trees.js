@@ -58,54 +58,14 @@ function assertScalarKeyMatch({ file, name, scrutinee, literals }) {
 
 assertLiteralMatch({
     file: 'stdlib/alloc/encoding/json/escape.nepl',
-    name: 'json_escape_kind',
-    scrutinee: 'ch',
-    literals: ["'\\\\'", "'\"'", "'\\n'", "'\\r'", "'\\t'", "'\\b'", "'\\f'"],
-});
-
-const nmJsonEscapeFile = 'stdlib/nm/json_escape.nepl';
-
-const nmJsonEscapeBlock = functionBlock(nmJsonEscapeFile, 'json_escape');
-assert.match(
-    nmJsonEscapeBlock,
-    /json_escape_into\s+string_builder_new\s+s/,
-    'json_escape must delegate through the builder escape boundary'
-);
-
-const nmJsonEscapeIntoBlock = functionBlock(nmJsonEscapeFile, 'json_escape_into');
-assert.match(
-    nmJsonEscapeIntoBlock,
-    /checked_string_byte_at\s+s\s+i/,
-    'json_escape_into must read string bytes through the alloc/string access boundary'
-);
-assert.match(
-    nmJsonEscapeIntoBlock,
-    /json_escape_byte_into\s+out\s+ch/,
-    'json_escape_into must dispatch each byte through json_escape_byte_into'
-);
-
-const nmJsonEscapeBuilderIntoBlock = functionBlock(nmJsonEscapeFile, 'json_escape_builder_into');
-assert.match(
-    nmJsonEscapeBuilderIntoBlock,
-    /let\s+text\s+%str\s+sb_build\s+src/,
-    'json_escape_builder_into must consume the source builder via sb_build'
-);
-assert.match(
-    nmJsonEscapeBuilderIntoBlock,
-    /json_escape_into\s+sb\s+text/,
-    'json_escape_builder_into must reuse the string escape path'
-);
-
-assertLiteralMatch({
-    file: nmJsonEscapeFile,
-    name: 'json_escape_byte_into',
+    name: 'replacement',
     scrutinee: 'ch',
     literals: ["'\\\\'", "'\"'", "'\\n'", "'\\r'", "'\\t'", "'\\b'", "'\\f'"],
 });
 
 assertLiteralMatch({
     file: 'stdlib/nm/html_escape.nepl',
-    name: 'html_escape_kind',
+    name: 'replacement',
     scrutinee: 'ch',
     literals: ["'&'", "'<'", "'>'", "'\"'", "'\\''"],
 });
@@ -118,9 +78,9 @@ assertLiteralMatch({
 });
 
 assertLiteralMatch({
-    file: 'stdlib/alloc/string/search/compare.nepl',
-    name: 'str_is_space',
-    scrutinee: 'b',
+    file: 'stdlib/core/str.nepl',
+    name: 'is_ascii_space',
+    scrutinee: 'byte',
     literals: ["' '", "'\\t'", "'\\n'", "'\\r'"],
 });
 
@@ -155,7 +115,7 @@ assertHasLiteralMatch({
 assertLiteralMatch({
     file: 'stdlib/neplg2/core/syntax/lexer/keyword.nepl',
     name: 'lex_keyword_kind',
-    scrutinee: 'string_access::len lexeme',
+    scrutinee: 'string::len lexeme',
     literals: [2, 3, 4, 5, 6, 8],
 });
 

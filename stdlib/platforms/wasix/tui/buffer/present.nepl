@@ -41,7 +41,7 @@ pub fn line_has_escape %impure fn str bool \s:
 //: - 同一行内では先頭差分位置から末尾のみを書き換え、更新量を削減します。
 //:
 //: [実装/じっそう]:
-//: - まず `str_eq` で同一行を判定します。
+//: - まず `eq` で同一行を判定します。
 //: - 差分行では「最初に異なるバイト位置」を求め、そこから行末までを再描画します。
 //: - ANSI/OSC8 を含む行は安全性のため行全体更新にフォールバックします。
 //: - 描画後は該当行の `prev` を更新します。
@@ -61,7 +61,7 @@ pub fn buffer_present_diff %impure fn i32 unit \b:
             let c %str load<str> add curr off;
             let p %str load<str> add prev off;
             if:
-                not str_eq c p
+                not eq c p
                 then:
                     if:
                         or line_has_escape c line_has_escape p

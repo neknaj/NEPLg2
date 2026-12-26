@@ -20,6 +20,7 @@ stdout: "test_report name=\"gui_sfnt_parser_reads_numeric_metrics_and_typed_erro
 #import "core/option" as *
 #import "core/result" as *
 #import "std/test" as *
+#import "core/str" as *
 
 fn sfnt_tag4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
     or or or shl a 24 shl b 16 shl c 8 d
@@ -1363,7 +1364,7 @@ fn sfnt_option_str_eq %fn Option str fn str bool \value\expected:
         Option::None:
             false
         Option::Some actual:
-            test_str_eq actual expected
+            eq actual expected
 
 fn sfnt_container_is_ttf %fn GuiSfntContainerKind bool \kind:
     match kind:

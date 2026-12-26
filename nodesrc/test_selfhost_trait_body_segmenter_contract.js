@@ -104,7 +104,7 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(
     code,
-    /str_slice|str_eq|selfhost_token_lexeme|source\s*:|source\s+%str|lexeme|path|display|diagnostic/i,
+    /str_slice|\bstring::eq\b|\beq\s+(?:source|span|path|alias|display_name|diagnostic|lexeme)\b|selfhost_token_lexeme|source\s*:|source\s+%str|lexeme|path|display|diagnostic/i,
     "trait body segmentation must not classify or trust source text, lexemes, paths, display names, or diagnostics",
 );
 assert.doesNotMatch(

@@ -14,8 +14,8 @@ const rootCode = stripNeplComments(rootSrc);
 const splitCode = stripNeplComments(splitSrc);
 
 assert.match(rootSrc, /pub #import "\.\/string\/split" as \*/, 'alloc/string facade must re-export string/split');
-assert.match(splitSrc, /#import "alloc\/string\/access" as \*/, 'string/split must use string/access for byte lengths');
-assert.match(splitSrc, /#import "alloc\/string\/search" as \*/, 'string/split must use string/search for separator matching');
+assert.match(splitSrc, /#import "core\/str" as \*/, 'string/split must use core/str for byte lengths');
+assert.match(splitCode, /\bstarts_with_at\b/, 'split must use the bounded prefix test');
 
 for (const name of [
     'str_split_count',
@@ -51,7 +51,7 @@ assert.match(
 );
 assert.doesNotMatch(
     splitCode,
-    /Result<Vec<str>|Result<Vec<i32>/,
+    /Result(?:<Vec<|\s+Vec\s+)(?:str|i32)\b/,
     'string/split must not reintroduce allocation-bearing split result vectors',
 );
 

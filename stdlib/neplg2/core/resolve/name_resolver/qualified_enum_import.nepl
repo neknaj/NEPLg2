@@ -148,9 +148,8 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "alloc/string/byte_index" as string_byte_index
-#import "alloc/string/search" as string_search
 #import "alloc/string/slice" as string_slice
 #import "alloc/string/utf8" as string_utf8
 #import "core/field" as field
@@ -292,10 +291,10 @@ fn selfhost_qualified_span_eq %fn SelfhostSourceSpan fn SelfhostSourceSpan bool 
 
 fn selfhost_qualified_utf8_boundary %fn str fn i32 bool \source\idx:
     if:
-        or lt idx 0 gt idx string_access::str_byte_len source
+        or lt idx 0 gt idx string::len source
         then: false
         else if:
-            eq idx string_access::str_byte_len source
+            eq idx string::len source
             then: true
             else:
                 match string_byte_index::checked_string_byte_at source idx:
@@ -303,7 +302,7 @@ fn selfhost_qualified_utf8_boundary %fn str fn i32 bool \source\idx:
                     Option::None: false
 
 fn selfhost_qualified_span_in_source %fn str fn i32 fn SelfhostSourceSpan bool \source\file_id\span:
-    and and and and source_span_is_valid span eq span.file_id file_id le span.end string_access::str_byte_len source selfhost_qualified_utf8_boundary source span.start selfhost_qualified_utf8_boundary source span.end
+    and and and and source_span_is_valid span eq span.file_id file_id le span.end string::len source selfhost_qualified_utf8_boundary source span.start selfhost_qualified_utf8_boundary source span.end
 
 fn selfhost_qualified_graph_node_count %fn &SelfhostModuleGraph fn str fn i32 fn i32 i32 \graph\path\idx\count:
     if:
@@ -312,7 +311,7 @@ fn selfhost_qualified_graph_node_count %fn &SelfhostModuleGraph fn str fn i32 fn
         else:
             match selfhost_module_graph_node_at graph idx:
                 Option::Some node:
-                    selfhost_qualified_graph_node_count graph path add idx 1 if string_search::str_eq node.path path add count 1 count
+                    selfhost_qualified_graph_node_count graph path add idx 1 if string::eq node.path path add count 1 count
                 Option::None: count
 
 fn selfhost_qualified_graph_node_find %fn &SelfhostModuleGraph fn str fn i32 Option i32 \graph\path\idx:
@@ -322,7 +321,7 @@ fn selfhost_qualified_graph_node_find %fn &SelfhostModuleGraph fn str fn i32 Opt
         else:
             match selfhost_module_graph_node_at graph idx:
                 Option::Some node:
-                    if string_search::str_eq node.path path some idx selfhost_qualified_graph_node_find graph path add idx 1
+                    if string::eq node.path path some idx selfhost_qualified_graph_node_find graph path add idx 1
                 Option::None: none
 
 fn selfhost_qualified_vfs_file_count %fn &SelfhostVirtualFileSystem fn str fn i32 fn i32 i32 \vfs\path\idx\count:
@@ -332,7 +331,7 @@ fn selfhost_qualified_vfs_file_count %fn &SelfhostVirtualFileSystem fn str fn i3
         else:
             match selfhost_vfs_get vfs idx:
                 Option::Some file:
-                    let matches %bool string_search::str_eq file.path path
+                    let matches %bool string::eq file.path path
                     selfhost_qualified_vfs_file_count vfs path add idx 1 if matches add count 1 count
                 Option::None: count
 
@@ -343,7 +342,7 @@ fn selfhost_qualified_vfs_file_find %fn &SelfhostVirtualFileSystem fn str fn i32
         else:
             match selfhost_vfs_get vfs idx:
                 Option::Some file:
-                    if string_search::str_eq file.path path some file selfhost_qualified_vfs_file_find vfs path add idx 1
+                    if string::eq file.path path some file selfhost_qualified_vfs_file_find vfs path add idx 1
                 Option::None: none
 
 fn selfhost_qualified_alias_record_count %fn &Vec SelfhostImportRecord fn SelfhostSourceSpan fn i32 fn i32 i32 \records\alias_span\idx\count:
@@ -374,7 +373,7 @@ fn selfhost_qualified_alias_name_count %fn &Vec SelfhostImportRecord fn str fn i
         else:
             match v::get records idx:
                 Option::Some record:
-                    let matches %bool and not record.is_wildcard string_search::str_eq record.alias alias
+                    let matches %bool and not record.is_wildcard string::eq record.alias alias
                     selfhost_qualified_alias_name_count records alias add idx 1 if matches add count 1 count
                 Option::None: count
 
@@ -386,7 +385,7 @@ fn selfhost_qualified_alias_name_find %fn &Vec SelfhostImportRecord fn str fn i3
             match v::get records idx:
                 Option::None: none
                 Option::Some record:
-                    if string_search::str_eq record.alias alias (some record) (selfhost_qualified_alias_name_find records alias add idx 1)
+                    if string::eq record.alias alias (some record) (selfhost_qualified_alias_name_find records alias add idx 1)
 
 fn selfhost_qualified_alias_record_from_reference %fn &Vec SelfhostImportRecord fn str fn SelfhostSourceSpan Result SelfhostImportRecord SelfhostQualifiedEnumImportErrorKind \records\source\alias_span:
     let exact_count %i32 selfhost_qualified_alias_record_count records alias_span 0 0
@@ -421,7 +420,7 @@ fn selfhost_qualified_edge_count %fn &SelfhostModuleGraph fn str fn str fn Selfh
         else:
             match selfhost_module_graph_edge_at graph idx:
                 Option::Some edge:
-                    let matches %bool and and string_search::str_eq edge.from from string_search::str_eq edge.to to selfhost_qualified_span_eq edge.span directive_span
+                    let matches %bool and and string::eq edge.from from string::eq edge.to to selfhost_qualified_span_eq edge.span directive_span
                     selfhost_qualified_edge_count graph from to directive_span add idx 1 if matches add count 1 count
                 Option::None: count
 
@@ -432,7 +431,7 @@ fn selfhost_qualified_edge_find %fn &SelfhostModuleGraph fn str fn str fn Selfho
         else:
             match selfhost_module_graph_edge_at graph idx:
                 Option::Some edge:
-                    if and and string_search::str_eq edge.from from string_search::str_eq edge.to to selfhost_qualified_span_eq edge.span directive_span some edge selfhost_qualified_edge_find graph from to directive_span add idx 1
+                    if and and string::eq edge.from from string::eq edge.to to selfhost_qualified_span_eq edge.span directive_span some edge selfhost_qualified_edge_find graph from to directive_span add idx 1
                 Option::None: none
 
 fn selfhost_qualified_edge_directive_count %fn &SelfhostModuleGraph fn str fn SelfhostSourceSpan fn i32 fn i32 i32 \graph\from\directive_span\idx\count:
@@ -442,7 +441,7 @@ fn selfhost_qualified_edge_directive_count %fn &SelfhostModuleGraph fn str fn Se
         else:
             match selfhost_module_graph_edge_at graph idx:
                 Option::Some edge:
-                    let matches %bool and string_search::str_eq edge.from from selfhost_qualified_span_eq edge.span directive_span
+                    let matches %bool and string::eq edge.from from selfhost_qualified_span_eq edge.span directive_span
                     selfhost_qualified_edge_directive_count graph from directive_span add idx 1 if matches add count 1 count
                 Option::None: count
 
@@ -616,7 +615,7 @@ fn selfhost_qualified_query_matches %fn str fn SelfhostSourceSpan fn str fn Self
 fn selfhost_qualified_binding_matches %fn &SelfhostNameScope fn SelfhostDefId fn SelfhostNameBinding bool \scope\def_id\expected:
     match selfhost_name_scope_get scope def_id:
         Option::Some actual:
-            and and and selfhost_name_binding_def_id_eq actual def_id selfhost_def_kind_eq actual.kind SelfhostDefKind::Enum selfhost_qualified_span_eq actual.span expected.span string_search::str_eq actual.name expected.name
+            and and and selfhost_name_binding_def_id_eq actual def_id selfhost_def_kind_eq actual.kind SelfhostDefKind::Enum selfhost_qualified_span_eq actual.span expected.span string::eq actual.name expected.name
         Option::None: false
 
 fn selfhost_qualified_enum_lookup_loop %fn &SelfhostQualifiedEnumImportTable fn SelfhostSourceSpan fn i32 fn i32 fn i32 fn Option SelfhostQualifiedEnumDefinitionOrigin Result SelfhostQualifiedEnumDefinitionOrigin SelfhostQualifiedEnumImportErrorKind \table\query_span\idx\def_index\count\found:

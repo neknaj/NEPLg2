@@ -17,7 +17,7 @@
 //:| #import "alloc/string" as *
 //:| #import "std/streamio/scanner/error" as *
 //: fn main %impure fn void i32 \void:
-//:     if str_eq stream_scanner_error_name StreamScannerError::Eof "Eof" 0 1
+//:     if eq stream_scanner_error_name StreamScannerError::Eof "Eof" 0 1
 //: ```
 
 #indent 4
@@ -67,7 +67,7 @@ impl Copy for StreamScannerError:
 //:| #import "alloc/string" as *
 //:| #import "std/streamio/scanner/error" as *
 //: fn main %impure fn void i32 \void:
-//:     if str_eq stream_scanner_error_name StreamScannerError::InvalidUtf8 "InvalidUtf8" 0 1
+//:     if eq stream_scanner_error_name StreamScannerError::InvalidUtf8 "InvalidUtf8" 0 1
 //: ```
 pub fn stream_scanner_error_name %fn StreamScannerError str \err:
     match err:

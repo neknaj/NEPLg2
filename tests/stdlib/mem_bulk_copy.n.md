@@ -184,7 +184,7 @@ ret: 0
 fn main %impure fn void i32 \void:
     let buf %ByteBuf io_bytebuf_from_str "bulk-copy-bytebuf"
     let text %str io_bytebuf_to_str buf
-    if str_eq text "bulk-copy-bytebuf" 0 1
+    if eq text "bulk-copy-bytebuf" 0 1
 ```
 
 ## large_bulk_copy_fixture

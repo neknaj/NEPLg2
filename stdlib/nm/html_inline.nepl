@@ -7,7 +7,7 @@
 //: [実装/じっそう]:
 //: - 入力を byte index で走査し、`$` / `[` / `{` の marker は `match` で分岐します。
 //: - gloss の main/sub は再帰的に `nm_inline_to_html` を呼び、入れ子の ruby/gloss を表現します。
-//: - text node と ruby text は `html::escape_html` を通してから出力します。
+//: - [本文/ほんぶん]、ルビ、[数式/すうしき]を `html::escape` に[渡/わた]し、HTML の[構文/こうぶん]に[関/かか]わる[文字/もじ]を[変換/へんかん]する。
 //:
 //: [注意/ちゅうい]:
 //: - math segment は元の delimiter を含めて通します。数式 renderer への semantic validation はここでは行いません。
@@ -26,7 +26,7 @@
 //:| #import "core/math" as *
 //: fn main %impure fn void i32 \void:
 //:     let h %str nm_inline_to_html "a [b/r] <x>"
-//:     if and str_starts_with h "a <ruby" str_ends_with h "&lt;x&gt;" 0 1
+//:     if and starts_with h "a <ruby" ends_with h "&lt;x&gt;" 0 1
 //: ```
 
 #indent 4
@@ -54,7 +54,7 @@ fn nm_inline_byte_or_end %fn str fn i32 i32 \s\idx:
 //: - ruby `[base/ruby]`、gloss `{main/sub...}`、inline math `$...$` / `$$...$$` を HTML へ写します。
 //:
 //: [実装/じっそう]:
-//: - pending text を marker の直前で flush し、ruby/gloss/math を直接 HTML として追加します。
+//: - [区切/くぎ]り[記号/きごう]の[位置/いち]で[本文/ほんぶん]を[分割/ぶんかつ]し、ルビと[注釈/ちゅうしゃく]に[必要/ひつよう]なタグを[挿入/そうにゅう]する。
 //: - gloss の main/sub は再帰的に inline 変換し、ruby を内側でも使えるようにします。
 //:
 //: [注意/ちゅうい]:
@@ -82,13 +82,9 @@ pub fn nm_inline_to_html %fn str str \s:
                     if:
                         ge math_end 0
                         then:
-                            let seg %str str_slice s text_start i;
-                            if:
-                                gt len seg 0
-                                then set sb sb_append sb html::escape_html seg
-                                else unit
+                            set sb sb |> html::escape s text_start i;
                             let endpos %i32 add math_end delim;
-                            set sb sb_append sb str_slice s i endpos;
+                            set sb sb |> html::escape s i endpos;
                             set i endpos;
                             set text_start endpos
                         else:
@@ -108,17 +104,11 @@ pub fn nm_inline_to_html %fn str str \s:
                     if:
                         and ge close 0 and ge slash 0 not next_is_paren
                         then:
-                            let seg %str str_slice s text_start i;
-                            if:
-                                gt len seg 0
-                                then set sb sb_append sb html::escape_html seg
-                                else unit
-                            let base %str str_slice s add i 1 slash;
-                            let rub %str str_slice s add slash 1 close;
+                            set sb sb |> html::escape s text_start i;
                             set sb sb_append sb "<ruby class=\"nm-ruby\"><rb>";
-                            set sb sb_append sb html::escape_html base;
+                            set sb sb |> html::escape s add i 1 slash;
                             set sb sb_append sb "</rb><rt>";
-                            set sb sb_append sb html::escape_html rub;
+                            set sb sb |> html::escape s add slash 1 close;
                             set sb sb_append sb "</rt></ruby>";
                             set i add close 1;
                             set text_start i
@@ -134,11 +124,7 @@ pub fn nm_inline_to_html %fn str str \s:
                     if:
                         and ge close 0 ge first_slash 0
                         then:
-                            let seg %str str_slice s text_start i;
-                            if:
-                                gt len seg 0
-                                then set sb sb_append sb html::escape_html seg
-                                else unit
+                            set sb sb |> html::escape s text_start i;
                             let main %str str_slice s add i 1 first_slash;
                             set sb sb_append sb "<ruby class=\"nm-anno\"><rb>";
                             set sb sb_append sb nm_inline_to_html main;
@@ -171,9 +157,4 @@ pub fn nm_inline_to_html %fn str str \s:
                             set i add i 1
                 _:
                     set i add i 1
-    let tail %str str_slice s text_start n;
-    if:
-        gt len tail 0
-        then set sb sb_append sb html::escape_html tail
-        else unit
-    sb_build sb
+    sb |> html::escape s text_start n |> sb_build

@@ -16,7 +16,7 @@ fn main %impure fn void i32 \void:
     `;
 const get = (index: number) => header + `match cliarg_get ${index}:
         Option::Some value:
-            if str_eq value "A" 1 2
+            if eq value "A" 1 2
         Option::None:
             0
 `;
@@ -52,6 +52,7 @@ function run(program: WebAssembly.Module, count: number, size: number, host: Hos
     const memory = (): DataView => new DataView((instance.exports.memory as WebAssembly.Memory).buffer);
     const instance: WebAssembly.Instance = new WebAssembly.Instance(program, {
         wasi_snapshot_preview1: {
+            proc_exit(code: number) { throw new Error(`unexpected proc_exit(${code})`); },
             args_sizes_get(countOut: number, sizeOut: number) {
                 ++sizes;
                 memory().setUint32(countOut, count, true);

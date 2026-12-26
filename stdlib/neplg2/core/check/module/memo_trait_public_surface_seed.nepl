@@ -65,7 +65,7 @@
 
 #import "alloc/collections/vec" as v
 #import "alloc/string/slice" as string_slice
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/hash/hash32" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -627,7 +627,7 @@ fn selfhost_memo_trait_public_surface_trait_seed_result %fn SelfhostMemoTraitSou
 //: selfhost_memo_trait_public_surface_seed_table_add_name_result: classified trait name を seed table へ[反映/はんえい]する
 fn selfhost_memo_trait_public_surface_seed_table_add_name_result %fn SelfhostMemoTraitStableSourceSeedTable fn str fn SelfhostModuleDeclarationVisibility fn SelfhostModuleItem Result SelfhostMemoTraitStableSourceSeedTable SelfhostMemoTraitPublicSurfaceSeedErrorKind \table\name\visibility\item:
     if:
-        string_search::str_eq name "MemoKey"
+        string::eq name "MemoKey"
         then:
             let key_seed_result %Result SelfhostMemoTraitStableSourceTraitSeed SelfhostMemoTraitPublicSurfaceSeedErrorKind:
                 selfhost_memo_trait_public_surface_trait_seed_result:
@@ -641,7 +641,7 @@ fn selfhost_memo_trait_public_surface_seed_table_add_name_result %fn SelfhostMem
                     Result::Err seed_error
         else:
             if:
-                string_search::str_eq name "MemoValue"
+                string::eq name "MemoValue"
                 then:
                     let value_seed_result %Result SelfhostMemoTraitStableSourceTraitSeed SelfhostMemoTraitPublicSurfaceSeedErrorKind:
                         selfhost_memo_trait_public_surface_trait_seed_result:

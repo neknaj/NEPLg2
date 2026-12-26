@@ -8,7 +8,7 @@
 #indent 4
 
 #import "core/result" as *
-#import "alloc/string/search" as *
+#import "core/str" as *
 
 //: from_bool: bool を表示用文字列へ変換する
 //:
@@ -57,7 +57,7 @@ pub fn from_bool %fn bool str \b:
 //: - 設定値や CLI 引数、テスト入力などで論理値を文字列から受け取る時に使います。
 //:
 //: [実装/じっそう]:
-//: - `str_eq` で `"true"`、続いて `"false"` と比較します。
+//: - `eq` で `"true"`、続いて `"false"` と比較します。
 //:
 //: [注意/ちゅうい]:
 //: - 受理する表記は小文字の `"true"` / `"false"` のみです。
@@ -108,12 +108,12 @@ pub fn from_bool %fn bool str \b:
 //: ```
 pub fn to_bool %fn str Result bool i32 \s:
     if:
-        str_eq s "true"
+        eq s "true"
         then:
             Result::Ok true
         else:
             if:
-                str_eq s "false"
+                eq s "false"
                 then:
                     Result::Ok false
                 else:

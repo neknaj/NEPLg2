@@ -127,7 +127,7 @@ pub fn cstr_len_bounded_result %impure fn MemPtr u8 impure fn i32 Result i32 str
 //:     let p %MemPtr u8 string_data_ptr "nep\0";
 //:     match cstr_to_str_bounded_result p 4:
 //:         Result::Ok s:
-//:             if str_eq s "nep" 0 1
+//:             if eq s "nep" 0 1
 //:         Result::Err _:
 //:             1
 //: ```

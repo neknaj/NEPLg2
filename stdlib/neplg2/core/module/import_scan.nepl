@@ -134,7 +134,7 @@
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
-//:| #import "alloc/string/search" as string_search
+//:| #import "core/str" as string
 //:| #import "neplg2/core/module/graph" as *
 //:| #import "neplg2/core/module/vfs" as *
 //: fn main %impure fn void i32 \void:
@@ -147,7 +147,7 @@
 //:                             match selfhost_build_module_graph &vfs2 "main.nepl":
 //:                                 Result::Ok graph:
 //:                                     let edge_ok %bool match selfhost_module_graph_edge_at &graph 0:
-//:                                         Option::Some edge: and and eq edge.span.start 0 eq edge.span.end 27 string_search::str_eq edge.to "lib.nepl"
+//:                                         Option::Some edge: and and eq edge.span.start 0 eq edge.span.end 27 string::eq edge.to "lib.nepl"
 //:                                         Option::None: false
 //:                                     let size_ok %bool and eq selfhost_module_graph_node_len &graph 2 eq selfhost_module_graph_edge_len &graph 1
 //:                                     selfhost_module_graph_free graph
@@ -162,9 +162,8 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "alloc/string/byte_index" as string_byte_index
-#import "alloc/string/search" as string_search
 #import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/option" as *
@@ -320,19 +319,19 @@ fn selfhost_import_scan_skip_inline_space %fn str fn i32 fn i32 i32 \source\idx\
 
 fn selfhost_import_scan_public_directive_start %fn str fn i32 fn i32 Option i32 \source\line_start\line_end:
     if:
-        not string_search::str_starts_with_at source line_start "pub"
+        not string::starts_with_at source line_start "pub"
         then: none
         else:
             let after_pub %i32 add line_start 3
             let directive_start %i32 selfhost_import_scan_skip_inline_space source after_pub line_end
-            if and gt directive_start after_pub string_search::str_starts_with_at source directive_start "#import" some directive_start none
+            if and gt directive_start after_pub string::starts_with_at source directive_start "#import" some directive_start none
 
 pub fn selfhost_import_scan_is_import_line %fn str fn i32 fn i32 bool \source\line_start\line_end:
     let directive_start %i32 match selfhost_import_scan_public_directive_start source line_start line_end:
         Option::Some start: start
         Option::None: line_start
     if:
-        not string_search::str_starts_with_at source directive_start "#import"
+        not string::starts_with_at source directive_start "#import"
         then:
             false
         else:
@@ -363,7 +362,7 @@ pub fn selfhost_import_record_from_line %impure fn str impure fn i32 impure fn i
         Result::Ok spec:
             let path %str selfhost_import_spec_path lexeme spec
             let alias %str selfhost_import_spec_alias lexeme spec
-            let clause %SelfhostImportClauseKind if selfhost_import_spec_is_wildcard spec SelfhostImportClauseKind::Open if string_search::str_eq alias "@merge" SelfhostImportClauseKind::Merge SelfhostImportClauseKind::Alias
+            let clause %SelfhostImportClauseKind if selfhost_import_spec_is_wildcard spec SelfhostImportClauseKind::Open if string::eq alias "@merge" SelfhostImportClauseKind::Merge SelfhostImportClauseKind::Alias
             match selfhost_import_spec_alias_span spec:
                 Option::Some alias_span:
                     Result::Ok selfhost_import_record_new_with_visibility span selfhost_import_spec_span spec visibility visibility_span clause path alias alias_span selfhost_import_spec_is_wildcard spec
@@ -403,7 +402,7 @@ pub fn selfhost_scan_module_imports_with_file_id %impure fn str impure fn i32 Re
     let out_result %Result Vec SelfhostImportRecord StdErrorKind v::new
     match out_result:
         Result::Ok out:
-            selfhost_scan_module_imports_loop source file_id string_access::len source 0 out
+            selfhost_scan_module_imports_loop source file_id string::len source 0 out
         Result::Err _e:
             Result::Err selfhost_import_scan_oom_diag source_span_empty_unchecked 0 0
 

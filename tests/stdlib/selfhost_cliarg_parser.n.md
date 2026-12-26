@@ -39,12 +39,12 @@ fn selfhost_cliarg_parser_accepts_check_emit_output_and_input %impure fn void bo
             let emit_ref %&SelfhostCliEmitSet get_ref &opts "emit"
             let output_ok %bool match *output_ref:
                 Option::Some output:
-                    str_eq output "out.wasm"
+                    eq output "out.wasm"
                 Option::None:
                     false
             let input_ok %bool match *input_ref:
                 Option::Some input:
-                    str_eq input "main.nepl"
+                    eq input "main.nepl"
                 Option::None:
                     false
             let check_ok %bool *check_ref
@@ -115,7 +115,7 @@ fn selfhost_cliarg_parser_skips_program_name %impure fn void bool \void:
                     false
             let input_ok %bool match *input_ref:
                 Option::Some input:
-                    str_eq input "main.nepl"
+                    eq input "main.nepl"
                 Option::None:
                     false
             let ok %bool and target_ok input_ok
@@ -196,12 +196,12 @@ fn selfhost_cliarg_parser_accepts_aliases_and_profile %impure fn void bool \void
                     false
             let stdlib_root_ok %bool match *stdlib_root_ref:
                 Option::Some root:
-                    str_eq root "stdlib"
+                    eq root "stdlib"
                 Option::None:
                     false
             let input_ok %bool match *input_ref:
                 Option::Some input:
-                    str_eq input "main.nepl"
+                    eq input "main.nepl"
                 Option::None:
                     false
             let run_args_start_ok %bool match *run_args_start_ref:

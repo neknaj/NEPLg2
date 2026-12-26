@@ -23,7 +23,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
-//:| #import "alloc/string/search" as string_search
+//:| #import "core/str" as string
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -78,7 +78,7 @@
 //:                                     let a_node %i32 unwrap selfhost_module_graph_find_node &graph "A"
 //:                                     let leaf_ok %bool match selfhost_public_export_table_lookup &table root_node "leaf":
 //:                                         Option::Some entry:
-//:                                             let identity_ok %bool and and and eq entry.origin_module_node_index c_node eq entry.origin_module_file_id 0 eq entry.origin_def_id.index 0 string_search::str_eq entry.original_name "leaf"
+//:                                             let identity_ok %bool and and and eq entry.origin_module_node_index c_node eq entry.origin_module_file_id 0 eq entry.origin_def_id.index 0 string::eq entry.original_name "leaf"
 //:                                             let clause_ok %bool match entry.reexport_clause:
 //:                                                 Option::Some clause:
 //:                                                     match clause:
@@ -315,7 +315,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/math" as *
@@ -447,7 +447,7 @@ fn selfhost_public_export_ast_has_public_export_name_loop %fn str fn &SelfhostMo
                                 selfhost_public_export_header_is_public_export header
                                 then:
                                     match selfhost_public_export_header_name source header:
-                                        Option::Some local_name: if string_search::str_eq name local_name true selfhost_public_export_ast_has_public_export_name_loop source ast name add idx 1
+                                        Option::Some local_name: if string::eq name local_name true selfhost_public_export_ast_has_public_export_name_loop source ast name add idx 1
                                         Option::None: selfhost_public_export_ast_has_public_export_name_loop source ast name add idx 1
                                 else: selfhost_public_export_ast_has_public_export_name_loop source ast name add idx 1
 
@@ -473,7 +473,7 @@ fn selfhost_public_export_duplicate_loop %fn &Vec SelfhostPublicExportEntry fn i
         else:
             match v::get entries idx:
                 Option::Some entry:
-                    if and eq entry.owner_module_node_index owner string_search::str_eq entry.visible_name name true selfhost_public_export_duplicate_loop entries owner name add idx 1
+                    if and eq entry.owner_module_node_index owner string::eq entry.visible_name name true selfhost_public_export_duplicate_loop entries owner name add idx 1
                 Option::None: true
 
 fn selfhost_public_export_push %impure fn Vec SelfhostPublicExportEntry impure fn SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \entries\entry:
@@ -598,7 +598,7 @@ fn selfhost_public_export_has_resolved_edge %fn &SelfhostModuleGraph fn str fn S
             match selfhost_module_graph_edge_at graph idx:
                 Option::None: false
                 Option::Some edge:
-                    if and string_search::str_eq edge.from from selfhost_public_export_span_eq edge.span span true selfhost_public_export_has_resolved_edge graph from span add idx 1
+                    if and string::eq edge.from from selfhost_public_export_span_eq edge.span span true selfhost_public_export_has_resolved_edge graph from span add idx 1
 
 fn selfhost_public_export_directive_edge_count_loop %fn &SelfhostModuleGraph fn str fn SelfhostSourceSpan fn i32 fn i32 i32 \graph\from\span\idx\count:
     if:
@@ -608,7 +608,7 @@ fn selfhost_public_export_directive_edge_count_loop %fn &SelfhostModuleGraph fn 
             match selfhost_module_graph_edge_at graph idx:
                 Option::None: count
                 Option::Some edge:
-                    let matches %bool and string_search::str_eq edge.from from selfhost_public_export_span_eq edge.span span
+                    let matches %bool and string::eq edge.from from selfhost_public_export_span_eq edge.span span
                     selfhost_public_export_directive_edge_count_loop graph from span add idx 1 if matches add count 1 count
 
 fn selfhost_public_export_process_imports_loop %impure fn &SelfhostModuleGraph impure fn &SelfhostModuleOrder impure fn str impure fn &SelfhostModuleAst impure fn SelfhostModuleOrderEntry impure fn i32 impure fn &Vec SelfhostImportRecord impure fn i32 impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \graph\order\source\ast\module\order_position\records\idx\entries:
@@ -766,7 +766,7 @@ fn selfhost_public_export_table_lookup_loop %fn &SelfhostPublicExportTable fn i3
         then: none
         else:
             match selfhost_public_export_table_get table idx:
-                Option::Some entry: if and eq entry.owner_module_node_index module_node_index string_search::str_eq entry.visible_name visible_name some entry selfhost_public_export_table_lookup_loop table module_node_index visible_name add idx 1
+                Option::Some entry: if and eq entry.owner_module_node_index module_node_index string::eq entry.visible_name visible_name some entry selfhost_public_export_table_lookup_loop table module_node_index visible_name add idx 1
                 Option::None: none
 
 //: selfhost_public_export_table_lookup: module と visible name の exact export を返す

@@ -47,7 +47,7 @@ fn fs_read_allowed_source() -> &'static str {
 fn main <()*>i32> ():
     match fs_read_to_string "allowed.txt":
         Result::Ok text:
-            if str_eq text "sandbox-ok" 0 91
+            if eq text "sandbox-ok" 0 91
         Result::Err e:
             fs_error_to_errno e
 "#
@@ -169,17 +169,17 @@ fn main <()*>i32> ():
             let ok_len <bool> eq v::len<str> &entries 3;
             let ok0 <bool> match v::get<str> &entries 0:
                 Option::Some entry0:
-                    str_eq entry0 "alpha.nepl"
+                    eq entry0 "alpha.nepl"
                 Option::None:
                     false
             let ok1 <bool> match v::get<str> &entries 1:
                 Option::Some entry1:
-                    str_eq entry1 "beta.n.md"
+                    eq entry1 "beta.n.md"
                 Option::None:
                     false
             let ok2 <bool> match v::get<str> &entries 2:
                 Option::Some entry2:
-                    str_eq entry2 "zeta.txt"
+                    eq entry2 "zeta.txt"
                 Option::None:
                     false
             v::free<str> entries;
@@ -208,17 +208,17 @@ fn main <()*>i32> ():
             let ok_len <bool> eq v::len<str> &entries 3;
             let ok0 <bool> match v::get<str> &entries 0:
                 Option::Some entry0:
-                    str_eq entry0 "alpha.nepl"
+                    eq entry0 "alpha.nepl"
                 Option::None:
                     false
             let ok1 <bool> match v::get<str> &entries 1:
                 Option::Some entry1:
-                    str_eq entry1 "beta.n.md"
+                    eq entry1 "beta.n.md"
                 Option::None:
                     false
             let ok2 <bool> match v::get<str> &entries 2:
                 Option::Some entry2:
-                    str_eq entry2 "zeta.txt"
+                    eq entry2 "zeta.txt"
                 Option::None:
                     false
             v::free<str> entries;

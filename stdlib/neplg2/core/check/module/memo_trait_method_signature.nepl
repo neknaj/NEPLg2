@@ -65,8 +65,7 @@
 
 #import "alloc/collections/vec" as v
 #import "alloc/hash/hash32" as *
-#import "alloc/string/access" as string_access
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "core/math" as *
 #import "core/option" as *
@@ -360,7 +359,7 @@ fn selfhost_memo_trait_method_signature_lexeme_at_eq %fn str fn &Vec SelfhostTok
                 else:
                     match string_slice::str_slice_result source token.span.start token.span.end:
                         Result::Ok lexeme:
-                            string_search::str_eq lexeme expected
+                            string::eq lexeme expected
                         Result::Err _slice_error:
                             false
         Option::None:
@@ -388,7 +387,7 @@ fn selfhost_memo_trait_method_signature_lexeme_at_same %fn str fn &Vec SelfhostT
                                 Result::Ok left_lexeme:
                                     match string_slice::str_slice_result source right_token.span.start right_token.span.end:
                                         Result::Ok right_lexeme:
-                                            string_search::str_eq left_lexeme right_lexeme
+                                            string::eq left_lexeme right_lexeme
                                         Result::Err _right_slice_error:
                                             false
                                 Result::Err _left_slice_error:
@@ -698,7 +697,7 @@ pub fn selfhost_memo_trait_method_signature_result %impure fn str impure fn &Vec
 //: selfhost_memo_trait_method_signature_stage0_envelope: stage0 source 全体を trait body envelope として[扱/あつか]う
 fn selfhost_memo_trait_method_signature_stage0_envelope %fn str fn &Vec SelfhostToken SelfhostSyntaxRange \source\tokens:
     let token_count %i32 sub v::len tokens 1
-    selfhost_syntax_range_new_unchecked 0 token_count source_span_new_unchecked 0 0 string_access::len source
+    selfhost_syntax_range_new_unchecked 0 token_count source_span_new_unchecked 0 0 string::len source
 
 //: selfhost_memo_trait_method_signature_stage0_result: source fixture を lex して normalizer に[通/とお]す
 fn selfhost_memo_trait_method_signature_stage0_result %impure fn str impure fn SelfhostMemoTraitSourceKind Result SelfhostMemoTraitMethodSignatureEvidence SelfhostMemoTraitMethodSignatureErrorKind \source\kind:

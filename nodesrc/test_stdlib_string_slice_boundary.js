@@ -31,11 +31,11 @@ assert.match(sliceSrc, /pub #import "\.\/slice\/byte" as @merge/, 'string/slice 
 assert.match(sliceSrc, /pub #import "\.\/slice\/char" as @merge/, 'string/slice facade must merge char traversal helpers for qualified imports');
 assert.match(sliceSrc, /pub #import "\.\/slice\/trim" as @merge/, 'string/slice facade must merge trim helpers for qualified imports');
 assert.doesNotMatch(sliceCode, /\bfn\s+/, 'string/slice facade must not own implementation function bodies');
-assert.match(sliceByteSrc, /#import "alloc\/string\/search" as \*/, 'string/slice/byte must use string/search predicates');
+assert.match(sliceByteSrc, /#import "core\/str" as \*/, 'string/slice/byte must use core/str predicates');
 assert.match(sliceByteSrc, /#import "alloc\/string\/storage" as \*/, 'string/slice/byte must build owned output through string/storage');
 assert.match(sliceCharSrc, /#import "alloc\/string\/char_offsets" as \*/, 'string/slice/char must delegate char offset calculation');
-assert.match(sliceTrimSrc, /#import "alloc\/string\/search\/compare" as \*/, 'string/slice/trim must use string/search compare predicates directly');
-assert.match(charOffsetsSrc, /#import "alloc\/string\/access" as \*/, 'string/char_offsets must read str bytes through string/access');
+assert.match(sliceTrimSrc, /#import "core\/str" as \*/, 'string/slice/trim must use core/str compare predicates directly');
+assert.match(charOffsetsSrc, /#import "core\/str" as \*/, 'string/char_offsets must read str bytes through core/str');
 assert.match(charOffsetsSrc, /#import "alloc\/string\/utf8" as \*/, 'string/char_offsets must classify UTF-8 through string/utf8');
 
 const ownerByName = new Map([
@@ -83,7 +83,7 @@ for (const name of [
 
 assert.match(
     sliceByteCode,
-    /fn\s+str_slice_result[\s\S]*str_utf8_is_boundary\s+s\s+s0[\s\S]*let\s+src\s+<MemPtr<u8>>\s+mem_ptr_add\s+string_data_ptr\s+s\s+s0[\s\S]*string_from_mem_unchecked_result\s+src\s+out_len/,
+    /fn\s+str_slice_result[\s\S]*is_char_boundary\s+s\s+s0[\s\S]*let\s+src\s+<MemPtr<u8>>\s+mem_ptr_add\s+string_data_ptr\s+s\s+s0[\s\S]*string_from_mem_unchecked_result\s+src\s+out_len/,
     'str_slice_result must validate UTF-8 byte boundaries and expose mem_ptr_add as call-head evidence before owned string construction',
 );
 assert.match(

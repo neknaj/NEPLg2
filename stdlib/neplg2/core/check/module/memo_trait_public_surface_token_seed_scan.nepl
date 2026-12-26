@@ -25,7 +25,7 @@
 //: - method-bearing trait 1 件あたりの method signature normalization は method token 数 m に対して O(m) 時間です。探索的な再 lex や全 source 再走査は行いません。
 
 #import "alloc/string/slice" as string_slice
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/collections/vec" as v
 #import "core/math" as *
 #import "core/option" as *
@@ -246,7 +246,7 @@ fn selfhost_memo_trait_public_surface_token_seed_scan_trait_seed_result %impure 
 //: selfhost_memo_trait_public_surface_token_seed_scan_add_name_result: classified trait name を seed table へ[反映/はんえい]する
 fn selfhost_memo_trait_public_surface_token_seed_scan_add_name_result %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostMemoTraitStableSourceSeedTable impure fn str impure fn SelfhostModuleDeclarationVisibility impure fn SelfhostModuleItem Result SelfhostMemoTraitStableSourceSeedTable SelfhostMemoTraitPublicSurfaceTokenSeedScanErrorKind \source\tokens\table\name\visibility\item:
     if:
-        string_search::str_eq name "MemoKey"
+        string::eq name "MemoKey"
         then:
             match selfhost_memo_trait_public_surface_token_seed_scan_trait_seed_result source tokens SelfhostMemoTraitSourceKind::MemoKeyTrait visibility item:
                 Result::Ok seed:
@@ -255,7 +255,7 @@ fn selfhost_memo_trait_public_surface_token_seed_scan_add_name_result %impure fn
                     Result::Err seed_error
         else:
             if:
-                string_search::str_eq name "MemoValue"
+                string::eq name "MemoValue"
                 then:
                     match selfhost_memo_trait_public_surface_token_seed_scan_trait_seed_result source tokens SelfhostMemoTraitSourceKind::MemoValueTrait visibility item:
                         Result::Ok seed:

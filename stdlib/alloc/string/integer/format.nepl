@@ -28,7 +28,7 @@
 //: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:
@@ -55,7 +55,7 @@
 #import "core/cast" as *
 #import "core/char" as *
 #import "core/field" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/storage" as *
 #import "alloc/string/builder" as *
 #import "./common" as *
@@ -84,8 +84,8 @@
 //:| #import "alloc/string" as *
 //:| #import "core/math" as *
 //: fn main %impure fn void i32 \void:
-//:     let ok0 %bool str_eq from_i32 42 "42";
-//:     let ok1 %bool str_eq from_i32 -42 "-42";
+//:     let ok0 %bool eq from_i32 42 "42";
+//:     let ok1 %bool eq from_i32 -42 "-42";
 //:     let ok %bool and ok0 ok1;
 //:     if ok 1 0
 //: ```
@@ -132,7 +132,7 @@ pub fn from_i32 %fn i32 str \x:
 //: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:
@@ -213,7 +213,7 @@ pub fn from_i64 %fn i64 str \x:
 //: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:
@@ -322,7 +322,7 @@ pub fn from_u128 %fn u128 str \v:
 //: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:
@@ -463,7 +463,7 @@ pub fn from_i128 %fn i128 str \v:
 //: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:

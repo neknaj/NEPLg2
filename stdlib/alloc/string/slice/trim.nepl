@@ -12,9 +12,8 @@
 
 #import "core/math/i32" as *
 #import "core/math/bool" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/byte_index" as *
-#import "alloc/string/search/compare" as *
 #import "./byte" as *
 
 //: str_trim_suffix_cr: 末尾 CR を 1 byte だけ取り除く
@@ -98,7 +97,7 @@ pub fn str_slice_trim_suffix_cr %fn str fn i32 fn i32 str \s\start\end:
 //: - すべて ASCII 空白であれば `n` を返します。
 //:
 //: [注意/ちゅうい]:
-//: - `n` は通常 `len s` を渡します。範囲外 access の扱いは `str_byte_is_ascii_space_at` に従います。
+//: - `n` は通常 `len s` を渡します。範囲外 access の扱いは `is_ascii_space_at` に従います。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(n)
@@ -111,7 +110,7 @@ fn str_trim_left_index %fn str fn i32 i32 \s\n:
                 lt start n
                 then:
                     if:
-                        str_byte_is_ascii_space_at s start
+                        is_ascii_space_at s start
                         then set start %i32 add start 1
                         else set done 1
                 else:
@@ -142,7 +141,7 @@ fn str_trim_right_index %fn str fn i32 fn i32 i32 \s\start\n:
                 then:
                     let idx %i32 sub end 1;
                     if:
-                        str_byte_is_ascii_space_at s idx
+                        is_ascii_space_at s idx
                         then set end %i32 sub end 1
                         else set done 1
                 else:
@@ -156,7 +155,7 @@ fn str_trim_right_index %fn str fn i32 fn i32 i32 \s\start\n:
 //:
 //: [実装/じっそう]:
 //: - 先頭側 scan と末尾側 scan は private helper へ分けています。
-//: - helper は `str_byte_is_ascii_space_at` が true の位置を読み飛ばし、最後に残った範囲を `str_slice` で切り出します。
+//: - helper は `is_ascii_space_at` が true の位置を読み飛ばし、最後に残った範囲を `str_slice` で切り出します。
 //: - 範囲確認と raw read は `byte_index` module に閉じ、trim 側は範囲外を false とする predicate だけを使います。
 //:
 //: [注意/ちゅうい]:

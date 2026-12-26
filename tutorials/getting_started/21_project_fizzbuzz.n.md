@@ -40,10 +40,10 @@ fn fizzbuzz_word %fn i32 str \n:
 fn main %impure fn void i32 \void:
     let checks:
         checks_new
-        |> checks_push assert_str_eq "Number" fizzbuzz_word 1
-        |> checks_push assert_str_eq "Fizz" fizzbuzz_word 3
-        |> checks_push assert_str_eq "Buzz" fizzbuzz_word 5
-        |> checks_push assert_str_eq "FizzBuzz" fizzbuzz_word 15
+        |> checks_push assert_str_eq "fizzbuzz 1" "Number" fizzbuzz_word 1
+        |> checks_push assert_str_eq "fizzbuzz 3" "Fizz" fizzbuzz_word 3
+        |> checks_push assert_str_eq "fizzbuzz 5" "Buzz" fizzbuzz_word 5
+        |> checks_push assert_str_eq "fizzbuzz 15" "FizzBuzz" fizzbuzz_word 15
     let shown checks_print_report checks
     checks_exit_code shown
 ```

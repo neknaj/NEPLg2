@@ -249,7 +249,7 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(
     code,
-    /hash32\s+(?:source|span|path|alias|display|diag|diagnostic|lexeme)|mix\s+(?:source|span|path|alias|display|diag|diagnostic|lexeme)|string_slice::|str_eq|\.path\b|\.alias\b|\.span\b|\.lexeme\b|display_name|diagnostic_text|method_name|trait_name/,
+    /hash32\s+(?:source|span|path|alias|display|diag|diagnostic|lexeme)|mix\s+(?:source|span|path|alias|display|diag|diagnostic|lexeme)|string_slice::|\bstring::eq\b|\beq\s+(?:source|span|path|alias|display_name|diagnostic|lexeme)\b|\.path\b|\.alias\b|\.span\b|\.lexeme\b|display_name|diagnostic_text|method_name|trait_name/,
     "scanner implementation must not fold source text, spans, paths, aliases, display names, lexemes, method names, or trait names into accepted material",
 );
 assertOrdered(

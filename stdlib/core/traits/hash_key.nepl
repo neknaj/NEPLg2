@@ -22,7 +22,7 @@
 #import "core/option" as *
 #import "alloc/hash/hash32" as *
 #import "alloc/hash/fnv1a32" as *
-#import "alloc/string" as *
+#import "core/str" as *
 #import "alloc/string/byte_index" as *
 
 pub fn hashkey_bytes_loop %fn str fn i32 fn i32 fn Fnv1a32 Fnv1a32 \s\n\idx\h:
@@ -59,7 +59,7 @@ pub fn hashkey_hash32 <.T: HashKey> %fn .T i32 \x:
 
 impl HashKey for bool:
     fn eq %fn bool fn bool bool \a\b:
-        if a then b else not b
+        eq a b
 
     fn hash32 %fn bool i32 \self:
         let k %i32 cast self;
@@ -93,7 +93,7 @@ impl HashKey for i64:
 
 impl HashKey for str:
     fn eq %fn str fn str bool \a\b:
-        str_eq a b
+        eq a b
 
     fn hash32 %fn str i32 \self:
         let n %i32 len self;

@@ -165,7 +165,7 @@ non-Copy transform はこの observer を共有する。`filter` / `partition` /
 - `string_addr` / `string_from_addr_unchecked` は `storage.nepl` 内の private helper に閉じた。`access.nepl` / `scanner.nepl` が必要とする `str_addr` 由来 observer も各 module の private helper にし、通常 source が direct import して raw `i32` observer や raw address finalizer として使う経路は残さない。
 - `string_finish_base` は `MemPtr<u8>` から `str` を作れる不要な確定 helper だったため削除した。`str` への所有権移行は `RegionToken<u8>` を消費する `string_finish` だけが担当する。
 - `scanner_string_byte_at_unchecked` は scanner 内部の範囲正規化後だけに使う private helper にした。public scanner API は range helper / byte classification helper に限定する。
-- `alloc/string/access` の `byte_at` は文字列のバイト数と添字を比較し、範囲内の 1 バイトを `Some` に格納する。`alloc/string/byte_index` の `checked_string_byte_index` は、検査に用いた文字列と添字を非公開の `StringByteIndex` に格納する。`string_byte_at_checked` はこの値だけを受け取る。例えば `"AZ"` の添字 1 を検査した後に、読み出し先を `"A"` に変更する引数は存在しない。
+- `core/str` の `byte_at` は文字列のバイト数と添字を比較し、範囲内の 1 バイトを `Some` に格納する。`alloc/string/byte_index` の `checked_string_byte_index` は、検査に用いた文字列と添字を非公開の `StringByteIndex` に格納する。`string_byte_at_checked` はこの値だけを受け取る。例えば `"AZ"` の添字 1 を検査した後に、読み出し先を `"A"` に変更する引数は存在しない。
 - `StringBuilder` 固有の raw owner field は解消済みである。残る理想形は `ByteBuilder` / `ByteBuf` 側を `OwnedBytes` / `OwnedRegion<u8>` へ移すことである。
 
 ### `alloc/io`

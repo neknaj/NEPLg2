@@ -30,7 +30,7 @@ assert.match(
 );
 assert.match(
     jsonInline,
-    /^#import "\.\.\/json_escape" as json$/m,
+    /^#import "alloc\/encoding\/json\/escape" as json$/m,
     `${jsonInlinePath} must import JSON escape helper directly`,
 );
 

@@ -16,7 +16,7 @@ ret: 1
 fn main %impure fn void i32 \void:
     match json_as_string json_string "hello":
         Option::Some s:
-            if str_eq s "hello" 1 0
+            if eq s "hello" 1 0
         Option::None:
             0
 ```
@@ -41,7 +41,7 @@ fn main %impure fn void i32 \void:
     let arr2 %JsonArray unwrap_ok json_array_push arr1 json_bool true;
     match json_as_array json_array arr2:
         Option::Some xs:
-            if str_eq json_serialize json_array xs "[1,true]" 2 0
+            if eq json_serialize json_array xs "[1,true]" 2 0
         Option::None:
             0
 ```
@@ -67,7 +67,7 @@ fn main %impure fn void i32 \void:
     let obj1 %JsonObject unwrap_ok json_object_push obj0 "name" json_string "nepl";
     let obj2 %JsonObject unwrap_ok json_object_push obj1 "items" json_array arr2;
     let out %str json_serialize json_object obj2;
-    if str_eq out "{\"name\":\"nepl\",\"items\":[1,true]}" 1 0
+    if eq out "{\"name\":\"nepl\",\"items\":[1,true]}" 1 0
 ```
 
 ## json_serialize_escapes_string_body
@@ -84,7 +84,7 @@ ret: 1
 
 fn main %impure fn void i32 \void:
     let out %str json_serialize json_string "a\"b\\c\n";
-    if str_eq out "\"a\\\"b\\\\c\\n\"" 1 0
+    if eq out "\"a\\\"b\\\\c\\n\"" 1 0
 ```
 
 ## json_string_rejects_raw_handle_at_compile_time

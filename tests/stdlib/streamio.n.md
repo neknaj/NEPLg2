@@ -58,7 +58,7 @@ neplg2:test
 fn main %impure fn void i32 \void:
     let bytes0 %ByteBuf stream_bytes_from_str "A\x00B\n"
     let text %str stream_bytes_to_str bytes0
-    if str_eq text "A\x00B\n" 0 1
+    if eq text "A\x00B\n" 0 1
 ```
 
 

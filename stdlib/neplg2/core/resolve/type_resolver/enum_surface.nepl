@@ -413,8 +413,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/access" as string_access
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "alloc/string/utf8" as string_utf8
 #import "core/field" as field
@@ -700,15 +699,15 @@ fn selfhost_resolved_enum_surface_span_inside %fn SelfhostSourceSpan fn Selfhost
 //: [契約/けいやく]: 0 と終端を許可し、範囲外または continuation byte 位置は false です。計算量は O(1) です。
 fn selfhost_resolved_enum_surface_utf8_boundary %fn str fn i32 bool \source\idx:
     if:
-        or lt idx 0 gt idx string_access::len source
+        or lt idx 0 gt idx string::len source
         then:
             false
         else if:
-            eq idx string_access::len source
+            eq idx string::len source
             then:
                 true
             else:
-                match string_access::byte_at source idx:
+                match string::byte_at source idx:
                     Option::Some byte:
                         not string_utf8::string_utf8_is_continuation byte
                     Option::None:
@@ -850,9 +849,9 @@ fn selfhost_resolved_enum_surface_source_ranges_eq_loop %fn str fn i32 fn i32 fn
         then:
             true
         else:
-            match string_access::byte_at source left:
+            match string::byte_at source left:
                 Option::Some left_byte:
-                    match string_access::byte_at source right:
+                    match string::byte_at source right:
                         Option::Some right_byte:
                             and eq left_byte right_byte selfhost_resolved_enum_surface_source_ranges_eq_loop source add left 1 add right 1 sub remaining 1
                         Option::None:
@@ -880,9 +879,9 @@ fn selfhost_resolved_enum_surface_span_text_eq_loop %fn str fn i32 fn str fn i32
         then:
             true
         else:
-            match string_access::byte_at source source_idx:
+            match string::byte_at source source_idx:
                 Option::Some source_byte:
-                    match string_access::byte_at expected expected_idx:
+                    match string::byte_at expected expected_idx:
                         Option::Some expected_byte:
                             and eq source_byte expected_byte selfhost_resolved_enum_surface_span_text_eq_loop source add source_idx 1 expected add expected_idx 1 sub remaining 1
                         Option::None:
@@ -904,12 +903,12 @@ pub fn selfhost_resolved_enum_session_variant_name_eq %fn &SelfhostResolvedEnumS
             let variant_value %SelfhostResolvedEnumVariantHeader variant
             let name_span %SelfhostSourceSpan variant_value.name_span
             if:
-                not eq sub name_span.end name_span.start string_access::len expected
+                not eq sub name_span.end name_span.start string::len expected
                 then:
                     false
                 else:
                     let source %str *field::get_ref session "source"
-                    selfhost_resolved_enum_surface_span_text_eq_loop source name_span.start expected 0 string_access::len expected
+                    selfhost_resolved_enum_surface_span_text_eq_loop source name_span.start expected 0 string::len expected
         Option::None:
             false
 
@@ -967,7 +966,7 @@ fn selfhost_resolved_enum_surface_variant_from_segment %fn str fn &Vec SelfhostT
                                     match name_token.kind:
                                         TokenKind::Ident:
                                             if:
-                                                or or or not source_span_is_valid name_token.span lt name_token.span.start 0 gt name_token.span.end string_access::len source or not selfhost_resolved_enum_surface_utf8_boundary source name_token.span.start not selfhost_resolved_enum_surface_utf8_boundary source name_token.span.end
+                                                or or or not source_span_is_valid name_token.span lt name_token.span.start 0 gt name_token.span.end string::len source or not selfhost_resolved_enum_surface_utf8_boundary source name_token.span.start not selfhost_resolved_enum_surface_utf8_boundary source name_token.span.end
                                                 then:
                                                     Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::VariantSpanUnavailable name_token.span
                                                 else:
@@ -1191,7 +1190,7 @@ fn selfhost_resolved_enum_surface_materialize_header_result %impure fn SelfhostR
                                         Result::Ok arity:
                                             let parameter_first_token %Option i32 if eq arity 0 none some add keyword_idx 3
                                             if:
-                                                or or or not source_span_is_valid head.span lt head.span.start 0 gt head.span.end string_access::len source or not selfhost_resolved_enum_surface_utf8_boundary source head.span.start not selfhost_resolved_enum_surface_utf8_boundary source head.span.end
+                                                or or or not source_span_is_valid head.span lt head.span.start 0 gt head.span.end string::len source or not selfhost_resolved_enum_surface_utf8_boundary source head.span.start not selfhost_resolved_enum_surface_utf8_boundary source head.span.end
                                                 then:
                                                     selfhost_resolved_enum_session_free session
                                                     Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::DeclarationNameUnavailable head.span
@@ -1399,11 +1398,11 @@ pub fn selfhost_resolved_enum_session_definition_get %fn &SelfhostResolvedEnumSe
 pub fn selfhost_resolved_enum_session_definition_name_eq %fn &SelfhostResolvedEnumSession fn SelfhostResolvedEnumDefinition fn str bool \session\definition\expected:
     let source %str *field::get_ref session "source"
     if:
-        or or or or or or or or or not source_span_is_valid definition.declaration_span gt definition.declaration_span.end string_access::len source not selfhost_resolved_enum_surface_utf8_boundary source definition.declaration_span.start not selfhost_resolved_enum_surface_utf8_boundary source definition.declaration_span.end not source_span_is_valid definition.name_span ge definition.name_span.start definition.name_span.end not selfhost_resolved_enum_surface_span_inside definition.declaration_span definition.name_span gt definition.name_span.end string_access::len source not selfhost_resolved_enum_surface_utf8_boundary source definition.name_span.start not selfhost_resolved_enum_surface_utf8_boundary source definition.name_span.end
+        or or or or or or or or or not source_span_is_valid definition.declaration_span gt definition.declaration_span.end string::len source not selfhost_resolved_enum_surface_utf8_boundary source definition.declaration_span.start not selfhost_resolved_enum_surface_utf8_boundary source definition.declaration_span.end not source_span_is_valid definition.name_span ge definition.name_span.start definition.name_span.end not selfhost_resolved_enum_surface_span_inside definition.declaration_span definition.name_span gt definition.name_span.end string::len source not selfhost_resolved_enum_surface_utf8_boundary source definition.name_span.start not selfhost_resolved_enum_surface_utf8_boundary source definition.name_span.end
         then:
             false
         else:
-            and eq sub definition.name_span.end definition.name_span.start string_access::len expected selfhost_resolved_enum_surface_span_text_eq_loop source definition.name_span.start expected 0 string_access::len expected
+            and eq sub definition.name_span.end definition.name_span.start string::len expected selfhost_resolved_enum_surface_span_text_eq_loop source definition.name_span.start expected 0 string::len expected
 
 //: selfhost_resolved_enum_session_source: session が所有する parser source を借用する
 //: [契約/けいやく]: session lifetime を越えない参照を返し、owner は移動しません。計算量は O(1) です。
@@ -1542,9 +1541,9 @@ fn selfhost_resolved_enum_member_query_eq_loop %fn str fn i32 fn str fn i32 fn i
         then:
             true
         else:
-            match string_access::byte_at declaration_source declaration_idx:
+            match string::byte_at declaration_source declaration_idx:
                 Option::Some declaration_byte:
-                    match string_access::byte_at query_source query_idx:
+                    match string::byte_at query_source query_idx:
                         Option::Some query_byte:
                             and eq declaration_byte query_byte selfhost_resolved_enum_member_query_eq_loop declaration_source add declaration_idx 1 query_source add query_idx 1 sub remaining 1
                         Option::None:
@@ -1600,7 +1599,7 @@ fn selfhost_resolved_enum_member_query_lookup_loop %fn &SelfhostResolvedEnumSess
                         let declaration_len %i32 sub variant_name_span.end variant_name_span.start
                         let declaration_source %str *field::get_ref session "source"
                         if:
-                            or or or or or or or or or not source_span_is_valid definition.declaration_span gt definition.declaration_span.end string_access::len declaration_source not selfhost_resolved_enum_surface_utf8_boundary declaration_source definition.declaration_span.start not selfhost_resolved_enum_surface_utf8_boundary declaration_source definition.declaration_span.end not source_span_is_valid variant_name_span not selfhost_resolved_enum_surface_span_inside definition.declaration_span variant_name_span ge variant_name_span.start variant_name_span.end gt variant_name_span.end string_access::len declaration_source not selfhost_resolved_enum_surface_utf8_boundary declaration_source variant_name_span.start not selfhost_resolved_enum_surface_utf8_boundary declaration_source variant_name_span.end
+                            or or or or or or or or or not source_span_is_valid definition.declaration_span gt definition.declaration_span.end string::len declaration_source not selfhost_resolved_enum_surface_utf8_boundary declaration_source definition.declaration_span.start not selfhost_resolved_enum_surface_utf8_boundary declaration_source definition.declaration_span.end not source_span_is_valid variant_name_span not selfhost_resolved_enum_surface_span_inside definition.declaration_span variant_name_span ge variant_name_span.start variant_name_span.end gt variant_name_span.end string::len declaration_source not selfhost_resolved_enum_surface_utf8_boundary declaration_source variant_name_span.start not selfhost_resolved_enum_surface_utf8_boundary declaration_source variant_name_span.end
                             then:
                                 Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
                             else if:
@@ -1628,7 +1627,7 @@ pub fn selfhost_resolved_enum_session_member_lookup_result %fn &SelfhostResolved
     let query_file_id %i32 *field::get_ref query_text "file_id"
     let query_source %str *field::get_ref query_text "source"
     if:
-        or or or or or not source_span_is_valid query_span not eq query_span.file_id query_file_id ge query_span.start query_span.end gt query_span.end string_access::len query_source not selfhost_resolved_enum_surface_utf8_boundary query_source query_span.start not selfhost_resolved_enum_surface_utf8_boundary query_source query_span.end
+        or or or or or not source_span_is_valid query_span not eq query_span.file_id query_file_id ge query_span.start query_span.end gt query_span.end string::len query_source not selfhost_resolved_enum_surface_utf8_boundary query_source query_span.start not selfhost_resolved_enum_surface_utf8_boundary query_source query_span.end
         then:
             Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid query_span
         else:

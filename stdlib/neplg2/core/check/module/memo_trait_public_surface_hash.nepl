@@ -80,7 +80,7 @@
 #import "alloc/collections/vec" as v
 #import "alloc/hash/hash32" as *
 #import "alloc/string/slice" as string_slice
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -1452,7 +1452,7 @@ fn selfhost_memo_trait_public_surface_hash_trait_seed_result %fn SelfhostMemoTra
 //: - source slicing の結果は `MemoKey` / `MemoValue` の分類にだけ使います。hash material はこのあと作られる typed seed field に閉じます。
 fn selfhost_memo_trait_public_surface_hash_table_add_name_result %fn SelfhostMemoTraitStableSourceSeedTable fn str fn SelfhostModuleDeclarationVisibility fn SelfhostModuleItem Result SelfhostMemoTraitStableSourceSeedTable SelfhostMemoTraitPublicSurfaceHashErrorKind \table\name\visibility\item:
     if:
-        string_search::str_eq name "MemoKey"
+        string::eq name "MemoKey"
         then:
             match selfhost_memo_trait_public_surface_hash_trait_seed_result SelfhostMemoTraitSourceKind::MemoKeyTrait visibility item:
                 Result::Ok seed:
@@ -1461,7 +1461,7 @@ fn selfhost_memo_trait_public_surface_hash_table_add_name_result %fn SelfhostMem
                     Result::Err seed_error
         else:
             if:
-                string_search::str_eq name "MemoValue"
+                string::eq name "MemoValue"
                 then:
                     match selfhost_memo_trait_public_surface_hash_trait_seed_result SelfhostMemoTraitSourceKind::MemoValueTrait visibility item:
                         Result::Ok seed:
@@ -1604,7 +1604,7 @@ fn selfhost_memo_trait_public_surface_hash_scan_item_result %fn str fn SelfhostM
 //: - 作る record は `signature_available=false` なので、この関数だけで trusted source identity は成立しません。
 fn selfhost_memo_trait_public_surface_hash_registry_scan_state_add_candidate_name %fn SelfhostMemoTraitPublicSurfaceHashRegistryScanState fn str SelfhostMemoTraitPublicSurfaceHashRegistryScanState \state\name:
     if:
-        string_search::str_eq name "MemoKey"
+        string::eq name "MemoKey"
         then:
             selfhost_memo_trait_public_surface_hash_registry_scan_state_new:
                 selfhost_memo_trait_definition_source_table_add_record:
@@ -1613,7 +1613,7 @@ fn selfhost_memo_trait_public_surface_hash_registry_scan_state_add_candidate_nam
                 state.seed_table
         else:
             if:
-                string_search::str_eq name "MemoValue"
+                string::eq name "MemoValue"
                 then:
                     selfhost_memo_trait_public_surface_hash_registry_scan_state_new:
                         selfhost_memo_trait_definition_source_table_add_record:

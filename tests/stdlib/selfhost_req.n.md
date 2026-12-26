@@ -86,7 +86,7 @@ fn main %impure fn void i32 \void:
     let source "  fn main(a: i32)  " |> str_trim
     let actual match source |> find "(":
         Option::Some start:
-            if and str_starts_with source "fn " gt start 3:
+            if and starts_with source "fn " gt start 3:
                 then:
                     source |> str_slice 3 start
                 else:

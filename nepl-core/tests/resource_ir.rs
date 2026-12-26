@@ -15025,7 +15025,7 @@ fn resource_ir_owner_check_accepts_string_from_mem_unchecked_result_transfer() {
 #indent 4
 #target std
 #import "alloc/string/storage" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "core/result" as *
 
 fn main <()* >str> ():
@@ -15068,7 +15068,7 @@ fn resource_ir_owner_check_keeps_source_after_string_from_mem_copy() {
 #indent 4
 #target std
 #import "alloc/string/storage" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "core/result" as *
 
 fn main <()* >i32> ():
@@ -15214,7 +15214,7 @@ fn resource_ir_owner_check_accepts_string_from_mem_string_source_span() {
 #indent 4
 #target std
 #import "alloc/string/storage" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "core/result" as *
 
 fn main <()*>i32> ():
@@ -36074,7 +36074,7 @@ fn main <()* >i32> ():
     let input_ref <&Option<str>> field::get_ref &parsed "input"
     let ok <bool> match *input_ref:
         Option::Some text:
-            str_eq text "alpha"
+            eq text "alpha"
         Option::None:
             false
     v::free<str> args
@@ -36135,7 +36135,7 @@ fn main <()*>i32> ():
             false
     let text_ok <bool> match maybe_text text true:
         Result::Ok _:
-            str_eq text "alpha"
+            eq text "alpha"
         Result::Err _:
             false
     if and span_ok text_ok 0 1
@@ -36393,7 +36393,7 @@ fn main <()*>i32> ():
             let code_ok <bool> eq field::get diag "code" 7
             let label_ok <bool> match field::get diag "primary":
                 Option::Some label:
-                    str_eq field::get label "message" "label"
+                    eq field::get label "message" "label"
                 Option::None:
                     false
             if and code_ok label_ok 0 1
@@ -36445,10 +36445,10 @@ fn main %impure fn void i32 \void:
     let current_path "user/app/main.nepl"
     let resolved_ok %bool match selfhost_module_path_resolve_import &paths current_path span "./util":
         Result::Ok resolved:
-            str_eq resolved.path "user/app/util.nepl"
+            eq resolved.path "user/app/util.nepl"
         Result::Err _diag:
             false
-    let current_still_available <bool> str_eq current_path "user/app/main.nepl"
+    let current_still_available <bool> eq current_path "user/app/main.nepl"
     if and resolved_ok current_still_available 0 1
 "#;
 

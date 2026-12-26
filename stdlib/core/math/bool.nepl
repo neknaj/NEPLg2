@@ -1,12 +1,7 @@
 //: # math/bool
-//: bool の論理演算を提供する core math submodule
-//:
-//: [目的/もくてき]:
-//: - `core/math` の bool 論理演算を型別 module として分離し、数値演算 facade から独立した責務にします。
-//: - 既存利用者は `core/math` facade から同じ overload を利用でき、bool 専用の利用者はこの module を直接 import できます。
-//:
-//: [注意/ちゅうい]:
-//: - bool は wasm 上では 0/1 の i32 value として扱われる前提です。
+//: [真偽値/しんぎち]の[論理演算/ろんりえんざん]と[等値比較/とうちひかく]を[提供/ていきょう]する。
+//: `core/math` からも[同/おな]じ[関数/かんすう]を[参照/さんしょう]できる。
+//: Wasm と LLVM の[双方/そうほう]で、[偽/ぎ]を 0、[真/しん]を 1 として[表現/ひょうげん]する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -106,3 +101,14 @@ pub fn not %fn bool bool \a:
             %1 = zext i1 %0 to i32
             ret i32 %1
         }
+
+//: ## eq
+//: [二/ふた]つの[真偽値/しんぎち]が[一致/いっち]するかを[判定/はんてい]する。
+//: `a` が[真/しん]なら `b` を、[偽/ぎ]なら `b` の[否定/ひてい]を[返/かえ]す。[計算量/けいさんりょう]は O(1) である。
+pub fn eq %fn bool fn bool bool \a\b:
+    if a then b else not b
+
+//: ## ne
+//: [二/ふた]つの[真偽値/しんぎち]が[異/こと]なるかを[判定/はんてい]する。[計算量/けいさんりょう]は O(1) である。
+pub fn ne %fn bool fn bool bool \a\b:
+    not eq a b

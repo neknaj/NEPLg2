@@ -17,16 +17,26 @@ fn main %fn void i32 \void:
 ## raw_i32_annotation_rejects_string_literal
 
 neplg2:test[compile_fail]
-diag_codes: type.annotation.mismatch, type.return.mismatch
+diag_code: type.annotation.mismatch
 ```neplg2
 #entry main
 #indent 4
 #target core
-#import "core/math" as *
 
 fn main %fn void i32 \void:
     let p %i32 "not a pointer"
     p
+```
+
+## raw_i32_return_rejects_string_literal
+
+neplg2:test[compile_fail]
+diag_code: type.return.mismatch
+```neplg2
+#entry main
+#target core
+fn main %fn void i32 \void:
+    "not a pointer"
 ```
 
 ## string_literal_remains_str
@@ -39,11 +49,11 @@ stdout: "test_report name=\"string_literal_remains_str\" count=1 failed=0\nasser
 #indent 4
 #target std
 
-#import "alloc/string" as *
+#import "core/str" as *
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let actual %i32 if str_eq "ok" "ok" 1 0
+    let actual %i32 if eq "ok" "ok" 1 0
     let report:
         test_report_new "string_literal_remains_str"
         |> test_report_push assert_eq_i32 "string literal equality result" 1 actual

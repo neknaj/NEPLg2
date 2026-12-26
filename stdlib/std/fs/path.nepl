@@ -21,7 +21,7 @@
 //:         Result::Err _e:
 //:             1
 //:         Result::Ok normalized:
-//:             if str_eq normalized "a/b/c" then 0 else 2
+//:             if eq normalized "a/b/c" then 0 else 2
 //: ```
 //:
 //: neplg2:test
@@ -38,7 +38,7 @@
 //:         Result::Err e:
 //:             if eq fs_error_to_errno e 76 then 0 else 2
 //:         Result::Ok normalized:
-//:             if str_eq normalized "../outside" then 1 else 1
+//:             if eq normalized "../outside" then 1 else 1
 //: ```
 
 #indent 4

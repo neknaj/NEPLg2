@@ -51,7 +51,7 @@
 #import "alloc/gui/tree" as *
 #import "alloc/gui/widget" as *
 #import "alloc/gui/app" as *
-#import "alloc/string" as *
+#import "core/str" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
@@ -165,26 +165,16 @@ pub fn gui_invalidation_widget_id %fn GuiInvalidation Option WidgetId \invalidat
         _:
             none
 
-//: widget_id_equal: WidgetId を raw value で[比較/ひかく]する
-fn widget_id_equal %fn WidgetId fn WidgetId bool \a\b:
-    let a_value %i32 widget_id_value a
-    let b_value %i32 widget_id_value b
-    eq a_value b_value
+//: eq: `WidgetId` の[識別番号/しきべつばんごう]を[比較/ひかく]する。
+fn eq %fn WidgetId fn WidgetId bool \a\b:
+    a |> widget_id_value |> eq widget_id_value b
 
-//: action_id_equal: ActionId を raw value で[比較/ひかく]する
-fn action_id_equal %fn ActionId fn ActionId bool \a\b:
-    let a_value %i32 action_id_value a
-    let b_value %i32 action_id_value b
-    eq a_value b_value
+//: eq: `ActionId` の[識別番号/しきべつばんごう]を[比較/ひかく]する。
+fn eq %fn ActionId fn ActionId bool \a\b:
+    a |> action_id_value |> eq action_id_value b
 
-//: bool_equal: bool を[比較/ひかく]する
-fn bool_equal %fn bool fn bool bool \a\b:
-    if a:
-        then b
-        else not b
-
-//: gui_size_equal: layout hint の size を[比較/ひかく]する
-fn gui_size_equal %fn GuiSize fn GuiSize bool \a\b:
+//: eq: [幅/はば]と[高/たか]さがともに[等/ひと]しいかを[判定/はんてい]する。
+fn eq %fn GuiSize fn GuiSize bool \a\b:
     let a_width %i32 gui_size_width &a
     let b_width %i32 gui_size_width &b
     let a_height %i32 gui_size_height &a
@@ -193,32 +183,32 @@ fn gui_size_equal %fn GuiSize fn GuiSize bool \a\b:
         eq a_width b_width
         eq a_height b_height
 
-//: layout_hint_equal: LayoutHint を[比較/ひかく]する
-fn layout_hint_equal %fn LayoutHint fn LayoutHint bool \a\b:
+//: eq: レイアウトの[最小/さいしょう]サイズと[最大/さいだい]サイズを[比較/ひかく]する。
+fn eq %fn LayoutHint fn LayoutHint bool \a\b:
     let a_min %GuiSize layout_hint_min_size &a
     let b_min %GuiSize layout_hint_min_size &b
     let a_max %GuiSize layout_hint_max_size &a
     let b_max %GuiSize layout_hint_max_size &b
     and:
-        gui_size_equal a_min b_min
-        gui_size_equal a_max b_max
+        eq a_min b_min
+        eq a_max b_max
 
-//: button_config_equal: ButtonConfig を[比較/ひかく]する
-fn button_config_equal %fn ButtonConfig fn ButtonConfig bool \a\b:
+//: eq: ボタンの[識別番号/しきべつばんごう]、アクション、[表示/ひょうじ][文字列/もじれつ]を[比較/ひかく]する。
+fn eq %fn ButtonConfig fn ButtonConfig bool \a\b:
     let a_id %WidgetId button_config_id &a
     let b_id %WidgetId button_config_id &b
     let a_action %ActionId button_config_action &a
     let b_action %ActionId button_config_action &b
     let a_text %str button_config_text &a
     let b_text %str button_config_text &b
-    let id_equal %bool widget_id_equal a_id b_id
-    let action_equal %bool action_id_equal a_action b_action
+    let id_equal %bool eq a_id b_id
+    let action_equal %bool eq a_action b_action
     and:
         and id_equal action_equal
-        str_eq a_text b_text
+        eq a_text b_text
 
-//: view_node_equal: ViewNode を semantic data として[比較/ひかく]する
-fn view_node_equal %fn ViewNode fn ViewNode bool \a\b:
+//: eq: [表示/ひょうじ][要素/ようそ]の[種類/しゅるい]が[一致/いっち]する[場合/ばあい]に[内容/ないよう]を[比較/ひかく]する。
+fn eq %fn ViewNode fn ViewNode bool \a\b:
     match a:
         ViewNode::Empty:
             match b:
@@ -229,18 +219,18 @@ fn view_node_equal %fn ViewNode fn ViewNode bool \a\b:
         ViewNode::Label text_a:
             match b:
                 ViewNode::Label text_b:
-                    str_eq text_a text_b
+                    eq text_a text_b
                 _:
                     false
         ViewNode::Button config_a:
             match b:
                 ViewNode::Button config_b:
-                    button_config_equal config_a config_b
+                    eq config_a config_b
                 _:
                     false
 
-//: widget_descriptor_equal: WidgetDescriptor の public data を[比較/ひかく]する
-fn widget_descriptor_equal %fn WidgetDescriptor fn WidgetDescriptor bool \a\b:
+//: eq: [表示/ひょうじ]、[配置/はいち]、[操作/そうさ]に[影響/えいきょう]する `WidgetDescriptor` の[各項目/かくこうもく]を[比較/ひかく]する。
+fn eq %fn WidgetDescriptor fn WidgetDescriptor bool \a\b:
     let a_id %WidgetId widget_descriptor_id &a
     let b_id %WidgetId widget_descriptor_id &b
     let a_view %ViewNode widget_descriptor_view &a
@@ -253,12 +243,12 @@ fn widget_descriptor_equal %fn WidgetDescriptor fn WidgetDescriptor bool \a\b:
     let b_disabled %bool widget_descriptor_is_disabled &b
     let a_label %str widget_descriptor_label &a
     let b_label %str widget_descriptor_label &b
-    let id_equal %bool widget_id_equal a_id b_id
-    let view_equal %bool view_node_equal a_view b_view
-    let hint_equal %bool layout_hint_equal a_hint b_hint
-    let focusable_equal %bool bool_equal a_focusable b_focusable
-    let disabled_equal %bool bool_equal a_disabled b_disabled
-    let label_equal %bool str_eq a_label b_label
+    let id_equal %bool eq a_id b_id
+    let view_equal %bool eq a_view b_view
+    let hint_equal %bool eq a_hint b_hint
+    let focusable_equal %bool eq a_focusable b_focusable
+    let disabled_equal %bool eq a_disabled b_disabled
+    let label_equal %bool eq a_label b_label
     and:
         and:
             and id_equal view_equal
@@ -267,13 +257,13 @@ fn widget_descriptor_equal %fn WidgetDescriptor fn WidgetDescriptor bool \a\b:
             and focusable_equal disabled_equal
             label_equal
 
-//: widget_option_equal: child slot の Option WidgetDescriptor を[比較/ひかく]する
-fn widget_option_equal %fn Option WidgetDescriptor fn Option WidgetDescriptor bool \a\b:
+//: eq: [子/こ][要素/ようそ]の[有無/うむ]を[比較/ひかく]し、[双方/そうほう]に[存在/そんざい]するときは[内容/ないよう]も[比較/ひかく]する。
+fn eq %fn Option WidgetDescriptor fn Option WidgetDescriptor bool \a\b:
     match a:
         Option::Some widget_a:
             match b:
                 Option::Some widget_b:
-                    widget_descriptor_equal widget_a widget_b
+                    eq widget_a widget_b
                 Option::None:
                     false
         Option::None:
@@ -300,15 +290,15 @@ fn changed_widget_id_or_tree %fn Option WidgetDescriptor fn Option WidgetDescrip
 pub fn view_tree_diff %fn &ViewTree fn &ViewTree ViewTreeDiff \old_tree\new_tree:
     let old_root %WidgetDescriptor view_tree_root old_tree
     let new_root %WidgetDescriptor view_tree_root new_tree
-    let root_equal %bool widget_descriptor_equal old_root new_root
+    let root_equal %bool eq old_root new_root
     let root_changed %bool not root_equal
     let old_first %Option WidgetDescriptor view_tree_first_child old_tree
     let new_first %Option WidgetDescriptor view_tree_first_child new_tree
-    let first_equal %bool widget_option_equal old_first new_first
+    let first_equal %bool eq old_first new_first
     let first_changed %bool not first_equal
     let old_second %Option WidgetDescriptor view_tree_second_child old_tree
     let new_second %Option WidgetDescriptor view_tree_second_child new_tree
-    let second_equal %bool widget_option_equal old_second new_second
+    let second_equal %bool eq old_second new_second
     let second_changed %bool not second_equal
     let old_count %i32 view_tree_child_count old_tree
     let new_count %i32 view_tree_child_count new_tree
@@ -388,10 +378,10 @@ fn view_tree_arena_diff_loop %fn &ViewTreeArena fn &ViewTreeArena fn i32 fn i32 
                                     let new_descriptor %WidgetDescriptor view_tree_arena_node_descriptor &new_node
                                     let old_id %WidgetId widget_descriptor_id &old_descriptor
                                     let new_id %WidgetId widget_descriptor_id &new_descriptor
-                                    if not widget_id_equal old_id new_id:
+                                    if not eq old_id new_id:
                                         then view_tree_arena_diff_shape false
                                         else:
-                                            let same_descriptor %bool widget_descriptor_equal old_descriptor new_descriptor
+                                            let same_descriptor %bool eq old_descriptor new_descriptor
                                             if same_descriptor:
                                                 then:
                                                     let next_index %i32 add index 1

@@ -33,13 +33,13 @@
 //:     let json %str selfhost_cli_render_diagnostic_json &diag2
 //:     let checks:
 //:         checks_new
-//:         |> checks_push assert_str_eq "error[parser.token.index_unavailable]: bad input\n  --> file 2:4..8\n  = label: near `let`\n  = note: try another expression\n" human
-//:         |> checks_push assert_str_eq "{\"severity\":\"error\",\"code\":\"parser.token.index_unavailable\",\"message\":\"bad input\",\"primary_label\":{\"file_id\":2,\"start\":4,\"end\":8,\"message\":\"near `let`\"},\"note\":\"try another expression\"}" json
+//:         |> checks_push assert_str_eq "human diagnostic" "error[parser.token.index_unavailable]: bad input\n  --> file 2:4..8\n  = label: near `let`\n  = note: try another expression\n" human
+//:         |> checks_push assert_str_eq "JSON diagnostic" "{\"severity\":\"error\",\"code\":\"parser.token.index_unavailable\",\"message\":\"bad input\",\"primary_label\":{\"file_id\":2,\"start\":4,\"end\":8,\"message\":\"near `let`\"},\"note\":\"try another expression\"}" json
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```
 
-#import "alloc/encoding/json" as *
+#import "alloc/encoding/json/escape" as json
 #import "alloc/string" as *
 #import "core/field" as field
 #import "core/math" as *
@@ -116,7 +116,7 @@ pub fn selfhost_cli_append_json_label %fn StringBuilder fn &Option SelfhostDiagn
             set out sb_append out ",\"end\":"
             set out sb_append_i32 out *field::get_ref &span "end"
             set out sb_append out ",\"message\":"
-            set out sb_append out json_quote_string *field::get_ref &label "message"
+            set out out |> json::quote *field::get_ref &label "message"
             set out sb_append out "}"
         Option::None:
             set out sb_append out "null"
@@ -128,7 +128,7 @@ pub fn selfhost_cli_append_json_note %fn StringBuilder fn &Option str StringBuil
     set out sb_append out "\"note\":"
     match *maybe_note:
         Option::Some note:
-            set out sb_append out json_quote_string note
+            set out out |> json::quote note
         Option::None:
             set out sb_append out "null"
     out
@@ -141,11 +141,11 @@ pub fn selfhost_cli_append_json_note %fn StringBuilder fn &Option str StringBuil
 pub fn selfhost_cli_render_diagnostic_json %fn &SelfhostDiagnostic str \diag:
     let mut sb %StringBuilder string_builder_new
     set sb sb_append sb "{\"severity\":"
-    set sb sb_append sb json_quote_string selfhost_diag_severity_name *field::get_ref diag "severity"
+    set sb sb |> json::quote selfhost_diag_severity_name *field::get_ref diag "severity"
     set sb sb_append sb ",\"code\":"
-    set sb sb_append sb json_quote_string selfhost_diag_code_name *field::get_ref diag "code"
+    set sb sb |> json::quote selfhost_diag_code_name *field::get_ref diag "code"
     set sb sb_append sb ",\"message\":"
-    set sb sb_append sb json_quote_string *field::get_ref diag "message"
+    set sb sb |> json::quote *field::get_ref diag "message"
     set sb sb_append sb ","
     set sb selfhost_cli_append_json_label sb field::get_ref diag "primary_label"
     set sb sb_append sb ","
@@ -157,4 +157,4 @@ pub fn selfhost_cli_render_diagnostic_json %fn &SelfhostDiagnostic str \diag:
 pub fn selfhost_cli_reporter_stage0 %impure fn void i32 \void:
     let diag %SelfhostDiagnostic selfhost_diag_warning SelfhostDiagnosticCode::Cli SelfhostCliDiagnosticCode::MissingInput "reporter"
     let rendered %str selfhost_cli_render_diagnostic_json &diag
-    if str_eq rendered "{\"severity\":\"warning\",\"code\":\"cli.input.missing\",\"message\":\"reporter\",\"primary_label\":null,\"note\":null}" 0 1
+    if eq rendered "{\"severity\":\"warning\",\"code\":\"cli.input.missing\",\"message\":\"reporter\",\"primary_label\":null,\"note\":null}" 0 1

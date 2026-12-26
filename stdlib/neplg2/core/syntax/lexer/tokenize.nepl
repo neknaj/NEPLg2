@@ -4,7 +4,7 @@
 //: token stream 全体の構築と offside loop を[定義/ていぎ]します。
 
 #import "alloc/collections/vec" as *
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
 #import "core/mem" as *
@@ -231,7 +231,7 @@ pub fn lex_all_with_file_id %impure fn str impure fn i32 Result Vec SelfhostToke
                 Result::Ok stack0:
                     match push stack0 0:
                         Result::Ok stack:
-                            lex_all_loop source string_access::len source file_id 0 tokens stack 4 true false SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
+                            lex_all_loop source string::len source file_id 0 tokens stack 4 true false SelfhostLexerRawMode::None 0 SelfhostLexerRawMode::None
                         Result::Err e:
                             let returned_stack %Vec i32 vec_push_error_vec e
                             free returned_stack

@@ -48,7 +48,7 @@ for (const [relPath, functionName] of [
     const escaped = functionName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const body = source.match(new RegExp(`^fn ${escaped}\\b[\\s\\S]*?(?=\\n(?:pub )?fn |\\n(?:pub )?(?:struct|enum|impl) |(?![\\s\\S]))`, "m"))?.[0] ?? "";
     assert.ok(body, `${relPath} must define ${functionName}`);
-    const comparedNames = [...body.matchAll(/string_search::str_eq name "([^"]+)"/g)].map((match) => match[1]);
+    const comparedNames = [...body.matchAll(/string::eq name "([^"]+)"/g)].map((match) => match[1]);
     assert.deepEqual(comparedNames, reservedNames, `${functionName} must compare exactly the reserved-name set once and in canonical order`);
     assert.equal((body.match(/\bor:/g) ?? []).length, reservedNames.length - 1, `${functionName} must compose the pure comparisons with exactly twelve eager or calls`);
     assert.doesNotMatch(body, /\b(?:if:|match\s)/, `${functionName} must not lower its fixed pure set to Resource control branches`);

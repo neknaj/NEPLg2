@@ -10,8 +10,7 @@
 
 #indent 4
 
-#import "alloc/string/access" as *
-#import "alloc/string/search" as *
+#import "core/str" as *
 #import "core/math" as *
 
 //: str_split_count: 区切り文字列で分割した場合の part 数を数える
@@ -20,7 +19,7 @@
 //: - split scanner を使う呼び出し側が、必要に応じて part 数を見積もれるようにします。
 //:
 //: [実装/じっそう]:
-//: - `sep` が空なら全体 1 part とし、それ以外は `str_match_at` で前方走査します。
+//: - `sep` が空なら全体 1 part とし、それ以外は `starts_with_at` で前方走査します。
 //:
 //: [注意/ちゅうい]:
 //: - 戻り値は part 数です。range pair 用の `i32` 要素数はこの 2 倍です。
@@ -39,7 +38,7 @@ pub fn str_split_count %fn str fn str fn i32 fn i32 i32 \s\sep\s_len\sep_len:
             while le scan_end s_len:
                 do:
                     if:
-                        str_match_at s sep i sep_len
+                        starts_with_at s i sep
                         then:
                             set part_total add part_total 1;
                             set i add i sep_len;
@@ -131,7 +130,7 @@ pub fn str_split_next %fn str fn str fn i32 StrSplitStep \s\sep\cursor:
                     while and eq found 0 le scan_end s_len:
                         do:
                             if:
-                                str_match_at s sep i sep_len
+                                starts_with_at s i sep
                                 then:
                                     set found 1
                                 else:

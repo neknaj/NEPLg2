@@ -71,12 +71,12 @@ pub fn fs_normalize_relative_builder_raw_errno %impure fn str Result StringBuild
                                             let part_start %i32 get step "start"
                                             let part_end %i32 get step "end"
                                             if:
-                                                or eq part_start part_end str_range_eq path part_start part_end "."
+                                                or eq part_start part_end range_eq path part_start part_end "."
                                                 then:
                                                     unit
                                                 else:
                                                     if:
-                                                        str_range_eq path part_start part_end ".."
+                                                        range_eq path part_start part_end ".."
                                                         then:
                                                             let stack_len %i32 v::len &stack
                                                             if:

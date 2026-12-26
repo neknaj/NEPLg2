@@ -424,7 +424,7 @@ assertOrdered(
 );
 assert.doesNotMatch(
     code,
-    /string_slice::|str_eq|hash32\s+(?:source|span|path|alias|display|diag|diagnostic|lexeme)|mix\s+(?:source|span|path|alias|display|diag|diagnostic|lexeme)|\.path\b|\.alias\b|\.span\b|\.lexeme\b|display_name|diagnostic_text|method_name|trait_name/,
+    /string_slice::|\bstring::eq\b|\beq\s+(?:source|span|path|alias|display_name|diagnostic|lexeme)\b|hash32\s+(?:source|span|path|alias|display|diag|diagnostic|lexeme)|mix\s+(?:source|span|path|alias|display|diag|diagnostic|lexeme)|\.path\b|\.alias\b|\.span\b|\.lexeme\b|display_name|diagnostic_text|method_name|trait_name/,
     "orchestrator implementation must not fold source text, spans, paths, aliases, display names, lexemes, method names, or trait names into accepted material",
 );
 assert.doesNotMatch(

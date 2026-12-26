@@ -10,62 +10,15 @@ function read(relPath) {
     return fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
 }
 
-const parserPath = 'stdlib/nm/parser.nepl';
-const documentPath = 'stdlib/nm/parser/document.nepl';
-const jsonEscapePath = 'stdlib/nm/json_escape.nepl';
-const parser = read(parserPath);
-const document = read(documentPath);
-const jsonEscape = read(jsonEscapePath);
+const escape = read('stdlib/alloc/encoding/json/escape.nepl');
+assert.match(escape, /^#import "alloc\/string\/escape" as text$/m);
+assert.doesNotMatch(escape, /\bMemPtr\b|\bload_u8\b|\bstring_data_ptr\b|\bmem_ptr_addr\b|^#import "core\/mem/m);
+assert.equal(fs.existsSync(path.join(repoRoot, 'stdlib/nm/json_escape.nepl')), false);
 
-for (const name of [
-    'json_escape_byte_into',
-    'json_escape_into',
-    'json_escape_builder_into',
-    'json_escape',
-]) {
-    assert.doesNotMatch(
-        parser,
-        new RegExp(`^(?:pub\\s+)?fn\\s+${name}\\s+`, 'm'),
-        `${parserPath} must not own ${name}; JSON escaping belongs to ${jsonEscapePath}`
-    );
-    assert.doesNotMatch(
-        document,
-        new RegExp(`^(?:pub\\s+)?fn\\s+${name}\\s+`, 'm'),
-        `${documentPath} must not own ${name}; JSON escaping belongs to ${jsonEscapePath}`
-    );
-    assert.match(
-        jsonEscape,
-        new RegExp(`^pub\\s+fn\\s+${name}\\s+`, 'm'),
-        `${jsonEscapePath} must expose ${name}`
-    );
+for (const file of ['parser/document.nepl', 'parser/json_inline.nepl']) {
+    const code = read('stdlib/nm/' + file).replace(/^\/\/.*$/gm, '');
+    assert.match(code, /^#import "alloc\/encoding\/json\/escape" as json$/m, file);
+    assert.match(code, /\bjson::escape\b/, file);
+    assert.doesNotMatch(code, /\bcode_sb\b|\bjson_escape_byte_into\b/, file);
 }
-
-assert.match(
-    document,
-    /^#import "\.\.\/json_escape" as json$/m,
-    `${documentPath} must import the dedicated JSON escape module`
-);
-assert.match(
-    document,
-    /\bjson::json_escape_into\b/,
-    `${documentPath} must call the JSON escape module for string segments`
-);
-assert.match(
-    document,
-    /\bjson::json_escape_builder_into\b/,
-    `${documentPath} must call the JSON escape module for code block builders`
-);
-
-assert.doesNotMatch(
-    jsonEscape,
-    /\bMemPtr\b|\bload_u8\b|\bstring_data_ptr\b|\bmem_ptr_addr\b/,
-    `${jsonEscapePath} must not expose or own raw memory traversal; use alloc/string byte access boundaries`
-);
-
-assert.doesNotMatch(
-    jsonEscape,
-    /^#import "core\/mem" as \*$/m,
-    `${jsonEscapePath} must not import core/mem directly`
-);
-
 console.log('stdlib nm json escape boundary regression passed');

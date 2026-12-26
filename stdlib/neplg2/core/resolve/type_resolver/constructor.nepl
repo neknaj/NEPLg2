@@ -180,7 +180,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/math" as *
@@ -639,30 +639,30 @@ pub fn selfhost_type_constructor_add_result_into_table %impure fn SelfhostTypeCo
 //: - primitive type / marker と user-defined named type constructor の境界を切る helper です。`SelfhostTypeConstructorKind` はこの検査を通った名前にだけ付与します。
 fn selfhost_type_constructor_name_is_reserved %fn str bool \name:
     or:
-        string_search::str_eq name "void"
+        string::eq name "void"
         or:
-            string_search::str_eq name "fn"
+            string::eq name "fn"
             or:
-                string_search::str_eq name "impure"
+                string::eq name "impure"
                 or:
-                    string_search::str_eq name "unit"
+                    string::eq name "unit"
                     or:
-                        string_search::str_eq name "bool"
+                        string::eq name "bool"
                         or:
-                            string_search::str_eq name "i32"
+                            string::eq name "i32"
                             or:
-                                string_search::str_eq name "i64"
+                                string::eq name "i64"
                                 or:
-                                    string_search::str_eq name "u8"
+                                    string::eq name "u8"
                                     or:
-                                        string_search::str_eq name "char"
+                                        string::eq name "char"
                                         or:
-                                            string_search::str_eq name "str"
+                                            string::eq name "str"
                                             or:
-                                                string_search::str_eq name "f32"
+                                                string::eq name "f32"
                                                 or:
-                                                    string_search::str_eq name "f64"
-                                                    string_search::str_eq name "never"
+                                                    string::eq name "f64"
+                                                    string::eq name "never"
 
 //: selfhost_type_constructor_kind_from_arity_checked: source header の arity を checked kind に[変換/へんかん]する
 //:
@@ -939,7 +939,7 @@ fn selfhost_type_constructor_table_find_loop %fn &SelfhostTypeConstructorTable f
             match selfhost_type_constructor_table_get table selfhost_named_type_id_new idx:
                 Option::Some constructor:
                     if:
-                        string_search::str_eq constructor.name name
+                        string::eq constructor.name name
                         then:
                             some constructor
                         else:

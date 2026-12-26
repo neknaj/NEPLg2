@@ -75,8 +75,7 @@
 #import "std/stdio/ansi/code" as *
 #import "std/stdio/ansi/print" as *
 #import "std/stdio/read/text" as *
-#import "alloc/string/access" as string_access
-#import "alloc/string/search/compare" as string_search
+#import "core/str" as string
 #import "alloc/string/integer/parse" as string_parse
 #import "alloc/collections/stack/types" as *
 #import "alloc/collections/stack/types" as stk
@@ -211,17 +210,17 @@ enum RpnOp:
 //: - `-5` のような負数 literal は `-` だけと一致しないため、`Option::None` として数値 parse 側へ渡します。
 fn operator_from_span %fn str fn i32 fn i32 Option RpnOp \line\start\end:
     if:
-        string_search::str_range_eq line start end "+"
+        string::range_eq line start end "+"
         then:
             Option::Some RpnOp::Add
         else:
             if:
-                string_search::str_range_eq line start end "-"
+                string::range_eq line start end "-"
                 then:
                     Option::Some RpnOp::Sub
                 else:
                     if:
-                        string_search::str_range_eq line start end "*"
+                        string::range_eq line start end "*"
                         then:
                             Option::Some RpnOp::Mul
                         else:
@@ -315,11 +314,11 @@ fn process_token_state_span %impure fn Result Stack i32 str impure fn str impure
 //:
 //: [実装/じっそう]:
 //: - `Stack` を new し、ASCII 空白区切り token の byte 範囲を `process_token_span` へ渡します。
-//: - separator 判定は `str_byte_is_ascii_space_at` に閉じ、token 用の trim / slice 文字列は作りません。
+//: - separator 判定は `is_ascii_space_at` に閉じ、token 用の trim / slice 文字列は作りません。
 //: - 最終的なスタック長が 1 であれば結果を表示し、超過時はエラーを出力します。
 //: - `Stack` は関数終了時に正しく `free` します。
 fn eval_line %impure fn str unit \line:
-    let n %i32 string_access::len line;
+    let n %i32 string::len line;
 
     let stack_init %Result Stack i32 Diag stk::new;
     match stack_init:
@@ -335,7 +334,7 @@ fn eval_line %impure fn str unit \line:
                         then:
                             true
                         else:
-                            string_search::str_byte_is_ascii_space_at line i
+                            string::is_ascii_space_at line i
                     if:
                         is_sep
                         then:
@@ -370,7 +369,7 @@ fn eval_line %impure fn str unit \line:
                                     print_stack_count_error sp;
                                     stk::free stack
                 Result::Err msg:
-                    string_access::len msg;
+                    string::len msg;
                     unit
         Result::Err _:
             print_error "out of memory";
@@ -391,7 +390,7 @@ fn main %impure fn void unit \void:
         do:
             print_prompt;
             let input %str read_line;
-            let input_len %i32 string_access::len input;
+            let input_len %i32 string::len input;
 
             if:
                 eq input_len 0

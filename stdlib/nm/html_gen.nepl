@@ -8,7 +8,7 @@
 //: - section stack は最大 heading level 6 の Copy state で管理し、HTML tag は close 時に直接出力します。
 //:
 //: [注意/ちゅうい]:
-//: - `escape_html` は[本文/ほんぶん]と[属性値/ぞくせいち]の[特殊文字/とくしゅもじ]を[文字参照/もじさんしょう]に[変換/へんかん]する。
+//: - `html::escape` は[本文/ほんぶん]と[属性値/ぞくせいち]の[特殊文字/とくしゅもじ]を[文字参照/もじさんしょう]に[変換/へんかん]する。
 //: - URL のスキームや CSS の[内容/ないよう]は[検査/けんさ]しない。
 //:
 //: [計算量/けいさんりょう]:
@@ -49,7 +49,7 @@
 //:
 //: [注意/ちゅうい]:
 //: - heading level 1 から 6 だけを section stack として扱います。より深い heading は parser helper 側で h6 相当に丸めます。
-//: - code fence body は inline 変換せず、`escape_html` だけを通します。
+//: - コードブロックは[各行/かくぎょう]を `html::escape` で[変換/へんかん]し、[改行/かいぎょう]を[保持/ほじ]する。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(n + m)
@@ -95,7 +95,15 @@ pub fn nm_render_source_html %fn str str \src:
                                         scan::is_fence_start t
                                         then:
                                             let info %str str_trim str_slice t 3 len t;
-                                            let mut code_sb %StringBuilder string_builder_new;
+                                            set sb sb_append sb "<pre><code";
+                                            if:
+                                                gt len info 0
+                                                then:
+                                                    set sb sb_append sb " class=\"language-";
+                                                    set sb sb |> html::escape info 0 len info;
+                                                    set sb sb_append sb "\""
+                                                else unit
+                                            set sb sb_append sb ">";
                                             let mut done %bool false;
                                             while and lt pos n not done:
                                                 do:
@@ -107,18 +115,8 @@ pub fn nm_render_source_html %fn str str \src:
                                                         scan::is_fence_start ct
                                                         then set done true
                                                         else:
-                                                            set code_sb sb_append code_sb craw;
-                                                            set code_sb sb_append code_sb "\n"
-                                            set sb sb_append sb "<pre><code";
-                                            if:
-                                                gt len info 0
-                                                then:
-                                                    set sb sb_append sb " class=\"language-";
-                                                    set sb sb_append sb html::escape_html info;
-                                                    set sb sb_append sb "\""
-                                                else unit
-                                            set sb sb_append sb ">";
-                                            set sb sb_append sb html::escape_html sb_build code_sb;
+                                                            set sb sb |> html::escape craw 0 len craw;
+                                                            set sb sb_append sb "\n"
                                             set sb sb_append sb "</code></pre>"
                                         else:
                                             let hlevel %i32 scan::nm_heading_level t;
@@ -184,7 +182,7 @@ pub fn nm_render_source_html %fn str str \src:
 //: fn main %impure fn void i32 \void:
 //:     let d %Document parse_markdown "# T\n\nx\n";
 //:     let h %str render_document d;
-//:     if and str_starts_with h "<section" str_ends_with h "</section>" 0 1
+//:     if and starts_with h "<section" ends_with h "</section>" 0 1
 //: ```
 pub fn render_document %fn Document str \doc:
     nm_render_source_html get doc "source"

@@ -1428,7 +1428,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_side_edge_test_edge_
     let geometry gui_sfnt_simple_glyph_render_stroke_side_edge_projection_geometry edge
     let is_left %bool or eq edge_index 0 or eq edge_index 2 eq edge_index 4
     let source_forward %bool gui_sfnt_simple_glyph_render_stroke_side_edge_projection_is_source_forward edge
-    let direction_ok %bool if is_left then source_forward else not source_forward
+    let direction_ok %bool eq is_left source_forward
     let start_x %f32 gui_sfnt_simple_glyph_render_stroke_side_edge_projection_start_x2 edge
     let start_y %f32 gui_sfnt_simple_glyph_render_stroke_side_edge_projection_start_y2 edge
     let end_x %f32 gui_sfnt_simple_glyph_render_stroke_side_edge_projection_end_x2 edge
@@ -2147,7 +2147,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_line %fn f
         else:
             let above0 %bool gt y0 sample_y
             let above1 %bool gt y1 sample_y
-            let same_side %bool if above0 then above1 else not above1
+            let same_side %bool eq above0 above1
             if same_side:
                 then Result::Ok false
                 else:
@@ -2161,7 +2161,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_line %fn f
 fn gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_toggle_line %fn bool fn f32 fn f32 fn f32 fn f32 fn f32 fn f32 Result bool GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanErrorKind \parity\sample_x\sample_y\x0\y0\x1\y1:
     match gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_line sample_x sample_y x0 y0 x1 y1:
         Result::Err kind: Result::Err kind
-        Result::Ok crosses: Result::Ok if crosses then not parity else parity
+        Result::Ok crosses: Result::Ok ne crosses parity
 
 fn gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_quad_axis %fn i32 fn i32 fn i32 fn f32 fn f32 fn i32 fn i32 f32 \p0\p1\p2\offset0\offset2\index\count:
     let p0_f %f32 gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_i32_f32 p0

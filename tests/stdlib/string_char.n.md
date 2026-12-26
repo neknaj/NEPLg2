@@ -44,7 +44,7 @@ fn main %impure fn void i32 \void:
     let s %str "Aあ💯"
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 8 str_byte_len s
+        |> checks_push assert_eq_i32 8 len s
         |> checks_push assert_eq_i32 3 str_char_count s
         |> checks_push expect_char "char 0" str_char_at_result s 0 'A'
         |> checks_push expect_char "char 1" str_char_at_result s 1 0x3042
@@ -168,7 +168,7 @@ fn main %impure fn void i32 \void:
             check_str_eq "Aあ" out
     let checks:
         checks_new
-        |> checks_push assert_str_eq "Aあ!" text
+        |> checks_push assert_str_eq "char stream" "Aあ!" text
         |> checks_push bytes_check
     let shown checks_print_report checks
     checks_exit_code shown

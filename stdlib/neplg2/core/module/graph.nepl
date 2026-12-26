@@ -31,7 +31,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -181,7 +181,7 @@ fn selfhost_module_graph_import_edge_exact_loop %fn &SelfhostModuleGraph fn str 
             match selfhost_module_graph_edge_at graph idx:
                 Option::Some edge:
                     let same_span %bool and and eq edge.span.file_id span.file_id eq edge.span.start span.start eq edge.span.end span.end
-                    let matches %bool and and string_search::str_eq edge.from from string_search::str_eq edge.to to same_span
+                    let matches %bool and and string::eq edge.from from string::eq edge.to to same_span
                     selfhost_module_graph_import_edge_exact_loop graph from to span add idx 1 if matches add count 1 count if matches some edge found
                 Option::None:
                     SelfhostModuleGraphImportEdgeLookup::Invariant
@@ -203,7 +203,7 @@ pub fn selfhost_module_graph_find_node_loop %fn &SelfhostModuleGraph fn str fn i
             match selfhost_module_graph_node_at graph idx:
                 Option::Some node:
                     if:
-                        string_search::str_eq node.path path
+                        string::eq node.path path
                         then:
                             some idx
                         else:

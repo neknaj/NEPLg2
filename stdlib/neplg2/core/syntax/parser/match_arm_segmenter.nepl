@@ -256,7 +256,7 @@ fn selfhost_match_arm_kind_is_block %fn SelfhostBodySegmentKind bool \kind:
 fn selfhost_match_arm_is_variant_start %fn str fn SelfhostToken bool \source\token:
     match token.kind:
         TokenKind::Ident:
-            not string::str_eq "_" selfhost_token_lexeme source token
+            not string::eq "_" selfhost_token_lexeme source token
         _:
             false
 
@@ -362,7 +362,7 @@ fn selfhost_match_arm_build_loop %impure fn &Vec SelfhostToken impure fn str imp
                                 Option::Some first:
                                     let head_end add head.first_token head.token_count
                                     if:
-                                        not selfhost_match_arm_tokens_fit_source tokens head.first_token head_end string::str_byte_len source head.span.file_id
+                                        not selfhost_match_arm_tokens_fit_source tokens head.first_token head_end string::len source head.span.file_id
                                         then:
                                             v::free items
                                             v::free shared_segments
@@ -451,7 +451,7 @@ pub fn selfhost_match_variant_arm_list_from_intro %impure fn &Vec SelfhostToken 
                 SelfhostSyntaxRange::Range head:
                     let n v::len tokens
                     if:
-                        or or or or lt head.first_token 0 le head.token_count 0 gt head.first_token n gt head.token_count sub n head.first_token or gt head.span.end string::str_byte_len source not source_span_is_valid head.span
+                        or or or or lt head.first_token 0 le head.token_count 0 gt head.first_token n gt head.token_count sub n head.first_token or gt head.span.end string::len source not source_span_is_valid head.span
                         then:
                             Result::Err selfhost_match_arm_error SelfhostMatchArmSegmentErrorKind::InvalidMatchHead head.span
                         else:

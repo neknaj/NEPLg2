@@ -5,7 +5,7 @@
 
 #indent 4
 
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "core/field" as field
 #import "core/math/i32" as *
 #import "core/math/bool" as *
@@ -47,7 +47,7 @@ struct StringByteIndex:
 //:     if and ok0 and ok1 rejected 0 1
 //: ```
 pub fn checked_string_byte_index %fn str fn i32 Option StringByteIndex \s\idx:
-    let n %i32 string_access::len s
+    let n %i32 string::len s
     if:
         lt idx 0
         then:
@@ -89,7 +89,7 @@ pub fn string_byte_at_checked %fn StringByteIndex i32 \index:
 //:             1
 //: ```
 pub fn checked_string_byte_at %fn str fn i32 Option i32 \s\idx:
-    string_access::byte_at s idx
+    string::byte_at s idx
 
 //: [範囲外/はんいがい]の[場合/ばあい]に[限/かぎ]り、バイトの[値域/ちいき]に[含/ふく]まれない -1 を[返/かえ]す。
 //:

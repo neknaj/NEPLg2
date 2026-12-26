@@ -1392,7 +1392,7 @@ fn main %impure fn void i32 \void:
     string_byte_at_checked idx
 ```
 
-## alloc/string/access は unchecked byte reader を公開しない
+## core/str は unchecked byte reader を公開しない
 
 neplg2:test[compile_fail]
 diag_code: resolve.identifier.undefined
@@ -1401,7 +1401,7 @@ diag_code: resolve.identifier.undefined
 #indent 4
 #target std
 
-#import "alloc/string/access" as *
+#import "core/str" as *
 
 fn main %impure fn void i32 \void:
     string_byte_at_unchecked "abc" 99

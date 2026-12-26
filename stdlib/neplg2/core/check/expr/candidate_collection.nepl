@@ -27,7 +27,7 @@
 //: - b は binding 数、s は callable signature 数です。
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -265,7 +265,7 @@ fn selfhost_callable_candidates_collect_scope_loop %impure fn str impure fn &Sel
         else:
             match selfhost_name_scope_get scope selfhost_def_id_new idx:
                 Option::Some binding:
-                    match and string_search::str_eq binding.name name selfhost_def_kind_eq binding.kind SelfhostDefKind::Function:
+                    match and string::eq binding.name name selfhost_def_kind_eq binding.kind SelfhostDefKind::Function:
                         true:
                             match selfhost_callable_candidates_push_binding out binding signatures:
                                 Result::Ok next_out:

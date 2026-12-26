@@ -78,7 +78,7 @@ pub fn json_number %fn i32 JsonValue \n:
 //: - enum constructor に文字列を渡します。
 //:
 //: [注意/ちゅうい]:
-//: - UTF-8 の妥当性は `str` の作成経路に依存します。serialize 時は `json_escape` を通します。
+//: - UTF-8 の妥当性は `str` の作成経路に依存します。serialize 時は `escape` を通します。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1) です。
@@ -116,7 +116,7 @@ pub fn json_array_new %fn void Result JsonArray StdErrorKind \void:
 //: - ならし O(1)、再確保時 O(n)
 pub fn json_array_push %fn JsonArray fn JsonValue Result JsonArray StdErrorKind \arr\value:
     let body %str get arr "items"
-    let sep %str if str_eq body "" "" ","
+    let sep %str if eq body "" "" ","
     let body_sep %str concat body sep
     let value_text %str json_serialize value
     Result::Ok JsonArray concat body_sep value_text
@@ -175,7 +175,7 @@ pub fn json_object_new %fn void Result JsonObject StdErrorKind \void:
 //: - key/value を JSON member fragment にして object builder の末尾へ追加します。
 //:
 //: [実装/じっそう]:
-//: - key は `json_quote_string`、value は `json_serialize` を通してから body に連結します。
+//: - key は `quote`、value は `json_serialize` を通してから body に連結します。
 //:
 //: [注意/ちゅうい]:
 //: - 出力時の member 順序は push した順序です。
@@ -185,9 +185,9 @@ pub fn json_object_new %fn void Result JsonObject StdErrorKind \void:
 //: - ならし O(1)、再確保時 O(n)
 pub fn json_object_push %fn JsonObject fn str fn JsonValue Result JsonObject StdErrorKind \obj\key\value:
     let body %str get obj "members"
-    let sep %str if str_eq body "" "" ","
+    let sep %str if eq body "" "" ","
     let body_sep %str concat body sep
-    let key_text %str json_quote_string key
+    let key_text key |> quote
     let key_colon %str concat key_text ":"
     let value_text %str json_serialize value
     let member_text %str concat key_colon value_text

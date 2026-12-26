@@ -131,7 +131,7 @@ fn main %impure fn void i32 \void:
             false
     let str_ok %bool match cstr_to_str_bounded_result p 4:
         Result::Ok s:
-            str_eq s "nep"
+            eq s "nep"
         Result::Err _:
             false
     let missing_ok %bool match cstr_len_bounded_result no_nul 3:

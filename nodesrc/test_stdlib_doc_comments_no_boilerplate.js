@@ -47,10 +47,10 @@ assert.match(fieldDocs[2], /\/\/: diag_code: type\.assignment\.mismatch/);
 
 const requiredTopics = {
     'stdlib/nm/html_gen.nepl': [
-        /escape_html/,
+        /html::escape/,
         /URL.*CSS/,
         /`Vec Node`/,
-        /code fence.*escape_html/i,
+        /コードブロック.*html::escape/,
     ],
     'stdlib/core/rand/xorshift32.nepl': [
         /seed 0.*固定点/,

@@ -1,20 +1,12 @@
-//: eq: [等値比較/とうちひかく] capability を[標準化/ひょうじゅんか]する trait [群/ぐん]
-//:
-//: [目的/もくてき]:
-//: - [値/あたい]どうしが[等/ひと]しいかを[判定/はんてい]する `Eq` trait を stdlib [側/がわ]に[置/お]きます。
-//: - `core/math` にある[具体的/ぐたいてき]な `eq` overload を、trait [経由/けいゆ]で[共通的/きょうつうてき]に[使/つか]えるようにします。
-//:
-//: [注意/ちゅうい]:
-//: - ここでいう `Eq` は「[等値/とうち]かどうか」を[返/かえ]す capability です。
-//: - [近似比較/きんじひかく]や[順序比較/じゅんじょひかく]は[別/べつ]の trait / helper で[扱/あつか]います。
-//:
-//: [計算量/けいさんりょう]:
-//: - 各 impl に[依存/いぞん]します。ここで[提供/ていきょう]する[基本型/きほんがた] impl は O(1) です。
+//: # Eq
+//: [型/かた]ごとの[等値/とうち][比較/ひかく]を `Eq::eq` で[呼/よ]び[出/だ]す。
+//: [整数/せいすう]と[浮動小数点数/ふどうしょうすうてんすう]は `core/math` の[比較/ひかく]を[使/つか]う。NaN は[自身/じしん]とも[等/ひと]しくない。
+//: `str` は `core/str` で UTF-8 のバイト[列/れつ]を[比較/ひかく]する。[計算量/けいさんりょう]は[文字列/もじれつ]の[長/なが]さに[比例/ひれい]し、[追加/ついか][領域/りょういき]は O(1) である。
 
 #indent 4
 
 #import "core/math" as *
-#import "alloc/string" as *
+#import "core/str" as text
 
 //: Eq: [等値比較/とうちひかく] capability
 //:
@@ -69,7 +61,7 @@ pub fn ne_by_trait <.T: Eq> %fn .T fn .T bool \a\b:
 
 impl Eq for bool:
     fn eq %fn bool fn bool bool \a\b:
-        if a then b else not b
+        eq a b
 
 impl Eq for i32:
     fn eq %fn i32 fn i32 bool \a\b:
@@ -93,4 +85,4 @@ impl Eq for f64:
 
 impl Eq for str:
     fn eq %fn str fn str bool \a\b:
-        str_eq a b
+        text::eq a b

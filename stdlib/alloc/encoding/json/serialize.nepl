@@ -77,7 +77,7 @@ pub fn json_serialize %fn JsonValue str \v:
         JsonValue::Number n:
             int_format::from_i32 n
         JsonValue::String s:
-            json_quote_string s
+            s |> quote
         JsonValue::Array a:
             json_serialize_array a
         JsonValue::Object o:
@@ -97,7 +97,7 @@ pub fn json_serialize %fn JsonValue str \v:
 //: fn main %impure fn void i32 \void:
 //:     let obj0 %JsonObject unwrap_ok json_object_new
 //:     let obj1 %JsonObject unwrap_ok json_object_push obj0 "n" json_number 4
-//:     let checks checks_push checks_new assert_str_eq "{\"n\":4}" json_serialize json_object obj1
+//:     let checks checks_push checks_new assert_str_eq "object" "{\"n\":4}" json_serialize json_object obj1
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```

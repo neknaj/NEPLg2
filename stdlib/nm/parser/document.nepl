@@ -31,7 +31,7 @@
 #import "alloc/string" as *
 #import "alloc/string/scanner" as scanner
 #import "core/math" as *
-#import "../json_escape" as json
+#import "alloc/encoding/json/escape" as json
 #import "./json_inline" as json_inline
 #import "./json_section" as *
 #import "./scanner" as scan
@@ -83,7 +83,7 @@ impl Copy for Document:
 //: fn main %impure fn void i32 \void:
 //:     let d %Document parse_markdown "# T\n\nx\n";
 //:     let j %str document_to_json d;
-//:     if and str_starts_with j "{\"t\":\"doc\"" gt len j 0 0 1
+//:     if and starts_with j "{\"t\":\"doc\"" gt len j 0 0 1
 //: ```
 pub fn parse_markdown %fn str Document \input:
     Document input
@@ -112,7 +112,7 @@ pub fn parse_markdown %fn str Document \input:
 //: fn main %impure fn void i32 \void:
 //:     let d %Document parse_markdown "plain\n";
 //:     let j %str document_to_json d;
-//:     if str_starts_with j "{\"t\":\"doc\"" 0 1
+//:     if starts_with j "{\"t\":\"doc\"" 0 1
 //: ```
 pub fn document_to_json %fn Document str \doc:
     let src %str get doc "source";
@@ -160,7 +160,11 @@ pub fn document_to_json %fn Document str \doc:
                                         scan::is_fence_start t
                                         then:
                                             let info %str str_trim str_slice t 3 len t;
-                                            let mut code_sb %StringBuilder string_builder_new;
+                                            if nm_json_section_needs_comma sections then set sb sb_append sb "," else unit
+                                            set sections nm_json_section_mark_current_has sections;
+                                            set sb sb_append sb "{\"t\":\"code\",\"info\":\"";
+                                            set sb sb |> json::escape info 0 len info;
+                                            set sb sb_append sb "\",\"code\":\"";
                                             let mut done %bool false;
                                             while and lt pos n not done:
                                                 do:
@@ -172,14 +176,8 @@ pub fn document_to_json %fn Document str \doc:
                                                         scan::is_fence_start ct
                                                         then set done true
                                                         else:
-                                                            set code_sb sb_append code_sb craw;
-                                                            set code_sb sb_append code_sb "\n"
-                                            if nm_json_section_needs_comma sections then set sb sb_append sb "," else unit
-                                            set sections nm_json_section_mark_current_has sections;
-                                            set sb sb_append sb "{\"t\":\"code\",\"info\":\"";
-                                            set sb json::json_escape_into sb info;
-                                            set sb sb_append sb "\",\"code\":\"";
-                                            set sb json::json_escape_builder_into sb code_sb;
+                                                            set sb sb |> json::escape craw 0 len craw;
+                                                            set sb sb_append sb "\\n"
                                             set sb sb_append sb "\"}"
                                         else:
                                             let hlevel %i32 scan::nm_heading_level t;

@@ -10,7 +10,7 @@ assert.match(facade, /pub #import "\.\/name_resolver\/qualified_enum_import" as 
 assert.match(source, /pub struct SelfhostQualifiedEnumImportTable:[\s\S]*target %SelfhostQualifiedEnumAliasTarget[\s\S]*target_ast %SelfhostModuleAst[\s\S]*target_scope %SelfhostNameScope/);
 assert.match(source, /pub struct SelfhostQualifiedEnumDefinitionOrigin:[\s\S]*module_node_index %i32[\s\S]*module_file_id %i32[\s\S]*definition_id %SelfhostDefId[\s\S]*name_span %SelfhostSourceSpan/);
 assert.match(source, /selfhost_scan_module_imports_with_file_id/);
-assert.match(source, /selfhost_qualified_edge_count[\s\S]*string_search::str_eq edge\.from from[\s\S]*string_search::str_eq edge\.to to[\s\S]*selfhost_qualified_span_eq edge\.span directive_span/);
+assert.match(source, /selfhost_qualified_edge_count[\s\S]*string::eq edge\.from from[\s\S]*string::eq edge\.to to[\s\S]*selfhost_qualified_span_eq edge\.span directive_span/);
 assert.match(source, /selfhost_qualified_graph_node_count/);
 assert.match(source, /selfhost_qualified_vfs_file_count/);
 assert.match(source, /record\.is_wildcard[\s\S]*AliasWildcard[\s\S]*selfhost_qualified_alias_name_count[\s\S]*AliasDuplicate/);

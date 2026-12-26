@@ -200,12 +200,12 @@ fn selfhost_literal_string_decode_new %fn char fn i32 SelfhostLiteralStringDecod
 //: - 固定文字列との比較だけなので、lexeme 長 n に対して O(n) です。
 fn selfhost_literal_argument_bool_from_lexeme %fn str fn SelfhostSourceSpan Result bool SelfhostLiteralArgumentError \lexeme\span:
     if:
-        string::str_eq lexeme "true"
+        string::eq lexeme "true"
         then:
             Result::Ok true
         else:
             if:
-                string::str_eq lexeme "false"
+                string::eq lexeme "false"
                 then:
                     Result::Ok false
                 else:

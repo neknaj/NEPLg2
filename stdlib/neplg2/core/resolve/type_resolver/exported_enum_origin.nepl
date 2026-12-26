@@ -129,8 +129,7 @@
 //:                                                                                     if and and and closure_ok identity_ok members_ok foreign_ok 0 1
 //: ```
 
-#import "alloc/string/search" as string_search
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/math" as *
@@ -205,12 +204,12 @@ pub fn selfhost_exported_enum_origin_context_free %impure fn SelfhostExportedEnu
 
 fn selfhost_exported_enum_entry_count_loop %fn &SelfhostPublicExportTable fn i32 fn str fn i32 fn i32 i32 \table\owner\name\idx\count:
     if ge idx selfhost_public_export_table_count table count match selfhost_public_export_table_get table idx:
-        Option::Some entry: selfhost_exported_enum_entry_count_loop table owner name add idx 1 if and eq entry.owner_module_node_index owner string_search::str_eq entry.visible_name name add count 1 count
+        Option::Some entry: selfhost_exported_enum_entry_count_loop table owner name add idx 1 if and eq entry.owner_module_node_index owner string::eq entry.visible_name name add count 1 count
         Option::None: count
 
 fn selfhost_exported_enum_vfs_count_loop %fn &SelfhostVirtualFileSystem fn str fn i32 fn i32 i32 \vfs\path\idx\count:
     if ge idx selfhost_vfs_len vfs count match selfhost_vfs_get vfs idx:
-        Option::Some file: selfhost_exported_enum_vfs_count_loop vfs path add idx 1 if string_search::str_eq file.path path add count 1 count
+        Option::Some file: selfhost_exported_enum_vfs_count_loop vfs path add idx 1 if string::eq file.path path add count 1 count
         Option::None: count
 
 fn selfhost_exported_enum_span_eq %fn SelfhostSourceSpan fn SelfhostSourceSpan bool \a\b:
@@ -218,18 +217,18 @@ fn selfhost_exported_enum_span_eq %fn SelfhostSourceSpan fn SelfhostSourceSpan b
 
 fn selfhost_exported_enum_utf8_boundary %fn str fn i32 bool \source\idx:
     if:
-        or lt idx 0 gt idx string_access::str_byte_len source
+        or lt idx 0 gt idx string::len source
         then: false
         else if:
-            eq idx string_access::str_byte_len source
+            eq idx string::len source
             then: true
             else:
-                match string_access::byte_at source idx:
+                match string::byte_at source idx:
                     Option::Some byte: or lt byte 128 ge byte 192
                     Option::None: false
 
 fn selfhost_exported_enum_span_in_source %fn str fn i32 fn SelfhostSourceSpan bool \source\file_id\span:
-    and and and and and source_span_is_valid span eq span.file_id file_id lt span.start span.end le span.end string_access::str_byte_len source selfhost_exported_enum_utf8_boundary source span.start selfhost_exported_enum_utf8_boundary source span.end
+    and and and and and source_span_is_valid span eq span.file_id file_id lt span.start span.end le span.end string::len source selfhost_exported_enum_utf8_boundary source span.start selfhost_exported_enum_utf8_boundary source span.end
 
 fn selfhost_exported_enum_definition_count_loop %fn &SelfhostResolvedEnumSession fn SelfhostSourceSpan fn str fn i32 fn i32 i32 \session\span\name\idx\count:
     if:
@@ -353,7 +352,7 @@ fn selfhost_exported_enum_origin_entry_result %impure fn &SelfhostModuleGraph im
                                                                 then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginalNameSpanInvalid
                                                                 else:
                                                                     if:
-                                                                        not string_search::str_eq string_slice::str_slice file.source entry.original_name_span.start entry.original_name_span.end entry.original_name
+                                                                        not string::eq string_slice::str_slice file.source entry.original_name_span.start entry.original_name_span.end entry.original_name
                                                                         then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginalNameMismatch
                                                                         else: selfhost_exported_enum_origin_parse owner arena constructors entry file actual_type
 

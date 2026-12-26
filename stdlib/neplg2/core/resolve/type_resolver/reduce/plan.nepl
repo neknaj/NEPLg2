@@ -21,7 +21,7 @@
 //: - constructor-aware plan 作成は `O(m * c)`、type parameter-aware plan 作成は `O(m * (c + p))` です。`c` は constructor 数、`p` は type parameter 数です。
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/math" as *
@@ -77,52 +77,52 @@ fn selfhost_type_reduce_dispatch_kind %fn SelfhostTypePrefixItemKind SelfhostTyp
 //: - 現在の固定 primitive 名数に対して `O(1)` です。
 fn selfhost_type_reduce_primitive_from_lexeme %fn str Option SelfhostPrimitiveTypeKind \name:
     if:
-        string_search::str_eq name "unit"
+        string::eq name "unit"
         then:
             some SelfhostPrimitiveTypeKind::Unit
         else:
             if:
-                string_search::str_eq name "bool"
+                string::eq name "bool"
                 then:
                     some SelfhostPrimitiveTypeKind::Bool
                 else:
                     if:
-                        string_search::str_eq name "i32"
+                        string::eq name "i32"
                         then:
                             some SelfhostPrimitiveTypeKind::I32
                         else:
                             if:
-                                string_search::str_eq name "i64"
+                                string::eq name "i64"
                                 then:
                                     some SelfhostPrimitiveTypeKind::I64
                                 else:
                                     if:
-                                        string_search::str_eq name "u8"
+                                        string::eq name "u8"
                                         then:
                                             some SelfhostPrimitiveTypeKind::U8
                                         else:
                                             if:
-                                                string_search::str_eq name "char"
+                                                string::eq name "char"
                                                 then:
                                                     some SelfhostPrimitiveTypeKind::Char
                                                 else:
                                                     if:
-                                                        string_search::str_eq name "str"
+                                                        string::eq name "str"
                                                         then:
                                                             some SelfhostPrimitiveTypeKind::Str
                                                         else:
                                                             if:
-                                                                string_search::str_eq name "f32"
+                                                                string::eq name "f32"
                                                                 then:
                                                                     some SelfhostPrimitiveTypeKind::F32
                                                                 else:
                                                                     if:
-                                                                        string_search::str_eq name "f64"
+                                                                        string::eq name "f64"
                                                                         then:
                                                                             some SelfhostPrimitiveTypeKind::F64
                                                                         else:
                                                                             if:
-                                                                                string_search::str_eq name "never"
+                                                                                string::eq name "never"
                                                                                 then:
                                                                                     some SelfhostPrimitiveTypeKind::Never
                                                                                 else:

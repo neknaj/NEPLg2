@@ -132,7 +132,7 @@ assert.match(
 );
 assert.doesNotMatch(
     memoCall,
-    /string_search::str_eq[\s\S]*memo_call|candidate\.name[\s\S]*memo_call/,
+    /string::eq[\s\S]*memo_call|candidate\.name[\s\S]*memo_call/,
     "memo_call primitive detection must not be a name allowlist",
 );
 assert.match(
@@ -142,7 +142,7 @@ assert.match(
 );
 assert.doesNotMatch(
     compilerKnown,
-    /candidate\.name|string_search::str_eq[\s\S]*memo_call/,
+    /candidate\.name|string::eq[\s\S]*memo_call/,
     "compiler-known registry must not perform candidate-name primitive acceptance",
 );
 assert.match(

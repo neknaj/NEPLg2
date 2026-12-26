@@ -44,7 +44,7 @@ assert.match(documentCode, /pub\s+fn\s+parse_markdown\s+<\(str\)->Document>/, `$
 assert.match(documentCode, /pub\s+fn\s+document_to_json\s+<\(Document\)->str>/, `${documentPath} must own document_to_json`);
 
 for (const importLine of [
-    '#import "../json_escape" as json',
+    '#import "alloc/encoding/json/escape" as json',
     '#import "./json_inline" as json_inline',
     '#import "./json_section" as *',
     '#import "./scanner" as scan',

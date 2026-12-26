@@ -1,0 +1,236 @@
+//: # core/str
+//: UTF-8 [文字列/もじれつ]の[参照/さんしょう]、[比較/ひかく]、[検索/けんさく]を[行/おこな]う。[長/なが]さと[位置/いち]の[単位/たんい]はバイトである。
+//: [部分/ぶぶん][文字列/もじれつ]を[複製/ふくせい]せず、[各/かく][関数/かんすう]の[追加/ついか][領域/りょういき]は O(1) である。
+
+#indent 4
+#import "core/mem/raw" as raw
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+
+//: ## address
+//: `str` の[先頭/せんとう]にある[長/なが]さの[格納位置/かくのういち]を[取得/しゅとく]する。アドレスはこのモジュールの[内部/ないぶ]だけで[使/つか]う。
+fn address %fn str i32 \s:
+    #intrinsic "str_addr" <> (s)
+
+//: ## len
+//: UTF-8 のバイト[数/すう]を[返/かえ]す。[先頭/せんとう]の 4 バイトから[長/なが]さを[読/よ]むため、[計算量/けいさんりょう]は O(1) である。`len "あ"` は 3 となる。
+pub fn len %fn str i32 \s:
+    raw::load_i32 address s
+
+//: ## byte_at
+//: [先頭/せんとう]から `index` バイト[目/め]の[値/あたい]を 0 から 255 までの `i32` で[返/かえ]す。[先頭/せんとう]の[位置/いち]は 0 である。
+//: [位置/いち]が[負/ふ]の[場合/ばあい]と `len s` [以上/いじょう]の[場合/ばあい]はメモリ[本体/ほんたい]を[読/よ]まずに `None` を[返/かえ]す。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let ok0 %bool match byte_at "AZ" 0:
+//:         Option::Some b:
+//:             eq b 'A'
+//:         Option::None:
+//:             false
+//:     let ok1 %bool match byte_at "AZ" 1:
+//:         Option::Some b:
+//:             eq b 'Z'
+//:         Option::None:
+//:             false
+//:     let missing %Option i32 byte_at "AZ" 2
+//:     if and ok0 and ok1 is_none missing 0 1
+//: ```
+pub fn byte_at %fn str fn i32 Option i32 \s\index:
+    if or lt index 0 ge index len s:
+        then:
+            none
+        else:
+            some raw::load_u8 add add address s 4 index
+
+//: ## starts_with_at
+//: `s` の `start` バイト[目/め]から `prefix` が[始/はじ]まるかを[判定/はんてい]する。[残/のこ]りの[長/なが]さを[確認/かくにん]し、[異/こと]なるバイトに[達/たっ]した[時点/じてん]で[比較/ひかく]を[終/お]える。
+//: `start` の[範囲/はんい]は 0 から `len s` までである。[空文字列/からもじれつ]は[末尾/まつび]でも[一致/いっち]する。[比較/ひかく]するバイト[数/すう]は[最大/さいだい]で `len prefix` となる。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"str_starts_with_at_doc\" count=6 failed=0\nassertion index=0 status=ok kind=bool label=\"prefix at 0\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"prefix at 1\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"empty at end\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"negative start rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"overrun rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=5 status=ok kind=bool label=\"beyond end rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %impure fn void i32 \void:
+//:     let report:
+//:         test_report_new "str_starts_with_at_doc"
+//:         |> test_report_push assert "prefix at 0" starts_with_at "abc" 0 "ab"
+//:         |> test_report_push assert "prefix at 1" starts_with_at "abc" 1 "bc"
+//:         |> test_report_push assert "empty at end" starts_with_at "abc" 3 ""
+//:         |> test_report_push assert "negative start rejected" not starts_with_at "abc" -1 "a"
+//:         |> test_report_push assert "overrun rejected" not starts_with_at "abc" 2 "bc"
+//:         |> test_report_push assert "beyond end rejected" not starts_with_at "abc" 4 ""
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn starts_with_at %fn str fn i32 fn str bool \s\start\prefix:
+    let n len s
+    if or lt start 0 gt start n:
+        then:
+            false
+        else:
+            let size len prefix
+            let mut equal le size sub n start
+            let left add add address s 4 start
+            let right add address prefix 4
+            let mut i 0
+            while and equal lt i size:
+                do:
+                    set equal eq raw::load_u8 add left i raw::load_u8 add right i
+                    set i add i 1
+            equal
+
+//: ## starts_with
+//: [先頭/せんとう]の `len prefix` バイトを `prefix` と[比較/ひかく]する。[最悪/さいあく][計算量/けいさんりょう]は O(`len prefix`) である。
+pub fn starts_with %fn str fn str bool \s\prefix:
+    s |> starts_with_at 0 prefix
+
+//: ## ends_with
+//: [末尾/まつび]の `len suffix` バイトを `suffix` と[比較/ひかく]する。[最悪/さいあく][計算量/けいさんりょう]は O(`len suffix`) である。
+pub fn ends_with %fn str fn str bool \s\suffix:
+    let start sub len s len suffix
+    s |> starts_with_at start suffix
+
+//: ## eq
+//: [長/なが]さが[等/ひと]しい[場合/ばあい]に[先頭/せんとう]からバイト[列/れつ]を[比較/ひかく]する。Unicode の[正規化/せいきか]は[行/おこな]わない。
+//: [最悪/さいあく][計算量/けいさんりょう]は O(`len a`)、[追加/ついか][領域/りょういき]は O(1) である。
+pub fn eq %fn str fn str bool \a\b:
+    if eq len a len b then starts_with a b else false
+
+//: ## ne
+//: UTF-8 のバイト[列/れつ]が[異/こと]なるかを[判定/はんてい]する。`eq` と[同/おな]じく Unicode の[正規化/せいきか]は[行/おこな]わない。
+//: [長/なが]さが[異/こと]なる[場合/ばあい]は O(1)、[最悪/さいあく][計算量/けいさんりょう]は O(`len a`) である。
+pub fn ne %fn str fn str bool \a\b:
+    not eq a b
+
+//: ## range_eq
+//: [半開区間/はんかいくかん] `[start, end)` のバイト[列/れつ]と `pat` が[等/ひと]しいかを[調/しら]べる。[区間/くかん]が[範囲外/はんいがい]または[逆順/ぎゃくじゅん]なら `false` を[返/かえ]す。
+//: [範囲/はんい]を[確認/かくにん]してから[長/なが]さを[計算/けいさん]するため、[添字/そえじ]の[差/さ]は `i32` に[収/おさ]まる。[最悪/さいあく][計算量/けいさんりょう]は O(`len pat`) である。
+pub fn range_eq %fn str fn i32 fn i32 fn str bool \s\start\end\pat:
+    if or lt start 0 or lt end start gt end len s:
+        then:
+            false
+        else:
+            if eq sub end start len pat then starts_with_at s start pat else false
+
+//: ## find
+//: `pat` が[最初/さいしょ]に[出現/しゅつげん]するバイト[位置/いち]を `Some` で[返/かえ]す。[空文字列/からもじれつ]なら `Some 0`、[一致/いっち]しなければ `None` を[返/かえ]す。
+//: [開始/かいし][位置/いち]を 1 バイトずつ[進/すす]める。[最悪/さいあく][計算量/けいさんりょう]は `n = len s`、`m = len pat` として O(nm + 1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"string_find_doc\" count=6 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"empty pattern\" expected=\"0\" actual=\"0\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"prefix\" expected=\"0\" actual=\"0\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"middle\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=3 status=ok kind=eq_i32 label=\"suffix\" expected=\"1\" actual=\"1\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"missing pattern\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=5 status=ok kind=bool label=\"longer pattern\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/str" as *
+//:| #import "core/option" as *
+//:| #import "std/test" as *
+//:| #import "alloc/string/integer" as *
+//: fn expect_find_some %impure fn str impure fn Option i32 impure fn i32 TestAssertion \label\got\expected:
+//:     match got:
+//:         Option::Some actual:
+//:             assert_eq_i32 label expected actual
+//:         Option::None:
+//:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected "None" "expected Some index"
+//:
+//: fn main %impure fn void i32 \void:
+//:     let missing %Option i32 find "abc" "z"
+//:     let longer %Option i32 find "ab" "abc"
+//:     let report:
+//:         test_report_new "string_find_doc"
+//:         |> test_report_push expect_find_some "empty pattern" find "abc" "" 0
+//:         |> test_report_push expect_find_some "prefix" find "abc" "ab" 0
+//:         |> test_report_push expect_find_some "middle" find "abcabc" "ca" 2
+//:         |> test_report_push expect_find_some "suffix" find "abc" "bc" 1
+//:         |> test_report_push assert "missing pattern" is_none missing
+//:         |> test_report_push assert "longer pattern" is_none longer
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn find %fn str fn str Option i32 \s\pat:
+    let last sub len s len pat
+    let mut i 0
+    let mut searching true
+    while and searching le i last:
+        do:
+            if starts_with_at s i pat:
+                then:
+                    set searching false
+                else:
+                    set i add i 1
+    if searching then none else some i
+
+//: ## is_char_boundary
+//: `idx` が Unicode スカラー[値/ち]の[境界/きょうかい]を[指/さ]すかを[判定/はんてい]する。[先頭/せんとう]と[末尾/まつび]を[含/ふく]み、[範囲外/はんいがい]の[位置/いち]を[除/のぞ]く。
+//: UTF-8 の[継続/けいぞく]バイト `0x80` から `0xBF` を[除外/じょがい]する。[計算量/けいさんりょう]は O(1) である。
+pub fn is_char_boundary %fn str fn i32 bool \s\idx:
+    if or eq idx 0 eq idx len s:
+        then:
+            true
+        else:
+            match byte_at s idx:
+                Option::Some b:
+                    or lt b 128 ge b 192
+                Option::None:
+                    false
+
+//: ## is_ascii_space
+//: SP、HT、LF、CR のいずれかに[一致/いっち]するかを O(1) で[判定/はんてい]する。`trim` と[同/おな]じ 4 [種類/しゅるい]だけを[空白/くうはく]とする。
+pub fn is_ascii_space %fn i32 bool \byte:
+    match byte:
+        ' ':
+            true
+        '\t':
+            true
+        '\n':
+            true
+        '\r':
+            true
+        _:
+            false
+
+//: ## is_ascii_space_at
+//: `idx` のバイトを `is_ascii_space` で[判定/はんてい]する。[範囲外/はんいがい]なら `false` を[返/かえ]す。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"str_byte_is_ascii_space_at_doc\" count=7 failed=0\nassertion index=0 status=ok kind=bool label=\"space in range\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"tab in range\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"lf in range\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"cr in range\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"non-space byte rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=5 status=ok kind=bool label=\"negative index rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=6 status=ok kind=bool label=\"end index rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %impure fn void i32 \void:
+//:     let s " \t\n\rx"
+//:     let report:
+//:         test_report_new "str_byte_is_ascii_space_at_doc"
+//:         |> test_report_push assert "space in range" is_ascii_space_at s 0
+//:         |> test_report_push assert "tab in range" is_ascii_space_at s 1
+//:         |> test_report_push assert "lf in range" is_ascii_space_at s 2
+//:         |> test_report_push assert "cr in range" is_ascii_space_at s 3
+//:         |> test_report_push assert "non-space byte rejected" not is_ascii_space_at s 4
+//:         |> test_report_push assert "negative index rejected" not is_ascii_space_at s -1
+//:         |> test_report_push assert "end index rejected" not is_ascii_space_at s 5
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn is_ascii_space_at %fn str fn i32 bool \s\idx:
+    match byte_at s idx:
+        Option::Some byte:
+            is_ascii_space byte
+        Option::None:
+            false

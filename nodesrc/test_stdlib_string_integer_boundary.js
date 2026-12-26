@@ -47,7 +47,7 @@ for (const importPath of [
 }
 
 for (const importPath of [
-    'alloc/string/access',
+    'core/str',
 ]) {
     assert.match(parseSrc, new RegExp(`#import "${importPath}" as \\*`), `string/integer/parse must import ${importPath} directly`);
 }

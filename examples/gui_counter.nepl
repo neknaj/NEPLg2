@@ -134,7 +134,7 @@ fn counter_has_once_flag_loop %impure fn i32 impure fn i32 bool \idx\count:
             match cliarg_get idx:
                 Option::Some arg:
                     if:
-                        str_eq arg "--once"
+                        eq arg "--once"
                         then:
                             true
                         else:

@@ -24,7 +24,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
-//:| #import "alloc/string/search" as string_search
+//:| #import "core/str" as string
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //:| #import "neplg2/core/infra/span" as *
@@ -34,7 +34,7 @@
 //:     match selfhost_module_path_resolve_import &map "user/app/main.nepl" source_span_empty_unchecked 0 0 "core/result":
 //:         Result::Ok resolved:
 //:             if:
-//:                 and selfhost_resolved_module_path_is_stdlib resolved string_search::str_eq resolved.path "stdlib/core/result.nepl"
+//:                 and selfhost_resolved_module_path_is_stdlib resolved string::eq resolved.path "stdlib/core/result.nepl"
 //:                 then:
 //:                     0
 //:                 else:
@@ -43,9 +43,8 @@
 //:             1
 //: ```
 
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "alloc/string/byte_index" as string_byte_index
-#import "alloc/string/search" as string_search
 #import "alloc/string/slice" as string_slice
 #import "alloc/string/concat" as string_concat
 #import "core/field" as field
@@ -173,12 +172,12 @@ pub fn selfhost_module_path_escape_diag %fn SelfhostSourceSpan fn str SelfhostDi
 //: selfhost_module_path_join: root と path segment を `/` で[結合/けつごう]する
 pub fn selfhost_module_path_join %impure fn SelfhostSourceSpan impure fn str impure fn str Result str SelfhostDiagnostic \span\left\right:
     if:
-        eq string_access::len left 0
+        eq string::len left 0
         then:
             Result::Ok right
         else:
             if:
-                string_search::str_ends_with left "/"
+                string::ends_with left "/"
                 then:
                     match string_concat::concat_result left right:
                         Result::Ok out:
@@ -199,7 +198,7 @@ pub fn selfhost_module_path_join %impure fn SelfhostSourceSpan impure fn str imp
 //: selfhost_module_path_ensure_extension: `.nepl` 拡張子を[補/おぎな]う
 pub fn selfhost_module_path_ensure_extension %impure fn SelfhostSourceSpan impure fn str Result str SelfhostDiagnostic \span\path:
     if:
-        string_search::str_ends_with path ".nepl"
+        string::ends_with path ".nepl"
         then:
             Result::Ok path
         else:
@@ -227,7 +226,7 @@ pub fn selfhost_module_path_last_slash_loop %fn str fn i32 fn i32 fn i32 i32 \pa
 
 //: selfhost_module_path_parent_dir: logical path の親 directory を[返/かえ]す
 pub fn selfhost_module_path_parent_dir %fn str str \path:
-    let n %i32 string_access::len path
+    let n %i32 string::len path
     let last %i32 selfhost_module_path_last_slash_loop path n 0 -1
     if:
         lt last 0
@@ -239,16 +238,16 @@ pub fn selfhost_module_path_parent_dir %fn str str \path:
 //: selfhost_module_path_in_root: path が root prefix 配下か[返/かえ]す
 pub fn selfhost_module_path_in_root %fn str fn str bool \path\root:
     if:
-        eq string_access::len root 0
+        eq string::len root 0
         then:
             false
         else:
             if:
-                string_search::str_eq path root
+                string::eq path root
                 then:
                     true
                 else:
-                    string_search::str_starts_with path string_concat::concat root "/"
+                    string::starts_with path string_concat::concat root "/"
 
 //: selfhost_module_path_kind_for_current: current module path から root 分類を[決/き]める
 pub fn selfhost_module_path_kind_for_current %fn &SelfhostModulePathMap fn str SelfhostModulePathKind \map\current_path:
@@ -270,21 +269,21 @@ pub fn selfhost_module_path_root_for_kind %fn &SelfhostModulePathMap fn Selfhost
 //: selfhost_module_path_cannot_pop: `..` で root を越えるか[判定/はんてい]する
 pub fn selfhost_module_path_cannot_pop %fn str fn str bool \root\base_dir:
     if:
-        eq string_access::len base_dir 0
+        eq string::len base_dir 0
         then:
             true
         else:
             if:
-                eq string_access::len root 0
+                eq string::len root 0
                 then:
                     false
                 else:
-                    string_search::str_eq base_dir root
+                    string::eq base_dir root
 
 //: selfhost_module_path_finish: path に拡張子を付け、resolved value にする
 pub fn selfhost_module_path_finish %impure fn SelfhostSourceSpan impure fn SelfhostModulePathKind impure fn str Result SelfhostResolvedModulePath SelfhostDiagnostic \span\kind\path:
     if:
-        eq string_access::len path 0
+        eq string::len path 0
         then:
             Result::Err selfhost_module_path_invalid_diag span path
         else:
@@ -297,24 +296,24 @@ pub fn selfhost_module_path_finish %impure fn SelfhostSourceSpan impure fn Selfh
 //: selfhost_module_path_resolve_relative_loop: `.` / `..` を lexical に[処理/しょり]する
 pub fn selfhost_module_path_resolve_relative_loop %impure fn SelfhostSourceSpan impure fn SelfhostModulePathKind impure fn str impure fn str impure fn str Result SelfhostResolvedModulePath SelfhostDiagnostic \span\kind\root\base_dir\rel:
     if:
-        eq string_access::len rel 0
+        eq string::len rel 0
         then:
             Result::Err selfhost_module_path_invalid_diag span rel
         else:
             if:
-                string_search::str_starts_with rel "./"
+                string::starts_with rel "./"
                 then:
-                    selfhost_module_path_resolve_relative_loop span kind root base_dir string_slice::str_slice rel 2 string_access::len rel
+                    selfhost_module_path_resolve_relative_loop span kind root base_dir string_slice::str_slice rel 2 string::len rel
                 else:
                     if:
-                        string_search::str_starts_with rel "../"
+                        string::starts_with rel "../"
                         then:
                             if:
                                 selfhost_module_path_cannot_pop root base_dir
                                 then:
                                     Result::Err selfhost_module_path_escape_diag span rel
                                 else:
-                                    selfhost_module_path_resolve_relative_loop span kind root selfhost_module_path_parent_dir base_dir string_slice::str_slice rel 3 string_access::len rel
+                                    selfhost_module_path_resolve_relative_loop span kind root selfhost_module_path_parent_dir base_dir string_slice::str_slice rel 3 string::len rel
                         else:
                             match selfhost_module_path_join span base_dir rel:
                                 Result::Ok joined:
@@ -333,7 +332,7 @@ pub fn selfhost_module_path_kind_for_absolute %fn &SelfhostModulePathMap fn str 
 
 //: selfhost_module_path_resolve_absolute: `/...` を root-relative logical path として[解決/かいけつ]する
 pub fn selfhost_module_path_resolve_absolute %impure fn &SelfhostModulePathMap impure fn SelfhostSourceSpan impure fn str Result SelfhostResolvedModulePath SelfhostDiagnostic \map\span\spec:
-    let n %i32 string_access::len spec
+    let n %i32 string::len spec
     if:
         le n 1
         then:
@@ -346,7 +345,7 @@ pub fn selfhost_module_path_resolve_absolute %impure fn &SelfhostModulePathMap i
 //: selfhost_module_path_resolve_stdlib: stdlib root 基準で import path を[解決/かいけつ]する
 pub fn selfhost_module_path_resolve_stdlib %impure fn &SelfhostModulePathMap impure fn SelfhostSourceSpan impure fn str Result SelfhostResolvedModulePath SelfhostDiagnostic \map\span\spec:
     if:
-        eq string_access::len spec 0
+        eq string::len spec 0
         then:
             Result::Err selfhost_module_path_invalid_diag span spec
         else:
@@ -370,12 +369,12 @@ pub fn selfhost_module_path_resolve_relative %impure fn &SelfhostModulePathMap i
 //: - `SelfhostModuleImportPathKind` を増やした場合、resolver 側の match arm 追加漏れを検出できる形にします。
 pub fn selfhost_module_path_import_kind %fn str SelfhostModuleImportPathKind \spec:
     if:
-        string_search::str_starts_with spec "/"
+        string::starts_with spec "/"
         then:
             SelfhostModuleImportPathKind::Absolute
         else:
             if:
-                string_search::str_starts_with spec "."
+                string::starts_with spec "."
                 then:
                     SelfhostModuleImportPathKind::Relative
                 else:

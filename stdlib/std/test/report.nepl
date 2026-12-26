@@ -39,27 +39,23 @@ pub fn test_report_legacy_status %fn &TestAssertion str \a:
             concat "err " *get_ref a "message"
 
 pub fn test_report_assertion_line %fn i32 fn &TestAssertion str \idx\a:
-    let idx_text %str from_i32 idx
-    let status_text %str assertion_status_name *get_ref a "status"
-    let kind_text %str assertion_kind_name *get_ref a "kind"
-    let label_text %str json::json_quote_string *get_ref a "label"
-    let expected_text %str json::json_quote_string *get_ref a "expected"
-    let actual_text %str json::json_quote_string *get_ref a "actual"
-    let message_text %str json::json_quote_string *get_ref a "message"
-    let l0 %str concat "assertion index=" idx_text
-    let l1 %str concat l0 " status="
-    let l2 %str concat l1 status_text
-    let l3 %str concat l2 " kind="
-    let l4 %str concat l3 kind_text
-    let l5 %str concat l4 " label="
-    let l6 %str concat l5 label_text
-    let l7 %str concat l6 " expected="
-    let l8 %str concat l7 expected_text
-    let l9 %str concat l8 " actual="
-    let l10 %str concat l9 actual_text
-    let l11 %str concat l10 " message="
-    let l12 %str concat l11 message_text
-    concat l12 "\n"
+    string_builder_empty
+    |> sb_append "assertion index="
+    |> sb_append_i32 idx
+    |> sb_append " status="
+    |> sb_append assertion_status_name *get_ref a "status"
+    |> sb_append " kind="
+    |> sb_append assertion_kind_name *get_ref a "kind"
+    |> sb_append " label="
+    |> json::quote *get_ref a "label"
+    |> sb_append " expected="
+    |> json::quote *get_ref a "expected"
+    |> sb_append " actual="
+    |> json::quote *get_ref a "actual"
+    |> sb_append " message="
+    |> json::quote *get_ref a "message"
+    |> sb_append "\n"
+    |> sb_build
 
 //: test_report_push: report に assertion を[追加/ついか]する
 pub fn test_report_push %impure fn TestReport impure fn TestAssertion TestReport \report\assertion:
@@ -94,16 +90,16 @@ pub fn test_report_push %impure fn TestReport impure fn Result unit str TestRepo
 
 //: test_report_render: report を canonical stdout [文字列/もじれつ]へ[整形/せいけい]する
 pub fn test_report_render %fn &TestReport str \report:
-    let name_text %str json::json_quote_string *get_ref report "name"
-    let count_text %str from_i32 *get_ref report "count"
-    let failed_text %str from_i32 *get_ref report "failed_count"
-    let h0 %str concat "test_report name=" name_text
-    let h1 %str concat h0 " count="
-    let h2 %str concat h1 count_text
-    let h3 %str concat h2 " failed="
-    let h4 %str concat h3 failed_text
-    let h5 %str concat h4 "\n"
-    concat h5 *get_ref report "lines"
+    string_builder_empty
+    |> sb_append "test_report name="
+    |> json::quote *get_ref report "name"
+    |> sb_append " count="
+    |> sb_append_i32 *get_ref report "count"
+    |> sb_append " failed="
+    |> sb_append_i32 *get_ref report "failed_count"
+    |> sb_append "\n"
+    |> sb_append *get_ref report "lines"
+    |> sb_build
 
 //: test_report_print_stdout: report を stdout に[表示/ひょうじ]する
 //:

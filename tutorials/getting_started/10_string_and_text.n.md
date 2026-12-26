@@ -1,6 +1,6 @@
-# 文字列と text
+# UTF-8 のバイト位置と文字の位置
 
-`str` は UTF-8 text です。`len` や `str_byte_len` は byte 数を返し、`str_char_count` は Unicode scalar value としての `char` 数を数えます。
+`str` は UTF-8 で表現する。`len` はバイト数を、`str_char_count` は Unicode スカラー値の個数を返す。例えば `"Aあ"` では `A` が 1 バイト、`あ` が 3 バイトを占めるため、前者は 4、後者は 2 となる。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -30,7 +30,7 @@ fn main %impure fn void i32 \void:
     let text %str "Aあ"
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 4 str_byte_len text
+        |> checks_push assert_eq_i32 4 len text
         |> checks_push assert_eq_i32 2 str_char_count text
         |> checks_push expect_str_ok str_slice_chars_result text 1 2 "あ"
         |> checks_push assert is_err str_slice_result text 2 3
@@ -38,4 +38,6 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-byte offset で切る API は UTF-8 boundary を守る必要があります。利用者向けの text 処理では、可能なら `str_slice_chars_result` のような char index API を使います。
+`str_slice_chars_result text 1 2` は文字の位置を指定し、`あ` を返す。`str_slice_result text 2 3` はバイト位置を指定する。位置 2 と 3 はいずれも `あ` の途中に当たるため、結果は `Err` となる。
+
+長さの取得、比較、検索には `core/str` を使う。例えば `"Aあ" |> find "あ"` は先頭からのバイト位置 `Some 1` を返す。上の例では部分文字列を複製するため、`core/str` の関数も公開する `alloc/string` をインポートした。

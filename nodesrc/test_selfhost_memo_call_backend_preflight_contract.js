@@ -190,7 +190,7 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(
     code,
-    /diagnostic_symbol|diagnostic_span|string_search::str_eq|candidate\.name|memo_call"/,
+    /diagnostic_symbol|diagnostic_span|string::eq|candidate\.name|memo_call"/,
     "preflight must not use display symbol, diagnostic span, candidate name, string search, or memo_call string literal as authority",
 );
 assert.doesNotMatch(

@@ -3,42 +3,11 @@
 #import "core/math" as *
 #import "core/result" as *
 #import "alloc/string" as *
-#import "alloc/string/byte_index" as *
 #import "std/test/types" as *
 
-//: # test/assertion
-//: `std/test` の assertion 生成と quiet check helper
-//:
-//: [目的/もくてき]:
-//: - stdout や report 集約を行わず、assertion の評価結果だけを `TestAssertion` または `Result unit str` として返します。
-//: - `AssertionKind` を使うことで、assertion の種類を文字列ではなく静的検査可能な enum として扱います。
-
-//: test_str_eq: [文字列/もじれつ]が[等/ひと]しいか[判定/はんてい]する
-//:
-//: [実装/じっそう]:
-//: - 長さ一致を確認し、byte [単位/たんい]で[比較/ひかく]します。
-pub fn test_str_eq %fn str fn str bool \a\b:
-    let la %i32 len a
-    let lb %i32 len b
-    if:
-        eq la lb
-        then:
-            test_str_eq_loop a b la 0
-        else:
-            false
-
-pub fn test_str_eq_loop %fn str fn str fn i32 fn i32 bool \a\b\total\i:
-    if:
-        eq i total
-        then:
-            true
-        else:
-            if:
-                string_bytes_eq a i b i
-                then:
-                    test_str_eq_loop a b total add i 1
-                else:
-                    false
+//: # std/test/assertion
+//: [検査/けんさ]の[成否/せいひ]と[期待値/きたいち]、[実測値/じっそくち]を `TestAssertion` に[格納/かくのう]する。
+//: [文字列/もじれつ]の[比較/ひかく]には `core/str` の `eq` を[使/つか]う。
 
 //: assert: bool 条件を[構造化/こうぞうか] assertion にする
 pub fn noshadow assert %fn str fn bool TestAssertion \label\okv:
@@ -107,7 +76,7 @@ pub fn noshadow assert_ne %fn bool fn bool TestAssertion \a\b:
 //: assert_str_eq: str の[等値/とうち] assertion を[作/つく]る
 pub fn noshadow assert_str_eq %fn str fn str fn str TestAssertion \label\expected\actual:
     if:
-        test_str_eq expected actual
+        eq expected actual
         then:
             test_assertion_passed AssertionKind::StrEq label expected actual
         else:
@@ -116,9 +85,6 @@ pub fn noshadow assert_str_eq %fn str fn str fn str TestAssertion \label\expecte
             let m2 %str concat m1 actual
             let m3 %str concat m2 "\""
             test_assertion_failed AssertionKind::StrEq label expected actual m3
-
-pub fn noshadow assert_str_eq %fn str fn str TestAssertion \expected\actual:
-    assert_str_eq "assert_str_eq" expected actual
 
 //: assert_ok_i32: `Result i32 i32` が Ok であることを[検査/けんさ]する
 pub fn noshadow assert_ok_i32 %fn str fn Result i32 i32 TestAssertion \label\r:
@@ -201,7 +167,7 @@ pub fn check_ne %fn bool fn bool Result unit str \a\b:
 
 pub fn check_str_eq %fn str fn str Result unit str \expected\actual:
     if:
-        test_str_eq expected actual
+        eq expected actual
         then:
             Result::Ok unit
         else:

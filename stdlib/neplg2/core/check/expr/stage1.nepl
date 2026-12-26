@@ -22,7 +22,7 @@
 //: - 固定 source `"add 1 2"` の token 数と固定 candidate 数だけを扱うため O(1) です。
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -3091,7 +3091,7 @@ fn selfhost_check_expr_stage1_pipe_trailing_block_body_call_ok %fn &SelfhostChec
                 SelfhostCheckedExprNodeKind::DirectCall call:
                     let arguments %SelfhostCheckedArgumentRange call.arguments
                     if:
-                        not and string_search::str_eq call.candidate.name "add" eq selfhost_checked_argument_range_count arguments 2
+                        not and string::eq call.candidate.name "add" eq selfhost_checked_argument_range_count arguments 2
                         then:
                             false
                         else:
@@ -3305,7 +3305,7 @@ fn selfhost_check_expr_stage1_pipe_chain_trailing_block_body_call_ok %fn &Selfho
                 SelfhostCheckedExprNodeKind::DirectCall call:
                     let arguments %SelfhostCheckedArgumentRange call.arguments
                     if:
-                        not and string_search::str_eq call.candidate.name "add" eq selfhost_checked_argument_range_count arguments 2
+                        not and string::eq call.candidate.name "add" eq selfhost_checked_argument_range_count arguments 2
                         then:
                             false
                         else:
@@ -3376,7 +3376,7 @@ fn selfhost_check_expr_stage1_pipe_chain_root_links_previous_direct_call_and_blo
                 SelfhostCheckedExprNodeKind::DirectCall call:
                     let arguments %SelfhostCheckedArgumentRange call.arguments
                     if:
-                        not and string_search::str_eq call.candidate.name "add" eq selfhost_checked_argument_range_count arguments 2
+                        not and string::eq call.candidate.name "add" eq selfhost_checked_argument_range_count arguments 2
                         then:
                             false
                         else:
@@ -3432,7 +3432,7 @@ fn selfhost_check_expr_stage1_pipe_suffix_nested_call_child_arguments_ok %fn &Se
                 SelfhostCheckedExprNodeKind::DirectCall call:
                     let arguments %SelfhostCheckedArgumentRange call.arguments
                     if:
-                        not and string_search::str_eq call.candidate.name expected_name eq selfhost_checked_argument_range_count arguments 2
+                        not and string::eq call.candidate.name expected_name eq selfhost_checked_argument_range_count arguments 2
                         then:
                             false
                         else:
@@ -3561,7 +3561,7 @@ fn selfhost_check_expr_stage1_pipe_left_nested_child_arguments_ok %fn &SelfhostC
                 SelfhostCheckedExprNodeKind::DirectCall call:
                     let arguments %SelfhostCheckedArgumentRange call.arguments
                     if:
-                        not and string_search::str_eq call.candidate.name expected_name eq selfhost_checked_argument_range_count arguments 2
+                        not and string::eq call.candidate.name expected_name eq selfhost_checked_argument_range_count arguments 2
                         then:
                             false
                         else:
@@ -3638,7 +3638,7 @@ fn selfhost_check_expr_stage1_pipe_left_nested_root_links_child_direct_call %fn 
                 SelfhostCheckedExprNodeKind::DirectCall call:
                     let arguments %SelfhostCheckedArgumentRange call.arguments
                     if:
-                        not and string_search::str_eq call.candidate.name "use" eq selfhost_checked_argument_range_count arguments 2
+                        not and string::eq call.candidate.name "use" eq selfhost_checked_argument_range_count arguments 2
                         then:
                             false
                         else:
@@ -3689,7 +3689,7 @@ fn selfhost_check_expr_stage1_general_nested_child_arguments_ok %fn &SelfhostChe
                 SelfhostCheckedExprNodeKind::DirectCall call:
                     let arguments %SelfhostCheckedArgumentRange call.arguments
                     if:
-                        not and string_search::str_eq call.candidate.name expected_name eq selfhost_checked_argument_range_count arguments 2
+                        not and string::eq call.candidate.name expected_name eq selfhost_checked_argument_range_count arguments 2
                         then:
                             false
                         else:

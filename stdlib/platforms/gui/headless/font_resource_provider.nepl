@@ -21,7 +21,7 @@ fn gui_headless_font_resource_discard_bytes %fn ByteBuf fn GuiFontResourceProvid
 pub fn gui_headless_font_resource_request_bytes %fn &GuiFontResourceRequest fn str fn ByteBuf Result GuiFontResourceBytes GuiFontResourceProviderErrorKind \request\fixture_path\bytes:
     let requested_path %GuiFontResourcePath gui_font_resource_request_path request
     let requested_text %str gui_font_resource_path_value &requested_path
-    if not str_eq requested_text fixture_path:
+    if not eq requested_text fixture_path:
         then:
             gui_headless_font_resource_discard_bytes bytes GuiFontResourceProviderErrorKind::MissingResource
         else:

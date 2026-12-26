@@ -22,7 +22,7 @@
 //: fn result_str_eq %fn Result str str fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _e:
 //:             false
 //:
@@ -51,9 +51,8 @@
 #import "core/char" as *
 #import "core/field" as *
 #import "core/option" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/byte_index" as *
-#import "alloc/string/search" as *
 #import "alloc/string/utf8" as *
 #import "alloc/string/char_offsets" as *
 #import "./byte" as *
@@ -285,7 +284,7 @@ pub fn str_next_char_result %fn str fn i32 Result CharUtf8Step str \s\byte_index
             Result::Err "string.char index out of bounds"
         else:
             if:
-                not str_utf8_is_boundary s byte_index
+                not is_char_boundary s byte_index
                 then:
                     Result::Err "string.char invalid utf8 boundary"
                 else:
@@ -379,7 +378,7 @@ pub fn str_next_char_result %fn str fn i32 Result CharUtf8Step str \s\byte_index
 //: str_char_count: `str` に含まれる Unicode scalar value 数を数える
 //:
 //: [注意/ちゅうい]:
-//: - byte length ではありません。byte length が必要な場合は `str_byte_len` を使ってください。
+//: - byte length ではありません。byte length が必要な場合は `len` を使ってください。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(byte_len)
@@ -587,7 +586,7 @@ pub fn str_char_at_result %fn str fn i32 Result char str \s\char_index:
 //: fn result_str_eq %fn Result str str fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _e:
 //:             false
 //:

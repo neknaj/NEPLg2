@@ -28,7 +28,7 @@ const storageCode = implementation(storage);
 
 assert.doesNotMatch(rootCode, /pub\s+#import\s+"\.\/string\/utf8"\s+as\s+\*/, "alloc/string root must not re-export raw UTF-8 memory helpers");
 assert.doesNotMatch(rootCode, /pub\s+#import\s+"\.\/string\/storage"\s+as\s+\*/, "alloc/string root must not re-export raw string storage helpers");
-assert.match(root, /raw `MemPtr` \/ storage helper/, "alloc/string root must document that raw helpers require explicit boundary imports");
+assert.doesNotMatch(rootCode, /\bpub\s+(?:fn|#import)\s+[^\n]*(?:MemPtr|string_data_ptr|core\/mem)/, "alloc/string must keep raw addresses private");
 assert.doesNotMatch(rootCode, /fn\s+string_utf8_validate_mem\b/, "alloc/string root must not own raw UTF-8 validation");
 assert.doesNotMatch(rootCode, /fn\s+string_utf8_validate_(?:two|three|four)\b/, "alloc/string root must not own UTF-8 sequence validators");
 assert.doesNotMatch(rootCode, /fn\s+string_utf8_lead_kind\b/, "alloc/string root must not own UTF-8 leading byte classification");

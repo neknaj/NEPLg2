@@ -4,8 +4,7 @@
 //: offside rule と indent stack の helper を[定義/ていぎ]します。
 
 #import "alloc/collections/vec" as *
-#import "alloc/string/access" as string_access
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -124,8 +123,8 @@ pub fn lex_directive_boundary %fn str fn i32 fn i32 bool \source\n\idx:
 //: lex_starts_with_indent_directive: line content が `#indent` で[始/はじ]まるか[返/かえ]す
 pub fn lex_starts_with_indent_directive %fn str fn i32 fn i32 bool \source\n\start:
     let directive %str "#indent"
-    let directive_len %i32 string_access::len directive
-    and string_search::str_starts_with_at source start directive lex_directive_boundary source n add start directive_len
+    let directive_len %i32 string::len directive
+    and string::starts_with_at source start directive lex_directive_boundary source n add start directive_len
 
 //: lex_skip_horizontal: 同じ行の horizontal whitespace を[読/よ]み[飛/と]ばす
 pub fn lex_skip_horizontal %fn str fn i32 fn i32 i32 \source\n\idx:

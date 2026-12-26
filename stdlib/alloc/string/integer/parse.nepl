@@ -55,7 +55,7 @@
 #import "core/char" as *
 #import "core/field" as *
 #import "core/option" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/byte_index" as *
 #import "./common" as *
 
@@ -542,7 +542,7 @@ pub fn i128_fits_i64 %fn i128 bool \v:
 //: fn result_i64_str_eq %fn Result i64 i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected from_i64 actual
+//:             eq expected from_i64 actual
 //:         Result::Err _:
 //:             false
 //:
@@ -615,7 +615,7 @@ pub fn to_i64_radix %fn str fn i32 Result i64 i32 \s\radix:
 //: fn result_u128_str_eq %fn Result u128 i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected from_u128 actual
+//:             eq expected from_u128 actual
 //:         Result::Err _:
 //:             false
 //:
@@ -989,7 +989,7 @@ pub fn i128_magnitude_allowed %fn u128 fn bool bool \mag\neg:
 //: fn result_i128_str_eq %fn Result i128 i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected from_i128 actual
+//:             eq expected from_i128 actual
 //:         Result::Err _:
 //:             false
 //:
@@ -1061,7 +1061,7 @@ pub fn to_i128 %fn str Result i128 i32 \s:
 //: fn result_i128_str_eq %fn Result i128 i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected from_i128 actual
+//:             eq expected from_i128 actual
 //:         Result::Err _:
 //:             false
 //:

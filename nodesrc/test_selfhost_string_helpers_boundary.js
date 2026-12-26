@@ -13,8 +13,8 @@ function read(rel) {
 }
 
 const stringSrc = read('stdlib/alloc/string.nepl');
-const stringSearchSrc = read('stdlib/alloc/string/search.nepl');
-const stringSearchCompareSrc = read('stdlib/alloc/string/search/compare.nepl');
+const stringSearchSrc = fs.readFileSync(path.join(repoRoot, 'stdlib/core/str.nepl'), 'utf8');
+assert.match(stringSearchSrc, /\bpub\s+fn\s+starts_with_at\s+%fn\s+str\s+fn\s+i32\s+fn\s+str\s+bool\b/);
 const tokenSrc = legacyTypeSyntaxView(readTokenSource(repoRoot));
 const lexerSrc = [
     'stdlib/neplg2/core/syntax/lexer.nepl',
@@ -28,26 +28,8 @@ const stdlibMapSrc = read('stdlib/neplg2/core/module/stdlib_map.nepl');
 
 assert.match(
     stringSrc,
-    /pub\s+#import\s+"\.\/string\/search"\s+as\s+\*/,
-    'alloc/string.nepl must re-export string/search for offset-based scanners',
-);
-
-assert.match(
-    stringSearchSrc,
-    /pub\s+#import\s+"\.\/search\/compare"\s+as\s+@merge/,
-    'alloc/string/search.nepl must merge compare helpers for qualified offset-based scanners',
-);
-
-assert.match(
-    stringSearchCompareSrc,
-    /\bfn\s+str_starts_with_at\s+<\(str,i32,str\)->bool>/,
-    'alloc/string/search/compare.nepl must own str_starts_with_at for offset-based scanners',
-);
-
-assert.match(
-    stringSearchCompareSrc,
-    /\bstr_eq_at\s+s\s+prefix\s+start\s+lp\s+0\b/,
-    'str_starts_with_at must centralize the internal str_eq_at loop-index argument',
+    /pub\s+#import\s+"core\/str"\s+as\s+\*/,
+    'alloc/string.nepl must re-export core/str for offset-based scanners',
 );
 
 assert.doesNotMatch(
@@ -58,14 +40,14 @@ assert.doesNotMatch(
 
 assert.match(
     lexerSrc,
-    /str_starts_with_at\s+source\s+start\s+directive/,
-    'lex_starts_with_indent_directive must use str_starts_with_at',
+    /starts_with_at\s+source\s+start\s+directive/,
+    'lex_starts_with_indent_directive must use starts_with_at',
 );
 
 assert.match(
     lexerSrc,
-    /fn\s+lex_directive_kind_if_prefix[\s\S]*str_starts_with_at\s+source\s+start\s+word/,
-    'lexer directive prefix helper must use str_starts_with_at',
+    /fn\s+lex_directive_kind_if_prefix[\s\S]*starts_with_at\s+source\s+start\s+word/,
+    'lexer directive prefix helper must use starts_with_at',
 );
 
 assert.match(
@@ -136,8 +118,8 @@ assert.doesNotMatch(
 
 assert.match(
     importSpecSrc,
-    /str_starts_with_at\s+s\s+idx\s+"as"/,
-    'import spec parser must use str_starts_with_at for the as keyword',
+    /starts_with_at\s+s\s+idx\s+"as"/,
+    'import spec parser must use starts_with_at for the as keyword',
 );
 
 assert.match(

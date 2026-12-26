@@ -15,7 +15,7 @@ for (const relPath of relPaths) {
     const src = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
     assert.match(
         src,
-        /#import\s+"alloc\/string\/access"\s+as\s+string/,
+        /#import\s+"core\/str"\s+as\s+string/,
         `${relPath} must import the string access implementation for qualified byte reads`,
     );
     assert.doesNotMatch(

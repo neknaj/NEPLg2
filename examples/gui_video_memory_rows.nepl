@@ -206,7 +206,7 @@ fn vm_rows_has_contract_flag_loop %impure fn i32 impure fn i32 bool \idx\count:
             match cliarg_get idx:
                 Option::Some arg:
                     if:
-                        str_eq arg "--contract"
+                        eq arg "--contract"
                         then:
                             true
                         else:

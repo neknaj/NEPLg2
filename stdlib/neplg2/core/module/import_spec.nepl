@@ -25,7 +25,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
-//:| #import "alloc/string/search" as string_search
+//:| #import "core/str" as string
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //:| #import "neplg2/core/infra/span" as *
@@ -36,15 +36,14 @@
 //:             let wildcard %bool selfhost_import_spec_is_wildcard spec
 //:             let path %str selfhost_import_spec_path "#import \"core/result\" as *" spec
 //:             let alias %str selfhost_import_spec_alias "#import \"core/result\" as *" spec
-//:             if and wildcard and string_search::str_eq path "core/result" string_search::str_eq alias "*" 0 1
+//:             if and wildcard and string::eq path "core/result" string::eq alias "*" 0 1
 //:         Result::Err _diag:
 //:             1
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "alloc/string/byte_index" as string_byte_index
-#import "alloc/string/search" as string_search
 #import "alloc/string/slice" as string_slice
 #import "alloc/string/scanner" as scanner
 #import "core/math" as *
@@ -153,7 +152,7 @@ pub fn selfhost_import_diag %fn SelfhostSourceSpan fn SelfhostParserDiagnosticCo
 //: selfhost_import_has_as_keyword: 指定位置に `as` keyword があるか[返/かえ]す
 pub fn selfhost_import_has_as_keyword %fn str fn i32 fn i32 bool \s\n\idx:
     if:
-        not string_search::str_starts_with_at s idx "as"
+        not string::starts_with_at s idx "as"
         then:
             false
         else:
@@ -209,7 +208,7 @@ pub fn selfhost_import_spec_parse_lexeme %impure fn SelfhostSourceSpan impure fn
 
 //: selfhost_import_spec_parse_lexeme_with_item_index: item index を[持/も]つ import directive lexeme を typed spec へ[変換/へんかん]する
 pub fn selfhost_import_spec_parse_lexeme_with_item_index %impure fn SelfhostSourceSpan impure fn str impure fn i32 Result SelfhostImportSpec SelfhostDiagnostic \span\lexeme\item_index:
-    let n %i32 string_access::len lexeme
+    let n %i32 string::len lexeme
     let path_start %i32 scanner::str_find_byte_range lexeme 0 n '"'
     if:
         lt path_start 0

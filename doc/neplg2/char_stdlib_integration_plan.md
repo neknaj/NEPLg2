@@ -21,9 +21,9 @@ NEPLg2 に `'a'` 形式の char literal と `char` primitive type を追加す�
 
 | 概念 | API 方針 |
 |---|---|
-| byte length | 既存 `len s` / 将来 alias `str_byte_len` |
+| バイト数 | `core/str` の `len s` |
 | byte index | 既存 `str_slice_result s start end` |
-| UTF-8 boundary | 既存 `str_utf8_is_boundary` |
+| UTF-8 の文字境界 | `core/str` の `is_char_boundary s i` |
 | char value | `char` / `char_*` |
 | char iteration | `str_char_*` |
 | ASCII byte classifier | `char_is_ascii_*` または `byte_is_ascii_*` |
@@ -63,7 +63,7 @@ NEPLg2 に `'a'` 形式の char literal と `char` primitive type を追加す�
 
 | API | 目的 |
 |---|---|
-| `str_byte_len(s) -> i32` | `len s` と同じ意味を明示名で提供する。 |
+| `len s` | `s` の UTF-8 表現のバイト数を `i32` で返す。 |
 | `str_char_count(s) -> i32` | UTF-8 を走査し、Unicode scalar 数を数える。O(byte_len)。 |
 | `str_char_at_result(s, char_index) -> Result<char,str>` | char index で 1 scalar を読む。O(byte_len)。 |
 | `str_char_byte_index_result(s, char_index) -> Result<i32,str>` | char index から byte offset を得る。 |
@@ -76,7 +76,7 @@ NEPLg2 に `'a'` 形式の char literal と `char` primitive type を追加す�
 
 - `len s` の意味は変えない。byte length のままとする。
 - `str_slice_result` は byte index API のままとする。
-- `str_utf8_is_boundary` は `str_slice_chars_result` の下位 API として維持する。
+- `is_char_boundary s i` は `i` が文字境界に当たるかを判定する。`str_slice_result` は両端が文字境界の区間だけを受理する。
 - byte API は binary / low-level 用として残すが、doc に「文字ではなく byte」と明記する。通常利用は checked `byte_at` を使い、内部 hot path の raw layout read は `alloc/string/byte_index` の private `StringByteIndex` witness または checked-or-unreachable helper を必ず通す。旧 `string_byte_at_unchecked` は public API として残さない。
 - NEPLg2 の旧 tuple type は廃止済みなので、decode step は `(char,i32)` ではなく `CharUtf8Step { value, next }` の名前付き struct で返す。
 

@@ -106,7 +106,7 @@ fn main %impure fn void i32 \void:
 - 本文が内側幅より長いときも、呼び出し側が事前に clip しなくてよいことを確かめます。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"features_tui_box_helpers_clamp_narrow_widths\" count=15 failed=0\nassertion index=0 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=1 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=2 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=3 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=4 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=5 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=6 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=7 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=8 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=9 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=10 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=11 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"a\" actual=\"a\" message=\"\"\nassertion index=12 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"ab\" actual=\"ab\" message=\"\"\nassertion index=13 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"\nassertion index=14 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\u001b[31m\u001b[44ma\u001b[0m\" actual=\"\u001b[31m\u001b[44ma\u001b[0m\" message=\"\"\n"
+stdout: "test_report name=\"features_tui_box_helpers_clamp_narrow_widths\" count=15 failed=0\nassertion index=0 status=ok kind=str_eq label=\"top 0\" expected=\"\" actual=\"\" message=\"\"\nassertion index=1 status=ok kind=str_eq label=\"top 1\" expected=\"┌\" actual=\"┌\" message=\"\"\nassertion index=2 status=ok kind=str_eq label=\"top 2\" expected=\"┌┐\" actual=\"┌┐\" message=\"\"\nassertion index=3 status=ok kind=str_eq label=\"top 3\" expected=\"┌─┐\" actual=\"┌─┐\" message=\"\"\nassertion index=4 status=ok kind=str_eq label=\"bottom 0\" expected=\"\" actual=\"\" message=\"\"\nassertion index=5 status=ok kind=str_eq label=\"bottom 1\" expected=\"└\" actual=\"└\" message=\"\"\nassertion index=6 status=ok kind=str_eq label=\"bottom 2\" expected=\"└┘\" actual=\"└┘\" message=\"\"\nassertion index=7 status=ok kind=str_eq label=\"bottom 3\" expected=\"└─┘\" actual=\"└─┘\" message=\"\"\nassertion index=8 status=ok kind=str_eq label=\"box 0\" expected=\"\" actual=\"\" message=\"\"\nassertion index=9 status=ok kind=str_eq label=\"box 1\" expected=\"│\" actual=\"│\" message=\"\"\nassertion index=10 status=ok kind=str_eq label=\"box 2\" expected=\"││\" actual=\"││\" message=\"\"\nassertion index=11 status=ok kind=str_eq label=\"box 3\" expected=\"│a│\" actual=\"│a│\" message=\"\"\nassertion index=12 status=ok kind=str_eq label=\"box 4\" expected=\"│ab│\" actual=\"│ab│\" message=\"\"\nassertion index=13 status=ok kind=str_eq label=\"styled 2\" expected=\"││\" actual=\"││\" message=\"\"\nassertion index=14 status=ok kind=str_eq label=\"styled 3\" expected=\"│\\u001b[31m\\u001b[44ma\\u001b[0m│\" actual=\"│\\u001b[31m\\u001b[44ma\\u001b[0m│\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -121,21 +121,21 @@ fn main %impure fn void i32 \void:
     let box_style %AnsiTextStyle ansi_color_pair_style AnsiColor::Red AnsiColor::Blue;
     let checks:
         test_report_new "features_tui_box_helpers_clamp_narrow_widths"
-        |> test_report_push assert_str_eq "" tui::line_top 0
-        |> test_report_push assert_str_eq "┌" tui::line_top 1
-        |> test_report_push assert_str_eq "┌┐" tui::line_top 2
-        |> test_report_push assert_str_eq "┌─┐" tui::line_top 3
-        |> test_report_push assert_str_eq "" tui::line_bottom 0
-        |> test_report_push assert_str_eq "└" tui::line_bottom 1
-        |> test_report_push assert_str_eq "└┘" tui::line_bottom 2
-        |> test_report_push assert_str_eq "└─┘" tui::line_bottom 3
-        |> test_report_push assert_str_eq "" tui::line_box "abc" 0
-        |> test_report_push assert_str_eq "│" tui::line_box "abc" 1
-        |> test_report_push assert_str_eq "││" tui::line_box "abc" 2
-        |> test_report_push assert_str_eq "│a│" tui::line_box "abc" 3
-        |> test_report_push assert_str_eq "│ab│" tui::line_box "abcd" 4
-        |> test_report_push assert_str_eq "││" tui::line_box_styled box_style "abc" 2
-        |> test_report_push assert_str_eq "│\x1b[31m\x1b[44ma\x1b[0m│" tui::line_box_styled box_style "abc" 3
+        |> test_report_push assert_str_eq "top 0" "" tui::line_top 0
+        |> test_report_push assert_str_eq "top 1" "┌" tui::line_top 1
+        |> test_report_push assert_str_eq "top 2" "┌┐" tui::line_top 2
+        |> test_report_push assert_str_eq "top 3" "┌─┐" tui::line_top 3
+        |> test_report_push assert_str_eq "bottom 0" "" tui::line_bottom 0
+        |> test_report_push assert_str_eq "bottom 1" "└" tui::line_bottom 1
+        |> test_report_push assert_str_eq "bottom 2" "└┘" tui::line_bottom 2
+        |> test_report_push assert_str_eq "bottom 3" "└─┘" tui::line_bottom 3
+        |> test_report_push assert_str_eq "box 0" "" tui::line_box "abc" 0
+        |> test_report_push assert_str_eq "box 1" "│" tui::line_box "abc" 1
+        |> test_report_push assert_str_eq "box 2" "││" tui::line_box "abc" 2
+        |> test_report_push assert_str_eq "box 3" "│a│" tui::line_box "abc" 3
+        |> test_report_push assert_str_eq "box 4" "│ab│" tui::line_box "abcd" 4
+        |> test_report_push assert_str_eq "styled 2" "││" tui::line_box_styled box_style "abc" 2
+        |> test_report_push assert_str_eq "styled 3" "│\x1b[31m\x1b[44ma\x1b[0m│" tui::line_box_styled box_style "abc" 3
     let shown test_report_print_stdout checks;
     test_report_exit_code shown
 ```

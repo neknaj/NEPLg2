@@ -42,7 +42,7 @@
 #import "core/math/bool" as *
 #import "core/field" as *
 #import "core/option" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/byte_index" as *
 #import "alloc/string/utf8" as *
 

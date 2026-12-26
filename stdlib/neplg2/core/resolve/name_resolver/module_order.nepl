@@ -24,7 +24,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
-//:| #import "alloc/string/search" as string_search
+//:| #import "core/str" as string
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -81,7 +81,7 @@
 //:                                                                                         Result::Ok order:
 //:                                                                                             let ok_len %bool eq selfhost_module_order_len &order 4
 //:                                                                                             let ok_first %bool match selfhost_module_order_get &order 0:
-//:                                                                                                 Option::Some entry: and eq entry.module_node_index 3 and eq entry.module_file_id 3 string_search::str_eq entry.module_path "shared"
+//:                                                                                                 Option::Some entry: and eq entry.module_node_index 3 and eq entry.module_file_id 3 string::eq entry.module_path "shared"
 //:                                                                                                 Option::None: false
 //:                                                                                             let ok_last %bool match selfhost_module_order_get &order 3:
 //:                                                                                                 Option::Some entry: eq entry.module_node_index 0
@@ -221,7 +221,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -286,7 +286,7 @@ fn selfhost_module_order_node_duplicates %fn &SelfhostModuleGraph fn i32 fn i32 
                     Option::Some a:
                         match selfhost_module_graph_node_at graph right:
                             Option::Some b:
-                                if string_search::str_eq a.path b.path some SelfhostModuleOrderErrorKind::DuplicateNodePath if eq a.file_id b.file_id some SelfhostModuleOrderErrorKind::DuplicateNodeFile selfhost_module_order_node_duplicates graph left add right 1
+                                if string::eq a.path b.path some SelfhostModuleOrderErrorKind::DuplicateNodePath if eq a.file_id b.file_id some SelfhostModuleOrderErrorKind::DuplicateNodeFile selfhost_module_order_node_duplicates graph left add right 1
                             Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant
                     Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant
 
@@ -302,7 +302,7 @@ fn selfhost_module_order_edge_duplicates %fn &SelfhostModuleGraph fn i32 fn i32 
                     Option::Some a:
                         match selfhost_module_graph_edge_at graph right:
                             Option::Some b:
-                                if and and string_search::str_eq a.from b.from string_search::str_eq a.to b.to selfhost_module_order_span_eq a.span b.span some SelfhostModuleOrderErrorKind::DuplicateExactEdge selfhost_module_order_edge_duplicates graph left add right 1
+                                if and and string::eq a.from b.from string::eq a.to b.to selfhost_module_order_span_eq a.span b.span some SelfhostModuleOrderErrorKind::DuplicateExactEdge selfhost_module_order_edge_duplicates graph left add right 1
                             Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant
                     Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant
 
@@ -314,7 +314,7 @@ fn selfhost_module_order_validate_edges %fn &SelfhostModuleGraph fn i32 Option S
             match selfhost_module_graph_edge_at graph idx:
                 Option::Some edge:
                     if:
-                        string_search::str_eq edge.from edge.to
+                        string::eq edge.from edge.to
                         then: some SelfhostModuleOrderErrorKind::SelfEdge
                         else match selfhost_module_graph_find_node graph edge.from:
                             Option::None: some SelfhostModuleOrderErrorKind::DanglingEdgeFrom
@@ -326,12 +326,12 @@ fn selfhost_module_order_validate_edges %fn &SelfhostModuleGraph fn i32 Option S
 
 fn selfhost_module_order_vfs_path_count %fn &SelfhostVirtualFileSystem fn str fn i32 fn i32 i32 \vfs\path\idx\count:
     if ge idx selfhost_vfs_len vfs count match selfhost_vfs_get vfs idx:
-        Option::Some file: selfhost_module_order_vfs_path_count vfs path add idx 1 if string_search::str_eq file.path path add count 1 count
+        Option::Some file: selfhost_module_order_vfs_path_count vfs path add idx 1 if string::eq file.path path add count 1 count
         Option::None: count
 
 fn selfhost_module_order_vfs_path_find %fn &SelfhostVirtualFileSystem fn str fn i32 Option SelfhostVirtualFile \vfs\path\idx:
     if ge idx selfhost_vfs_len vfs none match selfhost_vfs_get vfs idx:
-        Option::Some file: if string_search::str_eq file.path path some file selfhost_module_order_vfs_path_find vfs path add idx 1
+        Option::Some file: if string::eq file.path path some file selfhost_module_order_vfs_path_find vfs path add idx 1
         Option::None: none
 
 fn selfhost_module_order_validate_vfs %fn &SelfhostModuleGraph fn &SelfhostVirtualFileSystem fn i32 Option SelfhostModuleOrderErrorKind \graph\vfs\idx:
@@ -378,7 +378,7 @@ fn selfhost_module_order_visit_edges %impure fn &SelfhostModuleGraph impure fn i
                     match selfhost_module_graph_edge_at graph edge_idx:
                         Option::Some edge:
                             if:
-                                string_search::str_eq edge.from node.path
+                                string::eq edge.from node.path
                                 then:
                                     match selfhost_module_graph_find_node graph edge.to:
                                         Option::Some target_idx:
@@ -496,7 +496,7 @@ fn selfhost_module_order_validate_current_loop %fn &SelfhostModuleGraph fn &Self
                                 Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant
                                 Option::Some node:
                                     if:
-                                        not and and eq node.file_id entry.module_file_id string_search::str_eq node.path entry.module_path eq selfhost_module_order_vfs_path_count vfs entry.module_path 0 0 1
+                                        not and and eq node.file_id entry.module_file_id string::eq node.path entry.module_path eq selfhost_module_order_vfs_path_count vfs entry.module_path 0 0 1
                                         then: some SelfhostModuleOrderErrorKind::GraphInvariant
                                         else:
                                             match selfhost_module_order_vfs_path_find vfs entry.module_path 0:

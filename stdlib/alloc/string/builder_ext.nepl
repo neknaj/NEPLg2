@@ -16,8 +16,7 @@
 #import "core/option" as *
 #import "core/math" as *
 #import "core/field" as *
-#import "alloc/string/access" as *
-#import "alloc/string/search" as *
+#import "core/str" as *
 #import "alloc/string/storage" as *
 #import "alloc/string/builder" as *
 #import "alloc/string/integer/format" as *
@@ -55,7 +54,7 @@ pub fn sb_append_slice_result %fn StringBuilder fn str fn i32 fn i32 Result Stri
         then set e0 n
         else unit
     if:
-        and str_utf8_is_boundary s s0 str_utf8_is_boundary s e0
+        and is_char_boundary s s0 is_char_boundary s e0
         then:
             let out_len %i32 sub e0 s0
             if:

@@ -10,43 +10,14 @@ function read(relPath) {
     return fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
 }
 
-const htmlGenPath = 'stdlib/nm/html_gen.nepl';
-const htmlEscapePath = 'stdlib/nm/html_escape.nepl';
-const htmlGen = read(htmlGenPath);
-const htmlEscape = read(htmlEscapePath);
+const escape = read('stdlib/nm/html_escape.nepl');
+assert.match(escape, /^#import "alloc\/string\/escape" as text$/m);
+assert.doesNotMatch(escape, /^#import "core\/mem/m);
 
-for (const name of ['html_escape_kind', 'escape_html']) {
-    assert.doesNotMatch(
-        htmlGen,
-        new RegExp(`^(?:pub\\s+)?fn\\s+${name}\\s+`, 'm'),
-        `${htmlGenPath} must not own ${name}; HTML escaping belongs to ${htmlEscapePath}`
-    );
-    assert.match(
-        htmlEscape,
-        new RegExp(`^(?:pub\\s+)?fn\\s+${name}\\s+`, 'm'),
-        `${htmlEscapePath} must expose ${name}`
-    );
+for (const file of ['html_gen.nepl', 'html_inline.nepl']) {
+    const code = read('stdlib/nm/' + file).replace(/^\/\/.*$/gm, '');
+    assert.match(code, /^#import "\.\/html_escape" as html$/m, file);
+    assert.match(code, /\bhtml::escape\b/, file);
+    assert.doesNotMatch(code, /\bcode_sb\b|\bescape_html\b|^(?:pub\s+)?fn\s+replacement\b/m, file);
 }
-
-assert.doesNotMatch(
-    htmlGen,
-    /^(?:pub\s+)?enum\s+HtmlEscapeKind:/m,
-    `${htmlGenPath} must not own HtmlEscapeKind`
-);
-assert.match(
-    htmlEscape,
-    /^(?:pub\s+)?enum\s+HtmlEscapeKind:/m,
-    `${htmlEscapePath} must own HtmlEscapeKind`
-);
-assert.match(
-    htmlGen,
-    /^#import "\.\/html_escape" as html$/m,
-    `${htmlGenPath} must import the dedicated HTML escape module`
-);
-assert.match(
-    htmlGen,
-    /\bhtml::escape_html\b/,
-    `${htmlGenPath} must call the HTML escape module for text/attribute output`
-);
-
 console.log('stdlib nm html escape boundary regression passed');

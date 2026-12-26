@@ -236,7 +236,7 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(
     code,
-    /string_search::str_eq|candidate\.name|diagnostic_symbol|diagnostic_span|memo_call"/,
+    /string::eq|candidate\.name|diagnostic_symbol|diagnostic_span|memo_call"/,
     "request table collection must not use a memo_call name allow-list, candidate display name, diagnostic symbol, or diagnostic span as authority",
 );
 assert.doesNotMatch(

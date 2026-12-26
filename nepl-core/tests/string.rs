@@ -1,37 +1,62 @@
-// Tests for string handling in NEPLg2
-// Based on the new specification where:
-// - String literals (single-line and mlstr:) are of type `str` (borrowed view)
-// - `str` is a fat pointer (ptr+len) with no ownership
-// - `String` is owned (ptr, len, cap) like Vec<u8>
-// - Conversion from str to String is explicit
-// - Conversion from String to str can be implicit (borrowing)
+//! 「文字列・バイト列」の仕様に従い、str の値とバッファの所有権を検査する。
 
 mod harness;
-use harness::*;
+use harness::{compile_src, run_main_i32};
 use nepl_core::diagnostic::Severity;
+use nepl_core::error::CoreError;
 use nepl_core::lexer::{self, TokenKind};
+use nepl_core::loader::{Loader, LoaderError};
 use nepl_core::span::FileId;
+use nepl_core::{compile_module_with_source_map, CompileOptions, CompileTarget};
+use std::path::PathBuf;
 
-#[test]
-fn test_string_literal_single_line_type() {
-    // String literals should be of type `str`
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let a <str> "hello\nworld!";
-    ()
-"#;
-    compile_src(src);
+fn error_codes(src: &str) -> Vec<&'static str> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../stdlib");
+    let mut loader = Loader::new(root);
+    let error = match loader.load_inline("test.nepl".into(), src.into()) {
+        Ok(loaded) => compile_module_with_source_map(
+            loaded.module,
+            Some(&loaded.source_map),
+            CompileOptions {
+                target: Some(CompileTarget::Wasm),
+                ..Default::default()
+            },
+        )
+        .expect_err("expected compilation to fail"),
+        Err(LoaderError::Core(err)) => err,
+        Err(err) => panic!("unexpected loader error: {err:?}"),
+    };
+    let CoreError::Diagnostics(diagnostics) = error else {
+        panic!("expected diagnostics, got {error:?}");
+    };
+    diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.code.as_str())
+        .collect()
+}
+
+fn check_text(body: &str) {
+    let src = format!(
+        r#"#entry main
+#target core
+#import "core/str" as *
+#import "core/math" as *
+fn main %fn void i32 \void:
+{body}
+"#
+    );
+    assert_eq!(run_main_i32(&src), 1, "{src}");
 }
 
 #[test]
 fn test_string_literal_keeps_double_slash() {
     let src = r#"
 #entry main
-fn main <()*>()> ():
-    let path <str> "a/./b//c";
-    let url <str> "https://example.test/a"; // line comment outside the string
-    ()
+fn main %fn void unit \void:
+    let path %str "a/./b//c";
+    let url %str "https://example.test/a"; // line comment outside the string
+    unit
 "#;
     let lexed = lexer::lex(FileId(0), src);
     assert!(
@@ -59,326 +84,236 @@ fn main <()*>()> ():
 }
 
 #[test]
-fn test_string_literal_mlstr_type() {
-    // mlstr: should also be of type `str`
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let b <str> mlstr:
-        ##: hello
-        ##: world!
-    ()
-"#;
-    compile_src(src);
+fn test_string_literal_single_line_type() {
+    check_text(
+        r#"    let a %str "hello\nworld!"
+    if eq len a 12 1 0"#,
+    );
 }
 
 #[test]
 fn test_mlstr_line_separator() {
-    // mlstr: should insert \n between lines, but not at the end
-    // The mlstr above should be equivalent to "hello\nworld!"
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let a <str> "hello\nworld!";
-    let b <str> mlstr:
+    check_text(
+        r#"    let text %str mlstr:
         ##: hello
         ##: world!
-    // Both should be equivalent
-    ()
-"#;
-    compile_src(src);
+    if eq text "hello\nworld!" 1 0"#,
+    );
 }
 
 #[test]
 fn test_mlstr_raw_no_escape() {
-    // mlstr: is raw, so no escape processing
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let raw <str> mlstr:
-        ##: \n should be literal backslash-n
-        ##: no \t escape processing
-    ()
-"#;
-    compile_src(src);
+    check_text(
+        r#"    let raw %str mlstr:
+        ##: \n\\
+        ##: \t//a
+    if eq raw "\\n\\\\\n\\t//a" 1 0"#,
+    );
 }
 
 #[test]
 fn test_single_line_with_escapes() {
-    // Single-line literals should process escapes
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let escaped <str> "hello\nworld!\ttab";
-    ()
-"#;
-    compile_src(src);
+    check_text(
+        r#"    let escaped %str "hello\nworld!\ttab"
+    if eq escaped "hello\x0aworld!\x09tab" 1 0"#,
+    );
 }
 
 #[test]
-#[should_panic] // Will panic until String type is implemented
-fn test_string_to_str_implicit_conversion() {
-    // String -> str should be allowed implicitly (borrowing)
-    // This test assumes we have a print function that takes `str`
-    let src = r#"
-#entry main
-#import "std/io" as *
-
-fn main <()*>()> ():
-    let s <String> String "hello";
-    print s;  // OK: String to str view (no allocation)
-    ()
-"#;
-    compile_src(src);
-}
-
-#[test]
-#[should_panic] // Will panic until String constructor is implemented
-fn test_str_to_string_explicit_conversion_constructor() {
-    // str -> String should require explicit conversion (allocation)
-    // Approach A: Constructor function
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let s <String> String "hello";
-    let t <String> String mlstr:
-        ##: hello
-        ##: world!
-    ()
-"#;
-    compile_src(src);
-}
-
-#[test]
-#[should_panic] // Will panic until to_string is implemented
-fn test_str_to_string_explicit_conversion_function() {
-    // str -> String should require explicit conversion (allocation)
-    // Approach B: Standard function
-    let src = r#"
-#entry main
-#import "std/string" as *
-
-fn main <()*>()> ():
-    let s <String> to_string "hello";
-    ()
-"#;
-    compile_src(src);
-}
-
-#[test]
-fn test_str_no_ownership() {
-    // `str` should not have ownership - no drop/dealloc
-    // This is a conceptual test; actual implementation would ensure
-    // str is just a view (fat pointer)
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let a <str> "static literal";
-    let b <str> a;  // Copy is cheap (just ptr+len)
-    ()
-"#;
-    compile_src(src);
-}
-
-#[test]
-#[should_panic] // Will panic until String type is implemented
-fn test_string_ownership() {
-    // `String` should have ownership - should be moved, not copied
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let s <String> String "hello";
-    let t <String> s;  // move
-    // Using s here should be an error (use-after-move)
-    // let u <String> s;  // ERROR: s was moved
-    ()
-"#;
-    compile_src(src);
-}
-
-#[test]
-#[should_panic] // Should panic with move check error
-fn test_string_use_after_move() {
-    // Using String after move should be an error
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let s <String> String "hello";
-    let t <String> s;  // move
-    let u <String> s;  // ERROR: use after move
-    ()
-"#;
-    compile_src(src);
-}
-
-#[test]
-#[should_panic] // Will panic until borrowing is implemented
-fn test_str_from_string_borrow() {
-    // Creating a str view from String (borrowing)
-    let src = r#"
-#entry main
-#import "std/string" as *
-
-fn main <()*>()> ():
-    let s <String> String "hello";
-    let view <str> borrow s;  // view is valid while s is alive
-    ()
-"#;
-    compile_src(src);
-}
-
-#[test]
-fn test_str_lifetime_static() {
-    // String literals are 'static - always valid
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let a <str> "hello";  // 'static lifetime
-    ()
-"#;
-    compile_src(src);
+fn test_str_copy_after_binding() {
+    check_text(
+        r#"    let a %str "a\x00b"
+    let b %str a
+    if and eq a b ne b "a" 1 0"#,
+    );
 }
 
 #[test]
 fn test_mlstr_empty_lines() {
-    // 現行実装では空行は無視され、mlstr の本文は `##:` 行のみで構成される。
-    // そのためこのケースはエラーにはならず、少なくともコンパイルは通ることを固定する。
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let text <str> mlstr:
+    check_text(
+        r#"    let text %str mlstr:
         ##: line1
-        
+
         ##: line3
-    ()
-"#;
-    compile_src(src);
+    if eq text "line1\nline3" 1 0"#,
+    );
 }
 
 #[test]
-#[should_panic]
+fn test_mlstr_explicit_blank_line() {
+    check_text(
+        r#"    let text %str mlstr:
+        ##: line1
+        ##:
+        ##: line3
+    if eq text "line1\n\nline3" 1 0"#,
+    );
+}
+
+#[test]
 fn test_mlstr_missing_prefix() {
-    // Lines without ##: prefix should be an error
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let text <str> mlstr:
+    let src = r#"#entry main
+#target core
+fn main %fn void unit \void:
+    let s %str mlstr:
         ##: line1
         line2 without prefix
-    ()
+    unit
 "#;
-    compile_src(src);
+    assert_eq!(error_codes(src), ["parser.token.unexpected"]);
 }
 
 #[test]
 fn test_mlstr_trailing_whitespace() {
-    // How should trailing whitespace be handled?
-    // Should be part of the string or trimmed?
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let text <str> mlstr:
-        ##: line1   
-        ##: line2
-    ()
-"#;
-    // This should be OK - trailing whitespace is preserved
-    compile_src(src);
+    let body = "    let text %str mlstr:\n        ##: line1   \n        ##: line2\n    if eq text \"line1   \\nline2\" 1 0";
+    check_text(body);
 }
 
 #[test]
-#[should_panic] // Will panic until concat/StringBuilder is implemented
 fn test_string_concatenation() {
-    // String concatenation should use StringBuilder for O(n) performance
-    let src = r#"
-#entry main
-#import "std/string" as *
-
-fn main <()*>()> ():
-    let a <str> "hello";
-    let b <str> " world";
-    let result <String> concat a b;
-    ()
+    let src = r#"#entry main
+#target core
+#import "core/str" as *
+#import "alloc/string/concat" as *
+fn main %fn void i32 \void:
+    let a "こんにちは"
+    let result %str a |> concat "世界"
+    if eq result "こんにちは世界" 1 0
 "#;
-    compile_src(src);
+    assert_eq!(run_main_i32(src), 1);
 }
 
 #[test]
 fn test_string_literal_unicode() {
-    // UTF-8 support - should handle unicode correctly
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let japanese <str> "こんにちは世界";
-    let emoji <str> "👋🌍";
-    ()
-"#;
-    compile_src(src);
+    check_text(
+        r#"    let japanese %str "こんにちは世界"
+    let emoji %str "👋🌍"
+    if and eq len japanese 21 eq len emoji 8 1 0"#,
+    );
 }
 
 #[test]
 fn test_mlstr_unicode() {
-    // UTF-8 support in mlstr:
-    let src = r#"
-#entry main
-fn main <()*>()> ():
-    let text <str> mlstr:
+    check_text(
+        r#"    let text %str mlstr:
         ##: こんにちは
         ##: 世界
-    ()
-"#;
-    compile_src(src);
+    if eq text "こんにちは\n世界" 1 0"#,
+    );
 }
 
 #[test]
-#[should_panic] // Will panic until str_eq is implemented
 fn test_str_comparison() {
-    // String comparison operations
-    let src = r#"
-#entry main
-#import "std/string" as *
-
-fn main <()*>()> ():
-    let a <str> "hello";
-    let b <str> "hello";
-    let eq <bool> str_eq a b;
-    ()
-"#;
-    compile_src(src);
+    check_text(
+        r#"    let a "hello"
+    let b "hello"
+    if and eq a b ne a "hellO" 1 0"#,
+    );
 }
 
 #[test]
-#[should_panic] // Will panic until these functions are implemented
 fn test_str_operations() {
-    // Common string operations should work on str
-    let src = r#"
-#entry main
-#import "std/string" as *
-
-fn main <()*>()> ():
-    let s <str> "hello world";
-    let len <i32> str_len s;
-    let starts <bool> starts_with s "hello";
-    ()
-"#;
-    compile_src(src);
+    check_text(
+        r#"    let s "hello world"
+    if and (s |> starts_with "hello") (s |> ends_with "world") 1 0"#,
+    );
 }
 
 #[test]
-#[should_panic] // Will panic until StringBuilder is implemented
 fn test_string_builder() {
-    // StringBuilder for efficient string building
-    let src = r#"
-#entry main
-#import "std/string" as *
-
-fn main <()*>()> ():
-    let mut builder <StringBuilder> StringBuilder;
-    builder_push &builder "hello";
-    builder_push &builder " ";
-    builder_push &builder "world";
-    let result <String> builder_build builder;
-    ()
+    let src = r#"#entry main
+#target core
+#import "core/str" as *
+#import "alloc/string/builder" as *
+fn main %fn void i32 \void:
+    let text %str:
+        string_builder_empty
+        |> sb_append "hello"
+        |> sb_append " "
+        |> sb_append "world"
+        |> sb_build
+    if eq text "hello world" 1 0
 "#;
-    compile_src(src);
+    assert_eq!(run_main_i32(src), 1);
+}
+
+#[test]
+fn builder_is_consumed_when_finalized() {
+    let src = r#"#entry main
+#target core
+#import "alloc/string/builder" as *
+#import "core/str" as *
+fn main %fn void i32 \void:
+    let buf string_builder_empty |> sb_append "x"
+    let text buf |> sb_build
+    len sb_build buf
+"#;
+    assert_eq!(error_codes(src), ["resource.cell.moved"]);
+}
+
+#[test]
+fn text_outlives_its_source_buffer() {
+    let src = r#"#entry main
+#target core
+#import "core/str" as *
+#import "core/result" as *
+#import "alloc/io/bytebuf" as *
+fn main %fn void i32 \void:
+    let bytes io_bytebuf_from_str "aあb"
+    let text &bytes |> from_utf8 1 4 |> unwrap_ok
+    io_bytebuf_free bytes
+    if eq text "あ" 1 0
+"#;
+    assert_eq!(run_main_i32(src), 1);
+}
+
+#[test]
+fn byte_buffer_can_be_moved_and_consumed_once() {
+    let src = r#"#entry main
+#target core
+#import "core/str" as *
+#import "alloc/io/bytebuf" as *
+fn main %fn void i32 \void:
+    let bytes io_bytebuf_from_str "a\x00b"
+    let moved bytes
+    let text moved |> io_bytebuf_to_str
+    if eq text "a\x00b" 1 0
+"#;
+    assert_eq!(run_main_i32(src), 1);
+}
+
+#[test]
+fn byte_buffer_cannot_be_borrowed_after_a_move() {
+    let src = r#"#entry main
+#target core
+#import "alloc/io/bytebuf" as *
+fn main %fn void i32 \void:
+    let buf io_bytebuf_from_str "あ"
+    let moved buf
+    let n io_bytebuf_len &buf
+    io_bytebuf_free moved
+    n
+"#;
+    assert_eq!(error_codes(src).first(), Some(&"resource.cell.moved"));
+}
+
+#[test]
+fn annotation_failure_preserves_the_declared_type_for_later_uses() {
+    let src = r#"#entry main
+#target core
+fn main %fn void i32 \void:
+    let p %i32 "not a pointer"
+    p
+"#;
+    assert_eq!(error_codes(src), ["type.annotation.mismatch"]);
+}
+
+#[test]
+fn return_failure_is_reported_at_the_block_result() {
+    let src = r#"#entry main
+#target core
+fn main %fn void i32 \void:
+    "not a pointer"
+"#;
+    assert_eq!(error_codes(src), ["type.return.mismatch"]);
 }

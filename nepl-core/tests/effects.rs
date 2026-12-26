@@ -1909,9 +1909,9 @@ fn loader_marks_configured_stdlib_implementation_boundaries_as_raw_memory_bounda
             "alloc_collections_vec_sort_merge_api_raw_store",
         ),
         (
-            &["alloc", "string", "access.nepl"],
-            "alloc/string/access",
-            "alloc_string_access_raw_store",
+            &["core", "str.nepl"],
+            "core/str",
+            "core_str_raw_store",
         ),
         (
             &["alloc", "string", "builder", "append.nepl"],

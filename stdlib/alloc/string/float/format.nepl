@@ -51,7 +51,7 @@
 #import "core/mem/internal" as *
 #import "core/mem/raw" as *
 #import "core/char" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/integer/format" as *
 #import "alloc/string/storage" as *
 
@@ -159,7 +159,7 @@ pub fn from_f64_fraction_trim_len %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32
 //:         Result::Ok _:
 //:             false
 //:         Result::Err e:
-//:             test_str_eq "string.float invalid fraction trim" e
+//:             eq "string.float invalid fraction trim" e
 //:     let report:
 //:         test_report_new "alloc_string_float_fraction_write_doc"
 //:         |> test_report_push assert "invalid trim rejected" rejected
@@ -343,7 +343,7 @@ pub fn from_f64_build_fixed_result %fn bool fn str fn i32 fn i32 fn i32 fn i32 f
 //: fn result_eq %fn Result str i32 fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:

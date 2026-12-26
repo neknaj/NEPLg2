@@ -15,7 +15,7 @@ const utf8RelPath = 'stdlib/alloc/string/utf8.nepl';
 const utf8Src = fs.readFileSync(path.join(repoRoot, utf8RelPath), 'utf8');
 const storageRelPath = 'stdlib/alloc/string/storage.nepl';
 const storageSrc = fs.readFileSync(path.join(repoRoot, storageRelPath), 'utf8');
-const accessRelPath = 'stdlib/alloc/string/access.nepl';
+const accessRelPath = 'stdlib/core/str.nepl';
 const accessSrc = fs.readFileSync(path.join(repoRoot, accessRelPath), 'utf8');
 const builderRelPath = 'stdlib/alloc/string/builder.nepl';
 const builderSrc = fs.readFileSync(path.join(repoRoot, builderRelPath), 'utf8');
@@ -27,14 +27,6 @@ const builderAppendRelPath = 'stdlib/alloc/string/builder/append.nepl';
 const builderAppendSrc = fs.readFileSync(path.join(repoRoot, builderAppendRelPath), 'utf8');
 const builderBuildRelPath = 'stdlib/alloc/string/builder/build.nepl';
 const builderBuildSrc = fs.readFileSync(path.join(repoRoot, builderBuildRelPath), 'utf8');
-const searchRelPath = 'stdlib/alloc/string/search.nepl';
-const searchSrc = fs.readFileSync(path.join(repoRoot, searchRelPath), 'utf8');
-const searchCompareRelPath = 'stdlib/alloc/string/search/compare.nepl';
-const searchCompareSrc = fs.readFileSync(path.join(repoRoot, searchCompareRelPath), 'utf8');
-const searchBoundaryRelPath = 'stdlib/alloc/string/search/boundary.nepl';
-const searchBoundarySrc = fs.readFileSync(path.join(repoRoot, searchBoundaryRelPath), 'utf8');
-const searchByteFindRelPath = 'stdlib/alloc/string/search/byte_find.nepl';
-const searchByteFindSrc = fs.readFileSync(path.join(repoRoot, searchByteFindRelPath), 'utf8');
 const sliceRelPath = 'stdlib/alloc/string/slice.nepl';
 const sliceSrc = fs.readFileSync(path.join(repoRoot, sliceRelPath), 'utf8');
 const sliceByteRelPath = 'stdlib/alloc/string/slice/byte.nepl';
@@ -61,8 +53,6 @@ const concatRelPath = 'stdlib/alloc/string/concat.nepl';
 const concatSrc = fs.readFileSync(path.join(repoRoot, concatRelPath), 'utf8');
 const builderExtRelPath = 'stdlib/alloc/string/builder_ext.nepl';
 const builderExtSrc = fs.readFileSync(path.join(repoRoot, builderExtRelPath), 'utf8');
-const findRelPath = 'stdlib/alloc/string/find.nepl';
-const findSrc = fs.readFileSync(path.join(repoRoot, findRelPath), 'utf8');
 
 const code = stripNeplComments(src);
 const utf8Code = stripNeplComments(utf8Src);
@@ -81,10 +71,6 @@ const builderCombinedCode = [
     builderBuildCode,
     builderExtCode,
 ].join('\n');
-const searchCode = stripNeplComments(searchSrc);
-const searchCompareCode = stripNeplComments(searchCompareSrc);
-const searchBoundaryCode = stripNeplComments(searchBoundarySrc);
-const searchByteFindCode = stripNeplComments(searchByteFindSrc);
 const sliceCode = stripNeplComments(sliceSrc);
 const sliceByteCode = stripNeplComments(sliceByteSrc);
 const sliceCharCode = stripNeplComments(sliceCharSrc);
@@ -97,7 +83,6 @@ const floatCode = stripNeplComments(floatSrc);
 const floatFormatCode = stripNeplComments(floatFormatSrc);
 const floatParseCode = stripNeplComments(floatParseSrc);
 const concatCode = stripNeplComments(concatSrc);
-const findCode = stripNeplComments(findSrc);
 const fromU128Radix = integerFormatCode.match(/(?:pub\s+)?fn\s+from_u128_radix[\s\S]*?(?=\n(?:pub\s+)?fn\s+from_i128|\n\/\/ from_i128|$)/)?.[0] ?? '';
 const stringFinish = storageCode.match(/(?:pub\s+)?fn\s+string_finish\s+%fn\s+RegionToken\s+u8\s+fn\s+i32\s+str\s+\\region\\byte_len:[\s\S]*?(?=\n(?:pub\s+)?fn\s+string_from_addr_unchecked\s+)/)?.[0] ?? '';
 const storageCodeWithoutStringFinish = stringFinish ? storageCode.replace(stringFinish, '') : storageCode;
@@ -122,10 +107,6 @@ for (const pattern of forbidden) {
     assert.doesNotMatch(builderReserveCode, pattern, `${builderReserveRelPath} must not use unsafe unwrap helpers in implementation code`);
     assert.doesNotMatch(builderAppendCode, pattern, `${builderAppendRelPath} must not use unsafe unwrap helpers in implementation code`);
     assert.doesNotMatch(builderBuildCode, pattern, `${builderBuildRelPath} must not use unsafe unwrap helpers in implementation code`);
-    assert.doesNotMatch(searchCode, pattern, `${searchRelPath} must not use unsafe unwrap helpers in implementation code`);
-    assert.doesNotMatch(searchCompareCode, pattern, `${searchCompareRelPath} must not use unsafe unwrap helpers in implementation code`);
-    assert.doesNotMatch(searchBoundaryCode, pattern, `${searchBoundaryRelPath} must not use unsafe unwrap helpers in implementation code`);
-    assert.doesNotMatch(searchByteFindCode, pattern, `${searchByteFindRelPath} must not use unsafe unwrap helpers in implementation code`);
     assert.doesNotMatch(sliceCode, pattern, `${sliceRelPath} must not use unsafe unwrap helpers in implementation code`);
     assert.doesNotMatch(sliceByteCode, pattern, `${sliceByteRelPath} must not use unsafe unwrap helpers in implementation code`);
     assert.doesNotMatch(sliceCharCode, pattern, `${sliceCharRelPath} must not use unsafe unwrap helpers in implementation code`);
@@ -139,24 +120,13 @@ for (const pattern of forbidden) {
     assert.doesNotMatch(floatParseCode, pattern, `${floatParseRelPath} must not use unsafe unwrap helpers in implementation code`);
     assert.doesNotMatch(concatCode, pattern, `${concatRelPath} must not use unsafe unwrap helpers in implementation code`);
     assert.doesNotMatch(builderExtCode, pattern, `${builderExtRelPath} must not use unsafe unwrap helpers in implementation code`);
-    assert.doesNotMatch(findCode, pattern, `${findRelPath} must not use unsafe unwrap helpers in implementation code`);
 }
 
 assert.match(utf8Code, /enum\s+StringUtf8LeadKind:/, 'alloc/string/utf8 must classify UTF-8 leading bytes with an enum');
 assert.match(utf8Code, /fn\s+string_utf8_validate_mem\s+/, 'alloc/string/utf8 must own raw UTF-8 memory validation');
 assert.match(storageCode, /fn\s+string_from_utf8_mem_result\s+/, 'alloc/string/storage must expose a checked UTF-8 construction API');
-assert.match(searchCode, /pub\s+#import\s+"\.\/search\/compare"\s+as\s+@merge/, 'alloc/string/search facade must merge byte comparison APIs for qualified imports');
-assert.match(searchCode, /pub\s+#import\s+"\.\/search\/boundary"\s+as\s+@merge/, 'alloc/string/search facade must merge UTF-8 boundary APIs for qualified imports');
-assert.match(searchCode, /pub\s+#import\s+"\.\/search\/byte_find"\s+as\s+@merge/, 'alloc/string/search facade must merge byte find APIs for qualified imports');
-assert.doesNotMatch(searchCode, /\bfn\s+/, 'alloc/string/search facade must not own implementation function bodies');
-assert.match(searchCompareCode, /fn\s+str_eq\s+/, 'alloc/string/search/compare must own byte equality');
-assert.match(searchCompareCode, /fn\s+str_starts_with_at\s+/, 'alloc/string/search/compare must own bounded prefix checks');
-assert.match(searchCompareCode, /fn\s+str_range_eq\s+/, 'alloc/string/search/compare must own range equality');
-assert.match(searchBoundaryCode, /fn\s+str_utf8_is_boundary\s+/, 'alloc/string/search/boundary must validate UTF-8 slice boundaries');
-assert.match(searchByteFindCode, /fn\s+str_find\s+/, 'alloc/string/search/byte_find must own byte find loops');
 assert.match(code, /pub\s+#import\s+"\.\/string\/concat"\s+as\s+\*/, 'alloc/string must re-export concat APIs');
 assert.match(code, /pub\s+#import\s+"\.\/string\/builder_ext"\s+as\s+\*/, 'alloc/string must re-export StringBuilder extension APIs');
-assert.match(code, /pub\s+#import\s+"\.\/string\/find"\s+as\s+\*/, 'alloc/string must re-export Option-returning find API');
 assert.match(concatCode, /fn\s+concat_result\s+/, 'alloc/string/concat must keep allocation-bearing concat available as Result');
 assert.match(sliceCode, /pub\s+#import\s+"\.\/slice\/byte"\s+as\s+@merge/, 'alloc/string/slice facade must merge byte slice APIs for qualified imports');
 assert.match(sliceCode, /pub\s+#import\s+"\.\/slice\/char"\s+as\s+@merge/, 'alloc/string/slice facade must merge char traversal APIs for qualified imports');
@@ -194,7 +164,7 @@ assert.match(integerFormatCode, /fn\s+from_i32_radix\s+/, 'alloc/string/integer/
 assert.match(integerParseCode, /fn\s+to_i128_radix\s+/, 'alloc/string/integer/parse must own i128 parsing');
 assert.doesNotMatch(code, /fn\s+to_i128_radix\s+/, 'alloc/string root must not own integer parsing');
 assert.match(builderExtCode, /fn\s+sb_append_slice_result\s+/, 'StringBuilder must support appending source string ranges without allocating owned substrings');
-assert.match(findCode, /fn\s+find\s+%fn\s+str\s+fn\s+str\s+Option\s+i32/, 'alloc/string/find must expose Option-returning byte search');
+assert.match(accessCode, /fn\s+find\s+%fn\s+str\s+fn\s+str\s+Option\s+i32/, 'core/str must expose Option-returning byte search');
 assert.doesNotMatch(code, /\bfn\s+/, 'alloc/string root facade must not own implementation function bodies');
 assert.doesNotMatch(storageCode, /\bfn\s+string_finish_base\b/, 'alloc/string/storage must not keep a MemPtr-based string finalizer');
 assert.doesNotMatch(storageCode, /\bpub\s+fn\s+string_addr\b/, 'string_addr must stay private to string_data_ptr');
@@ -203,7 +173,7 @@ assert.match(stringFinish, /\blet\s+base_raw\s+%i32\s+get\s+region\s+"raw"/, 'st
 assert.match(stringFinish, /\bstore_i32\s+base_raw\s+byte_len\b[\s\S]*\bstring_from_addr_unchecked\s+base_raw\b/, 'string_finish must finalize the header and transfer the same raw owner directly into str');
 assert.match(fromU128Radix, /digit_count[\s\S]*string_alloc_region\s+digit_count[\s\S]*set\s+pos\s+sub\s+pos\s+1/, 'from_u128_radix must count digits before allocating and write output from the end');
 assert.doesNotMatch(fromU128Radix, /scratch_raw/, 'from_u128_radix must not use scratch raw storage for digit reversal');
-assert.match(sliceByteCode, /fn\s+str_slice_result[\s\S]*str_utf8_is_boundary\s+s\s+s0[\s\S]*str_utf8_is_boundary\s+s\s+e0/, 'str_slice_result must reject non-boundary UTF-8 byte ranges');
+assert.match(sliceByteCode, /fn\s+str_slice_result[\s\S]*is_char_boundary\s+s\s+s0[\s\S]*is_char_boundary\s+s\s+e0/, 'str_slice_result must reject non-boundary UTF-8 byte ranges');
 assert.doesNotMatch(storageCodeWithoutStringFinish, /\bget\s+(?:region|out_region)\s+"raw"/, 'alloc/string/storage must not consume RegionToken raw owner identity except at the final string_finish ownership boundary');
 assert.doesNotMatch(storageCode, /\bstring_region_data_ptr\s+(?:region|out_region)\b/, 'alloc/string/storage must pass RegionToken projections by reference');
 assert.match(storageCode, /fn\s+string_region_data_ptr\s+%fn\s+&RegionToken\s+u8\s+MemPtr\s+u8/, 'string_region_data_ptr must project from a RegionToken reference');

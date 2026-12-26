@@ -24,8 +24,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/access" as string_access
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "alloc/string/builder" as *
 #import "core/field" as field
@@ -148,7 +147,7 @@ impl Copy for SelfhostMatchActualArmSpans:
 fn selfhost_match_bind_name_copy_loop %impure fn Vec i32 impure fn str impure fn i32 impure fn i32 Result Vec i32 SelfhostMatchBindNameCopyError \bytes\source\idx\end:
     if ge idx end:
         then: Result::Ok bytes
-        else match string_access::byte_at source idx:
+        else match string::byte_at source idx:
             Option::None:
                 v::free bytes
                 Result::Err SelfhostMatchBindNameCopyError::Range
@@ -216,7 +215,7 @@ fn selfhost_match_actual_export_count %fn &SelfhostPublicExportTable fn i32 fn s
             match selfhost_public_export_table_get table idx:
                 Option::None: count
                 Option::Some entry:
-                    let matches %bool and eq entry.owner_module_node_index owner string_search::str_eq entry.visible_name name
+                    let matches %bool and eq entry.owner_module_node_index owner string::eq entry.visible_name name
                     selfhost_match_actual_export_count table owner name add idx 1 if matches add count 1 count
 
 //: selfhost_match_actual_expected_nominal: arm originとborrowed constructor headerを再結合する
@@ -229,7 +228,7 @@ fn selfhost_match_actual_expected_nominal %impure fn &SelfhostModuleGraph impure
         Result::Ok source_file:
             let source %str source_file.source
             let source_file_id %i32 source_file.file_id
-            let valid_span %bool and eq spans.enum_name.file_id source_file_id and le 0 spans.enum_name.start le spans.enum_name.end string_access::str_byte_len source
+            let valid_span %bool and eq spans.enum_name.file_id source_file_id and le 0 spans.enum_name.start le spans.enum_name.end string::len source
             if:
                 not valid_span
                 then: none
@@ -254,7 +253,7 @@ fn selfhost_match_actual_expected_nominal %impure fn &SelfhostModuleGraph impure
                                                                 Option::None: none
                                                                 Option::Some constructor:
                                                                     if:
-                                                                        and selfhost_match_actual_span_eq constructor.span entry.original_name_span string_search::str_eq constructor.name entry.original_name
+                                                                        and selfhost_match_actual_span_eq constructor.span entry.original_name_span string::eq constructor.name entry.original_name
                                                                         then: some SelfhostMatchActualExpectedNominal constructor.nominal_id (selfhost_type_constructor_kind_arg_count constructor.kind) spans.enum_name
                                                                         else: none
                                                         _: none
@@ -600,9 +599,9 @@ pub fn selfhost_checked_match_owned_arm_lookup_resolves %fn &SelfhostCheckedMatc
                     Option::Some evidence: selfhost_type_id_eq evidence.value_type *field::get_ref lookup "value_type"
 
 pub fn selfhost_checked_match_payload_bind_name_eq %fn &SelfhostCheckedMatchPayloadBind fn str bool \bind\expected:
-    if not eq v::len field::get_ref bind "name_bytes" string_access::len expected:
+    if not eq v::len field::get_ref bind "name_bytes" string::len expected:
         then: false
-        else: selfhost_match_checked_payload_bind_name_eq_loop field::get_ref bind "name_bytes" expected 0 string_access::len expected
+        else: selfhost_match_checked_payload_bind_name_eq_loop field::get_ref bind "name_bytes" expected 0 string::len expected
 
 fn selfhost_match_checked_payload_bind_name_eq_loop %fn &Vec i32 fn str fn i32 fn i32 bool \bytes\expected\idx\count:
     if ge idx count:
@@ -610,6 +609,6 @@ fn selfhost_match_checked_payload_bind_name_eq_loop %fn &Vec i32 fn str fn i32 f
         else match v::get bytes idx:
             Option::None: false
             Option::Some stored:
-                match string_access::byte_at expected idx:
+                match string::byte_at expected idx:
                     Option::None: false
                     Option::Some actual: if eq stored actual selfhost_match_checked_payload_bind_name_eq_loop bytes expected add idx 1 count false

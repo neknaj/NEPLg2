@@ -105,7 +105,7 @@ pub fn cliarg_count %impure fn void i32 \void:
 //: fn main %impure fn void i32 \void:
 //:     match cliarg_get 1:
 //:         Option::Some arg:
-//:             if str_eq arg "alpha" 0 1
+//:             if eq arg "alpha" 0 1
 //:         Option::None:
 //:             1
 //: ```

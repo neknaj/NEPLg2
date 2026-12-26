@@ -58,7 +58,7 @@
 //:     checks_exit_code shown
 //: ```
 
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "core/math" as *
 #import "core/option" as *
@@ -389,14 +389,14 @@ fn selfhost_memo_trait_definition_source_table_scan_trait_name_result %fn str fn
 //: selfhost_memo_trait_definition_source_table_add_name: trait name 候補を source table record へ[写/うつ]す
 fn selfhost_memo_trait_definition_source_table_add_name %fn SelfhostMemoTraitDefinitionSourceTable fn str SelfhostMemoTraitDefinitionSourceTable \table\name:
     if:
-        string_search::str_eq name "MemoKey"
+        string::eq name "MemoKey"
         then:
             selfhost_memo_trait_definition_source_table_add_record:
                 table
                 selfhost_memo_trait_definition_source_record_untrusted_scan_candidate SelfhostMemoTraitSourceKind::MemoKeyTrait
         else:
             if:
-                string_search::str_eq name "MemoValue"
+                string::eq name "MemoValue"
                 then:
                     selfhost_memo_trait_definition_source_table_add_record:
                         table

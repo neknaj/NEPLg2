@@ -48,7 +48,7 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "string_trim_and_slice"
         |> test_report_push assert_eq_i32 "trimmed length" 15 len trimmed
-        |> test_report_push assert "trimmed prefix suffix" and str_starts_with trimmed "fn" str_ends_with trimmed ")"
+        |> test_report_push assert "trimmed prefix suffix" and starts_with trimmed "fn" ends_with trimmed ")"
         |> test_report_push assert_str_eq "slice content" "main" part
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -83,7 +83,7 @@ fn main %impure fn void i32 \void:
         StrSplitStepKind::Part:
             let second_start %i32 get second "start"
             let second_end %i32 get second "end"
-            str_range_eq "a--b--c" second_start second_end "b"
+            range_eq "a--b--c" second_start second_end "b"
     let report:
         test_report_new "string_split_and_builder"
         |> test_report_push assert "second split part is b" second_is_b
@@ -199,7 +199,7 @@ fn split_middle_is_b %fn str fn StrSplitStep bool \source\step:
         StrSplitStepKind::Part:
             let mid_start %i32 get step "start"
             let mid_end %i32 get step "end"
-            str_range_eq source mid_start mid_end "b"
+            range_eq source mid_start mid_end "b"
 
 fn main %impure fn void i32 \void:
     let builder_result %Result str str:
@@ -254,7 +254,7 @@ fn main %impure fn void i32 \void:
     let src %str "こんにちは";
     match string_from_utf8_mem_result string_data_ptr src len src:
         Result::Ok copied:
-            set report test_report_push report assert "copy valid utf8" test_str_eq src copied
+            set report test_report_push report assert "copy valid utf8" eq src copied
         Result::Err e:
             set report test_report_push report test_assertion_fail "copy valid utf8" e;
     match alloc_region_bytes<u8> 1:
@@ -356,7 +356,7 @@ stdout: "test_report name=\"string_slice_utf8_boundary\" count=5 failed=0\nasser
 fn assert_slice_ok %fn str fn Result str str fn str TestAssertion \label\got\expected:
     match got:
         Result::Ok actual:
-            assert label test_str_eq expected actual
+            assert label eq expected actual
         Result::Err e:
             test_assertion_failed AssertionKind::Bool label "true" "false" concat label e
 

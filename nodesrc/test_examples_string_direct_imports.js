@@ -20,7 +20,7 @@ for (const relPath of [
     );
     assert.doesNotMatch(
         src,
-        /\bs::(?:len|byte_at|str_trim|str_slice_result|to_i32|from_i32|str_eq|concat3)\b/,
+        /\bs::(?:len|byte_at|str_trim|str_slice_result|to_i32|from_i32|eq|concat3)\b/,
         `${relPath} must not call through the former broad string facade alias`,
     );
 }

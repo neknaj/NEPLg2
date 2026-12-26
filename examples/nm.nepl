@@ -67,17 +67,17 @@ enum NmCliArg:
 //: - それ以外は `Unknown` を返し、呼び出し側が warning と usage 表示を行います。
 fn nm_cli_arg_from_string %fn str NmCliArg \arg:
     if:
-        str_eq arg "--html"
+        eq arg "--html"
         then:
             NmCliArg::Html
         else:
             if:
-                str_eq arg "--ast"
+                eq arg "--ast"
                 then:
                     NmCliArg::Ast
                 else:
                     if:
-                        or str_eq arg "-h" str_eq arg "--help"
+                        or eq arg "-h" eq arg "--help"
                         then:
                             NmCliArg::Help
                         else:

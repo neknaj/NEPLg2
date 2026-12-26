@@ -23,7 +23,7 @@
 //: fn result_str_eq %fn Result str str fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _e:
 //:             false
 //:
@@ -50,8 +50,7 @@
 #import "core/result" as *
 #import "core/math/i32" as *
 #import "core/math/bool" as *
-#import "alloc/string/access" as *
-#import "alloc/string/search" as *
+#import "core/str" as *
 #import "alloc/string/storage" as *
 
 //: str_slice_result: UTF-8 境界に揃った byte 範囲を新しい str として切り出す
@@ -84,7 +83,7 @@
 //: fn result_str_eq %fn Result str str fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             test_str_eq expected actual
+//:             eq expected actual
 //:         Result::Err _e:
 //:             false
 //:
@@ -126,7 +125,7 @@ pub fn str_slice_result %fn str fn i32 fn i32 Result str str \s\start\end:
         else unit
     let out_len %i32 sub e0 s0;
     if:
-        and str_utf8_is_boundary s s0 str_utf8_is_boundary s e0
+        and is_char_boundary s s0 is_char_boundary s e0
         then:
             let src %MemPtr u8 mem_ptr_add string_data_ptr s s0
             string_from_mem_unchecked_result src out_len

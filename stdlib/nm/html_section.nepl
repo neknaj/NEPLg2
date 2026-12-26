@@ -29,7 +29,7 @@
 //:     let mut sb %StringBuilder string_builder_new
 //:     set sb nm_append_section_open sb 2
 //:     set sb nm_append_section_close sb
-//:     if and eq nm_section_current_level s3 2 str_starts_with sb_build sb "<section" 0 1
+//:     if and eq nm_section_current_level s3 2 starts_with sb_build sb "<section" 0 1
 //: ```
 
 #indent 4

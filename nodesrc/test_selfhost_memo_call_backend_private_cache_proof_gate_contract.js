@@ -472,7 +472,7 @@ const inventoryPartReferences = listNeplFiles(path.join(repoRoot, "stdlib/neplg2
         const fileSource = fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n");
         return fileSource.split("\n")
             .filter((line) => line.includes("memo_call_backend_scope_inventory_part"))
-            .map((line) => ({ filePath: path.relative(repoRoot, filePath), line }));
+            .map((line) => ({ filePath: path.relative(repoRoot, filePath).split(path.sep).join("/"), line }));
     });
 
 assert.deepEqual(
@@ -486,7 +486,7 @@ const topologyPartReferences = listNeplFiles(path.join(repoRoot, "stdlib/neplg2"
         const fileSource = fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n");
         return fileSource.split("\n")
             .filter((line) => line.includes("memo_call_backend_scope_recursive_operation_topology_part"))
-            .map((line) => ({ filePath: path.relative(repoRoot, filePath), line }));
+            .map((line) => ({ filePath: path.relative(repoRoot, filePath).split(path.sep).join("/"), line }));
     });
 
 assert.deepEqual(
@@ -500,7 +500,7 @@ const indirectCallStage0PartReferences = listNeplFiles(path.join(repoRoot, "stdl
         const fileSource = fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n");
         return fileSource.split("\n")
             .filter((line) => line.includes("memo_call_backend_scope_indirect_call_stage0_part"))
-            .map((line) => ({ filePath: path.relative(repoRoot, filePath), line }));
+            .map((line) => ({ filePath: path.relative(repoRoot, filePath).split(path.sep).join("/"), line }));
     });
 
 assert.deepEqual(
@@ -514,7 +514,7 @@ const constructStage0PartReferences = listNeplFiles(path.join(repoRoot, "stdlib/
         const fileSource = fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n");
         return fileSource.split("\n")
             .filter((line) => line.includes("memo_call_backend_scope_construct_stage0_part"))
-            .map((line) => ({ filePath: path.relative(repoRoot, filePath), line }));
+            .map((line) => ({ filePath: path.relative(repoRoot, filePath).split(path.sep).join("/"), line }));
     });
 
 assert.deepEqual(
@@ -533,7 +533,7 @@ for (const [partName, mergeDirective] of [
     const references = listNeplFiles(path.join(repoRoot, "stdlib/neplg2"))
         .flatMap((filePath) => fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n").split("\n")
             .filter((line) => line.includes(partName))
-            .map((line) => ({ filePath: path.relative(repoRoot, filePath), line })));
+            .map((line) => ({ filePath: path.relative(repoRoot, filePath).split(path.sep).join("/"), line })));
     assert.deepEqual(references, [{ filePath: relPath, line: mergeDirective }], `${partName} must be referenced exactly once by the proof-gate anchor`);
 }
 
@@ -8969,7 +8969,7 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(
     code,
-    /diagnostic_symbol|diagnostic_span|string_search::str_eq|candidate\.name|memo_call"/,
+    /diagnostic_symbol|diagnostic_span|string::eq|candidate\.name|memo_call"/,
     "private-cache proof gate must not use display symbol, diagnostic span, candidate name, string search, or memo_call string literal as authority",
 );
 const backendPolicyCode = code

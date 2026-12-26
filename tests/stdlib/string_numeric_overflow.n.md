@@ -14,7 +14,7 @@ ret: 1
 fn main %impure fn void i32 \void:
     match to_u128 "340282366920938463463374607431768211455":
         Result::Ok v:
-            if str_eq from_u128 v "340282366920938463463374607431768211455" 1 0
+            if eq from_u128 v "340282366920938463463374607431768211455" 1 0
         Result::Err _:
             0
 ```
@@ -72,12 +72,12 @@ ret: 1
 fn main %impure fn void i32 \void:
     let ok_max %bool match to_i128 "170141183460469231731687303715884105727":
         Result::Ok v:
-            str_eq from_i128 v "170141183460469231731687303715884105727"
+            eq from_i128 v "170141183460469231731687303715884105727"
         Result::Err _:
             false
     let ok_min %bool match to_i128 "-170141183460469231731687303715884105728":
         Result::Ok v:
-            str_eq from_i128 v "-170141183460469231731687303715884105728"
+            eq from_i128 v "-170141183460469231731687303715884105728"
         Result::Err _:
             false
     if and ok_max ok_min 1 0
@@ -124,12 +124,12 @@ ret: 1
 fn main %impure fn void i32 \void:
     let ok_max %bool match to_i64 "9223372036854775807":
         Result::Ok v:
-            str_eq from_i64 v "9223372036854775807"
+            eq from_i64 v "9223372036854775807"
         Result::Err _:
             false
     let ok_min %bool match to_i64 "-9223372036854775808":
         Result::Ok v:
-            str_eq from_i64 v "-9223372036854775808"
+            eq from_i64 v "-9223372036854775808"
         Result::Err _:
             false
     if and ok_max ok_min 1 0

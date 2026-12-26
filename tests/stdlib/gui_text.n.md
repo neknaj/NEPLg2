@@ -17,7 +17,7 @@ exit_code: 0
 #target std
 
 #import "alloc/gui/text" as *
-#import "alloc/string/search" as *
+#import "core/str" as *
 #import "core/math" as *
 #import "core/result" as *
 #import "std/test" as *
@@ -32,7 +32,7 @@ fn run_case %fn void i32 \void:
     let actual_buffer_id %TextBufferId text_buffer_id &deleted
     let actual_id %i32 text_buffer_id_raw &actual_buffer_id
     let actual_len %i32 text_buffer_len &deleted
-    if not str_eq actual_text "aB":
+    if not eq actual_text "aB":
         then 1
         else if not eq actual_id 42:
             then 2

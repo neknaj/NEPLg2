@@ -75,14 +75,14 @@ fn main %impure fn void i32 \void:
     let source "  fn main(a: i32)  " |> str_trim
     let actual match source |> find "(":
         Option::Some start:
-            if and str_starts_with source "fn " gt start 3:
+            if and starts_with source "fn " gt start 3:
                 then:
                     source |> str_slice 3 start
                 else:
                     ""
         Option::None:
             ""
-    if str_eq actual "main" then 0 else 1
+    if eq actual "main" then 0 else 1
 "#;
     assert_eq!(run_main_i32(src), 0);
 }
@@ -129,7 +129,7 @@ fn main %impure fn void i32 \void:
         |> sb_append_i32 404
         |> sb_append " Not Found"
         |> sb_build
-    if str_eq message "Error: 404 Not Found" then len message else 0
+    if eq message "Error: 404 Not Found" then len message else 0
 "#;
     assert_eq!(run_main_i32(src), 20);
 }
@@ -148,7 +148,7 @@ fn test_req_trait_extensions() {
 #import "core/traits/copy" as *
 #import "core/traits/hash_key" as *
 #import "core/math" as *
-#import "alloc/string/search" as *
+#import "core/str" as *
 
 struct Point:
     x %i32
@@ -181,7 +181,7 @@ fn main %impure fn void i32 \void:
     let first get &map (Point 10 20) |> unwrap_or ""
     let second get &map (Point 20 10) |> unwrap_or ""
     free map
-    if and str_eq first "Start" str_eq second "Other" then 0 else 1
+    if and eq first "Start" eq second "Other" then 0 else 1
 "#;
     assert_eq!(run_main_i32(src), 0);
 }

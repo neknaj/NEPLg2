@@ -148,7 +148,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_name_scope_get scope selfhost_def_id_new idx[\s\S]*string_search::str_eq binding\.name name[\s\S]*selfhost_def_kind_eq binding\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_push_binding out binding signatures/,
+    /selfhost_name_scope_get scope selfhost_def_id_new idx[\s\S]*string::eq binding\.name name[\s\S]*selfhost_def_kind_eq binding\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_push_binding out binding signatures/,
     "callable candidate collection must scan all same-name function bindings instead of latest-only lookup",
 );
 assert.match(
@@ -359,7 +359,7 @@ assertContainsInOrder(source, [
 ], "literal argument payload creation must live in its own source-backed check/expr module with typed failures");
 assert.match(
     source,
-    /selfhost_literal_argument_bool_from_lexeme[\s\S]*string::str_eq lexeme "true"[\s\S]*string::str_eq lexeme "false"[\s\S]*selfhost_checked_argument_bool_literal/,
+    /selfhost_literal_argument_bool_from_lexeme[\s\S]*string::eq lexeme "true"[\s\S]*string::eq lexeme "false"[\s\S]*selfhost_checked_argument_bool_literal/,
     "bool literal arguments must store semantic bool payloads in checked arguments",
 );
 assert.match(
@@ -392,7 +392,7 @@ assert.match(
 );
 assert.doesNotMatch(
     source,
-    /selfhost_literal_argument_i32_from_lexeme[\s\S]*(?:string::str_starts_with_at lexeme [0-9]+ "i32"|byte_at lexeme add [^\n]+(?:'i'|'u'|'f'))/,
+    /selfhost_literal_argument_i32_from_lexeme[\s\S]*(?:string::starts_with_at lexeme [0-9]+ "i32"|byte_at lexeme add [^\n]+(?:'i'|'u'|'f'))/,
     "i32 literal payload parsing must not scan past the numeric token to recover suffix syntax",
 );
 assert.match(
@@ -1038,7 +1038,7 @@ assertContainsInOrder(
     [
         "SelfhostCheckedArgumentKind::CheckedExpr",
         "selfhost_check_expr_stage1_pipe_suffix_nested_call_child_arguments_ok",
-        "string_search::str_eq call.candidate.name expected_name",
+        "string::eq call.candidate.name expected_name",
         "selfhost_check_expr_stage1_success_has_pipe_suffix_nested_argument_order",
         "selfhost_check_expr_stage1_pipe_suffix_nested_call_root_links_child_direct_call",
         "selfhost_check_expr_stage1_pipe_unascribed_target_nested_suffix_succeeds_with_scope",

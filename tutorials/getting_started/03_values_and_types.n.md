@@ -27,7 +27,7 @@ fn main %impure fn void i32 \void:
         checks_new
         |> checks_push assert_eq_i32 42 add n 2
         |> checks_push assert ok
-        |> checks_push assert_str_eq "nepl" text
+        |> checks_push assert_str_eq "text value" "nepl" text
     let shown checks_print_report checks
     checks_exit_code shown
 ```

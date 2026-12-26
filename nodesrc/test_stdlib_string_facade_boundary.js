@@ -22,17 +22,15 @@ const selfhostStringQualifiedFiles = [
     'stdlib/neplg2/core/module/graph.nepl',
 ];
 
+assert.match(rootCode, /pub\s+#import\s+"core\/str"\s+as\s+\*/);
 const safeRootReexports = [
-    'access',
     'builder',
-    'search',
     'slice',
     'split',
     'integer',
     'float',
     'concat',
     'builder_ext',
-    'find',
 ];
 
 const hiddenRawModules = [
@@ -126,11 +124,9 @@ for (const relPath of selfhostStringQualifiedFiles) {
         /#import\s+"alloc\/string"\s+as\s+string\b/,
         `${relPath} must import concrete alloc/string submodules instead of the root facade as string`,
     );
-    assert.doesNotMatch(
-        code,
-        /\bstring::/,
-        `${relPath} must not call through the broad alloc/string facade namespace`,
-    );
+    if (/\bstring::/.test(code)) {
+        assert.match(code, /#import\s+"core\/str"\s+as\s+string\b/, `${relPath} must resolve string through core/str`);
+    }
 }
 
 console.log('alloc/string facade boundary regression passed');

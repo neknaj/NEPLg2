@@ -166,7 +166,7 @@ assert.match(
 );
 assert.doesNotMatch(
     directiveToken,
-    /\blex_directive_word_at\b|\bstring_search::str_starts_with_at\b/,
+    /\blex_directive_word_at\b|\bstring::starts_with_at\b/,
     "lex_directive_token must not inline string/prefix classification",
 );
 

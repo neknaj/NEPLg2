@@ -9,8 +9,7 @@ const repoRoot = path.resolve(__dirname, '..');
 
 const contracts = [
     {
-        rel: ['stdlib', 'alloc', 'string', 'find.nepl'],
-        index: 0,
+        rel: ['stdlib', 'core', 'str.nepl'],
         name: 'string_find_doc',
         count: 6,
     },
@@ -32,10 +31,9 @@ const contracts = [
         count: 7,
     },
     {
-        rel: ['stdlib', 'alloc', 'string', 'search', 'byte_find.nepl'],
-        index: 0,
-        name: 'str_find_doc',
-        count: 4,
+        rel: ['stdlib', 'core', 'str.nepl'],
+        name: 'str_byte_is_ascii_space_at_doc',
+        count: 7,
     },
     {
         rel: ['stdlib', 'alloc', 'string', 'scanner.nepl'],
@@ -68,7 +66,7 @@ const contracts = [
         count: 11,
     },
     {
-        rel: ['stdlib', 'alloc', 'string', 'search', 'compare.nepl'],
+        rel: ['stdlib', 'core', 'str.nepl'],
         name: 'str_starts_with_at_doc',
         count: 6,
     },

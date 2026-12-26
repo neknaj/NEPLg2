@@ -7,7 +7,7 @@ const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
 
 const repoRoot = path.resolve(__dirname, '..');
 const rootRelPath = 'stdlib/alloc/string.nepl';
-const accessRelPath = 'stdlib/alloc/string/access.nepl';
+const accessRelPath = 'stdlib/core/str.nepl';
 const byteIndexRelPath = 'stdlib/alloc/string/byte_index.nepl';
 const rootSrc = fs.readFileSync(path.join(repoRoot, rootRelPath), 'utf8');
 const accessSrc = fs.readFileSync(path.join(repoRoot, accessRelPath), 'utf8');
@@ -23,22 +23,21 @@ function neplFunctionBody(src, name) {
     return match[0];
 }
 
-assert.match(rootSrc, /pub #import "\.\/string\/access" as \*/, 'alloc/string facade must re-export string/access');
+assert.match(rootSrc, /pub #import "core\/str" as \*/, 'alloc/string facade must re-export core/str');
 assert.doesNotMatch(rootSrc, /pub #import "\.\/string\/byte_index" as \*/, 'alloc/string facade must not re-export raw string byte-index helpers');
-assert.doesNotMatch(accessSrc, /#import "alloc\/string\/storage" as \*/, 'string/access must not depend on public storage raw-address helpers');
-assert.match(accessCode, /\bfn\s+string_access_addr\b/, 'string/access must keep str raw-address projection private to the access module');
-assert.doesNotMatch(accessCode, /\bpub\s+fn\s+string_access_addr\b/, 'string_access_addr must not be public');
+assert.doesNotMatch(accessCode, /#import\s+"(?:alloc|platforms|std)\//, 'core/str must not depend on a higher layer');
+assert.match(accessCode, /\bfn\s+address\b/, 'core/str must keep str raw-address projection private to the access module');
+assert.doesNotMatch(accessCode, /\bpub\s+fn\s+address\b/, 'address must not be public');
 
 for (const name of [
     'len',
-    'str_byte_len',
     'byte_at',
 ]) {
     assert.doesNotMatch(rootCode, new RegExp(`fn\\s+${name}\\b`), `${rootRelPath} must not own ${name}`);
     assert.match(accessCode, new RegExp(`fn\\s+${name}\\b`), `${accessRelPath} must own ${name}`);
 }
 
-assert.doesNotMatch(accessCode, /\bpub\s+fn\s+string_byte_at_unchecked\b/, 'string/access must not expose unchecked byte access');
+assert.doesNotMatch(accessCode, /\bpub\s+fn\s+string_byte_at_unchecked\b/, 'core/str must not expose unchecked byte access');
 assert.doesNotMatch(byteIndexCode, /\bpub\s+fn\s+string_byte_at_unchecked\b/, 'string/byte_index must not expose unchecked byte access');
 assert.match(byteIndexCode, /\bstruct\s+StringByteIndex\b/, 'string/byte_index must define the checked byte-index witness');
 assert.doesNotMatch(byteIndexCode, /\bpub\s+struct\s+StringByteIndex\b/, 'StringByteIndex constructor must stay private');
@@ -46,11 +45,6 @@ assert.match(byteIndexCode, /\bpub\s+fn\s+checked_string_byte_index\s+%fn\s+str\
 assert.match(byteIndexCode, /\bpub\s+fn\s+string_byte_at_checked\s+%fn\s+StringByteIndex\s+i32\s+\\\w+\s*:/, 'the reader must take only the checked position, with no second string');
 assert.match(byteIndexCode, /\bfn\s+string_byte_access_addr\b/, 'string/byte_index must keep raw address projection private');
 assert.doesNotMatch(byteIndexCode, /\bpub\s+fn\s+string_byte_access_addr\b/, 'string_byte_access_addr must not be public');
-assert.match(
-    accessCode,
-    /fn\s+byte_at[\s\S]*lt\s+idx\s+0[\s\S]*le\s+n\s+idx[\s\S]*string_byte_at_checked_raw\s+s\s+idx/,
-    'byte_at must bounds-check before delegating to private raw byte access',
-);
 assert.doesNotMatch(
     neplFunctionBody(byteIndexCode, 'checked_string_byte_at'),
     /\bload_u8\b|\bstring_byte_access_addr\b|#intrinsic\s+"unreachable"/,

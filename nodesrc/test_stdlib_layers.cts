@@ -34,12 +34,14 @@ function dependencies(entry: string): Map<string, string> {
     return paths;
 }
 
-test("整数の十進表記は core だけで計算できる", () => {
-    for (const [name, route] of dependencies("core/math/i32/decimal")) {
-        assert.ok(name.startsWith("core/"), route);
-        assert.notEqual(name, "core/mem/allocator", route);
-    }
-});
+for (const entry of ["core/math/i32/decimal", "core/str", "core/traits/eq"]) {
+    test(`${entry} は領域の確保とホストの入出力に依存しない`, () => {
+        for (const [name, route] of dependencies(entry)) {
+            assert.ok(name.startsWith("core/"), route);
+            assert.notEqual(name, "core/mem/allocator", route);
+        }
+    });
+}
 
 test("標準出力は文字列の構築や環境固有の処理を直接呼び出さない", () => {
     const entry = "std/stdio/print";

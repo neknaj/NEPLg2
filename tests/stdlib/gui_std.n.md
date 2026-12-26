@@ -776,7 +776,7 @@ fn main %fn void i32 \void:
 - unsupported を silent no-op にせず `GuiError` value として扱い、display helper は表示 label だけを担当します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"gui_error_display_keeps_typed_error\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"unsupported\" actual=\"unsupported\" message=\"\"\n"
+stdout: "test_report name=\"gui_error_display_keeps_typed_error\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=str_eq label=\"error label\" expected=\"unsupported\" actual=\"unsupported\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -788,7 +788,7 @@ exit_code: 0
 
 fn main %impure fn void i32 \void:
     let check0 assert gui_error_is_unsupported GuiError::Unsupported
-    let check1 assert_str_eq "unsupported" gui_error_label GuiError::Unsupported
+    let check1 assert_str_eq "error label" "unsupported" gui_error_label GuiError::Unsupported
     let checks0 test_report_new "gui_error_display_keeps_typed_error"
     let checks1 test_report_push checks0 check0
     let checks test_report_push checks1 check1

@@ -1012,7 +1012,7 @@ fn mandelbrot_has_flag_loop %impure fn str impure fn i32 impure fn i32 bool \fla
             match cliarg_get idx:
                 Option::Some arg:
                     if:
-                        str_eq arg flag
+                        eq arg flag
                         then:
                             true
                         else:

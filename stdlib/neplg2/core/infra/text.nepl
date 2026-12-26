@@ -37,7 +37,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/access" as string_access
+#import "core/str" as string
 #import "alloc/string/byte_index" as string_byte_index
 #import "core/field" as field
 #import "core/math" as *
@@ -199,7 +199,7 @@ pub fn source_text_collect_line_starts %impure fn str impure fn i32 impure fn i3
 pub fn source_text_new %impure fn i32 impure fn str impure fn str Result SelfhostSourceText StdErrorKind \file_id\path\source:
     match v::filled 1 0:
         Result::Ok starts:
-            let n %i32 string_access::len source
+            let n %i32 string::len source
             match source_text_collect_line_starts source n 0 starts:
                 Result::Ok line_starts:
                     Result::Ok SelfhostSourceText file_id path source line_starts
@@ -217,7 +217,7 @@ pub fn source_text_free %impure fn SelfhostSourceText unit \text:
 
 //: source_text_len: source [本文/ほんぶん]の byte [長/ちょう]を[返/かえ]す
 pub fn source_text_len %fn &SelfhostSourceText i32 \text:
-    string_access::len *field::get_ref text "source"
+    string::len *field::get_ref text "source"
 
 //: source_text_line_count: line start table の[要素数/ようそすう]を[返/かえ]す
 pub fn source_text_line_count %fn &SelfhostSourceText i32 \text:
@@ -320,7 +320,7 @@ pub fn source_text_line_span %fn &SelfhostSourceText fn i32 Option SelfhostSourc
                 Option::Some start:
                     let source %str *field::get_ref text "source"
                     let file_id %i32 *field::get_ref text "file_id"
-                    let n %i32 string_access::len source
+                    let n %i32 string::len source
                     let raw_end %i32 source_text_next_line_start_or_len starts add line 1 n
                     let end %i32 source_text_trim_line_end source start raw_end
                     match source_span_new_result file_id start end:

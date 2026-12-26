@@ -581,7 +581,7 @@ fn string_utf8_validate_four %fn MemPtr u8 fn i32 fn i32 fn i32 Result unit str 
 //:| #entry main
 //:| #indent 4
 //:| #target std
-//:| #import "alloc/string/access" as *
+//:| #import "core/str" as *
 //:| #import "alloc/string/storage" as *
 //:| #import "alloc/string/utf8" as *
 //:| #import "core/mem" as *

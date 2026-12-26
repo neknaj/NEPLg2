@@ -1,47 +1,25 @@
-//: string: alloc/string.nepl に関する機能を提供するライブラリ
+//: # alloc/string
+//: UTF-8 [文字列/もじれつ]を[生成/せいせい]し、[連結/れんけつ]、[分割/ぶんかつ]、[数値/すうち]との[相互/そうご][変換/へんかん]を[行/おこな]う。
+//: [長/なが]さの[取得/しゅとく]、[比較/ひかく]、[検索/けんさく]だけを[使/つか]う[場合/ばあい]は `core/str` を[直接/ちょくせつ]インポートできる。
+//: [文字列/もじれつ]は[先頭/せんとう]にバイト[数/すう]を[保持/ほじ]する。[途中/とちゅう]の NUL も 1 バイトとして[扱/あつか]う。
 //:
-//: [目的/もくてき]:
-//: - このモジュールの公開 API を提供します。
-//: - 実装の変更時に最小限の doctest 実行経路を維持します。
-//:
-//: [注意/ちゅうい]:
-//: - 利用時は各関数の「目的」「注意」「計算量」を確認してください。
-//: - raw `MemPtr` / storage helper は `alloc/string/storage` と `alloc/string/utf8` の明示 import だけで使います。
-//: - この root facade は通常利用者向けの安全な string API だけを再公開します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
 //: ```neplg2
 //:| #entry main
-//:| #target std
-//:| fn main %impure fn void i32 \void:
-//:     unit
-//:     0
+//:| #target core
+//:| #import "alloc/string" as *
+//: fn main %impure fn void i32 \void:
+//:     let text "a\x00" |> concat "い"
+//:     if eq text "a\x00い" then 0 else 1
 //: ```
 
 #indent 4
 
-pub #import "./string/access" as *
+pub #import "core/str" as *
 pub #import "./string/builder" as *
-pub #import "./string/search" as *
 pub #import "./string/slice" as *
 pub #import "./string/split" as *
 pub #import "./string/integer" as *
 pub #import "./string/float" as *
 pub #import "./string/concat" as *
 pub #import "./string/builder_ext" as *
-pub #import "./string/find" as *
-
-// string: 文字列操作（長さ付きUTF-8）
-//
-// 目的:
-// - [len:i32][bytes...] 形式の UTF-8 文字列を扱う関数群を提供します。
-//
-// 実装(アルゴリズム):
-// - 文字列はヒープに確保し、先頭 4 バイトに長さを格納します。
-//
-// 注意(重要):
-// - 文字列は NUL 終端ではありません。
-// - 変換関数は i32/i64/f32/f64 の主要経路を提供します。
-//
-// 計算量:
-// - 連結や変換は O(n)

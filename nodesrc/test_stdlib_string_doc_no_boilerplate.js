@@ -7,7 +7,7 @@ const path = require('node:path');
 const repoRoot = path.resolve(__dirname, '..');
 const relPath = 'stdlib/alloc/string.nepl';
 const src = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
-const accessRelPath = 'stdlib/alloc/string/access.nepl';
+const accessRelPath = 'stdlib/core/str.nepl';
 const accessSrc = fs.readFileSync(path.join(repoRoot, accessRelPath), 'utf8');
 const builderRelPath = 'stdlib/alloc/string/builder.nepl';
 const builderSrc = fs.readFileSync(path.join(repoRoot, builderRelPath), 'utf8');
@@ -19,14 +19,6 @@ const builderAppendRelPath = 'stdlib/alloc/string/builder/append.nepl';
 const builderAppendSrc = fs.readFileSync(path.join(repoRoot, builderAppendRelPath), 'utf8');
 const builderBuildRelPath = 'stdlib/alloc/string/builder/build.nepl';
 const builderBuildSrc = fs.readFileSync(path.join(repoRoot, builderBuildRelPath), 'utf8');
-const searchRelPath = 'stdlib/alloc/string/search.nepl';
-const searchSrc = fs.readFileSync(path.join(repoRoot, searchRelPath), 'utf8');
-const searchCompareRelPath = 'stdlib/alloc/string/search/compare.nepl';
-const searchCompareSrc = fs.readFileSync(path.join(repoRoot, searchCompareRelPath), 'utf8');
-const searchBoundaryRelPath = 'stdlib/alloc/string/search/boundary.nepl';
-const searchBoundarySrc = fs.readFileSync(path.join(repoRoot, searchBoundaryRelPath), 'utf8');
-const searchByteFindRelPath = 'stdlib/alloc/string/search/byte_find.nepl';
-const searchByteFindSrc = fs.readFileSync(path.join(repoRoot, searchByteFindRelPath), 'utf8');
 const sliceRelPath = 'stdlib/alloc/string/slice.nepl';
 const sliceSrc = fs.readFileSync(path.join(repoRoot, sliceRelPath), 'utf8');
 const sliceByteRelPath = 'stdlib/alloc/string/slice/byte.nepl';
@@ -53,8 +45,6 @@ const concatRelPath = 'stdlib/alloc/string/concat.nepl';
 const concatSrc = fs.readFileSync(path.join(repoRoot, concatRelPath), 'utf8');
 const builderExtRelPath = 'stdlib/alloc/string/builder_ext.nepl';
 const builderExtSrc = fs.readFileSync(path.join(repoRoot, builderExtRelPath), 'utf8');
-const findRelPath = 'stdlib/alloc/string/find.nepl';
-const findSrc = fs.readFileSync(path.join(repoRoot, findRelPath), 'utf8');
 
 const forbiddenPhrases = [
     ['generic main-use title', '\u4e3b\u306a\u7528\u9014'],
@@ -72,10 +62,6 @@ for (const [sourceRelPath, sourceText] of [
     [builderReserveRelPath, builderReserveSrc],
     [builderAppendRelPath, builderAppendSrc],
     [builderBuildRelPath, builderBuildSrc],
-    [searchRelPath, searchSrc],
-    [searchCompareRelPath, searchCompareSrc],
-    [searchBoundaryRelPath, searchBoundarySrc],
-    [searchByteFindRelPath, searchByteFindSrc],
     [sliceRelPath, sliceSrc],
     [sliceByteRelPath, sliceByteSrc],
     [sliceCharRelPath, sliceCharSrc],
@@ -89,15 +75,17 @@ for (const [sourceRelPath, sourceText] of [
     [floatParseRelPath, floatParseSrc],
     [concatRelPath, concatSrc],
     [builderExtRelPath, builderExtSrc],
-    [findRelPath, findSrc],
 ]) {
     for (const [label, phrase] of forbiddenPhrases) {
         assert.equal(sourceText.includes(phrase), false, `${sourceRelPath} must not contain generated doc boilerplate: ${label}`);
     }
 }
 
+const plainDoc = accessSrc.replace(/\[([^\]/]+)\/[^\]]+\]/g, '$1');
+assert.match(plainDoc, /## len\s+\/\/:.*UTF-8.*バイト/);
+assert.match(plainDoc, /## find\s+\/\/:.*最初.*バイト.*Some 0.*None/);
+
 const requiredPhrases = [
-    [accessRelPath, accessSrc, 'byte length contract', 'len: \u6587\u5b57\u5217\u306e byte \u9577\u3092\u8fd4\u3059'],
     [concatRelPath, concatSrc, 'concat Result contract', 'concat_result: 2 \u3064\u306e\u6587\u5b57\u5217\u3092\u78ba\u4fdd\u4ed8\u304d\u3067\u9023\u7d50\u3059\u308b'],
     [builderTypesRelPath, builderTypesSrc, 'StringBuilder byte-buffer ownership contract', 'StringBuilder: \u8907\u6570\u306e str \u7247\u3092 byte buffer \u306b\u8ffd\u52a0\u3057\u3066\u6700\u5f8c\u306b 1 \u3064\u3078\u307e\u3068\u3081\u308b'],
     [builderTypesRelPath, builderTypesSrc, 'StringBuilder non-Copy owner contract', 'builder \u306f `Copy` / `Clone` \u3067\u306f\u3042\u308a\u307e\u305b\u3093'],
@@ -107,8 +95,6 @@ const requiredPhrases = [
     [integerParseRelPath, integerParseSrc, 'i32 parse overflow contract', 'to_i32: 10 \u9032\u6587\u5b57\u5217\u3092 i32 \u3068\u3057\u3066\u89e3\u6790\u3059\u308b'],
     [floatFormatRelPath, floatFormatSrc, 'f64 formatting contract', 'from_f64_result: f64 \u3092\u56fa\u5b9a\u5c0f\u6570\u307e\u305f\u306f nan \u6587\u5b57\u5217\u3078\u5909\u63db\u3059\u308b'],
     [floatParseRelPath, floatParseSrc, 'f64 parse clean-input contract', '\u672b\u5c3e\u306b\u672a\u6d88\u8cbb byte \u304c\u6b8b\u308b\u5165\u529b\u306f `Result::Err` \u3068\u3057\u307e\u3059'],
-    [findRelPath, findSrc, 'find byte-index contract', 'find: \u6700\u521d\u306b\u4e00\u81f4\u3057\u305f byte index \u3092\u8fd4\u3059'],
-    [accessRelPath, accessSrc, 'UTF-8 byte-length note', 'UTF-8 \u306e byte \u9577\u3067\u3042\u308a'],
     [builderTypesRelPath, builderTypesSrc, 'allocation failure Result guidance', 'allocation failure \u3092\u6271\u3046\u51e6\u7406\u3067\u306f'],
 ];
 

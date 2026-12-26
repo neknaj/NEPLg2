@@ -92,7 +92,7 @@ assert.match(
 );
 assert.doesNotMatch(
     sourceCode,
-    /str_slice|str_eq|source\s*:|source\s+%str|lexeme|path|display|diagnostic/i,
+    /str_slice|\bstring::eq\b|\beq\s+(?:source|span|path|alias|display_name|diagnostic|lexeme)\b|source\s*:|source\s+%str|lexeme|path|display|diagnostic/i,
     "signature normalization implementation must not classify or hash source text, lexemes, paths, display names, or diagnostics",
 );
 assert.doesNotMatch(

@@ -1,117 +1,126 @@
-//: escape: JSON string literal 用の byte escape
-//:
-//: [目的/もくてき]:
-//: - JSON 文字列の内側に置くために必要な byte escape と quote 付与を提供します。
-//: - escape 分類は `JsonEscapeKind` enum にして、出力分岐は `match` の網羅性検査に乗せます。
-//:
-//: [注意/ちゅうい]:
-//: - UTF-8 検証は行いません。既存 `str` の byte sequence を保ちます。
-//: - 制御文字は代表的な JSON escape（`\n`, `\r`, `\t`, `\b`, `\f`）のみ扱います。
+//: # alloc/encoding/json/escape
+//: RFC 8259 [第/だい] 7 [節/せつ]に[従/したが]い、[引用符/いんようふ]、[逆斜線/ぎゃくしゃせん]、U+0000 から U+001F までの[制御文字/せいぎょもじ]をエスケープする。
+//: escape は[本文/ほんぶん]だけを[出力/しゅつりょく]し、quote は[両端/りょうたん]に[引用符/いんようふ]を[付/つ]ける。
 
 #indent 4
 
-#import "alloc/string/access" as string
-#import "alloc/string/byte_index" as string_byte_index
 #import "alloc/string/builder" as sb
-#import "alloc/string/slice" as slice
-#import "./types" as *
-#import "core/math" as *
-#import "core/option" as *
+#import "alloc/string/escape" as text
+#import "core/result" as *
+#import "core/str" as str_ops
 
-//: json_escape_kind: 1 byte を JSON escape 分類へ変換する
-//:
-//: [目的/もくてき]:
-//: - quote / backslash / 改行など、JSON string 内で特殊表記が必要な byte を enum で分類します。
-//:
-//: [実装/じっそう]:
-//: - char literal を scrutinee にした `match` で分類します。
-//:
-//: [注意/ちゅうい]:
-//: - Plain はその byte をそのまま出力することを表します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-pub fn json_escape_kind %fn i32 JsonEscapeKind \ch:
+//: ASCII の[符号/ふごう]に[対応/たいおう]する[表記/ひょうき]を[返/かえ]す。[置換/ちかん]を[要/よう]しない[文字/もじ]には[空/から][文字列/もじれつ]を[返/かえ]す。
+fn replacement %fn i32 str \ch:
     match ch:
         '\\':
-            JsonEscapeKind::Backslash
+            "\\\\"
         '"':
-            JsonEscapeKind::Quote
+            "\\\""
         '\n':
-            JsonEscapeKind::Newline
+            "\\n"
         '\r':
-            JsonEscapeKind::CarriageReturn
+            "\\r"
         '\t':
-            JsonEscapeKind::Tab
+            "\\t"
         '\b':
-            JsonEscapeKind::Backspace
+            "\\b"
         '\f':
-            JsonEscapeKind::FormFeed
+            "\\f"
+        0:
+            "\\u0000"
+        1:
+            "\\u0001"
+        2:
+            "\\u0002"
+        3:
+            "\\u0003"
+        4:
+            "\\u0004"
+        5:
+            "\\u0005"
+        6:
+            "\\u0006"
+        7:
+            "\\u0007"
+        11:
+            "\\u000b"
+        14:
+            "\\u000e"
+        15:
+            "\\u000f"
+        16:
+            "\\u0010"
+        17:
+            "\\u0011"
+        18:
+            "\\u0012"
+        19:
+            "\\u0013"
+        20:
+            "\\u0014"
+        21:
+            "\\u0015"
+        22:
+            "\\u0016"
+        23:
+            "\\u0017"
+        24:
+            "\\u0018"
+        25:
+            "\\u0019"
+        26:
+            "\\u001a"
+        27:
+            "\\u001b"
+        28:
+            "\\u001c"
+        29:
+            "\\u001d"
+        30:
+            "\\u001e"
+        31:
+            "\\u001f"
         _:
-            JsonEscapeKind::Plain
+            ""
 
-//: json_escape: JSON string body 用に必要な byte escape を行う
-//:
-//: [目的/もくてき]:
-//: - JSON 文字列の内側に置けるよう、quote / backslash / 改行などを escapeします。
-//:
-//: [実装/じっそう]:
-//: - 入力 byte を先頭から読み、特殊 byte は `\\` 系 escape、それ以外は 1 byte slice として追加します。
-//:
-//: [注意/ちゅうい]:
-//: - UTF-8 検証は行いません。既存 `str` の byte sequence を保ちます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
-pub fn json_escape %fn str str \s:
-    let mut out sb::string_builder_new;
-    let n %i32 string::len s;
-    let mut i %i32 0;
-    while lt i n:
-        do:
-            match string_byte_index::checked_string_byte_at s i:
-                Option::Some ch:
-                    match json_escape_kind ch:
-                        JsonEscapeKind::Backslash:
-                            set out sb::sb_append out "\\\\";
-                        JsonEscapeKind::Quote:
-                            set out sb::sb_append out "\\\"";
-                        JsonEscapeKind::Newline:
-                            set out sb::sb_append out "\\n";
-                        JsonEscapeKind::CarriageReturn:
-                            set out sb::sb_append out "\\r";
-                        JsonEscapeKind::Tab:
-                            set out sb::sb_append out "\\t";
-                        JsonEscapeKind::Backspace:
-                            set out sb::sb_append out "\\b";
-                        JsonEscapeKind::FormFeed:
-                            set out sb::sb_append out "\\f";
-                        JsonEscapeKind::Plain:
-                            set out sb::sb_append out slice::str_slice s i add i 1;
-                    set i add i 1;
-                Option::None:
-                    set i n;
-    sb::sb_build out
+//: [半開/はんかい][区間/くかん] [start, end) をエスケープして[追記/ついき]する。
+//: [位置/いち]はバイト[単位/たんい]である。[範囲/はんい]の[検査/けんさ]や[領域/りょういき]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]はエラーを[返/かえ]す。
+pub fn try_escape %fn StringBuilder fn str fn i32 fn i32 Result StringBuilder str \out\s\start\end:
+    out |> text::append_escaped s start end @replacement
 
-//: json_quote_string: JSON string literal を作る
-//:
-//: [目的/もくてき]:
-//: - `str` を quote 付き JSON string literal へ変換します。
-//:
-//: [実装/じっそう]:
-//: - `json_escape` した本文を `"` で囲みます。
-//:
-//: [注意/ちゅうい]:
-//: - UTF-8 検証は行いません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
-pub fn json_quote_string %fn str str \s:
-    let mut out sb::string_builder_new;
-    set out sb::sb_append out "\"";
-    set out sb::sb_append out json_escape s;
-    set out sb::sb_append out "\"";
-    sb::sb_build out
+//: [部分/ぶぶん][文字列/もじれつ]を[作/つく]らずに[指定/してい][範囲/はんい]を[追記/ついき]する。[失敗/しっぱい][時/じ]は[実行/じっこう]を[中断/ちゅうだん]する。
+pub fn escape %fn StringBuilder fn str fn i32 fn i32 StringBuilder \out\s\start\end:
+    out |> try_escape s start end |> unwrap_ok
+
+//: エスケープした[文字列/もじれつ]を[返/かえ]す。[失敗/しっぱい][時/じ]は[実行/じっこう]を[中断/ちゅうだん]する。
+pub fn escape %fn str str \s:
+    sb::string_builder_empty
+    |> escape s 0 str_ops::len s
+    |> sb::sb_build_result
+    |> unwrap_ok
+
+//: [引用符/いんようふ]を[含/ふく]む JSON [文字列/もじれつ]を[追記/ついき]し、[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は[最初/さいしょ]のエラーを[返/かえ]す。
+pub fn try_quote %fn StringBuilder fn str Result StringBuilder str \out\s:
+    match sb::sb_append_result out "\"":
+        Result::Err e:
+            Result::Err e
+        Result::Ok opened:
+            match try_escape opened s 0 str_ops::len s:
+                Result::Err e:
+                    Result::Err e
+                Result::Ok body:
+                    sb::sb_append_result body "\""
+
+//: [引用符/いんようふ]と[本文/ほんぶん]を[直接/ちょくせつ][追記/ついき]する。[失敗/しっぱい][時/じ]は[実行/じっこう]を[中断/ちゅうだん]する。
+pub fn quote %fn StringBuilder fn str StringBuilder \out\s:
+    out |> try_quote s |> unwrap_ok
+
+//: [引用符/いんようふ]で[囲/かこ]んだ JSON [文字列/もじれつ]を[返/かえ]す。[失敗/しっぱい][時/じ]は[実行/じっこう]を[中断/ちゅうだん]する。
+pub fn quote %fn str str \s:
+    sb::string_builder_empty
+    |> quote s
+    |> sb::sb_build_result
+    |> unwrap_ok
 
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -122,7 +131,7 @@ pub fn json_quote_string %fn str str \s:
 //:| #import "std/test" as *
 //:| #import "alloc/encoding/json/escape" as *
 //: fn main %impure fn void i32 \void:
-//:     let checks checks_push checks_new assert_str_eq "\"a\\nb\"" json_quote_string "a\nb"
+//:     let checks checks_push checks_new assert_str_eq "quoted newline" "\"a\\nb\"" ("a\nb" |> quote)
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```

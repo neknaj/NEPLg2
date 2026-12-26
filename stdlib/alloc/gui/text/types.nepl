@@ -40,9 +40,8 @@
 
 #indent 4
 
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/concat" as *
-#import "alloc/string/search" as *
 #import "alloc/string/slice" as *
 #import "alloc/string/slice/char" as *
 #import "core/field" as field
@@ -348,7 +347,7 @@ fn text_buffer_byte_index_is_valid %fn str fn i32 bool \text\index:
         then false
         else if lt n index:
             then false
-            else str_utf8_is_boundary text index
+            else is_char_boundary text index
 
 //: text_buffer_range_is_valid: byte range が本文編集に使えるか[確認/かくにん]する
 fn text_buffer_range_is_valid %fn str fn i32 fn i32 bool \text\start\end:

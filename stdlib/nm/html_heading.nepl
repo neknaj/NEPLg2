@@ -26,7 +26,7 @@
 //:     let sb1 %StringBuilder nm_append_heading_open sb0 2
 //:     let sb2 %StringBuilder sb_append sb1 "T"
 //:     let out %str sb_build nm_append_heading_close sb2 2
-//:     if str_eq out "<h2>T</h2>" 0 1
+//:     if eq out "<h2>T</h2>" 0 1
 //: ```
 
 #indent 4

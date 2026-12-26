@@ -218,12 +218,12 @@ pub fn selfhost_cli_parse_loop %fn &Vec str fn i32 fn i32 fn Option str fn Optio
 //:             let emit_ref %&SelfhostCliEmitSet get_ref &opts "emit"
 //:             let output_ok %bool match *output_ref:
 //:                 Option::Some out:
-//:                     str_eq out "out.wasm"
+//:                     eq out "out.wasm"
 //:                 Option::None:
 //:                     false
 //:             let input_ok %bool match *input_ref:
 //:                 Option::Some input:
-//:                     str_eq input "main.nepl"
+//:                     eq input "main.nepl"
 //:                 Option::None:
 //:                     false
 //:             let check_ok %bool *check_ref
@@ -294,7 +294,7 @@ pub fn selfhost_cli_parse_args %fn &Vec str Result SelfhostCliOptions SelfhostCl
 //:                     false
 //:             let input_ok %bool match *input_ref:
 //:                 Option::Some input:
-//:                     str_eq input "main.nepl"
+//:                     eq input "main.nepl"
 //:                 Option::None:
 //:                     false
 //:             v::free argv;

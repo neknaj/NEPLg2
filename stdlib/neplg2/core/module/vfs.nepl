@@ -52,7 +52,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -147,7 +147,7 @@ pub fn selfhost_vfs_find_loop %fn &SelfhostVirtualFileSystem fn str fn i32 fn i3
             match selfhost_vfs_get vfs idx:
                 Option::Some file:
                     if:
-                        string_search::str_eq file.path path
+                        string::eq file.path path
                         then:
                             some file
                         else:
@@ -177,7 +177,7 @@ fn selfhost_vfs_find_exact_loop %fn &SelfhostVirtualFileSystem fn str fn i32 fn 
                             Result::Err SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch
                         else:
                             if:
-                                string_search::str_eq file.path path
+                                string::eq file.path path
                                 then:
                                     match found:
                                         Option::Some _prior: Result::Err SelfhostVfsExactLookupErrorKind::Duplicate

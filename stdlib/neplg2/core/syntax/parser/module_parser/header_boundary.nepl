@@ -4,7 +4,7 @@
 //: [公開/こうかい][範囲/はんい]と[宣言/せんげん][名/めい]の[位置/いち]を[求/もと]め、[型/かた][式/しき]に[含/ふく]まれる fn を[区別/くべつ]する。
 
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as search
+#import "core/str" as search
 #import "core/math" as *
 #import "core/option" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
@@ -49,7 +49,7 @@ fn linear_before %fn str fn &Vec SelfhostToken fn i32 bool \source\tokens\idx:
                         TokenKind::Ident:
                             if:
                                 eq sub previous.span.end previous.span.start 6
-                                then: search::str_starts_with_at source previous.span.start "linear"
+                                then: search::starts_with_at source previous.span.start "linear"
                                 else: false
                         _: false
 

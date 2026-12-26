@@ -17,7 +17,7 @@ stdout: "test_report name=\"hash_main\" count=9 failed=0\nassertion index=0 stat
 #import "std/test" as *
 #import "alloc/string" as text
 #import "alloc/collections/vec" as *
-#import "alloc/string/access" as string
+#import "core/str" as string
 #import "alloc/string/byte_index" as string_byte_index
 #import "core/math" as *
 #import "core/option" as *

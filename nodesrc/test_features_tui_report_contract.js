@@ -12,23 +12,29 @@ const parsed = parseFile(file);
 assert.equal(parsed.doctests.length, 5, "features_tui doctest count changed");
 
 const boxHelpers = parsed.doctests[3];
+const samples = [
+    ["top 0", ""],
+    ["top 1", "┌"],
+    ["top 2", "┌┐"],
+    ["top 3", "┌─┐"],
+    ["bottom 0", ""],
+    ["bottom 1", "└"],
+    ["bottom 2", "└┘"],
+    ["bottom 3", "└─┘"],
+    ["box 0", ""],
+    ["box 1", "│"],
+    ["box 2", "││"],
+    ["box 3", "│a│"],
+    ["box 4", "│ab│"],
+    ["styled 2", "││"],
+    ["styled 3", "│\u001b[31m\u001b[44ma\u001b[0m│"],
+];
 const expectedStdout = [
-    "test_report name=\"features_tui_box_helpers_clamp_narrow_widths\" count=15 failed=0",
-    "assertion index=0 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=1 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=2 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=3 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=4 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=5 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=6 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=7 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=8 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=9 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=10 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=11 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"a\" actual=\"a\" message=\"\"",
-    "assertion index=12 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"ab\" actual=\"ab\" message=\"\"",
-    "assertion index=13 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\" actual=\"\" message=\"\"",
-    "assertion index=14 status=ok kind=str_eq label=\"assert_str_eq\" expected=\"\x1b[31m\x1b[44ma\x1b[0m\" actual=\"\x1b[31m\x1b[44ma\x1b[0m\" message=\"\"",
+    'test_report name="features_tui_box_helpers_clamp_narrow_widths" count=15 failed=0',
+    ...samples.map(([label, text], index) => {
+        const quoted = JSON.stringify(text);
+        return `assertion index=${index} status=ok kind=str_eq label="${label}" expected=${quoted} actual=${quoted} message=""`;
+    }),
     "",
 ].join("\n");
 

@@ -48,7 +48,7 @@
 //:|                                     if and and and length_ok inherited_ok local_ok parent_ok 0 1
 //: ```
 #import "alloc/collections/vec" as v
-#import "alloc/string/search" as string_search
+#import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -171,7 +171,7 @@ pub fn selfhost_name_scope_find_loop %fn &SelfhostNameScope fn str fn i32 Option
         else:
             match selfhost_name_scope_get scope selfhost_def_id_new idx:
                 Option::Some binding:
-                    match string_search::str_eq binding.name name:
+                    match string::eq binding.name name:
                         true:
                             some binding
                         false:
@@ -196,7 +196,7 @@ pub fn selfhost_name_scope_find_kind_loop %fn &SelfhostNameScope fn str fn Selfh
         else:
             match selfhost_name_scope_get scope selfhost_def_id_new idx:
                 Option::Some binding:
-                    match and string_search::str_eq binding.name name selfhost_def_kind_eq binding.kind kind:
+                    match and string::eq binding.name name selfhost_def_kind_eq binding.kind kind:
                         true:
                             some binding
                         false:

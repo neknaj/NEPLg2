@@ -21,7 +21,7 @@ fn main %fn void i32 \void:
     set sb sb_append sb "]}]}";
     let expected %str sb_build sb;
     if:
-        str_eq expected j
+        eq expected j
         then 0
         else 1
 ```
@@ -43,7 +43,7 @@ fn main %fn void i32 \void:
     let h %str render_document doc;
     let expected %str "<section class=\"nm-sec level-1\"><h1>A</h1><p>hello</p></section>";
     if:
-        str_eq expected h
+        eq expected h
         then 0
         else 1
 ```
@@ -65,7 +65,7 @@ fn main %fn void i32 \void:
     let h %str render_document doc;
     let expected %str "<p><ruby class=\"nm-ruby\"><rb>Word</rb><rt>ruby</rt></ruby> <ruby class=\"nm-anno\"><rb>Term</rb><rt><span class=\"nm-anno-note\">gloss</span><span class=\"nm-anno-note\">extra</span></rt></ruby></p>";
     if:
-        str_eq expected h
+        eq expected h
         then 0
         else 1
 ```
@@ -88,7 +88,7 @@ fn main %fn void i32 \void:
     let h %str render_document doc;
     let expected %str "<p>&amp;&lt;&gt;&#39;&quot;</p>";
     if:
-        str_eq expected h
+        eq expected h
         then 0
         else 1
 ```
@@ -110,7 +110,7 @@ fn main %fn void i32 \void:
     let h %str render_document doc;
     let expected %str "<section class=\"nm-sec level-2\"><h2>B</h2></section>";
     if:
-        str_eq expected h
+        eq expected h
         then 0
         else 1
 ```

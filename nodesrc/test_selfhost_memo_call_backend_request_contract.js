@@ -192,7 +192,7 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(
     code,
-    /string_search::str_eq|candidate\.name|memo_call"/,
+    /string::eq|candidate\.name|memo_call"/,
     "backend request acceptance must not use a memo_call name allow-list or candidate display name",
 );
 assert.doesNotMatch(

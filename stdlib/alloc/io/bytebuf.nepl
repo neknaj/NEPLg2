@@ -12,7 +12,7 @@
 #indent 4
 
 #import "alloc/diag/error/types" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/storage" as *
 #import "alloc/string/utf8" as *
 #import "core/field" as *
@@ -46,7 +46,7 @@
 //:                     checks_push checks1 assert_eq_i32 1 0
 //:             match io_bytebuf_to_str_result bytes:
 //:                 Result::Ok text:
-//:                     checks_push checks2 assert_str_eq "AB" text
+//:                     checks_push checks2 assert_str_eq "decoded bytes" "AB" text
 //:                 Result::Err _e:
 //:                     checks_push checks2 assert_eq_i32 1 0
 //:         Result::Err _e:
@@ -554,6 +554,39 @@ pub fn io_bytebuf_from_str %fn str ByteBuf \text:
         Result::Err _e:
             io_bytebuf_empty
 
+//: ## from_utf8
+//: [借用/しゃくよう]した `ByteBuf` の[半開区間/はんかいくかん] `[start, end)` を UTF-8 として[検査/けんさ]し、[独立/どくりつ]した `str` に[複製/ふくせい]する。
+//: [位置/いち]はバイト[単位/たんい]で[指定/してい]する。[区間/くかん]が[範囲外/はんいがい]なら `IndexOutOfBounds`、[文字/もじ]の[途中/とちゅう]で[切/き]れた[場合/ばあい]は `InvalidUtf8` を[返/かえ]す。
+//: [長/なが]さ 0 の[区間/くかん]ではポインタを[参照/さんしょう]しない。[時間/じかん]と[出力/しゅつりょく][領域/りょういき]は[区間/くかん]のバイト[数/すう]に[比例/ひれい]する。
+pub fn from_utf8 %fn &ByteBuf fn i32 fn i32 Result str StdErrorKind \buf\start\end:
+    if:
+        or lt start 0 or lt end start gt end io_bytebuf_len buf
+        then:
+            Result::Err StdErrorKind::IndexOutOfBounds
+        else:
+            if:
+                eq start end
+                then:
+                    Result::Ok ""
+                else:
+                    let base %MemPtr u8 io_bytebuf_data_ptr_ref buf
+                    if:
+                        le mem_ptr_addr base 0
+                        then:
+                            Result::Err StdErrorKind::OutOfMemory
+                        else:
+                            let p %MemPtr u8 mem_ptr_add base start
+                            let n %i32 sub end start
+                            match string_utf8_validate_mem p n:
+                                Result::Err _:
+                                    Result::Err StdErrorKind::InvalidUtf8
+                                Result::Ok _:
+                                    match string_from_mem_unchecked_result p n:
+                                        Result::Err _:
+                                            Result::Err StdErrorKind::OutOfMemory
+                                        Result::Ok text:
+                                            Result::Ok text
+
 //: io_bytebuf_to_str_result: `ByteBuf` を UTF-8 として[検証/けんしょう]し、`str` に[変換/へんかん]する。
 //:
 //: [空/から]の[入力/にゅうりょく]には[空文字列/からもじれつ]を[返/かえ]す。
@@ -561,27 +594,7 @@ pub fn io_bytebuf_from_str %fn str ByteBuf \text:
 //: [検証/けんしょう]と[複製/ふくせい]には[借用/しゃくよう]したポインタを[用/もち]い、[結果/けっか]にかかわらず[入力/にゅうりょく]の[領域/りょういき]を[解放/かいほう]する。
 //: [入力/にゅうりょく]が n バイトのとき、[時間計算量/じかんけいさんりょう]は O(n) である。
 pub fn io_bytebuf_to_str_result %fn ByteBuf Result str StdErrorKind \buf:
-    let byte_len %i32 io_bytebuf_len_ref &buf
-    let result %Result str StdErrorKind if:
-        le byte_len 0
-        then:
-            Result::Ok ""
-        else:
-            let data %MemPtr u8 io_bytebuf_data_ptr_ref &buf
-            if:
-                le mem_ptr_addr data 0
-                then:
-                    Result::Err StdErrorKind::OutOfMemory
-                else:
-                    match string_utf8_validate_mem data byte_len:
-                        Result::Err _e:
-                            Result::Err StdErrorKind::InvalidUtf8
-                        Result::Ok _:
-                            match string_from_mem_unchecked_result data byte_len:
-                                Result::Err _e:
-                                    Result::Err StdErrorKind::OutOfMemory
-                                Result::Ok text:
-                                    Result::Ok text
+    let result from_utf8 &buf 0 io_bytebuf_len &buf
     io_bytebuf_free buf
     result
 

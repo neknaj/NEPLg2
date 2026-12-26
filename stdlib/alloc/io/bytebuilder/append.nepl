@@ -32,7 +32,7 @@
 
 #import "alloc/diag/error/types" as *
 #import "alloc/io/bytebuf" as *
-#import "alloc/string/access" as *
+#import "core/str" as *
 #import "alloc/string/storage" as *
 #import "core/char" as *
 #import "core/field" as *
@@ -302,7 +302,7 @@ pub fn byte_builder_push_str %fn ByteBuilder fn str Result ByteBuilder ByteBuild
 //: - `0 <= start <= end <= len(s)` を確認し、source pointer と copy length を同じ関数内で導出します。
 //:
 //: [注意/ちゅうい]:
-//: - この helper は byte 範囲が UTF-8 文字境界かどうかを検査しません。text API は呼び出し前に `str_utf8_is_boundary` で確認してください。
+//: - この helper は byte 範囲が UTF-8 文字境界かどうかを検査しません。text API は呼び出し前に `is_char_boundary` で確認してください。
 //: - 範囲が不正な場合は `ByteBuilderError` に入力 builder owner を戻し、`InvalidOperation` を返します。
 pub fn byte_builder_push_str_slice %fn ByteBuilder fn str fn i32 fn i32 Result ByteBuilder ByteBuilderError \builder\s\start\end:
     let n %i32 len s

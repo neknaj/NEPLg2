@@ -88,7 +88,7 @@ impl MemoValue for unit:
 impl MemoKey for bool:
     // memo_key_eq(bool): boolean key を真理値として比較する
     fn memo_key_eq %fn bool fn bool bool \a\b:
-        if a then b else not b
+        eq a b
 
     // memo_key_hash32(bool): false/true を 0/1 として hash にする
     fn memo_key_hash32 %fn bool i32 \self:
