@@ -1,3 +1,7 @@
+//: # syntax/parser/module_parser/declaration
+//: [宣言/せんげん]の[先頭/せんとう]から、公開[範囲/はんい]、修飾子、[宣言/せんげん]名、[型/かた]注釈、[仮引数/かりひきすう]を含むヘッダの[範囲/はんい]を特定する。
+//: ヘッダと本体の[範囲/はんい]を持つ項目をモジュールの構文木に[追加/ついか]する。[追加/ついか]に[失敗/しっぱい]した場合はメモリ不足の[診断/しんだん]を[返/かえ]す。
+
 #indent 4
 #import "alloc/collections/vec" as v
 #import "alloc/string/slice" as string_slice

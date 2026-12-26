@@ -1,22 +1,7 @@
-#indent 4
-
-pub #import "./args/emit" as *
-pub #import "./args/options" as *
-pub #import "./args/parse" as *
-pub #import "./args/predicates" as *
-pub #import "./args/types" as *
-
 //: # args
-//: NEPLg2.0 self-host CLI の argv parser public facade です。
-//:
-//: [目的/もくてき]:
-//: - `neplg2/cli/args` という安定 import path から、CLI option 型、argv parser、emit set helper、core option 変換、predicate helper をまとめて公開します。
-//: - 実装責務は `args/types`、`args/classify`、`args/emit`、`args/options`、`args/parse`、`args/predicates` に分け、facade 自体には state machine や文字列 dispatch を置きません。
-//:
-//: [注意/ちゅうい]:
-//: - argv token / option value の分類は `args/classify` が所有します。
-//: - parser state machine は `args/parse` が所有します。
-//: - target/error 判定 helper は `args/predicates` が所有します。
+//: セルフホストコンパイラのコマンドライン[引数/ひきすう]を[解析/かいせき]する。
+//: `neplg2/cli/args` からオプションの[型/かた]、[解析/かいせき][関数/かんすう]、[出力/しゅつりょく]形式の集合演算、コンパイル設定への[変換/へんかん]、[解析/かいせき][結果/けっか]の[判定/はんてい]を利用できる。
+//: [引数/ひきすう]の分類は `args/classify`、オプションの解釈は `args/parse` が担当する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -29,3 +14,11 @@ pub #import "./args/types" as *
 //:     let check_ref %&bool get_ref &opts "check";
 //:     if *check_ref 1 0
 //: ```
+
+#indent 4
+
+pub #import "./args/emit" as *
+pub #import "./args/options" as *
+pub #import "./args/parse" as *
+pub #import "./args/predicates" as *
+pub #import "./args/types" as *

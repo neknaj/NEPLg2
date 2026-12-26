@@ -1,3 +1,6 @@
+//: # syntax/token/predicate/eof
+//: トークンが[入力/にゅうりょく]の終端 `Eof` を示すか[判定/はんてい]する。改行やインデントの終了は[入力/にゅうりょく]の終端から区別する。
+
 #indent 4
 #import "core/field" as field
 #import "../kind" as *

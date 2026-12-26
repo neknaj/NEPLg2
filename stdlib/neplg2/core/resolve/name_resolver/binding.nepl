@@ -1,3 +1,7 @@
+//: # resolve/name_resolver/binding
+//: [名前/なまえ][解決/かいけつ]で使用する束縛に[名前/なまえ]の綴り、[定義/ていぎ]の種別、[宣言/せんげん]の[位置/いち]、割り当て済みの[定義/ていぎ] ID を[記録/きろく]する。
+//: 登録前の束縛には ID がないため、いずれの ID との[比較/ひかく]でも偽を[返/かえ]す。
+
 #indent 4
 #import "core/option" as *
 #import "core/traits/copy" as *

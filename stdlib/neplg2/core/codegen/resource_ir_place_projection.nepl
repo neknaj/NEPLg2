@@ -1,3 +1,10 @@
+//: # codegen/resource_ir_place_projection
+//: Rust 版の Resource IR における `PlaceProjection` と `ResourceOffset` をセルフホスト版で表現する。
+//: `i64` は Rust usize全域の代替表現ではなく、0 以上 2,147,483,647 以下であることを[検査/けんさ]してから `i32` に[変換/へんかん]するための中間表現である。
+//: `Box<Place>` に対応する[参照/さんしょう]は `i32` で保持する。[検査/けんさ]時には同じ[関数/かんすう]の表に[参照/さんしょう]先が存在することを確認し、未確定のオフセットを拒否する。
+//: `EnumPayload` はバリアント名をシンボルで識別し、元の綴りはシンボル表が保持する。
+//: 実際のコード[生成/せいせい]に利用するには、[検査/けんさ]時にこの表を[参照/さんしょう]し、シンボルと列挙[型/かた]のキーを[照合/しょうごう]する処理が必要である。
+
 #indent 4
 #import "alloc/collections/vec" as v
 #import "alloc/diag/error" as *
@@ -6,15 +13,6 @@
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
-
-//: # codegen/resource_ir_place_projection
-//: Rust Resource IRのPlaceProjection / ResourceOffset構造をselfhost側でfallbackなしに保持する非production modelです。
-//:
-//: [契約/けいやく]:
-//: - Rust usize payloadはproducer-facing i64入力から`0..2147483647`へchecked narrowingします。i64はRust usize全域の代替表現ではなく、selfhostが保持できる範囲の境界です。
-//: - Box<Place> payloadは同一Resource function owner内Placeへのopaque i32 linkとして保持し、inventory scopeが同じPlace owner内のmembershipを検査します。
-//: - EnumPayloadのvariantはtyped stable symbol evidenceで保持し、canonical symbol tableがRust String spellingのbyte列を所有します。実inventory scopeへのtable引き回しとenum type keyとの結合はactual materializerに残します。
-//: - Unknown offsetはsentinelとして保持しますが、inventory scopeではunsupportedとしてfail-closedに拒否します。
 
 //: SelfhostResourceIrIndexedProjection: Field / TupleFieldの非負indexとbyte offsetを保持する
 pub struct SelfhostResourceIrIndexedProjection:

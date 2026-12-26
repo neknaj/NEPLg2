@@ -1,25 +1,7 @@
-#indent 4
-
-#import "core/option" as *
-#import "neplg2/core/options" as *
-#import "./emit" as *
-#import "./types" as *
-#import "core/math" as *
-
 //: # args/options
-//: NEPLg2.0 self-host CLI の option value 構築と core option 変換を[集/あつ]める module です。
-//:
-//: [目的/もくてき]:
-//: - parser state から `SelfhostCliOptions` を組み立てる低レベル constructor を提供します。
-//: - CLI option model を compiler core の `SelfhostCompileOptions` へ変換します。
-//: - parser loop から target/profile 変換の詳細を分離し、driver はこの境界だけを使って core pipeline へ渡します。
-//:
-//: [注意/ちゅうい]:
-//: - core option は target / profile / verbose だけを持ち、emit、input、output、run は CLI/driver 層の責務として残します。
-//: - `emit` の既定値は Rust CLI と同じく wasm です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: [解析/かいせき]中に収集したオプションを `SelfhostCliOptions` にまとめる。[出力/しゅつりょく]形式の[既定値/きていち]は Wasm である。
+//: `SelfhostCompileOptions` への[変換/へんかん]ではコンパイル[対象/たいしょう]、ビルドプロファイル、詳細表示の設定を引き継ぐ。
+//: [入力/にゅうりょく]元、[出力/しゅつりょく]先、[出力/しゅつりょく]形式、実行の[指定/してい]は CLI が[管理/かんり]する。[変換/へんかん]の[計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -40,6 +22,14 @@
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
+
+#indent 4
+
+#import "core/option" as *
+#import "neplg2/core/options" as *
+#import "./emit" as *
+#import "./types" as *
+#import "core/math" as *
 
 //: selfhost_cli_options_new: parser state から options を組み立てる
 //:

@@ -1,6 +1,6 @@
-//: memo_call backend private-cache Resource IR recursive operation topology source part
-//:
-//: ResourceFunction.blocks直下とBranch / Loop / Match内の再帰`Vec<ResourceOp>`を、global preorder nodeと明示scope edgeでlosslessに保持し、central inventory authorityへ接続するvalidator modelです。
+//: # memo_call の非公開キャッシュで扱う 操作列の入れ子構造
+//: Resource IR のブロック直下と `Branch`、`Loop`、`Match` の内部にある[操作/そうさ]列の入れ子[構造/こうぞう]を表現する。
+//: 全[操作/そうさ]を先行順に番号付けし、各スコープへの辺を明示する。[操作/そうさ]の[順序/じゅんじょ]と親子関係を[検査/けんさ]し、ほかの表との[照合/しょうごう]に用いる。
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field

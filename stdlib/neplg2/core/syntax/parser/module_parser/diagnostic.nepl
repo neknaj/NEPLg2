@@ -1,3 +1,7 @@
+//: # syntax/parser/module_parser/diagnostic
+//: モジュールの構文[解析/かいせき]で発生したエラーを[診断/しんだん]に[変換/へんかん]する。
+//: 字句エラー、メモリ不足、インデントの不一致、Wasm または LLVM IR の埋め込みブロックの開始[位置/いち]や終端の不備を区別する。
+
 #indent 4
 #import "core/result" as *
 #import "neplg2/core/infra/diag" as *

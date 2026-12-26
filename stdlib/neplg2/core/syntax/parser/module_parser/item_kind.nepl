@@ -1,3 +1,7 @@
+//: # syntax/parser/module_parser/item_kind
+//: トークンの種別とインデントの深さからモジュールに登録する項目の種別を決める。
+//: [宣言/せんげん]は深さ 0 の場合だけ登録する。対応する項目がない場合や[宣言/せんげん]が入れ子の場合は `None` を[返/かえ]す。
+
 #indent 4
 #import "core/math" as *
 #import "core/option" as *

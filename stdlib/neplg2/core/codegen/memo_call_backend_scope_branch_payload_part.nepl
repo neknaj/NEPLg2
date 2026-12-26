@@ -1,6 +1,6 @@
-//: memo_call backend private-cache Resource Branch payload source part
-//:
-//: Branch固有のoutput / condition / then value / else value Placeだけを保持し、condition fact rootはgeneric binding、then / else operation範囲はrecursive topologyへ一元化します。
+//: # memo_call の非公開キャッシュで扱う 分岐の入出力
+//: Resource IR の分岐が使用する[結果/けっか]、[条件/じょうけん]、真の分岐の[値/あたい]、偽の分岐の[値/あたい]を `Place` への[参照/さんしょう]として保持する。
+//: [条件/じょうけん]の成立から得られる情報は共通の束縛表で[管理/かんり]し、各分岐の[操作/そうさ]列は入れ子のスコープを表す表で[管理/かんり]する。
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field

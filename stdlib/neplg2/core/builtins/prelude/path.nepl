@@ -1,3 +1,7 @@
+//: # builtins/prelude/path
+//: 既定で読み込むモジュールのパス `std/prelude_base` を[定義/ていぎ]する。
+//: Rust 版とセルフホスト版で同じ[標準/ひょうじゅん]ライブラリのモジュールを[参照/さんしょう]する。
+
 #indent 4
 
 //: selfhost_default_prelude_path: Rust loader と同じ default prelude path を[返/かえ]す

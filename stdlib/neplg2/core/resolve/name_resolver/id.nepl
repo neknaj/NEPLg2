@@ -1,3 +1,7 @@
+//: # resolve/name_resolver/id
+//: [定義/ていぎ]の表における[位置/いち]を `SelfhostDefId` として保持し、同じ表に属する[定義/ていぎ]の同一性を[判定/はんてい]する。
+//: 登録前の状態と ID を割り当てた状態を `Option` で区別する。
+
 #indent 4
 #import "core/math" as *
 #import "core/option" as *

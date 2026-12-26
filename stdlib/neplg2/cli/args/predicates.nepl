@@ -1,16 +1,6 @@
-#indent 4
-
-#import "./types" as *
-
 //: # args/predicates
-//: NEPLg2.0 self-host CLI の public enum predicate helper を[集/あつ]める module です。
-//:
-//: [目的/もくてき]:
-//: - driver、reporter、tests が使う単純判定を parser state machine から分離します。
-//: - enum に対する分岐を `match` で書き、variant 追加時に網羅性検査が効く形にします。
-//:
-//: [注意/ちゅうい]:
-//: - ここには文字列分類や argv index 走査を置きません。CLI 入力の解析は `args/classify` と `args/parse` が担当します。
+//: コンパイル[対象/たいしょう]が Wasm、WASI のいずれであるかを[判定/はんてい]する[関数/かんすう]と、[引数/ひきすう]の[解析/かいせき]エラーを分類する[関数/かんすう]を提供する。
+//: 各[関数/かんすう]は列挙[型/かた]の[値/あたい]を `match` で[検査/けんさ]し、[指定/してい]の種別に一致するときに真を[返/かえ]す。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -21,6 +11,10 @@
 //: fn main %fn void i32 \void:
 //:     if selfhost_cli_error_is_invalid_emit SelfhostCliErrorKind::InvalidEmit 0 1
 //: ```
+
+#indent 4
+
+#import "./types" as *
 
 //: selfhost_cli_target_is_wasm: target が Wasm か判定する
 pub fn selfhost_cli_target_is_wasm %fn SelfhostCliTarget bool \target:

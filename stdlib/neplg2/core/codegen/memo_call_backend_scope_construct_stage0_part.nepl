@@ -1,6 +1,6 @@
-//: memo_call backend private-cache Construct stage0 source part
-//:
-//: Construct ownerの実validator matrixをinventory modelと同じlogical moduleへprivate mergeします。
+//: # memo_call の非公開キャッシュで扱う 値の構築操作の検査
+//: Resource IR の[値/あたい]の構築[操作/そうさ] `Construct` を[対象/たいしょう]に、[入力/にゅうりょく]、フィールドの[位置/いち]、列挙[型/かた]の[名前/なまえ]とバリアントの対応を[検査/けんさ]する。
+//: 妥当な例と、[参照/さんしょう]先、[要素/ようそ]の[順序/じゅんじょ]、[区間/くかん]のいずれかに不整合を含む例を用いて、[検査/けんさ][結果/けっか]と[診断/しんだん]の種別を確認する。
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field

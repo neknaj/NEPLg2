@@ -1,3 +1,7 @@
+//: # syntax/parser/module_parser/action
+//: トークンの種別からモジュール[解析/かいせき]時の処理を[選択/せんたく]する。
+//: 種別を字句の役割に[変換/へんかん]した後、読み飛ばし、インデントの処理、項目の[解析/かいせき]、終了などの動作に対応付ける。
+
 #indent 4
 #import "neplg2/core/syntax/token" as *
 #import "./state" as *

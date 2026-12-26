@@ -1,3 +1,7 @@
+//: # syntax/parser/module_parser/token_role_header
+//: [宣言/せんげん]の前に現れたトークンの役割から公開[範囲/はんい]を決定する。
+//: `pub` に対応する `PublicVisibilityModifier` の場合だけ公開とし、ほかの役割には既定の非公開を適用する。
+
 #indent 4
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "./token_role" as *

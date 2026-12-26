@@ -1,3 +1,8 @@
+//: # syntax/parser/module_parser/state
+//: モジュール[解析/かいせき]中の状態とトークンごとの動作を[定義/ていぎ]する。
+//: 埋め込みブロックは通常時、開始待ち、本文の[解析/かいせき]中を区別し、Wasm と LLVM IR の別を保持する。
+//: インデントの深さがすでに 0 の場合は、それ以上の字下げの解除を拒否する。
+
 #indent 4
 #import "core/math" as *
 #import "core/option" as *

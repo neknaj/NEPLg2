@@ -1,3 +1,7 @@
+//: # hir/hir/id
+//: HIR モジュール内の[関数/かんすう]と式に、所属する表に応じた[型/かた]の ID を割り当てる。
+//: 式の登録待ちを `None`、登録済みの ID を `Some` で表す。ID は発行元の表で使用する。
+
 #indent 4
 #import "core/option" as *
 #import "core/traits/copy" as *

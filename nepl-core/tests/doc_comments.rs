@@ -220,3 +220,41 @@ fn invalid_member_reports_one_error_and_recovers_at_the_next_method() {
         assert_eq!(methods[0].doc.as_deref(), Some("正常"));
     }
 }
+
+#[test]
+fn initial_indentation_preserves_module_docs_and_declaration_docs() {
+    use nepl_core::ast::Directive;
+    for tail in [
+        "",
+        "#no_prelude\n",
+        "#no_prelude\n//: 答え\nfn answer %fn void i32 \\void: 42\n",
+    ] {
+        let source = format!("#indent 4\n//: # 数値\n//: 説明\n{tail}");
+        let parsed = parser::parse_tokens(FileId(0), lexer::lex(FileId(0), &source));
+        assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+        let module = parsed.module.unwrap();
+        assert_eq!(module.doc.as_deref(), Some("# 数値\n説明"));
+        assert!(matches!(
+            module.directives.first(),
+            Some(Directive::IndentWidth { width: 4, .. })
+        ));
+        assert!(matches!(
+            module.root.items.first(),
+            Some(Stmt::Directive(Directive::IndentWidth { width: 4, .. }))
+        ));
+        if tail.contains("fn answer") {
+            let Some(Stmt::FnDef(f)) = module.root.items.last() else {
+                panic!("missing function")
+            };
+            assert_eq!(f.doc.as_deref(), Some("答え"));
+        }
+    }
+    let source = "#indent 4\n//: # 関数\nfn answer %fn void i32 \\void: 42\n";
+    let parsed = parser::parse_tokens(FileId(0), lexer::lex(FileId(0), source));
+    let module = parsed.module.unwrap();
+    assert_eq!(module.doc, None);
+    let Some(Stmt::FnDef(f)) = module.root.items.last() else {
+        panic!("missing function")
+    };
+    assert_eq!(f.doc.as_deref(), Some("# 関数"));
+}

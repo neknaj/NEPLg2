@@ -1,3 +1,6 @@
+//: # builtins/prelude/kind
+//: 組み込み[関数/かんすう]の種別を[比較/ひかく]する。列挙[型/かた] `SelfhostBuiltinKind` の組を[照合/しょうごう]し、同じ[操作/そうさ]を表す場合に真を[返/かえ]す。
+
 #indent 4
 
 #import "./model" as *

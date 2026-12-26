@@ -1,22 +1,7 @@
-#indent 4
-
-#import "core/option" as *
-#import "core/traits/copy" as *
-#import "core/math" as *
-
 //: # args/types
-//: NEPLg2.0 self-host CLI の public option [型/かた]を[集/あつ]める module です。
-//:
-//: [目的/もくてき]:
-//: - argv parser、driver、reporter が[共有/きょうゆう]する CLI option model を parser 実装から[分離/ぶんり]します。
-//: - `neplg2/cli/args` は compatibility facade としてこの module を再 export します。
-//:
-//: [注意/ちゅうい]:
-//: - parser 固有の分類 enum や string matching helper は `neplg2/cli/args/classify` に分離します。
-//: - emit artifact set の合成や判定 helper は `neplg2/cli/args/emit` に分離します。
-//: - CLI option value の構築と core compile option への変換は `neplg2/cli/args/options` に分離します。
-//: - argv parser state machine は `neplg2/cli/args/parse` に、enum predicate helper は `neplg2/cli/args/predicates` に分離します。
-//: - ここに置く型は filesystem / stdio に依存しない pure value です。
+//: CLI の[引数/ひきすう][解析/かいせき]、コンパイルの制御、[診断/しんだん]の表示で[共有/きょうゆう]する[型/かた]を[定義/ていぎ]する。
+//: コンパイル[対象/たいしょう]、[出力/しゅつりょく]形式とその集合、ビルドプロファイル、[引数/ひきすう]の[解析/かいせき]エラー、[解析/かいせき]後のオプションを表す。
+//: これらの[型/かた]はファイルや[標準/ひょうじゅん]入[出力/しゅつりょく]に[依存/いぞん]せず、`neplg2/cli/args` から利用できる。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -30,6 +15,12 @@
 //:     let ok %bool and get emit "wasm" get emit "llvm";
 //:     if ok 0 1
 //: ```
+
+#indent 4
+
+#import "core/option" as *
+#import "core/traits/copy" as *
+#import "core/math" as *
 
 //: SelfhostCliTarget: self-host compiler が受け付ける compile target
 //:

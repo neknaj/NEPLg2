@@ -1,3 +1,7 @@
+//: # builtins/prelude/function_registry
+//: 組み込みのメモリ[操作/そうさ] `alloc`、`dealloc`、`realloc` の[名前/なまえ]、種別、[関数/かんすう][型/かた]、純粋性を[定義/ていぎ]する。
+//: 番号 0 から 2 までをこの順に各[関数/かんすう]に対応付け、[範囲/はんい]外の番号には `None` を[返/かえ]す。
+
 #indent 4
 
 #import "core/option" as *

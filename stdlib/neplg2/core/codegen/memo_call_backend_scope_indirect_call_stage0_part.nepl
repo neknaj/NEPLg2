@@ -1,6 +1,6 @@
-//: memo_call backend private-cache IndirectCall stage0 source part
-//:
-//: IndirectCall ownerの実validator matrixをinventory modelと同じlogical moduleへprivate mergeします。
+//: # memo_call の非公開キャッシュで扱う 間接呼び出しの検査
+//: Resource IR の間接[呼/よ]び[出/だ]し `IndirectCall` について、[呼/よ]び[出/だ]し先、[引数/ひきすう]列、[結果/けっか]、effect の[参照/さんしょう]関係を[検査/けんさ]する。
+//: [参照/さんしょう]先の欠落や異なるグラフへの[参照/さんしょう]、[引数/ひきすう]の[順序/じゅんじょ]と[区間/くかん]の不整合を個別に与えて[診断/しんだん]の種別を確認する。
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field

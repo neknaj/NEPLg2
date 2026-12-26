@@ -1,22 +1,7 @@
-#indent 4
-
-#import "alloc/hash/hash32" as *
-#import "alloc/string" as *
-#import "core/result" as *
-#import "core/traits/copy" as *
-#import "./types" as *
-#import "core/math" as *
-
 //: # args/classify
-//: NEPLg2.0 self-host CLI の argv token / option value 分類を[集/あつ]める module です。
-//:
-//: [目的/もくてき]:
-//: - parser state machine から、文字列比較と hash dispatch の責務を分離します。
-//: - option token / target / emit / profile の有限集合を enum と `match` で管理し、静的検査が効く形にします。
-//:
-//: [注意/ちゅうい]:
-//: - hash 値は内部 dispatch 用であり、CLI の外部仕様ではありません。
-//: - 各 hash arm は必ず `eq` で実文字列を再検証し、hash 衝突を option 認識にしません。
+//: [引数/ひきすう]をオプション、[入力/にゅうりょく]パス、区切り記号などに分類し、`--target`、`--emit`、`--profile` の[値/あたい]を列挙[型/かた]に[変換/へんかん]する。
+//: [文字列/もじれつ]のハッシュ[値/あたい]で[候補/こうほ]を絞り、元の[文字列/もじれつ]を `eq` で[照合/しょうごう]する。ハッシュ[値/あたい]が一致しても綴りが異なる場合は[候補/こうほ]を棄却する。
+//: 未登録の[引数/ひきすう]は、[先頭/せんとう]の `-` の有無に応じて未知のオプションまたは[入力/にゅうりょく]パスとして扱う。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -36,6 +21,15 @@
 //:         Result::Err _e:
 //:             2
 //: ```
+
+#indent 4
+
+#import "alloc/hash/hash32" as *
+#import "alloc/string" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "./types" as *
+#import "core/math" as *
 
 //: SelfhostCliArgKind: argv token の分類
 //:

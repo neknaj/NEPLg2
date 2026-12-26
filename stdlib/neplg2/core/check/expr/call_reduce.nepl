@@ -67,23 +67,9 @@ fn selfhost_call_reduce_generic_state_error %fn SelfhostCallableCandidate Result
             Result::Err selfhost_call_reduce_error_generic SelfhostCallReduceErrorKind::GenericInferenceConflict candidate.span candidate.generic_state
         SelfhostGenericInferenceState::Unsupported:
             Result::Err selfhost_call_reduce_error_generic SelfhostCallReduceErrorKind::GenericInferenceUnsupported candidate.span candidate.generic_state
-//: selfhost_call_reduce_expected_result: candidate の result type と外側 expectation を[照合/しょうごう]する
-//:
-//: [目的/もくてき]:
-//: - direct call の実引数がすべて合った後、呼び出し全体の result type が外側 consumer の期待型に合うかを確認します。
-//: - 期待型がない場合でも、candidate の function result type を direct call plan に入れるために取り出します。
-//:
-//: [契約/けいやく]:
-//: - candidate type が function でない場合は `NotCallable` として fail-closed にします。
-//: - expectation がある場合は `SelfhostTypeArena` 内の型同一性だけを使い、表示名や source spelling では比較しません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(result_type)`: direct call plan に保存する result type id です。
-//: - `Err(NotCallable)`: candidate type から result type を取り出せません。
-//: - `Err(ExpectedTypeMismatch)`: 外側 expectation と result type が一致しません。
-//:
-//: [計算量/けいさんりょう]:
-//: - function result 取得は O(1) です。型同一性比較の実コストは arena の型表現に依存します。
+//: `match` の別の分岐から得た[期待型/きたいがた]と[候補/こうほ]の[戻/もど]り[値/ち]の[型/かた]を、一時的な推論変数の束縛表で[照合/しょうごう]する。
+//: [成功/せいこう]時は束縛表を[解放/かいほう]し、[候補/こうほ]の[戻/もど]り[値/ち]の[型/かた] ID を[返/かえ]す。
+//: 束縛の競合は `ExpectedTypeMismatch`、メモリの[確保/かくほ][失敗/しっぱい]は `OutOfMemory` として[期待型/きたいがた]の[位置/いち]に報告する。
 fn selfhost_call_reduce_match_inference_expected_result %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostTypeId SelfhostCallReduceError \arena\expected_type\result_type\span:
     match selfhost_inference_match_expected_result arena expected_type result_type:
         Result::Ok bindings:
@@ -98,6 +84,8 @@ fn selfhost_call_reduce_match_inference_expected_result %impure fn &SelfhostType
                 _:
                     Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant span
 
+//: [候補/こうほ]の[戻/もど]り[値/ち]の[型/かた]と期待[型/かた]を[照合/しょうごう]する。`match` の別の分岐に由来する期待[型/かた]では、未確定の[型/かた]を一時的に束縛して整合性を[検査/けんさ]する。
+//: 束縛表は[検査/けんさ]後に[解放/かいほう]し、[成功/せいこう]時は[候補/こうほ]が[宣言/せんげん]した元の[型/かた] ID を[返/かえ]す。ほかの期待[型/かた]には構造的な一致を要求する。
 fn selfhost_call_reduce_expected_result_with_match_inference %impure fn &SelfhostTypeArena impure fn SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostTypeId SelfhostCallReduceError \arena\candidate\expected:
     match selfhost_type_arena_function_result arena candidate.callable_type:
         Option::Some result_type:
@@ -118,6 +106,19 @@ fn selfhost_call_reduce_expected_result_with_match_inference %impure fn &Selfhos
         Option::None:
             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::NotCallable candidate.span
 
+//: [目的/もくてき]
+//: [候補/こうほ]の[関数/かんすう][型/かた]から[戻/もど]り[値/ち]の[型/かた]を[取得/しゅとく]し、外側の式が要求する[型/かた]に適合するか[判定/はんてい]する。
+//:
+//: [契約/けいやく]
+//: [期待型/きたいがた]を[指定/してい]した場合は、同じ `SelfhostTypeArena` で[型/かた]の[構造/こうぞう]を[比較/ひかく]する。
+//: この[照合/しょうごう]では推論変数に新しい[型/かた]を束縛しない。
+//:
+//: [戻/もど]り[値/ち]
+//: [成功/せいこう]時は[候補/こうほ]の[戻/もど]り[値/ち]の[型/かた] ID を[返/かえ]す。
+//: [関数/かんすう][型/かた]を[取得/しゅとく]できなければ[候補/こうほ]の[位置/いち]に `NotCallable`、[期待型/きたいがた]と異なれば[期待型/きたいがた]の[位置/いち]に `ExpectedTypeMismatch` を[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: [戻/もど]り[値/ち]の[型/かた]の[取得/しゅとく]は O(1) である。[期待型/きたいがた]を[指定/してい]した場合は[比較/ひかく]する[型/かた]の[構造/こうぞう]に応じて走査時間が加わる。
 fn selfhost_call_reduce_expected_result %fn &SelfhostTypeArena fn SelfhostCallableCandidate fn Option SelfhostTypeExpectation Result SelfhostTypeId SelfhostCallReduceError \arena\candidate\expected:
     match selfhost_type_arena_function_result arena candidate.callable_type:
         Option::Some result_type:
@@ -1265,8 +1266,21 @@ fn check_grouped_argument %impure fn &Vec SelfhostToken impure fn str impure fn 
                             selfhost_checked_expr_tree_free next_tree
                             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadNoCandidate item.span
 
-//: [引数/ひきすう]が[括弧/かっこ]で[囲/かこ]まれていれば、[閉/と]じ[括弧/かっこ]を[境界/きょうかい]として[検査/けんさ]する。
-//: [名前/なまえ]で[始/はじ]まる[場合/ばあい]は[関数/かんすう]の[候補/こうほ]を[収集/しゅうしゅう]し、[型/かた]と[残/のこ]りの[引数/ひきすう]で[選択/せんたく]する。
+//: [目的/もくてき]
+//: 外側の[関数/かんすう]が要求する[型/かた]に対して、`item_index` から始まる[引数/ひきすう] 1 個の[型/かた]と終端を[判定/はんてい]する。
+//:
+//: [契約/けいやく]
+//: [括弧/かっこ]内では閉じ[括弧/かっこ]までを 1 式で消費する。[名前/なまえ]から始まる場合は、可視[範囲/はんい]の[関数/かんすう]の[候補/こうほ]を収集する。
+//: `FinalRange` では[指定/してい][区間/くかん]の[末尾/まつび]まで、`OuterContinuation` では外側の残りの[引数/ひきすう]まで[照合/しょうごう]して[候補/こうほ]を[選択/せんたく]する。
+//: [候補/こうほ]がなければ[値/あたい]として[検査/けんさ]する。[型/かた]の[記録/きろく]領域と[検査/けんさ]済みの式木はこの[関数/かんすう]に移動する。
+//:
+//: [戻/もど]り[値/ち]
+//: [成功/せいこう]時には[引数/ひきすう]の[型/かた]、次に読む[位置/いち]、[更新/こうしん]後の[型/かた]の[記録/きろく]領域と式木を[返/かえ]す。
+//: [失敗/しっぱい]時は受け取った領域を[解放/かいほう]し、原因となった式の[位置/いち]を含む診断を[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: [先頭/せんとう]の要素の取得は O(1) である。[括弧/かっこ]内の式にはその[解析/かいせき]と[検査/けんさ]、[名前/なまえ]付きの式には[候補/こうほ]収集と各[候補/こうほ]の[照合/しょうごう]の時間を要する。
+//: 入れ子の[候補/こうほ]が複数ある場合は、外側の[引数/ひきすう]の[検査/けんさ]を[候補/こうほ]ごとに繰り[返/かえ]す場合がある。
 fn selfhost_call_reduce_argument_match_at_with_source_or_nested %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostNestedArgumentBoundary impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem Result SelfhostCallReduceArgumentMatchState SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\boundary\outer_candidate\outer_param_count\outer_param_idx\item_index\item_count\expected_type\head:
     match selfhost_expr_prefix_list_get prefix item_index:
         Option::Some item:
@@ -1733,9 +1747,12 @@ fn selfhost_call_reduce_single_named_candidate_with_source %impure fn &Vec Selfh
             selfhost_checked_expr_tree_free checked_tree
             selfhost_call_reduce_free_existing_error arena e
 
+//: 採用しなかった[候補/こうほ]の[検査/けんさ][結果/けっか]を消費する。[引数/ひきすう]列と式木を[解放/かいほう]した後、残る[型/かた]の[記録/きろく]領域を[解放/かいほう]する。
 fn selfhost_call_reduce_owned_result_free %impure fn SelfhostCallReduceOwnedResult unit \owned:
     selfhost_type_arena_free selfhost_call_reduce_owned_result_into_arena owned
 
+//: [型/かた]や[引数/ひきすう]の個数、[末尾/まつび]ブロックなど、別の[候補/こうほ]で解決し得る不一致には真を[返/かえ]す。
+//: 領域の[確保/かくほ]に[失敗/しっぱい]した場合や内部の整合性が失われた場合は偽を[返/かえ]し、[候補/こうほ]の探索を中止する。
 fn selfhost_call_reduce_candidate_error_is_retryable %fn SelfhostCallReduceError bool \error:
     if:
         selfhost_call_reduce_nested_candidate_error_is_no_match error
@@ -1800,6 +1817,9 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
                                                         Option::None: unit
                                                     Result::Err e
 
+//: [候補/こうほ]ごとに[型/かた]の[記録/きろく]領域と[検査/けんさ]済みの式木を[複製/ふくせい]し、[引数/ひきすう]、[末尾/まつび]ブロック、[戻/もど]り[値/ち]を期待[型/かた]と[照合/しょうごう]する。
+//: [候補/こうほ]が 1 件だけ適合した場合はその[検査/けんさ][結果/けっか]を[返/かえ]す。適合が 0 件なら `OverloadNoCandidate`、2 件目が見つかれば `OverloadAmbiguous` を[返/かえ]す。
+//: 成否にかかわらず、元の[記録/きろく]領域と式木は[解放/かいほう]する。[候補/こうほ]の一覧は[呼/よ]び[出/だ]し元が保持する。
 fn selfhost_call_reduce_expected_candidates_with_source %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn i32 Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expectation\trailing_block\head\item_count:
     let candidate_count %i32 v::len candidates
     let selected %Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError selfhost_call_reduce_expected_candidate_transaction_loop tokens source &arena &checked_tree prefix scope value_types signatures candidates expectation trailing_block head item_count 0 candidate_count none

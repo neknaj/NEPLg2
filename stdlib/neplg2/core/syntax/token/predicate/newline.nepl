@@ -1,3 +1,6 @@
+//: # syntax/token/predicate/newline
+//: トークンが改行 `Newline` であるか[判定/はんてい]する。改行に続くインデントの増減はそれぞれ別のトークンとして扱う。
+
 #indent 4
 #import "core/field" as field
 #import "../kind" as *

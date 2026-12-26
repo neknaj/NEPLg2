@@ -1,18 +1,7 @@
-#indent 4
-#import "core/option" as *
-#import "core/result" as *
-#import "core/math" as *
-#import "core/traits/copy" as *
-#import "neplg2/core/infra/span" as *
-#import "neplg2/core/resolve/name_resolver" as *
-#import "neplg2/core/ty/ty" as *
-#import "./enum_surface" as *
-
 //: # type_resolver/enum_binding
-//: name resolverの実bindingとparser由来enum definitionを同じ宣言span/nameで再結合します。
-//:
-//: [authority boundary]: caller supplied DefIdやnominal IDだけを信用せず、scope membership、Enum kind、binding DefId、session definition、name span、source spellingをすべて照合します。
-//: [未接続/みせつぞく]: import alias DefIdのoriginal declaration projectionとTypeArena common origin witnessは後続sliceです。
+//: [名前/なまえ][解決/かいけつ]で得た束縛と、構文[解析/かいせき]で得た列挙[型/かた]の[定義/ていぎ]を対応付ける。
+//: スコープへの所属、[宣言/せんげん]の種別、束縛の `DefId`、[解析/かいせき]セッション内の[定義/ていぎ]、[名前/なまえ]の[位置/いち]と綴りを[照合/しょうごう]する。
+//: インポート時の別名から元の[宣言/せんげん]を特定する処理と、`TypeArena` と同じ[定義/ていぎ]に由来することの確認は未実装である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -90,6 +79,16 @@
 //:                 Result::Err _e: 1
 //:         Result::Err _e: 1
 //: ```
+
+#indent 4
+#import "core/option" as *
+#import "core/result" as *
+#import "core/math" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/ty/ty" as *
+#import "./enum_surface" as *
 
 //: SelfhostResolvedEnumDefinitionBinding: name scopeとenum sessionを再結合したdefinition mapping
 //: [authority boundary]: public Copy record単体はcapabilityではありません。consumerはこの値だけを信用せず、producerの`Result::Ok` control-flow内で使うか、scope/session/DefIdへ再validationしてください。

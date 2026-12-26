@@ -1,3 +1,7 @@
+//: # syntax/parser/module_parser/token_role
+//: トークンの種別を、[宣言/せんげん]名、可視性、[宣言/せんげん]の種類、指令、ブロックの本文などの役割に分類する。
+//: 同じ分類から構文[解析/かいせき]時の動作、モジュールの項目の種別、[宣言/せんげん]の[先頭/せんとう]に出現できる[要素/ようそ]を導く。
+
 #indent 4
 #import "core/option" as *
 #import "neplg2/core/syntax/ast/module_ast" as *

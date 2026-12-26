@@ -508,8 +508,8 @@ impl Parser {
         }
     }
     fn parse_module(&mut self) -> Option<Module> {
-        let doc = self.parse_leading_module_doc();
-        let root = self.parse_block_until(TokenEnd::Eof)?;
+        let mut doc = None;
+        let root = self.parse_block_until_internal(TokenEnd::Eof, Some(&mut doc))?;
         Some(Module {
             doc,
             indent_width: self.indent_width,
@@ -565,10 +565,14 @@ impl Parser {
     }
 
     fn parse_block_until(&mut self, end: TokenEnd) -> Option<Block> {
-        self.parse_block_until_internal(end)
+        self.parse_block_until_internal(end, None)
     }
 
-    fn parse_block_until_internal(&mut self, end: TokenEnd) -> Option<Block> {
+    fn parse_block_until_internal(
+        &mut self,
+        end: TokenEnd,
+        mut module_doc: Option<&mut Option<String>>,
+    ) -> Option<Block> {
         let mut items = Vec::new();
         let start_span = self.peek_span().unwrap_or_else(Span::dummy);
         // O(1) flag: tracks if the previous statement contains an 'if' expression
@@ -606,6 +610,19 @@ impl Parser {
                 && matches!(end, TokenEnd::Dedent)
             {
                 break;
+            }
+
+            // 先頭の #indent は字下げの指定であり、モジュール文書を隔てない。
+            // 宣言の直前にある文書は parse_stmt が宣言に付与する。
+            if module_doc.is_some()
+                && !matches!(self.peek_kind_at(0), Some(TokenKind::DirIndentWidth(_)))
+            {
+                if let Some(doc) = module_doc.take() {
+                    *doc = self.parse_leading_module_doc();
+                    if self.is_end(&end) {
+                        break;
+                    }
+                }
             }
 
             let mut stmt = match self.parse_stmt() {

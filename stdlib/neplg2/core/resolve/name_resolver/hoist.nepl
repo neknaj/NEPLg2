@@ -1,3 +1,7 @@
+//: # resolve/name_resolver/hoist
+//: [関数/かんすう]本体の[名前/なまえ][解決/かいけつ]に先立ち、モジュール直下の[宣言/せんげん]を出現順に読み取ってスコープに登録する。
+//: [関数/かんすう]、[構造/こうぞう]体、列挙[型/かた]、trait の[宣言/せんげん]から束縛を構成する。`impl` は独立した[名前/なまえ]を導入しない。
+
 #indent 4
 #import "alloc/string/slice" as string_slice
 #import "core/math" as *

@@ -1,3 +1,7 @@
+//: # syntax/token/predicate/error
+//: 字句[解析/かいせき]がエラーとして残したトークンを識別する。
+//: 終端のない文字リテラル、終端のない[文字列/もじれつ]リテラル、未知の字句のいずれかであれば真を[返/かえ]す。
+
 #indent 4
 #import "core/field" as field
 #import "../kind" as *

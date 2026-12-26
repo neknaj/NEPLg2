@@ -1,3 +1,7 @@
+//: # syntax/parser/module_parser/loop
+//: トークンを順に処理し、インデントの深さと埋め込みブロックの状態を[更新/こうしん]しながら構文木に項目を[追加/ついか]する。
+//: Wasm と LLVM IR の本文を区別し、開始待ちの状態やブロック内で不正なトークンを検出した場合は[診断/しんだん]を[返/かえ]す。
+
 #indent 4
 #import "alloc/collections/vec" as v
 #import "core/math" as *

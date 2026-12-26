@@ -1,6 +1,7 @@
-//: memo_call backend private-cache traversal scope inventory source part
-//:
-//: Resource IR inventory model、owner、validator、非production scope authorityを同一logical moduleのprivate source partとして保持します。
+//: # memo_call の非公開キャッシュで扱う Resource IR の表と参照関係
+//: `memo_call` の非公開キャッシュで使用する Resource IR の[検査/けんさ]用データと[検査/けんさ][関数/かんすう]を[定義/ていぎ]する。
+//: [関数/かんすう]、[操作/そうさ]、`Place`、[操作/そうさ]ごとの付随情報を表で[管理/かんり]し、各表の所属、[順序/じゅんじょ]、[参照/さんしょう]関係の整合性を確認する。
+//: `@merge` で[検査/けんさ]を行うモジュール内に取り込み、[検査/けんさ]用の[型/かた]と[関数/かんすう]をその内部に限定する。
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field

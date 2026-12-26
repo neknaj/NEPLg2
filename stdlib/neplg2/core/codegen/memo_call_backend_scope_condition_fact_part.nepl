@@ -1,6 +1,6 @@
-//: memo_call backend private-cache Resource condition fact source part
-//:
-//: Branch / Loop が共有する ResourceConditionFact の再帰treeを、dense nodeとordered edgeの単一ownerでlosslessに保持します。
+//: # memo_call の非公開キャッシュで扱う 条件から得られる制約
+//: Resource IR の分岐とループで[共有/きょうゆう]する[条件/じょうけん]の成立に伴う[制約/せいやく]を木として保持する。
+//: 連続した番号を持つノードと[順序/じゅんじょ]付きの辺を用い、各部分木を先行順に走査して親子関係と対応する[操作/そうさ]を[検査/けんさ]する。
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field

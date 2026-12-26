@@ -1,3 +1,7 @@
+//: # syntax/token/predicate/expr_start
+//: 式の開始[位置/いち]に現れる可能性があるトークンを分類する。
+//: [識別子/しきべつし]、リテラル、前置演算子、制御構文の予約語などを受理する。後続の字句との整合性は構文[解析/かいせき]で[検査/けんさ]する。
+
 #indent 4
 #import "core/field" as field
 #import "../kind" as *

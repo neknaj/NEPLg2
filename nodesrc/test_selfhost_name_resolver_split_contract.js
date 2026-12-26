@@ -34,7 +34,7 @@ for (const relPath of NAME_RESOLVER_SPLIT_FILES) {
     const source = readRepoFile(repoRoot, relPath);
     assert.doesNotMatch(
         source,
-        /#import "\.\.\/name_resolver" as \*|#import "neplg2\/core\/resolve\/name_resolver" as \*/,
+        /^\s*(?:pub\s+)?#import\s+"(?:\.\.\/name_resolver|neplg2\/core\/resolve\/name_resolver)"\s+as\s+\*/m,
         `${relPath} must not import the name resolver facade`,
     );
 }

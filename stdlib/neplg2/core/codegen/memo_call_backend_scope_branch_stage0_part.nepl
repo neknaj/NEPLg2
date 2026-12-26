@@ -1,6 +1,6 @@
-//: memo_call backend private-cache Resource Branch stage0 source part
-//:
-//: Branch payloadとcondition factのlossless ownerを、central structural validatorそのものへ通す非production matrixです。
+//: # memo_call の非公開キャッシュで扱う 分岐と条件の整合性検査
+//: Resource IR の分岐について、[操作/そうさ]列、分岐の入[出力/しゅつりょく]、[条件/じょうけん]から得られる情報を組み合わせて[構造/こうぞう]を[検査/けんさ]する。
+//: 正しい[参照/さんしょう]を持つ例と、[参照/さんしょう]先の欠落や所属するグラフの不一致を含む例を同じ[検査/けんさ][関数/かんすう]に渡し、[診断/しんだん]の種別を確認する。
 
 #import "core/math" as *
 #import "core/option" as *
