@@ -13295,18 +13295,17 @@ fn resource_ir_owner_check_transfers_nested_btree_insert_error_owner_through_hel
 #import "alloc/diag/error" as *
 #import "core/result" as *
 
-fn must_map <(Result<BTreeMap<i32,i32>, BTreeMapInsertError<i32,i32>>)*>BTreeMap<i32,i32>> (r):
+fn must_map %impure fn Result BTreeMap i32 i32 BTreeMapInsertError i32 i32 BTreeMap i32 i32 \r:
     match r:
         Result::Ok m:
             m
         Result::Err e:
-            let _d <Diag> btreemap_insert_error_diag<i32,i32> &e
-            btreemap_insert_error_owner<i32,i32> e
+            let _ %Diag diagnostic &e
+            into_owner e
 
-fn main <()*>()> ():
-    let map0 <BTreeMap<i32,i32>> unwrap_ok<BTreeMap<i32,i32>, Diag> new<i32,i32>
-    let map1 <BTreeMap<i32,i32>> must_map insert<i32,i32> map0 1 10
-    free<i32,i32> map1
+fn main %impure fn void unit \void:
+    let map %BTreeMap i32 i32 unwrap_ok new
+    free must_map insert map 1 10
 "#;
 
     let (module, types) = typecheck_resource_source(source);
