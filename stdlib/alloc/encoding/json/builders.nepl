@@ -38,20 +38,12 @@ pub fn json_null %fn void JsonValue \void:
 //: - NEPL の `bool` を `JsonValue::Bool` として保持します。
 //:
 //: [実装/じっそう]:
-//: - `true` を 1、`false` を 0 の i32 payload に変換します。
-//:
-//: [注意/ちゅうい]:
-//: - serializer は 0 を `false`、0 以外を `true` として出力します。
+//: - `bool` をそのまま格納する。直列化すると JSON の `true` または `false` になる。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1) です。
 pub fn json_bool %fn bool JsonValue \v:
-    if:
-        v
-        then:
-            JsonValue::Bool 1
-        else:
-            JsonValue::Bool 0
+    JsonValue::Bool v
 
 //: json_number: i32 を JSON Number として保持する
 //:

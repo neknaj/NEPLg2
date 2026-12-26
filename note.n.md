@@ -169875,3 +169875,9 @@ Rust の単体テスト 1,003 件、Resource IR 統合テスト 537 件が通過
 - [再帰型](nepl-core/tests/repro_recursive.rs)の試験は要素数 0 と末端要素 1 件を扱う。要素型に `Copy` も `Drop` もなければ `new` と `free` で型制約の診断が出る。入れ子の子がさらに領域を持つ場合の再帰的な解放はこの試験の対象外である。
 - [C03 と D06](doc/neplg2/implementation_progress.md)を更新した。ソート実装 8 件が必要な定義を直接読み込む。マージソートは `sort_lt` を `sort/common` から取得する。`vec` を含む強連結成分は 12 モジュールから 1 モジュールになり、自己参照もない。ソートのテストでは確保や解放を行う関数の effect を明示した。
 - Rust 単体 1,007 件、Resource IR 538 件、移動 55 件、再帰型 2 件、ソートの単独読み込み 8 件、依存関係とモジュール構成 6 件、所有権・Vec・ソートの文書テスト 42 件が通過した。`trunk build` の後、エディタ検査の JSON で 13 件の成功と失敗 0 件を確認した。
+
+## 2026-12-26　JSON の真偽値
+
+- [C09](doc/neplg2/implementation_progress.md) の `JsonValue::Bool` を `bool` に限定した。`plan.md` にある式ごとの型を列挙型の構築時に検査する。JSON の内部表現は `plan.md` に規定がない。従来の `JsonValue::Bool 0` と `JsonValue::Bool 1` に相当する式には `false` と `true` を渡す。整数は `JsonValue::Number` が保持する。
+- [型付き JSON](tests/stdlib/json_typed_values.n.md)の 10 例について、Wasm と LLVM で実行 6 件ずつ、コンパイル時の拒否 4 件ずつ、実行結果の照合 6 件が通過した。真偽値のコピー、`Number 1` と `Bool true` の区別、`Vec JsonValue` に交互に並べた真偽値と数値の読み出しと直列化を含む。
+- `trunk build` 後にエディタ 13 件、JSON と所有権の文書テスト 26 件の成功を JSON で確認した。配列とオブジェクトの追記時の複製、確保失敗時の処理は C10 と C11 に残る。

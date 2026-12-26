@@ -11,7 +11,6 @@
 
 #import "core/option" as *
 #import "./types" as *
-#import "core/math" as *
 
 //: json_is_null: JSON null かどうかを判定する
 //:
@@ -47,7 +46,7 @@ pub fn json_is_null %fn JsonValue bool \v:
 //: - `JsonValue::Bool` のときだけ `Option::Some` を返します。
 //:
 //: [実装/じっそう]:
-//: - Bool payload の i32 を 0 判定し、0 を `false`、0 以外を `true` に変換します。
+//: - `Bool` に格納した `bool` をそのまま返す。数値の 0 と 1 は `Number` として区別する。
 //:
 //: [注意/ちゅうい]:
 //: - Bool 以外の variant は `Option::None` を返します。
@@ -57,12 +56,7 @@ pub fn json_is_null %fn JsonValue bool \v:
 pub fn json_as_bool %fn JsonValue Option bool \v:
     match v:
         JsonValue::Bool b:
-            if:
-                eq b 0
-                then:
-                    some false
-                else:
-                    some true
+            some b
         JsonValue::Null:
             none
         JsonValue::Number n:

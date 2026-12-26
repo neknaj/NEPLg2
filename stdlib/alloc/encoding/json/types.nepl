@@ -76,6 +76,7 @@ pub struct JsonObject:
 //: - JSON の null / bool / number / string / array / object を型付き payload で表します。
 //:
 //: [実装/じっそう]:
+//: - `Bool` は `bool`、`Number` は `i32` を保持する。
 //: - `String` は `str`、`Array` は `JsonArray`、`Object` は `JsonObject` を保持します。
 //:
 //: [注意/ちゅうい]:
@@ -101,7 +102,7 @@ pub struct JsonObject:
 //: ```
 pub enum JsonValue:
     Null
-    Bool %i32
+    Bool %bool
     Number %i32
     String %str
     Array %JsonArray

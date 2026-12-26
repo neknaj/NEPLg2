@@ -10,7 +10,6 @@
 
 #indent 4
 
-#import "core/math" as *
 #import "alloc/string" as *
 #import "alloc/string/integer/format" as int_format
 #import "./types" as *
@@ -68,12 +67,7 @@ pub fn json_serialize %fn JsonValue str \v:
         JsonValue::Null:
             "null"
         JsonValue::Bool b:
-            if:
-                eq b 0
-                then:
-                    "false"
-                else:
-                    "true"
+            if b "true" "false"
         JsonValue::Number n:
             int_format::from_i32 n
         JsonValue::String s:
