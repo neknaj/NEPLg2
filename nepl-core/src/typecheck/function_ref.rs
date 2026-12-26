@@ -13,7 +13,10 @@ use crate::types::{TypeId, TypeKind};
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
 use super::model::EntryOrigin;
-use super::overload_candidate::OverloadCandidate;
+use super::overload_candidate::{OverloadCandidate, OverloadCandidateStats, MAX_CANDIDATES};
+use super::overload_diagnostic::{
+    label_candidate, note_omitted_candidates, trait_bound_error, type_argument_count_error,
+};
 use super::overload_narrowing::narrow_overload_candidates;
 use super::signature::type_contains_unbound_var;
 use super::{BlockChecker, StackEntry};
@@ -97,6 +100,38 @@ impl BlockChecker<'_> {
         *entry = self.failed_call_result(id.span);
     }
 
+    /// 名前の解決後は、参照の具体化に失敗しても式の位置に値を一つ残す。
+    /// これにより外側の引数や `let` の右辺が欠落したと誤診断するのを防ぐ。
+    pub(super) fn selected_symbol_entry(
+        &mut self,
+        binding: &Binding,
+        id: &Ident,
+        type_args: Vec<TypeId>,
+        explicit: bool,
+        auto_call: bool,
+        qualified: bool,
+    ) -> StackEntry {
+        let (ty, kind) = if binding.kind.is_callable()
+            && (!auto_call || qualified || binding.name != id.name)
+        {
+            let Some(identity) = self.function_reference(binding, &type_args, id.span, auto_call)
+            else {
+                return self.failed_call_result(id.span);
+            };
+            (identity.function_ty, HirExprKind::FnValue(identity))
+        } else {
+            (binding.ty, HirExprKind::Var(binding.hir_name().into()))
+        };
+        StackEntry {
+            ty,
+            expr: HirExpr { ty, kind, span: id.span },
+            type_args,
+            assign: None,
+            origin: explicit.into(),
+            auto_call,
+        }
+    }
+
     pub(super) fn overloaded_reference(
         &mut self,
         id: &Ident,
@@ -106,6 +141,17 @@ impl BlockChecker<'_> {
         expected: Option<TypeId>,
         wait_for_call: bool,
     ) -> StackEntry {
+        if !type_args.is_empty()
+            && candidates.iter().all(|binding| {
+                !matches!(self.ctx.get_ref(self.ctx.resolve_id(binding.ty)),
+                    TypeKind::Function { type_params, .. } if type_params.len() == type_args.len())
+            })
+        {
+            self.diagnostics.push(type_argument_count_error(
+                self.ctx, &id.name, id.span, &candidates, type_args.len(),
+            ));
+            return self.failed_call_result(id.span);
+        }
         let ty = self.ctx.fresh_var(None);
         let mut entry = StackEntry {
             ty,
@@ -225,7 +271,14 @@ impl BlockChecker<'_> {
             return false;
         };
         let mut viable = Vec::new();
+        let mut stats = OverloadCandidateStats::default();
+        let unconstrained = expected.is_empty() && entry.type_args.is_empty();
+        let common_target = expected
+            .first()
+            .copied()
+            .filter(|&ty| expected.iter().all(|&other| self.ctx.same_type(ty, other)));
         for candidate in candidates.iter() {
+            stats.record_considered();
             let BindingKind::Func {
                 type_param_bounds,
                 arity,
@@ -234,26 +287,44 @@ impl BlockChecker<'_> {
             else {
                 continue;
             };
-            for &target in expected {
+            // 期待型のない `@f<T>` でも、指定された型引数だけで制約を検査できる。
+            let targets = expected
+                .iter()
+                .copied()
+                .map(Some)
+                .chain((expected.is_empty() && !unconstrained).then_some(None));
+            for target in targets {
                 // 仮の型引数と単一化の結果を他の候補に持ち越さない。
                 let snapshot = self.ctx.checkpoint();
                 let (ty, fresh, mapping) = self.ctx.instantiate(candidate.ty);
-                let ok = (entry.type_args.is_empty() || entry.type_args.len() == fresh.len())
+                let mut ok = (entry.type_args.is_empty() || entry.type_args.len() == fresh.len())
                     && fresh
                         .iter()
                         .zip(&entry.type_args)
                         .all(|(&var, &supplied)| self.ctx.unify(var, supplied).is_ok())
-                    && self.ctx.unify(ty, target).is_ok()
-                    && self
-                        .check_candidate_trait_bounds(candidate.ty, ty, type_param_bounds, &mapping)
-                        .is_ok();
+                    && target.is_none_or(|ty_expected| self.ctx.unify(ty, ty_expected).is_ok());
                 if ok {
+                    if let Err(reason) = self.check_candidate_trait_bounds(
+                        candidate.ty,
+                        ty,
+                        type_param_bounds,
+                        &mapping,
+                    ) {
+                        // 複数の期待型を別々に試したときの失敗を、単一の型の制約として示さない。
+                        if report && (target.is_none() || common_target.is_some()) {
+                            stats.record_trait_rejection(self.ctx, reason);
+                        }
+                        ok = false;
+                    }
+                }
+                if ok {
+                    stats.record_accepted();
                     viable.push(OverloadCandidate::from_instantiation(
                         self.ctx, candidate, ty, *arity,
                     ));
                 }
                 self.ctx.rollback(snapshot);
-                if ok {
+                if ok || common_target.is_some() {
                     break;
                 }
             }
@@ -262,17 +333,14 @@ impl BlockChecker<'_> {
         // すべての呼び出し候補が同じ具体型を要求するときに限り、通常の
         // 呼び出しと同じ優先規則で総称関数と同名の特殊化を区別する。
         if viable.len() > 1
-            && expected.first().is_some_and(|&ty| {
-                !type_contains_unbound_var(self.ctx, ty)
-                    && expected.iter().all(|&other| self.ctx.same_type(ty, other))
-            })
+            && common_target.is_some_and(|ty| !type_contains_unbound_var(self.ctx, ty))
         {
             viable = match narrow_overload_candidates(self.ctx, Effect::Impure, name, viable) {
                 Ok(selected) => vec![selected],
                 Err(reason) => reason.remaining_candidates,
             };
         }
-        let mut matches = if expected.is_empty() {
+        let mut matches = if unconstrained {
             candidates.iter().collect::<Vec<_>>()
         } else {
             viable.iter().map(|item| item.binding).collect()
@@ -293,12 +361,19 @@ impl BlockChecker<'_> {
             return false;
         }
         let mut error = if matches.is_empty() {
+            if let Some(mut error) = trait_bound_error(self.ctx, name, span, candidates, &stats) {
+                if let Some(target) = common_target {
+                    error = error.with_note(format!("expected `{}`", type_name(self.ctx, target)));
+                }
+                self.diagnostics.push(error);
+                return false;
+            }
             let mut error = type_error(
                 TypeDiagnosticCode::OverloadNoMatch,
                 format!("no definition of `{name}` matches the required function type"),
                 span,
             );
-            for &target in expected.iter().take(4) {
+            for &target in expected.iter().take(MAX_CANDIDATES) {
                 error = error.with_note(format!("expected `{}`", type_name(self.ctx, target)));
             }
             matches.extend(candidates.iter());
@@ -311,16 +386,10 @@ impl BlockChecker<'_> {
             )
             .with_help("bind the function to a variable with an explicit function type")
         };
-        for candidate in matches.iter().take(4) {
-            error = error.with_secondary_label(
-                candidate.span,
-                Some(format!(
-                    "candidate `{} %{}`",
-                    name,
-                    type_name(self.ctx, candidate.ty)
-                )),
-            );
+        for candidate in matches.iter().take(MAX_CANDIDATES) {
+            error = label_candidate(self.ctx, name, span, error, candidate);
         }
+        let error = note_omitted_candidates(error, matches.len());
         self.diagnostics.push(error);
         false
     }

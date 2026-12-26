@@ -26,6 +26,20 @@
 
 [Web エディタ](../../web/src/editor-core/language-analysis.ts)は原文の診断、関連箇所、補足説明、修正案を保持する。別ファイルの宣言にはファイル名と行・桁を付す。編集中のファイルで関連箇所の内容が変わった場合は、再解析までその診断を保留する。[Chrome の検査](../../web/test_playground.cts)で対象の式とポップアップの表示を照合する。
 
+### 型引数と trait 制約
+
+同じ引数型と結果型を宣言した関数でも、型引数に課した trait 制約が異なれば別の候補である。例えば `read <.T: Number>` と `read <.T: Switch>` では、`@read<i32>` を評価するときにも両方の制約を検査する。`i32` が一方だけを実装すればその定義を選択する。両方の制約を満たし、ほかの選択条件も等しい場合は曖昧性を報告する。宣言順は選択の根拠に含めない。
+
+| 入力の例 | 診断の対象 | 関連箇所と訂正方法 |
+|---|---|---|
+| `@read<i32, bool>` | `read` に指定した型引数の個数 | 各定義の型引数の個数を示す。個数を合わせるか、型引数を省略して推論する。 |
+| `@read<str>` | どの定義の trait 制約も満たさない `str` | 各定義の位置に、その定義が要求する trait と型を示す。候補の一つの制約をすべて満たす型を選ぶ。 |
+| `write ReadStream::Stdio "x"` | 読み込み用の第 1 引数 | `WriteStream` を受け取る定義を示す。第 1 引数に `WriteStream::Stdio` などを指定する。 |
+
+最後の例では、引数順が逆の候補も調べる。`ReadStream` は書き込める値に必要な trait を実装していないため、文字列だけを変更しても呼び出せない。先行引数の制約は、不一致の引数から得た不完全な型情報を破棄してから検査する。型が未確定の制約は候補を除外する根拠にしない。
+
+[型付き呼び出しの検査](../../nepl-core/tests/overload/trait_arguments.rs)と[引数の診断](../../nepl-core/tests/overload/diagnostic.rs)で宣言順を入れ替える。[Playground の検査](../../web/test_playground.cts)は画面幅 320 px と 1,140 px で、主診断、該当範囲、各定義への参照、訂正方法を照合する。
+
 ## 目的
 
 NEPLg2 の Rust compiler diagnostic を、現在の型検査、effect 検査、Resource IR、self-host compiler に合う形へ再設計する。

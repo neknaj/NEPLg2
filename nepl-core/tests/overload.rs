@@ -7,6 +7,8 @@ mod function_values;
 mod grouped_arguments;
 #[path = "overload/pipe_chain.rs"]
 mod pipe_chain;
+#[path = "overload/trait_arguments.rs"]
+mod trait_arguments;
 use harness::run_main_i32;
 use nepl_core::diagnostic::Severity;
 use nepl_core::diagnostic_codes::{DiagnosticCode, TypeDiagnosticCode};

@@ -12,7 +12,7 @@ use super::generic_call_constraints::{
     resolve_generic_type_args_from_constraints, GenericCallConstraint,
 };
 use super::overload_candidate::{
-    OverloadCandidate, OverloadCandidateRejection, OverloadCandidateStats,
+    CandidateTraitFailure, OverloadCandidate, OverloadCandidateRejection, OverloadCandidateStats,
 };
 use super::overload_diagnostic::CallSite;
 use super::overload_narrowing::narrow_overload_candidates;
@@ -186,6 +186,14 @@ impl<'a> BlockChecker<'a> {
                     continue;
                 }
             };
+            let bounds = match &binding.kind {
+                BindingKind::Func { type_param_bounds, .. }
+                    if bindings.len() > 1 && !type_param_bounds.is_empty() =>
+                {
+                    Some(type_param_bounds)
+                }
+                _ => None,
+            };
             let user_params = &c_params;
             let mut ok = true;
             let mut generic_constraints = Vec::new();
@@ -211,8 +219,11 @@ impl<'a> BlockChecker<'a> {
             }
             if ok {
                 for (idx, (arg, pty)) in args.iter().zip(user_params.iter()).enumerate() {
+                    // 失敗した引数の部分的な単一化を、先行する引数の制約判定に使わない。
+                    let before_arg = (bounds.is_some() && idx > 0 && candidates.is_empty())
+                        .then(|| self.ctx.checkpoint());
                     let actual = match self.char_literal_context_type(arg, *pty) {
-                        Some(Ok(resolved)) => resolved,
+                        Some(Ok(resolved)) => Some(resolved),
                         Some(Err(())) => {
                             if crate::log::is_verbose() {
                                 overload_selection_log!(
@@ -223,25 +234,25 @@ impl<'a> BlockChecker<'a> {
                                     self.ctx.type_to_string(*pty)
                                 );
                             }
-                            stats.record_rejection(OverloadCandidateRejection::ArgumentType {
-                                index: idx,
-                                out_of_range: true,
-                            });
-                            ok = false;
-                            break;
+                            None
                         }
-                        None => arg.ty,
+                        None => Some(arg.ty),
                     };
-                    let declared_param_ty = params[idx];
-                    let constraint = GenericCallConstraint::argument(
-                        idx,
-                        declared_param_ty,
-                        *pty,
-                        actual,
-                        arg.expr.span,
-                    );
-                    generic_constraints.push(constraint);
-                    if let Err(_) = constraint.check(self.ctx) {
+                    if let Some(actual) = actual {
+                        let constraint = GenericCallConstraint::argument(
+                            idx,
+                            params[idx],
+                            *pty,
+                            actual,
+                            arg.expr.span,
+                        );
+                        generic_constraints.push(constraint);
+                        if constraint.check(self.ctx).is_ok() {
+                            if let Some(snapshot) = before_arg {
+                                self.ctx.commit(snapshot);
+                            }
+                            continue;
+                        }
                         if crate::log::is_verbose() {
                             overload_selection_log!(
                                 "overload debug: skip '{}' candidate {} reason=unify arg={} param={}",
@@ -251,13 +262,31 @@ impl<'a> BlockChecker<'a> {
                                 self.ctx.type_to_string(*pty)
                             );
                         }
-                        stats.record_rejection(OverloadCandidateRejection::ArgumentType {
-                            index: idx,
-                            out_of_range: false,
-                        });
-                        ok = false;
-                        break;
                     }
+
+                    // 先行引数だけで trait 制約に違反する候補は、当該引数を
+                    // 訂正しても呼び出せない。型が未確定の制約は保留する。
+                    let mut rejection = OverloadCandidateRejection::ArgumentType {
+                        index: idx,
+                        out_of_range: actual.is_none(),
+                    };
+                    if let (Some(snapshot), Some(bounds)) = (before_arg, bounds) {
+                        self.ctx.rollback(snapshot);
+                        if matches!(
+                            self.check_candidate_trait_bounds(
+                                binding.ty,
+                                inst_ty,
+                                bounds,
+                                &type_arg_mapping,
+                            ),
+                            Err(CandidateTraitFailure::Unsatisfied { .. })
+                        ) {
+                            rejection = OverloadCandidateRejection::ArgumentAndBound;
+                        }
+                    }
+                    stats.record_rejection(rejection);
+                    ok = false;
+                    break;
                 }
             }
             if explicit_type_args.is_empty() {
@@ -291,20 +320,14 @@ impl<'a> BlockChecker<'a> {
                     ok = false;
                 }
             }
-            if ok && bindings.len() > 1 {
-                let type_param_bounds = match &binding.kind {
-                    BindingKind::Func {
-                        type_param_bounds, ..
-                    } => type_param_bounds,
-                    _ => unreachable!("callable binding must be a function"),
-                };
+            if let Some(type_param_bounds) = bounds.filter(|_| ok) {
                 if let Err(reason) = self.check_candidate_trait_bounds(
                     binding.ty,
                     inst_ty,
                     type_param_bounds,
                     &type_arg_mapping,
                 ) {
-                    stats.record_rejection(reason);
+                    stats.record_trait_rejection(self.ctx, reason);
                     ok = false;
                 }
             }

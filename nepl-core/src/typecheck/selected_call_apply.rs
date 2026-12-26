@@ -41,13 +41,8 @@ impl<'a> BlockChecker<'a> {
         } else {
             let (ty, args, mapping) = self.ctx.instantiate(binding.ty);
             if !explicit.is_empty() && explicit.len() != args.len() {
-                self.diagnostics.push(type_error(
-                    TypeDiagnosticCode::OverloadTypeArgsMismatch,
-                    format!(
-                        "`{}` expects {} type arguments, found {}",
-                        binding.name, args.len(), explicit.len()
-                    ),
-                    span,
+                self.diagnostics.push(super::overload_diagnostic::type_argument_count_error(
+                    self.ctx, &binding.name, span, core::slice::from_ref(binding), explicit.len(),
                 ));
                 return None;
             }

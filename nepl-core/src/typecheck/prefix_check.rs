@@ -891,28 +891,9 @@ impl<'a> BlockChecker<'a> {
                                         Vec::new()
                                     }
                                 };
-                                let (ty, hir_kind) = if binding.kind.is_callable()
-                                    && (!auto_call || selected_from_qualified || binding.name != id.name)
-                                {
-                                    let identity = self.function_reference(
-                                        &binding, &explicit_args, id.span, auto_call,
-                                    )?;
-                                    (identity.function_ty, HirExprKind::FnValue(identity))
-                                } else {
-                                    (binding.ty, HirExprKind::Var(binding.hir_name().into()))
-                                };
-                                stack.push(StackEntry {
-                                    ty,
-                                    expr: HirExpr {
-                                        ty,
-                                        kind: hir_kind,
-                                        span: id.span,
-                                    },
-                                    type_args: explicit_args,
-                                    assign: None,
-                                    origin: (*forced_value).into(),
-                                    auto_call,
-                                });
+                                stack.push(self.selected_symbol_entry(
+                                    &binding, id, explicit_args, *forced_value, auto_call, selected_from_qualified,
+                                ));
                                 last_expr = Some(stack.last().unwrap().expr.clone());
                             } else {
                                 let mut lookup_name = id.name.clone();
@@ -953,15 +934,16 @@ impl<'a> BlockChecker<'a> {
                                     }
                                 }
                                 if !type_args.is_empty() {
-                                    bindings.retain(|binding| {
+                                    let matches_count = |binding: &Binding| {
                                         let ty = self.ctx.resolve_id(binding.ty);
-                                        match self.ctx.get(ty) {
-                                            TypeKind::Function { type_params, .. } => {
-                                                type_params.len() == type_args.len()
-                                            }
-                                            _ => false,
-                                        }
-                                    });
+                                        matches!(self.ctx.get_ref(ty), TypeKind::Function { type_params, .. }
+                                            if type_params.len() == type_args.len())
+                                    };
+                                    // 該当する定義がなければ宣言を残し、呼び出しと関数値の
+                                    // どちらでも型引数の個数と定義位置を診断できるようにする。
+                                    if bindings.iter().any(matches_count) {
+                                        bindings.retain(matches_count);
+                                    }
                                 }
                                 if !bindings.is_empty()
                                     && bindings.iter().all(|b| b.kind.is_callable())
@@ -999,26 +981,9 @@ impl<'a> BlockChecker<'a> {
                                     }
                                     let auto_call = !*forced_value
                                         && !self.expects_function_value(core::iter::once(binding.ty), function_target);
-                                    let (ty, hir_kind) = if binding.kind.is_callable() {
-                                        let identity = self.function_reference(
-                                            &binding, &explicit_args, id.span, auto_call,
-                                        )?;
-                                        (identity.function_ty, HirExprKind::FnValue(identity))
-                                    } else {
-                                        (binding.ty, HirExprKind::Var(binding.hir_name().into()))
-                                    };
-                                    stack.push(StackEntry {
-                                        ty,
-                                        expr: HirExpr {
-                                            ty,
-                                            kind: hir_kind,
-                                            span: id.span,
-                                        },
-                                        type_args: explicit_args,
-                                        assign: None,
-                                        origin: (*forced_value).into(),
-                                        auto_call,
-                                    });
+                                    stack.push(self.selected_symbol_entry(
+                                        &binding, id, explicit_args, *forced_value, auto_call, true,
+                                    ));
                                     last_expr = Some(stack.last().unwrap().expr.clone());
                                 } else if !bindings.is_empty() {
                                     let call_name = if qualified_bindings.is_some() {

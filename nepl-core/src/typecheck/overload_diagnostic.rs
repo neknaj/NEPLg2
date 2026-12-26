@@ -83,41 +83,20 @@ impl CallSite<'_> {
         stats: &OverloadCandidateStats,
         generic_conflict: Option<Diagnostic>,
     ) -> Diagnostic {
-        let error = if let Some(conflict) = generic_conflict {
+        let error = if stats.rejected_only_by_type_argument_count() {
+            return type_argument_count_error(
+                self.ctx,
+                self.name,
+                self.span,
+                bindings,
+                explicit_type_args.len(),
+            );
+        } else if let Some(error) =
+            trait_bound_error(self.ctx, self.name, self.span, bindings, stats)
+        {
+            return self.describe_call(error);
+        } else if let Some(conflict) = generic_conflict {
             conflict
-        } else if stats.rejected_only_by_type_argument_count() {
-            type_error(
-                TypeDiagnosticCode::OverloadTypeArgsMismatch,
-                format!(
-                    "no definition of `{}` takes this many type arguments ({})",
-                    self.name,
-                    explicit_type_args.len()
-                ),
-                self.span,
-            )
-            .with_help("check the number of type parameters declared after the function name")
-        } else if stats.needs_type_for_trait_bound() {
-            type_error(
-                TypeDiagnosticCode::GenericTypeArgsUnresolved,
-                format!(
-                    "cannot infer which type to check against the trait bounds of `{}`",
-                    self.name
-                ),
-                self.span,
-            )
-            .with_help(
-                "specify the missing type in the result annotation or in the call's type arguments",
-            )
-        } else if stats.rejected_only_by_trait_bounds_after_materialization() {
-            type_error(
-                TypeDiagnosticCode::TraitBoundUnsatisfied,
-                format!(
-                    "the arguments to `{}` do not satisfy the required trait bounds",
-                    self.name
-                ),
-                self.span,
-            )
-            .with_help("use an argument type that implements the traits required by one definition")
         } else if let Some(rejections) = stats.closest_argument_rejections() {
             return self.argument_error(bindings, rejections);
         } else {
@@ -160,41 +139,150 @@ impl CallSite<'_> {
         diagnostic
     }
 
-    fn label_candidate(&self, mut diagnostic: Diagnostic, binding: &Binding) -> Diagnostic {
-        let BindingKind::Func {
-            type_param_bounds, ..
-        } = &binding.kind
-        else {
-            return diagnostic;
-        };
-        let mut label = format!(
-            "candidate `{} %{}`",
-            self.name,
-            type_name(self.ctx, binding.ty)
-        );
-        let mut bounds = Vec::new();
-        for (param, traits) in type_param_bounds.iter() {
-            for bound in traits {
-                bounds.push(format!(
-                    "{}: {}",
-                    type_name(self.ctx, param.type_id()),
-                    bound.display_name(self.ctx)
-                ));
+    fn label_candidate(&self, diagnostic: Diagnostic, binding: &Binding) -> Diagnostic {
+        label_candidate(self.ctx, self.name, self.span, diagnostic, binding)
+    }
+}
+
+pub(super) fn label_candidate(
+    ctx: &TypeCtx,
+    name: &str,
+    span: Span,
+    mut diagnostic: Diagnostic,
+    binding: &Binding,
+) -> Diagnostic {
+    let BindingKind::Func {
+        type_param_bounds, ..
+    } = &binding.kind
+    else {
+        return diagnostic;
+    };
+    let mut label = format!("candidate `{} %{}`", name, type_name(ctx, binding.ty));
+    let mut bounds = Vec::new();
+    for (param, traits) in type_param_bounds.iter() {
+        for bound in traits {
+            bounds.push(format!(
+                "{}: {}",
+                type_name(ctx, param.type_id()),
+                bound.display_name(ctx)
+            ));
+        }
+    }
+    if !bounds.is_empty() {
+        label.push_str(&format!(" requires `{}`", bounds.join("`, `")));
+    }
+    if binding.span.is_empty() || binding.span == span {
+        diagnostic = diagnostic.with_note(label);
+    } else {
+        diagnostic = diagnostic.with_secondary_label(binding.span, Some(label));
+    }
+    diagnostic
+}
+
+pub(super) fn type_argument_count_error(
+    ctx: &TypeCtx,
+    name: &str,
+    span: Span,
+    bindings: &[Binding],
+    supplied: usize,
+) -> Diagnostic {
+    let mut counts = Vec::new();
+    for binding in bindings {
+        if let TypeKind::Function { type_params, .. } = ctx.get_ref(ctx.resolve_id(binding.ty)) {
+            counts.push(type_params.len());
+        }
+    }
+    counts.sort_unstable();
+    counts.dedup();
+    let expected = counts
+        .iter()
+        .map(|n| format!("{n}"))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let mut error = type_error(
+        TypeDiagnosticCode::OverloadTypeArgsMismatch,
+        format!(
+            "wrong number of type arguments for `{name}`: expected {expected}, found {supplied}"
+        ),
+        span,
+    );
+    for binding in bindings.iter().take(MAX_CANDIDATES) {
+        if let TypeKind::Function { type_params, .. } = ctx.get_ref(ctx.resolve_id(binding.ty)) {
+            let message = match type_params.len() {
+                0 => "this definition has no type parameters".into(),
+                1 => "this definition has one type parameter".into(),
+                n => format!("this definition has {n} type parameters"),
+            };
+            if !binding.span.is_empty() && binding.span != span {
+                error = error.with_secondary_label(binding.span, Some(message));
             }
         }
-        if !bounds.is_empty() {
-            label.push_str(&format!(" requires `{}`", bounds.join("`, `")));
+    }
+    note_omitted_candidates(error, bindings.len()).with_help(if counts == [0] {
+        "remove the type arguments after the function name"
+    } else {
+        "match the type parameters of one definition or omit the type arguments for inference"
+    })
+}
+
+/// 呼び出しと関数値で、型が一致した定義の制約を同じ形式で示す。
+pub(super) fn trait_bound_error(
+    ctx: &TypeCtx,
+    name: &str,
+    span: Span,
+    bindings: &[Binding],
+    stats: &OverloadCandidateStats,
+) -> Option<Diagnostic> {
+    if stats.needs_type_for_trait_bound() {
+        return Some(
+            type_error(
+                TypeDiagnosticCode::GenericTypeArgsUnresolved,
+                format!("cannot infer which type to check against the trait bounds of `{name}`"),
+                span,
+            )
+            .with_help(
+                "specify the missing type in the result annotation or in the type arguments",
+            ),
+        );
+    }
+    if stats.failed_bounds.is_empty() {
+        return None;
+    }
+    let message = if stats.trait_bound_unsatisfied == 1 {
+        let failure = &stats.failed_bounds[0];
+        format!(
+            "`{}` does not implement `{}` required by `{}`",
+            failure.target, failure.required, name
+        )
+    } else {
+        format!(
+            "no matching definition of `{}` has all its trait bounds satisfied",
+            name
+        )
+    };
+    let mut diagnostic = type_error(TypeDiagnosticCode::TraitBoundUnsatisfied, message, span);
+    for failure in &stats.failed_bounds {
+        let binding = &bindings[failure.declaration];
+        let mut label = format!("candidate `{} %{}`", name, type_name(ctx, binding.ty));
+        if stats.trait_bound_unsatisfied > 1 {
+            label.push_str(&format!(
+                " requires `{}` to implement `{}`",
+                failure.target, failure.required
+            ));
         }
-        if binding.span.is_empty() || binding.span == self.span {
+        if binding.span.is_empty() || binding.span == span {
             diagnostic = diagnostic.with_note(label);
         } else {
             diagnostic = diagnostic.with_secondary_label(binding.span, Some(label));
         }
-        diagnostic
     }
+    Some(
+        note_omitted_candidates(diagnostic, stats.trait_bound_unsatisfied)
+            .with_help("choose a type that satisfies all the bounds of one definition"),
+    )
 }
 
-fn note_omitted_candidates(diagnostic: Diagnostic, count: usize) -> Diagnostic {
+pub(super) fn note_omitted_candidates(diagnostic: Diagnostic, count: usize) -> Diagnostic {
     if count > MAX_CANDIDATES {
         diagnostic.with_note(format!("showing {MAX_CANDIDATES} of {count} definitions"))
     } else {

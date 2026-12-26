@@ -6,6 +6,7 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::binding_rules::function_user_param_specificity;
 use super::env::{Binding, BindingKind};
+use super::traits::TraitBound;
 use super::FieldAccessorKind;
 
 #[derive(Clone, Copy)]
@@ -50,6 +51,7 @@ pub(super) enum OverloadCandidateRejection {
     DeclaredExpectedResult,
     InstantiatedNotFunction,
     ArgumentType { index: usize, out_of_range: bool },
+    ArgumentAndBound,
     ExpectedResult,
     GenericConstraintConflict,
     TraitBoundUndetermined,
@@ -73,6 +75,7 @@ impl OverloadCandidateRejection {
             }
             OverloadCandidateRejection::InstantiatedNotFunction
             | OverloadCandidateRejection::ArgumentType { .. }
+            | OverloadCandidateRejection::ArgumentAndBound
             | OverloadCandidateRejection::ExpectedResult
             | OverloadCandidateRejection::GenericConstraintConflict
             | OverloadCandidateRejection::TraitBoundUndetermined
@@ -120,6 +123,20 @@ impl ArgumentRejections {
     }
 }
 
+pub(super) enum CandidateTraitFailure {
+    Undetermined,
+    Unsatisfied {
+        target_ty: TypeId,
+        bound: TraitBound,
+    },
+}
+
+pub(super) struct UnsatisfiedBound {
+    pub(super) declaration: usize,
+    pub(super) target: String,
+    pub(super) required: String,
+}
+
 #[derive(Default)]
 pub(super) struct OverloadCandidateStats {
     pub(super) considered: usize,
@@ -136,7 +153,8 @@ pub(super) struct OverloadCandidateStats {
     expected_result: usize,
     generic_constraint_conflict: usize,
     trait_bound_undetermined: usize,
-    trait_bound_unsatisfied: usize,
+    pub(super) trait_bound_unsatisfied: usize,
+    pub(super) failed_bounds: Vec<UnsatisfiedBound>,
 }
 
 impl OverloadCandidateStats {
@@ -171,6 +189,7 @@ impl OverloadCandidateStats {
             OverloadCandidateRejection::InstantiatedNotFunction => {
                 self.instantiated_not_function += 1
             }
+            OverloadCandidateRejection::ArgumentAndBound => {}
             OverloadCandidateRejection::ArgumentType {
                 index,
                 out_of_range,
@@ -208,13 +227,24 @@ impl OverloadCandidateStats {
         self.accepted == 0 && self.trait_bound_undetermined > 0
     }
 
-    pub(super) fn rejected_only_by_trait_bounds_after_materialization(&self) -> bool {
-        self.accepted == 0
-            && self.materialized > 0
-            && self.trait_bound_unsatisfied > 0
-            && self.rejected_before_materialization == 0
-            && self.rejected_after_materialization == self.trait_bound_unsatisfied
-            && self.materialized == self.trait_bound_unsatisfied
+    /// 引数型と戻り値型の両方が一致した候補だけがこの検査に到達する。
+    /// 具体化した型 ID は巻き戻しまでに表示用の文字列へ変換する。
+    pub(super) fn record_trait_rejection(&mut self, ctx: &TypeCtx, failure: CandidateTraitFailure) {
+        match failure {
+            CandidateTraitFailure::Undetermined => {
+                self.record_rejection(OverloadCandidateRejection::TraitBoundUndetermined);
+            }
+            CandidateTraitFailure::Unsatisfied { target_ty, bound } => {
+                self.record_rejection(OverloadCandidateRejection::TraitBoundUnsatisfied);
+                if self.accepted == 0 && self.failed_bounds.len() < MAX_CANDIDATES {
+                    self.failed_bounds.push(UnsatisfiedBound {
+                        declaration: self.considered - 1,
+                        target: crate::diagnostic::type_display::type_name(ctx, target_ty),
+                        required: bound.display_name(ctx),
+                    });
+                }
+            }
+        }
     }
 
     pub(super) fn assert_materialization_guard(&self) {

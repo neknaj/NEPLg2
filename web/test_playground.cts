@@ -265,8 +265,19 @@ async function checkCompactLayout(page: Page) {
     }
 }
 
+type DiagnosticExample = {
+    source: string;
+    code: string;
+    token: string;
+    message: RegExp;
+    help: RegExp;
+    related: RegExp[];
+    note?: RegExp;
+};
+
 async function checkOverloadDiagnostic(page: Page) {
-    const source = String.raw`#entry main
+    await checkDiagnosticAtBothWidths(page, {
+        source: String.raw`#entry main
 #target core
 #no_prelude
 fn combine %fn bool fn bool bool \p\_: p
@@ -274,19 +285,77 @@ fn combine %fn i32 fn i32 i32 \n\_: n
 fn main %fn void i32 \void:
     // 引数の型を照合する。𠮷
     combine true 2
+`, code: "type.overload.no_match", token: "true",
+        message: /argument 1.*bool.*expected .i32/,
+        help: /i32.*both arguments/,
+        related: [/5:4.*candidate .combine %fn i32/],
+        note: /argument types.*bool.*i32/,
+    });
+
+    const definitions = String.raw`#entry main
+#target core
+#no_prelude
+trait Number:
+    fn value %fn Self i32 \_: 0
+trait Switch:
+    fn value %fn Self i32 \_: 0
+fn read <.T: Switch> %impure fn .T i32 \x: Switch::value x
+fn read <.T: Number> %fn .T i32 \x: Number::value x
+fn main %impure fn void i32 \void:
 `;
+    await checkDiagnosticAtBothWidths(page, {
+        source: definitions + "    let f @read<str>\n    0\n",
+        code: "type.trait_bound.unsatisfied", token: "read",
+        message: /no matching definition.*read.*trait bounds/,
+        help: /satisfies all the bounds of one definition/,
+        related: [/8:4.*str.*implement .Switch/, /9:4.*str.*implement .Number/],
+    });
+    await checkDiagnosticAtBothWidths(page, {
+        source: definitions + "    let f @read<i32, bool>\n    0\n",
+        code: "type.overload.type_args_mismatch", token: "read",
+        message: /wrong number of type arguments.*read.*expected 1, found 2/,
+        help: /omit the type arguments for inference/,
+        related: [/8:4.*one type parameter/, /9:4.*one type parameter/],
+    });
+
+    await checkDiagnosticAtBothWidths(page, {
+        source: String.raw`#entry main
+#target core
+#no_prelude
+trait Printable:
+    fn show %fn Self str \_: ""
+impl Printable for str:
+    fn show %fn str str \s: s
+struct Sink:
+    value %i32
+struct Input:
+    value %i32
+fn emit <.T: Printable> %fn Sink fn .T i32 \_\_: 1
+fn emit <.T: Printable> %fn .T fn Sink i32 \_\_: 2
+fn main %fn void i32 \void:
+    let input Input 1
+    input |> emit "x"
+`, code: "type.overload.no_match", token: "input",
+        message: /argument 1.*Input.*expected .Sink/,
+        help: /Sink/,
+        related: [/12:4.*candidate .emit.*Sink.*Printable/],
+        note: /argument types.*Input.*str/,
+    });
+}
+
+async function checkDiagnosticAtBothWidths(page: Page, example: DiagnosticExample) {
     await page.evaluate(text => {
         const editor = window.panelManager.getFirstEditorRuntime().editor;
         editor.setLanguage("nepl");
         editor.replaceDocument({ path: "/work/argument.nepl", text, editable: true });
-    }, source);
-    await page.waitForFunction(() => window.panelManager.getFirstEditorRuntime().editor.getRawEditor()
-        .diagnostics.some(d => d.code === "type.overload.no_match"));
+    }, example.source);
+    await page.waitForFunction(code => window.panelManager.getFirstEditorRuntime().editor.getRawEditor()
+        .diagnostics.some(d => d.code === code), example.code);
     for (const width of [1140, 320]) {
         await page.setViewportSize({ width, height: 720 });
-        const location = await page.evaluate(async () => {
+        const location = await page.evaluate(async code => {
             const editor = window.panelManager.getFirstEditorRuntime().editor.getRawEditor();
-            const diagnostic = editor.diagnostics.find(d => d.code === "type.overload.no_match")!;
+            const diagnostic = editor.diagnostics.find(d => d.code === code)!;
             await editor.inputHandler.handleHover(diagnostic.startIndex, innerWidth - 4, innerHeight - 3);
             const popup = document.querySelector("#general-popup")!;
             const rect = popup.getBoundingClientRect();
@@ -295,14 +364,18 @@ fn main %fn void i32 \void:
                 inside: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
                 overflow: popup.scrollWidth > popup.clientWidth,
             };
-        });
-        assert.deepEqual(location, { token: "true", inside: true, overflow: false });
+        }, example.code);
+        assert.deepEqual(location, { token: example.token, inside: true, overflow: false }, example.code);
         const popup = page.locator("#general-popup");
-        assert.equal(await popup.locator(".diagnostic-code").textContent(), "error[type.overload.no_match]");
-        assert.match(await popup.locator(".diagnostic-message").innerText(), /argument 1.*bool.*expected .i32/);
-        assert.match(await popup.locator(".diagnostic-help").innerText(), /i32.*both arguments/);
-        assert.match((await popup.locator(".diagnostic-related").allTextContents()).join("\n"), /5:4.*candidate .combine %fn i32/);
-        assert.match((await popup.locator(".diagnostic-note").allTextContents()).join("\n"), /argument types.*bool.*i32/);
+        assert.equal(await popup.locator(".diagnostic-code").textContent(), `error[${example.code}]`);
+        assert.match(await popup.locator(".diagnostic-message").innerText(), example.message);
+        assert.match(await popup.locator(".diagnostic-help").innerText(), example.help);
+        const related = (await popup.locator(".diagnostic-related").allTextContents()).join("\n");
+        for (const label of example.related) assert.match(related, label);
+        if (example.note) {
+            const notes = (await popup.locator(".diagnostic-note").allTextContents()).join("\n");
+            assert.match(notes, example.note);
+        }
     }
 }
 

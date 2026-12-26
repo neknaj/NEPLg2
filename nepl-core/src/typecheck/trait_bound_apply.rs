@@ -7,7 +7,7 @@ use crate::span::Span;
 use crate::types::TypeId;
 
 use super::diagnostics::type_error;
-use super::overload_candidate::OverloadCandidateRejection;
+use super::overload_candidate::CandidateTraitFailure;
 use super::traits::{
     infer_instantiated_type_arg, BoundEnv, PendingTraitCheck, TraitApplication, TraitBound,
 };
@@ -51,7 +51,9 @@ impl<'a> BlockChecker<'a> {
             return SelectedFunctionTraitBoundResolution::Satisfied;
         }
         if self.is_concrete_type(inferred_arg) {
-            SelectedFunctionTraitBoundResolution::Unsatisfied
+            SelectedFunctionTraitBoundResolution::Unsatisfied {
+                target_ty: inferred_arg,
+            }
         } else {
             let target_ty = self.ctx.substitute(inferred_arg, type_arg_mapping);
             SelectedFunctionTraitBoundResolution::Pending { target_ty }
@@ -64,7 +66,7 @@ impl<'a> BlockChecker<'a> {
         inst_ty: TypeId,
         type_param_bounds: &BoundEnv,
         type_arg_mapping: &BTreeMap<TypeId, TypeId>,
-    ) -> Result<(), OverloadCandidateRejection> {
+    ) -> Result<(), CandidateTraitFailure> {
         let mut result = Ok(());
         for (tp, bounds) in type_param_bounds.iter() {
             let tp_type_id = tp.type_id();
@@ -101,9 +103,15 @@ impl<'a> BlockChecker<'a> {
                             &[],
                         ) =>
                     {
-                        result = Err(OverloadCandidateRejection::TraitBoundUndetermined);
+                        result = Err(CandidateTraitFailure::Undetermined);
                     }
-                    _ => return Err(OverloadCandidateRejection::TraitBoundUnsatisfied),
+                    SelectedFunctionTraitBoundResolution::Unsatisfied { target_ty }
+                    | SelectedFunctionTraitBoundResolution::Pending { target_ty } => {
+                        return Err(CandidateTraitFailure::Unsatisfied {
+                            target_ty,
+                            bound: substituted_bound,
+                        });
+                    }
                 }
             }
         }
@@ -175,11 +183,12 @@ impl<'a> BlockChecker<'a> {
                     *raw_arg,
                 ) {
                     SelectedFunctionTraitBoundResolution::Satisfied => {}
-                    SelectedFunctionTraitBoundResolution::Unsatisfied => {
+                    SelectedFunctionTraitBoundResolution::Unsatisfied { target_ty } => {
                         self.diagnostics.push(type_error(
                             TypeDiagnosticCode::TraitBoundUnsatisfied,
                             format!(
-                                "type does not satisfy trait bound '{}'",
+                                "`{}` does not implement `{}`",
+                                crate::diagnostic::type_display::type_name(self.ctx, target_ty),
                                 substituted_bound.display_name(self.ctx)
                             ),
                             span,
@@ -202,5 +211,5 @@ impl<'a> BlockChecker<'a> {
 enum SelectedFunctionTraitBoundResolution {
     Satisfied,
     Pending { target_ty: TypeId },
-    Unsatisfied,
+    Unsatisfied { target_ty: TypeId },
 }

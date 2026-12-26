@@ -168,3 +168,130 @@ fn omitted_declarations_do_not_make_one_parameter_type_appear_exhaustive() {
     assert!(error.notes.iter().any(|s| s.contains("showing 4 of 5")));
     assert!(!error.message.contains("expected"));
 }
+
+#[test]
+fn a_failed_bound_on_a_matching_signature_outweighs_unrelated_overloads() {
+    let mut definitions = [
+        r"fn rank <.T: Rank> %fn &.T i32 \_: 1",
+        r"fn rank %fn bool i32 \_: 2",
+        r"fn rank %fn &Item bool \_: true",
+    ];
+    for _ in 0..2 {
+        let src = source(
+            &[
+                "trait Rank:\n    fn score %fn Self i32 \\_: 0",
+                "struct Item:\n    key %i32",
+                definitions[0],
+                definitions[1],
+                definitions[2],
+            ],
+            "let value Item 5\n    rank &value",
+        );
+        let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+        let errors = diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect::<Vec<_>>();
+        assert_eq!(errors.len(), 1, "{diagnostics:#?}");
+        let error = errors[0];
+        assert_eq!(
+            error.code,
+            DiagnosticCode::Type(TypeDiagnosticCode::TraitBoundUnsatisfied),
+            "{error:#?}"
+        );
+        assert!(
+            error.message.contains("`Item`") && error.message.contains("`Rank`"),
+            "{error:#?}"
+        );
+        let candidates = error
+            .secondary
+            .iter()
+            .filter_map(|s| s.message.as_deref())
+            .filter(|s| s.starts_with("candidate"))
+            .collect::<Vec<_>>();
+        assert_eq!(candidates.len(), 1);
+        assert!(!candidates[0].contains("bool"));
+        definitions.reverse();
+    }
+}
+
+#[test]
+fn alternative_bounds_are_attached_to_their_own_definitions() {
+    let src = source(
+        &[
+            "trait Red:\n    fn first %fn Self i32 \\_: 0",
+            "trait Blue:\n    fn second %fn Self i32 \\_: 0",
+            "struct Shade:\n    key %i32",
+            r"fn read <.T: Red> %fn .T i32 \_: 1",
+            r"fn read <.T: Blue> %fn .T i32 \_: 2",
+            r"fn read %fn str i32 \_: 3",
+        ],
+        "read (Shade 0)",
+    );
+    let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+    let error = diagnostics
+        .iter()
+        .find(|d| d.code == DiagnosticCode::Type(TypeDiagnosticCode::TraitBoundUnsatisfied))
+        .unwrap_or_else(|| panic!("{diagnostics:#?}"));
+    for name in ["Red", "Blue"] {
+        let expected = format!("`Shade` to implement `{name}`");
+        let label = error
+            .secondary
+            .iter()
+            .find(|s| {
+                s.message
+                    .as_deref()
+                    .is_some_and(|msg| msg.contains(&expected))
+            })
+            .unwrap_or_else(|| panic!("{error:#?}"));
+        assert_eq!(
+            label.span.start as usize,
+            src.find(&format!("read <.T: {name}>")).unwrap()
+        );
+    }
+}
+
+#[test]
+fn a_matching_prefix_must_satisfy_its_known_bounds() {
+    let mut definitions = [
+        r"fn emit <.T: Printable> %fn Sink fn .T i32 \_\_: 1",
+        r"fn emit <.T: Printable> %fn .T fn Sink i32 \_\_: 2",
+    ];
+    for _ in 0..2 {
+        for (call, token, number) in [
+            (r#"emit input "x""#, "input", 1),
+            (r#"input |> emit "x""#, "input", 1),
+            (r#"emit "x" input"#, "input", 2),
+            (r#""x" |> emit input"#, "input", 2),
+        ] {
+            let src = source(
+                &[
+                    r#"trait Printable:
+    fn show %fn Self str \_: """#,
+                    r#"impl Printable for str:
+    fn show %fn str str \s: s"#,
+                    "struct Sink:\n    value %i32",
+                    "struct Input:\n    value %i32",
+                    definitions[0],
+                    definitions[1],
+                ],
+                &format!("let input Input 1\n    {call}"),
+            );
+            for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+                let error = rejected(&src, target);
+                let range = error.primary.span;
+                assert_eq!(
+                    &src[range.start as usize..range.end as usize],
+                    token,
+                    "{error:#?}"
+                );
+                assert_eq!(
+                    error.message,
+                    format!("argument {number} of `emit` has type `Input`, expected `Sink`")
+                );
+                assert_eq!(error.secondary.len(), 1);
+            }
+        }
+        definitions.reverse();
+    }
+}

@@ -1,9 +1,9 @@
-use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use crate::ast::Effect;
 use crate::types::{TypeCtx, TypeKind};
 
+use super::env::{same_callable_signature_and_bounds, BindingKind};
 use super::overload_candidate::{
     OverloadAmbiguityReason, OverloadCandidate, OverloadCandidateNarrowingStage,
 };
@@ -50,12 +50,26 @@ pub(super) fn narrow_overload_candidates<'b>(
     }
 
     if candidates.len() > 1 {
-        let mut sig_seen: BTreeSet<alloc::string::String> = BTreeSet::new();
+        // 表示用の関数型には trait 制約が含まれない。宣言時のシャドウ判定と
+        // 同じ規則で型パラメータを対応付け、異なる制約を持つ定義は両方残す。
         let mut dedup: Vec<OverloadCandidate<'_>> = Vec::new();
-        for c in candidates {
-            let sig = function_signature_string(ctx, c.binding.ty);
-            if sig_seen.insert(sig) {
-                dedup.push(c);
+        for candidate in candidates {
+            let binding = candidate.binding;
+            let BindingKind::Func {
+                type_param_bounds, ..
+            } = &binding.kind
+            else {
+                unreachable!("overload candidates are functions");
+            };
+            if !dedup.iter().any(|previous| {
+                same_callable_signature_and_bounds(
+                    ctx,
+                    previous.binding,
+                    binding.ty,
+                    type_param_bounds,
+                )
+            }) {
+                dedup.push(candidate);
             }
         }
         candidates = dedup;
