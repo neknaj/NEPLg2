@@ -53,13 +53,13 @@ assert.match(
 );
 assert.match(
     source,
-    /pub enum SelfhostTypeReduceErrorKind:[\s\S]*TypeParameterConstructorNameConflict/,
-    "type parameter and constructor name ambiguity must have a typed reduce error",
+    /pub enum SelfhostTypeReduceErrorKind:[\s\S]*InvalidTypeLabel/,
+    "invalid type label spans must have a typed reduce error",
 );
 assert.match(
     source,
-    /pub enum SelfhostTypeBoundName:[\s\S]*TypeParameter %SelfhostTypeParameter[\s\S]*Conflict/,
-    "type parameter lookup and constructor conflicts must be fixed in the bound plan before validate/build",
+    /pub enum SelfhostTypeBoundName:[\s\S]*TypeParameter %SelfhostTypeParameter[\s\S]*Inference %str/,
+    "the bound plan must distinguish declared type parameters and inference variables",
 );
 assert.match(
     source,
@@ -84,8 +84,8 @@ const boundNameWithTypeParameters = topLevelBlock(
 );
 assert.match(
     boundNameWithTypeParameters,
-    /selfhost_type_parameter_env_find_span[\s\S]*selfhost_type_constructor_table_find_span[\s\S]*SelfhostTypeBoundName::Conflict/,
-    "binding must detect names that are both type parameters and constructors before validation/build",
+    /SelfhostTypeReduceDispatchKind::TypeLabel text:[\s\S]*let start add span\.start 1[\s\S]*selfhost_type_parameter_env_find_span[\s\S]*SelfhostTypeBoundName::TypeParameter[\s\S]*SelfhostTypeBoundName::Inference[\s\S]*selfhost_type_bound_name_with_constructors /,
+    "labels must bind through the parameter environment and plain names through constructors",
 );
 
 const validateNamed = topLevelBlock(source, "fn", "selfhost_type_prefix_list_validate_bound_named");
@@ -103,13 +103,13 @@ assert.match(
 );
 assert.match(
     buildNamed,
-    /SelfhostTypeBoundName::Conflict:[\s\S]*TypeParameterConstructorNameConflict/,
-    "build must reject constructor/type-parameter name conflicts instead of silently choosing one",
+    /SelfhostTypeBoundName::Inference text:[\s\S]*selfhost_type_reduce_inference_atom &state text item\.span/,
+    "unknown and anonymous labels must remain inference variables",
 );
 assert.match(
     buildNamed,
     /SelfhostTypeBoundName::Unresolved:[\s\S]*SelfhostResolvedTypeNode::Named/,
-    "names absent from both tables must remain unresolved named nodes for downstream diagnostics",
+    "unknown unprefixed names must remain named nodes for downstream diagnostics",
 );
 
 const reduceWithTypeParameters = topLevelBlock(

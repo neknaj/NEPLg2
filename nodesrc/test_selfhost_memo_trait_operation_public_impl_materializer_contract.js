@@ -102,10 +102,10 @@ assertOrdered(
     ],
     "shared public impl materializer record module must document purpose, contract, current status, and complexity",
 );
-assert.ok(
-    recordSource.includes("両 module が互いを import すると dependency が cycle になるため") &&
-        recordSource.includes("record table owner、connector evidence、classifier、candidate builder、Resource proof は扱いません"),
-    "shared record docs must explain that the split exists to keep materializer and connector dependencies acyclic",
+assert.doesNotMatch(
+    recordSource,
+    /^#import "\.\/(?:memo_trait_operation_public_impl_materializer|memo_trait_public_impl_generic_materializer_connector)" /m,
+    "the shared record must not introduce an import cycle with the materializer or connector",
 );
 assert.doesNotMatch(
     facade,
@@ -141,15 +141,15 @@ assert.doesNotMatch(
     /^pub struct SelfhostMemoTraitOperationPublicImplMaterializerRecord:/m,
     "materializer body must not own the shared record type after the connector accepted path split",
 );
-assert.match(
-    recordSource,
-    /^pub fn selfhost_memo_trait_operation_public_impl_materializer_record_new /m,
-    "shared record module must own the typed constructor so connector fixtures do not import the materializer body",
-);
 assert.doesNotMatch(
+    recordSource,
+    /^(?:pub )?fn /m,
+    "the shared declaration module must contain only the record and its Copy and Clone implementations",
+);
+assert.match(
     source,
-    /^pub fn selfhost_memo_trait_operation_public_impl_materializer_record_new /m,
-    "materializer body must not keep a duplicate record constructor after the shared record split",
+    /\bSelfhostMemoTraitOperationPublicImplMaterializerRecord type_id /,
+    "construct materializer records using the shared declaration",
 );
 assertOrdered(
     recordSource,
@@ -255,7 +255,7 @@ assertOrdered(
         "selfhost_memo_trait_operation_public_impl_materializer_generic_connector_lookup_loop connectors declaration_ordinal 0 none",
         "selfhost_memo_trait_public_impl_generic_materializer_connector_result record input.bound_status input.instantiation input.projection_connector input.coherence",
         "selfhost_memo_trait_public_impl_generic_materializer_connector_evidence_recheck_result evidence",
-        "not selfhost_type_id_eq record.type_id checked.type_id",
+        "not eq record.type_id checked.type_id",
         "GenericConnectorRejected connector_error",
         "not eq record.module_fingerprint checked.module_fingerprint",
         "selfhost_memo_trait_operation_public_impl_materializer_shape_option_result record.target_type_shape_hash",

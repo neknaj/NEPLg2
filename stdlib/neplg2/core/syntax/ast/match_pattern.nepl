@@ -70,37 +70,31 @@ impl Copy for SelfhostDirectAliasEnumMemberPattern:
     fn copy_mark %fn SelfhostDirectAliasEnumMemberPattern SelfhostDirectAliasEnumMemberPattern \self:
         self
 
-pub fn selfhost_match_pattern_segment_new %fn i32 fn SelfhostSourceSpan SelfhostMatchPatternSegment \token_index\span:
-    SelfhostMatchPatternSegment token_index span
-
-pub fn selfhost_match_pattern_bind_new %fn i32 fn SelfhostSourceSpan SelfhostMatchPatternBind \token_index\span:
-    SelfhostMatchPatternBind token_index span
-
+//: パスの[要素/ようそ]列の[所有権/しょゆうけん]を受け取り、任意の束縛をパス本体と区別して保持する。`span` はパスだけの[範囲/はんい]、`next_token` は束縛を含めた[解析/かいせき]後の[位置/いち]である。
 pub fn selfhost_match_variant_pattern_new %fn Vec SelfhostMatchPatternSegment fn Option SelfhostMatchPatternBind fn SelfhostSourceSpan fn i32 SelfhostMatchVariantPattern \segments\bind\span\next_token:
     SelfhostMatchVariantPattern segments bind span next_token
 
+//: パスを構成する[識別子/しきべつし]の個数を O(1) で[返/かえ]す。[末尾/まつび]の束縛は個数に含まない。
 pub fn selfhost_match_variant_pattern_len %fn &SelfhostMatchVariantPattern i32 \pattern:
     v::len field::get_ref pattern "segments"
 
+//: パスを構成する[識別子/しきべつし]を 0 から数え、[指定/してい][位置/いち]のトークン番号と[範囲/はんい]を[返/かえ]す。負の添字と[要素/ようそ]数以上の添字には `None` を[返/かえ]す。
 pub fn selfhost_match_variant_pattern_segment %fn &SelfhostMatchVariantPattern fn i32 Option SelfhostMatchPatternSegment \pattern\index:
-    match v::get field::get_ref pattern "segments" index:
-        Option::Some segment:
-            some segment
-        Option::None:
-            none
+    v::get field::get_ref pattern "segments" index
 
+//: バリアントに付随する[値/あたい]の束縛があれば、そのトークン番号と[範囲/はんい]を[複製/ふくせい]する。パスの[要素/ようそ]列は元のパターンが所有する。
 pub fn selfhost_match_variant_pattern_bind %fn &SelfhostMatchVariantPattern Option SelfhostMatchPatternBind \pattern:
-    let bind %&Option SelfhostMatchPatternBind field::get_ref pattern "bind"
-    *bind
+    *field::get_ref pattern "bind"
 
+//: [先頭/せんとう]の[識別子/しきべつし]から最後のパス[要素/ようそ]までの[範囲/はんい]を[返/かえ]す。束縛と後続の区切り記号は含まない。
 pub fn selfhost_match_variant_pattern_span %fn &SelfhostMatchVariantPattern SelfhostSourceSpan \pattern:
-    let span %&SelfhostSourceSpan field::get_ref pattern "span"
-    *span
+    *field::get_ref pattern "span"
 
+//: パターンと任意の束縛を消費した直後のトークン番号を[返/かえ]す。後続するコロンの確認に使用する。
 pub fn selfhost_match_variant_pattern_next_token %fn &SelfhostMatchVariantPattern i32 \pattern:
-    let next_token %&i32 field::get_ref pattern "next_token"
-    *next_token
+    *field::get_ref pattern "next_token"
 
+//: パスの[要素/ようそ]を[格納/かくのう]する[配列/はいれつ]を[解放/かいほう]する。[参照/さんしょう]元のトークン列とソースは[呼/よ]び[出/だ]し側が保持する。
 pub fn selfhost_match_variant_pattern_free %impure fn SelfhostMatchVariantPattern unit \pattern:
     v::free field::get pattern "segments"
 

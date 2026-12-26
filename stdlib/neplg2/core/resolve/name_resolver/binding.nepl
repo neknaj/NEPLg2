@@ -3,6 +3,7 @@
 //: 登録前の束縛には ID がないため、いずれの ID との[比較/ひかく]でも偽を[返/かえ]す。
 
 #indent 4
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "core/traits/copy" as *
 #import "neplg2/core/infra/span" as *
@@ -34,13 +35,13 @@ pub fn selfhost_name_binding_new %fn str fn Option SelfhostDefId fn SelfhostDefK
 
 //: selfhost_name_binding_pending: scope table 追加前の binding record を[作/つく]る
 pub fn selfhost_name_binding_pending %fn str fn SelfhostDefKind fn SelfhostSourceSpan SelfhostNameBinding \name\kind\span:
-    selfhost_name_binding_new name selfhost_def_id_pending kind span
+    selfhost_name_binding_new name none kind span
 
 //: selfhost_name_binding_def_id_eq: binding の DefId が指定 id と同じか[返/かえ]す
 pub fn selfhost_name_binding_def_id_eq %fn SelfhostNameBinding fn SelfhostDefId bool \binding\def_id:
     match binding.def_id:
         Option::Some actual:
-            selfhost_def_id_eq actual def_id
+            eq actual def_id
         Option::None:
             false
 

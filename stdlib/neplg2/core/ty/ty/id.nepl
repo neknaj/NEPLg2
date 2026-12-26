@@ -5,6 +5,7 @@
 #indent 4
 #import "core/math" as *
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 
 //: SelfhostTypeId: type arena 内の stable index
 pub struct SelfhostTypeId:
@@ -74,6 +75,26 @@ impl Copy for SelfhostTypeParameterBinding:
     fn copy_mark %fn SelfhostTypeParameterBinding SelfhostTypeParameterBinding \self:
         self
 
+//: 同じ[型/かた]の表を[参照/さんしょう]する二つの[識別子/しきべつし]について、レコードの番号を[比較/ひかく]する。
+impl Eq for SelfhostTypeId:
+    fn eq %fn SelfhostTypeId fn SelfhostTypeId bool \a\b:
+        eq a.index b.index
+
+//: 同じ[宣言/せんげん]の表を[参照/さんしょう]する二つの[名前/なまえ]付き[型/かた]について、[定義/ていぎ]の番号を[比較/ひかく]する。
+impl Eq for SelfhostNamedTypeId:
+    fn eq %fn SelfhostNamedTypeId fn SelfhostNamedTypeId bool \a\b:
+        eq a.index b.index
+
+//: 推論変数の[識別子/しきべつし]を番号で[比較/ひかく]する。有効な変数を[照合/しょうごう]する場合は `same_binding` を使用する。
+impl Eq for SelfhostInferenceVariableId:
+    fn eq %fn SelfhostInferenceVariableId fn SelfhostInferenceVariableId bool \a\b:
+        eq a.index b.index
+
+//: [型/かた]パラメータの束縛の深さと[位置/いち]を[比較/ひかく]する。有効な束縛を[照合/しょうごう]する場合は `same_binding` を使用する。
+impl Eq for SelfhostTypeParameterBinding:
+    fn eq %fn SelfhostTypeParameterBinding fn SelfhostTypeParameterBinding bool \a\b:
+        and eq a.binder_depth b.binder_depth eq a.parameter_index b.parameter_index
+
 //: selfhost_type_id_new: TypeId を[作/つく]る
 pub fn selfhost_type_id_new %fn i32 SelfhostTypeId \index:
     SelfhostTypeId index
@@ -82,6 +103,7 @@ pub fn selfhost_type_id_new %fn i32 SelfhostTypeId \index:
 pub fn selfhost_named_type_id_new %fn i32 SelfhostNamedTypeId \index:
     SelfhostNamedTypeId index
 
+//: [指定/してい]した番号で推論変数の[識別子/しきべつし]を作成する。番号の[検査/けんさ]は省略するため、[呼/よ]び[出/だ]し元が同じ推論過程で未使用の非負の番号を割り当てる。
 pub fn selfhost_inference_variable_id_new_unchecked %fn i32 SelfhostInferenceVariableId \index:
     SelfhostInferenceVariableId index
 
@@ -104,14 +126,13 @@ pub fn selfhost_type_id_index %fn SelfhostTypeId i32 \type_id:
 pub fn selfhost_named_type_id_index %fn SelfhostNamedTypeId i32 \named_id:
     named_id.index
 
+//: 推論変数に割り当てた番号を[返/かえ]す。番号の有効[範囲/はんい]は変数を登録した[型/かた]の表に限られる。
 pub fn selfhost_inference_variable_id_index %fn SelfhostInferenceVariableId i32 \variable_id:
     variable_id.index
 
+//: 推論変数の番号が非負か[判定/はんてい]する。変数が[型/かた]の表に存在するかどうかは、[参照/さんしょう]時にレコードを[取得/しゅとく]して確認する。
 pub fn selfhost_inference_variable_id_is_valid %fn SelfhostInferenceVariableId bool \variable_id:
     ge variable_id.index 0
-
-pub fn selfhost_inference_variable_id_eq %fn SelfhostInferenceVariableId fn SelfhostInferenceVariableId bool \a\b:
-    and and selfhost_inference_variable_id_is_valid a selfhost_inference_variable_id_is_valid b eq a.index b.index
 
 //: selfhost_type_parameter_binding_binder_depth: type parameter binding の binder depth を[返/かえ]す
 pub fn selfhost_type_parameter_binding_binder_depth %fn SelfhostTypeParameterBinding i32 \binding:
@@ -132,23 +153,10 @@ pub fn selfhost_type_parameter_binding_parameter_index %fn SelfhostTypeParameter
 pub fn selfhost_type_parameter_binding_is_valid %fn SelfhostTypeParameterBinding bool \binding:
     and ge binding.binder_depth 0 ge binding.parameter_index 0
 
-//: selfhost_type_id_eq: TypeId が同じ arena index か[返/かえ]す
-pub fn selfhost_type_id_eq %fn SelfhostTypeId fn SelfhostTypeId bool \a\b:
-    eq a.index b.index
+//: 同じ推論の過程で作成された二つの変数を[照合/しょうごう]する。負の番号は無効であり、番号が一致しても偽を[返/かえ]す。
+pub fn same_binding %fn SelfhostInferenceVariableId fn SelfhostInferenceVariableId bool \a\b:
+    and (selfhost_inference_variable_id_is_valid a) (eq a b)
 
-//: selfhost_named_type_id_eq: named type identity が同じ定義を指すか[返/かえ]す
-pub fn selfhost_named_type_id_eq %fn SelfhostNamedTypeId fn SelfhostNamedTypeId bool \a\b:
-    eq a.index b.index
-
-//: selfhost_type_parameter_binding_eq: type parameter binding が同じ binder slot を指すか[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - 両方の binding が valid で、binder depth と parameter index が一致した場合だけ true です。
-//: - invalid binding 同士を同じ値として扱うと壊れた arena record が canonical key equality をすり抜けるため、invalid は常に false です。
-pub fn selfhost_type_parameter_binding_eq %fn SelfhostTypeParameterBinding fn SelfhostTypeParameterBinding bool \a\b:
-    if:
-        not and selfhost_type_parameter_binding_is_valid a selfhost_type_parameter_binding_is_valid b
-        then:
-            false
-        else:
-            and eq a.binder_depth b.binder_depth eq a.parameter_index b.parameter_index
+//: 同じ[型/かた]パラメータを[参照/さんしょう]する有効な束縛か[判定/はんてい]する。深さまたは[位置/いち]が負の場合は、両方に同じ[値/あたい]を渡しても偽を[返/かえ]す。
+pub fn same_binding %fn SelfhostTypeParameterBinding fn SelfhostTypeParameterBinding bool \a\b:
+    and (selfhost_type_parameter_binding_is_valid a) (eq a b)

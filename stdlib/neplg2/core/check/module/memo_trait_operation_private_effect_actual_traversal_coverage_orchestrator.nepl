@@ -31,7 +31,7 @@
 //:| #target std
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_private_effect_actual_traversal_coverage_orchestrator" as *
-//: fn main %fn void i32 \void:
+//: fn main %impure fn void i32 \void:
 //:     match selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_orchestrator_stage0:
 //:         Result::Ok summary:
 //:             if:
@@ -168,7 +168,7 @@ fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_orches
     selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_orchestrator_readiness_count_from_public_handoff_result type_id SelfhostMemoTraitOperationEvidenceKind::Eq request_root fingerprint gate_result cache_handoff state_handoff
 
 //: selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_orchestrator_stage0: public coverage handoff upper orchestration の smoke API
-pub fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_orchestrator_stage0 %fn void Result SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageOrchestratorStage0Summary StdErrorKind \void:
+pub fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_orchestrator_stage0 %impure fn void Result SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageOrchestratorStage0Summary StdErrorKind \void:
     let request_root %SelfhostHirExprId selfhost_hir_expr_id_new 94002
     let mismatched_request_root %SelfhostHirExprId selfhost_hir_expr_id_new 94004
     let fingerprint %i32 94003

@@ -78,6 +78,7 @@ pub enum SelfhostResolvedTypeNodeKind:
     Primitive
     Named
     Parameter
+    Inference
     Applied
     Function
 
@@ -126,6 +127,10 @@ pub fn selfhost_resolved_type_node_kind_eq %fn SelfhostResolvedTypeNodeKind fn S
                     true
                 _:
                     false
+        SelfhostResolvedTypeNodeKind::Inference:
+            match b:
+                SelfhostResolvedTypeNodeKind::Inference: true
+                _: false
         SelfhostResolvedTypeNodeKind::Applied:
             match b:
                 SelfhostResolvedTypeNodeKind::Applied:

@@ -16,6 +16,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/option" as *
 #import "core/result" as *
@@ -34,11 +35,11 @@ fn reduce_header_with_type_parameters %impure fn str impure fn &SelfhostTypeCons
                 Result::Ok list:
                     match selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters source constructors type_parameters &list:
                         Result::Ok root:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok root
                         Result::Err _e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduce failed"
                 Result::Err _e:
@@ -64,7 +65,7 @@ fn check_i32_option %fn Option i32 fn i32 Result unit str \actual\expected:
 fn check_named_id_option %fn Option SelfhostNamedTypeId fn SelfhostNamedTypeId Result unit str \actual\expected:
     match actual:
         Option::Some nominal_id:
-            if selfhost_named_type_id_eq nominal_id expected Result::Ok unit Result::Err "named id mismatch"
+            if eq nominal_id expected Result::Ok unit Result::Err "named id mismatch"
         Option::None:
             Result::Err "named id missing"
 
@@ -88,7 +89,7 @@ fn check_applied_arg_parameter %fn &SelfhostResolvedTypeTree fn SelfhostResolved
 
 fn main %impure fn void i32 \void:
     let checks0 checks_new
-    let source %str "fn use_box %Box T \\x:\n    x\n"
+    let source %str "fn use_box %Box .T \\x:\n    x\n"
     match selfhost_type_constructor_table_new:
         Result::Ok constructors0:
             match selfhost_type_constructor_table_add_checked constructors0 "Box" 1 source_span_empty_unchecked 0 0:
@@ -181,7 +182,7 @@ fn check_type_kind_option %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTy
 fn check_binding_option %fn Option SelfhostTypeParameterBinding fn SelfhostTypeParameterBinding Result unit str \actual\expected:
     match actual:
         Option::Some binding:
-            if selfhost_type_parameter_binding_eq binding expected Result::Ok unit Result::Err "parameter binding mismatch"
+            if same_binding binding expected Result::Ok unit Result::Err "parameter binding mismatch"
         Option::None:
             Result::Err "parameter binding missing"
 
@@ -279,13 +280,16 @@ fn main %impure fn void i32 \void:
             checks_exit_code shown
 ```
 
-## rejects_type_parameter_constructor_name_conflict
+## distinguishes_named_types_parameters_and_inference_labels
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
 stdout: mlstr:
-    ##: Checked [ok]
+    ##: Checked [ok,ok,ok,ok]
     ##: [0] ok
+    ##: [1] ok
+    ##: [2] ok
+    ##: [3] ok
 ```neplg2
 #entry main
 #target std
@@ -301,31 +305,30 @@ stdout: mlstr:
 #import "neplg2/core/ty/ty" as *
 #import "std/test" as *
 
-fn reduce_header_error_kind_with_type_parameters %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv Result SelfhostTypeReduceErrorKind str \source\constructors\type_parameters:
+fn check_kind %impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv impure fn str impure fn SelfhostResolvedTypeNodeKind Result unit str \constructors\params\source\expected:
     match lex_all source:
+        Result::Err _: Result::Err "lex failed"
         Result::Ok tokens:
-            let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
-            match selfhost_type_prefix_list_from_syntax_range &tokens range:
-                Result::Ok list:
-                    match selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters source constructors type_parameters &list:
+            let range selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
+            let prefix selfhost_type_prefix_list_from_syntax_range &tokens range
+            v::free tokens
+            match prefix:
+                Result::Err _: Result::Err "type prefix rejected"
+                Result::Ok items:
+                    let result selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters source constructors params &items
+                    free items
+                    match result:
+                        Result::Err _: Result::Err "type reduction failed"
                         Result::Ok root:
+                            let tree selfhost_resolved_type_tree_root_tree &root
+                            let kind selfhost_resolved_type_tree_get_node_kind tree selfhost_resolved_type_tree_root_id &root
                             selfhost_resolved_type_tree_root_free root
-                            selfhost_type_prefix_list_free list
-                            v::free tokens
-                            Result::Err "reduction unexpectedly succeeded"
-                        Result::Err e:
-                            selfhost_type_prefix_list_free list
-                            v::free tokens
-                            Result::Ok e.kind
-                Result::Err _e:
-                    v::free tokens
-                    Result::Err "prefix list build failed"
-        Result::Err _diag:
-            Result::Err "lex failed"
+                            match kind:
+                                Option::Some actual: check selfhost_resolved_type_node_kind_eq actual expected
+                                Option::None: Result::Err "missing type node"
 
 fn main %impure fn void i32 \void:
     let checks0 checks_new
-    let source %str "fn use_t %T \\x:\n    x\n"
     match selfhost_type_constructor_table_new:
         Result::Ok constructors0:
             match selfhost_type_constructor_table_add_checked constructors0 "T" 0 source_span_empty_unchecked 0 0:
@@ -336,20 +339,14 @@ fn main %impure fn void i32 \void:
                             match selfhost_type_parameter_env_add_checked params0 "T" 0 source_span_empty_unchecked 0 0:
                                 Result::Ok parameter_added:
                                     let params %SelfhostTypeParameterEnv selfhost_type_parameter_env_add_result_into_env parameter_added
-                                    match reduce_header_error_kind_with_type_parameters source &constructors &params:
-                                        Result::Ok kind:
-                                            let checks1 checks_push checks0:
-                                                if selfhost_type_reduce_error_kind_eq kind SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict Result::Ok unit Result::Err "wrong reduce error kind"
-                                            selfhost_type_parameter_env_free params
-                                            selfhost_type_constructor_table_free constructors
-                                            let shown checks_print_report checks1
-                                            checks_exit_code shown
-                                        Result::Err e:
-                                            selfhost_type_parameter_env_free params
-                                            selfhost_type_constructor_table_free constructors
-                                            let checks1 checks_push checks0 Result::Err e
-                                            let shown checks_print_report checks1
-                                            checks_exit_code shown
+                                    let checks1 checks_push checks0 check_kind &constructors &params "fn f %T \\x:\n    x\n" SelfhostResolvedTypeNodeKind::Named
+                                    let checks2 checks_push checks1 check_kind &constructors &params "fn f %.T \\x:\n    x\n" SelfhostResolvedTypeNodeKind::Parameter
+                                    let checks3 checks_push checks2 check_kind &constructors &params "fn f %.U \\x:\n    x\n" SelfhostResolvedTypeNodeKind::Inference
+                                    let checks4 checks_push checks3 check_kind &constructors &params "fn f %. \\x:\n    x\n" SelfhostResolvedTypeNodeKind::Inference
+                                    selfhost_type_parameter_env_free params
+                                    selfhost_type_constructor_table_free constructors
+                                    let shown checks_print_report checks4
+                                    checks_exit_code shown
                                 Result::Err _e:
                                     selfhost_type_constructor_table_free constructors
                                     let checks1 checks_push checks0 Result::Err "type parameter add failed"

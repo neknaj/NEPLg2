@@ -65,6 +65,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -82,6 +83,7 @@
 #import "./memo_trait_operation_drop_impl_fact_table_builder" as *
 #import "./memo_trait_operation_drop_impl_resolver" as *
 #import "./memo_trait_operation_public_impl_materializer" as *
+#import "./memo_trait_operation_public_impl_materializer_record" as *
 #import "./memo_trait_public_impl_header" as *
 
 //: SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind: public impl record から Drop fact table までの拒否理由
@@ -286,36 +288,6 @@ pub fn selfhost_memo_trait_operation_public_impl_drop_fact_table_from_records_re
         Result::Err alloc_error:
             Result::Err SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::OutputTableAllocFailed alloc_error
 
-//: selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_std_error_kind_code a selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_std_error_kind_code b
-
 //: selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_error_kind_eq: orchestrator error が同じ分類か[返/かえ]す
 //:
 //: [契約/けいやく]:
@@ -326,7 +298,7 @@ pub fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_error_ki
         SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::OutputTableAllocFailed a_alloc:
             match b:
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::OutputTableAllocFailed b_alloc:
-                    selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_std_error_kind_eq a_alloc b_alloc
+                    eq a_alloc b_alloc
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::SourceReadFailed _b_read:
                     false
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::HeaderRejected _b_header:
@@ -380,7 +352,7 @@ pub fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_error_ki
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::HeaderRejected _b_header:
                     false
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::ClassifierRejected b_classifier:
-                    selfhost_memo_trait_operation_classifier_error_kind_eq a_classifier b_classifier
+                    eq a_classifier b_classifier
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::GenericImplInstantiationUnsupported:
                     false
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::RequiredDropBodyRootMissing _b_index:
@@ -436,34 +408,6 @@ pub fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_error_ki
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::BuilderRejected b_builder:
                     selfhost_memo_trait_operation_drop_impl_fact_table_builder_error_kind_eq a_builder b_builder
 
-//: selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_accepted_len_eq: accepted summary の len が期待値か[返/かえ]す
 pub fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_accepted_len_eq %fn Result SelfhostMemoTraitOperationPublicImplDropFactOrchestratorAcceptedSummary SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind fn i32 bool \result\expected:
     match result:
@@ -479,8 +423,8 @@ pub fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_accepted
             match summary.drop_check:
                 Result::Ok check:
                     and:
-                        selfhost_effect_kind_eq check.effect expected_effect
-                        selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_escape_state_eq check.escape expected_escape
+                        eq check.effect expected_effect
+                        eq check.escape expected_escape
                 Result::Err _resolver_error:
                     false
         Result::Err _error:
@@ -522,7 +466,7 @@ pub fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_classifi
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::HeaderRejected _header:
                     false
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::ClassifierRejected classifier_error:
-                    selfhost_memo_trait_operation_classifier_error_kind_eq classifier_error expected
+                    eq classifier_error expected
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::GenericImplInstantiationUnsupported:
                     false
                 SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind::RequiredDropBodyRootMissing _index:
@@ -571,7 +515,7 @@ fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_stage0_shape
 
 //: selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_stage0_record: stage0 用 public impl materializer record を[作/つく]る
 fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_stage0_record %fn SelfhostTypeId fn SelfhostMemoTraitOperationSourceIdentity fn i32 fn i32 fn i32 fn Option SelfhostHirExprId SelfhostMemoTraitOperationPublicImplMaterializerRecord \type_id\source_identity\ordinal\target_shape_hash\trait_shape_hash\method_body_root:
-    selfhost_memo_trait_operation_public_impl_materializer_record_new type_id 760101 some ordinal SelfhostModuleDeclarationVisibility::Public SelfhostMemoTraitPublicImplHeaderKind::TraitImpl some target_shape_hash source_identity 0 some trait_shape_hash 0 0 selfhost_memo_trait_public_impl_header_monomorphic_binder_evidence method_body_root 16
+    SelfhostMemoTraitOperationPublicImplMaterializerRecord type_id 760101 some ordinal SelfhostModuleDeclarationVisibility::Public SelfhostMemoTraitPublicImplHeaderKind::TraitImpl some target_shape_hash source_identity 0 some trait_shape_hash 0 0 selfhost_memo_trait_public_impl_header_monomorphic_binder_evidence method_body_root 16
 
 //: selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_stage0_source_new: stage0 source record table を[作/つく]る
 fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_stage0_source_new %impure fn void Result SelfhostMemoTraitOperationPublicImplMaterializerRecordTable StdErrorKind \void:
@@ -732,7 +676,7 @@ fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_stage0_regis
 
 //: selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_stage0_eq: non-Drop skip 用 HIR root までの smoke module を[作/つく]る
 fn selfhost_memo_trait_operation_public_impl_drop_fact_orchestrator_stage0_eq %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationPublicImplDropFactOrchestratorStage0Summary SelfhostMemoTraitOperationPublicImplDropFactOrchestratorErrorKind \module\drop_root\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "eq" selfhost_def_id_new 7602 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "eq" SelfhostDefId 7602 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok eq_alloc:
             let eq_root %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &eq_alloc

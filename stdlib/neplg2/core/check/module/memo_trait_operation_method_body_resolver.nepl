@@ -67,6 +67,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -227,8 +228,8 @@ pub fn selfhost_memo_trait_operation_method_body_table_push %impure fn SelfhostM
 //: selfhost_memo_trait_operation_method_body_fact_matches: fact が TypeId / operation に[一致/いっち]するか[返/かえ]す
 fn selfhost_memo_trait_operation_method_body_fact_matches %fn SelfhostMemoTraitOperationMethodBodyFact fn SelfhostTypeId fn SelfhostMemoTraitOperationEvidenceKind bool \fact\type_id\operation:
     and:
-        selfhost_type_id_eq fact.type_id type_id
-        selfhost_memo_trait_operation_evidence_kind_eq fact.operation operation
+        eq fact.type_id type_id
+        eq fact.operation operation
 
 //: selfhost_memo_trait_operation_method_body_fact_check: present fact を method body check へ[写/うつ]す
 fn selfhost_memo_trait_operation_method_body_fact_check %fn SelfhostMemoTraitOperationMethodBodyFact SelfhostMemoTraitOperationMethodBodyCheck \fact:
@@ -301,36 +302,6 @@ pub fn selfhost_memo_trait_operation_method_body_resolve_result %fn SelfhostMemo
         else:
             Result::Ok selfhost_memo_trait_operation_method_body_not_required_check
 
-//: selfhost_memo_trait_operation_method_body_resolver_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_method_body_resolver_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_method_body_resolver_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_method_body_resolver_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_method_body_resolver_std_error_kind_code a selfhost_memo_trait_operation_method_body_resolver_std_error_kind_code b
-
 //: selfhost_memo_trait_operation_method_body_resolver_error_kind_eq: resolver error が同じ分類か[返/かえ]す
 //:
 //: [契約/けいやく]:
@@ -341,7 +312,7 @@ pub fn selfhost_memo_trait_operation_method_body_resolver_error_kind_eq %fn Self
         SelfhostMemoTraitOperationMethodBodyResolverErrorKind::TableAllocFailed a_alloc:
             match b:
                 SelfhostMemoTraitOperationMethodBodyResolverErrorKind::TableAllocFailed b_alloc:
-                    selfhost_memo_trait_operation_method_body_resolver_std_error_kind_eq a_alloc b_alloc
+                    eq a_alloc b_alloc
                 SelfhostMemoTraitOperationMethodBodyResolverErrorKind::RecordPushFailed _b_push:
                     false
                 SelfhostMemoTraitOperationMethodBodyResolverErrorKind::RecordReadFailed _b_read:
@@ -355,7 +326,7 @@ pub fn selfhost_memo_trait_operation_method_body_resolver_error_kind_eq %fn Self
                 SelfhostMemoTraitOperationMethodBodyResolverErrorKind::TableAllocFailed _b_alloc:
                     false
                 SelfhostMemoTraitOperationMethodBodyResolverErrorKind::RecordPushFailed b_push:
-                    selfhost_memo_trait_operation_method_body_resolver_std_error_kind_eq a_push b_push
+                    eq a_push b_push
                 SelfhostMemoTraitOperationMethodBodyResolverErrorKind::RecordReadFailed _b_read:
                     false
                 SelfhostMemoTraitOperationMethodBodyResolverErrorKind::RecordDuplicate:
@@ -397,34 +368,6 @@ pub fn selfhost_memo_trait_operation_method_body_resolver_error_kind_eq %fn Self
                 SelfhostMemoTraitOperationMethodBodyResolverErrorKind::RecordDuplicate:
                     false
                 SelfhostMemoTraitOperationMethodBodyResolverErrorKind::UnexpectedMethodOperation:
-                    true
-
-//: selfhost_memo_trait_operation_method_body_resolver_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_method_body_resolver_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
                     true
 
 //: selfhost_memo_trait_operation_method_body_resolver_check_kind_is: method body check の kind が期待通りか[返/かえ]す
@@ -484,8 +427,8 @@ pub fn selfhost_memo_trait_operation_method_body_resolver_check_effect_eq %fn Re
     match result:
         Result::Ok check:
             and:
-                selfhost_effect_kind_eq check.effect expected_effect
-                selfhost_memo_trait_operation_method_body_resolver_escape_state_eq check.escape expected_escape
+                eq check.effect expected_effect
+                eq check.escape expected_escape
         Result::Err _e:
             false
 

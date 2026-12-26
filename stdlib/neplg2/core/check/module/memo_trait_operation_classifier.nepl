@@ -37,6 +37,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_classifier" as *
 //:| #import "neplg2/core/ty/ty/memo_trait_operation_evidence" as *
@@ -47,10 +48,10 @@
 //:             let checks0 checks_new
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_operation_classifier_result_eq summary.copy_classifier SelfhostMemoTraitOperationEvidenceKind::Copy summary.copy_shape_hash
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_operation_classifier_result_eq summary.hash_classifier SelfhostMemoTraitOperationEvidenceKind::Hash summary.hash_shape_hash
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_operation_classifier_error_kind_eq (unwrap_err summary.shape_mismatch_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_operation_classifier_error_kind_eq (unwrap_err summary.untrusted_source_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted SelfhostMemoTraitOperationEvidenceKind::Copy
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_operation_classifier_error_kind_eq (unwrap_err summary.missing_shape_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_operation_classifier_error_kind_eq (unwrap_err summary.type_argument_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported
+//:             let checks3 checks_push checks2 check eq (unwrap_err summary.shape_mismatch_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch
+//:             let checks4 checks_push checks3 check eq (unwrap_err summary.untrusted_source_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted SelfhostMemoTraitOperationEvidenceKind::Copy
+//:             let checks5 checks_push checks4 check eq (unwrap_err summary.missing_shape_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing
+//:             let checks6 checks_push checks5 check eq (unwrap_err summary.type_argument_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported
 //:             let shown checks_print_report checks6
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -60,6 +61,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/hash/hash32" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -136,6 +138,51 @@ pub enum SelfhostMemoTraitOperationClassifierErrorKind:
     TraitApplicationShapeHashPlaceholder
     TraitApplicationShapeHashMismatch
     DerivedTraitApplicationShapeHashPlaceholder
+
+//: 分類の失敗理由を比較する。操作を特定できる失敗では操作も照合する。
+impl Eq for SelfhostMemoTraitOperationClassifierErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationClassifierErrorKind fn SelfhostMemoTraitOperationClassifierErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationClassifierErrorKind::SourceModuleFingerprintPlaceholder left:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::SourceModuleFingerprintPlaceholder right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationClassifierErrorKind::SourceSymbolFingerprintPlaceholder left:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::SourceSymbolFingerprintPlaceholder right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationClassifierErrorKind::SourceSignatureFingerprintPlaceholder left:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::SourceSignatureFingerprintPlaceholder right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted left:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentCountNegative:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentCountNegative: true
+                    _: false
+            SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported: true
+                    _: false
+            SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing: true
+                    _: false
+            SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashPlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashPlaceholder: true
+                    _: false
+            SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch: true
+                    _: false
+            SelfhostMemoTraitOperationClassifierErrorKind::DerivedTraitApplicationShapeHashPlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationClassifierErrorKind::DerivedTraitApplicationShapeHashPlaceholder: true
+                    _: false
 
 //: SelfhostMemoTraitOperationClassifierStage0Summary: operation classifier smoke の代表結果
 //:
@@ -289,15 +336,16 @@ pub fn selfhost_memo_trait_operation_trusted_source_registry_current_result %fn 
         Result::Err copy_error:
             Result::Err copy_error
 
-//: selfhost_memo_trait_operation_source_identity_eq: operation source identity が同じか[返/かえ]す
-pub fn selfhost_memo_trait_operation_source_identity_eq %fn SelfhostMemoTraitOperationSourceIdentity fn SelfhostMemoTraitOperationSourceIdentity bool \a\b:
-    and:
-        selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+//: 操作の種類、モジュール、シンボル、署名の 4 項目が一致する場合に同じ宣言元と判定する。
+impl Eq for SelfhostMemoTraitOperationSourceIdentity:
+    fn eq %fn SelfhostMemoTraitOperationSourceIdentity fn SelfhostMemoTraitOperationSourceIdentity bool \a\b:
         and:
-            eq a.module_hash b.module_hash
+            eq a.operation b.operation
             and:
-                eq a.symbol_hash b.symbol_hash
-                eq a.signature_hash b.signature_hash
+                eq a.module_hash b.module_hash
+                and:
+                    eq a.symbol_hash b.symbol_hash
+                    eq a.signature_hash b.signature_hash
 
 //: selfhost_memo_trait_operation_trusted_source_for_operation: registry から operation kind に対応する trusted source を[取/と]る
 fn selfhost_memo_trait_operation_trusted_source_for_operation %fn SelfhostMemoTraitOperationTrustedSourceRegistry fn SelfhostMemoTraitOperationEvidenceKind SelfhostMemoTraitOperationSourceIdentity \registry\operation:
@@ -317,7 +365,7 @@ fn selfhost_memo_trait_operation_source_trusted_result %fn SelfhostMemoTraitOper
         Result::Ok _fingerprint_ok:
             let expected %SelfhostMemoTraitOperationSourceIdentity selfhost_memo_trait_operation_trusted_source_for_operation registry source.operation
             if:
-                selfhost_memo_trait_operation_source_identity_eq source expected
+                eq source expected
                 then:
                     Result::Ok unit
                 else:
@@ -438,147 +486,12 @@ pub fn selfhost_memo_trait_operation_classifier_evidence_result %fn SelfhostMemo
         Result::Err registry_error:
             Result::Err registry_error
 
-//: selfhost_memo_trait_operation_classifier_error_kind_code: classifier error を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_classifier_error_kind_code %fn SelfhostMemoTraitOperationClassifierErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationClassifierErrorKind::SourceModuleFingerprintPlaceholder _operation:
-            1
-        SelfhostMemoTraitOperationClassifierErrorKind::SourceSymbolFingerprintPlaceholder _operation:
-            2
-        SelfhostMemoTraitOperationClassifierErrorKind::SourceSignatureFingerprintPlaceholder _operation:
-            3
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted _operation:
-            4
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentCountNegative:
-            5
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported:
-            6
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing:
-            7
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashPlaceholder:
-            8
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch:
-            9
-        SelfhostMemoTraitOperationClassifierErrorKind::DerivedTraitApplicationShapeHashPlaceholder:
-            10
-
-//: selfhost_memo_trait_operation_classifier_payload_error_eq: operation payload 付き error を[比/くら]べる
-fn selfhost_memo_trait_operation_classifier_payload_error_eq %fn SelfhostMemoTraitOperationEvidenceKind fn SelfhostMemoTraitOperationEvidenceKind bool \a\b:
-    selfhost_memo_trait_operation_evidence_kind_eq a b
-
-//: selfhost_memo_trait_operation_classifier_error_kind_eq: classifier error が同じ分類か[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - source fingerprint error と untrusted source error は operation payload まで比較します。
-pub fn selfhost_memo_trait_operation_classifier_error_kind_eq %fn SelfhostMemoTraitOperationClassifierErrorKind fn SelfhostMemoTraitOperationClassifierErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationClassifierErrorKind::SourceModuleFingerprintPlaceholder operation:
-            match b:
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceModuleFingerprintPlaceholder other_operation:
-                    selfhost_memo_trait_operation_classifier_payload_error_eq operation other_operation
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceSymbolFingerprintPlaceholder _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceSignatureFingerprintPlaceholder _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentCountNegative:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashPlaceholder:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::DerivedTraitApplicationShapeHashPlaceholder:
-                    false
-        SelfhostMemoTraitOperationClassifierErrorKind::SourceSymbolFingerprintPlaceholder operation:
-            match b:
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceModuleFingerprintPlaceholder _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceSymbolFingerprintPlaceholder other_operation:
-                    selfhost_memo_trait_operation_classifier_payload_error_eq operation other_operation
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceSignatureFingerprintPlaceholder _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentCountNegative:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashPlaceholder:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::DerivedTraitApplicationShapeHashPlaceholder:
-                    false
-        SelfhostMemoTraitOperationClassifierErrorKind::SourceSignatureFingerprintPlaceholder operation:
-            match b:
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceModuleFingerprintPlaceholder _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceSymbolFingerprintPlaceholder _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceSignatureFingerprintPlaceholder other_operation:
-                    selfhost_memo_trait_operation_classifier_payload_error_eq operation other_operation
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentCountNegative:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashPlaceholder:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::DerivedTraitApplicationShapeHashPlaceholder:
-                    false
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted operation:
-            match b:
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceModuleFingerprintPlaceholder _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceSymbolFingerprintPlaceholder _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::SourceSignatureFingerprintPlaceholder _other_operation:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted other_operation:
-                    selfhost_memo_trait_operation_classifier_payload_error_eq operation other_operation
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentCountNegative:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashPlaceholder:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch:
-                    false
-                SelfhostMemoTraitOperationClassifierErrorKind::DerivedTraitApplicationShapeHashPlaceholder:
-                    false
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentCountNegative:
-            eq selfhost_memo_trait_operation_classifier_error_kind_code a selfhost_memo_trait_operation_classifier_error_kind_code b
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported:
-            eq selfhost_memo_trait_operation_classifier_error_kind_code a selfhost_memo_trait_operation_classifier_error_kind_code b
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing:
-            eq selfhost_memo_trait_operation_classifier_error_kind_code a selfhost_memo_trait_operation_classifier_error_kind_code b
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashPlaceholder:
-            eq selfhost_memo_trait_operation_classifier_error_kind_code a selfhost_memo_trait_operation_classifier_error_kind_code b
-        SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch:
-            eq selfhost_memo_trait_operation_classifier_error_kind_code a selfhost_memo_trait_operation_classifier_error_kind_code b
-        SelfhostMemoTraitOperationClassifierErrorKind::DerivedTraitApplicationShapeHashPlaceholder:
-            eq selfhost_memo_trait_operation_classifier_error_kind_code a selfhost_memo_trait_operation_classifier_error_kind_code b
-
 //: selfhost_memo_trait_operation_classifier_result_eq: classifier result の operation と shape hash を[確認/かくにん]する
 pub fn selfhost_memo_trait_operation_classifier_result_eq %fn Result SelfhostMemoTraitOperationClassifierEvidence SelfhostMemoTraitOperationClassifierErrorKind fn SelfhostMemoTraitOperationEvidenceKind fn i32 bool \result\operation\shape_hash:
     match result:
         Result::Ok evidence:
             and:
-                selfhost_memo_trait_operation_evidence_kind_eq evidence.operation operation
+                eq evidence.operation operation
                 match evidence.classified_trait_application_shape_hash:
                     Option::Some actual_shape_hash:
                         eq actual_shape_hash shape_hash

@@ -3,6 +3,7 @@
 //: 登録後のスコープを[解放/かいほう]し、[検査/けんさ]に[成功/せいこう]すれば 0、スコープの作成、登録、[検査/けんさ]のいずれかに[失敗/しっぱい]すれば 1 を[返/かえ]す。
 
 #indent 4
+#import "core/traits/eq" as *
 #import "core/math" as *
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
@@ -23,7 +24,7 @@ pub fn selfhost_name_resolver_stage0 %impure fn void i32 \void:
                 Result::Ok scope_add:
                     let def_id %SelfhostDefId selfhost_name_scope_add_result_def_id &scope_add
                     let scope1 %SelfhostNameScope selfhost_name_scope_add_result_into_scope scope_add
-                    let ok %bool selfhost_def_id_eq def_id selfhost_def_id_new 0
+                    let ok %bool eq def_id SelfhostDefId 0
                     selfhost_name_scope_free scope1
                     if ok 0 1
                 Result::Err _e:

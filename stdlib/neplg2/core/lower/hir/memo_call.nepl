@@ -52,10 +52,10 @@
 //:     let span %SelfhostSourceSpan source_span_new_unchecked 12 20 28
 //:     let fn_ty %SelfhostTypeId selfhost_type_id_new 7
 //:     let other_ty %SelfhostTypeId selfhost_type_id_new 8
-//:     let trusted %SelfhostCompilerKnownPrimitiveIdentity selfhost_compiler_known_memo_call_identity_new selfhost_def_id_new 100
-//:     let memo_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "memo_call" selfhost_def_id_new 100 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
-//:     let user_memo_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "memo_call" selfhost_def_id_new 101 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
-//:     let source_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "add" selfhost_def_id_new 31 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+//:     let trusted %SelfhostCompilerKnownPrimitiveIdentity selfhost_compiler_known_memo_call_identity_new SelfhostDefId 100
+//:     let memo_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "memo_call" SelfhostDefId 100 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+//:     let user_memo_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "memo_call" SelfhostDefId 101 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+//:     let source_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "add" SelfhostDefId 31 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
 //:     let checked_arg %SelfhostCheckedArgument selfhost_checked_argument_function_value 1 3 fn_ty span source_candidate
 //:     let checked_args0 %Vec SelfhostCheckedArgument unwrap_ok v::new
 //:     let checked_args1 %Vec SelfhostCheckedArgument unwrap_ok v::push checked_args0 checked_arg
@@ -112,6 +112,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/math" as *
 #import "core/option" as *
@@ -305,7 +306,7 @@ pub fn selfhost_hir_expr_memo_call_from_direct_call_plan %fn SelfhostReducedCall
                                     match selfhost_checked_argument_function_value_candidate &source_argument:
                                         Option::Some source_candidate:
                                             if:
-                                                not selfhost_type_id_eq call.result_type source_candidate.callable_type
+                                                not eq call.result_type source_candidate.callable_type
                                                 then:
                                                     Result::Err selfhost_memo_call_lower_error_new SelfhostMemoCallLowerErrorKind::ResultTypeMismatch call.span
                                                 else:

@@ -63,6 +63,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -83,6 +84,7 @@
 #import "./memo_trait_operation_impl_table" as *
 #import "./memo_trait_operation_public_impl_drop_fact_orchestrator" as *
 #import "./memo_trait_operation_public_impl_materializer" as *
+#import "./memo_trait_operation_public_impl_materializer_record" as *
 #import "./memo_trait_operation_purity_gate" as *
 #import "./memo_trait_public_impl_header" as *
 
@@ -358,7 +360,7 @@ pub fn selfhost_memo_trait_operation_drop_candidate_connector_accepted_drop_evid
         Result::Ok summary:
             match summary.drop_candidate:
                 Result::Ok candidate:
-                    selfhost_memo_trait_operation_drop_evidence_eq candidate.drop_evidence expected
+                    eq candidate.drop_evidence expected
                 Result::Err _lookup_error:
                     false
         Result::Err _error:
@@ -372,7 +374,7 @@ pub fn selfhost_memo_trait_operation_drop_candidate_connector_no_escape_gate_err
         Result::Err error:
             match error:
                 SelfhostMemoTraitOperationDropCandidateConnectorErrorKind::NoEscapeGateRejected gate_error:
-                    selfhost_memo_trait_operation_drop_no_escape_gate_error_kind_eq gate_error expected_gate
+                    eq gate_error expected_gate
                 SelfhostMemoTraitOperationDropCandidateConnectorErrorKind::DropFactBuildRejected _build:
                     false
                 SelfhostMemoTraitOperationDropCandidateConnectorErrorKind::SourceReadFailed _source:
@@ -438,7 +440,7 @@ fn selfhost_memo_trait_operation_drop_candidate_connector_stage0_summary_new %fn
 
 //: selfhost_memo_trait_operation_drop_candidate_connector_stage0_record: stage0 用 Drop materializer record を[作/つく]る
 fn selfhost_memo_trait_operation_drop_candidate_connector_stage0_record %fn SelfhostTypeId fn SelfhostMemoTraitOperationSourceIdentity fn i32 fn i32 fn i32 fn SelfhostHirExprId SelfhostMemoTraitOperationPublicImplMaterializerRecord \type_id\source_identity\ordinal\target_shape_hash\trait_shape_hash\root:
-    selfhost_memo_trait_operation_public_impl_materializer_record_new type_id 750101 some ordinal SelfhostModuleDeclarationVisibility::Public SelfhostMemoTraitPublicImplHeaderKind::TraitImpl some target_shape_hash source_identity 0 some trait_shape_hash 0 0 selfhost_memo_trait_public_impl_header_monomorphic_binder_evidence some root 16
+    SelfhostMemoTraitOperationPublicImplMaterializerRecord type_id 750101 some ordinal SelfhostModuleDeclarationVisibility::Public SelfhostMemoTraitPublicImplHeaderKind::TraitImpl some target_shape_hash source_identity 0 some trait_shape_hash 0 0 selfhost_memo_trait_public_impl_header_monomorphic_binder_evidence some root 16
 
 //: selfhost_memo_trait_operation_drop_candidate_connector_stage0_source_result: Drop record 1 件の source table を[作/つく]る
 fn selfhost_memo_trait_operation_drop_candidate_connector_stage0_source_result %impure fn SelfhostTypeId impure fn SelfhostMemoTraitOperationSourceIdentity impure fn i32 impure fn i32 impure fn i32 impure fn SelfhostHirExprId Result SelfhostMemoTraitOperationPublicImplMaterializerRecordTable SelfhostMemoTraitOperationPublicImplMaterializerErrorKind \type_id\source_identity\ordinal\target_shape_hash\trait_shape_hash\root:
@@ -562,7 +564,7 @@ fn selfhost_memo_trait_operation_drop_candidate_connector_stage0_with_shapes %im
 
 //: selfhost_memo_trait_operation_drop_candidate_connector_stage0_alloc_expr: InternalAlloc root を持つ HIR module を[作/つく]る
 fn selfhost_memo_trait_operation_drop_candidate_connector_stage0_alloc_expr %impure fn SelfhostHirModule impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationDropCandidateConnectorStage0Summary SelfhostMemoTraitOperationDropCandidateConnectorErrorKind \module\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "alloc" selfhost_def_id_new 88101 type_id SelfhostEffectKind::InternalAlloc selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "alloc" SelfhostDefId 88101 type_id SelfhostEffectKind::InternalAlloc selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok alloc_alloc:
             let alloc_root %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &alloc_alloc

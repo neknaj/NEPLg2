@@ -199,7 +199,7 @@ assert.match(
 );
 assert.match(
     source,
-    /wildcard arm は使いません[\s\S]*selfhost_memo_trait_operation_solver_error_kind_eq[\s\S]*RecursiveRejected a_recursive:[\s\S]*selfhost_memo_trait_recursive_aggregate_error_kind_eq a_recursive b_recursive[\s\S]*LayoutRejected a_layout:[\s\S]*selfhost_memo_trait_layout_error_kind_eq a_layout b_layout[\s\S]*FieldReadRejected a_field:[\s\S]*selfhost_memo_trait_layout_error_kind_eq a_field b_field[\s\S]*TableAllocFailed a_alloc:[\s\S]*selfhost_memo_trait_operation_solver_std_error_kind_eq a_alloc b_alloc[\s\S]*TablePushRejected a_push:[\s\S]*selfhost_memo_trait_operation_proof_error_kind_eq a_push b_push[\s\S]*OperationEvidenceRejected a_evidence:[\s\S]*selfhost_memo_trait_operation_evidence_error_kind_eq a_evidence b_evidence/,
+    /wildcard arm は使いません[\s\S]*selfhost_memo_trait_operation_solver_error_kind_eq[\s\S]*RecursiveRejected a_recursive:[\s\S]*selfhost_memo_trait_recursive_aggregate_error_kind_eq a_recursive b_recursive[\s\S]*LayoutRejected a_layout:[\s\S]*selfhost_memo_trait_layout_error_kind_eq a_layout b_layout[\s\S]*FieldReadRejected a_field:[\s\S]*selfhost_memo_trait_layout_error_kind_eq a_field b_field[\s\S]*TableAllocFailed a_alloc:[\s\S]*eq a_alloc b_alloc[\s\S]*TablePushRejected a_push:[\s\S]*selfhost_memo_trait_operation_proof_error_kind_eq a_push b_push[\s\S]*OperationEvidenceRejected a_evidence:[\s\S]*eq a_evidence b_evidence/,
     "operation solver error equality must avoid wildcard arms and compare nested typed payloads, including operation evidence errors",
 );
 assert.match(

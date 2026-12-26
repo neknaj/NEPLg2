@@ -9,25 +9,31 @@ const origin = fs.readFileSync(originPath, "utf8");
 const surface = fs.readFileSync(surfacePath, "utf8");
 const facade = fs.readFileSync(facadePath, "utf8");
 
+const exportTable = fs.readFileSync(path.join(root, "stdlib/neplg2/core/resolve/name_resolver/public_export_table.nepl"), "utf8");
+if (!/pub fn selfhost_public_export_table_build [^\n]*\n\s*match selfhost_module_order_validate_against graph vfs order:/.test(exportTable)) {
+  throw new Error("the public export table must revalidate the supplied order before resolving origins");
+}
 const requiredOrigin = [
   "pub struct SelfhostExportedEnumOriginContext:",
   "arena %SelfhostTypeArena",
   "enum_session %SelfhostResolvedEnumSession",
-  "selfhost_module_order_validate_against graph vfs order",
+  "SelfhostPublicExportTableErrorKind::OrderInvariant: SelfhostExportedEnumOriginErrorKind::OrderInvariant",
   "selfhost_public_export_table_build graph vfs order",
-  "selfhost_exported_enum_arena_contains_nominal_loop &arena 0",
-  "selfhost_exported_enum_entry_count_loop",
-  "selfhost_exported_enum_vfs_count_loop",
-  "selfhost_exported_enum_span_in_source file.source file.file_id entry.original_name_span",
-  "string_slice::str_slice file.source entry.original_name_span.start entry.original_name_span.end",
-  "selfhost_exported_enum_definition_count_loop &session entry.original_name_span entry.original_name",
-  "selfhost_resolved_enum_definition_binding_result &scope entry.origin_def_id &session definition.nominal_id",
+  "contains_nominal &arena",
+  "selfhost_public_export_table_next table owner name (add idx 1)",
+  "selfhost_vfs_find_exact vfs node.path",
+  "ge entry.original_name_span.start entry.original_name_span.end",
+  "source_span_is_valid file.source file.file_id entry.original_name_span",
+  "string::range_eq file.source entry.original_name_span.start entry.original_name_span.end entry.original_name",
+  "selfhost_resolved_enum_session_definition_index_result session entry.original_name_span entry.original_name",
+  "checked_definition &scope &session entry",
+  "selfhost_resolved_enum_definition_binding_result scope entry.origin_def_id session definition.nominal_id",
   "selfhost_type_arena_add_named arena definition.nominal_id",
   "selfhost_type_arena_alloc_type_id &allocated",
   "selfhost_exported_enum_origin_context_free",
-  "stable nominal key",
-  "cross-session identity",
-  "context値単体はcapabilityではなく",
+  "selfhost_module_ast_free ast",
+  "selfhost_name_scope_free scope",
+  "selfhost_public_export_table_free table",
 ];
 
 for (const needle of requiredOrigin) {

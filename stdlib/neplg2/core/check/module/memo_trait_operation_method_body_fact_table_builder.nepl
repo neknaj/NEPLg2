@@ -302,7 +302,7 @@ fn selfhost_memo_trait_operation_method_body_fact_table_builder_stage0_error %im
 
 //: selfhost_memo_trait_operation_method_body_fact_table_builder_stage0_external: ExternalIo call expression までの smoke module を[作/つく]る
 fn selfhost_memo_trait_operation_method_body_fact_table_builder_stage0_external %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationMethodBodyFactTableBuilderStage0Summary StdErrorKind \module\pure_id\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" selfhost_def_id_new 4401 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" SelfhostDefId 4401 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok external_alloc:
             let external_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &external_alloc

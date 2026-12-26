@@ -75,6 +75,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -352,43 +353,13 @@ pub fn selfhost_memo_trait_neplproof_stable_map_error_kind_eq %fn SelfhostMemoTr
                 SelfhostMemoTraitNeplProofStableMapErrorKind::CandidateMissing:
                     true
 
-//: selfhost_memo_trait_neplproof_stable_map_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_neplproof_stable_map_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_neplproof_stable_map_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_neplproof_stable_map_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_neplproof_stable_map_std_error_kind_code a selfhost_memo_trait_neplproof_stable_map_std_error_kind_code b
-
 //: selfhost_memo_trait_neplproof_stable_map_producer_error_kind_eq: producer error が同じ分類か[返/かえ]す
 pub fn selfhost_memo_trait_neplproof_stable_map_producer_error_kind_eq %fn SelfhostMemoTraitNeplProofStableMapProducerErrorKind fn SelfhostMemoTraitNeplProofStableMapProducerErrorKind bool \a\b:
     match a:
         SelfhostMemoTraitNeplProofStableMapProducerErrorKind::AllocFailed a_kind:
             match b:
                 SelfhostMemoTraitNeplProofStableMapProducerErrorKind::AllocFailed b_kind:
-                    selfhost_memo_trait_neplproof_stable_map_std_error_kind_eq a_kind b_kind
+                    eq a_kind b_kind
                 SelfhostMemoTraitNeplProofStableMapProducerErrorKind::PushFailed _b_kind:
                     false
                 SelfhostMemoTraitNeplProofStableMapProducerErrorKind::RecordEntryMissing:
@@ -406,7 +377,7 @@ pub fn selfhost_memo_trait_neplproof_stable_map_producer_error_kind_eq %fn Selfh
                 SelfhostMemoTraitNeplProofStableMapProducerErrorKind::AllocFailed _b_kind:
                     false
                 SelfhostMemoTraitNeplProofStableMapProducerErrorKind::PushFailed b_kind:
-                    selfhost_memo_trait_neplproof_stable_map_std_error_kind_eq a_kind b_kind
+                    eq a_kind b_kind
                 SelfhostMemoTraitNeplProofStableMapProducerErrorKind::RecordEntryMissing:
                     false
                 SelfhostMemoTraitNeplProofStableMapProducerErrorKind::EntryMissing:

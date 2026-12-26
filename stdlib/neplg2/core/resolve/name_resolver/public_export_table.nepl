@@ -1,23 +1,11 @@
-#indent 4
-
 //: # name_resolver/public_export_table
-//: 検証済み module order から public 定義と public re-export の閉包を作るモジュールです。
+//: [依存/いぞん][先/さき]から[順/じゅん]に[公開/こうかい][宣言/せんげん]を[登録/とうろく]する。[公開/こうかい][名/めい]と[定義/ていぎ][元/もと]を[区別/くべつ]し、[同一/どういつ][定義/ていぎ]への[複数/ふくすう]の[経路/けいろ]を 1 [件/けん]にまとめる。
+//: [署名/しょめい]が[異/こと]なる[関数/かんすう]は[同/おな]じ[名前/なまえ]で[公開/こうかい]できる。[構造体/こうぞうたい]と[列挙/れっきょ][型/がた]の[公開/こうかい][名/めい]には[一意性/いちいせい]を[要求/ようきゅう]する。
 //:
-//: [目的/もくてき]:
-//: - 各 module を child-first に parse / hoist し、公開 Function / Struct / Enum を module ごとの export 表へ追加します。
-//: - public な Alias / Open / Merge import は、完成済み child 表を現在 module へ複写します。複写後も定義元 module、file、module-local DefId、元名 span は変えません。
-//: - visible name の重複、scan record と graph edge の不一致、order に無い import 先を fail closed にします。
-//:
-//: [契約/けいやく]:
-//: - `SelfhostPublicExportTable` は内部 buffer を単独所有します。利用後は `selfhost_public_export_table_free` で一度だけ解放してください。build は失敗時に途中 owner を閉じます。
-//: - table を外部から追加できる API はありません。count/get/lookup は観測だけを行い、table 内容を変更する capability を返しません。
-//: - entry の `str` と span は VFS source / file identity を参照するため、table を解放するまで graph と VFS を保持してください。
-//: - owner identity は現在 entry が見える module、origin identity は最初の直接宣言、provenance は現在 hop が direct か re-export かを表します。
-//: - Rust `ExportKind` parity に合わせ、Trait と private 宣言はexport entryにもpublic export衝突候補にもしません。公開 Function / Struct / Enum のvisible nameだけを重複検査します。
-//: - 現 checkpoint は exact VFS path を使います。path map、selective / rename import は後続 slice です。
-//:
-//: [計算量/けいさんりょう]:
-//: - module 数 m、全宣言数 d、全 export 数 x、edge 数 e に対し、線形 table lookup と hop ごとのsnapshotを用いるため O(d² + x² + ex) 時間、O(x) 一時領域です。
+//: [制約/せいやく]
+//: - VFS のパスを[直接/ちょくせつ][指定/してい]する[形式/けいしき]を[扱/あつか]う。パスの[変換/へんかん]と[選択/せんたく]インポートは[未対応/みたいおう]である。
+//: - [署名/しょめい]は VFS のソースを[参照/さんしょう]するため、[表/ひょう]の[利用/りよう][中/ちゅう]は VFS を[保持/ほじ]する。[表/ひょう]は `selfhost_public_export_table_free` で[解放/かいほう]する。
+//: - [再公開/さいこうかい][時/じ]には[表/ひょう]の[既存/きそん][部分/ぶぶん]を[走査/そうさ]する。[衝突/しょうとつ]の[検査/けんさ]は[追加/ついか]ごとに[最大/さいだい]で[登録/とうろく][済/ず]みの[件数/けんすう]に[比例/ひれい]する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -191,12 +179,12 @@
 //:                                     selfhost_vfs_free vfs
 //:                                     false
 //:                                 Result::Ok g0:
-//:                                     match selfhost_module_graph_push_node g0 (selfhost_module_graph_node_new "First" 0 SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked 0 0):
+//:                                     match selfhost_module_graph_push g0 (SelfhostModuleGraphNode "First" 0 SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked 0 0):
 //:                                         Result::Err _e:
 //:                                             selfhost_vfs_free vfs
 //:                                             false
 //:                                         Result::Ok g1:
-//:                                             match selfhost_module_graph_push_node g1 (selfhost_module_graph_node_new "Second" 1 SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked 1 0):
+//:                                             match selfhost_module_graph_push g1 (SelfhostModuleGraphNode "Second" 1 SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked 1 0):
 //:                                                 Result::Err _e:
 //:                                                     selfhost_vfs_free vfs
 //:                                                     false
@@ -208,7 +196,7 @@
 //:                                                             false
 //:                                                         Result::Ok order:
 //:                                                             let edge_span %SelfhostSourceSpan source_span_new_unchecked 0 0 1
-//:                                                             match selfhost_module_graph_push_edge graph0 (selfhost_module_graph_edge_new "First" "Second" edge_span) edge_span:
+//:                                                             match selfhost_module_graph_push graph0 (SelfhostModuleGraphEdge "First" "Second" edge_span) edge_span:
 //:                                                                 Result::Err _e:
 //:                                                                     selfhost_module_order_free order
 //:                                                                     selfhost_vfs_free vfs
@@ -238,7 +226,7 @@
 //:                             selfhost_vfs_free vfs0
 //:                             false
 //:                         Result::Ok g0:
-//:                             match selfhost_module_graph_push_node g0 (selfhost_module_graph_node_new "Only" 0 SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked 0 0):
+//:                             match selfhost_module_graph_push g0 (SelfhostModuleGraphNode "Only" 0 SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked 0 0):
 //:                                 Result::Err _e:
 //:                                     selfhost_vfs_free vfs0
 //:                                     false
@@ -292,7 +280,7 @@
 //:                                                     false
 //:                                                 Result::Ok order:
 //:                                                     let first_edge %SelfhostModuleGraphEdge unwrap selfhost_module_graph_edge_at &graph0 0
-//:                                                     match selfhost_module_graph_push_edge graph0 (selfhost_module_graph_edge_new "Parent" "Second" first_edge.span) first_edge.span:
+//:                                                     match selfhost_module_graph_push graph0 (SelfhostModuleGraphEdge "Parent" "Second" first_edge.span) first_edge.span:
 //:                                                         Result::Err _e:
 //:                                                             selfhost_module_order_free order
 //:                                                             selfhost_vfs_free vfs
@@ -314,14 +302,17 @@
 //:     if and and and and closure_ok duplicate_rejected stale_order_rejected duplicate_vfs_rejected duplicate_directive_edge_rejected 0 1
 //: ```
 
+#indent 4
+
 #import "alloc/collections/vec" as v
 #import "core/str" as string
-#import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
+#import "neplg2/core/infra/diag" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/module/graph" as *
 #import "neplg2/core/module/import_scan" as *
@@ -329,6 +320,7 @@
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/parser/module_parser" as *
 #import "./binding" as *
+#import "./export_signature" as *
 #import "./hoist" as *
 #import "./id" as *
 #import "./kind" as *
@@ -372,6 +364,7 @@ pub struct SelfhostPublicExportEntry:
     reexport_directive_span %Option SelfhostSourceSpan
     reexport_clause %Option SelfhostImportClauseKind
     immediate_child_module_node_index %Option i32
+    signature %Option SelfhostExportSignature
 
 impl Clone for SelfhostPublicExportEntry:
     fn clone %fn &SelfhostPublicExportEntry SelfhostPublicExportEntry \self: *self
@@ -402,6 +395,32 @@ pub enum SelfhostPublicExportTableErrorKind:
     BindingInvariant
     OutOfMemory
 
+impl Clone for SelfhostPublicExportTableErrorKind:
+    fn clone %fn &SelfhostPublicExportTableErrorKind SelfhostPublicExportTableErrorKind \self: *self
+
+impl Copy for SelfhostPublicExportTableErrorKind:
+    fn copy_mark %fn SelfhostPublicExportTableErrorKind SelfhostPublicExportTableErrorKind \self: self
+
+//: [字句/じく][解析/かいせき]、[構文/こうぶん][解析/かいせき]、インポートの[検査/けんさ]で[検出/けんしゅつ]した[確保/かくほ][失敗/しっぱい]を[共通/きょうつう]のエラーに[変換/へんかん]する。
+fn export_error %fn SelfhostDiagnostic fn SelfhostPublicExportTableErrorKind SelfhostPublicExportTableErrorKind \diag\stage:
+    match diag.code:
+        SelfhostDiagnosticCode::Lexer code:
+            match code:
+                SelfhostLexerDiagnosticCode::OutOfMemory: SelfhostPublicExportTableErrorKind::OutOfMemory
+                _: stage
+        SelfhostDiagnosticCode::Parser code:
+            match code:
+                SelfhostParserDiagnosticCode::OutOfMemory: SelfhostPublicExportTableErrorKind::OutOfMemory
+                _: stage
+        _: stage
+
+//: [束縛/そくばく]の[作成/さくせい]とスコープの[拡張/かくちょう]でも[確保/かくほ][失敗/しっぱい]を[保持/ほじ]する。
+fn export_error %fn StdErrorKind fn SelfhostPublicExportTableErrorKind SelfhostPublicExportTableErrorKind \error\stage:
+    match error:
+        StdErrorKind::OutOfMemory: SelfhostPublicExportTableErrorKind::OutOfMemory
+        _: stage
+
+//: [公開/こうかい][表/ひょう]に[登録/とうろく]する[種類/しゅるい]を[選/えら]ぶ。trait と impl は[別/べつ]の[名前/なまえ][空間/くうかん]で[扱/あつか]う。
 fn selfhost_public_export_kind_from_def_kind %fn SelfhostDefKind Option SelfhostPublicExportKind \kind:
     match kind:
         SelfhostDefKind::Function: some SelfhostPublicExportKind::Function
@@ -409,366 +428,368 @@ fn selfhost_public_export_kind_from_def_kind %fn SelfhostDefKind Option Selfhost
         SelfhostDefKind::Enum: some SelfhostPublicExportKind::Enum
         _: none
 
-fn selfhost_public_export_span_eq %fn SelfhostSourceSpan fn SelfhostSourceSpan bool \a\b:
-    and and eq a.file_id b.file_id eq a.start b.start eq a.end b.end
-
-fn selfhost_public_export_header_name %fn str fn SelfhostModuleDeclarationHeader Option str \source\header:
-    match header.head:
-        Option::Some head:
-            match head.kind:
-                SelfhostModuleDeclarationHeadKind::Name: some string_slice::str_slice source head.span.start head.span.end
-                SelfhostModuleDeclarationHeadKind::TypeLabel: none
-        Option::None: none
-
-fn selfhost_public_export_header_is_public_export %fn SelfhostModuleDeclarationHeader bool \header:
-    let public %bool match header.visibility:
-        SelfhostModuleDeclarationVisibility::Public: true
+//: [非公開/ひこうかい]の[宣言/せんげん]は[同名/どうめい]の[再公開/さいこうかい]を[妨/さまた]げない。
+fn is_public_declaration %fn SelfhostModuleDeclarationHeader bool \header:
+    match header.visibility:
         SelfhostModuleDeclarationVisibility::Private: false
-    let exportable %bool match header.kind:
-        SelfhostModuleDeclarationKind::Function: true
-        SelfhostModuleDeclarationKind::Struct: true
-        SelfhostModuleDeclarationKind::Enum: true
-        SelfhostModuleDeclarationKind::Trait: false
-        SelfhostModuleDeclarationKind::Impl: false
-    and public exportable
+        SelfhostModuleDeclarationVisibility::Public:
+            match header.kind:
+                SelfhostModuleDeclarationKind::Function: true
+                SelfhostModuleDeclarationKind::Struct: true
+                SelfhostModuleDeclarationKind::Enum: true
+                _: false
 
-fn selfhost_public_export_ast_has_public_export_name_loop %fn str fn &SelfhostModuleAst fn str fn i32 bool \source\ast\name\idx:
-    if:
-        ge idx selfhost_module_ast_len ast
-        then: false
-        else:
-            match selfhost_module_ast_get ast idx:
-                Option::None: false
-                Option::Some item:
-                    match item.declaration:
-                        Option::None: selfhost_public_export_ast_has_public_export_name_loop source ast name add idx 1
-                        Option::Some header:
-                            if:
-                                selfhost_public_export_header_is_public_export header
-                                then:
-                                    match selfhost_public_export_header_name source header:
-                                        Option::Some local_name: if string::eq name local_name true selfhost_public_export_ast_has_public_export_name_loop source ast name add idx 1
-                                        Option::None: selfhost_public_export_ast_has_public_export_name_loop source ast name add idx 1
-                                else: selfhost_public_export_ast_has_public_export_name_loop source ast name add idx 1
-
-fn selfhost_public_export_binding_for_span_loop %fn &SelfhostNameScope fn SelfhostSourceSpan fn i32 Option SelfhostNameBinding \scope\expected_span\idx:
-    if:
-        ge idx selfhost_name_scope_len scope
-        then: none
-        else:
-            match selfhost_name_scope_get scope selfhost_def_id_new idx:
+//: [同名/どうめい]の[関数/かんすう]を[区別/くべつ]するため、[宣言/せんげん][名/めい]のソース[範囲/はんい]が[一致/いっち]する[束縛/そくばく]を[取得/しゅとく]する。
+fn declaration_binding %fn &SelfhostNameScope fn SelfhostSourceSpan Option SelfhostNameBinding \scope\span:
+    let n selfhost_name_scope_len scope
+    let mut idx 0
+    let mut found %Option SelfhostNameBinding none
+    while and (is_none found) lt idx n:
+        do:
+            match selfhost_name_scope_get scope SelfhostDefId idx:
+                Option::None: set idx n
                 Option::Some binding:
-                    if selfhost_public_export_span_eq binding.span expected_span some binding selfhost_public_export_binding_for_span_loop scope expected_span add idx 1
-                Option::None: none
+                    if:
+                        eq binding.span span
+                        then: set found some binding
+                        else: set idx add idx 1
+    found
 
-fn selfhost_public_export_binding_for_header %fn &SelfhostNameScope fn SelfhostModuleDeclarationHeader Option SelfhostNameBinding \scope\header:
-    match header.head:
-        Option::Some head: selfhost_public_export_binding_for_span_loop scope head.span 0
-        Option::None: none
-
-fn selfhost_public_export_duplicate_loop %fn &Vec SelfhostPublicExportEntry fn i32 fn str fn i32 bool \entries\owner\name\idx:
-    if:
-        ge idx v::len entries
-        then: false
-        else:
-            match v::get entries idx:
-                Option::Some entry:
-                    if and eq entry.owner_module_node_index owner string::eq entry.visible_name name true selfhost_public_export_duplicate_loop entries owner name add idx 1
+//: [同一/どういつ]の[公開/こうかい][名/めい]を[共有/きょうゆう]できるのは[署名/しょめい]の[異/こと]なる[関数/かんすう]に[限/かぎ]る。
+//: [型/かた][注釈/ちゅうしゃく]が[欠/か]けている[場合/ばあい]は[候補/こうほ]を[区別/くべつ]できない。
+fn export_conflicts %fn SelfhostPublicExportEntry fn SelfhostPublicExportEntry bool \left\right:
+    match left.signature:
+        Option::None: true
+        Option::Some a:
+            match right.signature:
                 Option::None: true
+                Option::Some b: selfhost_export_signatures_overlap a b
 
+//: [同一/どういつ]の[定義/ていぎ]を[複数/ふくすう]の[経路/けいろ]で[再公開/さいこうかい]した[場合/ばあい]は、[最初/さいしょ]の[経路/けいろ]の[記録/きろく]を[保持/ほじ]する。
+//: [衝突/しょうとつ]または[確保/かくほ][失敗/しっぱい]の[際/さい]は[表/ひょう]を[解放/かいほう]し、[原因/げんいん]を[返/かえ]す。
 fn selfhost_public_export_push %impure fn Vec SelfhostPublicExportEntry impure fn SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \entries\entry:
-    if:
-        selfhost_public_export_duplicate_loop &entries entry.owner_module_node_index entry.visible_name 0
-        then:
-            v::free entries
-            Result::Err SelfhostPublicExportTableErrorKind::DuplicateVisibleName
-        else:
-            match v::push entries entry:
-                Result::Ok next: Result::Ok next
-                Result::Err e:
-                    v::free v::vec_push_error_vec e
-                    Result::Err SelfhostPublicExportTableErrorKind::OutOfMemory
-
-fn selfhost_public_export_add_local_items %impure fn str impure fn &SelfhostModuleAst impure fn &SelfhostNameScope impure fn SelfhostModuleOrderEntry impure fn i32 impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \source\ast\scope\module\idx\entries:
-    if:
-        ge idx selfhost_module_ast_len ast
-        then: Result::Ok entries
-        else:
-            match selfhost_module_ast_get ast idx:
+    let n v::len &entries
+    let mut idx 0
+    let mut repeated false
+    let mut failure %Option SelfhostPublicExportTableErrorKind none
+    while lt idx n:
+        do:
+            match v::get &entries idx:
                 Option::None:
-                    v::free entries
-                    Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
-                Option::Some item:
-                    match item.declaration:
-                        Option::None: selfhost_public_export_add_local_items source ast scope module add idx 1 entries
-                        Option::Some header:
+                    set failure some SelfhostPublicExportTableErrorKind::OrderInvariant
+                    set idx n
+                Option::Some existing:
+                    set idx add idx 1
+                    if:
+                        and (eq existing.owner_module_node_index entry.owner_module_node_index) (string::eq existing.visible_name entry.visible_name)
+                        then:
+                            let same_origin and (eq existing.origin_module_node_index entry.origin_module_node_index) and (eq existing.origin_module_file_id entry.origin_module_file_id) (eq existing.origin_def_id entry.origin_def_id)
                             if:
-                                not selfhost_public_export_header_is_public_export header
-                                then: selfhost_public_export_add_local_items source ast scope module add idx 1 entries
-                                else:
-                                    match header.head:
-                                        Option::None: selfhost_public_export_add_local_items source ast scope module add idx 1 entries
-                                        Option::Some head:
-                                            match head.kind:
-                                                SelfhostModuleDeclarationHeadKind::TypeLabel: selfhost_public_export_add_local_items source ast scope module add idx 1 entries
-                                                SelfhostModuleDeclarationHeadKind::Name:
-                                                    let name %str string_slice::str_slice source head.span.start head.span.end
-                                                    let duplicate %bool selfhost_public_export_duplicate_loop &entries module.module_node_index name 0
-                                                    if:
-                                                        duplicate
-                                                        then:
-                                                            v::free entries
-                                                            Result::Err SelfhostPublicExportTableErrorKind::DuplicateVisibleName
-                                                        else:
-                                                            match selfhost_public_export_binding_for_header scope header:
-                                                                Option::None:
-                                                                    v::free entries
-                                                                    Result::Err SelfhostPublicExportTableErrorKind::BindingInvariant
-                                                                Option::Some binding:
-                                                                    match selfhost_public_export_kind_from_def_kind binding.kind:
-                                                                        Option::None:
-                                                                            v::free entries
-                                                                            Result::Err SelfhostPublicExportTableErrorKind::BindingInvariant
-                                                                        Option::Some export_kind:
-                                                                            match binding.def_id:
-                                                                                Option::None:
-                                                                                    v::free entries
-                                                                                    Result::Err SelfhostPublicExportTableErrorKind::BindingInvariant
-                                                                                Option::Some def_id:
-                                                                                    let entry %SelfhostPublicExportEntry SelfhostPublicExportEntry module.module_node_index name name head.span module.module_node_index module.module_file_id def_id export_kind SelfhostPublicExportProvenance::Direct none none none
-                                                                                    match selfhost_public_export_push entries entry:
-                                                                                        Result::Err e: Result::Err e
-                                                                                        Result::Ok next: selfhost_public_export_add_local_items source ast scope module add idx 1 next
-
-fn selfhost_public_export_order_position_loop %fn &SelfhostModuleOrder fn i32 fn i32 Option i32 \order\node\idx:
-    if:
-        ge idx selfhost_module_order_len order
-        then: none
-        else:
-            match selfhost_module_order_get order idx:
-                Option::Some entry: if eq entry.module_node_index node some idx selfhost_public_export_order_position_loop order node add idx 1
-                Option::None: none
-
-fn selfhost_public_export_snapshot_child_loop %impure fn &Vec SelfhostPublicExportEntry impure fn i32 impure fn i32 impure fn i32 impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \source_entries\source_len\child\idx\snapshot:
-    if:
-        ge idx source_len
-        then: Result::Ok snapshot
-        else:
-            match v::get source_entries idx:
-                Option::None:
-                    v::free snapshot
-                    Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
-                Option::Some entry:
-                    if:
-                        eq entry.owner_module_node_index child
-                        then:
-                            match v::push snapshot entry:
-                                Result::Ok next: selfhost_public_export_snapshot_child_loop source_entries source_len child add idx 1 next
-                                Result::Err e:
-                                    v::free v::vec_push_error_vec e
-                                    Result::Err SelfhostPublicExportTableErrorKind::OutOfMemory
-                        else: selfhost_public_export_snapshot_child_loop source_entries source_len child add idx 1 snapshot
-
-fn selfhost_public_export_append_snapshot_loop %impure fn str impure fn &SelfhostModuleAst impure fn &Vec SelfhostPublicExportEntry impure fn i32 impure fn i32 impure fn SelfhostSourceSpan impure fn SelfhostImportClauseKind impure fn i32 impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \owner_source\owner_ast\snapshot\owner\child\directive_span\clause\idx\out:
-    if:
-        ge idx v::len snapshot
-        then: Result::Ok out
-        else:
-            match v::get snapshot idx:
-                Option::None:
-                    v::free out
-                    Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
-                Option::Some entry:
-                    if:
-                        selfhost_public_export_ast_has_public_export_name_loop owner_source owner_ast entry.visible_name 0
-                        then:
-                            v::free out
-                            Result::Err SelfhostPublicExportTableErrorKind::DuplicateVisibleName
-                        else:
-                            let copied %SelfhostPublicExportEntry SelfhostPublicExportEntry owner entry.visible_name entry.original_name entry.original_name_span entry.origin_module_node_index entry.origin_module_file_id entry.origin_def_id entry.kind SelfhostPublicExportProvenance::ReExport some directive_span some clause some child
-                            match selfhost_public_export_push out copied:
-                                Result::Ok next: selfhost_public_export_append_snapshot_loop owner_source owner_ast snapshot owner child directive_span clause add idx 1 next
-                                Result::Err e: Result::Err e
-
-fn selfhost_public_export_has_resolved_edge %fn &SelfhostModuleGraph fn str fn SelfhostSourceSpan fn i32 bool \graph\from\span\idx:
-    if:
-        ge idx selfhost_module_graph_edge_len graph
-        then: false
-        else:
-            match selfhost_module_graph_edge_at graph idx:
-                Option::None: false
-                Option::Some edge:
-                    if and string::eq edge.from from selfhost_public_export_span_eq edge.span span true selfhost_public_export_has_resolved_edge graph from span add idx 1
-
-fn selfhost_public_export_directive_edge_count_loop %fn &SelfhostModuleGraph fn str fn SelfhostSourceSpan fn i32 fn i32 i32 \graph\from\span\idx\count:
-    if:
-        ge idx selfhost_module_graph_edge_len graph
-        then: count
-        else:
-            match selfhost_module_graph_edge_at graph idx:
-                Option::None: count
-                Option::Some edge:
-                    let matches %bool and string::eq edge.from from selfhost_public_export_span_eq edge.span span
-                    selfhost_public_export_directive_edge_count_loop graph from span add idx 1 if matches add count 1 count
-
-fn selfhost_public_export_process_imports_loop %impure fn &SelfhostModuleGraph impure fn &SelfhostModuleOrder impure fn str impure fn &SelfhostModuleAst impure fn SelfhostModuleOrderEntry impure fn i32 impure fn &Vec SelfhostImportRecord impure fn i32 impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \graph\order\source\ast\module\order_position\records\idx\entries:
-    if:
-        ge idx v::len records
-        then: Result::Ok entries
-        else:
-            match v::get records idx:
-                Option::None:
-                    v::free entries
-                    Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
-                Option::Some record:
-                    let directive_edge_count %i32 selfhost_public_export_directive_edge_count_loop graph module.module_path (selfhost_import_record_span &record) 0 0
-                    if:
-                        ne directive_edge_count 1
-                        then:
-                            v::free entries
-                            Result::Err if gt directive_edge_count 1 SelfhostPublicExportTableErrorKind::ImportDirectiveEdgeDuplicate SelfhostPublicExportTableErrorKind::ImportEdgeMissing
-                        else:
-                            match selfhost_module_graph_import_edge_exact graph module.module_path record.path &record:
-                                SelfhostModuleGraphImportEdgeLookup::Missing:
-                                    v::free entries
-                                    Result::Err if selfhost_public_export_has_resolved_edge graph module.module_path (selfhost_import_record_span &record) 0 SelfhostPublicExportTableErrorKind::PathMapUnsupported SelfhostPublicExportTableErrorKind::ImportEdgeMissing
-                                SelfhostModuleGraphImportEdgeLookup::Duplicate:
-                                    v::free entries
-                                    Result::Err SelfhostPublicExportTableErrorKind::ImportEdgeDuplicate
-                                SelfhostModuleGraphImportEdgeLookup::Invariant:
-                                    v::free entries
-                                    Result::Err SelfhostPublicExportTableErrorKind::ImportEdgeInvariant
-                                SelfhostModuleGraphImportEdgeLookup::Found edge:
-                                    match selfhost_module_graph_find_node graph edge.to:
-                                        Option::None:
-                                            v::free entries
-                                            Result::Err SelfhostPublicExportTableErrorKind::ImportEdgeInvariant
-                                        Option::Some target_node:
-                                            match selfhost_public_export_order_position_loop order target_node 0:
-                                                Option::None:
-                                                    v::free entries
-                                                    Result::Err SelfhostPublicExportTableErrorKind::ImportTargetMissingFromOrder
-                                                Option::Some target_position:
-                                                    if:
-                                                        ge target_position order_position
-                                                        then:
-                                                            v::free entries
-                                                            Result::Err SelfhostPublicExportTableErrorKind::ImportTargetNotCompleted
-                                                        else if:
-                                                            selfhost_import_record_is_public &record
-                                                            then:
-                                                                let snapshot_result %Result Vec SelfhostPublicExportEntry StdErrorKind v::new
-                                                                match snapshot_result:
-                                                                    Result::Err _e:
-                                                                        v::free entries
-                                                                        Result::Err SelfhostPublicExportTableErrorKind::OutOfMemory
-                                                                    Result::Ok snapshot0:
-                                                                        match selfhost_public_export_snapshot_child_loop &entries (v::len &entries) target_node 0 snapshot0:
-                                                                            Result::Err e:
-                                                                                v::free entries
-                                                                                Result::Err e
-                                                                            Result::Ok snapshot:
-                                                                                match selfhost_public_export_append_snapshot_loop source ast &snapshot module.module_node_index target_node (selfhost_import_record_span &record) (selfhost_import_record_clause &record) 0 entries:
-                                                                                    Result::Err e:
-                                                                                        v::free snapshot
-                                                                                        Result::Err e
-                                                                                    Result::Ok next:
-                                                                                        v::free snapshot
-                                                                                        selfhost_public_export_process_imports_loop graph order source ast module order_position records add idx 1 next
-                                                            else:
-                                                                selfhost_public_export_process_imports_loop graph order source ast module order_position records add idx 1 entries
-
-fn selfhost_public_export_build_modules %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn i32 impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \graph\vfs\order\idx\entries:
-    if:
-        ge idx selfhost_module_order_len order
-        then: Result::Ok entries
-        else:
-            match selfhost_module_order_get order idx:
-                Option::None:
-                    v::free entries
-                    Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
-                Option::Some module:
-                    match selfhost_vfs_find vfs module.module_path:
-                        Option::None:
-                            v::free entries
-                            Result::Err SelfhostPublicExportTableErrorKind::SourceMissing
-                        Option::Some file:
-                            if:
-                                not eq file.file_id module.module_file_id
+                                same_origin
                                 then:
-                                    v::free entries
-                                    Result::Err SelfhostPublicExportTableErrorKind::SourceIdentityMismatch
-                                else:
-                                    match selfhost_parse_module_source_with_file_id file.source file.file_id:
-                                        Result::Err _diag:
-                                            v::free entries
-                                            Result::Err SelfhostPublicExportTableErrorKind::ParseFailed
-                                        Result::Ok ast:
-                                            match selfhost_name_scope_hoist_module_declarations file.source &ast:
-                                                Result::Err _e:
-                                                    selfhost_module_ast_free ast
-                                                    v::free entries
-                                                    Result::Err SelfhostPublicExportTableErrorKind::HoistFailed
-                                                Result::Ok scope:
-                                                    match selfhost_public_export_add_local_items file.source &ast &scope module 0 entries:
-                                                        Result::Err e:
-                                                            selfhost_name_scope_free scope
-                                                            selfhost_module_ast_free ast
-                                                            Result::Err e
-                                                        Result::Ok locals:
-                                                            match selfhost_scan_module_imports_with_file_id file.source file.file_id:
-                                                                Result::Err _diag:
-                                                                    selfhost_name_scope_free scope
-                                                                    selfhost_module_ast_free ast
-                                                                    v::free locals
-                                                                    Result::Err SelfhostPublicExportTableErrorKind::ImportScanFailed
-                                                                Result::Ok records:
-                                                                    match selfhost_public_export_process_imports_loop graph order file.source &ast module idx &records 0 locals:
-                                                                        Result::Err e:
-                                                                            v::free records
-                                                                            selfhost_name_scope_free scope
-                                                                            selfhost_module_ast_free ast
-                                                                            Result::Err e
-                                                                        Result::Ok next:
-                                                                            v::free records
-                                                                            selfhost_name_scope_free scope
-                                                                            selfhost_module_ast_free ast
-                                                                            selfhost_public_export_build_modules graph vfs order add idx 1 next
+                                    set repeated true
+                                    set idx n
+                                else if:
+                                    export_conflicts existing entry
+                                    then:
+                                        set failure some SelfhostPublicExportTableErrorKind::DuplicateVisibleName
+                                        set idx n
+                                    else: unit
+                        else: unit
+    match failure:
+        Option::Some e:
+            v::free entries
+            Result::Err e
+        Option::None:
+            if:
+                repeated
+                then: Result::Ok entries
+                else:
+                    match v::push entries entry:
+                        Result::Ok next: Result::Ok next
+                        Result::Err e:
+                            v::free v::vec_push_error_vec e
+                            Result::Err SelfhostPublicExportTableErrorKind::OutOfMemory
 
-//: selfhost_public_export_table_build: exact VFS closure の public export 表を child-first に構築する
+//: [宣言/せんげん]の[種別/しゅべつ]と[束縛/そくばく]の ID を[取得/しゅとく]する。[公開/こうかい][名/めい]には[登録/とうろく][済/ず]みの[文字列/もじれつ]を[再利用/さいりよう]する。
+fn direct_export %fn str fn &SelfhostNameScope fn SelfhostModuleOrderEntry fn SelfhostModuleDeclarationHeader fn SelfhostSourceSpan Option SelfhostPublicExportEntry \source\scope\module\header\span:
+    match declaration_binding scope span:
+        Option::None: none
+        Option::Some binding:
+            match binding.def_id:
+                Option::None: none
+                Option::Some def_id:
+                    match selfhost_public_export_kind_from_def_kind binding.kind:
+                        Option::None: none
+                        Option::Some kind:
+                            let signature %Option SelfhostExportSignature match kind:
+                                SelfhostPublicExportKind::Function:
+                                    match header.type_annotation:
+                                        SelfhostSyntaxRange::Range range: some SelfhostExportSignature source span.end range.span
+                                        SelfhostSyntaxRange::Empty: none
+                                _: none
+                            let owner module.module_node_index
+                            some SelfhostPublicExportEntry owner binding.name binding.name span owner module.module_file_id def_id kind SelfhostPublicExportProvenance::Direct none none none signature
+
+//: [公開/こうかい][宣言/せんげん]の[名前/なまえ]を[抽出/ちゅうしゅつ]する。[型/かた]ラベルと[無名/むめい]の[項目/こうもく]は[対象/たいしょう][外/がい]である。
+fn export_header %fn SelfhostModuleDeclarationHeader Option SelfhostSourceSpan \header:
+    if:
+        is_public_declaration header
+        then:
+            match header.head:
+                Option::None: none
+                Option::Some head:
+                    match head.kind:
+                        SelfhostModuleDeclarationHeadKind::Name: some head.span
+                        SelfhostModuleDeclarationHeadKind::TypeLabel: none
+        else: none
+
+//: [公開/こうかい]する[宣言/せんげん]をソース[順/じゅん]に[登録/とうろく]し、[対象/たいしょう][外/がい]の[項目/こうもく]は[表/ひょう]を[変更/へんこう]せずに[通過/つうか]する。
+fn selfhost_public_export_add_local_items %impure fn str impure fn &SelfhostModuleAst impure fn &SelfhostNameScope impure fn SelfhostModuleOrderEntry impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \source\ast\scope\module\entries:
+    let n selfhost_module_ast_len ast
+    let mut idx 0
+    let mut current %Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind Result::Ok entries
+    while lt idx n:
+        do:
+            set current match current:
+                Result::Err e:
+                    set idx n
+                    Result::Err e
+                Result::Ok out:
+                    let item selfhost_module_ast_get ast idx
+                    set idx add idx 1
+                    match item:
+                        Option::None:
+                            v::free out
+                            Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
+                        Option::Some declaration:
+                            match declaration.declaration:
+                                Option::None: Result::Ok out
+                                Option::Some header:
+                                    match export_header header:
+                                        Option::None: Result::Ok out
+                                        Option::Some span:
+                                            match direct_export source scope module header span:
+                                                Option::None:
+                                                    v::free out
+                                                    Result::Err SelfhostPublicExportTableErrorKind::BindingInvariant
+                                                Option::Some entry: selfhost_public_export_push out entry
+    current
+
+//: [指令/しれい]と[辺/へん]を[照合/しょうごう]し、[依存/いぞん][先/さき]が[先/さき]に[処理/しょり]されたことを[確認/かくにん]する。
+//: [同/おな]じ[指令/しれい]が[異/こと]なる[辺/へん]に[対応/たいおう]する[場合/ばあい]も[重複/ちょうふく]として[診断/しんだん]する。
+fn import_target %fn &SelfhostModuleGraph fn &SelfhostModuleOrder fn SelfhostModuleOrderEntry fn i32 fn SelfhostImportRecord Result i32 SelfhostPublicExportTableErrorKind \graph\order\module\position\record:
+    match selfhost_module_graph_import_edge_exact graph module.module_path record.span:
+        SelfhostModuleGraphImportEdgeLookup::Missing: Result::Err SelfhostPublicExportTableErrorKind::ImportEdgeMissing
+        SelfhostModuleGraphImportEdgeLookup::Duplicate: Result::Err SelfhostPublicExportTableErrorKind::ImportDirectiveEdgeDuplicate
+        SelfhostModuleGraphImportEdgeLookup::Invariant: Result::Err SelfhostPublicExportTableErrorKind::ImportEdgeInvariant
+        SelfhostModuleGraphImportEdgeLookup::Found edge:
+            if:
+                not string::eq edge.to record.path
+                then: Result::Err SelfhostPublicExportTableErrorKind::PathMapUnsupported
+                else:
+                    match selfhost_module_graph_find_node graph edge.to:
+                        Option::None: Result::Err SelfhostPublicExportTableErrorKind::ImportEdgeInvariant
+                        Option::Some target:
+                            match selfhost_module_order_position order target:
+                                Option::None: Result::Err SelfhostPublicExportTableErrorKind::ImportTargetMissingFromOrder
+                                Option::Some child_position:
+                                    if:
+                                        lt child_position position
+                                        then: Result::Ok target
+                                        else: Result::Err SelfhostPublicExportTableErrorKind::ImportTargetNotCompleted
+
+//: [再公開/さいこうかい]の[開始/かいし][時/じ]に[表/ひょう]の[長/なが]さを[確定/かくてい]し、その[範囲/はんい][内/ない]の[子/こ]モジュールの[宣言/せんげん]を[順/じゅん]に[転記/てんき]する。
+//: [各/かく][要素/ようそ]を[値/あたい]として[取得/しゅとく]してから[表/ひょう]を[拡張/かくちょう]するため、[別/べつ]のバッファを[必要/ひつよう]としない。
+fn append_reexports %impure fn Vec SelfhostPublicExportEntry impure fn i32 impure fn i32 impure fn SelfhostImportRecord Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \entries\owner\child\record:
+    let n v::len &entries
+    let mut idx 0
+    let mut current %Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind Result::Ok entries
+    while lt idx n:
+        do:
+            set current match current:
+                Result::Err e:
+                    set idx n
+                    Result::Err e
+                Result::Ok out:
+                    let item v::get &out idx
+                    set idx add idx 1
+                    match item:
+                        Option::None:
+                            v::free out
+                            Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
+                        Option::Some entry:
+                            if:
+                                eq entry.owner_module_node_index child
+                                then:
+                                    let copied SelfhostPublicExportEntry owner entry.visible_name entry.original_name entry.original_name_span entry.origin_module_node_index entry.origin_module_file_id entry.origin_def_id entry.kind SelfhostPublicExportProvenance::ReExport (some record.span) (some record.clause) (some child) entry.signature
+                                    selfhost_public_export_push out copied
+                                else: Result::Ok out
+    current
+
+//: [全/すべ]てのインポートの[依存/いぞん][関係/かんけい]を[検査/けんさ]し、[公開/こうかい][指令/しれい]に[対応/たいおう]する[宣言/せんげん]を[追加/ついか]する。
+fn add_imports %impure fn &SelfhostModuleGraph impure fn &SelfhostModuleOrder impure fn SelfhostModuleOrderEntry impure fn i32 impure fn &Vec SelfhostImportRecord impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \graph\order\module\position\records\entries:
+    let n v::len records
+    let mut idx 0
+    let mut current %Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind Result::Ok entries
+    while lt idx n:
+        do:
+            set current match current:
+                Result::Err e:
+                    set idx n
+                    Result::Err e
+                Result::Ok out:
+                    let item v::get records idx
+                    set idx add idx 1
+                    match item:
+                        Option::None:
+                            v::free out
+                            Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
+                        Option::Some record:
+                            match import_target graph order module position record:
+                                Result::Err e:
+                                    v::free out
+                                    Result::Err e
+                                Result::Ok target:
+                                    if:
+                                        selfhost_import_record_is_public &record
+                                        then: append_reexports out module.module_node_index target record
+                                        else: Result::Ok out
+    current
+
+//: [宣言/せんげん]を[先/さき]に[登録/とうろく]し、[成功/せいこう]と[失敗/しっぱい]の[両方/りょうほう]でスコープと AST を[解放/かいほう]する。
+fn add_declarations %impure fn str impure fn SelfhostModuleOrderEntry impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \source\module\entries:
+    match selfhost_parse_module_source_with_file_id source module.module_file_id:
+        Result::Err error:
+            v::free entries
+            Result::Err export_error error SelfhostPublicExportTableErrorKind::ParseFailed
+        Result::Ok ast:
+            let locals %Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind match selfhost_name_scope_hoist_module_declarations source &ast:
+                Result::Err error:
+                    v::free entries
+                    Result::Err export_error error SelfhostPublicExportTableErrorKind::HoistFailed
+                Result::Ok scope:
+                    let added selfhost_public_export_add_local_items source &ast &scope module entries
+                    selfhost_name_scope_free scope
+                    added
+            selfhost_module_ast_free ast
+            locals
+
+//: VFS の[登録/とうろく][位置/いち]とパスを[照合/しょうごう]してから、[宣言/せんげん]と[再公開/さいこうかい]を[同/おな]じ[表/ひょう]に[登録/とうろく]する。
+fn add_module %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn SelfhostModuleOrderEntry impure fn i32 impure fn Vec SelfhostPublicExportEntry Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind \graph\vfs\order\module\position\entries:
+    match selfhost_vfs_get vfs module.module_file_id:
+        Option::None:
+            v::free entries
+            Result::Err SelfhostPublicExportTableErrorKind::SourceMissing
+        Option::Some file:
+            if:
+                not and (eq file.file_id module.module_file_id) (string::eq file.path module.module_path)
+                then:
+                    v::free entries
+                    Result::Err SelfhostPublicExportTableErrorKind::SourceIdentityMismatch
+                else:
+                    match add_declarations file.source module entries:
+                        Result::Err e: Result::Err e
+                        Result::Ok locals:
+                            match selfhost_scan_module_imports_with_file_id file.source file.file_id:
+                                Result::Err error:
+                                    v::free locals
+                                    Result::Err export_error error SelfhostPublicExportTableErrorKind::ImportScanFailed
+                                Result::Ok records:
+                                    let added add_imports graph order module position &records locals
+                                    v::free records
+                                    added
+
+//: [検証/けんしょう][済/ず]みの[順序/じゅんじょ]で[依存/いぞん][先/さき]から[登録/とうろく]する。モジュール[数/すう]にかかわらず[呼/よ]び[出/だ]しの[深/ふか]さは[一定/いってい]である。
+fn build_modules %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn Vec SelfhostPublicExportEntry Result SelfhostPublicExportTable SelfhostPublicExportTableErrorKind \graph\vfs\order\entries:
+    let n selfhost_module_order_len order
+    let mut idx 0
+    let mut current %Result Vec SelfhostPublicExportEntry SelfhostPublicExportTableErrorKind Result::Ok entries
+    while lt idx n:
+        do:
+            set current match current:
+                Result::Err e:
+                    set idx n
+                    Result::Err e
+                Result::Ok out:
+                    let position idx
+                    set idx add idx 1
+                    match selfhost_module_order_get order position:
+                        Option::None:
+                            v::free out
+                            Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
+                        Option::Some module: add_module graph vfs order module position out
+    match current:
+        Result::Err e: Result::Err e
+        Result::Ok built: Result::Ok SelfhostPublicExportTable built
+
+//: [依存/いぞん][順序/じゅんじょ]を[再検証/さいけんしょう]し、[公開/こうかい][宣言/せんげん]の[表/ひょう]を[構築/こうちく]する。[成功/せいこう][時/じ]は[呼/よ]び[出/だ]し[側/がわ]に[所有/しょゆう][権/けん]を[移/うつ]す。
 pub fn selfhost_public_export_table_build %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder Result SelfhostPublicExportTable SelfhostPublicExportTableErrorKind \graph\vfs\order:
     match selfhost_module_order_validate_against graph vfs order:
-        Option::Some _error: Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
+        Option::Some _: Result::Err SelfhostPublicExportTableErrorKind::OrderInvariant
         Option::None:
             let entries_result %Result Vec SelfhostPublicExportEntry StdErrorKind v::new
             match entries_result:
-                Result::Err _e: Result::Err SelfhostPublicExportTableErrorKind::OutOfMemory
-                Result::Ok entries:
-                    match selfhost_public_export_build_modules graph vfs order 0 entries:
-                        Result::Err e: Result::Err e
-                        Result::Ok built: Result::Ok SelfhostPublicExportTable built
+                Result::Err _: Result::Err SelfhostPublicExportTableErrorKind::OutOfMemory
+                Result::Ok entries: build_modules graph vfs order entries
 
-//: selfhost_public_export_table_free: table の所有 buffer を解放する
+//: [表/ひょう]が[所有/しょゆう]する[領域/りょういき]を[一度/いちど]だけ[解放/かいほう]する。VFS とグラフの[所有/しょゆう][権/けん]は[呼/よ]び[出/だ]し[側/がわ]に[残/のこ]る。
 pub fn selfhost_public_export_table_free %impure fn SelfhostPublicExportTable unit \table:
-    v::free field::get table "entries"
+    v::free table.entries
 
-//: selfhost_public_export_table_count: 全 module の export entry 数を返す
+//: [再公開/さいこうかい]を[含/ふく]む[表/ひょう][全体/ぜんたい]の[宣言/せんげん][数/すう]を O(1) で[取得/しゅとく]する。
 pub fn selfhost_public_export_table_count %fn &SelfhostPublicExportTable i32 \table:
     v::len field::get_ref table "entries"
 
-//: selfhost_public_export_table_get: flat index の export entry を返す
+//: [登録/とうろく][順/じゅん]の[添字/そえじ]で[宣言/せんげん]を O(1) で[取得/しゅとく]する。[範囲/はんい][外/がい]は `none` とする。
 pub fn selfhost_public_export_table_get %fn &SelfhostPublicExportTable fn i32 Option SelfhostPublicExportEntry \table\idx:
     v::get field::get_ref table "entries" idx
 
-fn selfhost_public_export_table_lookup_loop %fn &SelfhostPublicExportTable fn i32 fn str fn i32 Option SelfhostPublicExportEntry \table\module_node_index\visible_name\idx:
-    if:
-        ge idx selfhost_public_export_table_count table
-        then: none
-        else:
-            match selfhost_public_export_table_get table idx:
-                Option::Some entry: if and eq entry.owner_module_node_index module_node_index string::eq entry.visible_name visible_name some entry selfhost_public_export_table_lookup_loop table module_node_index visible_name add idx 1
-                Option::None: none
+//: [公開/こうかい]された[名前/なまえ]と照合するソースの半開区間 `[start, end)` を表す。
+//: バイト[位置/いち]は元の文字列に対して指定する。文字列の複製や Unicode の正規化は行わない。
+pub struct SelfhostExportName:
+    source %str
+    start %i32
+    end %i32
 
-//: selfhost_public_export_table_lookup: module と visible name の exact export を返す
+impl Clone for SelfhostExportName:
+    fn clone %fn &SelfhostExportName SelfhostExportName \self: *self
+
+impl Copy for SelfhostExportName:
+    fn copy_mark %fn SelfhostExportName SelfhostExportName \self: self
+
+//: 文字列全体を[検索/けんさく]対象とし、`start` 以降で最初に一致する[宣言/せんげん]の添字を返す。一致しない場合は `None` を返す。
+pub fn selfhost_public_export_table_next %fn &SelfhostPublicExportTable fn i32 fn str fn i32 Option i32 \table\module_node_index\visible_name\start:
+    selfhost_public_export_table_next table module_node_index (SelfhostExportName visible_name 0 (string::len visible_name)) start
+
+//: `start` [以降/いこう]で[公開/こうかい][元/もと]と[名前/なまえ]が[一致/いっち]する[最初/さいしょ]の[添字/そえじ]を[返/かえ]す。
+//: [取得/しゅとく]した[添字/そえじ]の[次/つぎ]から[検索/けんさく]を[再開/さいかい]すると、[表/ひょう]の 1 [回/かい]の[走査/そうさ]で[全/すべ]てのオーバーロードを[列挙/れっきょ]できる。
+//: 区間が[範囲外/はんいがい]、逆順、または UTF-8 の文字の途中で区切られる場合は一致しない。
+//: 残りの項目数を n、名前のバイト数を m とすると、時間計算量は O(n(m + 1))、補助領域は O(1) である。
+pub fn selfhost_public_export_table_next %fn &SelfhostPublicExportTable fn i32 fn SelfhostExportName fn i32 Option i32 \table\module_node_index\visible_name\start:
+    let n selfhost_public_export_table_count table
+    let mut idx start
+    let mut found %Option i32 none
+    while and (is_none found) lt idx n:
+        do:
+            match selfhost_public_export_table_get table idx:
+                Option::None: set idx n
+                Option::Some entry:
+                    if:
+                        and (eq entry.owner_module_node_index module_node_index) (string::range_eq visible_name.source visible_name.start visible_name.end entry.visible_name)
+                        then: set found some idx
+                        else: set idx add idx 1
+    found
+
+//: 文字列全体と[公開/こうかい]名を照合し、指定モジュール内の[候補/こうほ]が 1 件の場合にその宣言を返す。
 pub fn selfhost_public_export_table_lookup %fn &SelfhostPublicExportTable fn i32 fn str Option SelfhostPublicExportEntry \table\module_node_index\visible_name:
-    selfhost_public_export_table_lookup_loop table module_node_index visible_name 0
+    selfhost_public_export_table_lookup table module_node_index (SelfhostExportName visible_name 0 (string::len visible_name))
+
+//: [候補/こうほ]が 1 [件/けん]のときのみ[宣言/せんげん]を[返/かえ]す。[複数/ふくすう]の[同名/どうめい][関数/かんすう]から[宣言/せんげん][順/じゅん]で 1 [件/けん]を[選択/せんたく]することを[防/ふせ]ぐ。
+pub fn selfhost_public_export_table_lookup %fn &SelfhostPublicExportTable fn i32 fn SelfhostExportName Option SelfhostPublicExportEntry \table\module_node_index\visible_name:
+    match selfhost_public_export_table_next table module_node_index visible_name 0:
+        Option::None: none
+        Option::Some idx:
+            match selfhost_public_export_table_next table module_node_index visible_name (add idx 1):
+                Option::Some _: none
+                Option::None: selfhost_public_export_table_get table idx

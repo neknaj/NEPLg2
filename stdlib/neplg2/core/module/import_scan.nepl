@@ -1,26 +1,13 @@
-#indent 4
-
-//: # import_scan
-//: NEPLg2.0 self-host compiler の import graph 用 import scanner です。
+//: # module/import_scan
+//: モジュール[直下/ちょっか]の `#import` と `pub #import` を[収集/しゅうしゅう]する。[依存/いぞん][関係/かんけい]の[構築/こうちく]に[必要/ひつよう]な[行/ぎょう]を[選択/せんたく]し、[関数/かんすう][本体/ほんたい]とインデントされた[行/ぎょう]は[解析/かいせき][対象/たいしょう]から[除/のぞ]く。
 //:
-//: [目的/もくてき]:
-//: - import graph 構築に必要な top-level `#import` directive だけを source から[取/と]り[出/だ]します。
-//: - graph stage が full module parser / lexer token stream へ依存せず、module closure の解決だけを軽量に[行/おこな]えるようにします。
+//: [仕様/しよう]
+//: - [指令/しれい]の[開始/かいし][位置/いち]を[基準/きじゅん]にパスと[別名/べつめい]を[抽出/ちゅうしゅつ]する。`pub`、[別名/べつめい]、[指令/しれい]の[範囲/はんい]は[元/もと]のファイル[内/ない]のバイト[位置/いち]として[保持/ほじ]する。
+//: - [成功/せいこう]した[場合/ばあい]は[呼/よ]び[出/だ]し[側/がわ]が[配列/はいれつ]を `v::free` で[解放/かいほう]する。[途中/とちゅう]で[失敗/しっぱい]した[場合/ばあい]は[配列/はいれつ]を[解放/かいほう]し、[診断/しんだん]を[返/かえ]す。
+//: - [公開/こうかい]された[記録/きろく]は[複製/ふくせい]できる。ソースの[変更/へんこう][後/ご]にはパスと[範囲/はんい]を[再検証/さいけんしょう]する。
 //:
-//: [実装/じっそう]:
-//: - source を行単位で走査し、行頭 0 column から始まる `#import` directive だけを対象にします。
-//: - directive の構文検査、path / alias の範囲計算は `import_spec` の parser を再利用します。
-//: - `#import` の後ろが空白でない場合は、別 directive / 通常 token として扱い scan 対象にしません。
-//:
-//: [注意/ちゅうい]:
-//: - この scanner は full parser ではありません。import graph の root closure に必要な top-level import directive だけを読む専用経路です。
-//: - indented block 内や raw backend block 内の `#import` 文字列は top-level directive ではないため無視します。
-//: - 返された `SelfhostImportRecord.path` / `alias` は source slice に由来します。caller は VFS source の lifetime を graph 構築中に保ってください。
-//: - recordはpublic Copy payloadであり単体をresolver capabilityにしません。scan成功経路で使うか、source/spec/graphへ再validationしてください。
-//: - 成功時の `Vec SelfhostImportRecord` は caller が `v::free` で[解放/かいほう]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - source byte 数 n、import directive 文字数合計 k に対して O(n + k) です。
+//: [計算量/けいさんりょう]
+//: - ソースのバイト[数/すう]を n とすると[所要/しょよう][時間/じかん]は O(n) である。[出力/しゅつりょく]の[配列/はいれつ]、パス、[別名/べつめい]に[必要/ひつよう]な[領域/りょういき]を[確保/かくほ]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -161,10 +148,11 @@
 //:         Result::Err _e: 1
 //: ```
 
+#indent 4
+
 #import "alloc/collections/vec" as v
 #import "core/str" as string
-#import "alloc/string/byte_index" as string_byte_index
-#import "alloc/string/slice" as string_slice
+#import "alloc/string/scanner" as scanner
 #import "core/field" as field
 #import "core/option" as *
 #import "core/result" as *
@@ -174,13 +162,6 @@
 #import "neplg2/core/module/import_spec" as *
 #import "core/field" as *
 #import "core/math" as *
-
-fn selfhost_import_scan_byte_or_end %fn str fn i32 i32 \source\idx:
-    match string_byte_index::checked_string_byte_at source idx:
-        Option::Some b:
-            b
-        Option::None:
-            -1
 
 //: SelfhostImportVisibility: import directiveのsource-backed visibility
 pub enum SelfhostImportVisibility:
@@ -263,149 +244,131 @@ pub fn selfhost_import_record_visibility_span %fn &SelfhostImportRecord Option S
 pub fn selfhost_import_record_clause %fn &SelfhostImportRecord SelfhostImportClauseKind \record:
     *field::get_ref record "clause"
 
-//: selfhost_import_scan_oom_diag: import scan 中の allocation failure を diagnostic にする
+//: [確保/かくほ]に[失敗/しっぱい]した[指令/しれい]の[範囲/はんい]を[診断/しんだん]に[記録/きろく]する。
 pub fn selfhost_import_scan_oom_diag %fn SelfhostSourceSpan SelfhostDiagnostic \span:
-    selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::OutOfMemory "import scanner ran out of memory"
+    selfhost_import_diag span SelfhostParserDiagnosticCode::OutOfMemory "could not store the import directive" "the import table ran out of memory"
 
-//: selfhost_import_scan_line_end: 行末 byte offset を[返/かえ]す
+//: `LF` と `CR` のうち[先/さき]に[現/あらわ]れる[位置/いち]を[返/かえ]す。[最終/さいしゅう][行/ぎょう]に[改行/かいぎょう]がなければ `n` を[返/かえ]す。
 pub fn selfhost_import_scan_line_end %fn str fn i32 fn i32 i32 \source\n\idx:
-    if:
-        ge idx n
-        then:
-            idx
-        else:
-            let ch %i32 selfhost_import_scan_byte_or_end source idx
+    let mut pos idx
+    let mut done false
+    while and (not done) lt pos n:
+        do:
+            let ch string::byte_at_or source pos -1
             if:
-                or eq ch '\n' eq ch '\r'
-                then:
-                    idx
-                else:
-                    selfhost_import_scan_line_end source n add idx 1
+                or (eq ch '\n') (eq ch '\r')
+                then: set done true
+                else: set pos add pos 1
+    pos
 
-//: selfhost_import_scan_next_line: 次の行頭 byte offset を[返/かえ]す
+//: `CRLF` は 1 [回/かい]の[改行/かいぎょう]として[扱/あつか]う。[行末/ぎょうまつ]を[指定/してい]すれば O(1) で[次/つぎ]の[行頭/ぎょうとう]を[取得/しゅとく]できる。
 pub fn selfhost_import_scan_next_line %fn str fn i32 fn i32 i32 \source\n\idx:
+    let end selfhost_import_scan_line_end source n idx
     if:
-        ge idx n
-        then:
-            idx
+        ge end n
+        then: n
         else:
-            let ch %i32 selfhost_import_scan_byte_or_end source idx
+            let next add end 1
             if:
-                eq ch '\r'
-                then:
-                    let next %i32 add idx 1
-                    if:
-                        and lt next n eq selfhost_import_scan_byte_or_end source next '\n'
-                        then:
-                            add next 1
-                        else:
-                            next
-                else:
-                    if:
-                        eq ch '\n'
-                        then:
-                            add idx 1
-                        else:
-                            selfhost_import_scan_next_line source n add idx 1
+                and (lt next n) and (eq (string::byte_at_or source end -1) '\r') (eq (string::byte_at_or source next -1) '\n')
+                then: add next 1
+                else: next
 
-//: selfhost_import_scan_is_import_line: 行頭から `#import` directive が始まるか[返/かえ]す
-fn selfhost_import_scan_skip_inline_space %fn str fn i32 fn i32 i32 \source\idx\line_end:
-    if:
-        ge idx line_end
-        then: idx
-        else:
-            let ch %i32 selfhost_import_scan_byte_or_end source idx
-            if or eq ch ' ' eq ch '\t' selfhost_import_scan_skip_inline_space source add idx 1 line_end idx
-
+//: [行頭/ぎょうとう]の `pub` に[空白/くうはく]またはタブが[続/つづ]く[場合/ばあい]に、[公開/こうかい][指令/しれい]の[開始/かいし][位置/いち]を[返/かえ]す。
 fn selfhost_import_scan_public_directive_start %fn str fn i32 fn i32 Option i32 \source\line_start\line_end:
     if:
         not string::starts_with_at source line_start "pub"
         then: none
         else:
-            let after_pub %i32 add line_start 3
-            let directive_start %i32 selfhost_import_scan_skip_inline_space source after_pub line_end
-            if and gt directive_start after_pub string::starts_with_at source directive_start "#import" some directive_start none
+            let after_pub add line_start 3
+            let directive_start scanner::str_skip_inline_space_range source after_pub line_end
+            if and (gt directive_start after_pub) (string::starts_with_at source directive_start "#import") (some directive_start) none
 
-pub fn selfhost_import_scan_is_import_line %fn str fn i32 fn i32 bool \source\line_start\line_end:
-    let directive_start %i32 match selfhost_import_scan_public_directive_start source line_start line_end:
-        Option::Some start: start
+//: `#import` が[単独/たんどく]の[指令/しれい][名/めい]であることを[確認/かくにん]する。[引数/ひきすう]の[欠落/けつらく]は[指令/しれい]の[解析/かいせき][時/じ]に[診断/しんだん]する。
+fn import_directive_start %fn str fn i32 fn i32 Option i32 \source\line_start\line_end:
+    let start %i32 match selfhost_import_scan_public_directive_start source line_start line_end:
+        Option::Some pos: pos
         Option::None: line_start
     if:
-        not string::starts_with_at source directive_start "#import"
-        then:
-            false
+        not string::starts_with_at source start "#import"
+        then: none
         else:
-            let after %i32 add directive_start 7
-            if:
-                ge after line_end
-                then:
-                    false
-                else:
-                    let ch %i32 selfhost_import_scan_byte_or_end source after
-                    or eq ch ' ' eq ch '\t'
+            let after add start 7
+            let ch string::byte_at_or source after -1
+            if or (eq after line_end) (and (lt after line_end) (or (eq ch ' ') (eq ch '\t'))) (some start) none
 
-//: selfhost_import_record_from_line: top-level import directive 行から record を[作/つく]る
-pub fn selfhost_import_record_from_line %impure fn str impure fn i32 impure fn i32 impure fn i32 Result SelfhostImportRecord SelfhostDiagnostic \source\file_id\line_start\line_end:
-    let public_start %Option i32 selfhost_import_scan_public_directive_start source line_start line_end
-    let is_public %bool match public_start:
-        Option::Some _start: true
-        Option::None: false
-    let directive_start %i32 match public_start:
-        Option::Some start: start
-        Option::None: line_start
-    let span %SelfhostSourceSpan source_span_new_unchecked file_id line_start line_end
-    let import_span %SelfhostSourceSpan source_span_new_unchecked file_id directive_start line_end
-    let visibility %SelfhostImportVisibility if is_public SelfhostImportVisibility::Public SelfhostImportVisibility::Private
-    let visibility_span %Option SelfhostSourceSpan if is_public some source_span_new_unchecked file_id line_start add line_start 3 none
-    let lexeme %str string_slice::str_slice source directive_start line_end
-    match selfhost_import_spec_parse_lexeme_with_item_index import_span lexeme 0:
+//: モジュール[直下/ちょっか]の[公開/こうかい]または[非公開/ひこうかい]のインポート[指令/しれい]を[判定/はんてい]する。
+pub fn selfhost_import_scan_is_import_line %fn str fn i32 fn i32 bool \source\line_start\line_end:
+    is_some import_directive_start source line_start line_end
+
+//: [元/もと]のソースからパスと[別名/べつめい]だけを[複製/ふくせい]する。[指令/しれい][全体/ぜんたい]、`pub`、[別名/べつめい]には[個別/こべつ]の[範囲/はんい]を[記録/きろく]する。
+fn import_record %fn str fn i32 fn i32 fn i32 fn i32 Result SelfhostImportRecord SelfhostDiagnostic \source\file_id\line_start\line_end\directive_start:
+    let span source_span_new_unchecked file_id line_start line_end
+    let import_span source_span_new_unchecked file_id directive_start line_end
+    let is_public gt directive_start line_start
+    let visibility if is_public SelfhostImportVisibility::Public SelfhostImportVisibility::Private
+    let visibility_span %Option SelfhostSourceSpan if is_public (some source_span_new_unchecked file_id line_start (add line_start 3)) none
+    match selfhost_import_spec_from_source source import_span:
+        Result::Err diag: Result::Err diag
         Result::Ok spec:
-            let path %str selfhost_import_spec_path lexeme spec
-            let alias %str selfhost_import_spec_alias lexeme spec
-            let clause %SelfhostImportClauseKind if selfhost_import_spec_is_wildcard spec SelfhostImportClauseKind::Open if string::eq alias "@merge" SelfhostImportClauseKind::Merge SelfhostImportClauseKind::Alias
             match selfhost_import_spec_alias_span spec:
                 Option::Some alias_span:
-                    Result::Ok selfhost_import_record_new_with_visibility span selfhost_import_spec_span spec visibility visibility_span clause path alias alias_span selfhost_import_spec_is_wildcard spec
+                    let start add directive_start spec.path_start
+                    let end add directive_start spec.path_end
+                    match selfhost_import_text source start end import_span:
+                        Result::Err diag: Result::Err diag
+                        Result::Ok path:
+                            match selfhost_import_text source alias_span.start alias_span.end alias_span:
+                                Result::Err diag: Result::Err diag
+                                Result::Ok alias:
+                                    let wildcard selfhost_import_spec_is_wildcard spec
+                                    let clause if wildcard SelfhostImportClauseKind::Open (if (string::eq alias "@merge") SelfhostImportClauseKind::Merge SelfhostImportClauseKind::Alias)
+                                    Result::Ok selfhost_import_record_new_with_visibility span import_span visibility visibility_span clause path alias alias_span wildcard
                 Option::None:
-                    Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAstIndex "import alias span was outside its directive" "scanner/parser alias origin mismatch"
-        Result::Err diag:
-            Result::Err diag
+                    Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAstIndex "the alias is outside the import directive" "check the source range of the alias"
 
-//: selfhost_scan_module_imports_loop: source text から import record を[集/あつ]める
-pub fn selfhost_scan_module_imports_loop %impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn Vec SelfhostImportRecord Result Vec SelfhostImportRecord SelfhostDiagnostic \source\file_id\n\line_start\out:
-    if:
-        ge line_start n
-        then:
-            Result::Ok out
-        else:
-            let line_end %i32 selfhost_import_scan_line_end source n line_start
-            let next_line %i32 selfhost_import_scan_next_line source n line_start
-            if:
-                selfhost_import_scan_is_import_line source line_start line_end
-                then:
-                    match selfhost_import_record_from_line source file_id line_start line_end:
-                        Result::Ok record:
-                            match v::push out record:
-                                Result::Ok next_out:
-                                    selfhost_scan_module_imports_loop source file_id n next_line next_out
-                                Result::Err e:
-                                    v::free v::vec_push_error_vec e
-                                    Result::Err selfhost_import_scan_oom_diag source_span_new_unchecked file_id line_start line_end
-                        Result::Err diag:
-                            v::free out
-                            Result::Err diag
-                else:
-                    selfhost_scan_module_imports_loop source file_id n next_line out
+//: [指定/してい][行/ぎょう]の[指令/しれい]を[解析/かいせき]する。[指令/しれい]を[含/ふく]まない[行/ぎょう]には[診断/しんだん]を[返/かえ]す。
+pub fn selfhost_import_record_from_line %impure fn str impure fn i32 impure fn i32 impure fn i32 Result SelfhostImportRecord SelfhostDiagnostic \source\file_id\line_start\line_end:
+    match import_directive_start source line_start line_end:
+        Option::Some start: import_record source file_id line_start line_end start
+        Option::None:
+            let span source_span_new_unchecked file_id line_start line_end
+            Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAstIndex "expected an import directive" "this line has no top-level `#import`"
 
-//: selfhost_scan_module_imports_with_file_id: source text から import record を[集/あつ]める
+//: [行末/ぎょうまつ]の[探索/たんさく]は 1 [行/ぎょう]につき 1 [回/かい]とする。[失敗/しっぱい][時/じ]は[収集/しゅうしゅう][済/ず]みの[配列/はいれつ]を[解放/かいほう]して[最初/さいしょ]の[診断/しんだん]を[返/かえ]す。
+//: [入力/にゅうりょく]のバイト[数/すう]を n とすると、[所要/しょよう][時間/じかん]は O(n) であり、[呼/よ]び[出/だ]しの[深/ふか]さは[一定/いってい]である。
 pub fn selfhost_scan_module_imports_with_file_id %impure fn str impure fn i32 Result Vec SelfhostImportRecord SelfhostDiagnostic \source\file_id:
+    let n string::len source
+    let mut pos 0
     let out_result %Result Vec SelfhostImportRecord StdErrorKind v::new
-    match out_result:
-        Result::Ok out:
-            selfhost_scan_module_imports_loop source file_id string::len source 0 out
-        Result::Err _e:
-            Result::Err selfhost_import_scan_oom_diag source_span_empty_unchecked 0 0
+    let mut current %Result Vec SelfhostImportRecord SelfhostDiagnostic match out_result:
+        Result::Ok out: Result::Ok out
+        Result::Err _: Result::Err selfhost_import_scan_oom_diag source_span_empty_unchecked file_id 0
+    while lt pos n:
+        do:
+            set current match current:
+                Result::Err diag:
+                    set pos n
+                    Result::Err diag
+                Result::Ok out:
+                    let start pos
+                    let end selfhost_import_scan_line_end source n start
+                    set pos selfhost_import_scan_next_line source n end
+                    match import_directive_start source start end:
+                        Option::None: Result::Ok out
+                        Option::Some directive:
+                            match import_record source file_id start end directive:
+                                Result::Err diag:
+                                    v::free out
+                                    Result::Err diag
+                                Result::Ok record:
+                                    match v::push out record:
+                                        Result::Ok added: Result::Ok added
+                                        Result::Err e:
+                                            v::free v::vec_push_error_vec e
+                                            Result::Err selfhost_import_scan_oom_diag record.span
+    current
 
-//: selfhost_scan_module_imports: single-file 互換の import scanner
+//: [単一/たんいつ]ファイルのインポート[指令/しれい]をファイル ID 0 として[収集/しゅうしゅう]する。
 pub fn selfhost_scan_module_imports %impure fn str Result Vec SelfhostImportRecord SelfhostDiagnostic \source:
     selfhost_scan_module_imports_with_file_id source 0

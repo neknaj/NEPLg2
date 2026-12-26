@@ -217,6 +217,19 @@ impl Copy for SelfhostResolvedFunctionType:
     fn copy_mark %fn SelfhostResolvedFunctionType SelfhostResolvedFunctionType \self:
         self
 
+//: [型/かた]ラベルの[字句/じく]と[推論/すいろん][変数/へんすう]の[番号/ばんごう]を[保持/ほじ]する。
+//: `index` は[型/かた][式/しき]ごとに 0 から[割/わ]り[当/あ]て、TypeArena への[登録/とうろく][時/じ]に[新/あら]たな ID へ[変換/へんかん]する。
+pub struct SelfhostResolvedInferenceLabel:
+    source %str
+    span %SelfhostSourceSpan
+    index %i32
+
+impl Clone for SelfhostResolvedInferenceLabel:
+    fn clone %fn &SelfhostResolvedInferenceLabel SelfhostResolvedInferenceLabel \self: *self
+
+impl Copy for SelfhostResolvedInferenceLabel:
+    fn copy_mark %fn SelfhostResolvedInferenceLabel SelfhostResolvedInferenceLabel \self: self
+
 //: SelfhostResolvedTypeNode: TypeId 割当前の resolved type node
 //:
 //: [目的/もくてき]:
@@ -242,6 +255,7 @@ pub enum SelfhostResolvedTypeNode:
     Primitive %SelfhostPrimitiveTypeKind
     Named %SelfhostResolvedNamedTypeRef
     Parameter %SelfhostResolvedTypeParameterRef
+    Inference %SelfhostResolvedInferenceLabel
     Applied %SelfhostResolvedAppliedType
     Function %SelfhostResolvedFunctionType
 
@@ -341,6 +355,8 @@ pub fn selfhost_resolved_type_node_kind %fn SelfhostResolvedTypeNode SelfhostRes
             SelfhostResolvedTypeNodeKind::Named
         SelfhostResolvedTypeNode::Parameter _parameter:
             SelfhostResolvedTypeNodeKind::Parameter
+        SelfhostResolvedTypeNode::Inference _:
+            SelfhostResolvedTypeNodeKind::Inference
         SelfhostResolvedTypeNode::Applied _applied:
             SelfhostResolvedTypeNodeKind::Applied
         SelfhostResolvedTypeNode::Function _function:

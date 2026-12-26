@@ -61,6 +61,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/result" as *
 #import "core/math" as *
 #import "core/traits/copy" as *
@@ -143,34 +144,6 @@ pub fn selfhost_memo_trait_operation_method_body_fact_from_hir_root_result %fn &
         Result::Err e:
             Result::Err selfhost_memo_trait_operation_method_body_fact_producer_effect_error e
 
-//: selfhost_memo_trait_operation_method_body_fact_producer_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_method_body_fact_producer_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_memo_trait_operation_method_body_fact_producer_error_kind_eq: producer error が同じ分類か[返/かえ]す
 //:
 //: [契約/けいやく]:
@@ -196,8 +169,8 @@ pub fn selfhost_memo_trait_operation_method_body_fact_producer_fact_result_eq %f
     match result:
         Result::Ok fact:
             and:
-                selfhost_effect_kind_eq fact.effect expected_effect
-                selfhost_memo_trait_operation_method_body_fact_producer_escape_state_eq fact.escape expected_escape
+                eq fact.effect expected_effect
+                eq fact.escape expected_escape
         Result::Err _e:
             false
 
@@ -259,7 +232,7 @@ fn selfhost_memo_trait_operation_method_body_fact_producer_stage0_error %impure 
 
 //: selfhost_memo_trait_operation_method_body_fact_producer_stage0_external: ExternalIo call expression までの smoke module を[作/つく]る
 fn selfhost_memo_trait_operation_method_body_fact_producer_stage0_external %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationMethodBodyFactProducerStage0Summary StdErrorKind \module\pure_id\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" selfhost_def_id_new 4401 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" SelfhostDefId 4401 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok external_alloc:
             let external_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &external_alloc

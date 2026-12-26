@@ -1,5 +1,3 @@
-#indent 4
-
 //: # span
 //: NEPLg2.1 self-host compiler の source span [基盤/きばん]
 //:
@@ -34,12 +32,14 @@
 //:             1
 //: ```
 
-#import "core/field" as field
+#indent 4
+
+#import "core/str" as string
+#import "core/traits/eq" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
-#import "core/field" as *
 
 //: SelfhostSourceSpan: source file [内/ない]の byte range
 //:
@@ -57,6 +57,11 @@ impl Clone for SelfhostSourceSpan:
 impl Copy for SelfhostSourceSpan:
     fn copy_mark %fn SelfhostSourceSpan SelfhostSourceSpan \self:
         self
+
+//: ファイル ID、[開始/かいし][位置/いち]、[終了/しゅうりょう][位置/いち]が[全/すべ]て[一致/いっち]する[範囲/はんい]を O(1) で[同一/どういつ]と[判定/はんてい]する。
+impl Eq for SelfhostSourceSpan:
+    fn eq %fn SelfhostSourceSpan fn SelfhostSourceSpan bool \a\b:
+        and (eq a.file_id b.file_id) and (eq a.start b.start) (eq a.end b.end)
 
 //: SelfhostSourceSpanBuildError: source span 構築の失敗分類
 //:
@@ -124,42 +129,78 @@ pub fn source_span_len %fn SelfhostSourceSpan Option i32 \span:
     if:
         source_span_is_valid span
         then:
-            some sub field::get span "end" field::get span "start"
+            some sub span.end span.start
         else:
             none
 
-//: source_span_is_valid: range が[負/ふ]でなく[逆転/ぎゃくてん]していないか[返/かえ]す
+//: ファイル ID と[開始/かいし][位置/いち]が[非負/ひふ]で、[終了/しゅうりょう][位置/いち]が[開始/かいし][位置/いち][以降/いこう]なら `true` を[返/かえ]す。
 pub fn source_span_is_valid %fn SelfhostSourceSpan bool \span:
-    let file_id %i32 field::get span "file_id"
-    let start %i32 field::get span "start"
-    let end %i32 field::get span "end"
-    and and ge file_id 0 ge start 0 ge end start
+    and (ge span.file_id 0) and (ge span.start 0) (le span.start span.end)
 
-//: source_span_contains: byte offset が range [内/ない]か[返/かえ]す
+//: [範囲/はんい]の[両端/りょうたん]がソース[内/ない]の UTF-8 [文字/もじ][境界/きょうかい]か O(1) で[検査/けんさ]する。
+//: [終端/しゅうたん]にある[空/から]の[範囲/はんい]も[受理/じゅり]する。
+pub fn source_span_is_valid %fn str fn SelfhostSourceSpan bool \source\span:
+    and (source_span_is_valid span) and (string::is_char_boundary source span.start) (string::is_char_boundary source span.end)
+
+//: [対象/たいしょう]のファイル ID とソースの[両方/りょうほう]に[対/たい]して[範囲/はんい]を O(1) で[検査/けんさ]する。
+pub fn source_span_is_valid %fn str fn i32 fn SelfhostSourceSpan bool \source\file_id\span:
+    and (eq span.file_id file_id) (source_span_is_valid source span)
+
+//: バイト[位置/いち]が[半開区間/はんかいくかん] `[start, end)` に[含/ふく]まれるか O(1) で[検査/けんさ]する。
 pub fn source_span_contains %fn SelfhostSourceSpan fn i32 bool \span\offset:
-    let start %i32 field::get span "start"
-    let end %i32 field::get span "end"
-    and source_span_is_valid span and le start offset lt offset end
+    and (source_span_is_valid span) and (le span.start offset) (lt offset span.end)
 
-//: source_span_join_result: 2 [個/こ]の span を[覆/おお]う span を検査して[返/かえ]す
-//:
-//: [注意/ちゅうい]:
-//: - `file_id` は左側の span を[採用/さいよう]します。異なる file の join は parser [側/がわ]で[避/さ]けます。
-pub fn source_span_join_result %fn SelfhostSourceSpan fn SelfhostSourceSpan Result SelfhostSourceSpan SelfhostSourceSpanBuildError \left\right:
-    let file_id %i32 field::get left "file_id"
-    let right_file_id %i32 field::get right "file_id"
-    let left_start %i32 field::get left "start"
-    let left_end %i32 field::get left "end"
-    let right_start %i32 field::get right "start"
-    let right_end %i32 field::get right "end"
-    let start %i32 if lt left_start right_start left_start right_start
-    let end %i32 if lt left_end right_end right_end left_end
+//: [同一/どういつ]ファイルの[部分/ぶぶん][範囲/はんい]か O(1) で[検査/けんさ]する。[終端/しゅうたん]の[空/から]の[範囲/はんい]も[含/ふく]む。
+pub fn source_span_contains %fn SelfhostSourceSpan fn SelfhostSourceSpan bool \outer\inner:
+    and (source_span_is_valid inner) and (eq outer.file_id inner.file_id) and (le outer.start inner.start) (le inner.end outer.end)
+
+//: [別々/べつべつ]のソースの[範囲/はんい]を[文字列/もじれつ]に[複製/ふくせい]せず、UTF-8 のバイト[列/れつ]を[比較/ひかく]する。
+//: [各範囲/かくはんい]に[対応/たいおう]するソースを[渡/わた]す。[両端/りょうたん]と[長/なが]さを[検査/けんさ]し、[最初/さいしょ]の[不一致/ふいっち]で[終了/しゅうりょう]する。
+//: [長/なが]さを n バイトとすると[時間/じかん][計算量/けいさんりょう]は O(n)、[補助/ほじょ][領域/りょういき]は O(1) である。
+pub fn source_span_text_eq %fn str fn SelfhostSourceSpan fn str fn SelfhostSourceSpan bool \left\a\right\b:
     if:
-        not eq file_id right_file_id
+        not and (source_span_is_valid left a) (source_span_is_valid right b)
+        then:
+            false
+        else:
+            let n sub a.end a.start
+            let mut equal eq n (sub b.end b.start)
+            let mut i 0
+            while and equal lt i n:
+                do:
+                    set equal eq (string::byte_at_or left (add a.start i) -1) (string::byte_at_or right (add b.start i) -2)
+                    set i add i 1
+            equal
+
+//: [同一/どういつ]ソースの 2 [範囲/はんい]の[綴/つづ]りを O(n) で[比較/ひかく]する。
+//: ファイル ID が[異/こと]なるときは `false` を[返/かえ]す。
+pub fn source_span_text_eq %fn str fn SelfhostSourceSpan fn SelfhostSourceSpan bool \source\a\b:
+    if eq a.file_id b.file_id (source_span_text_eq source a source b) false
+
+//: [同一/どういつ]ファイルの 2 [範囲/はんい]を[含/ふく]む[最小/さいしょう]の[範囲/はんい]を O(1) で[求/もと]める。
+//: ファイル ID の[一致/いっち]を[確認/かくにん]した[後/あと]、[両方/りょうほう]の[範囲/はんい]を[個別/こべつ]に[検査/けんさ]する。
+//: [一方/いっぽう]の[開始/かいし]・[終了/しゅうりょう][位置/いち]が[逆転/ぎゃくてん]しているときは `EndBeforeStart` を[返/かえ]す。
+pub fn source_span_join_result %fn SelfhostSourceSpan fn SelfhostSourceSpan Result SelfhostSourceSpan SelfhostSourceSpanBuildError \left\right:
+    if:
+        ne left.file_id right.file_id
         then:
             Result::Err SelfhostSourceSpanBuildError::DifferentFile
-        else:
-            source_span_new_result file_id start end
+        else if:
+            lt left.file_id 0
+            then:
+                Result::Err SelfhostSourceSpanBuildError::NegativeFileId
+            else if:
+                or (lt left.start 0) (lt right.start 0)
+                then:
+                    Result::Err SelfhostSourceSpanBuildError::NegativeStart
+                else if:
+                    or (lt left.end left.start) (lt right.end right.start)
+                    then:
+                        Result::Err SelfhostSourceSpanBuildError::EndBeforeStart
+                    else:
+                        let start if (lt left.start right.start) left.start right.start
+                        let end if (lt left.end right.end) right.end left.end
+                        Result::Ok SelfhostSourceSpan left.file_id start end
 
 //: selfhost_span_stage0: Stage 0 marker 互換の smoke API
 //:

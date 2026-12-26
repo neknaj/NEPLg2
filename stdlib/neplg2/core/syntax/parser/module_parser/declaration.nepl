@@ -20,9 +20,7 @@
 #import "./prefix_range" as *
 #import "./token_role" as *
 
-fn selfhost_parser_declaration_head_kind %fn TokenKind Option SelfhostModuleDeclarationHeadKind \kind:
-    selfhost_parser_token_role_declaration_head_kind selfhost_parser_token_role kind
-
+//: [宣言/せんげん]のキーワードに続く[名前/なまえ]またはパターンの[先頭/せんとう]を[取得/しゅとく]する。`n` 個のトークン内に該当する項目がない場合は `None` を[返/かえ]す。
 fn selfhost_parser_declaration_head %fn &Vec SelfhostToken fn i32 fn i32 Option SelfhostModuleDeclarationHead \tokens\n\idx:
     let head_idx selfhost_parser_declaration_head_index tokens idx
     if:
@@ -32,7 +30,7 @@ fn selfhost_parser_declaration_head %fn &Vec SelfhostToken fn i32 fn i32 Option 
         else:
             match v::get tokens head_idx:
                 Option::Some head:
-                    match selfhost_parser_declaration_head_kind head.kind:
+                    match selfhost_parser_token_role_declaration_head_kind selfhost_parser_token_role head.kind:
                         Option::Some kind:
                             some selfhost_module_declaration_head_new kind head.span
                         Option::None:
@@ -40,36 +38,26 @@ fn selfhost_parser_declaration_head %fn &Vec SelfhostToken fn i32 fn i32 Option 
                 Option::None:
                     none
 
-fn selfhost_parser_header_end_loop %fn &Vec SelfhostToken fn i32 fn i32 fn i32 i32 \tokens\n\idx\last_end:
-    if:
-        ge idx n
-        then:
-            last_end
-        else:
-            match v::get tokens idx:
-                Option::Some token:
-                    match selfhost_parser_token_action token.kind:
-                        SelfhostParserTokenAction::End:
-                            last_end
-                        SelfhostParserTokenAction::Skip:
-                            last_end
-                        SelfhostParserTokenAction::Indent:
-                            last_end
-                        SelfhostParserTokenAction::Dedent:
-                            last_end
-                        SelfhostParserTokenAction::WasmText:
-                            selfhost_parser_header_end_loop tokens n add idx 1 selfhost_token_end token
-                        SelfhostParserTokenAction::LlvmIrText:
-                            selfhost_parser_header_end_loop tokens n add idx 1 selfhost_token_end token
-                        SelfhostParserTokenAction::DirWasm:
-                            selfhost_parser_header_end_loop tokens n add idx 1 selfhost_token_end token
-                        SelfhostParserTokenAction::DirLlvmIr:
-                            selfhost_parser_header_end_loop tokens n add idx 1 selfhost_token_end token
-                        SelfhostParserTokenAction::Regular:
-                            selfhost_parser_header_end_loop tokens n add idx 1 selfhost_token_end token
-                Option::None:
-                    last_end
+//: `first` から改行、インデントの変化または列の終端まで走査し、直前のトークンの終了[位置/いち]を[返/かえ]す。[追加/ついか]のトークンがなければ `initial_end` を保持する。走査[範囲/はんい]の長さに対して時間は O(n)、補助[領域/りょういき]は O(1) である。
+fn declaration_end %fn &Vec SelfhostToken fn i32 fn i32 fn i32 i32 \tokens\n\first\initial_end:
+    let mut idx %i32 first
+    let mut last_end %i32 initial_end
+    let mut scanning %bool true
+    while and scanning lt idx n:
+        match v::get tokens idx:
+            Option::None: set scanning false
+            Option::Some token:
+                match selfhost_parser_token_action token.kind:
+                    SelfhostParserTokenAction::End: set scanning false
+                    SelfhostParserTokenAction::Skip: set scanning false
+                    SelfhostParserTokenAction::Indent: set scanning false
+                    SelfhostParserTokenAction::Dedent: set scanning false
+                    _:
+                        set last_end selfhost_token_end token
+                        set idx add idx 1
+    last_end
 
+//: [宣言/せんげん]の修飾子と公開[範囲/はんい]を[解析/かいせき]し、[宣言/せんげん]全体、キーワード、[名前/なまえ]、[型/かた]注釈、[仮引数/かりひきすう]列の[位置/いち]を同じソースの[範囲/はんい]として[記録/きろく]する。
 fn selfhost_parser_declaration_header %fn str fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostToken fn SelfhostModuleDeclarationKind SelfhostModuleDeclarationHeader \source\tokens\n\idx\token\decl_kind:
     let modifier selfhost_parser_declaration_modifier source tokens idx
     let start selfhost_parser_inner_start idx modifier
@@ -78,7 +66,7 @@ fn selfhost_parser_declaration_header %fn str fn &Vec SelfhostToken fn i32 fn i3
     let header_start %i32 match v::get tokens first:
         Option::Some initial: initial.span.start
         Option::None: token.span.start
-    let header_end %i32 selfhost_parser_header_end_loop tokens n add idx 1 selfhost_token_end token
+    let header_end %i32 declaration_end tokens n add idx 1 selfhost_token_end token
     let token_span %SelfhostSourceSpan token.span
     let file_id %i32 field::get token_span "file_id"
     let header_span %SelfhostSourceSpan source_span_new_unchecked file_id header_start header_end
@@ -87,27 +75,45 @@ fn selfhost_parser_declaration_header %fn str fn &Vec SelfhostToken fn i32 fn i3
     let lambda_header %SelfhostSyntaxRange selfhost_parser_header_lambda_range tokens n idx
     SelfhostModuleDeclarationHeader decl_kind visibility modifier header_span token_span head type_annotation lambda_header
 
+//: 項目の両端がソース内の UTF-8 の文字[境界/きょうかい]であることを確認し、[指定/してい][範囲/はんい]の[文字列/もじれつ]を[複製/ふくせい]する。[範囲/はんい]の不一致と[確保/かくほ][失敗/しっぱい]に異なる[診断/しんだん]を[返/かえ]す。
+fn item_lexeme %fn str fn SelfhostSourceSpan Result str SelfhostDiagnostic \source\span:
+    if not (source_span_is_valid source span):
+        then:
+            Result::Err selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "the item range does not match the source text. Tokenize the current source again"
+        else match string_slice::str_slice_result source span.start span.end:
+            Result::Ok lexeme: Result::Ok lexeme
+            Result::Err _e:
+                let diag %SelfhostDiagnostic selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::OutOfMemory "not enough memory to copy the module item"
+                Result::Err selfhost_diag_with_primary_label diag selfhost_diag_label_new span "the parser could not copy this text"
+
+//: 構築済みの項目を構文木に[追加/ついか]する。[追加/ついか]に[失敗/しっぱい]した場合は `selfhost_module_ast_push` が構文木の[領域/りょういき]を[解放/かいほう]し、この[関数/かんすう]がメモリ不足を報告する。
+fn append_item %impure fn SelfhostModuleAst impure fn SelfhostModuleItem Result SelfhostModuleAst SelfhostDiagnostic \ast\item:
+    match selfhost_module_ast_push ast item:
+        Result::Ok next_ast: Result::Ok next_ast
+        Result::Err _e: Result::Err selfhost_parser_oom_diag
+
+//: [宣言/せんげん]の見出しと本体を分けて[解析/かいせき]し、見出しの[文字列/もじれつ]と両者の[範囲/はんい]を 1 項目として構文木に[記録/きろく]する。[文字列/もじれつ]を[取得/しゅとく]できなければ構文木を[解放/かいほう]する。
 fn selfhost_parser_declaration_item %impure fn str impure fn &Vec SelfhostToken impure fn i32 impure fn i32 impure fn SelfhostModuleAst impure fn SelfhostToken impure fn SelfhostModuleItemKind impure fn SelfhostModuleDeclarationKind Result SelfhostModuleAst SelfhostDiagnostic \source\tokens\n\idx\ast\token\item_kind\decl_kind:
     let header %SelfhostModuleDeclarationHeader selfhost_parser_declaration_header source tokens n idx token decl_kind
     let body %SelfhostModuleDeclarationBody selfhost_parser_declaration_body_range tokens n idx
-    let lexeme %str string_slice::str_slice source header.header_span.start header.header_span.end
-    let item %SelfhostModuleItem selfhost_module_item_new_with_declaration_and_body item_kind lexeme header body
-    match selfhost_module_ast_push ast item:
-        Result::Ok next_ast:
-            Result::Ok next_ast
-        Result::Err _e:
-            Result::Err selfhost_parser_oom_diag
+    match item_lexeme source header.header_span:
+        Result::Err diag:
+            selfhost_module_ast_free ast
+            Result::Err diag
+        Result::Ok lexeme:
+            let item %SelfhostModuleItem selfhost_module_item_new_with_declaration_and_body item_kind lexeme header body
+            append_item ast item
 
-//: selfhost_parser_push_item: token を module item として AST に[追加/ついか]する
+//: [宣言/せんげん]には見出しと本体の[範囲/はんい]を、指令などの項目にはトークンの[範囲/はんい]を使用する。項目の[文字列/もじれつ]を[取得/しゅとく]し、構文木に[追加/ついか]して[返/かえ]す。[失敗/しっぱい]時には構文木を消費して[診断/しんだん]を[返/かえ]す。
 pub fn selfhost_parser_push_item %impure fn str impure fn &Vec SelfhostToken impure fn i32 impure fn i32 impure fn SelfhostModuleAst impure fn SelfhostToken impure fn SelfhostModuleItemKind Result SelfhostModuleAst SelfhostDiagnostic \source\tokens\n\idx\ast\token\item_kind:
     match selfhost_module_item_kind_declaration item_kind:
         Option::Some decl_kind:
             selfhost_parser_declaration_item source tokens n idx ast token item_kind decl_kind
         Option::None:
-            let lexeme %str selfhost_token_lexeme source token
-            let item %SelfhostModuleItem selfhost_module_item_new item_kind token.span lexeme
-            match selfhost_module_ast_push ast item:
-                Result::Ok next_ast:
-                    Result::Ok next_ast
-                Result::Err _e:
-                    Result::Err selfhost_parser_oom_diag
+            match item_lexeme source token.span:
+                Result::Err diag:
+                    selfhost_module_ast_free ast
+                    Result::Err diag
+                Result::Ok lexeme:
+                    let item %SelfhostModuleItem selfhost_module_item_new item_kind token.span lexeme
+                    append_item ast item

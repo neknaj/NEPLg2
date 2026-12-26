@@ -67,6 +67,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -113,6 +114,39 @@ pub enum SelfhostResourceEdgeKind:
     StoreToPublic
     Return
     CallBoundaryUnsupported
+
+//: 辺の種類を比較する。始点と終点の一致は呼び出し側で判定する。
+impl Eq for SelfhostResourceEdgeKind:
+    fn eq %fn SelfhostResourceEdgeKind fn SelfhostResourceEdgeKind bool \a\b:
+        match a:
+            SelfhostResourceEdgeKind::Owns:
+                match b:
+                    SelfhostResourceEdgeKind::Owns: true
+                    _: false
+            SelfhostResourceEdgeKind::Field:
+                match b:
+                    SelfhostResourceEdgeKind::Field: true
+                    _: false
+            SelfhostResourceEdgeKind::BorrowView:
+                match b:
+                    SelfhostResourceEdgeKind::BorrowView: true
+                    _: false
+            SelfhostResourceEdgeKind::MoveTo:
+                match b:
+                    SelfhostResourceEdgeKind::MoveTo: true
+                    _: false
+            SelfhostResourceEdgeKind::StoreToPublic:
+                match b:
+                    SelfhostResourceEdgeKind::StoreToPublic: true
+                    _: false
+            SelfhostResourceEdgeKind::Return:
+                match b:
+                    SelfhostResourceEdgeKind::Return: true
+                    _: false
+            SelfhostResourceEdgeKind::CallBoundaryUnsupported:
+                match b:
+                    SelfhostResourceEdgeKind::CallBoundaryUnsupported: true
+                    _: false
 
 //: SelfhostDropResourceGraphBodyRecord: 1 Drop body の Resource graph header
 pub struct SelfhostDropResourceGraphBodyRecord:
@@ -375,34 +409,6 @@ pub fn selfhost_drop_resource_graph_edge_len %fn &SelfhostDropResourceGraphInput
     let edges %&Vec SelfhostDropResourceGraphEdgeRecord field::get_ref input "edges"
     v::len edges
 
-//: selfhost_drop_resource_graph_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_drop_resource_graph_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_drop_resource_graph_id_eq: graph id が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_id_eq %fn SelfhostDropResourceGraphId fn SelfhostDropResourceGraphId bool \a\b:
     eq a.index b.index
@@ -414,21 +420,21 @@ fn selfhost_resource_place_id_eq %fn SelfhostResourcePlaceId fn SelfhostResource
 //: selfhost_drop_resource_graph_body_key_eq: body record と body record の key が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_body_key_eq %fn SelfhostDropResourceGraphBodyRecord fn SelfhostDropResourceGraphBodyRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
             eq a.body_module_fingerprint b.body_module_fingerprint
             and:
                 eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root
                 and:
-                    selfhost_effect_kind_eq a.effect b.effect
+                    eq a.effect b.effect
                     and:
-                        selfhost_drop_resource_graph_escape_state_eq a.escape b.escape
+                        eq a.escape b.escape
                         selfhost_drop_resource_graph_id_eq a.graph_id b.graph_id
 
 //: selfhost_drop_resource_graph_place_body_key_eq: body record と place record の key が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_place_body_key_eq %fn SelfhostDropResourceGraphBodyRecord fn SelfhostDropResourceGraphPlaceRecord bool \body\place:
     and:
-        selfhost_type_id_eq body.type_id place.type_id
+        eq body.type_id place.type_id
         and:
             eq body.body_module_fingerprint place.body_module_fingerprint
             and:
@@ -438,7 +444,7 @@ fn selfhost_drop_resource_graph_place_body_key_eq %fn SelfhostDropResourceGraphB
 //: selfhost_drop_resource_graph_edge_body_key_eq: body record と edge record の key が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_edge_body_key_eq %fn SelfhostDropResourceGraphBodyRecord fn SelfhostDropResourceGraphEdgeRecord bool \body\edge:
     and:
-        selfhost_type_id_eq body.type_id edge.type_id
+        eq body.type_id edge.type_id
         and:
             eq body.body_module_fingerprint edge.body_module_fingerprint
             and:
@@ -448,7 +454,7 @@ fn selfhost_drop_resource_graph_edge_body_key_eq %fn SelfhostDropResourceGraphBo
 //: selfhost_drop_resource_graph_place_identity_eq: place identity が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_place_identity_eq %fn SelfhostDropResourceGraphPlaceRecord fn SelfhostDropResourceGraphPlaceRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
             eq a.body_module_fingerprint b.body_module_fingerprint
             and:
@@ -457,28 +463,10 @@ fn selfhost_drop_resource_graph_place_identity_eq %fn SelfhostDropResourceGraphP
                     selfhost_drop_resource_graph_id_eq a.graph_id b.graph_id
                     selfhost_resource_place_id_eq a.place_id b.place_id
 
-//: selfhost_drop_resource_graph_edge_kind_code: edge kind の比較用 code を[返/かえ]す
-fn selfhost_drop_resource_graph_edge_kind_code %fn SelfhostResourceEdgeKind i32 \kind:
-    match kind:
-        SelfhostResourceEdgeKind::Owns:
-            1
-        SelfhostResourceEdgeKind::Field:
-            2
-        SelfhostResourceEdgeKind::BorrowView:
-            3
-        SelfhostResourceEdgeKind::MoveTo:
-            4
-        SelfhostResourceEdgeKind::StoreToPublic:
-            5
-        SelfhostResourceEdgeKind::Return:
-            6
-        SelfhostResourceEdgeKind::CallBoundaryUnsupported:
-            7
-
 //: selfhost_drop_resource_graph_edge_identity_eq: edge identity が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_edge_identity_eq %fn SelfhostDropResourceGraphEdgeRecord fn SelfhostDropResourceGraphEdgeRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
             eq a.body_module_fingerprint b.body_module_fingerprint
             and:
@@ -489,7 +477,7 @@ fn selfhost_drop_resource_graph_edge_identity_eq %fn SelfhostDropResourceGraphEd
                         selfhost_resource_place_id_eq a.from_place b.from_place
                         and:
                             selfhost_resource_place_id_eq a.to_place b.to_place
-                            eq selfhost_drop_resource_graph_edge_kind_code a.kind selfhost_drop_resource_graph_edge_kind_code b.kind
+                            eq a.kind b.kind
 
 //: selfhost_drop_resource_graph_validate_body_result: body record の受理条件を[確認/かくにん]する
 fn selfhost_drop_resource_graph_validate_body_result %fn SelfhostDropResourceGraphBodyRecord Result unit SelfhostDropResourceGraphTraversalCollectorErrorKind \body:
@@ -504,7 +492,7 @@ fn selfhost_drop_resource_graph_validate_body_result %fn SelfhostDropResourceGra
                     Result::Err SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphIdInvalid body.graph_id.index
                 else:
                     if:
-                        selfhost_effect_kind_eq body.effect SelfhostEffectKind::InternalAlloc
+                        eq body.effect SelfhostEffectKind::InternalAlloc
                         then:
                             match body.escape:
                                 SelfhostEffectEscapeState::NotApplicable:
@@ -870,7 +858,7 @@ fn selfhost_drop_resource_graph_edge_has_body %fn &SelfhostDropResourceGraphInpu
 //: selfhost_drop_resource_graph_place_edge_key_eq: edge と place が同じ graph body に[属/ぞく]するか[返/かえ]す
 fn selfhost_drop_resource_graph_place_edge_key_eq %fn SelfhostDropResourceGraphEdgeRecord fn SelfhostDropResourceGraphPlaceRecord bool \edge\place:
     and:
-        selfhost_type_id_eq edge.type_id place.type_id
+        eq edge.type_id place.type_id
         and:
             eq edge.body_module_fingerprint place.body_module_fingerprint
             and:
@@ -1226,169 +1214,92 @@ pub fn selfhost_drop_resource_graph_traversal_collector_table_result %impure fn 
         Result::Err e:
             Result::Err e
 
-//: selfhost_drop_resource_graph_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_drop_resource_graph_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            1
-        StdErrorKind::OutOfMemory:
-            2
-        StdErrorKind::EmptyCollection:
-            3
-        StdErrorKind::IndexOutOfBounds:
-            4
-        StdErrorKind::KeyNotFound:
-            5
-        StdErrorKind::CapacityExceeded:
-            6
-        StdErrorKind::InvalidOperation:
-            7
-        StdErrorKind::InvalidUtf8:
-            8
-        StdErrorKind::ParseError:
-            9
-        StdErrorKind::IoError:
-            10
-        StdErrorKind::Other:
-            11
-
-//: selfhost_drop_resource_graph_effect_kind_code: effect kind を比較用 code へ[写/うつ]す
-fn selfhost_drop_resource_graph_effect_kind_code %fn SelfhostEffectKind i32 \kind:
-    match kind:
-        SelfhostEffectKind::Pure:
-            1
-        SelfhostEffectKind::InternalAlloc:
-            2
-        SelfhostEffectKind::PrivateState:
-            3
-        SelfhostEffectKind::PrivateCache:
-            4
-        SelfhostEffectKind::UnsafeMemory:
-            5
-        SelfhostEffectKind::ExternalIo:
-            6
-        SelfhostEffectKind::Nondet:
-            7
-
-//: selfhost_drop_resource_graph_escape_state_code: escape state を比較用 code へ[写/うつ]す
-fn selfhost_drop_resource_graph_escape_state_code %fn SelfhostEffectEscapeState i32 \state:
-    match state:
-        SelfhostEffectEscapeState::NotApplicable:
-            0
-        SelfhostEffectEscapeState::NoEscapeProven:
-            1
-        SelfhostEffectEscapeState::MayEscape:
-            2
-
-//: selfhost_drop_resource_graph_collector_error_kind_code: collector error variant を比較用 code へ[写/うつ]す
-pub fn selfhost_drop_resource_graph_collector_error_kind_code %fn SelfhostDropResourceGraphTraversalCollectorErrorKind i32 \kind:
-    match kind:
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed _error:
-            1
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed _error:
-            2
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed _error:
-            3
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyReadFailed _idx:
-            4
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlaceReadFailed _idx:
-            5
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgeReadFailed _idx:
-            6
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyDuplicate:
-            7
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyMissing _idx:
-            8
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlaceDuplicate:
-            9
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgeDuplicate:
-            10
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::BodyModuleFingerprintPlaceholder:
-            11
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphIdInvalid _idx:
-            12
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::PlaceIdInvalid _idx:
-            13
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::EdgeEndpointInvalid _idx:
-            14
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::EdgeEndpointMissing _idx:
-            15
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::EffectNotInternalAlloc _effect:
-            16
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::EscapeNotApplicable _escape:
-            17
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::OutputTraversalTableAllocFailed _error:
-            18
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::OutputTraversalTableRejected _materializer_error:
-            19
-
-//: selfhost_drop_resource_graph_collector_error_payload_code: collector error payload を比較用 code へ[写/うつ]す
-pub fn selfhost_drop_resource_graph_collector_error_payload_code %fn SelfhostDropResourceGraphTraversalCollectorErrorKind i32 \kind:
-    match kind:
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed error:
-            selfhost_drop_resource_graph_std_error_kind_code error
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed error:
-            selfhost_drop_resource_graph_std_error_kind_code error
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed error:
-            selfhost_drop_resource_graph_std_error_kind_code error
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyReadFailed idx:
-            idx
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlaceReadFailed idx:
-            idx
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgeReadFailed idx:
-            idx
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyDuplicate:
-            0
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyMissing idx:
-            idx
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlaceDuplicate:
-            0
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgeDuplicate:
-            0
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::BodyModuleFingerprintPlaceholder:
-            0
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphIdInvalid idx:
-            idx
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::PlaceIdInvalid idx:
-            idx
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::EdgeEndpointInvalid idx:
-            idx
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::EdgeEndpointMissing idx:
-            idx
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::EffectNotInternalAlloc effect:
-            selfhost_drop_resource_graph_effect_kind_code effect
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::EscapeNotApplicable escape:
-            selfhost_drop_resource_graph_escape_state_code escape
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::OutputTraversalTableAllocFailed error:
-            selfhost_drop_resource_graph_std_error_kind_code error
-        SelfhostDropResourceGraphTraversalCollectorErrorKind::OutputTraversalTableRejected materializer_error:
-            add:
-                mul selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_kind_code materializer_error 100000
-                selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_payload_code materializer_error
-
-//: selfhost_drop_resource_graph_collector_error_kind_eq: collector error が同じ分類と payload か[返/かえ]す
-pub fn selfhost_drop_resource_graph_collector_error_kind_eq %fn SelfhostDropResourceGraphTraversalCollectorErrorKind fn SelfhostDropResourceGraphTraversalCollectorErrorKind bool \a\b:
-    and:
-        eq selfhost_drop_resource_graph_collector_error_kind_code a selfhost_drop_resource_graph_collector_error_kind_code b
-        eq selfhost_drop_resource_graph_collector_error_payload_code a selfhost_drop_resource_graph_collector_error_payload_code b
-
-//: selfhost_drop_resource_graph_status_code: traversal status を比較用 code へ[写/うつ]す
-fn selfhost_drop_resource_graph_status_code %fn SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus i32 \status:
-    match status:
-        SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::AllTraversedPlacesPrivate:
-            1
-        SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::EscapingPlaceObserved:
-            2
-        SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::ResourceGraphMissing:
-            3
-        SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::TraversalUnsupported:
-            4
+//: エラーの種類と付随する値を比較する。添字は `i32` の全範囲で区別し、入れ子のエラーには対応する `Eq` の実装を適用する。
+impl Eq for SelfhostDropResourceGraphTraversalCollectorErrorKind:
+    fn eq %fn SelfhostDropResourceGraphTraversalCollectorErrorKind fn SelfhostDropResourceGraphTraversalCollectorErrorKind bool \a\b:
+        match a:
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyReadFailed left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyReadFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlaceReadFailed left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlaceReadFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgeReadFailed left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgeReadFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyDuplicate:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyDuplicate: true
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyMissing left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphBodyMissing right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlaceDuplicate:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphPlaceDuplicate: true
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgeDuplicate:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphEdgeDuplicate: true
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::BodyModuleFingerprintPlaceholder:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::BodyModuleFingerprintPlaceholder: true
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphIdInvalid left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::GraphIdInvalid right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::PlaceIdInvalid left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::PlaceIdInvalid right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::EdgeEndpointInvalid left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::EdgeEndpointInvalid right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::EdgeEndpointMissing left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::EdgeEndpointMissing right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::EffectNotInternalAlloc left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::EffectNotInternalAlloc right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::EscapeNotApplicable left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::EscapeNotApplicable right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::OutputTraversalTableAllocFailed left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::OutputTraversalTableAllocFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphTraversalCollectorErrorKind::OutputTraversalTableRejected left:
+                match b:
+                    SelfhostDropResourceGraphTraversalCollectorErrorKind::OutputTraversalTableRejected right: eq left right
+                    _: false
 
 //: selfhost_memo_trait_operation_drop_resource_traversal_collector_status_result_eq: traversal status result が期待値か[返/かえ]す
 pub fn selfhost_memo_trait_operation_drop_resource_traversal_collector_status_result_eq %fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphTraversalCollectorErrorKind fn SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus bool \result\expected:
     match result:
         Result::Ok actual:
-            eq selfhost_drop_resource_graph_status_code actual selfhost_drop_resource_graph_status_code expected
+            eq actual expected
         Result::Err _error:
             false
 
@@ -1406,7 +1317,7 @@ pub fn selfhost_memo_trait_operation_drop_resource_traversal_collector_error_res
         Result::Ok _len:
             false
         Result::Err error:
-            selfhost_drop_resource_graph_collector_error_kind_eq error expected
+            eq error expected
 
 //: selfhost_drop_resource_graph_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_drop_resource_graph_stage0_summary_new %fn Result i32 SelfhostDropResourceGraphTraversalCollectorErrorKind fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphTraversalCollectorErrorKind fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphTraversalCollectorErrorKind fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphTraversalCollectorErrorKind fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphTraversalCollectorErrorKind fn Result i32 SelfhostDropResourceGraphTraversalCollectorErrorKind fn Result i32 SelfhostDropResourceGraphTraversalCollectorErrorKind fn Result i32 SelfhostDropResourceGraphTraversalCollectorErrorKind SelfhostDropResourceGraphTraversalCollectorStage0Summary \collected_len\private_status\escape_status\missing_status\unsupported_status\duplicate_rejected\placeholder_rejected\endpoint_missing_rejected:

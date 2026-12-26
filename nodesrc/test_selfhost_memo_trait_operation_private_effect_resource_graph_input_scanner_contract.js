@@ -255,12 +255,12 @@ assertOrdered(
 assertOrdered(
     functionBlock(source, "selfhost_private_effect_resource_graph_walker_body_key_eq"),
     [
-        "selfhost_type_id_eq a.type_id b.type_id",
-        "selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation",
+        "eq a.type_id b.type_id",
+        "eq a.operation b.operation",
         "eq a.body_module_fingerprint b.body_module_fingerprint",
         "eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root",
-        "selfhost_effect_kind_eq a.effect b.effect",
-        "selfhost_private_effect_resource_graph_input_scanner_escape_state_eq a.escape b.escape",
+        "eq a.effect b.effect",
+        "eq a.escape b.escape",
         "selfhost_private_effect_resource_graph_input_scanner_graph_id_eq a.graph_id b.graph_id",
     ],
     "scanner body key must include operation and graph id",
@@ -268,8 +268,8 @@ assertOrdered(
 assertOrdered(
     functionBlock(source, "selfhost_private_effect_resource_graph_walker_place_body_key_eq"),
     [
-        "selfhost_type_id_eq body.type_id place.type_id",
-        "selfhost_memo_trait_operation_evidence_kind_eq body.operation place.operation",
+        "eq body.type_id place.type_id",
+        "eq body.operation place.operation",
         "eq body.body_module_fingerprint place.body_module_fingerprint",
         "eq selfhost_hir_expr_id_index body.body_root selfhost_hir_expr_id_index place.body_root",
         "selfhost_private_effect_resource_graph_input_scanner_graph_id_eq body.graph_id place.graph_id",
@@ -302,12 +302,12 @@ const traversalMatch = functionBlock(source, "selfhost_private_effect_resource_g
 assertOrdered(
     traversalMatch,
     [
-        "selfhost_type_id_eq record.type_id body.type_id",
-        "selfhost_memo_trait_operation_evidence_kind_eq record.operation body.operation",
+        "eq record.type_id body.type_id",
+        "eq record.operation body.operation",
         "eq record.body_module_fingerprint body.body_module_fingerprint",
         "eq selfhost_hir_expr_id_index record.body_root selfhost_hir_expr_id_index body.body_root",
-        "selfhost_effect_kind_eq record.effect body.effect",
-        "selfhost_private_effect_resource_graph_input_scanner_escape_state_eq record.escape body.escape",
+        "eq record.effect body.effect",
+        "eq record.escape body.escape",
     ],
     "scanner status lookup must use materializer identity including operation/body/effect/escape",
 );

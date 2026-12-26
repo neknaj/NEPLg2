@@ -326,9 +326,14 @@ pub fn selfhost_type_substitution_result_into_output %impure fn SelfhostTypeSubs
     selfhost_type_substitution_step_table_free field::get result "step_table"
     SelfhostTypeSubstitutionOutput (field::get result "arena") output_type_id
 
-//: selfhost_type_substitution_output_free: substitution output ownerを閉じる
+//: [置換/ちかん][結果/けっか]からアリーナの[所有権/しょゆうけん]を O(1) で[取/と]り[出/だ]す。
+//: [置換/ちかん][後/ご]の[型/かた] ID は `output.output_type_id` から[先/さき]に[取得/しゅとく]する。
+pub fn into_arena %impure fn SelfhostTypeSubstitutionOutput SelfhostTypeArena \output:
+    output.arena
+
+//: [置換/ちかん][結果/けっか]が[所有/しょゆう]するアリーナを[解放/かいほう]する。
 pub fn selfhost_type_substitution_output_free %impure fn SelfhostTypeSubstitutionOutput unit \output:
-    selfhost_type_arena_free field::get output "arena"
+    selfhost_type_arena_free into_arena output
 
 //: selfhost_type_substitution_mix2: substitution hash 用に 2 値を[混/ま]ぜる
 fn selfhost_type_substitution_mix2 %fn i32 fn i32 i32 \a\b:
@@ -631,7 +636,7 @@ fn selfhost_type_substitution_binding_table_find_loop %fn &SelfhostTypeSubstitut
             match v::get records idx:
                 Option::Some record:
                     if:
-                        selfhost_type_parameter_binding_eq record.binding binding
+                        same_binding record.binding binding
                         then:
                             match found:
                                 Option::Some _existing:
@@ -671,7 +676,7 @@ fn selfhost_type_substitution_binding_table_duplicate_probe %fn &SelfhostTypeSub
             match v::get records idx:
                 Option::Some record:
                     if:
-                        selfhost_type_parameter_binding_eq record.binding binding
+                        same_binding record.binding binding
                         then:
                             Result::Err SelfhostTypeSubstitutionErrorKind::DuplicateBinding binding
                         else:

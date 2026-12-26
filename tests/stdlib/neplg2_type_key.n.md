@@ -457,6 +457,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/math" as *
 #import "core/option" as *
@@ -476,7 +477,7 @@ fn main %impure fn void i32 \void:
             Result::Err error:
                 match error.kind:
                     SelfhostCanonicalTypeKeyProjectErrorKind::InferenceVariableUnresolved:
-                        selfhost_type_id_eq variable error.type_id
+                        eq variable error.type_id
                     _: false
     let integers unwrap_ok selfhost_type_arena_add_primitive variables SelfhostPrimitiveTypeKind::I32
     let number selfhost_type_arena_alloc_type_id &integers
@@ -508,4 +509,30 @@ fn main %impure fn void i32 \void:
     let checks5 checks_push checks4 check missing
     selfhost_canonical_type_key_arena_free keys
     checks_exit_code checks_print_report checks5
+```
+
+## 型キーへの変換に失敗した理由と対象の型を比較する
+
+型レコードの欠落と未解決の推論変数を区別する。同じエラーでも、原因となった型 ID が異なる場合は不一致とする。
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target core
+#indent 4
+
+#import "core/math" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/ty/ty/id" as *
+#import "neplg2/core/ty/ty/key" as *
+
+fn main %fn void i32 \void:
+    let missing SelfhostCanonicalTypeKeyProjectErrorKind::MissingTypeRecord
+    let unresolved SelfhostCanonicalTypeKeyProjectErrorKind::InferenceVariableUnresolved
+    let a SelfhostCanonicalTypeKeyProjectError missing selfhost_type_id_new 5
+    let b SelfhostCanonicalTypeKeyProjectError missing selfhost_type_id_new 5
+    let c SelfhostCanonicalTypeKeyProjectError unresolved selfhost_type_id_new 5
+    let d SelfhostCanonicalTypeKeyProjectError missing selfhost_type_id_new 6
+    if and eq a b not or eq a c eq a d 0 1
 ```

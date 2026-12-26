@@ -58,6 +58,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -110,6 +111,7 @@ pub enum SelfhostMemoTraitNeplProofPayloadReaderErrorKind:
     MaterializedKeyIdPushInvalid %StdErrorKind
     TrailingBytes
 
+//: 証明に含まれる[型/かた]のキーを一件復元した時点で、キーの表と登録順の ID 列を所有する。`next_byte_offset` は次の[入力/にゅうりょく]を読み出すバイト[位置/いち]を表す。
 struct SelfhostMemoTraitNeplProofPayloadReaderStep:
     materialized_key_arena %SelfhostCanonicalTypeKeyArena
     materialized_key_ids %Vec SelfhostCanonicalTypeKeyId
@@ -452,36 +454,6 @@ pub fn selfhost_memo_trait_neplproof_payload_reader_unit_result_is_ok %fn Result
         Result::Err _kind:
             false
 
-//: selfhost_memo_trait_neplproof_payload_reader_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_neplproof_payload_reader_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_neplproof_payload_reader_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_neplproof_payload_reader_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_neplproof_payload_reader_std_error_kind_code a selfhost_memo_trait_neplproof_payload_reader_std_error_kind_code b
-
 //: selfhost_memo_trait_neplproof_payload_reader_error_kind_code: payload reader error の一次分類 code を[返/かえ]す
 fn selfhost_memo_trait_neplproof_payload_reader_error_kind_code %fn SelfhostMemoTraitNeplProofPayloadReaderErrorKind i32 \kind:
     match kind:
@@ -535,13 +507,13 @@ pub fn selfhost_memo_trait_neplproof_payload_reader_error_kind_eq %fn SelfhostMe
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::RecordPrefixAllocInvalid a_kind:
                     match b:
                         SelfhostMemoTraitNeplProofPayloadReaderErrorKind::RecordPrefixAllocInvalid b_kind:
-                            selfhost_memo_trait_neplproof_payload_reader_std_error_kind_eq a_kind b_kind
+                            eq a_kind b_kind
                         _:
                             false
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::RecordPrefixPushInvalid a_kind:
                     match b:
                         SelfhostMemoTraitNeplProofPayloadReaderErrorKind::RecordPrefixPushInvalid b_kind:
-                            selfhost_memo_trait_neplproof_payload_reader_std_error_kind_eq a_kind b_kind
+                            eq a_kind b_kind
                         _:
                             false
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::RecordDecodeInvalid a_kind:
@@ -559,13 +531,13 @@ pub fn selfhost_memo_trait_neplproof_payload_reader_error_kind_eq %fn SelfhostMe
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadBytesAllocInvalid a_kind:
                     match b:
                         SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadBytesAllocInvalid b_kind:
-                            selfhost_memo_trait_neplproof_payload_reader_std_error_kind_eq a_kind b_kind
+                            eq a_kind b_kind
                         _:
                             false
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadBytesPushInvalid a_kind:
                     match b:
                         SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadBytesPushInvalid b_kind:
-                            selfhost_memo_trait_neplproof_payload_reader_std_error_kind_eq a_kind b_kind
+                            eq a_kind b_kind
                         _:
                             false
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadDecodeInvalid a_kind:
@@ -577,7 +549,7 @@ pub fn selfhost_memo_trait_neplproof_payload_reader_error_kind_eq %fn SelfhostMe
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::MaterializedArenaAllocInvalid a_kind:
                     match b:
                         SelfhostMemoTraitNeplProofPayloadReaderErrorKind::MaterializedArenaAllocInvalid b_kind:
-                            selfhost_memo_trait_neplproof_payload_reader_std_error_kind_eq a_kind b_kind
+                            eq a_kind b_kind
                         _:
                             false
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::MaterializedKeyCopyInvalid a_kind:
@@ -589,13 +561,13 @@ pub fn selfhost_memo_trait_neplproof_payload_reader_error_kind_eq %fn SelfhostMe
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::MaterializedKeyIdAllocInvalid a_kind:
                     match b:
                         SelfhostMemoTraitNeplProofPayloadReaderErrorKind::MaterializedKeyIdAllocInvalid b_kind:
-                            selfhost_memo_trait_neplproof_payload_reader_std_error_kind_eq a_kind b_kind
+                            eq a_kind b_kind
                         _:
                             false
                 SelfhostMemoTraitNeplProofPayloadReaderErrorKind::MaterializedKeyIdPushInvalid a_kind:
                     match b:
                         SelfhostMemoTraitNeplProofPayloadReaderErrorKind::MaterializedKeyIdPushInvalid b_kind:
-                            selfhost_memo_trait_neplproof_payload_reader_std_error_kind_eq a_kind b_kind
+                            eq a_kind b_kind
                         _:
                             false
                 _:

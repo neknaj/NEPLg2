@@ -14,6 +14,7 @@
 //:         false: 1
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/result" as *
@@ -40,6 +41,7 @@
 #import "neplg2/core/ty/ty/id" as *
 #import "neplg2/core/ty/ty/kind/model" as *
 
+//: VFS の `source` を[解析/かいせき]し、[対象/たいしょう]式の根とバリアントが同じ[型/かた]を保持することを確認する。`expect_mismatch` の場合は `ExpectedTypeMismatch` を要求する。
 fn selfhost_check_expr_stage1_fixture_match_actual_source %impure fn str impure fn bool bool \source\expect_mismatch:
     let span %SelfhostSourceSpan source_span_empty_unchecked 0 0
     let constructors0 %SelfhostTypeConstructorTable unwrap_ok selfhost_type_constructor_table_new
@@ -83,8 +85,8 @@ fn selfhost_check_expr_stage1_fixture_match_actual_source %impure fn str impure 
         Result::Ok context:
             let root_type %SelfhostTypeId selfhost_match_checked_actual_member_context_root_type &context
             let member %SelfhostCheckedEnumMember selfhost_match_checked_actual_member_context_member &context
-            let root_preserved %bool selfhost_type_id_eq root_type applied_type
-            let member_preserved %bool selfhost_type_id_eq member.scrutinee_type applied_type
+            let root_preserved %bool eq root_type applied_type
+            let member_preserved %bool eq member.scrutinee_type applied_type
             let preserved %bool and root_preserved member_preserved
             selfhost_match_checked_actual_member_context_free context
             and preserved not expect_mismatch
@@ -133,11 +135,13 @@ pub fn selfhost_check_expr_stage1_fixture_match_actual_ascription %impure fn voi
     let rejected %bool selfhost_check_expr_stage1_fixture_match_actual_source "pub #import \"Child\" as child\nfn choose %fn void i32 \\void:\n    match %Choice bool make:\n        child::Choice::First:\n            0\n        child::Choice::Last:\n            1\n" true
     and accepted rejected
 
+//: パイプの右辺の[候補/こうほ]を[検査/けんさ]するためのスコープ、[関数/かんすう]の[型/かた]情報と[候補/こうほ]列を所有する。[候補/こうほ]列は常に 1 件とし、スコープに登録する[定義/ていぎ]の数を変える。
 struct SelfhostMatchActualFixtureCallableContext:
     scope %SelfhostNameScope
     signatures %SelfhostCallableSignatureTable
     candidates %Vec SelfhostCallableCandidate
 
+//: [関数/かんすう] `make` をスコープと[型/かた]情報の表に登録する。`duplicate` の場合は同じ[型/かた]の別の[定義/ていぎ]を[追加/ついか]し、[候補/こうほ]列が 1 件でも[名前/なまえ]の[解決/かいけつ]が曖昧となる[条件/じょうけん]を作る。
 fn selfhost_match_actual_fixture_callable_context %impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn bool SelfhostMatchActualFixtureCallableContext \function_type\span\duplicate:
     let scope0 %SelfhostNameScope unwrap_ok selfhost_name_scope_new
     let first_binding %SelfhostNameBinding selfhost_name_binding_pending "make" SelfhostDefKind::Function span
@@ -163,6 +167,7 @@ fn selfhost_match_actual_fixture_callable_context %impure fn SelfhostTypeId impu
         else:
             SelfhostMatchActualFixtureCallableContext scope1 signatures1 candidates1
 
+//: `match 1 |> make` の[対象/たいしょう]式を[検査/けんさ]する。[定義/ていぎ]が 1 件なら[型/かた]が一致し、2 件なら `PipeTargetAmbiguous` となることを確認する。
 fn selfhost_check_expr_stage1_fixture_match_actual_pipe_source %impure fn bool bool \duplicate:
     let span %SelfhostSourceSpan source_span_empty_unchecked 0 0
     let constructors0 %SelfhostTypeConstructorTable unwrap_ok selfhost_type_constructor_table_new
@@ -199,7 +204,7 @@ fn selfhost_check_expr_stage1_fixture_match_actual_pipe_source %impure fn bool b
         Result::Ok context:
             let root_type %SelfhostTypeId selfhost_match_checked_actual_member_context_root_type &context
             let member %SelfhostCheckedEnumMember selfhost_match_checked_actual_member_context_member &context
-            let preserved %bool and selfhost_type_id_eq root_type applied_type selfhost_type_id_eq member.scrutinee_type applied_type
+            let preserved %bool and eq root_type applied_type eq member.scrutinee_type applied_type
             selfhost_match_checked_actual_member_context_free context
             and preserved not duplicate
         Result::Err error:
@@ -243,10 +248,9 @@ pub fn selfhost_check_expr_stage1_fixture_match_actual_pipe %impure fn void bool
     let ambiguous %bool selfhost_check_expr_stage1_fixture_match_actual_pipe_source true
     and accepted ambiguous
 
-//: selfhost_check_expr_stage1_fixture_match_actual_arm_retry: 非generic arm expectedによる一度だけの再検査を実行する
-//:
-//: [目的/もくてき]: `make : Choice`と`make : Other`の同名候補を用意し、期待型無し初回が`OverloadAmbiguous`、`child::Choice::First`由来expected付き再検査がChoice root/member成功になることを同じactual connectorで確認します。
-//: [authority boundary]: constructor headerはChildのexact file/name spanを持ち、qualified importとpublic export originへ再結合されます。synthetic empty spanではretryを許可しません。
+//: `mode` で[指定/してい]した例を[検査/けんさ]する。再[検査/けんさ]前は[期待型/きたいがた]を省略した `make` の[候補/こうほ]が一意に定まらないことを確認する。
+//: 0 と 1 は列挙[型/かた]と[型/かた][引数/ひきすう]を伴う列挙[型/かた]で再[検査/けんさ]が[成功/せいこう]する。2〜5 は[期待型/きたいがた]の欠落、[候補/こうほ]なし、[候補/こうほ]の重複、束縛する[値/あたい]の欠落を区別する。
+//: 6〜8 は同じ長さの別の[識別子/しきべつし]、複数の式、[数値/すうち]リテラルの各本文を[名前/なまえ][解決/かいけつ]の[対象/たいしょう]から除外する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -285,7 +289,8 @@ pub fn selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case %impure fn
     let generic_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named arena3 generic_id generic_args
     let generic_type %SelfhostTypeId selfhost_type_arena_alloc_type_id &generic_alloc
     let arena4 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena generic_alloc
-    let first_result_type %SelfhostTypeId if or eq mode 1 eq mode 4 generic_type choice_type
+    let bound_case %bool or eq mode 1 and ge mode 6 le mode 8
+    let first_result_type %SelfhostTypeId if or bound_case eq mode 4 generic_type choice_type
     let choice_params %Vec SelfhostTypeId unwrap_ok v::new
     let choice_fn_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_function arena4 choice_params first_result_type
     let choice_fn %SelfhostTypeId selfhost_type_arena_alloc_type_id &choice_fn_alloc
@@ -314,13 +319,21 @@ pub fn selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case %impure fn
         eq mode 0
         then: "#import \"Child\" as child\nfn choose %fn void i32 \\void:\n    match make:\n        child::Choice::First:\n            0\n"
         else if:
-            eq mode 5
-            then: "#import \"Child\" as child\nfn missing_payload %fn void i32 \\void:\n    match make:\n        child::Other::Only value:\n            0\n"
-            else:
-                if:
-                    or eq mode 1 ge mode 3
-                    then: "#import \"Child\" as child\nfn generic_first %fn void i32 \\void:\n    match make:\n        child::Generic::Item value:\n            value\n        child::Other::Only:\n            1\n"
-                    else: "#import \"Child\" as child\nfn nondirect_first %fn void i32 \\void:\n    match make:\n        Choice::First:\n            0\n        child::Other::Only:\n            1\n"
+            eq mode 2
+            then: "#import \"Child\" as child\nfn nondirect_first %fn void i32 \\void:\n    match make:\n        Choice::First:\n            0\n        child::Other::Only:\n            1\n"
+            else if:
+                eq mode 5
+                then: "#import \"Child\" as child\nfn missing_payload %fn void i32 \\void:\n    match make:\n        child::Other::Only value:\n            0\n"
+                else if:
+                    eq mode 6
+                    then: "#import \"Child\" as child\nfn generic_first %fn void i32 \\void:\n    match make:\n        child::Generic::Item value:\n            valuf\n        child::Other::Only:\n            1\n"
+                    else if:
+                        eq mode 7
+                        then: "#import \"Child\" as child\nfn generic_first %fn void i32 \\void:\n    match make:\n        child::Generic::Item value:\n            value\n            value\n        child::Other::Only:\n            1\n"
+                        else if:
+                            eq mode 8
+                            then: "#import \"Child\" as child\nfn generic_first %fn void i32 \\void:\n    match make:\n        child::Generic::Item value:\n            0\n        child::Other::Only:\n            1\n"
+                            else: "#import \"Child\" as child\nfn generic_first %fn void i32 \\void:\n    match make:\n        child::Generic::Item value:\n            value\n        child::Other::Only:\n            1\n"
     let vfs0 %SelfhostVirtualFileSystem unwrap_ok selfhost_vfs_new
     let vfs1 %SelfhostVirtualFileSystem unwrap_ok selfhost_vfs_add vfs0 "Child" child_source
     let vfs %SelfhostVirtualFileSystem unwrap_ok selfhost_vfs_add vfs1 "Root" root_source
@@ -350,7 +363,7 @@ pub fn selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case %impure fn
     let ok %bool match checked:
         Result::Err error:
             if:
-                or eq mode 0 eq mode 1
+                or eq mode 0 bound_case
                 then: false
                 else if:
                     eq mode 5
@@ -369,28 +382,35 @@ pub fn selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case %impure fn
                                     _: false
                             _: false
         Result::Ok context:
-            let expected_root %SelfhostTypeId if eq mode 1 generic_type choice_type
-            let root_ok %bool selfhost_type_id_eq selfhost_match_checked_actual_member_context_root_type &context expected_root
+            let expected_root %SelfhostTypeId if bound_case generic_type choice_type
+            let root_ok %bool eq selfhost_match_checked_actual_member_context_root_type &context expected_root
             let member %SelfhostCheckedEnumMember selfhost_match_checked_actual_member_context_member &context
-            let member_ok %bool selfhost_type_id_eq member.scrutinee_type expected_root
+            let member_ok %bool eq member.scrutinee_type expected_root
             let bind_ok %bool match selfhost_match_checked_actual_member_context_payload_binding &context:
                 SelfhostCheckedMatchPayloadBinding::Absent: eq mode 0
                 SelfhostCheckedMatchPayloadBinding::Bound bind:
-                    if eq mode 1:
-                        then match bind.mode:
-                            SelfhostCheckedMatchBindMode::Owned: and selfhost_type_id_eq bind.type_id i32_type selfhost_checked_match_payload_bind_name_eq bind "value"
+                    if bound_case:
+                        then match *field::get_ref bind "mode":
+                            SelfhostCheckedMatchBindMode::Owned:
+                                let type_ok %bool eq *field::get_ref bind "type_id" i32_type
+                                let name_ok %bool selfhost_checked_match_payload_bind_name_eq bind "value"
+                                let same_length %bool selfhost_checked_match_payload_bind_name_eq bind "valuf"
+                                let prefix %bool selfhost_checked_match_payload_bind_name_eq bind "valu"
+                                and and type_ok name_ok not or same_length prefix
                         else: false
-            let body_lookup_ok %bool if:
-                eq mode 1
-                then match selfhost_checked_match_owned_arm_lookup_result &context &scope &value_types:
-                    Result::Err _e: false
-                    Result::Ok lookup:
-                        let resolved %bool selfhost_checked_match_owned_arm_lookup_resolves &lookup
-                        selfhost_checked_match_owned_arm_lookup_free lookup
-                        resolved
-                else: true
+            let body_lookup_ok %bool match selfhost_checked_match_owned_arm_lookup_result &context &scope &value_types:
+                Result::Err e:
+                    match e:
+                        SelfhostCheckedMatchOwnedArmLookupError::BindingAbsent: eq mode 0
+                        SelfhostCheckedMatchOwnedArmLookupError::BodyNameMismatch: eq mode 6
+                        SelfhostCheckedMatchOwnedArmLookupError::BodyUnsupported: or eq mode 7 eq mode 8
+                        _: false
+                Result::Ok lookup:
+                    let resolved %bool selfhost_checked_match_owned_arm_lookup_resolves &lookup
+                    selfhost_checked_match_owned_arm_lookup_free lookup
+                    and eq mode 1 resolved
             selfhost_match_checked_actual_member_context_free context
-            and and and or eq mode 0 eq mode 1 root_ok member_ok bind_ok body_lookup_ok
+            and and or eq mode 0 bound_case and root_ok member_ok and bind_ok body_lookup_ok
     v::free candidates
     selfhost_value_type_evidence_table_free value_types
     selfhost_callable_signature_table_free signatures
@@ -400,6 +420,7 @@ pub fn selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case %impure fn
     selfhost_vfs_free vfs
     and first_ambiguous ok
 
+//: [先頭/せんとう]の分岐から得た[期待型/きたいがた]による再[検査/けんさ]と局所名の[解決/かいけつ]を 9 例で確認する。[成功/せいこう]例では[型/かた]と[定義/ていぎ]を[照合/しょうごう]し、[失敗/しっぱい]例では[診断/しんだん]の種類まで[比較/ひかく]する。
 pub fn selfhost_check_expr_stage1_fixture_match_actual_arm_retry %impure fn void bool \void:
     let positive %bool selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case 0
     let generic_retry %bool selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case 1
@@ -407,4 +428,10 @@ pub fn selfhost_check_expr_stage1_fixture_match_actual_arm_retry %impure fn void
     let no_candidate %bool selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case 3
     let two_candidates %bool selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case 4
     let payload_missing %bool selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case 5
-    and and and and and positive generic_retry nondirect_first_stays_ambiguous no_candidate two_candidates payload_missing
+    let name_mismatch %bool selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case 6
+    let multiple_lines %bool selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case 7
+    let literal_body %bool selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case 8
+    let inferred %bool and positive generic_retry
+    let rejected %bool and and nondirect_first_stays_ambiguous no_candidate and two_candidates payload_missing
+    let body_errors %bool and name_mismatch and multiple_lines literal_body
+    and inferred and rejected body_errors

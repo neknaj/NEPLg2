@@ -69,6 +69,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -90,6 +91,27 @@ pub enum SelfhostMemoTraitOperationDropNoEscapeProofStatus:
     Refuted
     Missing
     Unknown
+
+//: 証明の判定結果を比較する。証明の欠落と判定不能を区別する。
+impl Eq for SelfhostMemoTraitOperationDropNoEscapeProofStatus:
+    fn eq %fn SelfhostMemoTraitOperationDropNoEscapeProofStatus fn SelfhostMemoTraitOperationDropNoEscapeProofStatus bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationDropNoEscapeProofStatus::Proven:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeProofStatus::Proven: true
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeProofStatus::Refuted:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeProofStatus::Refuted: true
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeProofStatus::Missing:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeProofStatus::Missing: true
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeProofStatus::Unknown:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeProofStatus::Unknown: true
+                    _: false
 
 //: SelfhostMemoTraitOperationDropNoEscapeProofKey: no-escape proof を Drop body fact に[結/むす]び[付/つ]ける key
 //:
@@ -277,89 +299,17 @@ pub fn selfhost_memo_trait_operation_drop_no_escape_proof_table_push %impure fn 
                     v::free v::vec_push_error_vec e
                     Result::Err SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordPushFailed error
 
-//: selfhost_memo_trait_operation_drop_no_escape_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_drop_no_escape_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
-//: selfhost_memo_trait_operation_drop_no_escape_proof_status_eq: proof status が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_drop_no_escape_proof_status_eq %fn SelfhostMemoTraitOperationDropNoEscapeProofStatus fn SelfhostMemoTraitOperationDropNoEscapeProofStatus bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationDropNoEscapeProofStatus::Proven:
-            match b:
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Proven:
-                    true
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Refuted:
-                    false
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Missing:
-                    false
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Unknown:
-                    false
-        SelfhostMemoTraitOperationDropNoEscapeProofStatus::Refuted:
-            match b:
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Proven:
-                    false
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Refuted:
-                    true
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Missing:
-                    false
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Unknown:
-                    false
-        SelfhostMemoTraitOperationDropNoEscapeProofStatus::Missing:
-            match b:
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Proven:
-                    false
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Refuted:
-                    false
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Missing:
-                    true
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Unknown:
-                    false
-        SelfhostMemoTraitOperationDropNoEscapeProofStatus::Unknown:
-            match b:
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Proven:
-                    false
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Refuted:
-                    false
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Missing:
-                    false
-                SelfhostMemoTraitOperationDropNoEscapeProofStatus::Unknown:
-                    true
-
 //: selfhost_memo_trait_operation_drop_no_escape_proof_key_eq: proof key が同じ Drop body fact を指すか[返/かえ]す
 fn selfhost_memo_trait_operation_drop_no_escape_proof_key_eq %fn SelfhostMemoTraitOperationDropNoEscapeProofKey fn SelfhostMemoTraitOperationDropNoEscapeProofKey bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
             eq a.body_module_fingerprint b.body_module_fingerprint
             and:
                 eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root
                 and:
-                    selfhost_effect_kind_eq a.effect b.effect
-                    selfhost_memo_trait_operation_drop_no_escape_escape_state_eq a.escape b.escape
+                    eq a.effect b.effect
+                    eq a.escape b.escape
 
 //: selfhost_memo_trait_operation_drop_no_escape_fact_key: Drop impl fact から proof key を[作/つく]る
 fn selfhost_memo_trait_operation_drop_no_escape_fact_key %fn SelfhostMemoTraitOperationDropImplFact SelfhostMemoTraitOperationDropNoEscapeProofKey \fact:
@@ -493,104 +443,50 @@ pub fn selfhost_memo_trait_operation_drop_no_escape_gate_table_result %impure fn
         Result::Err e:
             Result::Err SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::OutputTableAllocFailed e
 
-//: selfhost_memo_trait_operation_drop_no_escape_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_drop_no_escape_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_drop_no_escape_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_drop_no_escape_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_drop_no_escape_std_error_kind_code a selfhost_memo_trait_operation_drop_no_escape_std_error_kind_code b
-
-//: selfhost_memo_trait_operation_drop_no_escape_gate_error_kind_code: gate error の variant を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - この code は doctest / source policy 用の比較補助であり、diagnostic code や永続 artifact key ではありません。
-//: - variant ごとに固定値を返し、payload は `selfhost_memo_trait_operation_drop_no_escape_gate_error_payload_code` で別に比較します。
-pub fn selfhost_memo_trait_operation_drop_no_escape_gate_error_kind_code %fn SelfhostMemoTraitOperationDropNoEscapeGateErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordPushFailed _error:
-            1
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-            2
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::OutputTableAllocFailed _error:
-            3
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::SourceRecordReadFailed _idx:
-            4
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordReadFailed _idx:
-            5
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofDuplicate:
-            6
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-            7
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::OutputTableRejected _table_error:
-            8
-
-//: selfhost_memo_trait_operation_drop_no_escape_gate_error_payload_code: gate error payload を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - payload を持つ variant は payload 由来の code を返します。
-//: - `OutputTableRejected` は Drop impl resolver の error を内包するため、内側の variant code と payload code を合わせて比較します。
-//: - payload を持たない variant は 0 を返します。
-pub fn selfhost_memo_trait_operation_drop_no_escape_gate_error_payload_code %fn SelfhostMemoTraitOperationDropNoEscapeGateErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordPushFailed error:
-            selfhost_memo_trait_operation_drop_no_escape_std_error_kind_code error
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-            0
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::OutputTableAllocFailed error:
-            selfhost_memo_trait_operation_drop_no_escape_std_error_kind_code error
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::SourceRecordReadFailed idx:
-            idx
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordReadFailed idx:
-            idx
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofDuplicate:
-            0
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-            0
-        SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::OutputTableRejected table_error:
-            add:
-                mul selfhost_memo_trait_operation_drop_impl_resolver_error_kind_code table_error 100000
-                selfhost_memo_trait_operation_drop_impl_resolver_error_payload_code table_error
-
-//: selfhost_memo_trait_operation_drop_no_escape_gate_error_kind_eq: gate error が同じ分類と payload か[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - payload を持つ error は payload code まで比較します。
-//: - variant 数の二乗になる nested match を避け、selfhost compile の探索範囲を増やさないようにします。
-pub fn selfhost_memo_trait_operation_drop_no_escape_gate_error_kind_eq %fn SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn SelfhostMemoTraitOperationDropNoEscapeGateErrorKind bool \a\b:
-    and:
-        eq selfhost_memo_trait_operation_drop_no_escape_gate_error_kind_code a selfhost_memo_trait_operation_drop_no_escape_gate_error_kind_code b
-        eq selfhost_memo_trait_operation_drop_no_escape_gate_error_payload_code a selfhost_memo_trait_operation_drop_no_escape_gate_error_payload_code b
+//: エラーの種類と付随する値を比較する。添字は `i32` の全範囲で区別し、入れ子のエラーには対応する `Eq` の実装を適用する。
+impl Eq for SelfhostMemoTraitOperationDropNoEscapeGateErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn SelfhostMemoTraitOperationDropNoEscapeGateErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordPushFailed left:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordPushFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder: true
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::OutputTableAllocFailed left:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::OutputTableAllocFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::SourceRecordReadFailed left:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::SourceRecordReadFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordReadFailed left:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofRecordReadFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofDuplicate:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::ProofDuplicate: true
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape: true
+                    _: false
+            SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::OutputTableRejected left:
+                match b:
+                    SelfhostMemoTraitOperationDropNoEscapeGateErrorKind::OutputTableRejected right: eq left right
+                    _: false
 
 //: selfhost_memo_trait_operation_drop_no_escape_gate_check_effect_eq: Drop check result の effect / escape が期待通りか[返/かえ]す
 pub fn selfhost_memo_trait_operation_drop_no_escape_gate_check_effect_eq %fn Result SelfhostMemoTraitOperationDropCheck SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn SelfhostEffectKind fn SelfhostEffectEscapeState bool \result\expected_effect\expected_escape:
     match result:
         Result::Ok check:
             and:
-                selfhost_effect_kind_eq check.effect expected_effect
-                selfhost_memo_trait_operation_drop_no_escape_escape_state_eq check.escape expected_escape
+                eq check.effect expected_effect
+                eq check.escape expected_escape
         Result::Err _e:
             false
 
@@ -600,7 +496,7 @@ pub fn selfhost_memo_trait_operation_drop_no_escape_gate_error_result_eq %fn Res
         Result::Ok _check:
             false
         Result::Err error:
-            selfhost_memo_trait_operation_drop_no_escape_gate_error_kind_eq error expected
+            eq error expected
 
 //: selfhost_memo_trait_operation_drop_no_escape_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_memo_trait_operation_drop_no_escape_stage0_summary_new %fn Result SelfhostMemoTraitOperationDropCheck SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationDropCheck SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationDropCheck SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationDropCheck SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationDropCheck SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationDropCheck SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationDropCheck SelfhostMemoTraitOperationDropNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationDropCheck SelfhostMemoTraitOperationDropNoEscapeGateErrorKind SelfhostMemoTraitOperationDropNoEscapeGateStage0Summary \proven_check\missing_check\mismatched_root_check\mismatched_module_check\refuted_check\pure_check\duplicate_rejected\preproven_rejected:

@@ -234,7 +234,7 @@ assertOrdered(
     functionBlock(source, "selfhost_memo_trait_operation_method_body_fact_table_inputs_error_kind_eq"),
     [
         "InputPushFailed a_push:",
-        "selfhost_memo_trait_operation_method_body_fact_table_inputs_std_error_kind_eq a_push b_push",
+        "eq a_push b_push",
         "InputReadFailed a_index:",
         "eq a_index b_index",
         "BuilderRejected a_rejected:",

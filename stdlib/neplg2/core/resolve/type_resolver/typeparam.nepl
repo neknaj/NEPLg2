@@ -14,7 +14,7 @@
 //:
 //: [現状/げんじょう]:
 //: - environment は `Vec` で保持し、lookup は後ろから前への線形探索です。
-//: - constructor table との衝突判定は、この facade ではなく reducer 境界で行います。
+//: - reducer 境界では `.T` を型パラメータ、`T` を型構築子として個別に解決する。
 //:
 //: [計算量/けいさんりょう]:
 //: - 追加は重複検査を含めて `O(n)`、lookup も `O(n)` です。`n` は 1 つの generic binder list に含まれる type parameter 数です。

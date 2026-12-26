@@ -1,18 +1,14 @@
 #indent 4
 
 //: # check/expr/expectation
-//: expression checker が受け取る expected type の由来と payload を表す module です。
-//:
-//: [目的/もくてき]:
-//: - expected type を単なる `Option SelfhostTypeId` に潰さず、どの構文・どの外側 context から要求された型なのかを保持します。
-//: - overload candidate の安い pruning と、最終的な型不一致 diagnostic の両方で同じ typed evidence を使えるようにします。
-//:
+//: 式に要求される[型/かた]と、その[型/かた]を要求した構文の種類および[位置/いち]を保持する。オーバーロード[候補/こうほ]の[選択/せんたく]と[型/かた]不一致の[診断/しんだん]に同じ情報を使用する。
+//
 //: [契約/けいやく]:
-//: - `expected_type` は `SelfhostTypeArena` 内の arena-local id です。同じ arena と一緒にだけ使います。
-//: - `span` は expected type を要求した構文位置を説明するための source span です。候補側や引数側の span とは混ぜません。
-//: - expected type がない場合は `Option::None` を使い、dummy TypeId や error type sentinel は使いません。
+//: - `expected_type` は発行元の `SelfhostTypeArena` と組み合わせて[参照/さんしょう]する。[期待型/きたいがた]がない場合は `Option::None` を使用する。
+//: - `span` は[期待型/きたいがた]を要求した構文の[位置/いち]を示す。[引数/ひきすう]の[位置/いち]と[候補/こうほ]の[宣言/せんげん][位置/いち]は個別に保持する。
 
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/ty/ty" as *
 
@@ -58,38 +54,27 @@ impl Copy for SelfhostTypeExpectation:
 pub fn selfhost_type_expectation_new %fn SelfhostTypeId fn SelfhostTypeExpectationSource fn SelfhostSourceSpan SelfhostTypeExpectation \expected_type\source\span:
     SelfhostTypeExpectation expected_type source span
 
-//: selfhost_type_expectation_source_eq: expected type source が同じ分類か[返/かえ]す
-pub fn selfhost_type_expectation_source_eq %fn SelfhostTypeExpectationSource fn SelfhostTypeExpectationSource bool \a\b:
-    match a:
-        SelfhostTypeExpectationSource::ExplicitAscription:
-            match b:
-                SelfhostTypeExpectationSource::ExplicitAscription:
-                    true
-                _:
-                    false
-        SelfhostTypeExpectationSource::BlockResult:
-            match b:
-                SelfhostTypeExpectationSource::BlockResult:
-                    true
-                SelfhostTypeExpectationSource::BlockSequenceDiscardedExpression:
-                    false
-                _:
-                    false
-        SelfhostTypeExpectationSource::BlockSequenceDiscardedExpression:
-            match b:
-                SelfhostTypeExpectationSource::BlockSequenceDiscardedExpression:
-                    true
-                _:
-                    false
-        SelfhostTypeExpectationSource::OuterConsumerArgument:
-            match b:
-                SelfhostTypeExpectationSource::OuterConsumerArgument:
-                    true
-                _:
-                    false
-        SelfhostTypeExpectationSource::MatchArmDerived:
-            match b:
-                SelfhostTypeExpectationSource::MatchArmDerived:
-                    true
-                _:
-                    false
+//: [期待型/きたいがた]の由来を[比較/ひかく]する。要求された[型/かた]が同じ場合にも、注釈、外側の[呼/よ]び[出/だ]し、ブロック、`match` の各[位置/いち]を区別する。
+impl Eq for SelfhostTypeExpectationSource:
+    fn eq %fn SelfhostTypeExpectationSource fn SelfhostTypeExpectationSource bool \a\b:
+        match a:
+            SelfhostTypeExpectationSource::ExplicitAscription:
+                match b:
+                    SelfhostTypeExpectationSource::ExplicitAscription: true
+                    _: false
+            SelfhostTypeExpectationSource::BlockResult:
+                match b:
+                    SelfhostTypeExpectationSource::BlockResult: true
+                    _: false
+            SelfhostTypeExpectationSource::BlockSequenceDiscardedExpression:
+                match b:
+                    SelfhostTypeExpectationSource::BlockSequenceDiscardedExpression: true
+                    _: false
+            SelfhostTypeExpectationSource::OuterConsumerArgument:
+                match b:
+                    SelfhostTypeExpectationSource::OuterConsumerArgument: true
+                    _: false
+            SelfhostTypeExpectationSource::MatchArmDerived:
+                match b:
+                    SelfhostTypeExpectationSource::MatchArmDerived: true
+                    _: false

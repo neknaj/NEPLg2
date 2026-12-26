@@ -67,6 +67,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -217,8 +218,8 @@ pub fn selfhost_memo_trait_operation_impl_table_push %impure fn SelfhostMemoTrai
 //: selfhost_memo_trait_operation_impl_candidate_key_matches: candidate が lookup key に[一致/いっち]するか[返/かえ]す
 fn selfhost_memo_trait_operation_impl_candidate_key_matches %fn SelfhostMemoTraitOperationImplCandidate fn SelfhostTypeId fn SelfhostMemoTraitOperationEvidenceKind bool \candidate\type_id\operation:
     and:
-        selfhost_type_id_eq candidate.type_id type_id
-        selfhost_memo_trait_operation_evidence_kind_eq candidate.operation operation
+        eq candidate.type_id type_id
+        eq candidate.operation operation
 
 //: selfhost_memo_trait_operation_impl_find_finish: lookup 結果を typed result へ[畳/たた]む
 fn selfhost_memo_trait_operation_impl_find_finish %fn Option SelfhostMemoTraitOperationImplCandidate Result SelfhostMemoTraitOperationImplCandidate SelfhostMemoTraitOperationImplTableErrorKind \found:
@@ -360,7 +361,7 @@ pub fn selfhost_memo_trait_operation_impl_table_error_kind_eq %fn SelfhostMemoTr
                 SelfhostMemoTraitOperationImplTableErrorKind::CandidateReadFailed _b_idx:
                     false
                 SelfhostMemoTraitOperationImplTableErrorKind::CandidatePushFailed b_push:
-                    selfhost_memo_trait_operation_impl_table_std_error_kind_eq a_push b_push
+                    eq a_push b_push
                 SelfhostMemoTraitOperationImplTableErrorKind::ClassifierRejected _b_classifier:
                     false
                 SelfhostMemoTraitOperationImplTableErrorKind::ProducerRejected _b_producer:
@@ -376,7 +377,7 @@ pub fn selfhost_memo_trait_operation_impl_table_error_kind_eq %fn SelfhostMemoTr
                 SelfhostMemoTraitOperationImplTableErrorKind::CandidatePushFailed _b_push:
                     false
                 SelfhostMemoTraitOperationImplTableErrorKind::ClassifierRejected b_classifier:
-                    selfhost_memo_trait_operation_classifier_error_kind_eq a_classifier b_classifier
+                    eq a_classifier b_classifier
                 SelfhostMemoTraitOperationImplTableErrorKind::ProducerRejected _b_producer:
                     false
         SelfhostMemoTraitOperationImplTableErrorKind::ProducerRejected a_producer:
@@ -392,43 +393,13 @@ pub fn selfhost_memo_trait_operation_impl_table_error_kind_eq %fn SelfhostMemoTr
                 SelfhostMemoTraitOperationImplTableErrorKind::ClassifierRejected _b_classifier:
                     false
                 SelfhostMemoTraitOperationImplTableErrorKind::ProducerRejected b_producer:
-                    selfhost_memo_trait_operation_evidence_producer_error_kind_eq a_producer b_producer
-
-//: selfhost_memo_trait_operation_impl_table_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_impl_table_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_impl_table_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_impl_table_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_impl_table_std_error_kind_code a selfhost_memo_trait_operation_impl_table_std_error_kind_code b
+                    eq a_producer b_producer
 
 //: selfhost_memo_trait_operation_impl_table_record_result_status_eq: record result の status を[確認/かくにん]する
 pub fn selfhost_memo_trait_operation_impl_table_record_result_status_eq %fn Result SelfhostMemoTraitOperationEvidenceRecord SelfhostMemoTraitOperationImplTableErrorKind fn SelfhostMemoTraitAggregateProofStatus bool \result\expected:
     match result:
         Result::Ok record:
-            selfhost_memo_trait_operation_evidence_status_eq record.status expected
+            eq record.status expected
         Result::Err _e:
             false
 
@@ -440,7 +411,7 @@ pub fn selfhost_memo_trait_operation_impl_table_record_result_classifier_rejecte
         Result::Err e:
             match e:
                 SelfhostMemoTraitOperationImplTableErrorKind::ClassifierRejected classifier_error:
-                    selfhost_memo_trait_operation_classifier_error_kind_eq classifier_error expected
+                    eq classifier_error expected
                 SelfhostMemoTraitOperationImplTableErrorKind::CandidateMissing:
                     false
                 SelfhostMemoTraitOperationImplTableErrorKind::CandidateDuplicate:
@@ -460,7 +431,7 @@ pub fn selfhost_memo_trait_operation_impl_table_record_result_producer_rejected_
         Result::Err e:
             match e:
                 SelfhostMemoTraitOperationImplTableErrorKind::ProducerRejected producer_error:
-                    selfhost_memo_trait_operation_evidence_producer_error_kind_eq producer_error expected
+                    eq producer_error expected
                 SelfhostMemoTraitOperationImplTableErrorKind::CandidateMissing:
                     false
                 SelfhostMemoTraitOperationImplTableErrorKind::CandidateDuplicate:

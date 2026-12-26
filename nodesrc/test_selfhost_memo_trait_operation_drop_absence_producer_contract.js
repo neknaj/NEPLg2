@@ -72,7 +72,7 @@ const runnerRelPath = "nodesrc/run_source_policy_regressions.js";
 const source = read(relPath);
 const code = stripDocComments(source);
 const productionCode = stripDocComments(
-    before(source, "//: selfhost_memo_trait_operation_drop_absence_error_kind_code"),
+    before(source, "//: selfhost_memo_trait_operation_drop_absence_producer_evidence_result_eq"),
 );
 const facade = read(facadeRelPath);
 const tySourceList = read(tySourceListRelPath);

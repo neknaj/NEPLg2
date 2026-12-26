@@ -38,6 +38,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/ty/ty/memo_trait_operation_evidence" as *
 //:| #import "neplg2/core/ty/ty/memo_trait_producer" as *
@@ -46,10 +47,10 @@
 //:     let checks0 checks_new
 //:     match selfhost_memo_trait_operation_evidence_stage0:
 //:         Result::Ok summary:
-//:             let checks1 checks_push checks0 check selfhost_memo_trait_operation_evidence_status_eq unwrap_ok summary.copy_status SelfhostMemoTraitAggregateProofStatus::Proven
-//:             let checks2 checks_push checks1 check selfhost_memo_trait_operation_evidence_error_kind_eq unwrap_err summary.missing_direct SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_operation_evidence_status_eq unwrap_ok summary.missing_as_status SelfhostMemoTraitAggregateProofStatus::Missing
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_operation_evidence_error_kind_eq unwrap_err summary.duplicate_rejected SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord
+//:             let checks1 checks_push checks0 check eq unwrap_ok summary.copy_status SelfhostMemoTraitAggregateProofStatus::Proven
+//:             let checks2 checks_push checks1 check eq unwrap_err summary.missing_direct SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing
+//:             let checks3 checks_push checks2 check eq unwrap_ok summary.missing_as_status SelfhostMemoTraitAggregateProofStatus::Missing
+//:             let checks4 checks_push checks3 check eq unwrap_err summary.duplicate_rejected SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord
 //:             let checks5 checks_push checks4 check selfhost_memo_trait_operation_evidence_record_result_has_eq_impure_and_hash_unknown summary.proof_record
 //:             let shown checks_print_report checks5
 //:             checks_exit_code shown
@@ -59,6 +60,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -78,6 +80,27 @@ pub enum SelfhostMemoTraitOperationEvidenceKind:
     Drop
     Eq
     Hash
+
+//: 対象の操作を比較する。`Copy`、`Drop`、`Eq`、`Hash` を個別に識別する。
+impl Eq for SelfhostMemoTraitOperationEvidenceKind:
+    fn eq %fn SelfhostMemoTraitOperationEvidenceKind fn SelfhostMemoTraitOperationEvidenceKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationEvidenceKind::Copy:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceKind::Copy: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceKind::Drop:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceKind::Drop: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceKind::Eq:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceKind::Eq: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceKind::Hash:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceKind::Hash: true
+                    _: false
 
 //: SelfhostMemoTraitOperationEvidenceRecord: 1 operation 分の typed evidence
 //:
@@ -189,44 +212,6 @@ pub fn selfhost_memo_trait_operation_evidence_table_push %impure fn SelfhostMemo
             v::free v::vec_push_error_vec e
             Result::Err SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed error
 
-//: selfhost_memo_trait_operation_evidence_kind_code: operation kind を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - code は module 内 equality のためだけに使います。public payload は enum のまま保持します。
-fn selfhost_memo_trait_operation_evidence_kind_code %fn SelfhostMemoTraitOperationEvidenceKind i32 \operation:
-    match operation:
-        SelfhostMemoTraitOperationEvidenceKind::Copy:
-            0
-        SelfhostMemoTraitOperationEvidenceKind::Drop:
-            1
-        SelfhostMemoTraitOperationEvidenceKind::Eq:
-            2
-        SelfhostMemoTraitOperationEvidenceKind::Hash:
-            3
-
-//: selfhost_memo_trait_operation_evidence_kind_eq: operation kind が同じか[返/かえ]す
-pub fn selfhost_memo_trait_operation_evidence_kind_eq %fn SelfhostMemoTraitOperationEvidenceKind fn SelfhostMemoTraitOperationEvidenceKind bool \a\b:
-    eq selfhost_memo_trait_operation_evidence_kind_code a selfhost_memo_trait_operation_evidence_kind_code b
-
-//: selfhost_memo_trait_operation_evidence_status_code: proof status を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - solver の merge policy と同じ順序で、`Proven < Missing < Unknown < Impure` に対応する code を返します。
-fn selfhost_memo_trait_operation_evidence_status_code %fn SelfhostMemoTraitAggregateProofStatus i32 \status:
-    match status:
-        SelfhostMemoTraitAggregateProofStatus::Proven:
-            0
-        SelfhostMemoTraitAggregateProofStatus::Missing:
-            1
-        SelfhostMemoTraitAggregateProofStatus::Unknown:
-            2
-        SelfhostMemoTraitAggregateProofStatus::Impure:
-            3
-
-//: selfhost_memo_trait_operation_evidence_status_eq: proof status が同じか[返/かえ]す
-pub fn selfhost_memo_trait_operation_evidence_status_eq %fn SelfhostMemoTraitAggregateProofStatus fn SelfhostMemoTraitAggregateProofStatus bool \a\b:
-    eq selfhost_memo_trait_operation_evidence_status_code a selfhost_memo_trait_operation_evidence_status_code b
-
 //: selfhost_memo_trait_operation_evidence_find_finish: lookup 結果を typed result へ[畳/たた]む
 fn selfhost_memo_trait_operation_evidence_find_finish %fn Option SelfhostMemoTraitOperationEvidenceRecord Result SelfhostMemoTraitOperationEvidenceRecord SelfhostMemoTraitOperationEvidenceErrorKind \found:
     match found:
@@ -251,8 +236,8 @@ fn selfhost_memo_trait_operation_evidence_find_loop %fn &SelfhostMemoTraitOperat
                 Option::Some record:
                     if:
                         and:
-                            selfhost_type_id_eq record.type_id type_id
-                            selfhost_memo_trait_operation_evidence_kind_eq record.operation operation
+                            eq record.type_id type_id
+                            eq record.operation operation
                         then:
                             match found:
                                 Option::Some _existing:
@@ -322,71 +307,35 @@ pub fn selfhost_memo_trait_operation_evidence_record_for_type_or_missing_result 
         Result::Err e:
             Result::Err e
 
-//: selfhost_memo_trait_operation_evidence_error_kind_eq: operation evidence error が同じ分類か[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - payload を持つ `RecordPushFailed` は、保持している `StdErrorKind` variant も比較します。
-//: - wildcard arm は使いません。operation evidence error variant または `StdErrorKind` variant が増えた場合は、この equality 境界を明示的に更新します。
-pub fn selfhost_memo_trait_operation_evidence_error_kind_eq %fn SelfhostMemoTraitOperationEvidenceErrorKind fn SelfhostMemoTraitOperationEvidenceErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing:
-            match b:
-                SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing:
-                    true
-                SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord:
-                    false
-                SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed _b_kind:
-                    false
-        SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord:
-            match b:
-                SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing:
-                    false
-                SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord:
-                    true
-                SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed _b_kind:
-                    false
-        SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed a_kind:
-            match b:
-                SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing:
-                    false
-                SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord:
-                    false
-                SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed b_kind:
-                    selfhost_memo_trait_operation_evidence_std_error_kind_eq a_kind b_kind
-
-//: selfhost_memo_trait_operation_evidence_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - `StdErrorKind` は payload を持たない enum なので、網羅 match で作った code を equality にだけ使います。
-//: - wildcard arm は使いません。variant 追加時はこの match が更新漏れを検出します。
-fn selfhost_memo_trait_operation_evidence_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_evidence_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_evidence_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_evidence_std_error_kind_code a selfhost_memo_trait_operation_evidence_std_error_kind_code b
+//: 種類が一致し、`RecordPushFailed` の場合は保持する `StdErrorKind` も一致するときに限り `true` を返す。
+//: 各分岐に対応する型を列挙し、種類の追加時に網羅性を検査する。
+impl Eq for SelfhostMemoTraitOperationEvidenceErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationEvidenceErrorKind fn SelfhostMemoTraitOperationEvidenceErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing:
+                        true
+                    SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord:
+                        false
+                    SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed _b_kind:
+                        false
+            SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing:
+                        false
+                    SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord:
+                        true
+                    SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed _b_kind:
+                        false
+            SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed a_kind:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing:
+                        false
+                    SelfhostMemoTraitOperationEvidenceErrorKind::DuplicateRecord:
+                        false
+                    SelfhostMemoTraitOperationEvidenceErrorKind::RecordPushFailed b_kind:
+                        eq a_kind b_kind
 
 //: selfhost_memo_trait_operation_evidence_record_result_has_eq_impure_and_hash_unknown: projected proof record の代表 status を[確認/かくにん]する
 //:
@@ -396,8 +345,8 @@ pub fn selfhost_memo_trait_operation_evidence_record_result_has_eq_impure_and_ha
     match result:
         Result::Ok record:
             and:
-                selfhost_memo_trait_operation_evidence_status_eq record.eq_proof SelfhostMemoTraitAggregateProofStatus::Impure
-                selfhost_memo_trait_operation_evidence_status_eq record.hash_proof SelfhostMemoTraitAggregateProofStatus::Unknown
+                eq record.eq_proof SelfhostMemoTraitAggregateProofStatus::Impure
+                eq record.hash_proof SelfhostMemoTraitAggregateProofStatus::Unknown
         Result::Err _e:
             false
 

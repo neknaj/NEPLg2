@@ -184,7 +184,7 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_memo_trait_stored_aggregate_proof_eq[\s\S]*selfhost_memo_trait_aggregate_field_evidence_eq a\.fields b\.fields[\s\S]*selfhost_memo_trait_aggregate_proof_status_eq a\.copy_proof b\.copy_proof[\s\S]*selfhost_memo_trait_aggregate_proof_status_eq a\.drop_proof b\.drop_proof[\s\S]*selfhost_memo_trait_aggregate_proof_status_eq a\.eq_proof b\.eq_proof[\s\S]*selfhost_memo_trait_aggregate_proof_status_eq a\.hash_proof b\.hash_proof[\s\S]*selfhost_memo_trait_aggregate_hazard_evidence_eq a\.hazard b\.hazard[\s\S]*selfhost_memo_trait_result_payload_eq a\.key_result b\.key_result[\s\S]*selfhost_memo_trait_result_payload_eq a\.value_result b\.value_result/,
+    /fn selfhost_memo_trait_stored_aggregate_proof_eq[\s\S]*selfhost_memo_trait_aggregate_field_evidence_eq a\.fields b\.fields[\s\S]*eq a\.copy_proof b\.copy_proof[\s\S]*eq a\.drop_proof b\.drop_proof[\s\S]*eq a\.eq_proof b\.eq_proof[\s\S]*eq a\.hash_proof b\.hash_proof[\s\S]*selfhost_memo_trait_aggregate_hazard_evidence_eq a\.hazard b\.hazard[\s\S]*selfhost_memo_trait_result_payload_eq a\.key_result b\.key_result[\s\S]*selfhost_memo_trait_result_payload_eq a\.value_result b\.value_result/,
     "stored aggregate proof equality must compare every current proof payload field",
 );
 assert.match(

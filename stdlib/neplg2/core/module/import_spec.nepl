@@ -1,25 +1,13 @@
-#indent 4
-
-//: # import_spec
-//: NEPLg2.0 self-host compiler の import directive を typed data へ変換するモジュールです。
+//: # module/import_spec
+//: インポート[指令/しれい]の[構文/こうぶん]を[検査/けんさ]し、パスと[別名/べつめい]の[範囲/はんい]を[記録/きろく]する。ソース[全体/ぜんたい]と AST [内/ない]の[指令/しれい][文字列/もじれつ]の[両方/りょうほう]に[同/おな]じ[規則/きそく]を[適用/てきよう]する。
 //:
-//: [目的/もくてき]:
-//: - `#import "path" as alias` / `#import "path" as *` を `SelfhostImportSpec` として[構造化/こうぞうか]します。
-//: - module loader、import graph、resolver が raw lexeme を個別に再解析しないようにします。
+//: [仕様/しよう]
+//: - パスと[別名/べつめい]は `#import` からの[相対/そうたい][位置/いち]、[診断/しんだん]はファイル[内/ない]の[絶対/ぜったい][位置/いち]を[使用/しよう]する。
+//: - [文字列/もじれつ]の[取得/しゅとく]は `Result` を[返/かえ]す。[境界/きょうかい][違反/いはん]と[確保/かくほ][失敗/しっぱい]は[別/べつ]の[診断/しんだん]で[報告/ほうこく]する。
+//: - パス[内/ない]のエスケープと[選択/せんたく]インポートは[未対応/みたいおう]である。
 //:
-//: [実装/じっそう]:
-//: - parser が保持した `SelfhostModuleItemKind::ImportDirective` の lexeme を byte scan で読みます。
-//: - path は最初の `"` と次の `"` の間、alias は `as` の後ろの空白を除いた単語として扱います。
-//: - import list に保存する spec は lexeme 内の範囲だけを持ち、`str` owner を `Vec` 要素へ入れません。
-//: - malformed directive は `SelfhostDiagnostic` で返します。
-//:
-//: [注意/ちゅうい]:
-//: - path literal 内の escape はまだ扱いません。Rust parser parity の import 仕様へ合わせる段階で拡張します。
-//: - alias は現段階では範囲として保持し、`*` の場合だけ `is_wildcard = true` にします。
-//:
-//: [計算量/けいさんりょう]:
-//: - 1 directive の解析は lexeme 長 n に対して O(n) です。
-//: - `selfhost_module_import_specs` は module item 数 m と import lexeme 合計長 n に対して O(m + n) です。
+//: [計算量/けいさんりょう]
+//: - [指令/しれい]の[解析/かいせき]はバイト[長/ちょう]に[比例/ひれい]する。モジュール[全体/ぜんたい]では AST の[項目/こうもく][数/すう]と[指令/しれい]の[総/そう]バイト[数/すう]の[和/わ]に[比例/ひれい]する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -31,19 +19,20 @@
 //:| #import "neplg2/core/infra/span" as *
 //:| #import "neplg2/core/module/import_spec" as *
 //: fn main %impure fn void i32 \void:
-//:     match selfhost_import_spec_parse_lexeme source_span_new_unchecked 0 0 28 "#import \"core/result\" as *":
+//:     match selfhost_import_spec_parse source_span_new_unchecked 0 0 26 "#import \"core/result\" as *":
 //:         Result::Ok spec:
 //:             let wildcard %bool selfhost_import_spec_is_wildcard spec
-//:             let path %str selfhost_import_spec_path "#import \"core/result\" as *" spec
-//:             let alias %str selfhost_import_spec_alias "#import \"core/result\" as *" spec
+//:             let path %str unwrap_ok selfhost_import_spec_path "#import \"core/result\" as *" spec
+//:             let alias %str unwrap_ok selfhost_import_spec_alias "#import \"core/result\" as *" spec
 //:             if and wildcard and string::eq path "core/result" string::eq alias "*" 0 1
 //:         Result::Err _diag:
 //:             1
 //: ```
 
+#indent 4
+
 #import "alloc/collections/vec" as v
 #import "core/str" as string
-#import "alloc/string/byte_index" as string_byte_index
 #import "alloc/string/slice" as string_slice
 #import "alloc/string/scanner" as scanner
 #import "core/math" as *
@@ -53,13 +42,6 @@
 #import "neplg2/core/infra/diag" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
-
-fn selfhost_import_spec_byte_or_end %fn str fn i32 i32 \s\idx:
-    match string_byte_index::checked_string_byte_at s idx:
-        Option::Some b:
-            b
-        Option::None:
-            -1
 
 //: SelfhostImportSpec: `#import` directive の typed representation
 //:
@@ -117,20 +99,26 @@ pub fn selfhost_import_spec_alias_span %fn SelfhostImportSpec Option SelfhostSou
         else:
             some source_span_new_unchecked spec.span.file_id add spec.span.start spec.alias_start add spec.span.start spec.alias_end
 
-//: selfhost_import_spec_path: 元 lexeme から path 文字列を[切/き]り[出/だ]す
-//:
-//: [目的/もくてき]:
-//: - `SelfhostImportSpec` 自体は owner を持たないため、path が必要な境界でだけ `str_slice` により owner を作ります。
-//: - caller は返された `str` を assertion、resolver、graph edge などの消費先へ渡してください。
-pub fn selfhost_import_spec_path %fn str fn SelfhostImportSpec str \lexeme\spec:
-    string_slice::str_slice lexeme spec.path_start spec.path_end
+//: [範囲/はんい][外/がい]、UTF-8 の[境界/きょうかい][違反/いはん]、[確保/かくほ][失敗/しっぱい]を[検査/けんさ]して[指令/しれい]の[一部/いちぶ]を[取得/しゅとく]する。
+//: [不正/ふせい]な[範囲/はんい]を[文字列/もじれつ][長/ちょう]に[丸/まる]めると[別/べつ]のモジュール[名/めい]を[参照/さんしょう]し[得/う]るため、[先/さき]に[検査/けんさ]する。
+pub fn selfhost_import_text %fn str fn i32 fn i32 fn SelfhostSourceSpan Result str SelfhostDiagnostic \source\start\end\directive:
+    if:
+        or (ge start end) (not source_span_is_valid source (source_span_new_unchecked directive.file_id start end))
+        then:
+            Result::Err selfhost_import_diag directive SelfhostParserDiagnosticCode::ImportAstIndex "the import name is outside the source text" "expected a nonempty range on UTF-8 character boundaries"
+        else:
+            match string_slice::str_slice_result source start end:
+                Result::Ok text: Result::Ok text
+                Result::Err _:
+                    Result::Err selfhost_import_diag directive SelfhostParserDiagnosticCode::OutOfMemory "could not allocate the import name" "while reading this import"
 
-//: selfhost_import_spec_alias: 元 lexeme から alias 文字列を[切/き]り[出/だ]す
-//:
-//: [目的/もくてき]:
-//: - `SelfhostImportSpec` 自体は owner を持たないため、alias が必要な境界でだけ `str_slice` により owner を作ります。
-pub fn selfhost_import_spec_alias %fn str fn SelfhostImportSpec str \lexeme\spec:
-    string_slice::str_slice lexeme spec.alias_start spec.alias_end
+//: [指令/しれい]の[文字列/もじれつ]から[引用符/いんようふ]を[除/のぞ]いたパスを[取得/しゅとく]する。
+pub fn selfhost_import_spec_path %fn str fn SelfhostImportSpec Result str SelfhostDiagnostic \lexeme\spec:
+    selfhost_import_text lexeme spec.path_start spec.path_end spec.span
+
+//: [指令/しれい]の[文字列/もじれつ]から[別名/べつめい]、`*`、`@merge` のいずれかを[取得/しゅとく]する。
+pub fn selfhost_import_spec_alias %fn str fn SelfhostImportSpec Result str SelfhostDiagnostic \lexeme\spec:
+    selfhost_import_text lexeme spec.alias_start spec.alias_end spec.span
 
 //: selfhost_module_item_kind_is_import_directive: module item kind が import directive か[判定/はんてい]する
 //:
@@ -162,118 +150,110 @@ pub fn selfhost_import_has_as_keyword %fn str fn i32 fn i32 bool \s\n\idx:
                 then:
                     true
                 else:
-                    scanner::str_byte_is_ascii_inline_space selfhost_import_spec_byte_or_end s after
+                    scanner::str_byte_is_ascii_inline_space (string::byte_at_or s after -1)
 
 //: selfhost_import_alias_is_wildcard: alias 範囲が `*` だけか[返/かえ]す
 pub fn selfhost_import_alias_is_wildcard %fn str fn i32 fn i32 bool \lexeme\start\alias_end:
-    and eq sub alias_end start 1 eq selfhost_import_spec_byte_or_end lexeme start '*'
+    and eq sub alias_end start 1 eq (string::byte_at_or lexeme start -1) '*'
 
-//: selfhost_import_parse_alias: `as` 後の alias を[読/よ]む
-pub fn selfhost_import_parse_alias %impure fn SelfhostSourceSpan impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 Result SelfhostImportSpec SelfhostDiagnostic \span\lexeme\item_index\path_start\path_end\n\alias_start:
-    let start %i32 scanner::str_skip_inline_space_range lexeme alias_start n
+//: [別名/べつめい]の[終端/しゅうたん]と[末尾/まつび]の[空白/くうはく]を[検査/けんさ]する。パスと[別名/べつめい]の[位置/いち]は[指令/しれい][先頭/せんとう]からの[相対/そうたい][位置/いち]として[保存/ほぞん]する。
+fn parse_alias %fn str fn SelfhostSourceSpan fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result SelfhostImportSpec SelfhostDiagnostic \source\span\item_index\offset\n\path_start\path_end\alias_start:
+    let start scanner::str_skip_inline_space_range source alias_start n
     if:
         ge start n
         then:
-            Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAliasExpected "import directive requires an alias after as" "expected import alias here"
+            Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAliasExpected "expected an import alias after `as`" "supply an alias or use `*`"
         else:
-            let alias_end %i32 scanner::str_word_end_inline_space_range lexeme start n
-            let trailing %i32 scanner::str_skip_inline_space_range lexeme alias_end n
+            let alias_end scanner::str_word_end_inline_space_range source start n
+            let trailing scanner::str_skip_inline_space_range source alias_end n
             if:
                 lt trailing n
                 then:
-                    Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportTrailingText "import directive has trailing text after alias" "remove trailing text"
+                    Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportTrailingText "unexpected text after the import alias" "remove the text after the alias"
                 else:
-                    if:
-                        eq alias_end start
-                        then:
-                            Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAliasExpected "import directive requires an alias after as" "expected import alias here"
-                        else:
-                            let is_wildcard %bool selfhost_import_alias_is_wildcard lexeme start alias_end
-                            Result::Ok selfhost_import_spec_new span item_index path_start path_end start alias_end is_wildcard
+                    let wildcard selfhost_import_alias_is_wildcard source start alias_end
+                    Result::Ok selfhost_import_spec_new span item_index (sub path_start offset) (sub path_end offset) (sub start offset) (sub alias_end offset) wildcard
 
-//: selfhost_import_parse_after_path: path literal の後ろから `as alias` を[読/よ]む
-pub fn selfhost_import_parse_after_path %impure fn SelfhostSourceSpan impure fn str impure fn i32 impure fn i32 impure fn i32 Result SelfhostImportSpec SelfhostDiagnostic \span\lexeme\item_index\n\path_end:
-    let as_idx %i32 scanner::str_skip_inline_space_range lexeme add path_end 1 n
+//: [引用符/いんようふ]の[位置/いち]をそれぞれ 1 [回/かい]だけ[検索/けんさく]し、`as` と[別名/べつめい]の[解析/かいせき]に[引/ひ]き[継/つ]ぐ。
+//: [解析/かいせき]する[範囲/はんい]は `[offset, n)` とし、[後続/こうぞく][行/ぎょう]の[文字列/もじれつ]を[誤/あやま]って[参照/さんしょう]することを[防/ふせ]ぐ。
+fn parse_import %fn str fn SelfhostSourceSpan fn i32 fn i32 fn i32 Result SelfhostImportSpec SelfhostDiagnostic \source\span\item_index\offset\n:
+    let opening scanner::str_find_byte_range source offset n '"'
     if:
-        not selfhost_import_has_as_keyword lexeme n as_idx
+        lt opening 0
         then:
-            Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAsExpected "import directive requires `as` after path" "expected `as` here"
+            Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportPathQuoteExpected "expected a quoted import path" "start the path with a double quote"
         else:
-            let path_start %i32 scanner::str_find_byte_range lexeme 0 n '"'
-            selfhost_import_parse_alias span lexeme item_index add path_start 1 path_end n add as_idx 2
-
-//: selfhost_import_spec_parse_lexeme: import directive lexeme を typed spec へ[変換/へんかん]する
-pub fn selfhost_import_spec_parse_lexeme %impure fn SelfhostSourceSpan impure fn str Result SelfhostImportSpec SelfhostDiagnostic \span\lexeme:
-    selfhost_import_spec_parse_lexeme_with_item_index span lexeme -1
-
-//: selfhost_import_spec_parse_lexeme_with_item_index: item index を[持/も]つ import directive lexeme を typed spec へ[変換/へんかん]する
-pub fn selfhost_import_spec_parse_lexeme_with_item_index %impure fn SelfhostSourceSpan impure fn str impure fn i32 Result SelfhostImportSpec SelfhostDiagnostic \span\lexeme\item_index:
-    let n %i32 string::len lexeme
-    let path_start %i32 scanner::str_find_byte_range lexeme 0 n '"'
-    if:
-        lt path_start 0
-        then:
-            Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportPathQuoteExpected "import directive requires a quoted path" "expected opening quote"
-        else:
-            let path_end %i32 scanner::str_find_byte_range lexeme add path_start 1 n '"'
+            let start add opening 1
+            let end scanner::str_find_byte_range source start n '"'
             if:
-                lt path_end 0
+                lt end 0
                 then:
-                    Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportPathQuoteUnclosed "import path quote is not closed" "expected closing quote"
-                else:
-                    if:
-                        eq path_end add path_start 1
-                        then:
-                            Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportPathEmpty "import path must not be empty" "empty import path"
-                        else:
-                            selfhost_import_parse_after_path span lexeme item_index n path_end
+                    Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportPathQuoteUnclosed "the import path is missing its closing quote" "close the path with a double quote"
+                else if:
+                    eq start end
+                    then:
+                        Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportPathEmpty "the import path is empty" "specify the module to import"
+                    else:
+                        let as_idx scanner::str_skip_inline_space_range source (add end 1) n
+                        if:
+                            selfhost_import_has_as_keyword source n as_idx
+                            then: parse_alias source span item_index offset n start end (add as_idx 2)
+                            else: Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAsExpected "expected `as` after the import path" "supply `as` followed by an alias or `*`"
 
-//: selfhost_import_spec_parse_item: ImportDirective item を typed spec へ[変換/へんかん]する
-pub fn selfhost_import_spec_parse_item %impure fn SelfhostModuleItem impure fn i32 Result SelfhostImportSpec SelfhostDiagnostic \item\item_index:
+//: [元/もと]のソースから[指令/しれい]の[範囲/はんい]を[直接/ちょくせつ][解析/かいせき]する。1 [行/ぎょう]を[複製/ふくせい]するための[領域/りょういき]は[不要/ふよう]である。
+pub fn selfhost_import_spec_from_source %fn str fn SelfhostSourceSpan Result SelfhostImportSpec SelfhostDiagnostic \source\span:
+    if:
+        source_span_is_valid source span
+        then: parse_import source span 0 span.start span.end
+        else: Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAstIndex "the import is outside the source text" "check the source range of this directive"
+
+//: [指令/しれい]の[文字列/もじれつ]を[単独/たんどく]で[解析/かいせき]する。[診断/しんだん]には[元/もと]のソースの[範囲/はんい]を[使用/しよう]する。
+pub fn selfhost_import_spec_parse %fn SelfhostSourceSpan fn str Result SelfhostImportSpec SelfhostDiagnostic \span\lexeme:
+    parse_import lexeme span -1 0 (string::len lexeme)
+
+//: AST の[項目/こうもく]を[解析/かいせき]し、[指令/しれい]に[対応/たいおう]する[項目/こうもく][番号/ばんごう]を[保持/ほじ]する。
+pub fn selfhost_import_spec_parse %fn SelfhostModuleItem fn i32 Result SelfhostImportSpec SelfhostDiagnostic \item\item_index:
     if:
         selfhost_module_item_kind_is_import_directive item.kind
-        then:
-            selfhost_import_spec_parse_lexeme_with_item_index item.span item.lexeme item_index
-        else:
-            Result::Err selfhost_import_diag item.span SelfhostParserDiagnosticCode::ImportItemKind "module item is not an import directive" "expected import directive"
+        then: parse_import item.lexeme item.span item_index 0 (string::len item.lexeme)
+        else: Result::Err selfhost_import_diag item.span SelfhostParserDiagnosticCode::ImportItemKind "expected an import directive" "this module item has a different kind"
 
-//: selfhost_import_specs_loop: ModuleAst から import spec を[集/あつ]める
-pub fn selfhost_import_specs_loop %impure fn &SelfhostModuleAst impure fn i32 impure fn i32 impure fn Vec SelfhostImportSpec Result Vec SelfhostImportSpec SelfhostDiagnostic \ast\n\idx\out:
-    if:
-        ge idx n
-        then:
-            Result::Ok out
-        else:
-            match selfhost_module_ast_get ast idx:
-                Option::Some item:
-                    if:
-                        selfhost_module_item_kind_is_import_directive item.kind
-                        then:
-                            match selfhost_import_spec_parse_item item idx:
-                                Result::Ok spec:
-                                    match v::push out spec:
-                                        Result::Ok next_out:
-                                            selfhost_import_specs_loop ast n add idx 1 next_out
-                                        Result::Err e:
-                                            v::free v::vec_push_error_vec e
-                                            Result::Err selfhost_import_diag item.span SelfhostParserDiagnosticCode::OutOfMemory "import spec buffer allocation failed" "allocation failed"
-                                Result::Err diag:
-                                    v::free out
-                                    Result::Err diag
-                        else:
-                            selfhost_import_specs_loop ast n add idx 1 out
-                Option::None:
-                    v::free out
-                    Result::Err selfhost_import_diag source_span_empty_unchecked 0 0 SelfhostParserDiagnosticCode::ImportAstIndex "module AST item index was unavailable" "missing module item"
-
-//: selfhost_module_import_specs: ModuleAst の import directive を typed spec として[集/あつ]める
-//:
-//: [注意/ちゅうい]:
-//: - 成功時の `Vec SelfhostImportSpec` は caller が `v::free` してください。
+//: AST [内/ない]のインポート[指令/しれい]を[出現/しゅつげん][順/じゅん]に[解析/かいせき]する。[配列/はいれつ]の[確保/かくほ]や[指令/しれい]の[解析/かいせき]に[失敗/しっぱい]した[際/さい]は[途中/とちゅう][結果/けっか]を[解放/かいほう]する。
+//: [成功/せいこう][時/じ]は[呼/よ]び[出/だ]し[側/がわ]が[配列/はいれつ]を `v::free` で[解放/かいほう]する。
 pub fn selfhost_module_import_specs %impure fn &SelfhostModuleAst Result Vec SelfhostImportSpec SelfhostDiagnostic \ast:
+    let n selfhost_module_ast_len ast
+    let mut idx 0
     let out_result %Result Vec SelfhostImportSpec StdErrorKind v::new
-    match out_result:
-        Result::Ok out:
-            selfhost_import_specs_loop ast selfhost_module_ast_len ast 0 out
-        Result::Err _e:
-            Result::Err selfhost_import_diag source_span_empty_unchecked 0 0 SelfhostParserDiagnosticCode::OutOfMemory "import spec buffer allocation failed" "allocation failed"
+    let mut current %Result Vec SelfhostImportSpec SelfhostDiagnostic match out_result:
+        Result::Ok out: Result::Ok out
+        Result::Err _:
+            Result::Err selfhost_import_diag (source_span_empty_unchecked 0 0) SelfhostParserDiagnosticCode::OutOfMemory "could not allocate the import table" "while collecting module imports"
+    while lt idx n:
+        do:
+            set current match current:
+                Result::Err diag:
+                    set idx n
+                    Result::Err diag
+                Result::Ok out:
+                    let pos idx
+                    set idx add idx 1
+                    match selfhost_module_ast_get ast pos:
+                        Option::None:
+                            v::free out
+                            Result::Err selfhost_import_diag (source_span_empty_unchecked 0 0) SelfhostParserDiagnosticCode::ImportAstIndex "the module item is missing" "the item index exceeds the module size"
+                        Option::Some item:
+                            if:
+                                selfhost_module_item_kind_is_import_directive item.kind
+                                then:
+                                    match selfhost_import_spec_parse item pos:
+                                        Result::Err diag:
+                                            v::free out
+                                            Result::Err diag
+                                        Result::Ok spec:
+                                            match v::push out spec:
+                                                Result::Ok added: Result::Ok added
+                                                Result::Err e:
+                                                    v::free v::vec_push_error_vec e
+                                                    Result::Err selfhost_import_diag item.span SelfhostParserDiagnosticCode::OutOfMemory "could not store the import directive" "the import table ran out of memory"
+                                else: Result::Ok out
+    current

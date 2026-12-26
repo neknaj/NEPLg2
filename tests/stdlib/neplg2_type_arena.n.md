@@ -112,6 +112,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -121,7 +122,7 @@ stdout: mlstr:
 fn check_type_id %impure fn TestReport impure fn Option SelfhostTypeId impure fn SelfhostTypeId TestReport \checks\actual\expected:
     match actual:
         Option::Some type_id:
-            checks_push checks check selfhost_type_id_eq type_id expected
+            checks_push checks check eq type_id expected
         Option::None:
             checks_push checks Result::Err "type id was absent"
 
@@ -259,6 +260,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 #import "neplg2/core/ty/ty" as *
@@ -299,7 +301,7 @@ fn main %impure fn void i32 \void:
                                         Result::Ok alloc4:
                                             let fn2_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &alloc4
                                             let arena4 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena alloc4
-                                            let checks1 checks_push checks0 check not selfhost_type_id_eq fn1_id fn2_id
+                                            let checks1 checks_push checks0 check not eq fn1_id fn2_id
                                             let checks2 checks_push checks1 check selfhost_type_arena_types_equal &arena4 fn1_id fn2_id
                                             selfhost_type_arena_free arena4
                                             let shown checks_print_report checks2
@@ -343,6 +345,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -359,7 +362,7 @@ fn check_type_kind_option %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTy
 fn check_named_id %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostNamedTypeId Result unit str \arena\type_id\expected:
     match selfhost_type_arena_named_id arena type_id:
         Option::Some actual:
-            if selfhost_named_type_id_eq actual expected Result::Ok unit Result::Err "named id mismatch"
+            if eq actual expected Result::Ok unit Result::Err "named id mismatch"
         Option::None:
             Result::Err "named id missing"
 
@@ -427,6 +430,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -444,14 +448,14 @@ fn check_type_kind_option %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTy
 fn check_type_id_option %fn Option SelfhostTypeId fn SelfhostTypeId Result unit str \actual\expected:
     match actual:
         Option::Some type_id:
-            if selfhost_type_id_eq type_id expected Result::Ok unit Result::Err "type id mismatch"
+            if eq type_id expected Result::Ok unit Result::Err "type id mismatch"
         Option::None:
             Result::Err "type id missing"
 
 fn check_named_id_option %fn Option SelfhostNamedTypeId fn SelfhostNamedTypeId Result unit str \actual\expected:
     match actual:
         Option::Some nominal_id:
-            if selfhost_named_type_id_eq nominal_id expected Result::Ok unit Result::Err "named id mismatch"
+            if eq nominal_id expected Result::Ok unit Result::Err "named id mismatch"
         Option::None:
             Result::Err "named id missing"
 
@@ -574,7 +578,7 @@ fn check_type_kind_option %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTy
 fn check_binding_option %fn Option SelfhostTypeParameterBinding fn SelfhostTypeParameterBinding Result unit str \actual\expected:
     match actual:
         Option::Some binding:
-            if selfhost_type_parameter_binding_eq binding expected Result::Ok unit Result::Err "parameter binding mismatch"
+            if same_binding binding expected Result::Ok unit Result::Err "parameter binding mismatch"
         Option::None:
             Result::Err "parameter binding missing"
 
@@ -742,4 +746,38 @@ fn main %impure fn void i32 \void:
             let checks1 checks_push checks0 Result::Err "type arena allocation failed"
             let shown checks_print_report checks1
             checks_exit_code shown
+```
+
+## 識別子の等値性と有効な束縛の照合
+
+`eq` は識別子の値を比較する。`same_binding` は同じ型の表に属する二つの識別子が有効な束縛を指す場合に真を返す。
+
+neplg2:test
+```neplg2
+#entry main
+#target core
+#indent 4
+#import "core/math" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/ty/ty/id" as *
+
+fn main %fn void i32 \void:
+    let invalid sub 0 1
+    let ty selfhost_type_id_new 1
+    let named selfhost_named_type_id_new 1
+    let same_indices and (eq ty (selfhost_type_id_new 1)) (eq named (selfhost_named_type_id_new 1))
+    let other_indices and (ne ty (selfhost_type_id_new 2)) (ne named (selfhost_named_type_id_new 2))
+    let variable selfhost_inference_variable_id_new_unchecked 0
+    let bad_var selfhost_inference_variable_id_new_unchecked invalid
+    let valid_var and (same_binding variable variable) (not same_binding variable bad_var)
+    let invalid_var and (eq bad_var bad_var) (not same_binding bad_var bad_var)
+    let slot selfhost_type_parameter_binding_new_unchecked 0 1
+    let outer selfhost_type_parameter_binding_new_unchecked 1 1
+    let adjacent selfhost_type_parameter_binding_new_unchecked 0 2
+    let valid_slot and (same_binding slot slot) (and (not same_binding slot outer) (not same_binding slot adjacent))
+    let bad_depth selfhost_type_parameter_binding_new_unchecked invalid 1
+    let bad_index selfhost_type_parameter_binding_new_unchecked 0 invalid
+    let invalid_depth and (eq bad_depth bad_depth) (not same_binding bad_depth bad_depth)
+    let invalid_slot and (eq bad_index bad_index) (not same_binding bad_index bad_index)
+    if and and same_indices other_indices and and valid_var invalid_var and valid_slot and invalid_depth invalid_slot 0 1
 ```

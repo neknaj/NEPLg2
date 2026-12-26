@@ -7,7 +7,7 @@ resolved: false
 priority: P1
 type: doc
 created: 2026-06-05
-updated: 2026-06-21
+updated: 2026-12-26
 target: "stdlib/neplg2/**, nodesrc/test_selfhost_documentation_contract.js"
 ---
 
@@ -15,7 +15,9 @@ target: "stdlib/neplg2/**, nodesrc/test_selfhost_documentation_contract.js"
 
 ## 概要
 
-stdlib/neplg2 currently has remaining documentation gaps after the selfhost documentation contract baseline: moduleNoDoc=59, moduleNoDoctest=68, declarationNoDoc=71, declarationNoDoctest=6057, publicNoDoc=28, publicNoDoctest=2732, privateNoDoc=43, privateNoDoctest=3325. The module doc count uses an explicit `//: # ...` heading at the file front rather than treating the first function doc as a module doc. A baseline-only gate prevents no-doc increases but does not by itself prove that each fixed declaration explains purpose, contract, return/error cases, complexity, and examples as required by the Zenn policy.
+2026 年 12 月 26 日に `stdlib/neplg2` の 323 モジュール、7,905 宣言を検査した。モジュールの見出しと宣言直前の説明の欠落を検出するため、未記載の上限を `moduleNoDoc=0`、`declarationNoDoc=0`、`publicNoDoc=0`、`privateNoDoc=0` とした。`impl` 内のメソッドはこの宣言数に含めない。
+
+実行可能な使用例の整備と、契約、失敗条件、計算量の確認は継続する。モジュールの使用例と個々の宣言の使用例は区別して集計する。この時点で実行例を含まない文書は `moduleNoDoctest=143`、`declarationNoDoctest=7885`、`publicNoDoctest=3213`、`privateNoDoctest=4672` である。
 
 This baseline is not an accepted quality level. It is a fail-closed debt boundary for missing module/declaration comments: the no-doc counters must not increase, every newly fixed slice must receive section-level checks, and the remaining gaps stay open in this issue until they are either fixed or split into narrower root-cause issues. The no-doctest counters remain visible report-only debt because adding a careful doc comment to a previously undocumented declaration can temporarily increase the "doc exists but doctest is absent" count. The gate must not use file count, declaration count, line count, doc-comment length limits, or no-doctest count increases as a substitute for checking module boundaries and documentation contracts.
 
@@ -32,7 +34,7 @@ This baseline is not an accepted quality level. It is a fail-closed debt boundar
 
 ## 問題
 
-stdlib/neplg2 currently has remaining documentation gaps after the selfhost documentation contract baseline: moduleNoDoc=59, moduleNoDoctest=68, declarationNoDoc=71, declarationNoDoctest=6057, publicNoDoc=28, publicNoDoctest=2732, privateNoDoc=43, privateNoDoctest=3325. The module doc count uses an explicit `//: # ...` heading at the file front rather than treating the first function doc as a module doc. A baseline-only gate prevents no-doc increases but does not by itself prove that each public declaration explains purpose, contract, return/error cases, complexity, and examples as required by the Zenn policy. A no-doctest counter can increase when a declaration moves from "no doc" to "doc without runnable example", so that counter is tracked as visible debt rather than used to block documentation growth.
+2026 年 6 月時点の基準値は次のとおりである。 moduleNoDoc=59, moduleNoDoctest=68, declarationNoDoc=71, declarationNoDoctest=6057, publicNoDoc=28, publicNoDoctest=2732, privateNoDoc=43, privateNoDoctest=3325. The module doc count uses an explicit `//: # ...` heading at the file front rather than treating the first function doc as a module doc. A baseline-only gate prevents no-doc increases but does not by itself prove that each public declaration explains purpose, contract, return/error cases, complexity, and examples as required by the Zenn policy. A no-doctest counter can increase when a declaration moves from "no doc" to "doc without runnable example", so that counter is tracked as visible debt rather than used to block documentation growth.
 
 ## 影響
 
@@ -109,6 +111,8 @@ The later 2026-06-06 type parameter environment correction expands the fixed sli
 - Final acceptance of a selfhost slice validates the subagent response with `nodesrc/selfhost_zenn_review_response_check.js --record <note-or-issue.md>` so the response is tied to durable note or issue evidence.
 
 ## review 証跡
+
+- 2026-12-26: モジュールの文書を直後の宣言の説明に含めず、空の文書コメントと空行で区切った別項目を集計から除外した。`#intrinsic` で始まる文は Markdown の見出しと区別する。CLI、LLVM、Wasm の各モジュールの `stage0` は 0 を返すだけの読み込み検査であり、引数処理やコード生成の検証には別途実行例を用いる。
 
 - 2026-06-05: initial selfhost Zenn review gate hardening confirmed the baseline was not a quality acceptance line and added the open issue boundary.
 - 2026-06-06: ascription, argument/call-reduce, stage0, and stage1 slices used subagent review to identify missing section requirements and owner-cleanup ambiguities, then fixed Blocker findings in the same slice.

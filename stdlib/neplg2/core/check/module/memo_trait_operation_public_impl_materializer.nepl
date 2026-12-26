@@ -87,6 +87,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -364,7 +365,7 @@ fn selfhost_memo_trait_operation_public_impl_materializer_generic_connector_for_
                             match selfhost_memo_trait_public_impl_generic_materializer_connector_evidence_recheck_result evidence:
                                 Result::Ok checked:
                                     if:
-                                        not selfhost_type_id_eq record.type_id checked.type_id
+                                        not eq record.type_id checked.type_id
                                         then:
                                             let mismatch %SelfhostMemoTraitPublicImplGenericMaterializerConnectorMismatch selfhost_memo_trait_public_impl_generic_materializer_connector_mismatch_new selfhost_type_id_index record.type_id selfhost_type_id_index checked.type_id
                                             let connector_error %SelfhostMemoTraitPublicImplGenericMaterializerConnectorErrorKind SelfhostMemoTraitPublicImplGenericMaterializerConnectorErrorKind::MaterializerConnectorShapeHashMismatch mismatch
@@ -735,7 +736,7 @@ pub fn selfhost_memo_trait_operation_public_impl_materializer_classifier_rejecte
         Result::Err error:
             match error:
                 SelfhostMemoTraitOperationPublicImplMaterializerErrorKind::ClassifierRejected classifier_error:
-                    selfhost_memo_trait_operation_classifier_error_kind_eq classifier_error expected
+                    eq classifier_error expected
                 SelfhostMemoTraitOperationPublicImplMaterializerErrorKind::RecordTableAllocFailed _alloc:
                     false
                 SelfhostMemoTraitOperationPublicImplMaterializerErrorKind::RecordPushFailed _push:
@@ -970,7 +971,7 @@ fn selfhost_memo_trait_operation_public_impl_materializer_accepted_summary_new %
 
 //: selfhost_memo_trait_operation_public_impl_materializer_stage0_record: stage0 用 materializer record を[作/つく]る
 fn selfhost_memo_trait_operation_public_impl_materializer_stage0_record %fn SelfhostTypeId fn SelfhostMemoTraitOperationSourceIdentity fn i32 fn i32 fn i32 fn Option SelfhostHirExprId SelfhostMemoTraitOperationPublicImplMaterializerRecord \type_id\source_identity\ordinal\target_shape_hash\trait_shape_hash\method_body_root:
-    selfhost_memo_trait_operation_public_impl_materializer_record_new type_id 740101 some ordinal SelfhostModuleDeclarationVisibility::Public SelfhostMemoTraitPublicImplHeaderKind::TraitImpl some target_shape_hash source_identity 0 some trait_shape_hash 0 0 selfhost_memo_trait_public_impl_header_monomorphic_binder_evidence method_body_root 16
+    SelfhostMemoTraitOperationPublicImplMaterializerRecord type_id 740101 some ordinal SelfhostModuleDeclarationVisibility::Public SelfhostMemoTraitPublicImplHeaderKind::TraitImpl some target_shape_hash source_identity 0 some trait_shape_hash 0 0 selfhost_memo_trait_public_impl_header_monomorphic_binder_evidence method_body_root 16
 
 //: selfhost_memo_trait_operation_public_impl_materializer_stage0_source_new: stage0 source record table を[作/つく]る
 fn selfhost_memo_trait_operation_public_impl_materializer_stage0_source_new %impure fn void Result SelfhostMemoTraitOperationPublicImplMaterializerRecordTable SelfhostMemoTraitOperationPublicImplMaterializerErrorKind \void:
@@ -1216,7 +1217,7 @@ fn selfhost_memo_trait_operation_public_impl_materializer_stage0_generic_unsuppo
     match selfhost_memo_trait_operation_public_impl_materializer_stage0_source_new:
         Result::Ok table0:
             let evidence %SelfhostMemoTraitPublicImplGenericBinderEvidence SelfhostMemoTraitPublicImplGenericBinderEvidence 1 1 1 8207 8208 8407
-            let record %SelfhostMemoTraitOperationPublicImplMaterializerRecord selfhost_memo_trait_operation_public_impl_materializer_record_new type_id 740101 some 8 SelfhostModuleDeclarationVisibility::Public SelfhostMemoTraitPublicImplHeaderKind::TraitImpl some target_shape_hash registry.copy_source 0 some copy_shape_hash 1 1 selfhost_memo_trait_public_impl_header_detailed_binder_evidence evidence none 16
+            let record %SelfhostMemoTraitOperationPublicImplMaterializerRecord SelfhostMemoTraitOperationPublicImplMaterializerRecord type_id 740101 some 8 SelfhostModuleDeclarationVisibility::Public SelfhostMemoTraitPublicImplHeaderKind::TraitImpl some target_shape_hash registry.copy_source 0 some copy_shape_hash 1 1 selfhost_memo_trait_public_impl_header_detailed_binder_evidence evidence none 16
             match selfhost_memo_trait_operation_public_impl_materializer_record_table_push table0 record:
                 Result::Ok table1:
                     selfhost_memo_trait_operation_public_impl_materializer_stage0_run_len_owned_source module table1
@@ -1279,7 +1280,7 @@ fn selfhost_memo_trait_operation_public_impl_materializer_stage0_registry %impur
 
 //: selfhost_memo_trait_operation_public_impl_materializer_stage0_private_cache: PrivateCache expression までの smoke HIR module を[作/つく]る
 fn selfhost_memo_trait_operation_public_impl_materializer_stage0_private_cache %impure fn SelfhostHirModule impure fn SelfhostTypeId impure fn SelfhostHirExprId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationPublicImplMaterializerStage0Summary SelfhostMemoTraitOperationPublicImplMaterializerErrorKind \module\type_id\pure_root\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "cache" selfhost_def_id_new 4702 type_id SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "cache" SelfhostDefId 4702 type_id SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok private_cache_alloc:
             let private_cache_root %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &private_cache_alloc

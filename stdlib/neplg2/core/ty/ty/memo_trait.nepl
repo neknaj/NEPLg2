@@ -55,6 +55,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -360,7 +361,7 @@ fn selfhost_memo_trait_evidence_table_find_loop %fn &SelfhostMemoTraitEvidenceTa
             match v::get records idx:
                 Option::Some record:
                     if:
-                        selfhost_type_id_eq record.type_id type_id
+                        eq record.type_id type_id
                         then:
                             some record
                         else:

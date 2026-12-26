@@ -108,9 +108,9 @@ assert.match(projectNode, /\bselfhost_canonical_type_key_push_node\b/, "projecti
 assert.match(projectNode, /\bSelfhostCanonicalTypeKeyNode::Parameter\b/, "projection must emit canonical parameter key nodes instead of failing closed");
 
 const equalityBlock = topLevelBlock(key, "fn", "selfhost_canonical_type_key_equal");
-assert.doesNotMatch(equalityBlock, /\bselfhost_type_id_eq\b/, "canonical key equality must not use arena-local TypeId equality");
+assert.doesNotMatch(equalityBlock, /\beq\b/, "canonical key equality must not use arena-local TypeId equality");
 const nodeEqualityBlock = topLevelBlock(key, "fn", "selfhost_canonical_type_key_nodes_equal");
-assert.match(nodeEqualityBlock, /\bSelfhostCanonicalTypeKeyNode::Parameter\b[\s\S]*\bselfhost_type_parameter_binding_eq\b/, "canonical key equality must compare parameter keys by binder identity");
+assert.match(nodeEqualityBlock, /\bSelfhostCanonicalTypeKeyNode::Parameter\b[\s\S]*\bsame_binding\b/, "canonical key equality must compare parameter keys by binder identity");
 const projectApplied = topLevelBlock(key, "fn", "selfhost_canonical_type_key_project_applied");
 const projectFunction = topLevelBlock(key, "fn", "selfhost_canonical_type_key_project_function");
 const projectArgs = topLevelBlock(key, "fn", "selfhost_canonical_type_key_project_args_loop");

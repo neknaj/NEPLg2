@@ -43,7 +43,7 @@
 //:     let span %SelfhostSourceSpan source_span_new_unchecked 1 10 20
 //:     let arg_ty %SelfhostTypeId selfhost_type_id_new 5
 //:     let result_ty %SelfhostTypeId selfhost_type_id_new 7
-//:     let candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "callee" selfhost_def_id_new 9 result_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+//:     let candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "callee" SelfhostDefId 9 result_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
 //:     let tree0 selfhost_checked_expr_tree_new
 //:     let arg0 %SelfhostCheckedArgument selfhost_checked_argument_unit_value 1 2 arg_ty span
 //:     let args0 %Vec SelfhostCheckedArgument v::vec_empty
@@ -120,6 +120,7 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
+#import "neplg2/core/infra/append_elements" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/ty/ty" as *
 #import "./call_candidate" as *
@@ -284,61 +285,6 @@ pub fn selfhost_checked_expr_tree_free %impure fn SelfhostCheckedExprTree unit \
     v::free tree.arguments
     v::free tree.exprs
 
-//: append_elements
-//:
-//: [目的/もくてき]
-//: - [借用中/しゃくようちゅう]の[表/ひょう]の[要素/ようそ]を[添字/そえじ]の[順/じゅん]に[追記/ついき]する。ノード、[引数/ひきすう]、[式/しき] ID はいずれも `Copy` である。
-//:
-//: [契約/けいやく]
-//: - [失敗/しっぱい][時/じ]には[追記先/ついきさき]を[解放/かいほう]し、[最初/さいしょ]のエラーを[返/かえ]す。[複製元/ふくせいもと]は[変更/へんこう]しない。
-//:
-//: [計算量/けいさんりょう]
-//: - [要素数/ようそすう]を n とすると[償却/しょうきゃく][時間/じかん]は O(n)、[呼/よ]び[出/だ]しの[深/ふか]さは O(1) である。
-fn append_elements <.T: Copy> %impure fn Vec .T impure fn &Vec .T Result Vec .T StdErrorKind \out\source:
-    let n v::len source
-    let mut i 0
-    let mut current %Result Vec .T StdErrorKind if:
-        and (v::is_empty &out) (lt (v::cap &out) n)
-        then:
-            v::free out
-            v::with_capacity n
-        else:
-            Result::Ok out
-    while lt i n:
-        do:
-            set current match current:
-                Result::Err e:
-                    set i n
-                    Result::Err e
-                Result::Ok items:
-                    match v::get source i:
-                        Option::None:
-                            v::free items
-                            Result::Err StdErrorKind::IndexOutOfBounds
-                        Option::Some value:
-                            set i add i 1
-                            match v::push items value:
-                                Result::Ok next:
-                                    Result::Ok next
-                                Result::Err e:
-                                    let kind v::vec_push_error_kind &e
-                                    v::free v::vec_push_error_vec e
-                                    Result::Err kind
-    current
-
-//: [追記先/ついきさき]が[空/から]なら[元/もと]の[表/ひょう]の[所有権/しょゆうけん]を O(1) で[移動/いどう]する。
-//: [既存/きそん]の[要素/ようそ]があるときは[末尾/まつび]に[追記/ついき]し、[成否/せいひ]にかかわらず[元/もと]の[表/ひょう]を[解放/かいほう]する。
-fn append_elements <.T: Copy> %impure fn Vec .T impure fn Vec .T Result Vec .T StdErrorKind \out\source:
-    if:
-        v::is_empty &out
-        then:
-            v::free out
-            Result::Ok source
-        else:
-            let result append_elements out &source
-            v::free source
-            result
-
 //: selfhost_checked_expr_tree_fork
 //:
 //: [目的/もくてき]
@@ -351,16 +297,16 @@ fn append_elements <.T: Copy> %impure fn Vec .T impure fn Vec .T Result Vec .T S
 //: [計算量/けいさんりょう]
 //: - [各表/かくひょう]の[要素数/ようそすう]の[合計/ごうけい]を n とすると、[時間/じかん]・[空間/くうかん][計算量/けいさんりょう]は O(n) である。
 pub fn selfhost_checked_expr_tree_fork %impure fn &SelfhostCheckedExprTree Result SelfhostCheckedExprTree StdErrorKind \tree:
-    match append_elements v::vec_empty (field::get_ref tree "nodes"):
+    match v::try_clone (field::get_ref tree "nodes"):
         Result::Err e:
             Result::Err e
         Result::Ok nodes:
-            match append_elements v::vec_empty (field::get_ref tree "arguments"):
+            match v::try_clone (field::get_ref tree "arguments"):
                 Result::Err e:
                     v::free nodes
                     Result::Err e
                 Result::Ok arguments:
-                    match append_elements v::vec_empty (field::get_ref tree "exprs"):
+                    match v::try_clone (field::get_ref tree "exprs"):
                         Result::Err e:
                             v::free nodes
                             v::free arguments

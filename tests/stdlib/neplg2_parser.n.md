@@ -506,3 +506,45 @@ fn main %impure fn void i32 \void:
     let shown checks_print_report checks3
     checks_exit_code shown
 ```
+
+## 宣言と指令の文字列を抽出する際の UTF-8 境界検査
+
+入力トークンの範囲がソースと一致しない場合は `parser.token.index_unavailable` を返す。終端を超える範囲を切り詰めた文字列や、UTF-8 の文字の途中で切れた空文字列が構文木に登録されることを防ぐ。
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target core
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "core/math" as *
+#import "core/result" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/parser/module_parser" as *
+#import "neplg2/core/syntax/token" as *
+
+fn rejected %impure fn str impure fn TokenKind impure fn SelfhostModuleItemKind impure fn i32 impure fn i32 bool \source\kind\item_kind\start\end:
+    let token selfhost_token_new kind source_span_new_unchecked 0 start end
+    let empty %Vec SelfhostToken v::vec_empty
+    let tokens %Vec SelfhostToken unwrap_ok v::push empty token
+    let ast %SelfhostModuleAst unwrap_ok selfhost_module_ast_new
+    let parsed selfhost_parser_push_item source &tokens 1 0 ast token item_kind
+    v::free tokens
+    match parsed:
+        Result::Err diag: eq (selfhost_diag_code_name diag.code) "parser.token.index_unavailable"
+        Result::Ok accepted:
+            selfhost_module_ast_free accepted
+            false
+
+fn main %impure fn void i32 \void:
+    let wrong_end rejected "fn あ" TokenKind::KwFn SelfhostModuleItemKind::FunctionDecl 0 4
+    let past_end rejected "fn" TokenKind::KwFn SelfhostModuleItemKind::FunctionDecl 0 3
+    let wrong_start rejected "あ" TokenKind::DirTarget SelfhostModuleItemKind::TargetDirective 1 3
+    let reversed rejected "#target" TokenKind::DirTarget SelfhostModuleItemKind::TargetDirective 2 1
+    if and and wrong_end past_end and wrong_start reversed 0 1
+```

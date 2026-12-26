@@ -1,17 +1,16 @@
-#indent 4
-
 //: # type_resolver/exported_enum_origin
-//: export tableのenum originからarena-local nominal型とenum sessionを同時生成します。
+//: [公開/こうかい][名/めい]から[列挙/れっきょ][型/がた]の[定義/ていぎ][元/もと]を[特定/とくてい]し、[型/かた]アリーナと[列挙/れっきょ][型/がた]の[解析/かいせき][結果/けっか]を[同/おな]じセッションで[管理/かんり]する。
 //:
-//: [authority boundary]: caller supplied export table / entry / TypeId / nominal ID / source / scopeを受けません。exact-one export、現在のgraph/VFS/order、file-id parse/hoist、enum definition bindingをproducer内部で再結合します。context値単体はcapabilityではなく、後続semantic consumerはcurrent graph/VFS/orderへ再validationします。
-//: [owner boundary]: nominal-free input arenaとchecker-selected constructor seedを消費します。成功contextがarenaとenum sessionを所有し、失敗時はproducerが全ownerを閉じます。
-//: [type boundary]: witnessは同一checker session内のidentityです。Rust側のsource path / kind / arity / definition hashを含むstable nominal keyやcross-session identityではありません。
-//: [計算量]: export、VFS、definition、scopeの線形探索に比例します。
+//: [制約/せいやく]
+//: - [公開/こうかい][表/ひょう]は[現在/げんざい]のグラフと VFS から[再構築/さいこうちく]する。[定義/ていぎ][元/もと]のファイル ID、[宣言/せんげん][名/めい]、スコープの[束縛/そくばく]を[照合/しょうごう]する。
+//: - [定義/ていぎ] ID と[型/かた] ID の[有効/ゆうこう][範囲/はんい]は[同一/どういつ]セッションに[限定/げんてい]する。[別/べつ]のセッションとの[照合/しょうごう]には[安定/あんてい]した[識別/しきべつ][子/し]が[必要/ひつよう]である。
+//: - [成功/せいこう][時/じ]は[返却/へんきゃく]した[値/あたい]にアリーナとセッションの[所有/しょゆう][権/けん]を[移/うつ]す。[失敗/しっぱい][時/じ]は[両方/りょうほう]の[領域/りょういき]を[解放/かいほう]する。
 //:
 //: neplg2:test
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -33,7 +32,7 @@
 //:                             selfhost_type_arena_free arena
 //:                             false
 //:                         Result::Ok constructors:
-//:                             match selfhost_exported_enum_origin_context_result graph vfs order root "Choice" arena constructors:
+//:                             match selfhost_exported_enum_origin_context_result graph vfs order root "Choice" arena constructors none:
 //:                                 Result::Err e:
 //:                                     match e:
 //:                                         SelfhostExportedEnumOriginErrorKind::ArenaContainsNominal: true
@@ -99,7 +98,7 @@
 //:                                                                             selfhost_vfs_free vfs
 //:                                                                             1
 //:                                                                         Result::Ok constructors:
-//:                                                                             match selfhost_exported_enum_origin_context_result &graph &vfs &order root "Choice" arena constructors:
+//:                                                                             match selfhost_exported_enum_origin_context_result &graph &vfs &order root "Choice" arena constructors none:
 //:                                                                                 Result::Err _e:
 //:                                                                                     selfhost_public_export_table_free table
 //:                                                                                     selfhost_module_order_free order
@@ -111,7 +110,7 @@
 //:                                                                                     let witness %SelfhostExportedEnumOriginWitness selfhost_exported_enum_origin_context_witness &context
 //:                                                                                     let origin %i32 unwrap selfhost_module_graph_find_node &graph "Child"
 //:                                                                                     let nominal_ok %bool match selfhost_type_arena_named_id selfhost_exported_enum_origin_context_arena &context witness.scrutinee_type_id:
-//:                                                                                         Option::Some nominal: selfhost_named_type_id_eq nominal witness.nominal_id
+//:                                                                                         Option::Some nominal: eq nominal witness.nominal_id
 //:                                                                                         Option::None: false
 //:                                                                                     let first_ok %bool match selfhost_resolved_enum_session_member_id selfhost_exported_enum_origin_context_session &context 0 0:
 //:                                                                                         Option::Some first: eq first.variant_ordinal 0
@@ -129,10 +128,12 @@
 //:                                                                                     if and and and closure_ok identity_ok members_ok foreign_ok 0 1
 //: ```
 
+#indent 4
+
 #import "core/str" as string
-#import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
@@ -169,6 +170,7 @@ pub struct SelfhostExportedEnumOriginContext:
     enum_session %SelfhostResolvedEnumSession
     witness %SelfhostExportedEnumOriginWitness
 
+//: [具体化/ぐたいか]したペイロードと、その[型/かた] ID を[管理/かんり]する[更新/こうしん][済/ず]みのコンテキストを[保持/ほじ]する。
 pub struct SelfhostExportedEnumPayloadContext:
     origin %SelfhostExportedEnumOriginContext
     payload %SelfhostResolvedEnumPayload
@@ -196,259 +198,202 @@ pub enum SelfhostExportedEnumOriginErrorKind:
     ArenaAllocationFailed
     ActualTypeMissing
     ActualNominalMismatch
+    DefinitionIndexInvalid
 
 //: selfhost_exported_enum_origin_context_free: contextが所有するarenaとenum sessionを1回だけ閉じる
 pub fn selfhost_exported_enum_origin_context_free %impure fn SelfhostExportedEnumOriginContext unit \context:
-    selfhost_type_arena_free field::get context "arena"
-    selfhost_resolved_enum_session_free field::get context "enum_session"
+    selfhost_type_arena_free context.arena
+    selfhost_resolved_enum_session_free context.enum_session
 
-fn selfhost_exported_enum_entry_count_loop %fn &SelfhostPublicExportTable fn i32 fn str fn i32 fn i32 i32 \table\owner\name\idx\count:
-    if ge idx selfhost_public_export_table_count table count match selfhost_public_export_table_get table idx:
-        Option::Some entry: selfhost_exported_enum_entry_count_loop table owner name add idx 1 if and eq entry.owner_module_node_index owner string::eq entry.visible_name name add count 1 count
-        Option::None: count
-
-fn selfhost_exported_enum_vfs_count_loop %fn &SelfhostVirtualFileSystem fn str fn i32 fn i32 i32 \vfs\path\idx\count:
-    if ge idx selfhost_vfs_len vfs count match selfhost_vfs_get vfs idx:
-        Option::Some file: selfhost_exported_enum_vfs_count_loop vfs path add idx 1 if string::eq file.path path add count 1 count
-        Option::None: count
-
-fn selfhost_exported_enum_span_eq %fn SelfhostSourceSpan fn SelfhostSourceSpan bool \a\b:
-    and and eq a.file_id b.file_id eq a.start b.start eq a.end b.end
-
-fn selfhost_exported_enum_utf8_boundary %fn str fn i32 bool \source\idx:
-    if:
-        or lt idx 0 gt idx string::len source
-        then: false
-        else if:
-            eq idx string::len source
-            then: true
-            else:
-                match string::byte_at source idx:
-                    Option::Some byte: or lt byte 128 ge byte 192
-                    Option::None: false
-
-fn selfhost_exported_enum_span_in_source %fn str fn i32 fn SelfhostSourceSpan bool \source\file_id\span:
-    and and and and and source_span_is_valid span eq span.file_id file_id lt span.start span.end le span.end string::len source selfhost_exported_enum_utf8_boundary source span.start selfhost_exported_enum_utf8_boundary source span.end
-
-fn selfhost_exported_enum_definition_count_loop %fn &SelfhostResolvedEnumSession fn SelfhostSourceSpan fn str fn i32 fn i32 i32 \session\span\name\idx\count:
-    if:
-        ge idx selfhost_resolved_enum_session_definition_len session
-        then: count
-        else:
-            match selfhost_resolved_enum_session_definition_get session idx:
-                Option::Some definition:
-                    let matches %bool and selfhost_exported_enum_span_eq definition.name_span span selfhost_resolved_enum_session_definition_name_eq session definition name
-                    selfhost_exported_enum_definition_count_loop session span name add idx 1 if matches add count 1 count
-                Option::None: count
-
-fn selfhost_exported_enum_definition_find_loop %fn &SelfhostResolvedEnumSession fn SelfhostSourceSpan fn str fn i32 Option SelfhostResolvedEnumDefinition \session\span\name\idx:
-    if ge idx selfhost_resolved_enum_session_definition_len session none match selfhost_resolved_enum_session_definition_get session idx:
-        Option::Some definition: if and selfhost_exported_enum_span_eq definition.name_span span selfhost_resolved_enum_session_definition_name_eq session definition name some definition selfhost_exported_enum_definition_find_loop session span name add idx 1
-        Option::None: none
-
+//: [未使用/みしよう]の[型/かた]アリーナと[型/かた][構築/こうちく][子/し]の[表/ひょう]を[解放/かいほう]してから、[検出/けんしゅつ]したエラーを[返/かえ]す。
 fn selfhost_exported_enum_fail %impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn SelfhostExportedEnumOriginErrorKind Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \arena\constructors\error:
     selfhost_type_arena_free arena
     selfhost_type_constructor_table_free constructors
     Result::Err error
 
-fn selfhost_exported_enum_arena_contains_nominal_loop %fn &SelfhostTypeArena fn i32 bool \arena\idx:
-    if:
-        ge idx selfhost_type_arena_len arena
-        then: false
-        else:
-            match selfhost_type_arena_get_record arena selfhost_type_id_new idx:
+//: [列挙/れっきょ][型/がた]の ID を[新規/しんき]に[発行/はっこう]できるかを[確認/かくにん]する。
+//: [既存/きそん]の[名前/なまえ][付/つ]き[型/がた]、[型/かた][適用/てきよう]、[読/よ]み[出/だ]せない[項目/こうもく]のいずれかを[検出/けんしゅつ]した[時点/じてん]で[停止/ていし]する。
+fn contains_nominal %fn &SelfhostTypeArena bool \arena:
+    let n selfhost_type_arena_len arena
+    let mut idx 0
+    let mut invalid false
+    while and (not invalid) lt idx n:
+        do:
+            set invalid match selfhost_type_arena_get_record arena (selfhost_type_id_new idx):
                 Option::None: true
                 Option::Some record:
                     match record:
-                        SelfhostTypeRecord::Named _named: true
-                        SelfhostTypeRecord::Applied _applied: true
-                        _: selfhost_exported_enum_arena_contains_nominal_loop arena add idx 1
+                        SelfhostTypeRecord::Named _: true
+                        SelfhostTypeRecord::Applied _: true
+                        _: false
+            set idx add idx 1
+    invalid
 
-//: selfhost_exported_enum_origin_context_result: current exact-VFS exportをparser enumとnominal-free arenaへ再結合する
-pub fn selfhost_exported_enum_origin_context_result %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn i32 impure fn str impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \graph\vfs\order\owner\visible_name\arena\constructors:
-    if:
-        selfhost_exported_enum_arena_contains_nominal_loop &arena 0
-        then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ArenaContainsNominal
-        else if:
-            match selfhost_module_order_validate_against graph vfs order:
-                Option::Some _error: true
-                Option::None: false
-            then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OrderInvariant
-            else:
-                match selfhost_public_export_table_build graph vfs order:
-                    Result::Err e: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ExportTableBuild e
-                    Result::Ok table:
-                        let result %Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind selfhost_exported_enum_origin_context_after_order &table graph vfs owner visible_name arena constructors none
-                        selfhost_public_export_table_free table
-                        result
+//: 文字列全体と[公開/こうかい]名を照合し、定義元の[列挙/れっきょ]型を検査する。
+//: 対象式を型検査済みの場合は `actual_type` にその型 ID を渡す。
+pub fn selfhost_exported_enum_origin_context_result %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn i32 impure fn str impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn Option SelfhostTypeId Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \graph\vfs\order\owner\visible_name\arena\constructors\actual_type:
+    let name SelfhostExportName visible_name 0 string::len visible_name
+    selfhost_exported_enum_origin_context_result graph vfs order owner name arena constructors actual_type
 
-//: selfhost_exported_enum_origin_actual_context_result: actual checker TypeIdを同一arena/constructor sessionでexport originへ再結合する
-//:
-//: [契約/けいやく]:
-//: - arenaへ型を追加しません。Named/Applied base nominalが解決済みenum definitionと一致する場合だけcontextを返します。
-//: - arenaとconstructorsを消費し、全失敗経路でもownerを閉じます。
-pub fn selfhost_exported_enum_origin_actual_context_result %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn i32 impure fn str impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn SelfhostTypeId Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \graph\vfs\order\owner\visible_name\arena\constructors\actual_type:
-    if:
-        match selfhost_type_arena_get_record &arena actual_type:
-            Option::None: true
-            Option::Some _record: false
-        then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ActualTypeMissing
-        else if:
-            match selfhost_module_order_validate_against graph vfs order:
-                Option::Some _error: true
-                Option::None: false
-            then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OrderInvariant
-            else:
-                match selfhost_public_export_table_build graph vfs order:
-                    Result::Err e: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ExportTableBuild e
-                    Result::Ok table:
-                        let result %Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind selfhost_exported_enum_origin_context_after_order &table graph vfs owner visible_name arena constructors some actual_type
-                        selfhost_public_export_table_free table
-                        result
+//: [公開/こうかい]名をソースの[範囲/はんい]で指定し、対象式の型と定義元の[列挙/れっきょ]型を照合する。
+//: `None` の場合は名前付き型を含まないアリーナに宣言を追加する。`Some` の場合は登録済みの型 ID を確認し、同じ型を保持する。
+//: [成功/せいこう]時はアリーナと名前の[解決/かいけつ]に用いた表を[結果/けっか]に移し、失敗時は両方を解放する。
+pub fn selfhost_exported_enum_origin_context_result %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn i32 impure fn SelfhostExportName impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn Option SelfhostTypeId Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \graph\vfs\order\owner\visible_name\arena\constructors\actual_type:
+    match actual_type:
+        Option::None:
+            if contains_nominal &arena:
+                then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ArenaContainsNominal
+                else: origin_context graph vfs order owner visible_name arena constructors none
+        Option::Some actual:
+            match selfhost_type_arena_get_record &arena actual:
+                Option::None: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ActualTypeMissing
+                Option::Some _: origin_context graph vfs order owner visible_name arena constructors actual_type
 
-fn selfhost_exported_enum_origin_context_after_order %impure fn &SelfhostPublicExportTable impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn i32 impure fn str impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn Option SelfhostTypeId Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \table\graph\vfs\owner\visible_name\arena\constructors\actual_type:
-    let count %i32 selfhost_exported_enum_entry_count_loop table owner visible_name 0 0
-    if:
-        eq count 0
-        then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ExportMissing
-        else if:
-            ne count 1
-            then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ExportDuplicate
-            else:
-                match selfhost_public_export_table_lookup table owner visible_name:
-                    Option::None: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ExportMissing
-                    Option::Some entry: selfhost_exported_enum_origin_entry_result graph vfs owner arena constructors entry actual_type
+//: [公開/こうかい][表/ひょう]で[最初/さいしょ]の[候補/こうほ]を[取得/しゅとく]し、その[直後/ちょくご]から[重複/ちょうふく]を[検査/けんさ]する。
+//: [名前/なまえ]が[一致/いっち]する[宣言/せんげん]が 1 [件/けん]のときだけ[列挙/れっきょ][型/がた]の[種別/しゅべつ]を[照合/しょうごう]する。
+fn exported_enum %fn &SelfhostPublicExportTable fn i32 fn SelfhostExportName Result SelfhostPublicExportEntry SelfhostExportedEnumOriginErrorKind \table\owner\name:
+    match selfhost_public_export_table_next table owner name 0:
+        Option::None: Result::Err SelfhostExportedEnumOriginErrorKind::ExportMissing
+        Option::Some idx:
+            match selfhost_public_export_table_next table owner name (add idx 1):
+                Option::Some _: Result::Err SelfhostExportedEnumOriginErrorKind::ExportDuplicate
+                Option::None:
+                    match selfhost_public_export_table_get table idx:
+                        Option::None: Result::Err SelfhostExportedEnumOriginErrorKind::ExportMissing
+                        Option::Some entry:
+                            match entry.kind:
+                                SelfhostPublicExportKind::Enum: Result::Ok entry
+                                _: Result::Err SelfhostExportedEnumOriginErrorKind::ExportWrongKind
 
-fn selfhost_exported_enum_origin_entry_result %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn i32 impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn SelfhostPublicExportEntry impure fn Option SelfhostTypeId Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \graph\vfs\owner\arena\constructors\entry\actual_type:
-    match entry.kind:
-        SelfhostPublicExportKind::Function: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ExportWrongKind
-        SelfhostPublicExportKind::Struct: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ExportWrongKind
-        SelfhostPublicExportKind::Enum:
-            match selfhost_module_graph_node_at graph entry.origin_module_node_index:
-                Option::None: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginNodeMissing
-                Option::Some node:
-                    let source_count %i32 selfhost_exported_enum_vfs_count_loop vfs node.path 0 0
+//: [公開/こうかい][表/ひょう]の[構築/こうちく][時/じ]にグラフ、VFS、[依存/いぞん][順序/じゅんじょ]を[検証/けんしょう]する。
+//: [宣言/せんげん]を[選択/せんたく]した[後/あと]は[表/ひょう]の[領域/りょういき]を[解放/かいほう]し、[定義/ていぎ][元/もと]の[解析/かいせき]に[進/すす]む。
+fn origin_context %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn i32 impure fn SelfhostExportName impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn Option SelfhostTypeId Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \graph\vfs\order\owner\visible_name\arena\constructors\actual_type:
+    match selfhost_public_export_table_build graph vfs order:
+        Result::Err e:
+            let error match e:
+                SelfhostPublicExportTableErrorKind::OrderInvariant: SelfhostExportedEnumOriginErrorKind::OrderInvariant
+                _: SelfhostExportedEnumOriginErrorKind::ExportTableBuild e
+            selfhost_exported_enum_fail arena constructors error
+        Result::Ok table:
+            let selected exported_enum &table owner visible_name
+            selfhost_public_export_table_free table
+            match selected:
+                Result::Err error: selfhost_exported_enum_fail arena constructors error
+                Result::Ok entry:
+                    match origin_file graph vfs entry:
+                        Result::Err error: selfhost_exported_enum_fail arena constructors error
+                        Result::Ok file: selfhost_exported_enum_origin_parse owner arena constructors entry file actual_type
+
+//: [元/もと]の[宣言/せんげん][名/めい]に[対応/たいおう]するファイルを VFS から[取得/しゅとく]する。
+//: [名前/なまえ]の[綴/つづ]り、ファイル ID、UTF-8 の[文字/もじ][境界/きょうかい]を[照合/しょうごう]する。
+fn origin_file %fn &SelfhostModuleGraph fn &SelfhostVirtualFileSystem fn SelfhostPublicExportEntry Result SelfhostVirtualFile SelfhostExportedEnumOriginErrorKind \graph\vfs\entry:
+    match selfhost_module_graph_node_at graph entry.origin_module_node_index:
+        Option::None: Result::Err SelfhostExportedEnumOriginErrorKind::OriginNodeMissing
+        Option::Some node:
+            match selfhost_vfs_find_exact vfs node.path:
+                Result::Err e:
+                    match e:
+                        SelfhostVfsExactLookupErrorKind::Missing: Result::Err SelfhostExportedEnumOriginErrorKind::OriginSourceMissing
+                        SelfhostVfsExactLookupErrorKind::Duplicate: Result::Err SelfhostExportedEnumOriginErrorKind::OriginSourceDuplicate
+                        SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch: Result::Err SelfhostExportedEnumOriginErrorKind::OriginIdentityMismatch
+                Result::Ok file:
                     if:
-                        eq source_count 0
-                        then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginSourceMissing
-                        else:
-                            if:
-                                ne source_count 1
-                                then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginSourceDuplicate
-                                else:
-                                    if:
-                                        ne node.file_id entry.origin_module_file_id
-                                        then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginIdentityMismatch
-                                        else:
-                                            match selfhost_vfs_find vfs node.path:
-                                                Option::None: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginSourceMissing
-                                                Option::Some file:
-                                                    if:
-                                                        ne file.file_id entry.origin_module_file_id
-                                                        then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginIdentityMismatch
-                                                        else:
-                                                            if:
-                                                                not selfhost_exported_enum_span_in_source file.source file.file_id entry.original_name_span
-                                                                then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginalNameSpanInvalid
-                                                                else:
-                                                                    if:
-                                                                        not string::eq string_slice::str_slice file.source entry.original_name_span.start entry.original_name_span.end entry.original_name
-                                                                        then: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::OriginalNameMismatch
-                                                                        else: selfhost_exported_enum_origin_parse owner arena constructors entry file actual_type
+                        or (ne node.file_id entry.origin_module_file_id) (ne file.file_id entry.origin_module_file_id)
+                        then: Result::Err SelfhostExportedEnumOriginErrorKind::OriginIdentityMismatch
+                        else if:
+                            or (ge entry.original_name_span.start entry.original_name_span.end) (not source_span_is_valid file.source file.file_id entry.original_name_span)
+                            then: Result::Err SelfhostExportedEnumOriginErrorKind::OriginalNameSpanInvalid
+                            else if:
+                                not string::range_eq file.source entry.original_name_span.start entry.original_name_span.end entry.original_name
+                                then: Result::Err SelfhostExportedEnumOriginErrorKind::OriginalNameMismatch
+                                else: Result::Ok file
 
+//: [定義/ていぎ][位置/いち]と[宣言/せんげん][名/めい]で[候補/こうほ]を[絞/しぼ]り、ID が[参照/さんしょう]する[束縛/そくばく]と[照合/しょうごう]する。
+//: [名前/なまえ]や [型/かた] ID の[一致/いっち]だけでは[別/べつ]の[宣言/せんげん]を[区別/くべつ]できない。
+fn checked_definition %fn &SelfhostNameScope fn &SelfhostResolvedEnumSession fn SelfhostPublicExportEntry Result SelfhostResolvedEnumDefinition SelfhostExportedEnumOriginErrorKind \scope\session\entry:
+    match selfhost_resolved_enum_session_definition_index_result session entry.original_name_span entry.original_name:
+        Result::Err e:
+            match e:
+                SelfhostResolvedEnumDefinitionLookupErrorKind::Missing: Result::Err SelfhostExportedEnumOriginErrorKind::DefinitionMissing
+                SelfhostResolvedEnumDefinitionLookupErrorKind::Duplicate: Result::Err SelfhostExportedEnumOriginErrorKind::DefinitionDuplicate
+                SelfhostResolvedEnumDefinitionLookupErrorKind::SessionInvariant: Result::Err SelfhostExportedEnumOriginErrorKind::DefinitionIndexInvalid
+        Result::Ok index:
+            match selfhost_resolved_enum_session_definition_get session index:
+                Option::None: Result::Err SelfhostExportedEnumOriginErrorKind::DefinitionIndexInvalid
+                Option::Some definition:
+                    match selfhost_resolved_enum_definition_binding_result scope entry.origin_def_id session definition.nominal_id:
+                        Result::Err e: Result::Err SelfhostExportedEnumOriginErrorKind::DefinitionBinding e
+                        Result::Ok _: Result::Ok definition
+
+//: [定義/ていぎ][元/もと]のファイル ID を[保/たも]って[宣言/せんげん]を[解析/かいせき]する。AST は[束縛/そくばく]の[取得/しゅとく][後/ご]、スコープは[宣言/せんげん]の[照合/しょうごう][後/ご]に[解放/かいほう]する。
 fn selfhost_exported_enum_origin_parse %impure fn i32 impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn SelfhostPublicExportEntry impure fn SelfhostVirtualFile impure fn Option SelfhostTypeId Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \owner\arena\constructors\entry\file\actual_type:
     match selfhost_parse_module_source_with_file_id file.source file.file_id:
-        Result::Err _diag: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ParseFailed
+        Result::Err _: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::ParseFailed
         Result::Ok ast:
-            match selfhost_name_scope_hoist_module_declarations file.source &ast:
-                Result::Err _e:
-                    selfhost_module_ast_free ast
-                    selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::HoistFailed
+            let hoisted selfhost_name_scope_hoist_module_declarations file.source &ast
+            selfhost_module_ast_free ast
+            match hoisted:
+                Result::Err _: selfhost_exported_enum_fail arena constructors SelfhostExportedEnumOriginErrorKind::HoistFailed
                 Result::Ok scope:
                     let session_result %Result SelfhostResolvedEnumSession SelfhostResolvedEnumSurfaceError match actual_type:
-                        Option::Some _type_id: selfhost_resolved_enum_module_session_attach_existing_with_file_id_result constructors file.source file.file_id
+                        Option::Some _: selfhost_resolved_enum_module_session_attach_existing_with_file_id_result constructors file.source file.file_id
                         Option::None: selfhost_resolved_enum_module_session_materialize_with_file_id_result constructors file.source file.file_id
                     match session_result:
                         Result::Err e:
                             selfhost_name_scope_free scope
-                            selfhost_module_ast_free ast
                             selfhost_type_arena_free arena
                             Result::Err SelfhostExportedEnumOriginErrorKind::EnumSurface e.kind
                         Result::Ok session:
-                            let definition_count %i32 selfhost_exported_enum_definition_count_loop &session entry.original_name_span entry.original_name 0 0
-                            if:
-                                eq definition_count 0
-                                then:
+                            let selected checked_definition &scope &session entry
+                            selfhost_name_scope_free scope
+                            match selected:
+                                Result::Err e:
                                     selfhost_resolved_enum_session_free session
-                                    selfhost_name_scope_free scope
-                                    selfhost_module_ast_free ast
                                     selfhost_type_arena_free arena
-                                    Result::Err SelfhostExportedEnumOriginErrorKind::DefinitionMissing
-                                else:
-                                    if:
-                                        ne definition_count 1
-                                        then:
-                                            selfhost_resolved_enum_session_free session
-                                            selfhost_name_scope_free scope
-                                            selfhost_module_ast_free ast
-                                            selfhost_type_arena_free arena
-                                            Result::Err SelfhostExportedEnumOriginErrorKind::DefinitionDuplicate
-                                        else:
-                                            match selfhost_exported_enum_definition_find_loop &session entry.original_name_span entry.original_name 0:
-                                                Option::None:
-                                                    selfhost_resolved_enum_session_free session
-                                                    selfhost_name_scope_free scope
-                                                    selfhost_module_ast_free ast
-                                                    selfhost_type_arena_free arena
-                                                    Result::Err SelfhostExportedEnumOriginErrorKind::DefinitionMissing
-                                                Option::Some definition:
-                                                    match selfhost_resolved_enum_definition_binding_result &scope entry.origin_def_id &session definition.nominal_id:
-                                                        Result::Err e:
-                                                            selfhost_resolved_enum_session_free session
-                                                            selfhost_name_scope_free scope
-                                                            selfhost_module_ast_free ast
-                                                            selfhost_type_arena_free arena
-                                                            Result::Err SelfhostExportedEnumOriginErrorKind::DefinitionBinding e
-                                                        Result::Ok _binding:
-                                                            selfhost_name_scope_free scope
-                                                            selfhost_module_ast_free ast
-                                                            match actual_type:
-                                                                Option::Some type_id:
-                                                                    match selfhost_type_arena_get_record &arena type_id:
-                                                                        Option::None:
-                                                                            selfhost_resolved_enum_session_free session
-                                                                            selfhost_type_arena_free arena
-                                                                            Result::Err SelfhostExportedEnumOriginErrorKind::ActualTypeMissing
-                                                                        Option::Some record:
-                                                                            let nominal_result %Option SelfhostNamedTypeId match record:
-                                                                                SelfhostTypeRecord::Named named: some selfhost_named_type_record_id named
-                                                                                SelfhostTypeRecord::Applied applied: some selfhost_applied_type_record_id applied
-                                                                                _: none
-                                                                            match nominal_result:
-                                                                                Option::None:
-                                                                                    selfhost_resolved_enum_session_free session
-                                                                                    selfhost_type_arena_free arena
-                                                                                    Result::Err SelfhostExportedEnumOriginErrorKind::ActualNominalMismatch
-                                                                                Option::Some nominal:
-                                                                                    if:
-                                                                                        not selfhost_named_type_id_eq nominal definition.nominal_id
-                                                                                        then:
-                                                                                            selfhost_resolved_enum_session_free session
-                                                                                            selfhost_type_arena_free arena
-                                                                                            Result::Err SelfhostExportedEnumOriginErrorKind::ActualNominalMismatch
-                                                                                        else:
-                                                                                            let witness %SelfhostExportedEnumOriginWitness SelfhostExportedEnumOriginWitness owner entry.origin_module_node_index entry.origin_module_file_id entry.origin_def_id entry.original_name_span definition.nominal_id type_id
-                                                                                            Result::Ok SelfhostExportedEnumOriginContext arena session witness
-                                                                Option::None:
-                                                                    match selfhost_type_arena_add_named arena definition.nominal_id:
-                                                                        Result::Err _e:
-                                                                            selfhost_resolved_enum_session_free session
-                                                                            Result::Err SelfhostExportedEnumOriginErrorKind::ArenaAllocationFailed
-                                                                        Result::Ok allocated:
-                                                                            let type_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated
-                                                                            let next_arena %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated
-                                                                            let witness %SelfhostExportedEnumOriginWitness SelfhostExportedEnumOriginWitness owner entry.origin_module_node_index entry.origin_module_file_id entry.origin_def_id entry.original_name_span definition.nominal_id type_id
-                                                                            Result::Ok SelfhostExportedEnumOriginContext next_arena session witness
+                                    Result::Err e
+                                Result::Ok definition: attach_definition owner arena session entry definition actual_type
+
+//: [名前/なまえ][付/つ]き[型/がた]と[型/かた][適用/てきよう]から[定義/ていぎ]の ID を[取得/しゅとく]する。
+//: [未登録/みとうろく]の ID と[参照/さんしょう][先/さき]の[型/かた]が[異/こと]なる[場合/ばあい]を[区別/くべつ]する。
+fn actual_nominal %fn &SelfhostTypeArena fn SelfhostTypeId Result SelfhostNamedTypeId SelfhostExportedEnumOriginErrorKind \arena\type_id:
+    match selfhost_type_arena_get_record arena type_id:
+        Option::None: Result::Err SelfhostExportedEnumOriginErrorKind::ActualTypeMissing
+        Option::Some record:
+            match record:
+                SelfhostTypeRecord::Named named: Result::Ok selfhost_named_type_record_id named
+                SelfhostTypeRecord::Applied applied: Result::Ok selfhost_applied_type_record_id applied
+                _: Result::Err SelfhostExportedEnumOriginErrorKind::ActualNominalMismatch
+
+//: [検証/けんしょう][済/ず]みの[宣言/せんげん]と[型/かた]を[同一/どういつ]セッションに[格納/かくのう]する。
+//: [呼/よ]び[出/だ]し[側/がわ]が[指定/してい]した[型/かた]は[定義/ていぎ] ID が[一致/いっち]するときだけ[使用/しよう]する。
+fn attach_definition %impure fn i32 impure fn SelfhostTypeArena impure fn SelfhostResolvedEnumSession impure fn SelfhostPublicExportEntry impure fn SelfhostResolvedEnumDefinition impure fn Option SelfhostTypeId Result SelfhostExportedEnumOriginContext SelfhostExportedEnumOriginErrorKind \owner\arena\session\entry\definition\actual_type:
+    match actual_type:
+        Option::Some type_id:
+            let failure %Option SelfhostExportedEnumOriginErrorKind match actual_nominal &arena type_id:
+                Result::Err error: some error
+                Result::Ok nominal:
+                    if:
+                        not eq nominal definition.nominal_id
+                        then: some SelfhostExportedEnumOriginErrorKind::ActualNominalMismatch
+                        else: none
+            match failure:
+                Option::Some error:
+                    selfhost_resolved_enum_session_free session
+                    selfhost_type_arena_free arena
+                    Result::Err error
+                Option::None:
+                    let witness SelfhostExportedEnumOriginWitness owner entry.origin_module_node_index entry.origin_module_file_id entry.origin_def_id entry.original_name_span definition.nominal_id type_id
+                    Result::Ok SelfhostExportedEnumOriginContext arena session witness
+        Option::None:
+            match selfhost_type_arena_add_named arena definition.nominal_id:
+                Result::Err _:
+                    selfhost_resolved_enum_session_free session
+                    Result::Err SelfhostExportedEnumOriginErrorKind::ArenaAllocationFailed
+                Result::Ok allocated:
+                    let type_id selfhost_type_arena_alloc_type_id &allocated
+                    let next_arena selfhost_type_arena_alloc_into_arena allocated
+                    let witness SelfhostExportedEnumOriginWitness owner entry.origin_module_node_index entry.origin_module_file_id entry.origin_def_id entry.original_name_span definition.nominal_id type_id
+                    Result::Ok SelfhostExportedEnumOriginContext next_arena session witness
 
 //: selfhost_exported_enum_origin_context_arena: same-session contextのTypeArenaをborrowする
 pub fn selfhost_exported_enum_origin_context_arena %fn &SelfhostExportedEnumOriginContext &SelfhostTypeArena \context: field::get_ref context "arena"
@@ -463,20 +408,22 @@ pub fn selfhost_exported_enum_origin_context_witness %fn &SelfhostExportedEnumOr
 //:
 //: [owner boundary]: originを消費し、成功時は更新arenaを持つoriginとpayload TypeIdを返します。失敗時はsessionを閉じます。
 pub fn selfhost_exported_enum_origin_context_project_payload_result %impure fn SelfhostExportedEnumOriginContext impure fn SelfhostResolvedEnumMemberId Result SelfhostExportedEnumPayloadContext SelfhostResolvedEnumPayloadProjectionError \context\member:
-    let witness %SelfhostExportedEnumOriginWitness *field::get_ref &context "witness"
-    let session %SelfhostResolvedEnumSession field::get context "enum_session"
-    let arena %SelfhostTypeArena field::get context "arena"
+    let witness context.witness
+    let session context.enum_session
+    let arena context.arena
     match selfhost_resolved_enum_member_payload_project_result arena &session witness.scrutinee_type_id member:
         Result::Err e:
             selfhost_resolved_enum_session_free session
             Result::Err e
         Result::Ok projection:
             let payload %SelfhostResolvedEnumPayload selfhost_resolved_enum_payload_projection_payload &projection
-            let next_arena %SelfhostTypeArena selfhost_resolved_enum_payload_projection_into_arena projection
+            let next_arena %SelfhostTypeArena into_arena projection
             Result::Ok SelfhostExportedEnumPayloadContext (SelfhostExportedEnumOriginContext next_arena session witness) payload
 
+//: [具体化/ぐたいか]したペイロードを[複製/ふくせい]する。[型/かた] ID の[参照/さんしょう]には[同/おな]じアリーナを[使用/しよう]する。
 pub fn selfhost_exported_enum_payload_context_payload %fn &SelfhostExportedEnumPayloadContext SelfhostResolvedEnumPayload \context:
     *field::get_ref context "payload"
 
+//: ペイロードの[具体化/ぐたいか]に[使用/しよう]したアリーナとセッションの[所有/しょゆう][権/けん]を[取得/しゅとく]する。
 pub fn selfhost_exported_enum_payload_context_into_origin %impure fn SelfhostExportedEnumPayloadContext SelfhostExportedEnumOriginContext \context:
-    field::get context "origin"
+    context.origin

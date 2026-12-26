@@ -13,6 +13,7 @@
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/traits/eq" as *
 
 //: SelfhostResourceIrIndexedProjection: Field / TupleFieldの非負indexとbyte offsetを保持する
 pub struct SelfhostResourceIrIndexedProjection:
@@ -35,31 +36,30 @@ pub struct SelfhostResourceIrScaledPlaceOffsetLink:
     offset %i64
     scale %i32
 
-//: SelfhostResourceIrVariantStableSymbol: EnumPayload variant spellingを区別するstable identity evidence
-//:
-//: [契約/けいやく]:
-//: - schema_version 1と非0identityを要求し、同じsymbol authority内でRust String spellingを区別します。
-//: - このschema自体はString internやenum type membershipを証明せず、actual materializerがcanonical authorityから発行します。
+//: 列挙[型/かた]のバリアント名をシンボル表の形式と[識別子/しきべつし]で表す。
+//: `Eq` は両フィールドの一致を[判定/はんてい]する。表の形式が 1 で[識別子/しきべつし]が 0 以外のときに限り、`same_symbol` で同じ表のシンボルを[比較/ひかく]できる。
+//: [識別子/しきべつし] 0 は未確定の[値/あたい]である。表への登録と列挙[型/かた]への所属はそれぞれ別に[検査/けんさ]する。
 pub struct SelfhostResourceIrVariantStableSymbol:
     schema_version %i32
     identity %i32
 
-//: SelfhostResourceIrCanonicalSymbolRecord: canonical identityと所有byte範囲を結ぶdense record
+//: シンボルと、表が所有するバイト列中の綴りの開始[位置/いち]および長さを保持する。
 pub struct SelfhostResourceIrCanonicalSymbolRecord:
     symbol %SelfhostResourceIrVariantStableSymbol
     byte_start %i32
     byte_len %i32
 
-//: SelfhostResourceIrCanonicalSymbolTable: Rust String spellingをbyte-copyで所有するcanonical intern owner
+//: バリアント名の UTF-8 バイト列と、綴りごとに一意な[識別子/しきべつし]を保持する。
 //:
 //: [契約/けいやく]:
-//: - schema version 1で、identityはrecord ordinal + 1の非0dense identityです。
-//: - spellingはUTF-8 byte列としてbytes ownerへcopyし、入力strのlifetimeに依存しません。
-//: - internは同じspellingに同じidentityを返し、異なるspellingを異なるidentityにします。
+//: - 表の形式は 1 とし、[識別子/しきべつし]は登録順に 1 から割り当てる。[識別子/しきべつし] 0 は未確定の[値/あたい]に予約する。
+//: - 綴りのバイト列を表に[複製/ふくせい]する。正規化は行わず、バイト列が一致する場合に同じシンボルを[返/かえ]す。
+//: - シンボルは発行した表の中でのみ有効である。別々の表で[識別子/しきべつし]が一致しても綴りの一致は保証されない。
 pub struct SelfhostResourceIrCanonicalSymbolTable:
     records %Vec SelfhostResourceIrCanonicalSymbolRecord
     bytes %Vec i32
 
+//: シンボル表の構築と[検査/けんさ]における[失敗/しっぱい]を分類する。[領域/りょういき]の[確保/かくほ]や[追加/ついか]の[失敗/しっぱい]では元のエラーを、[識別子/しきべつし]や綴りの不整合では[対象/たいしょう]の[位置/いち]などを保持する。
 pub enum SelfhostResourceIrCanonicalSymbolErrorKind:
     RecordTableAllocFailed %StdErrorKind
     ByteTableAllocFailed %StdErrorKind
@@ -72,6 +72,15 @@ pub enum SelfhostResourceIrCanonicalSymbolErrorKind:
     IdentityMembershipMismatch %i32
     DuplicateSpelling %i32
 
+impl Clone for SelfhostResourceIrCanonicalSymbolErrorKind:
+    fn clone %fn &SelfhostResourceIrCanonicalSymbolErrorKind SelfhostResourceIrCanonicalSymbolErrorKind \self:
+        *self
+
+impl Copy for SelfhostResourceIrCanonicalSymbolErrorKind:
+    fn copy_mark %fn SelfhostResourceIrCanonicalSymbolErrorKind SelfhostResourceIrCanonicalSymbolErrorKind \self:
+        self
+
+//: 登録後の表と、[指定/してい]した綴りに対応するシンボルを保持する。同じ綴りを再登録しても[識別子/しきべつし]は変化しない。
 pub struct SelfhostResourceIrCanonicalSymbolInterned:
     table %SelfhostResourceIrCanonicalSymbolTable
     symbol %SelfhostResourceIrVariantStableSymbol
@@ -110,14 +119,17 @@ pub enum SelfhostResourceIrUsizeNarrowErrorKind:
     ScaledOffsetScaleNegative
     ScaledOffsetScaleOutOfRange
 
+//: `i64` から[変換/へんかん]した非負の `i32`、または[値/あたい]が負であるか上限を超えた原因を保持する。
 pub enum SelfhostResourceIrUsizeNarrowResult:
     Ok %i32
     Err %SelfhostResourceIrUsizeNarrowErrorKind
 
+//: インデックスとバイト[位置/いち]の[検査/けんさ]を終えた `PlaceProjection`、または[変換/へんかん]に[失敗/しっぱい]したフィールドと原因を保持する。
 pub enum SelfhostResourceIrProjectionNarrowResult:
     Ok %SelfhostResourceIrPlaceProjection
     Err %SelfhostResourceIrUsizeNarrowErrorKind
 
+//: [値/あたい]や倍率の[検査/けんさ]を終えた `ResourceOffset`、または[変換/へんかん]に[失敗/しっぱい]した[要素/ようそ]と原因を保持する。
 pub enum SelfhostResourceIrOffsetNarrowResult:
     Ok %SelfhostResourceIrResourceOffset
     Err %SelfhostResourceIrUsizeNarrowErrorKind
@@ -152,6 +164,14 @@ impl Clone for SelfhostResourceIrVariantStableSymbol:
 impl Copy for SelfhostResourceIrVariantStableSymbol:
     fn copy_mark %fn SelfhostResourceIrVariantStableSymbol SelfhostResourceIrVariantStableSymbol \self:
         self
+impl Clone for SelfhostResourceIrCanonicalSymbolRecord:
+    fn clone %fn &SelfhostResourceIrCanonicalSymbolRecord SelfhostResourceIrCanonicalSymbolRecord \self:
+        *self
+
+impl Copy for SelfhostResourceIrCanonicalSymbolRecord:
+    fn copy_mark %fn SelfhostResourceIrCanonicalSymbolRecord SelfhostResourceIrCanonicalSymbolRecord \self:
+        self
+
 impl Clone for SelfhostResourceIrResourceOffset:
     fn clone %fn &SelfhostResourceIrResourceOffset SelfhostResourceIrResourceOffset \self:
         *self
@@ -165,89 +185,134 @@ impl Copy for SelfhostResourceIrPlaceProjection:
     fn copy_mark %fn SelfhostResourceIrPlaceProjection SelfhostResourceIrPlaceProjection \self:
         self
 
-//: selfhost_resource_ir_variant_stable_symbol_is_valid: placeholderではないstable symbol evidenceかを検査する
+impl Eq for SelfhostResourceIrVariantStableSymbol:
+    fn eq %fn SelfhostResourceIrVariantStableSymbol fn SelfhostResourceIrVariantStableSymbol bool \left\right:
+        and eq left.schema_version right.schema_version eq left.identity right.identity
+
+//: 形式 1 の確定したシンボルを受理する。表の[範囲/はんい]は検索時に[検査/けんさ]する。
 pub fn selfhost_resource_ir_variant_stable_symbol_is_valid %fn SelfhostResourceIrVariantStableSymbol bool \symbol:
     and eq symbol.schema_version 1 not eq symbol.identity 0
 
-//: selfhost_resource_ir_variant_stable_symbol_eq: 同じsymbol authorityが発行したvariant identityを比較する
-pub fn selfhost_resource_ir_variant_stable_symbol_eq %fn SelfhostResourceIrVariantStableSymbol fn SelfhostResourceIrVariantStableSymbol bool \left\right:
-    and selfhost_resource_ir_variant_stable_symbol_is_valid left and selfhost_resource_ir_variant_stable_symbol_is_valid right and eq left.schema_version right.schema_version eq left.identity right.identity
+//: 同じ表に由来する 2 件のシンボルについて、形式が有効で[識別子/しきべつし]が一致する場合に `true` を[返/かえ]す。
+pub fn same_symbol %fn SelfhostResourceIrVariantStableSymbol fn SelfhostResourceIrVariantStableSymbol bool \left\right:
+    and selfhost_resource_ir_variant_stable_symbol_is_valid left and selfhost_resource_ir_variant_stable_symbol_is_valid right eq left right
 
-//: selfhost_resource_ir_canonical_symbol_table_new: 空のcanonical spelling ownerを作る
+//: レコードと綴りのバイト列を[格納/かくのう]する空の表を作成する。バイト列の初期[確保/かくほ]に[失敗/しっぱい]した場合はレコードの[配列/はいれつ]を[解放/かいほう]する。
 pub fn selfhost_resource_ir_canonical_symbol_table_new %impure fn void Result SelfhostResourceIrCanonicalSymbolTable SelfhostResourceIrCanonicalSymbolErrorKind \void:
-    match v::new:
+    let records_result %Result Vec SelfhostResourceIrCanonicalSymbolRecord StdErrorKind v::new
+    match records_result:
         Result::Err e:
             Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::RecordTableAllocFailed e
         Result::Ok records:
-            match v::new:
+            let bytes_result %Result Vec i32 StdErrorKind v::new
+            match bytes_result:
                 Result::Err e:
                     v::free records
                     Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::ByteTableAllocFailed e
                 Result::Ok bytes:
                     Result::Ok SelfhostResourceIrCanonicalSymbolTable records bytes
 
-//: selfhost_resource_ir_canonical_symbol_table_free: spelling byte ownerとrecord ownerを閉じる
+//: 表を消費し、綴りのバイト列とレコードの[配列/はいれつ]を[解放/かいほう]する。
 pub fn selfhost_resource_ir_canonical_symbol_table_free %impure fn SelfhostResourceIrCanonicalSymbolTable unit \table:
     v::free field::get table "bytes"
     v::free field::get table "records"
 
-fn selfhost_resource_ir_canonical_symbol_record_bytes_eq_loop %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostResourceIrCanonicalSymbolRecord fn str fn i32 bool \table\record\spelling\idx:
-    if:
-        ge idx record.byte_len
-        true
-        match v::get field::get_ref table "bytes" add record.byte_start idx:
-            Option::None:
-                false
-            Option::Some stored:
-                match string::byte_at spelling idx:
-                    Option::None:
-                        false
-                    Option::Some actual:
-                        if eq stored actual selfhost_resource_ir_canonical_symbol_record_bytes_eq_loop table record spelling add idx 1 false
+//: レコードと検索する[文字列/もじれつ]のバイト数が一致する場合に限り、対応するバイトを[先頭/せんとう]から[照合/しょうごう]する。
+//: 読み出しの[失敗/しっぱい]または最初の不一致で停止する。長さを m とすると[計算量/けいさんりょう]は O(m)、補助[領域/りょういき]は O(1) である。
+fn same_spelling %fn &Vec i32 fn SelfhostResourceIrCanonicalSymbolRecord fn str bool \bytes\record\spelling:
+    let mut equal eq record.byte_len string::len spelling
+    let mut idx 0
+    while and equal lt idx record.byte_len:
+        do:
+            set equal match v::get bytes add record.byte_start idx:
+                Option::None: false
+                Option::Some stored:
+                    match string::byte_at spelling idx:
+                        Option::None: false
+                        Option::Some actual: eq stored actual
+            set idx add idx 1
+    equal
 
-fn selfhost_resource_ir_canonical_symbol_record_spelling_eq %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostResourceIrCanonicalSymbolRecord fn str bool \table\record\spelling:
-    and eq record.byte_len string::len spelling selfhost_resource_ir_canonical_symbol_record_bytes_eq_loop table record spelling 0
+//: 同じ表に属する 2 件のレコードを[照合/しょうごう]する。長さを先に[比較/ひかく]し、両方の[範囲/はんい]に含まれるバイトだけを読む。
+//: 綴りの長さを m とすると[計算量/けいさんりょう]は O(m)、補助[領域/りょういき]は O(1) である。
+fn same_spelling %fn &Vec i32 fn SelfhostResourceIrCanonicalSymbolRecord fn SelfhostResourceIrCanonicalSymbolRecord bool \bytes\left\right:
+    let mut equal eq left.byte_len right.byte_len
+    let mut idx 0
+    while and equal lt idx left.byte_len:
+        do:
+            set equal match v::get bytes add left.byte_start idx:
+                Option::None: false
+                Option::Some left_byte:
+                    match v::get bytes add right.byte_start idx:
+                        Option::None: false
+                        Option::Some right_byte: eq left_byte right_byte
+            set idx add idx 1
+    equal
 
-fn selfhost_resource_ir_canonical_symbol_lookup_loop %fn &SelfhostResourceIrCanonicalSymbolTable fn str fn i32 fn i32 Result SelfhostResourceIrVariantStableSymbol SelfhostResourceIrCanonicalSymbolErrorKind \table\spelling\idx\count:
-    if:
-        ge idx count
-        Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityOutOfRange add count 1
-        match v::get field::get_ref table "records" idx:
-            Option::None:
-                Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::RecordReadFailed idx
-            Option::Some record:
-                if selfhost_resource_ir_canonical_symbol_record_spelling_eq table record spelling Result::Ok record.symbol selfhost_resource_ir_canonical_symbol_lookup_loop table spelling add idx 1 count
+//: 表の[先頭/せんとう]から綴りを検索し、最初に一致したシンボルを[返/かえ]す。未登録の場合は `None`、レコードの読み出しに[失敗/しっぱい]した場合は `Err` を[返/かえ]す。
+fn lookup_symbol %fn &SelfhostResourceIrCanonicalSymbolTable fn str Result Option SelfhostResourceIrVariantStableSymbol SelfhostResourceIrCanonicalSymbolErrorKind \table\spelling:
+    let records field::get_ref table "records"
+    let bytes field::get_ref table "bytes"
+    let count v::len records
+    let mut idx 0
+    let mut found %Option SelfhostResourceIrVariantStableSymbol none
+    let mut error %Option SelfhostResourceIrCanonicalSymbolErrorKind none
+    while and (lt idx count) and (is_none found) (is_none error):
+        do:
+            match v::get records idx:
+                Option::None:
+                    set error some SelfhostResourceIrCanonicalSymbolErrorKind::RecordReadFailed idx
+                Option::Some record:
+                    if same_spelling bytes record spelling:
+                        then: set found some record.symbol
+                        else: unit
+            set idx add idx 1
+    match error:
+        Option::Some e: Result::Err e
+        Option::None: Result::Ok found
 
-fn selfhost_resource_ir_canonical_symbol_append_bytes_loop %impure fn Vec i32 impure fn str impure fn i32 impure fn i32 Result Vec i32 SelfhostResourceIrCanonicalSymbolErrorKind \bytes\spelling\idx\count:
-    if:
-        ge idx count
-        Result::Ok bytes
-        match string::byte_at spelling idx:
-            Option::None:
-                v::free bytes
-                Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch idx
-            Option::Some byte:
-                match v::push bytes byte:
-                    Result::Err e:
-                        let error %StdErrorKind field::get e "error"
-                        v::free v::vec_push_error_vec e
-                        Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::BytePushFailed error
-                    Result::Ok next:
-                        selfhost_resource_ir_canonical_symbol_append_bytes_loop next spelling add idx 1 count
+//: 綴りの UTF-8 バイト列を表の[末尾/まつび]に[追加/ついか]する。[失敗/しっぱい]時は途中まで[更新/こうしん]した[配列/はいれつ]を[解放/かいほう]し、[失敗/しっぱい]の原因を[返/かえ]す。
+//: バイト数を m とすると償却[計算量/けいさんりょう]は O(m) であり、[入力/にゅうりょく]の長さによらずスタックの使用量は一定である。
+fn append_spelling %impure fn Vec i32 impure fn str Result Vec i32 SelfhostResourceIrCanonicalSymbolErrorKind \bytes\spelling:
+    let count string::len spelling
+    let mut idx 0
+    let mut out bytes
+    let mut error %Option SelfhostResourceIrCanonicalSymbolErrorKind none
+    while and (is_none error) lt idx count:
+        do:
+            match string::byte_at spelling idx:
+                Option::None:
+                    set error some SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch idx
+                Option::Some byte:
+                    set out match v::push out byte:
+                        Result::Ok next: next
+                        Result::Err e:
+                            set error some SelfhostResourceIrCanonicalSymbolErrorKind::BytePushFailed v::vec_push_error_kind &e
+                            v::vec_push_error_vec e
+            set idx add idx 1
+    match error:
+        Option::Some e:
+            v::free out
+            Result::Err e
+        Option::None: Result::Ok out
 
+//: [検査/けんさ]済みの表から同じ綴りを検索し、存在すれば既存のシンボルを[返/かえ]す。未登録の場合は綴りとレコードを順に[追加/ついか]する。[失敗/しっぱい]時は両方の表を[解放/かいほう]する。
 fn selfhost_resource_ir_canonical_symbol_table_intern_validated %impure fn SelfhostResourceIrCanonicalSymbolTable impure fn str Result SelfhostResourceIrCanonicalSymbolInterned SelfhostResourceIrCanonicalSymbolErrorKind \table\spelling:
-    let record_count %i32 v::len field::get_ref table "records"
-    match selfhost_resource_ir_canonical_symbol_lookup_loop &table spelling 0 record_count:
-        Result::Ok symbol:
-            Result::Ok SelfhostResourceIrCanonicalSymbolInterned table symbol
+    let record_count %i32 v::len field::get_ref &table "records"
+    match lookup_symbol &table spelling:
         Result::Err e:
-            match e:
-                SelfhostResourceIrCanonicalSymbolErrorKind::IdentityOutOfRange _:
+            selfhost_resource_ir_canonical_symbol_table_free table
+            Result::Err e
+        Result::Ok found:
+            match found:
+                Option::Some symbol:
+                    Result::Ok SelfhostResourceIrCanonicalSymbolInterned table symbol
+                Option::None:
                     let records %Vec SelfhostResourceIrCanonicalSymbolRecord field::get table "records"
                     let bytes %Vec i32 field::get table "bytes"
                     let byte_start %i32 v::len &bytes
                     let byte_len %i32 string::len spelling
-                    match selfhost_resource_ir_canonical_symbol_append_bytes_loop bytes spelling 0 byte_len:
+                    match append_spelling bytes spelling:
                         Result::Err append_error:
                             v::free records
                             Result::Err append_error
@@ -256,17 +321,15 @@ fn selfhost_resource_ir_canonical_symbol_table_intern_validated %impure fn Selfh
                             let record %SelfhostResourceIrCanonicalSymbolRecord SelfhostResourceIrCanonicalSymbolRecord symbol byte_start byte_len
                             match v::push records record:
                                 Result::Err push_error:
-                                    let error %StdErrorKind field::get push_error "error"
+                                    let error %StdErrorKind v::vec_push_error_kind &push_error
                                     v::free next_bytes
                                     v::free v::vec_push_error_vec push_error
                                     Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::RecordPushFailed error
                                 Result::Ok next_records:
                                     Result::Ok SelfhostResourceIrCanonicalSymbolInterned SelfhostResourceIrCanonicalSymbolTable next_records next_bytes symbol
-                _:
-                    selfhost_resource_ir_canonical_symbol_table_free table
-                    Result::Err e
 
-//: selfhost_resource_ir_canonical_symbol_table_intern: table全体を検査してからspellingをcopyし、canonical identityとownerを返す
+//: 表全体の整合性を[検査/けんさ]した後、綴りを検索する。未登録の場合のみ UTF-8 バイト列とレコードを[末尾/まつび]に[追加/ついか]する。
+//: [成功/せいこう]時は表とシンボルを[返/かえ]す。[失敗/しっぱい]時は表を[解放/かいほう]し、原因をエラーとして[返/かえ]す。
 pub fn selfhost_resource_ir_canonical_symbol_table_intern %impure fn SelfhostResourceIrCanonicalSymbolTable impure fn str Result SelfhostResourceIrCanonicalSymbolInterned SelfhostResourceIrCanonicalSymbolErrorKind \table\spelling:
     match selfhost_resource_ir_canonical_symbol_table_validate_result &table:
         Result::Err e:
@@ -275,91 +338,95 @@ pub fn selfhost_resource_ir_canonical_symbol_table_intern %impure fn SelfhostRes
         Result::Ok _valid:
             selfhost_resource_ir_canonical_symbol_table_intern_validated table spelling
 
-fn selfhost_resource_ir_canonical_symbol_table_contains_validated_result %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostResourceIrVariantStableSymbol Result unit SelfhostResourceIrCanonicalSymbolErrorKind \table\symbol:
-    if:
-        eq symbol.identity 0
-        Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityPlaceholder
-        if:
-            not eq symbol.schema_version 1
-            Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentitySchemaMismatch symbol.schema_version
-            block:
-                let index %i32 sub symbol.identity 1
-                let count %i32 v::len field::get_ref table "records"
-                if:
-                    or lt index 0 ge index count
-                    Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityOutOfRange symbol.identity
-                    match v::get field::get_ref table "records" index:
+//: 登録[結果/けっか]を借用してシンボルを[取得/しゅとく]する。表を次の登録に渡す場合は、その前にシンボルを[取得/しゅとく]する。
+pub fn selfhost_resource_ir_interned_symbol %fn &SelfhostResourceIrCanonicalSymbolInterned SelfhostResourceIrVariantStableSymbol \interned:
+    *field::get_ref interned "symbol"
+
+//: 登録[結果/けっか]を消費し、[追加/ついか]された綴りと[識別子/しきべつし]を保持するシンボル表を[返/かえ]す。[呼/よ]び[出/だ]し元がこの表を次の[操作/そうさ]に渡すか[解放/かいほう]する。
+pub fn selfhost_resource_ir_interned_into_table %fn SelfhostResourceIrCanonicalSymbolInterned SelfhostResourceIrCanonicalSymbolTable \interned:
+    field::get interned "table"
+
+//: シンボルが[指定/してい]する 1 件のレコードを O(1) で[照合/しょうごう]する。[識別子/しきべつし]が 1 からレコード数までの[範囲/はんい]にあることを確認してから添字を求める。
+//: 表全体の整合性や綴りの重複は[検査/けんさ]しない。未[検査/けんさ]の表の検索には `selfhost_resource_ir_canonical_symbol_table_contains_result` を用いる。
+pub fn validate_symbol %fn &Vec SelfhostResourceIrCanonicalSymbolRecord fn SelfhostResourceIrVariantStableSymbol Result unit SelfhostResourceIrCanonicalSymbolErrorKind \records\symbol:
+    if eq symbol.identity 0:
+        then Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityPlaceholder
+        else if not eq symbol.schema_version 1:
+            then Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentitySchemaMismatch symbol.schema_version
+            else if or lt symbol.identity 1 gt symbol.identity v::len records:
+                then Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityOutOfRange symbol.identity
+                else:
+                    let index %i32 sub symbol.identity 1
+                    match v::get records index:
                         Option::None:
                             Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::RecordReadFailed index
                         Option::Some record:
-                            if selfhost_resource_ir_variant_stable_symbol_eq record.symbol symbol Result::Ok unit Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch symbol.identity
+                            if eq record.symbol symbol Result::Ok unit Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch symbol.identity
 
-//: selfhost_resource_ir_canonical_symbol_table_contains_result: table全体を検査してからidentityの実recordを照合する
+//: レコードの[順序/じゅんじょ]、バイト[範囲/はんい]、綴りの一意性を表全体で[検査/けんさ]した後、[指定/してい]したシンボルを対応するレコードと[照合/しょうごう]する。
 pub fn selfhost_resource_ir_canonical_symbol_table_contains_result %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostResourceIrVariantStableSymbol Result unit SelfhostResourceIrCanonicalSymbolErrorKind \table\symbol:
     match selfhost_resource_ir_canonical_symbol_table_validate_result table:
         Result::Err e:
             Result::Err e
         Result::Ok _valid:
-            selfhost_resource_ir_canonical_symbol_table_contains_validated_result table symbol
+            validate_symbol field::get_ref table "records" symbol
 
-fn selfhost_resource_ir_canonical_symbol_records_bytes_eq_loop %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostResourceIrCanonicalSymbolRecord fn SelfhostResourceIrCanonicalSymbolRecord fn i32 bool \table\left\right\idx:
-    if:
-        ge idx left.byte_len
-        true
-        match v::get field::get_ref table "bytes" add left.byte_start idx:
-            Option::None:
-                false
-            Option::Some left_byte:
-                match v::get field::get_ref table "bytes" add right.byte_start idx:
-                    Option::None:
-                        false
-                    Option::Some right_byte:
-                        if eq left_byte right_byte selfhost_resource_ir_canonical_symbol_records_bytes_eq_loop table left right add idx 1 false
+//: [検査/けんさ]済みのレコードのうち `end` より前の[範囲/はんい]から綴りの重複を検索する。異なるレコードに同じ綴りがあれば後続の[位置/いち]を報告する。
+fn duplicate_spelling %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostResourceIrCanonicalSymbolRecord fn i32 Option SelfhostResourceIrCanonicalSymbolErrorKind \table\record\end:
+    let records field::get_ref table "records"
+    let bytes field::get_ref table "bytes"
+    let mut idx 0
+    let mut error %Option SelfhostResourceIrCanonicalSymbolErrorKind none
+    while and (is_none error) lt idx end:
+        do:
+            match v::get records idx:
+                Option::None:
+                    set error some SelfhostResourceIrCanonicalSymbolErrorKind::RecordReadFailed idx
+                Option::Some previous:
+                    if same_spelling bytes previous record:
+                        then: set error some SelfhostResourceIrCanonicalSymbolErrorKind::DuplicateSpelling end
+                        else: unit
+            set idx add idx 1
+    error
 
-fn selfhost_resource_ir_canonical_symbol_duplicate_before_loop %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostResourceIrCanonicalSymbolRecord fn i32 fn i32 Result unit SelfhostResourceIrCanonicalSymbolErrorKind \table\record\idx\end:
-    if:
-        ge idx end
-        Result::Ok unit
-        match v::get field::get_ref table "records" idx:
-            Option::None:
-                Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::RecordReadFailed idx
-            Option::Some previous:
-                if:
-                    and eq previous.byte_len record.byte_len selfhost_resource_ir_canonical_symbol_records_bytes_eq_loop table previous record 0
-                    Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::DuplicateSpelling end
-                    selfhost_resource_ir_canonical_symbol_duplicate_before_loop table record add idx 1 end
-
-fn selfhost_resource_ir_canonical_symbol_table_validate_loop %fn &SelfhostResourceIrCanonicalSymbolTable fn i32 fn i32 fn i32 Result unit SelfhostResourceIrCanonicalSymbolErrorKind \table\idx\count\expected_byte_start:
-    if:
-        ge idx count
-        if eq expected_byte_start v::len field::get_ref table "bytes" Result::Ok unit Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch idx
-        match v::get field::get_ref table "records" idx:
-            Option::None:
-                Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::RecordReadFailed idx
-            Option::Some record:
-                let bytes_len %i32 v::len field::get_ref table "bytes"
-                if:
-                    or lt record.byte_start 0 gt record.byte_start bytes_len
-                    Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch record.symbol.identity
-                    if:
-                        or lt record.byte_len 0 gt record.byte_len sub bytes_len record.byte_start
-                        Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch record.symbol.identity
-                        if:
-                            not eq record.symbol.schema_version 1
-                            Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentitySchemaMismatch record.symbol.schema_version
-                            if:
-                                or not eq record.symbol.identity add idx 1 not eq record.byte_start expected_byte_start
-                                Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch record.symbol.identity
-                                match selfhost_resource_ir_canonical_symbol_duplicate_before_loop table record 0 idx:
-                                    Result::Err e:
-                                        Result::Err e
-                                    Result::Ok _unique:
-                                        selfhost_resource_ir_canonical_symbol_table_validate_loop table add idx 1 count add expected_byte_start record.byte_len
-
-//: selfhost_resource_ir_canonical_symbol_table_validate_result: dense identity、byte range、spelling一意性を検査する
+//: 表の[先頭/せんとう]からレコードの[識別子/しきべつし]と綴りの[範囲/はんい]を[検査/けんさ]し、バイト列全体を重複や欠落なく消費することを確認する。
+//: レコード数を n、綴りの最大バイト数を m とすると、綴りの[比較/ひかく]は最大 n(n−1)/2 回であり、時間[計算量/けいさんりょう]は O(n²(m+1))、補助[領域/りょういき]は O(1) である。
 pub fn selfhost_resource_ir_canonical_symbol_table_validate_result %fn &SelfhostResourceIrCanonicalSymbolTable Result unit SelfhostResourceIrCanonicalSymbolErrorKind \table:
-    selfhost_resource_ir_canonical_symbol_table_validate_loop table 0 v::len field::get_ref table "records" 0
+    let records field::get_ref table "records"
+    let count v::len records
+    let bytes_len v::len field::get_ref table "bytes"
+    let mut idx 0
+    let mut expected_byte_start 0
+    let mut error %Option SelfhostResourceIrCanonicalSymbolErrorKind none
+    while and (is_none error) lt idx count:
+        do:
+            match v::get records idx:
+                Option::None:
+                    set error some SelfhostResourceIrCanonicalSymbolErrorKind::RecordReadFailed idx
+                Option::Some record:
+                    let invalid SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch record.symbol.identity
+                    if:
+                        or lt record.byte_start 0 gt record.byte_start bytes_len
+                        then: set error some invalid
+                        else if:
+                            or lt record.byte_len 0 gt record.byte_len sub bytes_len record.byte_start
+                            then: set error some invalid
+                            else if:
+                                not eq record.symbol.schema_version 1
+                                then: set error some SelfhostResourceIrCanonicalSymbolErrorKind::IdentitySchemaMismatch record.symbol.schema_version
+                                else if:
+                                    or not eq record.symbol.identity add idx 1 not eq record.byte_start expected_byte_start
+                                    then: set error some invalid
+                                    else:
+                                        set error duplicate_spelling table record idx
+                                        set expected_byte_start add expected_byte_start record.byte_len
+            set idx add idx 1
+    match error:
+        Option::Some e: Result::Err e
+        Option::None:
+            if eq expected_byte_start bytes_len Result::Ok unit Result::Err SelfhostResourceIrCanonicalSymbolErrorKind::IdentityMembershipMismatch count
 
+//: シンボルの[検査/けんさ]で想定する 5 種の不整合を実行[検査/けんさ]用の番号に[変換/へんかん]する。ほかの[失敗/しっぱい]には 0 を[返/かえ]す。
 fn selfhost_resource_ir_canonical_symbol_error_code %fn SelfhostResourceIrCanonicalSymbolErrorKind i32 \error:
     match error:
         SelfhostResourceIrCanonicalSymbolErrorKind::IdentityPlaceholder: 1
@@ -369,6 +436,7 @@ fn selfhost_resource_ir_canonical_symbol_error_code %fn SelfhostResourceIrCanoni
         SelfhostResourceIrCanonicalSymbolErrorKind::DuplicateSpelling _: 5
         _: 0
 
+//: [検査/けんさ]が[失敗/しっぱい]し、[診断/しんだん]の分類が `expected` と一致するときに真を[返/かえ]す。[検査/けんさ]が[成功/せいこう]した場合は偽を[返/かえ]す。
 fn selfhost_resource_ir_canonical_symbol_result_error_code_eq %fn Result unit SelfhostResourceIrCanonicalSymbolErrorKind fn i32 bool \result\expected:
     match result:
         Result::Ok _:
@@ -376,6 +444,7 @@ fn selfhost_resource_ir_canonical_symbol_result_error_code_eq %fn Result unit Se
         Result::Err e:
             eq selfhost_resource_ir_canonical_symbol_error_code e expected
 
+//: 表内の[位置/いち]と[識別子/しきべつし]が対応しないレコードを作成し、所属の不一致として拒否されることを[検査/けんさ]する。[検査/けんさ]後は表を[解放/かいほう]する。
 fn selfhost_resource_ir_canonical_symbol_membership_mismatch_stage0 %impure fn void bool \void:
     match selfhost_resource_ir_canonical_symbol_table_new:
         Result::Err _:
@@ -395,7 +464,34 @@ fn selfhost_resource_ir_canonical_symbol_membership_mismatch_stage0 %impure fn v
                     selfhost_resource_ir_canonical_symbol_table_free malformed
                     rejected
 
-//: selfhost_resource_ir_canonical_symbol_table_stage0: intern canonicalizationとtyped rejectionのruntime smoke
+//: `Ready` の綴りを表の[末尾/まつび]に再度[追加/ついか]し、新しい[識別子/しきべつし]を割り当てる。バイト[範囲/はんい]が連続しているため、綴りの重複のみが[検査/けんさ]に[失敗/しっぱい]する。
+//: 成否にかかわらず表を[解放/かいほう]する。
+fn duplicate_spelling_rejected %impure fn SelfhostResourceIrCanonicalSymbolTable bool \table:
+    let records %Vec SelfhostResourceIrCanonicalSymbolRecord field::get table "records"
+    let bytes %Vec i32 field::get table "bytes"
+    let spelling %str "Ready"
+    let start %i32 v::len &bytes
+    let size %i32 string::len spelling
+    let identity %i32 add v::len &records 1
+    match append_spelling bytes spelling:
+        Result::Err _:
+            v::free records
+            false
+        Result::Ok copied:
+            let duplicate %SelfhostResourceIrCanonicalSymbolRecord SelfhostResourceIrCanonicalSymbolRecord SelfhostResourceIrVariantStableSymbol 1 identity start size
+            match v::push records duplicate:
+                Result::Err e:
+                    v::free copied
+                    v::free v::vec_push_error_vec e
+                    false
+                Result::Ok malformed_records:
+                    let malformed %SelfhostResourceIrCanonicalSymbolTable SelfhostResourceIrCanonicalSymbolTable malformed_records copied
+                    let rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_validate_result &malformed 5
+                    selfhost_resource_ir_canonical_symbol_table_free malformed
+                    rejected
+
+//: 同一の綴りを複数回登録した場合の[識別子/しきべつし]の一致と、別の綴りに異なる[識別子/しきべつし]を割り当てることを確認する。
+//: 表とシンボルの[検査/けんさ]では、形式、[識別子/しきべつし]、所属、綴りの重複に対応する各エラーを[照合/しょうごう]する。
 pub fn selfhost_resource_ir_canonical_symbol_table_stage0 %impure fn void bool \void:
     match selfhost_resource_ir_canonical_symbol_table_new:
         Result::Err _:
@@ -419,8 +515,8 @@ pub fn selfhost_resource_ir_canonical_symbol_table_stage0 %impure fn void bool \
                                 Result::Ok distinct:
                                     let table3 %SelfhostResourceIrCanonicalSymbolTable field::get distinct "table"
                                     let symbol_b %SelfhostResourceIrVariantStableSymbol field::get distinct "symbol"
-                                    let canonical_same %bool selfhost_resource_ir_variant_stable_symbol_eq symbol_a symbol_same
-                                    let canonical_distinct %bool not selfhost_resource_ir_variant_stable_symbol_eq symbol_a symbol_b
+                                    let canonical_same %bool same_symbol symbol_a symbol_same
+                                    let canonical_distinct %bool not same_symbol symbol_a symbol_b
                                     let valid %bool match selfhost_resource_ir_canonical_symbol_table_validate_result &table3:
                                         Result::Ok _:
                                             true
@@ -434,20 +530,11 @@ pub fn selfhost_resource_ir_canonical_symbol_table_stage0 %impure fn void bool \
                                     let placeholder_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_contains_result &table3 SelfhostResourceIrVariantStableSymbol 1 0 1
                                     let schema_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_contains_result &table3 SelfhostResourceIrVariantStableSymbol 2 symbol_a.identity 2
                                     let missing_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_contains_result &table3 SelfhostResourceIrVariantStableSymbol 1 99 3
-                                    let records %Vec SelfhostResourceIrCanonicalSymbolRecord field::get table3 "records"
-                                    let bytes %Vec i32 field::get table3 "bytes"
-                                    let duplicate %SelfhostResourceIrCanonicalSymbolRecord SelfhostResourceIrCanonicalSymbolRecord SelfhostResourceIrVariantStableSymbol 1 3 0 5
-                                    match v::push records duplicate:
-                                        Result::Err e:
-                                            v::free bytes
-                                            v::free v::vec_push_error_vec e
-                                            false
-                                        Result::Ok malformed_records:
-                                            let malformed %SelfhostResourceIrCanonicalSymbolTable SelfhostResourceIrCanonicalSymbolTable malformed_records bytes
-                                            let duplicate_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_validate_result &malformed 5
-                                            selfhost_resource_ir_canonical_symbol_table_free malformed
-                                            and selfhost_resource_ir_canonical_symbol_membership_mismatch_stage0 and canonical_same and canonical_distinct and valid and member and placeholder_rejected and schema_rejected and missing_rejected duplicate_rejected
+                                    let minimum_id_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_contains_result &table3 SelfhostResourceIrVariantStableSymbol 1 (sub (sub 0 2147483647) 1) 3
+                                    let duplicate_rejected %bool duplicate_spelling_rejected table3
+                                    and selfhost_resource_ir_canonical_symbol_membership_mismatch_stage0 and canonical_same and canonical_distinct and valid and member and placeholder_rejected and schema_rejected and missing_rejected and minimum_id_rejected duplicate_rejected
 
+//: `value` が 0 以上 2,147,483,647 以下なら `i32` に[変換/へんかん]する。負の[値/あたい]と上限を超える[値/あたい]には、[呼/よ]び[出/だ]し時に[指定/してい]した別々のエラーを[返/かえ]す。
 fn selfhost_resource_ir_usize_narrow_result %fn i64 fn SelfhostResourceIrUsizeNarrowErrorKind fn SelfhostResourceIrUsizeNarrowErrorKind SelfhostResourceIrUsizeNarrowResult \value\negative_error\out_of_range_error:
     if:
         lt value extend_s 0
@@ -505,6 +592,7 @@ pub fn selfhost_resource_ir_scaled_offset_from_usize_i64 %fn i32 fn i64 fn i64 S
         SelfhostResourceIrUsizeNarrowResult::Ok narrowed:
             SelfhostResourceIrOffsetNarrowResult::Ok SelfhostResourceIrResourceOffset::ScaledOffset SelfhostResourceIrScaledPlaceOffsetLink place_index offset narrowed
 
+//: インデックス、バイト[位置/いち]、倍率などの[変換/へんかん]エラーを、[対象/たいしょう]と[失敗/しっぱい]の原因ごとに 1 から 14 の[検査/けんさ]用の番号に対応付ける。
 fn selfhost_resource_ir_usize_narrow_error_code %fn SelfhostResourceIrUsizeNarrowErrorKind i32 \error:
     match error:
         SelfhostResourceIrUsizeNarrowErrorKind::FieldIndexNegative: 1
@@ -522,6 +610,7 @@ fn selfhost_resource_ir_usize_narrow_error_code %fn SelfhostResourceIrUsizeNarro
         SelfhostResourceIrUsizeNarrowErrorKind::ScaledOffsetScaleNegative: 13
         SelfhostResourceIrUsizeNarrowErrorKind::ScaledOffsetScaleOutOfRange: 14
 
+//: フィールドへの射影の構築が[失敗/しっぱい]し、原因を示す[検査/けんさ]用の番号が `expected` と一致するときに真を[返/かえ]す。
 fn selfhost_resource_ir_projection_narrow_result_error_code_eq %fn SelfhostResourceIrProjectionNarrowResult fn i32 bool \result\expected:
     match result:
         SelfhostResourceIrProjectionNarrowResult::Ok _:
@@ -529,6 +618,7 @@ fn selfhost_resource_ir_projection_narrow_result_error_code_eq %fn SelfhostResou
         SelfhostResourceIrProjectionNarrowResult::Err error:
             eq selfhost_resource_ir_usize_narrow_error_code error expected
 
+//: オフセットの構築が[失敗/しっぱい]し、原因を示す[検査/けんさ]用の番号が `expected` と一致するときに真を[返/かえ]す。
 fn selfhost_resource_ir_offset_narrow_result_error_code_eq %fn SelfhostResourceIrOffsetNarrowResult fn i32 bool \result\expected:
     match result:
         SelfhostResourceIrOffsetNarrowResult::Ok _:
@@ -536,6 +626,7 @@ fn selfhost_resource_ir_offset_narrow_result_error_code_eq %fn SelfhostResourceI
         SelfhostResourceIrOffsetNarrowResult::Err error:
             eq selfhost_resource_ir_usize_narrow_error_code error expected
 
+//: [変換/へんかん]に[成功/せいこう]した場合に射影の[構造/こうぞう]を[検査/けんさ]する。[変換/へんかん]の[失敗/しっぱい]と[構造/こうぞう]の不整合はいずれも偽を[返/かえ]す。
 fn selfhost_resource_ir_projection_narrow_result_is_valid %fn SelfhostResourceIrProjectionNarrowResult bool \result:
     match result:
         SelfhostResourceIrProjectionNarrowResult::Ok projection:
@@ -543,6 +634,7 @@ fn selfhost_resource_ir_projection_narrow_result_is_valid %fn SelfhostResourceIr
         SelfhostResourceIrProjectionNarrowResult::Err _:
             false
 
+//: オフセットへの[変換/へんかん]が[成功/せいこう]し、保持する[値/あたい]や倍率が[構造/こうぞう]上の[条件/じょうけん]を満たすときに真を[返/かえ]す。
 fn selfhost_resource_ir_offset_narrow_result_is_valid %fn SelfhostResourceIrOffsetNarrowResult bool \result:
     match result:
         SelfhostResourceIrOffsetNarrowResult::Ok offset:
@@ -550,6 +642,7 @@ fn selfhost_resource_ir_offset_narrow_result_is_valid %fn SelfhostResourceIrOffs
         SelfhostResourceIrOffsetNarrowResult::Err _:
             false
 
+//: インデックスやオフセットの[変換/へんかん]について 0 と上限の受理、−1 と上限に 1 を加えた[値/あたい]の拒否を[検査/けんさ]する。各エラーが発生した[引数/ひきすう]と原因を区別できることも確認する。
 fn selfhost_resource_ir_usize_narrowing_stage0 %fn void bool \void:
     let zero %i64 extend_s 0
     let max %i64 extend_s 2147483647
@@ -560,7 +653,43 @@ fn selfhost_resource_ir_usize_narrowing_stage0 %fn void bool \void:
     let known_zero %SelfhostResourceIrOffsetNarrowResult selfhost_resource_ir_known_offset_from_usize_i64 zero
     let scaled_symbolic_max %SelfhostResourceIrOffsetNarrowResult selfhost_resource_ir_scaled_symbolic_offset_from_usize_i64 1 max
     let scaled_offset_max %SelfhostResourceIrOffsetNarrowResult selfhost_resource_ir_scaled_offset_from_usize_i64 1 extend_s 3 max
-    and selfhost_resource_ir_projection_narrow_result_is_valid field_zero and selfhost_resource_ir_projection_narrow_result_is_valid tuple_max and selfhost_resource_ir_offset_narrow_result_is_valid known_zero and selfhost_resource_ir_offset_narrow_result_is_valid scaled_symbolic_max and selfhost_resource_ir_offset_narrow_result_is_valid scaled_offset_max and selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_field_projection_from_usize_i64 negative zero 1 and selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_field_projection_from_usize_i64 too_large zero 2 and selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_field_projection_from_usize_i64 zero negative 3 and selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_field_projection_from_usize_i64 zero too_large 4 and selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_tuple_field_projection_from_usize_i64 negative zero 5 and selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_tuple_field_projection_from_usize_i64 too_large zero 6 and selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_tuple_field_projection_from_usize_i64 zero negative 7 and selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_tuple_field_projection_from_usize_i64 zero too_large 8 and selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_known_offset_from_usize_i64 negative 9 and selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_known_offset_from_usize_i64 too_large 10 and selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_scaled_symbolic_offset_from_usize_i64 1 negative 11 and selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_scaled_symbolic_offset_from_usize_i64 1 too_large 12 and selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_scaled_offset_from_usize_i64 1 extend_s 3 negative 13 and selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_scaled_offset_from_usize_i64 1 extend_s 3 too_large 14 and true
+    and:
+        and:
+            and:
+                and:
+                    selfhost_resource_ir_projection_narrow_result_is_valid field_zero
+                    selfhost_resource_ir_projection_narrow_result_is_valid tuple_max
+                and:
+                    selfhost_resource_ir_offset_narrow_result_is_valid known_zero
+                    selfhost_resource_ir_offset_narrow_result_is_valid scaled_symbolic_max
+            and:
+                and:
+                    selfhost_resource_ir_offset_narrow_result_is_valid scaled_offset_max
+                    selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_field_projection_from_usize_i64 negative zero 1
+                and:
+                    selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_field_projection_from_usize_i64 too_large zero 2
+                    and:
+                        selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_field_projection_from_usize_i64 zero negative 3
+                        selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_field_projection_from_usize_i64 zero too_large 4
+        and:
+            and:
+                and:
+                    selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_tuple_field_projection_from_usize_i64 negative zero 5
+                    selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_tuple_field_projection_from_usize_i64 too_large zero 6
+                and:
+                    selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_tuple_field_projection_from_usize_i64 zero negative 7
+                    and:
+                        selfhost_resource_ir_projection_narrow_result_error_code_eq selfhost_resource_ir_tuple_field_projection_from_usize_i64 zero too_large 8
+                        selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_known_offset_from_usize_i64 negative 9
+            and:
+                and:
+                    selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_known_offset_from_usize_i64 too_large 10
+                    selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_scaled_symbolic_offset_from_usize_i64 1 negative 11
+                and:
+                    selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_scaled_symbolic_offset_from_usize_i64 1 too_large 12
+                    and:
+                        selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_scaled_offset_from_usize_i64 1 extend_s 3 negative 13
+                        selfhost_resource_ir_offset_narrow_result_error_code_eq selfhost_resource_ir_scaled_offset_from_usize_i64 1 extend_s 3 too_large 14
 
 //: selfhost_resource_ir_resource_offset_is_structurally_valid: offset payloadのnonproduction構造制約を検査する
 pub fn selfhost_resource_ir_resource_offset_is_structurally_valid %fn SelfhostResourceIrResourceOffset bool \offset:
@@ -627,10 +756,12 @@ pub fn selfhost_resource_ir_place_projection_stage0 %fn void bool \void:
     let enum_ok %bool selfhost_resource_ir_place_projection_is_structurally_valid SelfhostResourceIrPlaceProjection::EnumPayload variant_a
     let enum_placeholder_rejected %bool not selfhost_resource_ir_place_projection_is_structurally_valid SelfhostResourceIrPlaceProjection::EnumPayload placeholder_variant
     let enum_unknown_schema_rejected %bool not selfhost_resource_ir_place_projection_is_structurally_valid SelfhostResourceIrPlaceProjection::EnumPayload unknown_schema_variant
-    let enum_symbol_equal %bool selfhost_resource_ir_variant_stable_symbol_eq variant_a variant_a
-    let enum_symbols_distinct %bool not selfhost_resource_ir_variant_stable_symbol_eq variant_a variant_b
-    let enum_placeholders_not_equal %bool not selfhost_resource_ir_variant_stable_symbol_eq placeholder_variant placeholder_variant
-    let enum_unknown_schemas_not_equal %bool not selfhost_resource_ir_variant_stable_symbol_eq unknown_schema_variant unknown_schema_variant
+    let enum_symbol_equal %bool same_symbol variant_a variant_a
+    let enum_symbols_distinct %bool not same_symbol variant_a variant_b
+    let enum_symbol_reflexive %bool and eq placeholder_variant placeholder_variant eq unknown_schema_variant unknown_schema_variant
+    let enum_fields_distinct %bool and not eq variant_a unknown_schema_variant not eq variant_a variant_b
+    let enum_placeholder_unresolved %bool not same_symbol placeholder_variant placeholder_variant
+    let enum_unknown_schema_unresolved %bool not same_symbol unknown_schema_variant unknown_schema_variant
     let deref_ok %bool selfhost_resource_ir_place_projection_is_structurally_valid SelfhostResourceIrPlaceProjection::Deref
     let known_ok %bool selfhost_resource_ir_resource_offset_is_structurally_valid SelfhostResourceIrResourceOffset::Known 8
     let symbolic_ok %bool selfhost_resource_ir_resource_offset_is_structurally_valid SelfhostResourceIrResourceOffset::Symbolic 1
@@ -648,4 +779,4 @@ pub fn selfhost_resource_ir_place_projection_stage0 %fn void bool \void:
     let bad_index_rejected %bool not selfhost_resource_ir_place_projection_is_structurally_valid SelfhostResourceIrPlaceProjection::Field bad_index
     let bad_scale %SelfhostResourceIrScaledPlaceLink SelfhostResourceIrScaledPlaceLink 1 sub 0 1
     let bad_scale_rejected %bool not selfhost_resource_ir_resource_offset_is_structurally_valid SelfhostResourceIrResourceOffset::ScaledSymbolic bad_scale
-    and field_ok and tuple_ok and enum_ok and enum_placeholder_rejected and enum_unknown_schema_rejected and enum_symbol_equal and enum_symbols_distinct and enum_placeholders_not_equal and enum_unknown_schemas_not_equal and deref_ok and known_ok and symbolic_ok and scaled_symbolic_ok and offset_ok and scaled_offset_ok and unknown_ok and storage_ok and known_supported and unknown_unsupported and bad_index_rejected and bad_scale_rejected selfhost_resource_ir_usize_narrowing_stage0 ()
+    and field_ok and tuple_ok and enum_ok and enum_placeholder_rejected and enum_unknown_schema_rejected and enum_symbol_equal and enum_symbols_distinct and enum_symbol_reflexive and enum_fields_distinct and enum_placeholder_unresolved and enum_unknown_schema_unresolved and deref_ok and known_ok and symbolic_ok and scaled_symbolic_ok and offset_ok and scaled_offset_ok and unknown_ok and storage_ok and known_supported and unknown_unsupported and bad_index_rejected and bad_scale_rejected selfhost_resource_ir_usize_narrowing_stage0

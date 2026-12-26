@@ -8,9 +8,9 @@
 //: - full expression checker が未実装の機能は、成功 plan ではなく typed error として返します。
 //:
 //: [契約/けいやく]:
-//: - 先頭 item が `NamedValue` で、候補が 1 つだけで、候補型が function type で、実引数式が parameter count ぶんだけ消費され、各引数の型証拠が parameter type と一致し、expected result が一致する場合だけ `DirectCall` を返します。
+//: - [名前/なまえ]で[指定/してい]された[関数/かんすう]の[候補/こうほ]が[実引数/じつひきすう]を過不足なく消費し、各[引数/ひきすう]と[戻/もど]り[値/ち]の[型/かた]が一致した場合に `DirectCall` を[返/かえ]す。複数の[候補/こうほ]が適合する場合は `OverloadAmbiguous` を[返/かえ]す。
 //: - 引数不足は partial application として扱わず、`PartialApplicationRejected` を返します。
-//: - source-less 入口では候補が複数ある場合に `OverloadAmbiguous` を返します。source / token backed の nested argument 入口だけは、expected result と消費幅で一意に確認できる候補を選びます。
+//: - [入力/にゅうりょく]を伴う[検査/けんさ]では、[実引数/じつひきすう]の[型/かた]と消費[範囲/はんい]、[末尾/まつび]ブロック、[戻/もど]り[値/ち]の[期待型/きたいがた]から適合する[候補/こうほ]を[選択/せんたく]する。[入力/にゅうりょく]が得られない入口では、複数[候補/こうほ]に `OverloadAmbiguous` を[返/かえ]す。
 //: - generic inference が `EvidenceMissing` / `Conflict` / `Unsupported` の候補は fail-closed にします。
 //: - full expression checker が未実装の引数式は、型が一致したものとして通さず `UnsupportedArgumentExpression` として拒否します。
 //: - `%T literal` や nested named call のような可変幅引数式は、source / token 付き argument checker が接続された入口だけで成功扱いします。raw item 数を arity として数える旧挙動へ戻してはいけません。
@@ -1770,8 +1770,9 @@ fn selfhost_call_reduce_candidate_error_is_retryable %fn SelfhostCallReduceError
 
 //: selfhost_call_reduce_expected_candidate_transaction_loop: 候補全体を独立owner上で検査する
 //:
-//: arenaとchecked treeを候補ごとにforkし、generic state、arity、source-backed argument、末尾block、result inference、root node追加までを同じtransactionに含めます。候補固有の不一致だけをrollbackし、内部失敗はfail-closedにします。
-fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn i32 impure fn i32 impure fn i32 impure fn Option SelfhostCallReduceOwnedResult Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expectation\trailing_block\head\item_count\idx\candidate_count\selected:
+//: [型/かた]情報と[検査/けんさ]済みの式木を[候補/こうほ]ごとに[複製/ふくせい]し、[実引数/じつひきすう]、[末尾/まつび]ブロック、[戻/もど]り[値/ち]を[検査/けんさ]する。
+//: [期待型/きたいがた]が未[指定/してい]の場合も、[引数/ひきすう]を過不足なく消費する[候補/こうほ]に限定する。メモリの[確保/かくほ]に[失敗/しっぱい]した場合は[検査/けんさ]を中止する。
+fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn i32 impure fn i32 impure fn i32 impure fn Option SelfhostCallReduceOwnedResult Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expected\trailing_block\head\item_count\idx\candidate_count\selected:
     if:
         ge idx candidate_count
         then: Result::Ok selected
@@ -1798,7 +1799,7 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
                                         Option::None: unit
                                     Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory head.span
                                 Result::Ok candidate_tree:
-                                    match selfhost_call_reduce_single_named_candidate_with_source tokens source candidate_arena candidate_tree prefix scope value_types signatures item_count head candidate some expectation trailing_block:
+                                    match selfhost_call_reduce_single_named_candidate_with_source tokens source candidate_arena candidate_tree prefix scope value_types signatures item_count head candidate expected trailing_block:
                                         Result::Ok owned:
                                             match selected:
                                                 Option::Some previous:
@@ -1806,11 +1807,11 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
                                                     selfhost_call_reduce_owned_result_free owned
                                                     Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadAmbiguous head.span
                                                 Option::None:
-                                                    selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expectation trailing_block head item_count add idx 1 candidate_count some owned
+                                                    selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head item_count add idx 1 candidate_count some owned
                                         Result::Err e:
                                             if:
                                                 selfhost_call_reduce_candidate_error_is_retryable e
-                                                then: selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expectation trailing_block head item_count add idx 1 candidate_count selected
+                                                then: selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head item_count add idx 1 candidate_count selected
                                                 else:
                                                     match selected:
                                                         Option::Some owned: selfhost_call_reduce_owned_result_free owned
@@ -1820,9 +1821,9 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
 //: [候補/こうほ]ごとに[型/かた]の[記録/きろく]領域と[検査/けんさ]済みの式木を[複製/ふくせい]し、[引数/ひきすう]、[末尾/まつび]ブロック、[戻/もど]り[値/ち]を期待[型/かた]と[照合/しょうごう]する。
 //: [候補/こうほ]が 1 件だけ適合した場合はその[検査/けんさ][結果/けっか]を[返/かえ]す。適合が 0 件なら `OverloadNoCandidate`、2 件目が見つかれば `OverloadAmbiguous` を[返/かえ]す。
 //: 成否にかかわらず、元の[記録/きろく]領域と式木は[解放/かいほう]する。[候補/こうほ]の一覧は[呼/よ]び[出/だ]し元が保持する。
-fn selfhost_call_reduce_expected_candidates_with_source %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn i32 Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expectation\trailing_block\head\item_count:
+fn selfhost_call_reduce_expected_candidates_with_source %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn i32 Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expected\trailing_block\head\item_count:
     let candidate_count %i32 v::len candidates
-    let selected %Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError selfhost_call_reduce_expected_candidate_transaction_loop tokens source &arena &checked_tree prefix scope value_types signatures candidates expectation trailing_block head item_count 0 candidate_count none
+    let selected %Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError selfhost_call_reduce_expected_candidate_transaction_loop tokens source &arena &checked_tree prefix scope value_types signatures candidates expected trailing_block head item_count 0 candidate_count none
     selfhost_type_arena_free arena
     selfhost_checked_expr_tree_free checked_tree
     match selected:
@@ -1866,23 +1867,21 @@ fn selfhost_call_reduce_named_prefix %fn &SelfhostTypeArena fn &SelfhostExprPref
                         Option::None:
                             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant head.span
 
-//: selfhost_call_reduce_named_prefix_with_source_and_trailing_block: named head の候補数を[確認/かくにん]して source-backed reducer へ[渡/わた]す
+//: selfhost_call_reduce_named_prefix_with_source_and_trailing_block
 //:
-//: [目的/もくてき]:
-//: - prefix head が `NamedValue` であることを確認済みの状態で、候補 0/1/複数を分け、1 候補だけを direct call reducer へ渡します。
-//: - 末尾 block argument を持つ expression line と通常 argument を同じ候補選択規則で扱います。
+//: [目的/もくてき]
+//: [名前/なまえ]で指示した[関数/かんすう]の[候補/こうほ]を、[実引数/じつひきすう]、[末尾/まつび]ブロックおよび[戻/もど]り[値/ち]の[期待型/きたいがた]に基づいて[選択/せんたく]する。
 //:
-//: [契約/けいやく]:
-//: - 候補0は`UnresolvedName`です。複数候補は`MatchArmDerived` expected resultで一意化できた場合だけ進み、それ以外または複数一致は`OverloadAmbiguous`です。
-//: - この関数は `candidates` を borrow するだけで解放しません。arena owner は成功 payload へ移るか、失敗時に cleanup helper が閉じます。
-//: - 候補が 1 つでも、引数検査や result expectation は下位の single-candidate reducer が行います。
+//: [契約/けいやく]
+//: [候補/こうほ]が 1 件なら直接[検査/けんさ]し、複数なら各[候補/こうほ]の[型/かた]情報と式木を独立に[更新/こうしん]する。
+//: [候補/こうほ]一覧は借用する。元の[型/かた]情報と式木は[成功/せいこう]時に[結果/けっか]へ移すか、[複製/ふくせい]後または[失敗/しっぱい]時に[解放/かいほう]する。
 //:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(owned_result)`: 唯一候補の direct call と checked argument evidence です。
-//: - `Err(error)`: 未解決、曖昧、candidate Vec 不整合、または下位 reducer の失敗です。
+//: [戻/もど]り[値/ち]
+//: 一意に適合した[候補/こうほ]の[検査/けんさ][結果/けっか]を[返/かえ]す。[定義/ていぎ]がなければ `UnresolvedName`、全[候補/こうほ]が不適合なら
+//: `OverloadNoCandidate`、複数が適合すれば `OverloadAmbiguous` とする。
 //:
-//: [計算量/けいさんりょう]:
-//: - candidate 数の判定は O(1) です。1 候補の場合の支配的コストは single-candidate reducer に従います。
+//: [計算量/けいさんりょう]
+//: [候補/こうほ]数の[取得/しゅとく]は O(1) である。複数[候補/こうほ]の[検査/けんさ]に要する時間は、各[候補/こうほ]の[複製/ふくせい]と[引数/ひきすう][検査/けんさ]の総和に比例する。
 fn selfhost_call_reduce_named_prefix_with_source_and_trailing_block %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn i32 Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expected\trailing_block\head\item_count:
     let candidate_count %i32 v::len candidates
     if:
@@ -1894,17 +1893,7 @@ fn selfhost_call_reduce_named_prefix_with_source_and_trailing_block %impure fn &
             if:
                 gt candidate_count 1
                 then:
-                    match expected:
-                        Option::None:
-                            selfhost_checked_expr_tree_free checked_tree
-                            selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::OverloadAmbiguous head.span
-                        Option::Some expectation:
-                            match expectation.source:
-                                SelfhostTypeExpectationSource::MatchArmDerived:
-                                    selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures candidates expectation trailing_block head item_count
-                                _:
-                                    selfhost_checked_expr_tree_free checked_tree
-                                    selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::OverloadAmbiguous head.span
+                    selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head item_count
                 else:
                     match v::get candidates 0:
                         Option::Some candidate:
@@ -1960,89 +1949,37 @@ fn selfhost_call_reduce_pipe_error_from_candidate_collect %fn SelfhostCallableCa
         SelfhostCallableCandidateCollectErrorKind::OutOfMemory:
             selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::PipeTargetOutOfMemory error.span
 
-//: selfhost_call_reduce_pipe_operator_index_loop: prefix list 内の最初の pipe operator 位置を[探/さが]す
+//: 指定位置以降の最初のパイプ演算子を[検索/けんさく]する。
 //:
 //: [目的/もくてき]:
-//: - source-backed reducer の入口で、pipe expression と通常 named-head expression を分けます。
-//: - pipe chain は左結合で処理するため、ここでは 2 個目の pipe を error にせず、最初の pipe 位置だけを返します。
+//: - 初段では `start` を 0、次段では直前のパイプの次の位置とする。各区間の終端で[検索/けんさく]を終了し、後続の引数を次段の[検査/けんさ]に残す。
 //:
-//: [契約/けいやく]:
-//: - `found` が `None` のまま終端へ到達した場合、caller は通常の named-head reduction へ進みます。
-//: - `found` が `Some(index)` の場合、それより後ろの pipe は chain dispatcher が次段として処理します。
+//: [戻/もど]り[値/ち]:
+//: - `Ok(Some(i))` は位置 `i` のパイプを、`Ok(None)` は区間内にパイプがないことを表す。
+//: - 要素を取得できない場合は、初段では `InternalInvariant`、パイプの右辺では `PipeTargetInternalInvariant` を返す。
 //:
 //: [計算量/けいさんりょう]:
-//: - prefix item を左から 1 回だけ見るため O(n) です。
-fn selfhost_call_reduce_pipe_operator_index_loop %fn &SelfhostExprPrefixList fn i32 fn i32 fn Option i32 Result Option i32 SelfhostCallReduceError \prefix\item_count\idx\found:
-    if:
-        ge idx item_count
-        then:
-            Result::Ok found
-        else:
+//: - パイプまたは末尾までの要素数を n とすると、時間計算量は O(n)、補助領域は O(1) である。
+fn selfhost_call_reduce_pipe_operator_index %fn &SelfhostExprPrefixList fn i32 fn i32 Result Option i32 SelfhostCallReduceError \prefix\start\item_count:
+    let mut idx start
+    let mut selected %Option i32 none
+    let mut valid true
+    while and lt idx item_count and valid is_none selected:
+        do:
             match selfhost_expr_prefix_list_get prefix idx:
                 Option::Some item:
                     match item.kind:
                         SelfhostExprPrefixItemKind::PipeOperator:
-                            match found:
-                                Option::Some existing:
-                                    Result::Ok some existing
-                                Option::None:
-                                    selfhost_call_reduce_pipe_operator_index_loop prefix item_count add idx 1 some idx
-                        _:
-                            selfhost_call_reduce_pipe_operator_index_loop prefix item_count add idx 1 found
+                            set selected some idx
+                        _: unit
                 Option::None:
-                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant source_span_empty_unchecked 0 0
-
-//: selfhost_call_reduce_pipe_operator_index: prefix list の最初の pipe operator を[検出/けんしゅつ]する
-//:
-//: [目的/もくてき]:
-//: - `a |> f b` を通常 head call とは別の source-backed 境界へ渡すかどうかを決めます。
-//: - `a |> f b |> g c` のような chain でも、最初の pipe だけを返し、残りは pipe chain dispatcher が左から処理します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(None)`: pipe はありません。
-//: - `Ok(Some(index))`: 最初の pipe item index です。
-fn selfhost_call_reduce_pipe_operator_index %fn &SelfhostExprPrefixList fn i32 Result Option i32 SelfhostCallReduceError \prefix\item_count:
-    selfhost_call_reduce_pipe_operator_index_loop prefix item_count 0 none
-
-//: selfhost_call_reduce_pipe_next_operator_index_loop: 指定 index 以降の次の pipe operator を[探/さが]す
-//:
-//: [目的/もくてき]:
-//: - pipe chain の各段を `left |> target suffix...` の segment に分けるため、現在段の右辺 suffix がどこで終わるかを決めます。
-//: - 文字列や HIR を再構築せず、flat prefix item list の `PipeOperator` だけを境界 evidence とします。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(Some(index))`: 次の pipe item index です。
-//: - `Ok(None)`: これ以降に pipe はありません。
-//: - `Err(PipeTargetInternalInvariant)`: prefix list の index 取得に失敗しました。
-//:
-//: [計算量/けいさんりょう]:
-//: - `idx` から `item_count` までを線形に見るため O(n) です。chain 全体では各段の探索開始位置を進めるので、通常入力では O(n * pipe_count) ではなく小さい線形区間に閉じます。
-fn selfhost_call_reduce_pipe_next_operator_index_loop %fn &SelfhostExprPrefixList fn i32 fn i32 Result Option i32 SelfhostCallReduceError \prefix\idx\item_count:
-    if:
-        ge idx item_count
-        then:
-            Result::Ok none
+                    set valid false
+            set idx add idx 1
+    if valid:
+        then: Result::Ok selected
         else:
-            match selfhost_expr_prefix_list_get prefix idx:
-                Option::Some item:
-                    match item.kind:
-                        SelfhostExprPrefixItemKind::PipeOperator:
-                            Result::Ok some idx
-                        _:
-                            selfhost_call_reduce_pipe_next_operator_index_loop prefix add idx 1 item_count
-                Option::None:
-                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::PipeTargetInternalInvariant source_span_empty_unchecked 0 0
-
-//: selfhost_call_reduce_pipe_next_operator_index: pipe chain の次段境界を[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `pipe_index` の右辺 target と suffix を検査するとき、次の pipe より手前だけを現在段の suffix として扱います。
-//: - これにより `1 |> add 2 |> add 3` の最初の `add` は suffix `2` だけを消費し、2 個目の pipe を raw trailing item として誤消費しません。
-//:
-//: [計算量/けいさんりょう]:
-//: - `start_idx` から末尾までの線形走査です。
-fn selfhost_call_reduce_pipe_next_operator_index %fn &SelfhostExprPrefixList fn i32 fn i32 Result Option i32 SelfhostCallReduceError \prefix\start_idx\item_count:
-    selfhost_call_reduce_pipe_next_operator_index_loop prefix start_idx item_count
+            let kind if eq start 0 SelfhostCallReduceErrorKind::InternalInvariant SelfhostCallReduceErrorKind::PipeTargetInternalInvariant
+            Result::Err selfhost_call_reduce_error_new kind source_span_empty_unchecked 0 0
 
 //: selfhost_call_reduce_prefix_cover_span: prefix expression 全体を[覆/おお]う span を[返/かえ]す
 //:
@@ -3130,7 +3067,7 @@ fn selfhost_call_reduce_pipe_chain_continue_with_left %impure fn &Vec SelfhostTo
                     selfhost_checked_expr_tree_free checked_tree
                     selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::InternalInvariant source_span_empty_unchecked 0 0
         else:
-            match selfhost_call_reduce_pipe_next_operator_index prefix add rhs_index 1 item_count:
+            match selfhost_call_reduce_pipe_operator_index prefix add rhs_index 1 item_count:
                 Result::Ok next_pipe:
                     let segment_end %i32 match next_pipe:
                         Option::Some next_index:
@@ -3192,7 +3129,7 @@ fn selfhost_call_reduce_pipe_chain_continue_with_left %impure fn &Vec SelfhostTo
 //: [計算量/けいさんりょう]:
 //: - pipe 段数を k、prefix item 数を n とすると、境界探索と各段 suffix 検査の合計は入力規模と候補検査コストに従います。chain を全候補組合せとして探索しません。
 fn selfhost_call_reduce_pipe_chain_with_source %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn i32 impure fn i32 Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\expected\trailing_block\item_count\pipe_index:
-    match selfhost_call_reduce_pipe_next_operator_index prefix add pipe_index 1 item_count:
+    match selfhost_call_reduce_pipe_operator_index prefix add pipe_index 1 item_count:
         Result::Ok next_pipe:
             let segment_end %i32 match next_pipe:
                 Option::Some next_index:
@@ -3243,7 +3180,7 @@ fn selfhost_call_reduce_prefix_with_source_in_tree %impure fn &Vec SelfhostToken
             selfhost_checked_expr_tree_free checked_tree
             selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::EmptyInput source_span_empty_unchecked 0 0
         else:
-            match selfhost_call_reduce_pipe_operator_index prefix item_count:
+            match selfhost_call_reduce_pipe_operator_index prefix 0 item_count:
                 Result::Ok pipe_index:
                     match pipe_index:
                         Option::Some index:

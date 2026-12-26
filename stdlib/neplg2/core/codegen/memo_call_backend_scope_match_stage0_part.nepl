@@ -2,26 +2,32 @@
 //:
 //: Match header、ordered arm metadata、MatchArm topology scopeのcross-owner検査をtyped matrixで実行します。
 
-#import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/ty/ty" as *
+#import "./resource_ir_place_projection" as *
 
+//: 試験用の `match` を親とするスコープを `idx` から順に登録する。節の件数、[順序/じゅんじょ]、役割を試験番号に応じて変更する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_topology_fill_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\key\graph_id\mode\idx:
     let count %i32 if eq mode 1 0 if or eq mode 16 eq mode 29 1 2
-    if eq idx count Result::Ok topology
-    else:
-        let role %SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole if and eq mode 18 eq idx 1 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopBody SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::MatchArm if and eq mode 17 eq idx 1 0 idx
-        let scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id idx SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 23 role 0 0 24 24
-        match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope topology scope:
-            Result::Err e: Result::Err e
-            Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_topology_fill_result next key graph_id mode add idx 1
+    if eq idx count:
+        then Result::Ok topology
+        else:
+            let role %SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole if and eq mode 18 eq idx 1 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopBody SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::MatchArm if and eq mode 17 eq idx 1 0 idx
+            let scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id idx SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 23 role 0 0 24 24
+            match push topology scope:
+                Result::Err e: Result::Err e
+                Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_topology_fill_result next key graph_id mode add idx 1
 
+//: 空のスコープ[構造/こうぞう]を[確保/かくほ]し、[操作/そうさ]番号 23 の `match` に属する節を登録する。[確保/かくほ]または[追加/ついか]に[失敗/しっぱい]した場合は、その[診断/しんだん]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_topology_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \key\graph_id\mode:
     match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_new:
         Result::Err e: Result::Err e
         Result::Ok topology: selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_topology_fill_result topology key graph_id mode 0
 
+//: 各試験で期待する[診断/しんだん]の種類と、[操作/そうさ]・節・スコープのいずれかの番号を[照合/しょうごう]する。想定外の[診断/しんだん]は偽を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_error_matches %fn i32 fn SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind bool \mode\error:
     match error:
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadMissing ordinal: and eq mode 2 eq ordinal 23
@@ -30,7 +36,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_error_match
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadOrdinalMismatch ordinal: and eq mode 5 eq ordinal 24
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchOutputMissing ordinal: and eq mode 6 eq ordinal 23
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchScrutineeGraphMismatch ordinal: and eq mode 7 eq ordinal 23
-        SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmRangeInvalid ordinal: and eq mode 8 eq ordinal 23
+        SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmRangeInvalid ordinal: and (or eq mode 8 (and ge mode 25 le mode 28)) eq ordinal 23
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmIdentityMismatch ordinal: and eq mode 9 eq ordinal 0
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmOrdinalMismatch ordinal: and eq mode 10 eq ordinal 0
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmPatternSymbolMissing ordinal: and eq mode 11 eq ordinal 0
@@ -45,10 +51,21 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_error_match
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchScrutineeMissing ordinal: and eq mode 22 eq ordinal 23
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmBindLocalGraphMismatch ordinal: and eq mode 23 eq ordinal 0
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmValueGraphMismatch ordinal: and eq mode 24 eq ordinal 0
-        SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmRangeInvalid ordinal: and or or or eq mode 25 eq mode 26 eq mode 27 eq mode 28 eq ordinal 23
+
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmUnexpected ordinal: and eq mode 29 eq ordinal 1
         _: false
 
+//: `match` の[検査/けんさ]で[結果/けっか]、評価[対象/たいしょう]、束縛先に使用する 3 個の `Place` を登録する。
+//: 第 2 の `Place` はモード 36 の場合に一時[領域/りょういき]を[参照/さんしょう]し、ほかのモードでは局所変数を[参照/さんしょう]する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_places %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\mode:
+    let root %SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot if eq mode 36 SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Temporary 1 SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Local 1
+    match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_result 1 true root selfhost_type_id_new 1:
+        Result::Err e: Result::Err e
+        Result::Ok places:
+            let binding SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord key graph_id (selfhost_memo_call_backend_private_cache_resource_place_id_new 2) (SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Local 2) (selfhost_type_id_new 1) 0
+            push places binding
+
+//: 正規化済みのシンボルを用いて、パターン、束縛、各節の[値/あたい]、スコープ[構造/こうぞう]を構成する。[検査/けんさ][結果/けっか]を試験番号と[照合/しょうごう]し、受け取ったシンボル表を[解放/かいほう]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol %impure fn i32 impure fn SelfhostResourceIrCanonicalSymbolTable impure fn SelfhostResourceIrVariantStableSymbol bool \mode\symbols\canonical:
     let key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
     let wrong_key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_fingerprint 78
@@ -59,33 +76,33 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol
             selfhost_resource_ir_canonical_symbol_table_free symbols
             false
         Result::Ok kinds:
-            match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_result 3 true if eq mode 36 SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Projection SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Local 1 selfhost_type_id_new 1:
+            match selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_places key graph_id mode:
                 Result::Err _e:
-                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                    free kinds
                     selfhost_resource_ir_canonical_symbol_table_free symbols
                     false
                 Result::Ok places:
                     match selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_topology_result key graph_id mode:
                         Result::Err _e:
-                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                            free places
+                            free kinds
                             selfhost_resource_ir_canonical_symbol_table_free symbols
                             false
                         Result::Ok topology:
-                            match selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_new:
+                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
                                 Result::Err _e:
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_free topology
-                                    selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                    free topology
+                                    free places
+                                    free kinds
                                     selfhost_resource_ir_canonical_symbol_table_free symbols
                                     false
                                 Result::Ok payloads0:
-                                    match selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_new:
+                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
                                         Result::Err _e:
-                                            selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_free payloads0
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_free topology
-                                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                            free payloads0
+                                            free topology
+                                            free places
+                                            free kinds
                                             selfhost_resource_ir_canonical_symbol_table_free symbols
                                             false
                                         Result::Ok arms0:
@@ -106,13 +123,13 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol
                                             let arm1_mode %SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindMode SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindMode::Borrowed not eq mode 31
                                             let arm1 %SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord key graph_id 23 1 SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern::Wildcard Option::None Option::None Option::Some arm1_mode place1 source_span_new_unchecked 1 0 1
                                             let no_arms %bool eq mode 1
-                                            let arm_result0 %Result SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if no_arms Result::Ok arms0 selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_push arms0 arm0
-                                            let arm_result %Result SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match arm_result0:
+                                            let arm_result0 %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if no_arms Result::Ok arms0 push arms0 arm0
+                                            let arm_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match arm_result0:
                                                 Result::Err e: Result::Err e
-                                                Result::Ok arms1: if no_arms Result::Ok arms1 selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_push arms1 arm1
+                                                Result::Ok arms1: if no_arms Result::Ok arms1 push arms1 arm1
                                             let accepted %bool match arm_result:
                                                 Result::Err _e:
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_free payloads0
+                                                    free payloads0
                                                     false
                                                 Result::Ok arms:
                                                     let output %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace if eq mode 6 missing_place if eq mode 21 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace wrong_graph place0.place_id place0
@@ -120,34 +137,41 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol
                                                     let arm_start %i32 if or eq mode 8 eq mode 25 sub 0 1 if eq mode 27 2147483647 0
                                                     let arm_count %i32 if no_arms 0 if eq mode 26 sub 0 1 if eq mode 27 2 if eq mode 28 3 if eq mode 29 1 2
                                                     let payload %SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord if eq mode 4 wrong_key key graph_id if eq mode 5 24 if eq mode 3 0 23 output scrutinee eq mode 30 arm_start arm_count
-                                                    let payload_result %Result SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 2 Result::Ok payloads0 selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_push payloads0 payload
+                                                    let payload_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 2 Result::Ok payloads0 push payloads0 payload
                                                     let valid %bool match payload_result:
                                                         Result::Err _e: false
                                                         Result::Ok payloads:
-                                                            let validation %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop &payloads &arms &kinds &places &symbols &topology key graph_id 0 if eq mode 3 1 24 0 selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_len &payloads 0
-                                                            let result %bool if or le mode 1 or or or or or or or or or eq mode 19 eq mode 20 eq mode 30 eq mode 31 eq mode 32 eq mode 33 eq mode 34 eq mode 35 eq mode 36 eq mode 37 match validation:
-                                                                Result::Ok _unit: true
-                                                                Result::Err _e: false
-                                                            else match validation:
-                                                                Result::Ok _unit: false
-                                                                Result::Err e: selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_error_matches mode e
-                                                            selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_free payloads
+                                                            let validation %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop &payloads &arms &kinds &places &symbols &topology key graph_id 0 if eq mode 3 1 24 0 len &payloads 0
+                                                            let result %bool if or le mode 1 or or or or or or or or or eq mode 19 eq mode 20 eq mode 30 eq mode 31 eq mode 32 eq mode 33 eq mode 34 eq mode 35 eq mode 36 eq mode 37:
+                                                                then:
+                                                                    match validation:
+                                                                        Result::Ok _unit: true
+                                                                        Result::Err _e: false
+                                                                else:
+                                                                    match validation:
+                                                                        Result::Ok _unit: false
+                                                                        Result::Err e: selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_error_matches mode e
+                                                            free payloads
                                                             result
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_free arms
+                                                    free arms
                                                     valid
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_free topology
-                                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                            free topology
+                                            free places
+                                            free kinds
                                             selfhost_resource_ir_canonical_symbol_table_free symbols
                                             accepted
 
+//: シンボルを一件登録し、同じシンボルを[参照/さんしょう]する `match` の[検査/けんさ]を一回実行する。シンボル表の作成または登録に[失敗/しっぱい]した場合は偽を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_case %impure fn i32 bool \mode:
     match selfhost_resource_ir_canonical_symbol_table_new:
         Result::Err _e: false
         Result::Ok symbols:
             match selfhost_resource_ir_canonical_symbol_table_intern symbols "Result::Ok":
                 Result::Err _e: false
-                Result::Ok interned: selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol mode interned.table interned.symbol
+                Result::Ok interned:
+                    let canonical selfhost_resource_ir_interned_symbol &interned
+                    selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol mode (selfhost_resource_ir_interned_into_table interned) canonical
 
+//: `match` の試験を番号 0 から 37 まで順に実行し、最初に期待と異なる[結果/けっか]が得られた時点で偽を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_matrix %impure fn void bool \void:
-    selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_case 0 38
+    selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_case 0 38

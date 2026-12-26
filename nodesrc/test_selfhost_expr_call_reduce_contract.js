@@ -147,12 +147,12 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_name_scope_get scope selfhost_def_id_new idx[\s\S]*string::eq binding\.name name[\s\S]*selfhost_def_kind_eq binding\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_push_binding out binding signatures/,
+    /selfhost_name_scope_get scope SelfhostDefId idx[\s\S]*string::eq binding\.name name[\s\S]*eq binding\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_push_binding out binding signatures/,
     "callable candidate collection must scan all same-name function bindings instead of latest-only lookup",
 );
 assert.match(
     source,
-    /fn selfhost_callable_candidates_collect_from_scope_name[\s\S]*selfhost_name_scope_find scope name[\s\S]*selfhost_def_kind_eq latest\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_collect_scope_loop name scope signatures[\s\S]*selfhost_callable_candidates_empty head_span/,
+    /fn selfhost_callable_candidates_collect_from_scope_name[\s\S]*selfhost_name_scope_find scope name[\s\S]*eq latest\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_collect_scope_loop name scope signatures[\s\S]*selfhost_callable_candidates_empty head_span/,
     "callable candidate collection must respect latest visible binding before collecting overload functions",
 );
 assert.match(
@@ -890,86 +890,152 @@ assert.match(
     /selfhost_check_expr_stage1_trailing_block_nested_segment[\s\S]*SelfhostBodySegmentKind::BlockIntro[\s\S]*selfhost_check_expr_stage1_make_trailing_block_nested_tokens[\s\S]*TokenKind::Colon[\s\S]*selfhost_check_expr_stage1_trailing_block_nested_result_ok[\s\S]*"add 1 add 1: add 1 1"[\s\S]*selfhost_check_expr_stage1_trailing_block_nested_body_line/,
     "stage1 must smoke-test that a nested BlockIntro in a trailing block is recursively checked",
 );
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_pipe_segment[\s\S]*SelfhostBodySegmentKind::ExpressionLine[\s\S]*selfhost_check_expr_stage1_make_pipe_tokens[\s\S]*TokenKind::Pipe[\s\S]*selfhost_check_expr_stage1_argument_is_i32_literal_range[\s\S]*selfhost_check_expr_stage1_success_has_pipe_argument_order[\s\S]*"1 \|> add 2"[\s\S]*selfhost_check_expr_stage1_pipe_body_line/,
-    "stage1 must smoke-test that a pipe expression is normalized to a direct call with left and suffix argument order preserved",
+const pipeStage = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/stage1_pipe.nepl")
+    .split("\n")
+    .filter((line) => !line.startsWith("//:"))
+    .join("\n");
+assert.match(implementation, /#import "\.\/stage1_pipe" as @merge/);
+assertContainsInOrder(
+    pipeStage,
+    ["selfhost_expression_line_check_error_is_call_reduce_kind error kind",
+        "PipeMissingLeftOperand:", "eq span.start 0 eq span.end 2",
+        "PipeMissingRightTarget:", "eq span.start sub end 2 eq span.end end"],
+    "missing pipe operands must identify the operator span",
 );
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_pipe_trailing_block_segment[\s\S]*SelfhostBodySegmentKind::BlockIntro[\s\S]*selfhost_check_expr_stage1_make_pipe_trailing_block_tokens[\s\S]*TokenKind::Pipe[\s\S]*selfhost_check_expr_stage1_argument_is_block_result_checked_expr_range[\s\S]*SelfhostCheckedArgumentKind::CheckedExpr[\s\S]*selfhost_check_expr_stage1_success_has_pipe_trailing_block_argument_order[\s\S]*selfhost_check_expr_stage1_pipe_trailing_block_body_call_ok[\s\S]*selfhost_check_expr_stage1_pipe_trailing_block_node_ok[\s\S]*SelfhostCheckedExprNodeKind::BlockResult[\s\S]*selfhost_check_expr_stage1_pipe_trailing_block_root_links_block_result[\s\S]*selfhost_check_expr_stage1_pipe_trailing_block_ok_with_scope[\s\S]*"1 \|> add:\\n    add 1 1"[\s\S]*selfhost_check_expr_stage1_pipe_trailing_block_narrows_overload_with_scope[\s\S]*selfhost_check_expr_stage1_pipe_trailing_block_unexpected_rejected_with_scope[\s\S]*SelfhostCallReduceErrorKind::UnexpectedTrailingBlockArgument[\s\S]*selfhost_check_expr_stage1_run_pipe_trailing_block_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_trailing_block_overload_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_trailing_block_unexpected_with_tokens/,
-    "stage1 must smoke-test that a pipe trailing block is carried as a CheckedExpr argument whose checked-tree node is BlockResult, and participates in overload narrowing",
+assert.doesNotMatch(pipeStage, /selfhost_token_new|selfhost_body_segment_new|make_pipe_\w*tokens/);
+assertContainsInOrder(
+    pipeStage,
+    [
+        "lexer::lex_all_with_file_id source 0",
+        "selfhost_syntax_range_new_unchecked 0 sub v::len &tokens 1 span",
+        "selfhost_body_segment_list_from_envelope &tokens range",
+        "selfhost_body_segment_list_len &list 1",
+        "selfhost_body_segment_list_get &list 0",
+        "selfhost_body_segment_list_free list",
+        "check_pipe_input &tokens source segment scope expected",
+        "v::free tokens",
+    ],
+    "pipe cases must run the lexer and parser and preserve the parsed expression through type checking",
 );
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_pipe_chain_segment[\s\S]*selfhost_check_expr_stage1_make_pipe_chain_tokens[\s\S]*TokenKind::Pipe[\s\S]*selfhost_check_expr_stage1_argument_is_checked_expr_range[\s\S]*SelfhostCheckedArgumentKind::CheckedExpr[\s\S]*selfhost_check_expr_stage1_success_has_pipe_chain_argument_order[\s\S]*selfhost_check_expr_stage1_pipe_chain_root_links_previous_direct_call[\s\S]*selfhost_checked_expr_tree_get_node tree root_expr[\s\S]*Option::Some node[\s\S]*Option::Some first[\s\S]*Option::Some second[\s\S]*selfhost_check_expr_stage1_pipe_chain_previous_call_arguments_ok tree previous_expr[\s\S]*Option::None[\s\S]*"1 \|> add 2 \|> add 3"[\s\S]*selfhost_check_expr_stage1_pipe_chain_direct_call_ok_with_scope[\s\S]*selfhost_check_expr_stage1_run_pipe_chain_with_tokens/,
-    "stage1 must smoke-test that a pipe chain is normalized through a checked intermediate expression",
+assertContainsInOrder(
+    pipeStage,
+    [
+        "match segment.kind:",
+        "SelfhostBodySegmentKind::ExpressionLine:",
+        "selfhost_check_expr_stage1_reduce_body_segment_with_value_context",
+        "SelfhostBodySegmentKind::BlockIntro:",
+        "selfhost_check_expr_stage1_reduce_block_intro_with_value_context",
+        "selfhost_check_expr_stage1_success_is_two_arg_direct_call &success",
+        "pipe_arguments_match &success expected",
+        "selfhost_expression_line_check_success_free success",
+        "pipe_diagnostic_matches error kind source",
+    ],
+    "a failed setup or unexpected diagnostic cannot satisfy a pipe case",
 );
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_make_pipe_chain_trailing_block_tokens[\s\S]*TokenKind::Pipe source_span_new_unchecked 0 11 13[\s\S]*TokenKind::Ident source_span_new_unchecked 0 23 26[\s\S]*selfhost_check_expr_stage1_success_has_pipe_chain_trailing_block_argument_order[\s\S]*selfhost_check_expr_stage1_argument_is_checked_expr_range &first 0 4[\s\S]*selfhost_check_expr_stage1_argument_is_block_result_checked_expr_range &second 6 6[\s\S]*selfhost_check_expr_stage1_pipe_chain_trailing_block_body_call_ok[\s\S]*SelfhostCheckedExprNodeKind::DirectCall[\s\S]*selfhost_check_expr_stage1_argument_is_i32_literal_range &first 1 7 8[\s\S]*selfhost_check_expr_stage1_argument_is_i32_literal_range &second 1 8 9[\s\S]*selfhost_check_expr_stage1_pipe_chain_trailing_block_node_ok[\s\S]*SelfhostCheckedExprNodeKind::BlockResult[\s\S]*selfhost_check_expr_stage1_pipe_chain_root_links_previous_direct_call_and_block_result[\s\S]*selfhost_check_expr_stage1_pipe_chain_previous_call_arguments_ok tree previous_expr[\s\S]*selfhost_check_expr_stage1_pipe_chain_trailing_block_node_ok tree block_expr[\s\S]*selfhost_check_expr_stage1_pipe_chain_trailing_block_ok_with_i32[\s\S]*"1 \|> add 2 \|> add:\\n    add 1 1"[\s\S]*selfhost_check_expr_stage1_run_pipe_chain_trailing_block_with_tokens/,
-    "stage1 must smoke-test that a pipe-chain trailing block is accepted only by the final pipe segment and connected as a BlockResult checked-tree node",
+assertContainsInOrder(
+    implementation,
+    [
+        "fn selfhost_call_reduce_expected_candidate_transaction_loop ",
+        "impure fn Option SelfhostTypeExpectation",
+        "selfhost_type_arena_fork arena",
+        "selfhost_checked_expr_tree_fork checked_tree",
+        "head candidate expected trailing_block",
+        "selfhost_call_reduce_owned_result_free previous",
+        "selfhost_call_reduce_owned_result_free owned",
+        "SelfhostCallReduceErrorKind::OverloadAmbiguous",
+        "selfhost_call_reduce_candidate_error_is_retryable e",
+        "fn selfhost_call_reduce_expected_candidates_with_source ",
+        "SelfhostCallReduceErrorKind::OverloadNoCandidate",
+        "fn selfhost_call_reduce_named_prefix_with_source_and_trailing_block ",
+        "selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head item_count",
+    ],
+    "calls must test argument consumption even without an expected result and isolate candidate trees",
 );
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_pipe_left_nested_overload_segment[\s\S]*"add 1 2 \|> use 3"[\s\S]*selfhost_check_expr_stage1_make_pipe_left_nested_overload_tokens[\s\S]*TokenKind::Pipe source_span_new_unchecked 0 8 10[\s\S]*TokenKind::Ident source_span_new_unchecked 0 11 14[\s\S]*selfhost_check_expr_stage1_success_has_pipe_left_nested_overload_argument_order[\s\S]*selfhost_check_expr_stage1_pipe_left_nested_root_links_child_direct_call[\s\S]*selfhost_check_expr_stage1_pipe_left_nested_overload_succeeds_with_scope[\s\S]*selfhost_check_expr_stage1_value_context_with_two_functions_and_named_function "add" one_arg_type two_arg_type add_span "use" two_arg_type use_span[\s\S]*selfhost_check_expr_stage1_run_pipe_left_nested_overload_with_tokens[\s\S]*selfhost_check_expr_stage1_pipe_body_line/,
-    "stage1 must smoke-test that a pipe left nested overload consumes only the left range and does not use the pipe target suffix as continuation",
+for (const [scope, registration] of [
+    ["UnaryBinary", 'value_context_with_two_functions "add" unary binary span'],
+    ["BinaryUnary", 'value_context_with_two_functions "add" binary unary span'],
+    ["UnaryNullary", 'value_context_with_two_functions "add" unary nullary span'],
+    ["Duplicate", 'value_context_with_two_functions "add" binary binary span'],
+    ["WithLocal", 'value_context_with_two_functions_and_typed_value "add" unary binary span "x" integer'],
+    ["WithSum", 'value_context_with_two_functions_and_named_function "add" unary binary span "sum" binary'],
+    ["WithUse", 'value_context_with_two_functions_and_named_function "add" unary binary span "use" binary'],
+]) {
+    assert.ok(pipeStage.includes("PipeScope::" + scope + ":\n            selfhost_check_expr_stage1_" + registration));
+}
+const pipeCases = [
+    ["add 1 1", "UnaryBinary", "Prefix"],
+    ["add 1 1", "BinaryUnary", "Prefix"],
+    ["1 |> add 2", "Binary", "Direct"],
+    ["1 |> add 2", "UnaryBinary", "Direct"],
+    ["1 |> add 2", "BinaryUnary", "Direct"],
+    ["1 |> %fn i32 fn i32 i32 add 2", "Binary", "AscribedTarget"],
+    ["1 |> %fn i32 fn i32 i32 add 2", "UnaryBinary", "AscribedTarget"],
+    ["1 |> add %i32 2", "UnaryBinary", "AscribedSuffix"],
+    ["1 |> add x", "WithLocal", "NamedSuffix"],
+    ["1 |> add sum 2 3", "WithSum", 'NestedSuffix "sum"'],
+    ["1 |> add add 2 3", "UnaryBinary", 'NestedSuffix "add"'],
+    ["add 1 2 |> use 3", "WithUse", "NestedLeft"],
+    ["1 |> add:\\n    add 1 1", "Binary", "TrailingBlock"],
+    ["1 |> add:\\n    add 1 1", "UnaryBinary", "TrailingBlock"],
+    ["1 |> add:\\n    add 1 1", "BinaryUnary", "TrailingBlock"],
+    ["1 |> add 2 |> add 3", "Binary", "Chain"],
+    ["1 |> add 2 |> add:\\n    add 1 1", "Binary", "ChainBlock"],
+];
+const rejectedPipes = [
+    ["add 1 1", "UnaryNullary", "OverloadNoCandidate"],
+    ["add 1 1", "Duplicate", "OverloadAmbiguous"],
+    ["|> add 1", "Empty", "PipeMissingLeftOperand"],
+    ["1 |>", "Empty", "PipeMissingRightTarget"],
+    ["1 |> 2", "Empty", "PipeRightTargetUnsupported"],
+    ["1 |> %i32 add 2", "Binary", "PipeTargetAscriptionTypeMismatch"],
+    ["1 |> %fn i32 fn i32 i32 add 2", "UnaryNullary", "PipeTargetAscriptionTypeMismatch"],
+    ["1 |> %fn i32 fn i32 i32 add 2", "Duplicate", "PipeTargetAmbiguous"],
+    ["1 |> add 2", "UnaryNullary", "PipeTargetNoApplicableCandidate"],
+    ["1 |> add 2", "Duplicate", "PipeTargetAmbiguous"],
+    ["1 2 |> add 3", "Binary", "PipeLeftSegmentNotSingleValue"],
+    ["1 |> answer", "Answer", "PipeTargetRequiresInput"],
+    ["1 |> add 2 |>", "Binary", "PipeMissingRightTarget"],
+    ["1 |> add 2 |> 3", "Binary", "PipeRightTargetUnsupported"],
+    ["1 |> add:\\n    add 1 1", "Unary", "UnexpectedTrailingBlockArgument"],
+];
+for (const [cases, expectedType] of [[pipeCases, "PipeExpectation"], [rejectedPipes, "SelfhostCallReduceErrorKind"]]) {
+    for (const [expression, scope, expectation] of cases) {
+        const test = 'check_pipe "' + expression + '" PipeScope::' + scope + " " + expectedType + "::" + expectation;
+        assert.ok(pipeStage.includes(test), "missing executable pipe case " + test);
+    }
+}
+for (const check of [
+    "success_has_pipe_argument_order", "success_has_ascribed_pipe_argument_order",
+    "success_has_pipe_suffix_ascribed_argument_order", "success_has_pipe_suffix_named_argument_order",
+    "success_has_pipe_suffix_nested_argument_order", "pipe_suffix_nested_call_root_links_child_direct_call",
+    "success_has_pipe_left_nested_overload_argument_order", "pipe_left_nested_root_links_child_direct_call",
+    "success_has_pipe_trailing_block_argument_order", "pipe_trailing_block_root_links_block_result",
+    "success_has_pipe_chain_argument_order", "pipe_chain_root_links_previous_direct_call",
+    "success_has_pipe_chain_trailing_block_argument_order", "pipe_chain_root_links_previous_direct_call_and_block_result",
+]) {
+    assert.ok(pipeStage.includes("selfhost_check_expr_stage1_" + check + " success"), "missing checked tree assertion " + check);
+}
+assert.match(pipeStage, /pipe_trailing_block_body_call_ok [\s\S]*?argument_is_i32_literal_range &first 1 1 2 selfhost_check_expr_stage1_argument_is_i32_literal_range &second 1 2 3/);
+assert.match(pipeStage, /pipe_left_nested_root_links_child_direct_call [\s\S]*?argument_is_checked_expr_range &first 0 3[\s\S]*?pipe_left_nested_child_arguments_ok tree child_expr "add"/);
+assert.match(pipeStage, /SelfhostCheckedExprNodeKind::BlockResult body_expr:[\s\S]*?pipe_trailing_block_body_call_ok tree body_expr/);
+assert.match(pipeStage, /pipe_suffix_nested_call_child_arguments_ok tree child_expr expected_child_name/);
+assert.match(pipeStage, /argument_is_named_value_range &second/);
+assertContainsInOrder(
+    implementation,
+    [
+        "pub fn selfhost_check_expr_stage1_body_line ",
+        "selfhost_check_expr_stage1_pipe_body_line",
+        "selfhost_check_expr_stage1_trailing_block_argument_body_line",
+        "selfhost_check_expr_stage1_trailing_block_sequence_body_line",
+        "selfhost_check_expr_stage1_trailing_block_nested_body_line",
+    ],
+    "the expression suite must run both pipe and ordinary block cases",
 );
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_make_pipe_chain_trailing_block_tokens[\s\S]*TokenKind::Pipe source_span_new_unchecked 0 11 13[\s\S]*TokenKind::Ident source_span_new_unchecked 0 23 26[\s\S]*selfhost_check_expr_stage1_make_pipe_chain_missing_right_tokens[\s\S]*TokenKind::Pipe source_span_new_unchecked 0 11 13[\s\S]*selfhost_check_expr_stage1_make_pipe_chain_literal_target_tokens[\s\S]*TokenKind::IntLiteral source_span_new_unchecked 0 14 15[\s\S]*selfhost_check_expr_stage1_make_pipe_missing_left_tokens[\s\S]*TokenKind::Pipe[\s\S]*selfhost_check_expr_stage1_make_pipe_missing_right_tokens[\s\S]*TokenKind::Pipe[\s\S]*selfhost_check_expr_stage1_make_pipe_literal_target_tokens[\s\S]*TokenKind::IntLiteral[\s\S]*selfhost_check_expr_stage1_make_pipe_ascribed_target_tokens[\s\S]*TokenKind::Percent[\s\S]*selfhost_check_expr_stage1_make_pipe_ascribed_function_target_tokens[\s\S]*TokenKind::KwFn[\s\S]*selfhost_check_expr_stage1_make_pipe_multi_value_left_tokens[\s\S]*"1 2 \|> add 3"[\s\S]*selfhost_check_expr_stage1_make_pipe_zero_arg_target_tokens[\s\S]*"answer"/,
-    "stage1 must keep executable token fixtures for representative pipe fail-closed cases",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_pipe_chain_error_after_first_stage_with_i32[\s\S]*SelfhostCallReduceErrorKind[\s\S]*selfhost_check_expr_stage1_run_pipe_chain_error_after_first_stage_with_tokens[\s\S]*selfhost_check_expr_stage1_pipe_chain_failclosed_body_line[\s\S]*SelfhostCallReduceErrorKind::PipeMissingRightTarget[\s\S]*SelfhostCallReduceErrorKind::PipeRightTargetUnsupported/,
-    "stage1 must check pipe-chain downstream fail-closed fixtures against pipe-specific typed errors",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_run_pipe_missing_left_with_tokens[\s\S]*SelfhostCallReduceErrorKind::PipeMissingLeftOperand[\s\S]*selfhost_check_expr_stage1_run_pipe_missing_right_with_tokens[\s\S]*SelfhostCallReduceErrorKind::PipeMissingRightTarget[\s\S]*selfhost_check_expr_stage1_run_pipe_literal_target_with_tokens[\s\S]*SelfhostCallReduceErrorKind::PipeRightTargetUnsupported[\s\S]*selfhost_check_expr_stage1_run_pipe_ascribed_target_mismatch_with_tokens[\s\S]*SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch[\s\S]*selfhost_check_expr_stage1_pipe_multi_value_left_rejected_with_i32[\s\S]*SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue[\s\S]*selfhost_check_expr_stage1_pipe_zero_arg_target_rejected_with_i32[\s\S]*SelfhostCallReduceErrorKind::PipeTargetRequiresInput/,
-    "stage1 must check pipe fail-closed fixtures against pipe-specific typed errors",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_pipe_failclosed_body_line[\s\S]*selfhost_check_expr_stage1_make_pipe_missing_left_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_missing_left_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_missing_right_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_missing_right_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_literal_target_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_literal_target_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_ascribed_target_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_ascribed_target_mismatch_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_ascribed_function_target_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_ascribed_target_overload_no_match_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_ascribed_function_target_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_ascribed_target_duplicate_match_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_multi_value_left_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_multi_value_left_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_zero_arg_target_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_zero_arg_target_with_tokens/,
-    "stage1 public pipe smoke must run the representative pipe fail-closed cases",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_value_context_with_two_functions[\s\S]*SelfhostDefKind::Function[\s\S]*SelfhostDefKind::Function[\s\S]*selfhost_check_expr_stage1_pipe_ascribed_target_narrows_overload_with_scope[\s\S]*selfhost_check_expr_stage1_value_context_with_two_functions "add" one_arg_type two_arg_type add_span[\s\S]*"1 \|> %fn i32 fn i32 i32 add 2"[\s\S]*selfhost_check_expr_stage1_run_pipe_ascribed_target_overload_narrowing_with_tokens/,
-    "stage1 must smoke-test that a pipe target function type ascription narrows same-name overload candidates",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_pipe_unascribed_target_narrows_overload_with_scope[\s\S]*selfhost_check_expr_stage1_value_context_with_two_functions "add" one_arg_type two_arg_type add_span[\s\S]*"1 \|> add 2"[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_no_applicable_rejected_with_scope[\s\S]*SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_duplicate_match_rejected_with_scope[\s\S]*SelfhostCallReduceErrorKind::PipeTargetAmbiguous[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_single_probe_unsupported_succeeds_with_scope[\s\S]*"1 \|> add %i32 2"[\s\S]*selfhost_check_expr_stage1_success_has_pipe_suffix_ascribed_argument_order[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_named_suffix_succeeds_with_scope[\s\S]*selfhost_check_expr_stage1_value_context_with_two_functions_and_typed_value "add" one_arg_type two_arg_type add_span "x" i32_type x_span[\s\S]*"1 \|> add x"[\s\S]*selfhost_check_expr_stage1_success_has_pipe_suffix_named_argument_order[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_nested_suffix_succeeds_with_scope[\s\S]*selfhost_check_expr_stage1_value_context_with_two_functions_and_named_function "add" one_arg_type two_arg_type add_span "sum" two_arg_type sum_span[\s\S]*"1 \|> add sum 2 3"[\s\S]*selfhost_check_expr_stage1_pipe_suffix_nested_call_root_links_child_direct_call &success "sum"[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_same_name_nested_suffix_succeeds_with_scope[\s\S]*selfhost_check_expr_stage1_value_context_with_two_functions "add" one_arg_type two_arg_type add_span[\s\S]*"1 \|> add add 2 3"[\s\S]*selfhost_check_expr_stage1_pipe_suffix_nested_call_root_links_child_direct_call &success "add"[\s\S]*selfhost_check_expr_stage1_pipe_left_nested_overload_succeeds_with_scope[\s\S]*"add 1 2 \|> use 3"/,
-    "stage1 must smoke-test non-ascribed pipe target argument narrowing, its fail-closed cases, single source-backed suffix success cases, and same-name nested suffix checked tree topology",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_run_pipe_unascribed_target_overload_narrowing_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_no_applicable_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_duplicate_match_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_single_probe_unsupported_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_named_suffix_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_nested_suffix_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_same_name_nested_suffix_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_left_nested_overload_with_tokens/,
-    "stage1 must expose token-owner runners for non-ascribed pipe target and pipe-left nested overload fixtures",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_run_pipe_ascribed_target_overload_no_match_with_i32[\s\S]*selfhost_check_expr_stage1_add_one_i32_function[\s\S]*selfhost_check_expr_stage1_add_zero_i32_function[\s\S]*selfhost_check_expr_stage1_pipe_ascribed_target_overload_no_match_rejected_with_scope[\s\S]*selfhost_check_expr_stage1_run_pipe_ascribed_target_duplicate_match_with_i32[\s\S]*selfhost_check_expr_stage1_add_two_i32_function[\s\S]*selfhost_check_expr_stage1_pipe_ascribed_target_duplicate_match_rejected_with_scope/,
-    "stage1 must run runtime negative smoke for ascribed pipe target overload no-match and duplicate-match cases",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_run_pipe_unascribed_target_overload_narrowing_with_i32[\s\S]*selfhost_check_expr_stage1_add_one_i32_function[\s\S]*selfhost_check_expr_stage1_add_two_i32_function[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_narrows_overload_with_scope[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_no_applicable_with_i32[\s\S]*selfhost_check_expr_stage1_add_one_i32_function[\s\S]*selfhost_check_expr_stage1_add_zero_i32_function[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_no_applicable_rejected_with_scope[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_duplicate_match_with_i32[\s\S]*selfhost_check_expr_stage1_add_two_i32_function[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_duplicate_match_rejected_with_scope[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_single_probe_unsupported_with_i32[\s\S]*selfhost_check_expr_stage1_add_one_i32_function[\s\S]*selfhost_check_expr_stage1_add_two_i32_function[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_single_probe_unsupported_succeeds_with_scope[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_named_suffix_with_i32[\s\S]*selfhost_check_expr_stage1_add_one_i32_function[\s\S]*selfhost_check_expr_stage1_add_two_i32_function[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_named_suffix_succeeds_with_scope[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_nested_suffix_with_i32[\s\S]*selfhost_check_expr_stage1_add_one_i32_function[\s\S]*selfhost_check_expr_stage1_add_two_i32_function[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_nested_suffix_succeeds_with_scope[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_same_name_nested_suffix_with_i32[\s\S]*selfhost_check_expr_stage1_add_one_i32_function[\s\S]*selfhost_check_expr_stage1_add_two_i32_function[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_same_name_nested_suffix_succeeds_with_scope/,
-    "stage1 must run runtime smoke for non-ascribed pipe target unique-match, no-applicable, duplicate-match, and source-backed suffix success cases",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_pipe_unascribed_target_argument_narrowing_body_line[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_overload_narrowing_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_no_applicable_with_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_duplicate_match_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_suffix_ascribed_argument_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_single_probe_unsupported_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_suffix_named_argument_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_named_suffix_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_suffix_nested_call_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_nested_suffix_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_suffix_same_name_nested_call_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_unascribed_target_same_name_nested_suffix_with_tokens[\s\S]*selfhost_check_expr_stage1_pipe_body_line[\s\S]*selfhost_check_expr_stage1_make_pipe_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_ascribed_function_target_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_ascribed_target_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_ascribed_function_target_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_ascribed_target_overload_narrowing_with_tokens[\s\S]*selfhost_check_expr_stage1_pipe_unascribed_target_argument_narrowing_body_line[\s\S]*selfhost_check_expr_stage1_make_pipe_chain_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_chain_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_chain_trailing_block_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_chain_trailing_block_with_tokens[\s\S]*selfhost_check_expr_stage1_pipe_chain_failclosed_body_line[\s\S]*selfhost_check_expr_stage1_pipe_failclosed_body_line[\s\S]*pub fn selfhost_check_expr_stage1_body_line[\s\S]*selfhost_check_expr_stage1_pipe_body_line[\s\S]*selfhost_check_expr_stage1_trailing_block_argument_body_line[\s\S]*selfhost_check_expr_stage1_trailing_block_sequence_body_line[\s\S]*selfhost_check_expr_stage1_trailing_block_nested_body_line/,
-    "public stage1 body-line smoke must include pipe, pipe chain, ascribed pipe overload narrowing, non-ascribed pipe argument narrowing, block result, block sequence, and nested BlockIntro fixtures",
-);
-assert.match(
-    source,
-    /pub fn selfhost_check_expr_stage1_pipe_body_line[\s\S]*selfhost_check_expr_stage1_make_pipe_trailing_block_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_trailing_block_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_trailing_block_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_trailing_block_overload_with_tokens[\s\S]*selfhost_check_expr_stage1_make_pipe_trailing_block_tokens[\s\S]*selfhost_check_expr_stage1_run_pipe_trailing_block_unexpected_with_tokens/,
-    "public pipe smoke must execute success, overload narrowing, and surplus-block rejection for pipe trailing blocks",
-);
+for (const suite of ["pipe_chain_failclosed", "pipe_failclosed", "pipe_unascribed_target_argument_narrowing"]) {
+    const name = "selfhost_check_expr_stage1_" + suite + "_body_line";
+    assert.ok(pipeStage.includes("pub fn " + name + " "));
+    assert.ok(pipeStage.slice(pipeStage.indexOf("pub fn selfhost_check_expr_stage1_pipe_body_line ")).includes(" " + name + "\n"));
+}
 assert.match(
     source,
     /selfhost_check_expr_stage1_value_context_with_shadowed_function_value[\s\S]*SelfhostDefKind::Function[\s\S]*SelfhostDefKind::Local[\s\S]*selfhost_check_expr_stage1_make_shadowed_function_argument_tokens[\s\S]*"add add 2"[\s\S]*selfhost_check_expr_stage1_shadowed_function_argument_uses_value_evidence/,
@@ -997,47 +1063,6 @@ assertContainsInOrder(
         "selfhost_callable_signature_new second_def_id second_type",
     ],
     "stage1 must build one context that contains same-name pipe target overloads and a DefId-linked typed local value",
-);
-assertContainsInOrder(
-    source,
-    [
-        "selfhost_check_expr_stage1_make_pipe_suffix_named_argument_tokens",
-        "`1 |> add x`",
-        "TokenKind::Ident source_span_new_unchecked 0 9 10",
-        "selfhost_check_expr_stage1_argument_is_named_value_range",
-        "SelfhostCheckedArgumentKind::NamedValue _identity:",
-        "selfhost_check_expr_stage1_success_has_pipe_suffix_named_argument_order",
-        "selfhost_check_expr_stage1_pipe_unascribed_target_named_suffix_succeeds_with_scope",
-        "\"1 |> add x\"",
-    ],
-    "stage1 must smoke-test that a source-backed pipe suffix named value becomes a NamedValue checked argument",
-);
-assertContainsInOrder(
-    source,
-    [
-        "selfhost_check_expr_stage1_make_pipe_suffix_nested_call_tokens",
-        "`1 |> add sum 2 3`",
-        "selfhost_check_expr_stage1_make_pipe_suffix_same_name_nested_call_tokens",
-        "`1 |> add add 2 3`",
-    ],
-    "stage1 must keep token fixtures for source-backed nested suffix calls with a single inner name and with the same overloaded name",
-);
-assertContainsInOrder(
-    source,
-    [
-        "SelfhostCheckedArgumentKind::CheckedExpr",
-        "selfhost_check_expr_stage1_pipe_suffix_nested_call_child_arguments_ok",
-        "string::eq call.candidate.name expected_name",
-        "selfhost_check_expr_stage1_success_has_pipe_suffix_nested_argument_order",
-        "selfhost_check_expr_stage1_pipe_suffix_nested_call_root_links_child_direct_call",
-        "selfhost_check_expr_stage1_pipe_unascribed_target_nested_suffix_succeeds_with_scope",
-        "\"1 |> add sum 2 3\"",
-        "selfhost_check_expr_stage1_pipe_suffix_nested_call_root_links_child_direct_call &success \"sum\"",
-        "selfhost_check_expr_stage1_pipe_unascribed_target_same_name_nested_suffix_succeeds_with_scope",
-        "\"1 |> add add 2 3\"",
-        "selfhost_check_expr_stage1_pipe_suffix_nested_call_root_links_child_direct_call &success \"add\"",
-    ],
-    "stage1 must smoke-test that source-backed pipe suffix nested calls, including same-name overloaded nested calls, become CheckedExpr arguments with child direct-call topology",
 );
 assert.match(
     bodyLine,
@@ -1076,8 +1101,13 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_call_reduce_pipe_operator_index_loop[\s\S]*SelfhostExprPrefixItemKind::PipeOperator[\s\S]*Result::Ok some existing[\s\S]*fn selfhost_call_reduce_pipe_next_operator_index[\s\S]*fn selfhost_call_reduce_pipe_prefix_with_source[\s\S]*PipeMissingLeftOperand[\s\S]*PipeMissingRightTarget[\s\S]*selfhost_callable_candidates_collect_for_head_item source tokens rhs_head scope signatures/,
-    "pipe reduction must detect the first pipe for the source-backed reducer and collect each right-hand target from scope and signatures",
+    /fn selfhost_call_reduce_pipe_operator_index [\s\S]*while and lt idx item_count and valid is_none selected:[\s\S]*SelfhostExprPrefixItemKind::PipeOperator:[\s\S]*set selected some idx[\s\S]*SelfhostCallReduceErrorKind::InternalInvariant SelfhostCallReduceErrorKind::PipeTargetInternalInvariant[\s\S]*fn selfhost_call_reduce_pipe_prefix_with_source[\s\S]*PipeMissingLeftOperand[\s\S]*PipeMissingRightTarget[\s\S]*selfhost_callable_candidates_collect_for_head_item source tokens rhs_head scope signatures/,
+    "pipe reduction must stop at the first operator in each range, retain the range-specific diagnostic and resolve the right-hand target",
+);
+assert.match(
+    source,
+    /match selfhost_call_reduce_pipe_operator_index prefix add rhs_index 1 item_count:[\s\S]*match selfhost_call_reduce_pipe_operator_index prefix add pipe_index 1 item_count:[\s\S]*match selfhost_call_reduce_pipe_operator_index prefix 0 item_count:/,
+    "the first stage and later stages must search disjoint ranges of the same prefix list",
 );
 assert.match(
     source,

@@ -7,7 +7,11 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
+//:| #import "core/math" as *
 //:| #import "core/option" as *
+//:| #import "neplg2/core/infra/span" as *
+//:| #import "neplg2/core/ty/ty/id" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/resolve/name_resolver" as *
 //:| #import "neplg2/core/resolve/type_resolver" as *
@@ -47,10 +51,10 @@
 //:                                             let scope %SelfhostNameScope selfhost_name_scope_add_result_into_scope added
 //:                                             let valid %bool match selfhost_resolved_enum_definition_binding_result &scope def_id &session definition.nominal_id:
 //:                                                 Result::Ok mapped:
-//:                                                     and selfhost_def_id_eq mapped.definition_id def_id selfhost_named_type_id_eq mapped.nominal_id definition.nominal_id
+//:                                                     and eq mapped.definition_id def_id eq mapped.nominal_id definition.nominal_id
 //:                                                 Result::Err _e:
 //:                                                     false
-//:                                             let missing %bool match selfhost_resolved_enum_definition_binding_result &scope selfhost_def_id_new 9 &session definition.nominal_id:
+//:                                             let missing %bool match selfhost_resolved_enum_definition_binding_result &scope SelfhostDefId 9 &session definition.nominal_id:
 //:                                                 Result::Err e:
 //:                                                     match e:
 //:                                                         SelfhostResolvedEnumDefinitionBindingErrorKind::BindingMissing:
@@ -84,14 +88,16 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/traits/copy" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/ty/ty" as *
 #import "./enum_surface" as *
 
-//: SelfhostResolvedEnumDefinitionBinding: name scopeとenum sessionを再結合したdefinition mapping
-//: [authority boundary]: public Copy record単体はcapabilityではありません。consumerはこの値だけを信用せず、producerの`Result::Ok` control-flow内で使うか、scope/session/DefIdへ再validationしてください。
+//: SelfhostResolvedEnumDefinitionBinding: スコープ内の束縛と列挙型の宣言を対応付ける。
+//: この値は公開された Copy 型であり、任意のフィールド値で構築できる。
+//: 検査に成功した分岐内で使用するか、使用時にスコープ、解析セッション、`DefId` を照合する。
 pub struct SelfhostResolvedEnumDefinitionBinding:
     definition_id %SelfhostDefId
     nominal_id %SelfhostNamedTypeId
@@ -133,41 +139,39 @@ pub fn selfhost_resolved_enum_definition_binding_result %fn &SelfhostNameScope f
                 then:
                     Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::BindingIdentityMismatch
                 else if:
-                    not selfhost_def_kind_eq binding.kind SelfhostDefKind::Enum
+                    not eq binding.kind SelfhostDefKind::Enum
                     then:
                         Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::BindingKindMismatch
                     else:
-                        let count %i32 selfhost_resolved_enum_definition_binding_count session nominal_id 0 0
-                        if:
-                            eq count 0
-                            then:
-                                Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::DefinitionMissing
-                            else if:
-                                ne count 1
-                                then:
-                                    Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::DefinitionDuplicate
-                                else:
-                                    match selfhost_resolved_enum_definition_binding_find_index session nominal_id 0:
-                                        Option::Some definition_idx:
-                                            match selfhost_resolved_enum_session_definition_get session definition_idx:
-                                                Option::Some definition:
-                                                    match selfhost_resolved_enum_session_constructor_kind session definition_idx:
-                                                        Option::Some _constructor_kind:
-                                                            selfhost_resolved_enum_definition_binding_finish definition_id nominal_id binding definition session
-                                                        Option::None:
-                                                            Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::ConstructorMissing
-                                                Option::None:
-                                                    Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::SessionInvariant
-                                        Option::None:
-                                            Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::SessionInvariant
+                        match selfhost_resolved_enum_session_definition_index_result session nominal_id:
+                            Result::Err e:
+                                match e:
+                                    SelfhostResolvedEnumDefinitionLookupErrorKind::Missing:
+                                        Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::DefinitionMissing
+                                    SelfhostResolvedEnumDefinitionLookupErrorKind::Duplicate:
+                                        Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::DefinitionDuplicate
+                                    SelfhostResolvedEnumDefinitionLookupErrorKind::SessionInvariant:
+                                        Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::SessionInvariant
+                            Result::Ok definition_idx:
+                                match selfhost_resolved_enum_session_definition_get session definition_idx:
+                                    Option::None:
+                                        Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::SessionInvariant
+                                    Option::Some definition:
+                                        match selfhost_resolved_enum_session_constructor_kind session definition_idx:
+                                            Option::Some _:
+                                                selfhost_resolved_enum_definition_binding_finish definition_id nominal_id binding definition session
+                                            Option::None:
+                                                Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::ConstructorMissing
         Option::None:
             Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::BindingMissing
 
+//: [宣言/せんげん]の[種別/しゅべつ]、[位置/いち]、[綴/つづ]りを[束縛/そくばく]と[照合/しょうごう]する。
+//: [同名/どうめい]の[別/べつ]の[宣言/せんげん]と、[同/おな]じ[位置/いち]にある[異/こと]なる[名前/なまえ]を[区別/くべつ]する。
 fn selfhost_resolved_enum_definition_binding_finish %fn SelfhostDefId fn SelfhostNamedTypeId fn SelfhostNameBinding fn SelfhostResolvedEnumDefinition fn &SelfhostResolvedEnumSession Result SelfhostResolvedEnumDefinitionBinding SelfhostResolvedEnumDefinitionBindingErrorKind \definition_id\nominal_id\binding\definition\session:
     match definition.kind:
         SelfhostResolvedNominalDeclarationKind::Enum:
             if:
-                not selfhost_enum_binding_span_eq binding.span definition.name_span
+                not eq binding.span definition.name_span
                 then:
                     Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::DeclarationOriginMismatch
                 else if:
@@ -178,30 +182,3 @@ fn selfhost_resolved_enum_definition_binding_finish %fn SelfhostDefId fn Selfhos
                         Result::Ok SelfhostResolvedEnumDefinitionBinding definition_id nominal_id definition.name_span
         _:
             Result::Err SelfhostResolvedEnumDefinitionBindingErrorKind::DefinitionKindMismatch
-
-fn selfhost_enum_binding_span_eq %fn SelfhostSourceSpan fn SelfhostSourceSpan bool \a\b:
-    and and eq a.file_id b.file_id eq a.start b.start eq a.end b.end
-
-fn selfhost_resolved_enum_definition_binding_count %fn &SelfhostResolvedEnumSession fn SelfhostNamedTypeId fn i32 fn i32 i32 \session\nominal_id\idx\count:
-    if:
-        ge idx selfhost_resolved_enum_session_definition_len session
-        then:
-            count
-        else:
-            match selfhost_resolved_enum_session_definition_get session idx:
-                Option::Some definition:
-                    selfhost_resolved_enum_definition_binding_count session nominal_id add idx 1 if selfhost_named_type_id_eq definition.nominal_id nominal_id add count 1 count
-                Option::None:
-                    count
-
-fn selfhost_resolved_enum_definition_binding_find_index %fn &SelfhostResolvedEnumSession fn SelfhostNamedTypeId fn i32 Option i32 \session\nominal_id\idx:
-    if:
-        ge idx selfhost_resolved_enum_session_definition_len session
-        then:
-            none
-        else:
-            match selfhost_resolved_enum_session_definition_get session idx:
-                Option::Some definition:
-                    if selfhost_named_type_id_eq definition.nominal_id nominal_id some idx selfhost_resolved_enum_definition_binding_find_index session nominal_id add idx 1
-                Option::None:
-                    none

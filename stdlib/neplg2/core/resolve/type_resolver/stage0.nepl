@@ -10,7 +10,7 @@
 //: [契約/けいやく]:
 //: - `SelfhostSyntaxRange` は `selfhost_parser_header_type_annotation_range` が返した header type annotation range を authority とし、source text を再読しません。
 //: - `selfhost_type_prefix_list_from_syntax_range` に渡す range は `%` を含みますが、成功時の `SelfhostTypePrefixList` からは `%` marker が除外されます。
-//: - 成功時は `FunctionMarker`, `VoidMarker`, `NamedType` の 3 item を順に確認し、prefix list owner と lexer token owner をそれぞれ `selfhost_type_prefix_list_free` / `v::free tokens` で閉じます。
+//: - 成功時は `FunctionMarker`, `VoidMarker`, `NamedType` の 3 item を順に確認し、prefix list owner と lexer token owner をそれぞれ `free` / `v::free tokens` で閉じます。
 //:
 //: [現状/げんじょう]:
 //: - 現在の public API は `selfhost_type_resolver_stage0` という smoke entry だけです。production の constructor lookup、arity reduction、projector への投影は `type_resolver/reduce` と `type_resolver/project` の責務です。
@@ -27,7 +27,7 @@
 //: [owner boundary]:
 //: - `lex_all` の `Result::Ok tokens` は lexer token owner を返すため、成功分岐の中で必ず cleanup します。
 //: - `Result::Ok tokens` の分岐では token vector owner が存在するため、prefix list build の成功・失敗にかかわらず `v::free tokens` を実行します。
-//: - `Result::Ok list` の分岐では `SelfhostTypePrefixList` owner が存在するため、item kind 検査後に `selfhost_type_prefix_list_free list` を実行します。
+//: - `Result::Ok list` の分岐では `SelfhostTypePrefixList` owner が存在するため、item kind 検査後に `free list` を実行します。
 //: - `Result::Err` from `lex_all` の分岐には token owner が存在しないため、cleanup はありません。
 //:
 //: [type boundary]:
@@ -75,19 +75,19 @@
 //: [契約/けいやく]:
 //: - `Option::Some item` なら `selfhost_type_prefix_item_kind_eq item.kind expected` で enum variant を比較します。
 //: - `Option::None` は list 範囲外であり、smoke fixture の成功条件にはできないため fail-closed に `false` を返します。
-//: - この helper は list owner を消費しません。caller が `selfhost_type_prefix_list_free` で cleanup obligation を閉じます。
+//: - この helper は list owner を消費しません。caller が `free` で cleanup obligation を閉じます。
 //:
 //: [戻/もど]り[値/ち]:
 //: - `true`: 指定 index が存在し、`item.kind` が `expected` と同じ `SelfhostTypePrefixItemKind` です。
 //: - `false`: index が存在しない、または enum variant が異なります。
 //:
 //: [計算量/けいさんりょう]:
-//: - `selfhost_type_prefix_list_get` の index lookup と enum comparison だけなので、list 構築後の追加処理は `O(1)` です。
+//: - `get` の index lookup と enum comparison だけなので、list 構築後の追加処理は `O(1)` です。
 //:
 //: [type boundary]:
 //: - 比較対象は `SelfhostTypePrefixItemKind` の分類だけです。`NamedType` が primitive / constructor / type parameter のどれかはここでは解決しません。
 fn selfhost_type_resolver_stage0_item_kind %fn &SelfhostTypePrefixList fn i32 fn SelfhostTypePrefixItemKind bool \list\idx\expected:
-    match selfhost_type_prefix_list_get list idx:
+    match get list idx:
         Option::Some item:
             selfhost_type_prefix_item_kind_eq item.kind expected
         Option::None:
@@ -149,7 +149,7 @@ fn selfhost_type_resolver_stage0_header_type_range %impure fn str Result Selfhos
 //: - `SelfhostSyntaxRange` は parser が返した header annotation range を authority とします。この function は constructor table、type parameter env、import graph、Resource IR proof を参照しません。
 //:
 //: [owner boundary]:
-//: - `Result::Ok tokens` の全分岐で `v::free tokens` を呼び、`Result::Ok list` の分岐で `selfhost_type_prefix_list_free list` を呼びます。
+//: - `Result::Ok tokens` の全分岐で `v::free tokens` を呼び、`Result::Ok list` の分岐で `free list` を呼びます。
 //: - `Result::Err _diag` from `lex_all` は token owner を持たないため、解放処理を行わず `1` を返します。
 //:
 //: [type boundary]:
@@ -182,11 +182,11 @@ pub fn selfhost_type_resolver_stage0 %impure fn void i32 \void:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    let ok_len %bool eq selfhost_type_prefix_list_len &list 3
+                    let ok_len %bool eq len &list 3
                     let ok_fn %bool selfhost_type_resolver_stage0_item_kind &list 0 SelfhostTypePrefixItemKind::FunctionMarker
                     let ok_void %bool selfhost_type_resolver_stage0_item_kind &list 1 SelfhostTypePrefixItemKind::VoidMarker
                     let ok_i32 %bool selfhost_type_resolver_stage0_item_kind &list 2 SelfhostTypePrefixItemKind::NamedType
-                    selfhost_type_prefix_list_free list
+                    free list
                     v::free tokens
                     if and ok_len and ok_fn and ok_void ok_i32 0 1
                 Result::Err _e:

@@ -43,6 +43,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_drop_resource_no_escape_materializer" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_drop_resource_no_escape_producer" as *
@@ -53,10 +54,10 @@
 //:         Result::Ok summary:
 //:             let checks0 checks_new
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_operation_drop_resource_no_escape_materializer_len_result_eq summary.materialized_len 4
-//:             let checks2 checks_push checks1 check selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_eq summary.private_status SelfhostMemoTraitOperationDropResourceNoEscapeStatus::NoEscapeProven
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_eq summary.escape_status SelfhostMemoTraitOperationDropResourceNoEscapeStatus::MayEscape
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_eq summary.missing_status SelfhostMemoTraitOperationDropResourceNoEscapeStatus::Missing
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_eq summary.unknown_status SelfhostMemoTraitOperationDropResourceNoEscapeStatus::Unknown
+//:             let checks2 checks_push checks1 check eq summary.private_status SelfhostMemoTraitOperationDropResourceNoEscapeStatus::NoEscapeProven
+//:             let checks3 checks_push checks2 check eq summary.escape_status SelfhostMemoTraitOperationDropResourceNoEscapeStatus::MayEscape
+//:             let checks4 checks_push checks3 check eq summary.missing_status SelfhostMemoTraitOperationDropResourceNoEscapeStatus::Missing
+//:             let checks5 checks_push checks4 check eq summary.unknown_status SelfhostMemoTraitOperationDropResourceNoEscapeStatus::Unknown
 //:             let checks6 checks_push checks5 check selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_result_eq summary.duplicate_rejected SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordDuplicate
 //:             let checks7 checks_push checks6 check selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_result_eq summary.placeholder_rejected SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::BodyModuleFingerprintPlaceholder
 //:             let checks8 checks_push checks7 check selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_result_eq summary.effect_rejected SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalEffectNotInternalAlloc SelfhostEffectKind::ExternalIo
@@ -70,6 +71,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -91,6 +93,27 @@ pub enum SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus:
     EscapingPlaceObserved
     ResourceGraphMissing
     TraversalUnsupported
+
+//: 探索の結果を比較する。グラフの欠落と未対応の経路を区別する。
+impl Eq for SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus:
+    fn eq %fn SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus fn SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::AllTraversedPlacesPrivate:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::AllTraversedPlacesPrivate: true
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::EscapingPlaceObserved:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::EscapingPlaceObserved: true
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::ResourceGraphMissing:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::ResourceGraphMissing: true
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::TraversalUnsupported:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::TraversalUnsupported: true
+                    _: false
 
 //: SelfhostMemoTraitOperationDropResourceNoEscapeTraversalReason: traversal status の typed reason
 //:
@@ -283,45 +306,17 @@ pub fn selfhost_memo_trait_operation_drop_resource_no_escape_traversal_table_len
     let records %&Vec SelfhostMemoTraitOperationDropResourceNoEscapeTraversalRecord field::get_ref table "records"
     v::len records
 
-//: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_memo_trait_operation_drop_resource_no_escape_traversal_record_key_eq: 2 traversal record が同じ Drop body summary key か[返/かえ]す
 fn selfhost_memo_trait_operation_drop_resource_no_escape_traversal_record_key_eq %fn SelfhostMemoTraitOperationDropResourceNoEscapeTraversalRecord fn SelfhostMemoTraitOperationDropResourceNoEscapeTraversalRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
             eq a.body_module_fingerprint b.body_module_fingerprint
             and:
                 eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root
                 and:
-                    selfhost_effect_kind_eq a.effect b.effect
-                    selfhost_memo_trait_operation_drop_resource_no_escape_materializer_escape_state_eq a.escape b.escape
+                    eq a.effect b.effect
+                    eq a.escape b.escape
 
 //: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_validate_record_result: traversal summary record の受理条件を[確認/かくにん]する
 //:
@@ -334,7 +329,7 @@ fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_validate_r
             Result::Err SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::BodyModuleFingerprintPlaceholder
         else:
             if:
-                selfhost_effect_kind_eq record.effect SelfhostEffectKind::InternalAlloc
+                eq record.effect SelfhostEffectKind::InternalAlloc
                 then:
                     match record.escape:
                         SelfhostEffectEscapeState::NotApplicable:
@@ -504,126 +499,42 @@ pub fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_table_
         Result::Err alloc_error:
             Result::Err SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::ObservationTableAllocFailed alloc_error
 
-//: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_effect_kind_code: effect kind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_effect_kind_code %fn SelfhostEffectKind i32 \kind:
-    match kind:
-        SelfhostEffectKind::Pure:
-            0
-        SelfhostEffectKind::InternalAlloc:
-            1
-        SelfhostEffectKind::PrivateState:
-            2
-        SelfhostEffectKind::PrivateCache:
-            3
-        SelfhostEffectKind::UnsafeMemory:
-            4
-        SelfhostEffectKind::ExternalIo:
-            5
-        SelfhostEffectKind::Nondet:
-            6
-
-//: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_escape_state_code: escape state を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_escape_state_code %fn SelfhostEffectEscapeState i32 \state:
-    match state:
-        SelfhostEffectEscapeState::NotApplicable:
-            0
-        SelfhostEffectEscapeState::NoEscapeProven:
-            1
-        SelfhostEffectEscapeState::MayEscape:
-            2
-
-//: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_kind_code: materializer error variant を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - この code は doctest / source policy 用の比較補助であり、diagnostic code や永続 artifact key ではありません。
-pub fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_kind_code %fn SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordPushFailed _error:
-            1
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordReadFailed _idx:
-            2
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordDuplicate:
-            3
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::BodyModuleFingerprintPlaceholder:
-            4
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalEffectNotInternalAlloc _effect:
-            5
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalEscapeNotApplicable _escape:
-            6
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::ObservationTableAllocFailed _error:
-            7
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::ObservationTableRejected _producer_error:
-            8
-
-//: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_payload_code: materializer error payload を比較用 code へ[写/うつ]す
-pub fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_payload_code %fn SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordPushFailed error:
-            selfhost_memo_trait_operation_drop_resource_no_escape_materializer_std_error_kind_code error
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordReadFailed idx:
-            idx
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordDuplicate:
-            0
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::BodyModuleFingerprintPlaceholder:
-            0
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalEffectNotInternalAlloc effect:
-            selfhost_memo_trait_operation_drop_resource_no_escape_materializer_effect_kind_code effect
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalEscapeNotApplicable escape:
-            selfhost_memo_trait_operation_drop_resource_no_escape_materializer_escape_state_code escape
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::ObservationTableAllocFailed error:
-            selfhost_memo_trait_operation_drop_resource_no_escape_materializer_std_error_kind_code error
-        SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::ObservationTableRejected producer_error:
-            add:
-                mul selfhost_memo_trait_operation_drop_resource_no_escape_producer_error_kind_code producer_error 100000
-                selfhost_memo_trait_operation_drop_resource_no_escape_producer_error_payload_code producer_error
-
-//: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_kind_eq: materializer error が同じ分類と payload か[返/かえ]す
-pub fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_kind_eq %fn SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind fn SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind bool \a\b:
-    and:
-        eq selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_kind_code a selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_kind_code b
-        eq selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_payload_code a selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_payload_code b
-
-//: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_code: observation status を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_code %fn SelfhostMemoTraitOperationDropResourceNoEscapeStatus i32 \status:
-    match status:
-        SelfhostMemoTraitOperationDropResourceNoEscapeStatus::NoEscapeProven:
-            1
-        SelfhostMemoTraitOperationDropResourceNoEscapeStatus::MayEscape:
-            2
-        SelfhostMemoTraitOperationDropResourceNoEscapeStatus::Missing:
-            3
-        SelfhostMemoTraitOperationDropResourceNoEscapeStatus::Unknown:
-            4
-
-//: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_eq: observation status が同じ variant か[返/かえ]す
-pub fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_eq %fn SelfhostMemoTraitOperationDropResourceNoEscapeStatus fn SelfhostMemoTraitOperationDropResourceNoEscapeStatus bool \a\b:
-    eq selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_code a selfhost_memo_trait_operation_drop_resource_no_escape_materializer_status_code b
+//: エラーの種類と付随する値を比較する。添字は `i32` の全範囲で区別し、入れ子のエラーには対応する `Eq` の実装を適用する。
+impl Eq for SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind fn SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordPushFailed left:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordPushFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordReadFailed left:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordReadFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordDuplicate:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalRecordDuplicate: true
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::BodyModuleFingerprintPlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::BodyModuleFingerprintPlaceholder: true
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalEffectNotInternalAlloc left:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalEffectNotInternalAlloc right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalEscapeNotApplicable left:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::TraversalEscapeNotApplicable right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::ObservationTableAllocFailed left:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::ObservationTableAllocFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::ObservationTableRejected left:
+                match b:
+                    SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind::ObservationTableRejected right: eq left right
+                    _: false
 
 //: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_len_result_eq: materialized len result が期待値か[返/かえ]す
 pub fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_len_result_eq %fn Result i32 SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind fn i32 bool \result\expected:
@@ -639,7 +550,7 @@ pub fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_
         Result::Ok _len:
             false
         Result::Err error:
-            selfhost_memo_trait_operation_drop_resource_no_escape_materializer_error_kind_eq error expected
+            eq error expected
 
 //: selfhost_memo_trait_operation_drop_resource_no_escape_materializer_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_memo_trait_operation_drop_resource_no_escape_materializer_stage0_summary_new %fn Result i32 SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind fn SelfhostMemoTraitOperationDropResourceNoEscapeStatus fn SelfhostMemoTraitOperationDropResourceNoEscapeStatus fn SelfhostMemoTraitOperationDropResourceNoEscapeStatus fn SelfhostMemoTraitOperationDropResourceNoEscapeStatus fn Result i32 SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind fn Result i32 SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind fn Result i32 SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind fn Result i32 SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerErrorKind SelfhostMemoTraitOperationDropResourceNoEscapeMaterializerStage0Summary \materialized_len\private_status\escape_status\missing_status\unknown_status\duplicate_rejected\placeholder_rejected\effect_rejected\escape_rejected:

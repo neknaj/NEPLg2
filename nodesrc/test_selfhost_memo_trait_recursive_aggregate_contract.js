@@ -102,7 +102,7 @@ assert.match(
 );
 assert.match(
     source,
-    /wildcard arm は使いません[\s\S]*pub fn selfhost_memo_trait_recursive_aggregate_error_kind_eq[\s\S]*LayoutRejected a_layout:[\s\S]*LayoutRejected b_layout:[\s\S]*selfhost_memo_trait_layout_error_kind_eq a_layout b_layout[\s\S]*StackPushFailed a_push:[\s\S]*StackPushFailed b_push:[\s\S]*selfhost_memo_trait_recursive_aggregate_std_error_kind_eq a_push b_push/,
+    /wildcard arm は使いません[\s\S]*pub fn selfhost_memo_trait_recursive_aggregate_error_kind_eq[\s\S]*LayoutRejected a_layout:[\s\S]*LayoutRejected b_layout:[\s\S]*selfhost_memo_trait_layout_error_kind_eq a_layout b_layout[\s\S]*StackPushFailed a_push:[\s\S]*StackPushFailed b_push:[\s\S]*eq a_push b_push/,
     "recursive aggregate error equality must avoid wildcard arms and compare nested layout and push payloads",
 );
 assert.match(

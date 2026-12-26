@@ -26,11 +26,11 @@
 //:
 //: [owner boundary]:
 //: - `SelfhostTypeConstructorTable` は entry vector の owner です。追加失敗時は helper が table owner を解放し、成功時は `SelfhostTypeConstructorAddResult` で新しい table owner を返します。
-//: - source slice から切り出した lookup key は一時 lookup key として扱い、arena や table の永続 payload には移しません。
+//: - ソース上の名前と登録済みの名前を直接比較する。一時文字列の確保は不要である。
 //:
 //: [type boundary]:
 //: - `SelfhostTypeConstructorKind::Type` は型引数を要求しない named type、`SelfhostTypeConstructorKind::TypeConstructor(n)` は `n > 0` 個の型引数を要求する first-order type constructor です。
-//: - `SelfhostTypeConstructorTable` は named constructor arity の authority ですが、binder-local type parameter との衝突は `SelfhostTypeParameterEnv` を併用する reduce/bound-plan boundary で検査します。
+//: - `SelfhostTypeConstructorTable` は型構築子の引数の個数を保持する。型パラメータの解決は reducer 境界で行う。
 //:
 //: [error variant]:
 //: - 登録時の失敗は `SelfhostTypeConstructorTableErrorKind::NegativeConstructorArity`、`SelfhostTypeConstructorTableErrorKind::DuplicateTypeConstructor`、`SelfhostTypeConstructorTableErrorKind::ReservedTypeConstructorName`、`SelfhostTypeConstructorTableErrorKind::OutOfMemory` のいずれかで返します。
@@ -181,7 +181,6 @@
 
 #import "alloc/collections/vec" as v
 #import "core/str" as string
-#import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -485,28 +484,6 @@ pub fn selfhost_type_constructor_table_error_kind_eq %fn SelfhostTypeConstructor
                 _:
                     false
 
-//: selfhost_type_constructor_table_error_new: constructor table error payload を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - constructor table 登録時の typed error kind と source span を 1 つの diagnostic payload にまとめます。
-//:
-//: [契約/けいやく]:
-//: - この関数は payload だけを作り、message formatting は行いません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `SelfhostTypeConstructorTableErrorKind` と `SelfhostSourceSpan` を保持する `SelfhostTypeConstructorTableError` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-//:
-//: [authority boundary]:
-//: - `span` は caller が選んだ diagnostic authority です。この helper は source text を読みません。
-//:
-//: [error variant]:
-//: - `kind` には constructor table 登録専用の `SelfhostTypeConstructorTableErrorKind` を入れます。
-pub fn selfhost_type_constructor_table_error_new %fn SelfhostTypeConstructorTableErrorKind fn SelfhostSourceSpan SelfhostTypeConstructorTableError \kind\span:
-    SelfhostTypeConstructorTableError kind span
-
 //: selfhost_type_constructor_table_new: [空/から]の constructor table を[作/つく]る
 //:
 //: [目的/もくてき]:
@@ -689,7 +666,7 @@ fn selfhost_type_constructor_kind_from_arity_checked %fn i32 fn SelfhostSourceSp
     if:
         lt arity 0
         then:
-            Result::Err selfhost_type_constructor_table_error_new SelfhostTypeConstructorTableErrorKind::NegativeConstructorArity span
+            Result::Err SelfhostTypeConstructorTableError SelfhostTypeConstructorTableErrorKind::NegativeConstructorArity span
         else if:
             eq arity 0
             then:
@@ -717,7 +694,7 @@ fn selfhost_type_constructor_kind_from_arity_checked %fn i32 fn SelfhostSourceSp
 //: - caller が渡した `SelfhostTypeConstructorTableErrorKind` を保持します。
 fn selfhost_type_constructor_table_add_fail %impure fn SelfhostTypeConstructorTable impure fn SelfhostTypeConstructorTableErrorKind impure fn SelfhostSourceSpan Result SelfhostTypeConstructorAddResult SelfhostTypeConstructorTableError \table\kind\span:
     selfhost_type_constructor_table_free table
-    Result::Err selfhost_type_constructor_table_error_new kind span
+    Result::Err SelfhostTypeConstructorTableError kind span
 
 //: selfhost_type_constructor_table_add_checked: checked constructor header を table に[追加/ついか]する
 //:
@@ -733,7 +710,7 @@ fn selfhost_type_constructor_table_add_fail %impure fn SelfhostTypeConstructorTa
 //:
 //: [契約/けいやく]:
 //: - 失敗時は入力 table owner をこの関数が解放します。
-//: - constructor table と type parameter environment の名前衝突は、generic binder の文脈が必要なので reducer binding boundary で診断します。
+//: - 型パラメータは異なる名前空間に属するため、同名の型構築子を登録できる。
 //:
 //: [戻/もど]り[値/ち]:
 //: - 成功時は追加後の table owner と新しい `SelfhostNamedTypeId` を持つ `SelfhostTypeConstructorAddResult` を返します。
@@ -879,7 +856,7 @@ pub fn selfhost_type_constructor_table_add_checked %impure fn SelfhostTypeConstr
                                     Result::Ok SelfhostTypeConstructorAddResult (SelfhostTypeConstructorTable next_entries) nominal_id
                                 Result::Err e:
                                     v::free v::vec_push_error_vec e
-                                    Result::Err selfhost_type_constructor_table_error_new SelfhostTypeConstructorTableErrorKind::OutOfMemory span
+                                    Result::Err SelfhostTypeConstructorTableError SelfhostTypeConstructorTableErrorKind::OutOfMemory span
                 Result::Err e:
                     selfhost_type_constructor_table_free table
                     Result::Err e
@@ -930,22 +907,20 @@ pub fn selfhost_type_constructor_table_get %fn &SelfhostTypeConstructorTable fn 
 //:
 //: [type boundary]:
 //: - 見つかった entry は `SelfhostTypeConstructorKind` を含む checked constructor header です。
-fn selfhost_type_constructor_table_find_loop %fn &SelfhostTypeConstructorTable fn str fn i32 Option SelfhostTypeConstructor \table\name\idx:
-    if:
-        lt idx 0
-        then:
-            none
-        else:
-            match selfhost_type_constructor_table_get table selfhost_named_type_id_new idx:
+fn selfhost_type_constructor_table_find_loop %fn &SelfhostTypeConstructorTable fn str fn i32 fn i32 Option SelfhostTypeConstructor \table\source\start\end:
+    let mut index selfhost_type_constructor_table_len table
+    let mut found %Option SelfhostTypeConstructor none
+    while and (gt index 0) (is_none found):
+        do:
+            set index sub index 1
+            match selfhost_type_constructor_table_get table selfhost_named_type_id_new index:
+                Option::None: set index 0
                 Option::Some constructor:
                     if:
-                        string::eq constructor.name name
-                        then:
-                            some constructor
-                        else:
-                            selfhost_type_constructor_table_find_loop table name sub idx 1
-                Option::None:
-                    none
+                        string::range_eq source start end constructor.name
+                        then: set found some constructor
+                        else: unit
+    found
 
 //: selfhost_type_constructor_table_find: 名前に対応する最新 constructor header を[返/かえ]す
 //:
@@ -967,7 +942,7 @@ fn selfhost_type_constructor_table_find_loop %fn &SelfhostTypeConstructorTable f
 //: [type boundary]:
 //: - 戻り値は checked `SelfhostTypeConstructorKind` を持つ typed header です。
 pub fn selfhost_type_constructor_table_find %fn &SelfhostTypeConstructorTable fn str Option SelfhostTypeConstructor \table\name:
-    selfhost_type_constructor_table_find_loop table name sub selfhost_type_constructor_table_len table 1
+    selfhost_type_constructor_table_find_loop table name 0 string::len name
 
 //: selfhost_type_constructor_table_find_span: source span の名前に対応する constructor header を[返/かえ]す
 //:
@@ -976,14 +951,14 @@ pub fn selfhost_type_constructor_table_find %fn &SelfhostTypeConstructorTable fn
 //: - 切り出した文字列は arena に保存せず、constructor table lookup の一時 key としてだけ使います。
 //:
 //: [契約/けいやく]:
-//: - `span` は source text 上の named type token 範囲を指している前提です。この helper は source span の検証を行わず、slice 結果を lookup key にします。
+//: - `span` がソースの範囲を外れた場合、`range_eq` は一致を拒否する。
 //: - source text を読む boundary はこの関数に閉じ、projection 側は string allowlist ではなく `SelfhostTypeConstructorTable` の lookup 結果で判断します。
 //:
 //: [戻/もど]り[値/ち]:
 //: - span から切り出した name が table にあれば `some SelfhostTypeConstructor`、なければ `none` を返します。
 //:
 //: [計算量/けいさんりょう]:
-//: - source slice の長さを `m`、table entry 数を `n` とすると `O(m + n)` です。
+//: - 名前の長さを `m`、登録件数を `n` として時間は `O(nm)`、追加領域は `O(1)` である。
 //:
 //: [authority boundary]:
 //: - source text と `SelfhostSourceSpan` から一時 lookup key を作る唯一の helper です。import graph や全module探索は行いません。
@@ -991,7 +966,4 @@ pub fn selfhost_type_constructor_table_find %fn &SelfhostTypeConstructorTable fn
 //: [type boundary]:
 //: - 戻り値は `SelfhostTypeConstructorKind` を含む checked constructor header です。source spelling そのものは arena に保存しません。
 pub fn selfhost_type_constructor_table_find_span %fn &SelfhostTypeConstructorTable fn &str fn SelfhostSourceSpan Option SelfhostTypeConstructor \table\source\span:
-    let source_view %str Clone::clone source
-    let name %str string_slice::str_slice source_view span.start span.end
-    selfhost_type_constructor_table_find table name
-
+    selfhost_type_constructor_table_find_loop table *source span.start span.end

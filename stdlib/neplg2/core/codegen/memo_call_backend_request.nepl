@@ -45,7 +45,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let checks0 checks_new
 //:     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-//:     let def_id %SelfhostDefId selfhost_def_id_new 31
+//:     let def_id %SelfhostDefId SelfhostDefId 31
 //:     let function_ty %SelfhostTypeId selfhost_type_id_new 7
 //:     let pure_identity %SelfhostHirFunctionValueIdentity selfhost_hir_function_value_identity_monomorphic "add" def_id function_ty SelfhostEffectKind::Pure
 //:     let memo_expr %SelfhostHirExpr selfhost_hir_expr_memoized_function_value function_ty span pure_identity
@@ -100,6 +100,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -125,6 +126,14 @@ impl Clone for SelfhostMemoCallBackendRequestKind:
 impl Copy for SelfhostMemoCallBackendRequestKind:
     fn copy_mark %fn SelfhostMemoCallBackendRequestKind SelfhostMemoCallBackendRequestKind \self:
         self
+
+//: [生成/せいせい]するコードに対する要求の種類を[比較/ひかく]する。
+impl Eq for SelfhostMemoCallBackendRequestKind:
+    fn eq %fn SelfhostMemoCallBackendRequestKind fn SelfhostMemoCallBackendRequestKind bool \a\b:
+        match a:
+            SelfhostMemoCallBackendRequestKind::MemoCall:
+                match b:
+                    SelfhostMemoCallBackendRequestKind::MemoCall: true
 
 //: SelfhostMemoCallBackendRequest: memoized function backend materialization の typed request manifest
 //:
@@ -242,9 +251,9 @@ pub fn selfhost_memo_call_backend_request_identity_matches %fn &SelfhostMemoCall
     let kind_ok %bool match *field::get_ref request "request_kind":
         SelfhostMemoCallBackendRequestKind::MemoCall:
             true
-    let def_id_ok %bool selfhost_def_id_eq *field::get_ref request "source_function_def_id" def_id
-    let type_ok %bool selfhost_type_id_eq *field::get_ref request "function_ty" function_ty
-    let effect_ok %bool selfhost_effect_kind_eq *field::get_ref request "source_effect" SelfhostEffectKind::Pure
+    let def_id_ok %bool eq *field::get_ref request "source_function_def_id" def_id
+    let type_ok %bool eq *field::get_ref request "function_ty" function_ty
+    let effect_ok %bool eq *field::get_ref request "source_effect" SelfhostEffectKind::Pure
     let type_args_ok %bool eq *field::get_ref request "type_arg_count" 0
     and kind_ok and and def_id_ok type_ok and effect_ok type_args_ok
 
@@ -265,7 +274,7 @@ fn selfhost_memo_call_backend_request_from_identity_result %fn SelfhostHirFuncti
                     Result::Err selfhost_memo_call_backend_request_error_new SelfhostMemoCallBackendRequestErrorKind::GenericTypeArgumentsUnsupported span
                 else:
                     if:
-                        not selfhost_effect_kind_eq identity.effect SelfhostEffectKind::Pure
+                        not eq identity.effect SelfhostEffectKind::Pure
                         then:
                             Result::Err selfhost_memo_call_backend_request_error_new SelfhostMemoCallBackendRequestErrorKind::ImpureSourceFunction span
                         else:
@@ -304,7 +313,7 @@ pub fn selfhost_memo_call_backend_request_from_hir_expr_result %fn &SelfhostHirE
             Result::Err selfhost_memo_call_backend_request_error_new SelfhostMemoCallBackendRequestErrorKind::FnValueUnsupported span
         SelfhostHirExprPayload::MemoizedFunctionValue identity:
             if:
-                not selfhost_type_id_eq expr_ty identity.function_ty
+                not eq expr_ty identity.function_ty
                 then:
                     Result::Err selfhost_memo_call_backend_request_error_new SelfhostMemoCallBackendRequestErrorKind::ExpressionTypeMismatch span
                 else:

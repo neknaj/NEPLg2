@@ -92,7 +92,7 @@ assert.match(
 );
 assert.match(
     source,
-    /pub fn selfhost_memoized_function_value_identity_is_phase1_accepted %fn SelfhostHirFunctionValueIdentity bool[\s\S]*selfhost_hir_function_value_identity_has_def_id &identity[\s\S]*selfhost_hir_function_value_identity_is_monomorphic &identity[\s\S]*selfhost_effect_kind_eq identity\.effect SelfhostEffectKind::Pure/,
+    /pub fn selfhost_memoized_function_value_identity_is_phase1_accepted %fn SelfhostHirFunctionValueIdentity bool[\s\S]*selfhost_hir_function_value_identity_has_def_id &identity[\s\S]*selfhost_hir_function_value_identity_is_monomorphic &identity[\s\S]*eq identity\.effect SelfhostEffectKind::Pure/,
     "memoized function value lowering must require DefId evidence, monomorphic identity, and Pure effect",
 );
 assert.match(
@@ -147,7 +147,7 @@ assert.doesNotMatch(
 );
 assert.match(
     compilerKnown,
-    /pub fn selfhost_compiler_known_primitive_identity_matches_def_id %fn &SelfhostCompilerKnownPrimitiveIdentity fn SelfhostCompilerKnownPrimitiveKind fn SelfhostDefId bool[\s\S]*let kind_ok %bool selfhost_compiler_known_primitive_kind_eq \*field::get_ref identity "kind" kind[\s\S]*let def_id_ok %bool selfhost_def_id_eq \*field::get_ref identity "def_id" def_id[\s\S]*and kind_ok def_id_ok/,
+    /pub fn selfhost_compiler_known_primitive_identity_matches_def_id %fn &SelfhostCompilerKnownPrimitiveIdentity fn SelfhostCompilerKnownPrimitiveKind fn SelfhostDefId bool[\s\S]*let kind_ok %bool selfhost_compiler_known_primitive_kind_eq \*field::get_ref identity "kind" kind[\s\S]*let def_id_ok %bool eq \*field::get_ref identity "def_id" def_id[\s\S]*and kind_ok def_id_ok/,
     "compiler-known identity matching must require both primitive kind and trusted DefId",
 );
 assert.match(
@@ -162,7 +162,7 @@ assert.match(
 );
 assert.match(
     memoCall,
-    /pub fn selfhost_hir_expr_memo_call_from_direct_call_plan[\s\S]*selfhost_checked_argument_function_value_candidate &source_argument[\s\S]*Option::Some source_candidate:[\s\S]*not selfhost_type_id_eq call\.result_type source_candidate\.callable_type[\s\S]*ResultTypeMismatch[\s\S]*selfhost_hir_expr_memoized_function_value_from_candidate source_candidate source_argument\.span[\s\S]*FunctionValueFailed e\.kind[\s\S]*Option::None:[\s\S]*ArgumentNotFunctionValue/,
+    /pub fn selfhost_hir_expr_memo_call_from_direct_call_plan[\s\S]*selfhost_checked_argument_function_value_candidate &source_argument[\s\S]*Option::Some source_candidate:[\s\S]*not eq call\.result_type source_candidate\.callable_type[\s\S]*ResultTypeMismatch[\s\S]*selfhost_hir_expr_memoized_function_value_from_candidate source_candidate source_argument\.span[\s\S]*FunctionValueFailed e\.kind[\s\S]*Option::None:[\s\S]*ArgumentNotFunctionValue/,
     "memo_call direct-call lowering must verify trusted callee identity, exactly one FunctionValue argument, result type agreement, and function-value Phase 1 gate",
 );
 assert.match(

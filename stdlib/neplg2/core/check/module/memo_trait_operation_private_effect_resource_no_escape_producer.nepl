@@ -42,6 +42,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_private_effect_resource_no_escape_producer" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_private_effect_no_escape_gate" as *
@@ -52,10 +53,10 @@
 //:         Result::Ok summary:
 //:             let checks0 checks_new
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_len_result_eq summary.produced_len 4
-//:             let checks2 checks_push checks1 check selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_eq summary.proven_status SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Proven
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_eq summary.refuted_status SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Refuted
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_eq summary.missing_status SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Missing
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_eq summary.unknown_status SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Unknown
+//:             let checks2 checks_push checks1 check eq summary.proven_status SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Proven
+//:             let checks3 checks_push checks2 check eq summary.refuted_status SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Refuted
+//:             let checks4 checks_push checks3 check eq summary.missing_status SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Missing
+//:             let checks5 checks_push checks4 check eq summary.unknown_status SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Unknown
 //:             let checks6 checks_push checks5 check selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_result_eq summary.duplicate_rejected SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordDuplicate
 //:             let checks7 checks_push checks6 check selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_result_eq summary.placeholder_rejected SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::BodyModuleFingerprintPlaceholder
 //:             let checks8 checks_push checks7 check selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_result_eq summary.effect_rejected SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEffectNotPrivate SelfhostEffectKind::InternalAlloc
@@ -69,6 +70,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -90,6 +92,27 @@ pub enum SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus:
     MayEscape
     Missing
     Unknown
+
+//: Resource IR の解析結果を比較する。情報の欠落と判定不能を区別する。
+impl Eq for SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus:
+    fn eq %fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus::NoEscapeProven:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus::NoEscapeProven: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus::MayEscape:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus::MayEscape: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus::Missing:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus::Missing: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus::Unknown:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeStatus::Unknown: true
+                    _: false
 
 //: SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeRecord: method body 1 件に対する Resource no-escape observation
 //:
@@ -223,47 +246,19 @@ pub fn selfhost_memo_trait_operation_private_effect_resource_no_escape_table_len
     let records %&Vec SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeRecord field::get_ref table "records"
     v::len records
 
-//: selfhost_memo_trait_operation_private_effect_resource_no_escape_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_private_effect_resource_no_escape_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_memo_trait_operation_private_effect_resource_no_escape_record_key_eq: 2 record が同じ method body observation key か[返/かえ]す
 fn selfhost_memo_trait_operation_private_effect_resource_no_escape_record_key_eq %fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeRecord fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+            eq a.operation b.operation
             and:
                 eq a.body_module_fingerprint b.body_module_fingerprint
                 and:
                     eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root
                     and:
-                        selfhost_effect_kind_eq a.effect b.effect
-                        selfhost_memo_trait_operation_private_effect_resource_no_escape_escape_state_eq a.escape b.escape
+                        eq a.effect b.effect
+                        eq a.escape b.escape
 
 //: selfhost_memo_trait_operation_private_effect_resource_no_escape_validate_effect: private effect だけを[受/う]け[入/い]れる
 fn selfhost_memo_trait_operation_private_effect_resource_no_escape_validate_effect %fn SelfhostEffectKind Result unit SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind \effect:
@@ -439,107 +434,42 @@ pub fn selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_
         Result::Err alloc_error:
             Result::Err SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::OutputProofTableAllocFailed alloc_error
 
-//: selfhost_memo_trait_operation_private_effect_resource_no_escape_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_resource_no_escape_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_private_effect_resource_no_escape_effect_kind_code: effect kind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_resource_no_escape_effect_kind_code %fn SelfhostEffectKind i32 \kind:
-    match kind:
-        SelfhostEffectKind::Pure:
-            0
-        SelfhostEffectKind::InternalAlloc:
-            1
-        SelfhostEffectKind::PrivateState:
-            2
-        SelfhostEffectKind::PrivateCache:
-            3
-        SelfhostEffectKind::UnsafeMemory:
-            4
-        SelfhostEffectKind::ExternalIo:
-            5
-        SelfhostEffectKind::Nondet:
-            6
-
-//: selfhost_memo_trait_operation_private_effect_resource_no_escape_escape_state_code: escape state を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_resource_no_escape_escape_state_code %fn SelfhostEffectEscapeState i32 \state:
-    match state:
-        SelfhostEffectEscapeState::NotApplicable:
-            0
-        SelfhostEffectEscapeState::NoEscapeProven:
-            1
-        SelfhostEffectEscapeState::MayEscape:
-            2
-
-//: selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_kind_code: producer error variant を比較用 code へ[写/うつ]す
-pub fn selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_kind_code %fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordPushFailed _error:
-            1
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordReadFailed _idx:
-            2
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordDuplicate:
-            3
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::BodyModuleFingerprintPlaceholder:
-            4
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEffectNotPrivate _effect:
-            5
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEscapeNotApplicable _escape:
-            6
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::OutputProofTableAllocFailed _error:
-            7
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::OutputProofTableRejected _gate_error:
-            8
-
-//: selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_payload_code: producer error payload を比較用 code へ[写/うつ]す
-pub fn selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_payload_code %fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordPushFailed error:
-            selfhost_memo_trait_operation_private_effect_resource_no_escape_std_error_kind_code error
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordReadFailed idx:
-            idx
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordDuplicate:
-            0
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::BodyModuleFingerprintPlaceholder:
-            0
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEffectNotPrivate effect:
-            selfhost_memo_trait_operation_private_effect_resource_no_escape_effect_kind_code effect
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEscapeNotApplicable escape:
-            selfhost_memo_trait_operation_private_effect_resource_no_escape_escape_state_code escape
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::OutputProofTableAllocFailed error:
-            selfhost_memo_trait_operation_private_effect_resource_no_escape_std_error_kind_code error
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::OutputProofTableRejected gate_error:
-            add:
-                mul selfhost_memo_trait_operation_private_effect_no_escape_gate_error_kind_code gate_error 100000
-                selfhost_memo_trait_operation_private_effect_no_escape_gate_error_payload_code gate_error
-
-//: selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_kind_eq: producer error が同じ分類と payload か[返/かえ]す
-pub fn selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_kind_eq %fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind bool \a\b:
-    and:
-        eq selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_kind_code a selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_kind_code b
-        eq selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_payload_code a selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_payload_code b
+//: 同じ種類のエラーに限り、添字や原因を含む付随情報の一致を判定する。入れ子のエラーも各型の比較規則に従う。
+impl Eq for SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordPushFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordPushFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordReadFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordReadFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordDuplicate:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::ResourceRecordDuplicate: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::BodyModuleFingerprintPlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::BodyModuleFingerprintPlaceholder: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEffectNotPrivate left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEffectNotPrivate right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEscapeNotApplicable left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEscapeNotApplicable right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::OutputProofTableAllocFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::OutputProofTableAllocFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::OutputProofTableRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::OutputProofTableRejected right: eq left right
+                    _: false
 
 //: selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_len_result_eq: producer len result が期待値か[返/かえ]す
 pub fn selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_len_result_eq %fn Result i32 SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind fn i32 bool \result\expected:
@@ -555,23 +485,7 @@ pub fn selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_
         Result::Ok _len:
             false
         Result::Err error:
-            selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_kind_eq error expected
-
-//: selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_code: proof status を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_code %fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus i32 \status:
-    match status:
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Proven:
-            1
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Refuted:
-            2
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Missing:
-            3
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Unknown:
-            4
-
-//: selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_eq: proof status が同じ variant か[返/かえ]す
-pub fn selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_eq %fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus bool \a\b:
-    eq selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_code a selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_proof_status_code b
+            eq error expected
 
 //: selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_stage0_summary_new %fn Result i32 SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus fn Result i32 SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind fn Result i32 SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind fn Result i32 SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind fn Result i32 SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerStage0Summary \produced_len\proven_status\refuted_status\missing_status\unknown_status\duplicate_rejected\placeholder_rejected\effect_rejected\escape_rejected:

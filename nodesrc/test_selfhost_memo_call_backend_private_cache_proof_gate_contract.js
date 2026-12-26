@@ -22,6 +22,85 @@ const matchStage0PartRelPath = "stdlib/neplg2/core/codegen/memo_call_backend_sco
 const projectionRelPath = "stdlib/neplg2/core/codegen/resource_ir_place_projection.nepl";
 const runnerRelPath = "nodesrc/run_source_policy_regressions.js";
 const anchorSource = fs.readFileSync(path.join(repoRoot, relPath), "utf8").replace(/\r\n/g, "\n");
+const tablePartRelPath = "stdlib/neplg2/core/codegen/memo_call_backend_scope_table_part.nepl";
+const tablePartSource = fs.readFileSync(path.join(repoRoot, tablePartRelPath), "utf8").replace(/\r\n/g, "\n");
+const tablePartMergeDirective = '#import "./memo_call_backend_scope_table_part" as @merge';
+assert.equal(anchorSource.split(tablePartMergeDirective).length, 2, "the private resource table must be merged exactly once");
+assert.doesNotMatch(tablePartSource, /^pub\s/m, "the table module must not publish any operation or record");
+assert.match(tablePartSource, /^struct ResourceTable<\.Record>:\n    records %Vec \.Record$/m, "each table must own one vector of its record type");
+const recordTypes = [
+    "AssignPayloadRecord",
+    "BorrowPayloadRecord",
+    "BranchPayloadRecord",
+    "CallArgRecord",
+    "CallEffectPayloadRecord",
+    "CallPayloadRecord",
+    "CallTypeArgRecord",
+    "CollectionSlotDropTraversalPayloadRecord",
+    "CollectionSlotLifecyclePayloadRecord",
+    "CollectionSlotTransformRangePayloadRecord",
+    "CollectionStorageRelocatePayloadRecord",
+    "ConditionFactEdgeRecord",
+    "ConditionFactNodeRecord",
+    "ConditionFactRootBindingRecord",
+    "ConstructFieldOffsetRecord",
+    "ConstructInputRecord",
+    "ConstructPayloadRecord",
+    "DeclareLocalPayloadRecord",
+    "DropPayloadRecord",
+    "EndScopeLocalRecord",
+    "EndScopePayloadRecord",
+    "ExprPayloadRecord",
+    "FunctionValuePayloadRecord",
+    "FunctionValueTypeArgRecord",
+    "IndirectCallArgRecord",
+    "IndirectCallParamRecord",
+    "IndirectCallPayloadRecord",
+    "LoopPayloadRecord",
+    "MatchArmRecord",
+    "MatchEnumDefinitionRecord",
+    "MatchEnumVariantRecord",
+    "MatchPayloadRecord",
+    "MovePayloadRecord",
+    "OperationKindInventoryRecord",
+    "OperationSpanInventoryRecord",
+    "PlaceInventoryRecord",
+    "ProjectionInventoryRecord",
+    "RawAddressAliasPayloadRecord",
+    "RawAddressViewPayloadRecord",
+    "RawMemoryArgRecord",
+    "RawMemoryPayloadRecord",
+    "ReadPayloadRecord",
+    "StorageOriginPayloadRecord",
+];
+const irPrefix = "SelfhostMemoCallBackendPrivateCacheResourceIr";
+const implementations = [...tablePartSource.matchAll(/^impl ResourceTableRecord for (\w+):\n((?:    [^\n]*\n?)+)/gm)];
+assert.deepEqual(
+    implementations.map(([, record]) => record).sort(),
+    recordTypes.map(record => irPrefix + record).sort(),
+    "each supported record must provide its own failure classification",
+);
+for (const [, record, body] of implementations) {
+    const family = record.slice(irPrefix.length).replace(/(?:Inventory)?Record$/, "");
+    assertOrdered(body, [
+        `ResourceTableUpdate ${record}`,
+        `ResourceTableUpdate::Allocate: ${irPrefix}InventoryErrorKind::${family}TableAllocFailed cause`,
+        `ResourceTableUpdate::Push _: ${irPrefix}InventoryErrorKind::${family}PushFailed cause`,
+    ], `${family} must preserve distinct allocation and push failures`);
+}
+assertOrdered(topLevelBlock(tablePartSource, "fn", "new"), [
+    "ResourceTableRecord&Copy", "v::new", "Result::Ok ResourceTable records",
+    "ResourceTableUpdate::Allocate", "ResourceTableRecord::table_error update cause",
+], "allocation must use the result record type to select a diagnostic");
+assertOrdered(topLevelBlock(tablePartSource, "fn", "push"), [
+    "ResourceTableRecord&Copy", 'v::push field::get table "records" record', "Result::Ok ResourceTable records",
+    "Result::Err failure", "v::vec_push_error_kind &failure", "v::free v::vec_push_error_vec failure",
+    "ResourceTableRecord::table_error (ResourceTableUpdate::Push record) cause",
+], "push failure must recover and free the rejected owner before returning the record-specific diagnostic");
+assert.match(topLevelBlock(tablePartSource, "fn", "free"), /v::free field::get table "records"/);
+assert.match(topLevelBlock(tablePartSource, "fn", "len"), /v::len field::get_ref table "records"/);
+assert.match(topLevelBlock(tablePartSource, "fn", "get"), /v::get field::get_ref table "records" idx/);
+
 const inventoryPartSource = fs.readFileSync(path.join(repoRoot, inventoryPartRelPath), "utf8").replace(/\r\n/g, "\n");
 const topologyPartSource = fs.readFileSync(path.join(repoRoot, topologyPartRelPath), "utf8").replace(/\r\n/g, "\n");
 const indirectCallStage0PartSource = fs.readFileSync(path.join(repoRoot, indirectCallStage0PartRelPath), "utf8").replace(/\r\n/g, "\n");
@@ -128,8 +207,8 @@ assertOrdered(
     "variant stable symbol validation must reject the placeholder identity",
 );
 assertOrdered(
-    topLevelBlock(projectionSource, "fn", "selfhost_resource_ir_variant_stable_symbol_eq"),
-    ["and selfhost_resource_ir_variant_stable_symbol_is_valid left and selfhost_resource_ir_variant_stable_symbol_is_valid right and eq left.schema_version right.schema_version eq left.identity right.identity"],
+    topLevelBlock(projectionSource, "fn", "same_symbol"),
+    ["and selfhost_resource_ir_variant_stable_symbol_is_valid left and selfhost_resource_ir_variant_stable_symbol_is_valid right eq left right"],
     "variant stable symbol comparison must have one typed equality authority",
 );
 assertOrdered(
@@ -141,8 +220,10 @@ assertOrdered(
         "enum_placeholder_rejected",
         "enum_unknown_schema_rejected",
         "enum_symbols_distinct",
-        "enum_placeholders_not_equal",
-        "enum_unknown_schemas_not_equal",
+        "enum_symbol_reflexive",
+        "enum_fields_distinct",
+        "enum_placeholder_unresolved",
+        "enum_unknown_schema_unresolved",
     ],
     "projection stage0 must cover accepted, placeholder, and distinct variant symbols",
 );
@@ -204,18 +285,18 @@ for (const required of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion",
     "UnsealedIntrinsic",
     "SealedCompilerPrivateCache",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadInventory",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord",
     "selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_inventory_validate_loop",
     "selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_stage0",
-    "4294967295",
-    "4294967296",
+    "selfhost_memo_call_backend_private_cache_resource_ir_max_u32",
+    "selfhost_memo_call_backend_private_cache_resource_ir_fits_u32",
 ]) {
     assert.match(source, new RegExp(required), `CallEffect contract must retain ${required}`);
 }
-assert.match(source, /resource_ir_inventory_scope_authority_result[\s\S]*&SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadInventory/);
+assert.match(source, /resource_ir_inventory_scope_authority_result[\s\S]*&ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord/);
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_stage0"),
-    ["call_effect_payload_transport_stage0 unit", ...Array.from({ length: 7 }, (_, mode) => `call_effect_payload_stage0_case ${mode}`)],
+    ["call_effect_payload_transport_stage0", "stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_stage0_case 0 7"],
     "CallEffect runtime must execute nested transport and every exact sparse-owner mode",
 );
 assertOrdered(
@@ -230,15 +311,30 @@ assertOrdered(
 );
 const callEffectTransport = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_transport_stage0");
 for (const operation of ["Alloc", "Dealloc", "Realloc", "Load", "Store", "LoadU8", "StoreU8", "BulkCopy", "BulkMove", "MemorySize", "MemoryGrow", "FillBytes", "Fill"]) {
-    assert.match(callEffectTransport, new RegExp(`call_effect_raw_memory_transport_stage0 SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryOperation::${operation}\\b`), `CallEffect transport must cover InternalAlloc and UnsafeMemory ${operation}`);
+    assert.match(callEffectTransport, new RegExp(`accepts_call_effect SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryOperation::${operation}\\b`), `CallEffect transport must cover InternalAlloc and UnsafeMemory ${operation}`);
 }
 for (const operation of ["Allocate", "Read", "Write", "Drop"]) assert.match(callEffectTransport, new RegExp(`PrivateStateOperation::${operation}\\b`), `CallEffect transport must cover PrivateState ${operation}`);
 for (const operation of ["Create", "Lookup", "Insert", "Drop"]) assert.match(callEffectTransport, new RegExp(`PrivateCacheOperation::${operation}\\b`), `CallEffect transport must cover PrivateCache ${operation}`);
 for (const operation of ["FdRead", "FdWrite", "PathOpen", "PathCreateDirectory", "PathFilestatGet", "PathFilestatSetTimes", "PathLink", "PathReadlink", "PathRemoveDirectory", "PathRename", "PathSymlink", "PathUnlinkFile", "FdAdvise", "FdAllocate", "FdClose", "FdDatasync", "FdFdstatGet", "FdFdstatSetFlags", "FdFdstatSetRights", "FdFilestatGet", "FdFilestatSetSize", "FdFilestatSetTimes", "FdPread", "FdPrestatGet", "FdPrestatDirName", "FdPwrite", "FdReaddir", "FdRenumber", "FdSeek", "FdSync", "FdTell", "PollOneoff", "ProcExit", "ProcRaise", "SchedYield", "SockAccept", "SockRecv", "SockSend", "SockShutdown", "ArgsGet", "ArgsSizesGet", "EnvironGet", "EnvironSizesGet"]) assert.match(callEffectTransport, new RegExp(`ExternalIoOperation::${operation}\\b`), `CallEffect transport must cover ExternalIo ${operation}`);
 for (const operation of ["RandomGet", "ClockTimeGet", "ClockResGet"]) assert.match(callEffectTransport, new RegExp(`NondetOperation::${operation}\\b`), `CallEffect transport must cover Nondet ${operation}`);
 for (const reason of ["FunctionValueWithoutKnownEffect", "AssignedCallbackWithoutKnownEffect", "FunctionParameterWithoutKnownEffect", "CallbackParameterWithoutKnownEffect", "SyntheticTestFixture"]) assert.match(callEffectTransport, new RegExp(`UnknownEffectReason::${reason}\\b`), `CallEffect transport must cover Unknown ${reason}`);
+const effectCases = new Map();
+for (const [declaration, type] of inventoryPartSource.matchAll(/^fn accepts_call_effect %fn SelfhostMemoCallBackendPrivateCacheResourceIr(\w+) [^\n]*\n(?:    .+\n)+/gm)) {
+    assert.ok(!effectCases.has(type), "duplicate CallEffect check for " + type);
+    effectCases.set(type, declaration);
+}
+for (const [type, variant] of [
+    ["PrivateStateOperation", "PrivateState"],
+    ["PrivateCacheOperation", "PrivateCache"],
+    ["ExternalIoOperation", "ExternalIo"],
+    ["NondetOperation", "Nondet"],
+    ["UnknownEffectReason", "Unknown"],
+]) {
+    assert.ok(effectCases.get(type)?.includes("CallEffectKind::" + variant + " "), type + " must select " + variant);
+}
+assert.match(effectCases.get("CallEffectKind"), /call_effect_kind_validate_result effect symbols 8/);
 assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_effect_raw_memory_transport_stage0"),
+    effectCases.get("RawMemoryOperation"),
     ["CallEffectKind::InternalAlloc operation", "CallEffectKind::UnsafeMemory operation"],
     "each RawMemory operation must be transported through both EffectOp variants",
 );
@@ -257,15 +353,30 @@ for (const symbol of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId",
     "SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentity",
     "SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueKind",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadInventory",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgInventory",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord",
     "selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_inventory_validate_loop",
     "selfhost_memo_call_backend_private_cache_resource_ir_function_value_record_validate_result",
     "selfhost_memo_call_backend_private_cache_resource_ir_function_value_type_args_validate_loop",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `FunctionValue contract must retain ${symbol}`);
+assert.match(
+    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_max_u32"),
+    /extend_u_i32_to_i64 \(sub 0 1\)/,
+    "the largest u32 must be constructed by zero extension",
+);
+assertOrdered(
+    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_fits_u32"),
+    ["ge value (extend_s 0)", "le value selfhost_memo_call_backend_private_cache_resource_ir_max_u32"],
+    "all ids must be checked against both u32 bounds before narrowing",
+);
+assert.match(
+    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_transport_stage0"),
+    /let overflow_region [^\n]+\(add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1\)/,
+    "the first out-of-range u32 value must be constructed in i64",
+);
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid"),
-    ["Option::None: true", "ge id.file_id 0", "le id.file_id 4294967295", "ge id.start 0", "le id.start 4294967295", "ge id.end 0", "le id.end 4294967295"],
+    ["Option::None: true", "fits_u32 id.file_id", "fits_u32 id.start", "fits_u32 id.end"],
     "FunctionValue DefId transport must accept None and preserve every u32 field without inventing span ordering",
 );
 assert.ok(!topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid").includes("id.start id.end"), "FunctionValue DefId must not invent start <= end");
@@ -274,25 +385,38 @@ assertOrdered(
     ["FunctionValuePayloadUnexpected payload_idx", "FunctionValueTypeArgUnexpected arg_cursor", "FunctionValuePayloadMissing operation_idx", "FunctionValuePayloadIdentityMismatch operation_idx", "FunctionValuePayloadOrdinalMismatch payload.operation_ordinal", "not eq payload.identity.type_arg_start arg_cursor", "function_value_record_validate_result"],
     "FunctionValue sparse and dense owners must merge deterministically and reject gaps/excess",
 );
+for (const fixture of ["call_payload_positive_stage0", "function_value_payload_sparse_stage0"]) {
+    const check = "selfhost_memo_call_backend_private_cache_resource_ir_" + fixture;
+    assert.match(topLevelBlock(inventoryPartSource, "fn", check + "_with_types"), /impure fn &SelfhostTypeArena bool/, "the fixture must borrow its type arena");
+    assertOrdered(topLevelBlock(inventoryPartSource, "fn", check + "_case"), ["stage0_types_result", check + "_with_types mode &types", "selfhost_type_arena_free types", "accepted"], "the caller must release the type arena regardless of the fixture verdict");
+}
 const functionValueRecordValidator = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_value_record_validate_result");
-assertOrdered(functionValueRecordValidator, ["FunctionValueTypeArgRangeInvalid ordinal", "FunctionValueNameMissing ordinal", "FunctionValueIdentitySymbolMissing ordinal", "FunctionValueDefIdOutOfRange ordinal", "FunctionValueFunctionTypeMissing ordinal", "FunctionValueOutputGraphMismatch ordinal", "FunctionValueOutputMissing ordinal", "call_effect_kind_validate_result payload.operation_effect", "function_value_type_args_validate_loop"], "FunctionValue record validation must preserve field-specific ownership checks");
+assert.doesNotMatch(functionValueRecordValidator, /get places /, "FunctionValue output validation must reuse the checked Place lookup");
+assertOrdered(functionValueRecordValidator, ["FunctionValueTypeArgRangeInvalid ordinal", "FunctionValueNameMissing ordinal", "FunctionValueIdentitySymbolMissing ordinal", "FunctionValueDefIdOutOfRange ordinal", "FunctionValueFunctionTypeMissing ordinal", "validate_place payload.output places key graph_id", "FunctionValueOutputMissing ordinal", "FunctionValueOutputGraphMismatch ordinal", "call_effect_kind_validate_result payload.operation_effect", "function_value_type_args_validate_loop"], "FunctionValue record validation must preserve field-specific ownership checks");
 assert.ok(!functionValueRecordValidator.includes("payload.name.canonical payload.identity.symbol.canonical"), "manual FunctionValue transport must keep display name and identity symbol as independent canonical roles");
-assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_stage0"),
-    Array.from({ length: 26 }, (_, mode) => `function_value_payload_sparse_stage0_case ${mode}`),
-    "FunctionValue runtime must execute the positive transport and every exact sparse, dense, and field mode",
-);
+assertModeRange("function_value_payload_stage0", "function_value_payload_sparse_stage0_case", 26, "FunctionValue runtime must execute the positive transport and every exact sparse, dense, and field mode");
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_stage0_error_matches"),
     ["FunctionValuePayloadMissing ordinal", "FunctionValuePayloadUnexpected ordinal", "FunctionValuePayloadIdentityMismatch ordinal", "FunctionValuePayloadOrdinalMismatch ordinal", "FunctionValueTypeArgRangeInvalid ordinal", "FunctionValueTypeArgUnexpected ordinal", "FunctionValueTypeArgIdentityMismatch ordinal", "FunctionValueTypeArgOrdinalMismatch ordinal", "FunctionValueTypeArgTypeMissing ordinal", "FunctionValueNameMissing ordinal", "FunctionValueIdentitySymbolMissing ordinal", "FunctionValueDefIdOutOfRange ordinal", "FunctionValueFunctionTypeMissing ordinal", "FunctionValueOutputMissing ordinal", "FunctionValueOutputGraphMismatch ordinal"],
     "FunctionValue runtime must exact-match every validator rejection family",
 );
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_value_symbol_member"), ["field::get_ref symbols \"records\"", "selfhost_resource_ir_variant_stable_symbol_eq"], "FunctionValue canonical membership must use the scope-validated table without rescanning it");
-assert.ok(!topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_value_symbol_member").includes("canonical_symbol_table_contains_result"), "FunctionValue membership must not repeat whole-table validation per symbol");
+assertOrdered(topLevelBlock(inventoryPartSource, "fn", "validate_place"), ["eq place.graph_id graph_id", "Result::Err wrong_graph", "contains places key place", "Result::Err missing", "Result::Err e: Result::Err e"], "all Place endpoints must preserve distinct wrong-graph, missing, and malformed-table errors");
+const symbolLookupOffset = inventoryPartSource.indexOf("fn contains %fn &SelfhostResourceIrCanonicalSymbolTable ");
+assert.notEqual(symbolLookupOffset, -1);
+const symbolLookup = topLevelBlock(inventoryPartSource.slice(symbolLookupOffset), "fn", "contains");
+assertOrdered(symbolLookup, ["validate_symbol field::get_ref symbols \"records\" symbol", "Result::Ok _: true", "Result::Err _: false"], "symbol lookup must validate the requested record of a scope-validated table");
+assertOrdered(topLevelBlock(projectionSource, "fn", "validate_symbol"), ["eq symbol.identity 0", "not eq symbol.schema_version 1", "lt symbol.identity 1 gt symbol.identity v::len records", "sub symbol.identity 1", "v::get records index", "eq record.symbol symbol"], "symbol lookup must check the identity range before indexing one record");
+assert.doesNotMatch(symbolLookup, /canonical_symbol_table_contains_result/, "symbol lookup must not repeat whole-table validation");
+const placeLookupOffset = inventoryPartSource.indexOf("fn contains %fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord ");
+assert.notEqual(placeLookupOffset, -1);
+const placeLookup = topLevelBlock(inventoryPartSource.slice(placeLookupOffset), "fn", "contains");
+assertOrdered(placeLookup, ["return_place.place_id.index", "lt idx 0", "ge idx len places", "get places idx", "PlaceReadFailed", "eq record.key key", "eq record.graph_id return_place.graph_id", "PlaceIdentityMismatch", "eq record.place_id.index idx", "PlaceOrdinalMismatch"], "place lookup must preserve provenance and distinguish invalid table entries from absent endpoints");
+assert.equal(countOccurrences(placeLookup, "get places idx"), 1, "place lookup must access a single record");
+assert.doesNotMatch(placeLookup, /contains places/, "dense place IDs must not require a recursive scan");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_sparse_stage0_with_types"), /eq mode 25[\s\S]*FunctionValueTypeArgRecord key graph_id 9 1 selfhost_type_id_new 1[\s\S]*type_arg_count %i32[\s\S]*eq mode 25 2/, "FunctionValue positive matrix must retain two ordered duplicate TypeId arguments");
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_sparse_stage0_with_types"),
-    ["function_value_payload_inventory_get &payloads 0", "function_value_payload_inventory_free payloads"],
+    ["get &payloads 0", "free payloads"],
     "FunctionValue runtime must inspect transported payloads before closing their owner",
 );
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_function_value_payload_stage0/, "public Resource inventory runtime must execute FunctionValue validation");
@@ -312,59 +436,70 @@ for (const symbol of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrCallUserNameSymbol",
     "SelfhostMemoCallBackendPrivateCacheResourceIrCallTraitIdSymbol",
     "SelfhostMemoCallBackendPrivateCacheResourceIrCallTraitMethodSymbol",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadInventory",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrCallArgInventory",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgInventory",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord",
     "selfhost_memo_call_backend_private_cache_resource_ir_call_record_validate_result",
     "selfhost_memo_call_backend_private_cache_resource_ir_call_payload_inventory_validate_loop",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `Call contract must retain ${symbol}`);
 const callRecordValidator = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_record_validate_result");
-assertOrdered(callRecordValidator, ["CallArgRangeInvalid ordinal", "call_place_validate_result places key graph_id payload.output ordinal true", "call_args_validate_loop", "call_effect_kind_validate_result payload.operation_effect", "call_target_validate_result"], "Call header validation must retain range, output, args, effect, and target checks");
+assertOrdered(callRecordValidator, ["CallArgRangeInvalid ordinal", "validate_place payload.output places key graph_id", "CallOutputMissing ordinal", "CallOutputGraphMismatch ordinal", "call_args_validate_loop", "call_effect_kind_validate_result payload.operation_effect", "call_target_validate_result"], "Call header validation must retain range, output, args, effect, and target checks");
 const callTargetValidator = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_target_validate_result");
 assertOrdered(callTargetValidator, ["CallTarget::Builtin", "CallBuiltinNameMissing ordinal", "CallTarget::User", "CallTypeArgRangeInvalid ordinal", "CallUserNameMissing ordinal", "call_type_args_validate_loop", "CallTarget::Trait", "CallTraitIdMissing ordinal", "CallTraitMethodMissing ordinal", "CallTraitSelfTypeMissing ordinal"], "Call targets must keep variant-specific canonical and type ownership checks");
-assert.ok(!topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_symbol_member").includes("canonical_symbol_table_contains_result"), "Call symbol membership must not rescan the whole canonical table");
+assert.match(callRecordValidator, /call_target_validate_result/, "call validation must check the target against the canonical symbol table");
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_payload_inventory_validate_loop"),
     ["CallPayloadUnexpected payload_idx", "CallArgUnexpected arg_cursor", "CallTypeArgUnexpected type_cursor", "CallPayloadMissing operation_idx", "CallPayloadIdentityMismatch operation_idx", "CallPayloadOrdinalMismatch payload.operation_ordinal", "not eq payload.arg_start arg_cursor", "call_record_validate_result"],
     "Call sparse and dense owners must merge deterministically and reject gaps and excess",
 );
-const callStage0 = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_payload_stage0");
-for (const mode of [0, 30, 31, ...Array.from({ length: 29 }, (_, index) => index + 1)]) assert.match(callStage0, new RegExp(`call_payload_positive_stage0_case ${mode}\\b`), `Call runtime matrix must execute mode ${mode}`);
+assertOrdered(topLevelBlock(source, "fn", "stage0_call_payloads"), ["if eq mode 1:", "Result::Ok table", "match push table payload:", "if eq mode 6 push first payload"], "Call payload fixtures must preserve missing and duplicate headers");
+const callStage0WithTypes = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_payload_positive_stage0_with_types");
+assert.match(callStage0WithTypes, /match stage0_call_table args0 mode key graph_id output:\s+Result::Err _e:\s+free type_args0\s+free payloads0\s+false/, "Call argument failure must release the unused type argument and payload tables in reverse order");
+assert.match(callStage0WithTypes, /match stage0_call_table type_args0 mode key graph_id:\s+Result::Err _e:\s+free payloads0\s+false/, "Call type argument failure must release the unused payload table");
+assertOrdered(callStage0WithTypes, ["match stage0_call_table payloads0 mode key graph_id output interned_symbol:", "call_payload_inventory_validate_loop", "free payloads", "free type_args", "free args", "selfhost_resource_ir_canonical_symbol_table_free symbols", "free places", "free kinds"], "Call validation must close all tables in reverse order");
+assertModeRange("call_payload_stage0", "call_payload_positive_stage0_case", 32, "Call runtime must exercise all direct, trait, builtin, and invalid modes");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_payload_stage0_error_matches"), ["CallPayloadMissing ordinal", "CallPayloadUnexpected ordinal", "CallPayloadIdentityMismatch ordinal", "CallPayloadOrdinalMismatch ordinal", "CallArgRangeInvalid ordinal", "CallArgUnexpected ordinal", "CallArgIdentityMismatch ordinal", "CallArgOrdinalMismatch ordinal", "CallArgPlaceMissing ordinal", "CallArgPlaceGraphMismatch ordinal", "CallTypeArgRangeInvalid ordinal", "CallTypeArgUnexpected ordinal", "CallTypeArgIdentityMismatch ordinal", "CallTypeArgOrdinalMismatch ordinal", "CallTypeArgTypeMissing ordinal", "CallBuiltinNameMissing ordinal", "CallBuiltinTypeArgsUnexpected ordinal", "CallUserNameMissing ordinal", "CallTraitIdMissing ordinal", "CallTraitMethodMissing ordinal", "CallTraitSelfTypeMissing ordinal", "CallOutputMissing ordinal", "CallOutputGraphMismatch ordinal"], "Call runtime must exact-match every rejection family");
 const resourceScopeAuthority = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_authority_result");
-assert.match(resourceScopeAuthority, /&SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadInventory[\s\S]*&SelfhostMemoCallBackendPrivateCacheResourceIrCallArgInventory[\s\S]*&SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgInventory/, "Resource scope authority must borrow all Call owners");
+assert.match(resourceScopeAuthority, /&ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord[\s\S]*&ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord[\s\S]*&ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord/, "Resource scope authority must borrow all Call owners");
 assert.match(resourceScopeAuthority, /resource_ir_call_payload_inventory_validate_loop call_payloads call_args call_type_args/, "Resource scope authority must validate Call owners before issuing authority");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), ["resource_ir_function_value_payload_stage0", "resource_ir_call_effect_payload_stage0", "resource_ir_call_payload_stage0", "resource_ir_indirect_call_payload_stage0"], "public Resource inventory runtime must execute FunctionValue, CallEffect, Call, and IndirectCall conjunctions");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), ["resource_ir_call_payload_inventory_new", "resource_ir_call_arg_inventory_new", "resource_ir_call_type_arg_inventory_new", "resource_ir_inventory_scope_authority_result", "resource_ir_call_type_arg_inventory_free call_type_args", "resource_ir_call_arg_inventory_free call_args", "resource_ir_call_payload_inventory_free call_payloads"], "Call owners must be closed in reverse construction order after scope validation");
+const controlTable = topLevelBlock(source, "fn", "stage0_control_table");
+assertOrdered(controlTable, ["if gt control_fixture 0:", "%Result ResourceTable .Record SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new", "Result::Err e: Result::Err e", "Stage0Control::add_control table key graph_id", "Result::Ok ResourceTable v::vec_empty"], "Only allocated control tables can receive operation records");
+for (const record of ["BranchPayload", "LoopPayload", "MatchPayload", "MatchArm", "ConditionFactRootBinding", "ConditionFactNode"]) {
+    assert.ok(source.includes("impl Stage0Control for SelfhostMemoCallBackendPrivateCacheResourceIr" + record + "Record:"), "Missing control fixture for " + record);
+}
+assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), ["%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord ResourceTable v::vec_empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord ResourceTable v::vec_empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord ResourceTable v::vec_empty", "resource_ir_inventory_scope_authority_result", "free call_type_args", "free call_args", "free call_payloads"], "Call owners must be closed in reverse construction order after scope validation");
 assert.match(rustResourceModel, /IndirectCall \{\s*output: Place,\s*callee: Place,\s*params: Vec<TypeId>,\s*result: TypeId,\s*args: Vec<Place>,\s*effect: EffectOp,\s*span: Span,\s*\}/, "Rust IndirectCall payload shape must remain lossless");
 for (const symbol of [
-    "SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadInventory",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamInventory",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgInventory",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord",
     "selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_record_validate_result",
     "selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_inventory_validate_loop",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `IndirectCall contract must retain ${symbol}`);
 const indirectCallValidator = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_record_validate_result");
-assertOrdered(indirectCallValidator, ["IndirectCallParamRangeInvalid ordinal", "IndirectCallArgRangeInvalid ordinal", "indirect_call_place_validate_result places key graph_id payload.output ordinal true", "indirect_call_place_validate_result places key graph_id payload.callee ordinal false", "IndirectCallResultTypeMissing ordinal", "indirect_call_params_validate_loop", "indirect_call_args_validate_loop", "call_effect_kind_validate_result payload.operation_effect"], "IndirectCall header validation must retain output, callee, params, result, args, and effect checks");
+assertOrdered(indirectCallValidator, ["IndirectCallParamRangeInvalid ordinal", "IndirectCallArgRangeInvalid ordinal", "validate_place payload.output places key graph_id", "IndirectCallOutputMissing ordinal", "IndirectCallOutputGraphMismatch ordinal", "validate_place payload.callee places key graph_id", "IndirectCallCalleeMissing ordinal", "IndirectCallCalleeGraphMismatch ordinal", "IndirectCallResultTypeMissing ordinal", "indirect_call_params_validate_loop", "indirect_call_args_validate_loop", "call_effect_kind_validate_result payload.operation_effect"], "IndirectCall header validation must retain output, callee, params, result, args, and effect checks");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_inventory_validate_loop"), ["IndirectCallPayloadUnexpected payload_idx", "IndirectCallParamUnexpected param_cursor", "IndirectCallArgUnexpected arg_cursor", "IndirectCallPayloadMissing operation_idx", "IndirectCallPayloadIdentityMismatch operation_idx", "IndirectCallPayloadOrdinalMismatch payload.operation_ordinal", "not eq payload.param_start param_cursor", "not eq payload.arg_start arg_cursor", "indirect_call_record_validate_result"], "IndirectCall sparse and dense owners must reject gaps and excess");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_indirect_call_payload_stage0/, "public Resource inventory runtime must execute IndirectCall validation");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), ["resource_ir_indirect_call_payload_inventory_new", "resource_ir_indirect_call_param_inventory_new", "resource_ir_indirect_call_arg_inventory_new", "resource_ir_inventory_scope_authority_result", "resource_ir_indirect_call_arg_inventory_free indirect_call_args", "resource_ir_indirect_call_param_inventory_free indirect_call_params", "resource_ir_indirect_call_payload_inventory_free indirect_call_payloads"], "IndirectCall owners must be closed in reverse construction order after scope validation");
+assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), ["%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord ResourceTable v::vec_empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord ResourceTable v::vec_empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord ResourceTable v::vec_empty", "resource_ir_inventory_scope_authority_result", "free indirect_call_args", "free indirect_call_params", "free indirect_call_payloads"], "IndirectCall owners must be closed in reverse construction order after scope validation");
 const indirectCallStage0WithTypes = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_stage0_with_types");
 assert.ok((indirectCallStage0WithTypes.match(/selfhost_type_arena_free types/g) || []).length >= 7, "IndirectCall stage0 must close its TypeArena on every owned exit path");
-assert.match(indirectCallStage0WithTypes, /resource_ir_operation_kind_inventory_free kinds\s+selfhost_type_arena_free types\s+accepted/, "IndirectCall stage0 success cleanup must close TypeArena after dependent owners");
-assert.match(indirectCallStage0WithTypes, /match params_result:\s+Result::Err _e:\s+selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_arg_inventory_free args0\s+selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_inventory_free payloads0\s+false/, "IndirectCall parameter push failure must close unused argument and header owners in reverse order");
-assert.match(indirectCallStage0WithTypes, /match args_result:\s+Result::Err _e:\s+selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_inventory_free payloads0\s+false/, "IndirectCall argument push failure must close the unused header owner");
-assert.match(indirectCallStage0WithTypes, /param_start %i32 if eq mode 31 1 if eq mode 33 2147483647 0/, "IndirectCall matrix must cover parameter start gaps and checked-add overflow");
-assert.match(indirectCallStage0WithTypes, /arg_start %i32 if eq mode 32 1 if eq mode 34 2147483647 0/, "IndirectCall matrix must cover argument start gaps and checked-add overflow");
-assert.match(indirectCallStage0WithTypes, /param_count %i32 if eq mode 35 sub 0 1/, "IndirectCall matrix must reject negative parameter counts");
-assert.match(indirectCallStage0WithTypes, /arg_count %i32 if eq mode 36 sub 0 1/, "IndirectCall matrix must reject negative argument counts");
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_stage0"), /indirect_call_payload_stage0_case 36/, "IndirectCall runtime conjunction must execute the complete range matrix");
+assert.match(indirectCallStage0WithTypes, /free kinds\s+selfhost_type_arena_free types\s+accepted/, "IndirectCall stage0 success cleanup must close TypeArena after dependent owners");
+assert.match(indirectCallStage0WithTypes, /match stage0_call_table params0 mode key graph_id payload:\s+Result::Err _e:\s+free args0\s+free payloads0\s+false/, "IndirectCall parameter push failure must close unused argument and header owners in reverse order");
+assert.match(indirectCallStage0WithTypes, /match stage0_call_table args0 mode key graph_id payload:\s+Result::Err _e:\s+free payloads0\s+false/, "IndirectCall argument push failure must close the unused header owner");
+const indirectCallPayload = topLevelBlock(source, "fn", "stage0_indirect_call_payload");
+assertOrdered(indirectCallStage0WithTypes, ["stage0_indirect_call_payload mode key graph_id", "stage0_call_table params0 mode key graph_id payload", "stage0_call_table args0 mode key graph_id payload", "stage0_call_payloads payloads0 mode payload", "indirect_call_record_validate_result payload"], "IndirectCall validation must retain the same payload through argument generation and validation");
+assert.match(indirectCallPayload, /param_start %i32 if eq mode 31 1 if eq mode 33 2147483647 0/, "IndirectCall matrix must cover parameter start gaps and checked-add overflow");
+assert.match(indirectCallPayload, /arg_start %i32 if eq mode 32 1 if eq mode 34 2147483647 0/, "IndirectCall matrix must cover argument start gaps and checked-add overflow");
+assert.match(indirectCallPayload, /param_count %i32 if eq mode 35 sub 0 1/, "IndirectCall matrix must reject negative parameter counts");
+assert.match(indirectCallPayload, /arg_count %i32 if eq mode 36 sub 0 1/, "IndirectCall matrix must reject negative argument counts");
+assertModeRange("indirect_call_payload_stage0", "indirect_call_payload_stage0_case", 37, "IndirectCall runtime conjunction must execute the complete range matrix");
 assert.match(rustResourceModel, /Construct \{\s*output: Place,\s*kind: AggregateKind,\s*inputs: Vec<Place>,\s*span: Span,\s*\}/, "Rust Construct payload shape must remain lossless");
 assert.match(rustResourceModel, /pub enum AggregateKind \{[\s\S]*?Enum \{[\s\S]*?name: String,[\s\S]*?variant: String,[\s\S]*?Struct \{[\s\S]*?name: String,[\s\S]*?field_offsets: Vec<usize>,[\s\S]*?Tuple \{[\s\S]*?field_offsets: Vec<usize>,/, "Rust AggregateKind payload shape must remain variant-native");
 for (const symbol of [
-    "SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadInventory",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputInventory",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetInventory",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord",
     "SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind",
     "SelfhostMemoCallBackendPrivateCacheResourceIrConstructEnumSymbols",
     "selfhost_memo_call_backend_private_cache_resource_ir_construct_record_validate_result",
@@ -373,12 +508,12 @@ for (const symbol of [
 assert.match(topLevelBlock(source, "enum", "SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind"), /Enum %SelfhostMemoCallBackendPrivateCacheResourceIrConstructEnumSymbols/, "Construct Enum aggregate must use one pair payload because NEPL enum variants carry one payload");
 assertOrdered(topLevelBlock(source, "struct", "SelfhostMemoCallBackendPrivateCacheResourceIrConstructEnumSymbols"), ["name %SelfhostMemoCallBackendPrivateCacheResourceIrConstructEnumNameSymbol", "variant %SelfhostMemoCallBackendPrivateCacheResourceIrConstructEnumVariantSymbol"], "Construct Enum pair must preserve distinct canonical name and variant roles");
 const constructValidator = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_construct_record_validate_result");
-assertOrdered(constructValidator, ["ConstructInputRangeInvalid ordinal", "ConstructFieldOffsetRangeInvalid ordinal", "ConstructOutputGraphMismatch ordinal", "ConstructOutputMissing ordinal", "construct_aggregate_validate_result", "construct_inputs_validate_loop", "construct_field_offsets_validate_loop"], "Construct header validation must retain output, aggregate, inputs, and field-offset checks");
+assertOrdered(constructValidator, ["ConstructInputRangeInvalid ordinal", "ConstructFieldOffsetRangeInvalid ordinal", "validate_place payload.output places key graph_id", "ConstructOutputMissing ordinal", "ConstructOutputGraphMismatch ordinal", "construct_aggregate_validate_result", "construct_inputs_validate_loop", "construct_field_offsets_validate_loop"], "Construct header validation must retain output, aggregate, inputs, and field-offset checks");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_construct_aggregate_validate_result"), ["ConstructAggregateKind::Enum", "ConstructEnumNameMissing ordinal", "ConstructEnumVariantMissing ordinal", "ConstructEnumFieldOffsetsUnexpected ordinal", "ConstructAggregateKind::Struct", "ConstructStructNameMissing ordinal", "ConstructAggregateKind::TupleAggregate"], "Construct aggregate validation must preserve variant-native symbol and offset ownership while avoiding the reserved Tuple identifier");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_validate_loop"), ["ConstructPayloadUnexpected payload_idx", "ConstructInputUnexpected input_cursor", "ConstructFieldOffsetUnexpected offset_cursor", "ConstructPayloadMissing operation_idx", "ConstructPayloadIdentityMismatch operation_idx", "ConstructPayloadOrdinalMismatch payload.operation_ordinal", "not eq payload.input_start input_cursor", "not eq payload.field_offset_start offset_cursor", "construct_record_validate_result"], "Construct sparse and dense owners must reject gaps and excess");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_authority_result"), /construct_payload_inventory_validate_loop construct_payloads construct_inputs construct_field_offsets/, "Resource scope authority must validate Construct owners before issuing authority");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_construct_payload_stage0/, "public Resource inventory runtime must execute Construct validation");
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_loop"), /gt mode 32/, "Construct runtime conjunction must execute the complete mode 0-32 matrix");
+assertModeRange("construct_payload_stage0", "construct_payload_stage0_case", 33, "Construct runtime conjunction must execute the complete mode 0-32 matrix");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_narrow_result"), ["lt value extend_s 0", "ConstructFieldOffsetNarrowResult::Negative", "gt value extend_s 2147483647", "ConstructFieldOffsetNarrowResult::OutOfRange", "ConstructFieldOffsetNarrowResult::Ok wrap value"], "Construct producer must checked-narrow Rust usize offsets into the selfhost i32 domain");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0"), /field_offset_narrow_result sub extend_s 0 extend_s 1[\s\S]*field_offset_narrow_result add extend_s 2147483647 extend_s 1/, "Construct runtime must reject negative and above-i32-max usize transport inputs");
 assert.match(constructStage0PartSource, /offset0[\s\S]*if eq mode 1 7 4[\s\S]*offset1[\s\S]*if eq mode 1 3 4/, "Construct matrix must preserve duplicate and non-monotonic field offsets");
@@ -420,6 +555,87 @@ function topLevelBlock(src, kind, name) {
     }
     return lines.slice(start, end).join("\n");
 }
+
+const operationNames = [
+    "Expr", "DeclareLocal", "Read", "Assign", "Borrow", "Move", "Drop", "EndScope",
+    "CallEffect", "FunctionValue", "Call", "IndirectCall", "RawMemory", "RawAddressAlias",
+    "RawAddressView", "StorageOrigin", "CollectionSlotLifecycle", "CollectionStorageRelocate",
+    "CollectionSlotDropTraversal", "CollectionSlotTransformRange", "Construct", "Branch", "Loop", "Match",
+];
+const operationPrefix = "selfhost_memo_call_backend_private_cache_resource_ir_";
+const operationType = "SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind";
+const ordinalToKind = topLevelBlock(inventoryPartSource, "fn", operationPrefix + "operation_kind_from_ordinal");
+const kindToOrdinal = topLevelBlock(inventoryPartSource, "fn", operationPrefix + "operation_kind_ordinal");
+for (const [ordinal, variant] of operationNames.entries()) {
+    const kind = operationType + "::" + variant;
+    assert.ok(ordinalToKind.includes("        " + ordinal + ": " + kind + "\n"), "stage0 must build the exact " + variant + " operation");
+    assert.ok(kindToOrdinal.includes("        " + kind + ": " + ordinal + "\n"), "Eq must distinguish " + variant);
+    if (["Expr", "CallEffect", "FunctionValue", "Call", "IndirectCall", "Construct", "Branch", "Loop", "Match"].includes(variant)) continue;
+    const stem = variant.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+    for (const suffix of ["_payload_inventory_validate_loop", "_payload_inventory_stage0_fill_result"]) {
+        const body = topLevelBlock(inventoryPartSource, "fn", operationPrefix + stem + suffix);
+        assert.ok(body.includes(".kind " + kind), "both the fixture and its validator must select " + variant + " by name");
+    }
+}
+for (const variant of [
+    "Read", "Assign", "Borrow", "Move", "Drop", "RawAddressAlias", "RawAddressView",
+    "StorageOrigin", "CollectionSlotLifecycle", "CollectionStorageRelocate",
+    "CollectionSlotDropTraversal", "CollectionSlotTransformRange",
+]) {
+    const stem = variant.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+    const withTypes = ["CollectionSlotLifecycle", "CollectionSlotDropTraversal", "CollectionSlotTransformRange"].includes(variant);
+    const helper = operationPrefix + stem + "_payload_stage0_" + (withTypes ? "with_types" : "case");
+    const testCase = topLevelBlock(inventoryPartSource, "fn", helper);
+    assertOrdered(testCase, [
+        "let target_ordinal %i32 " + operationPrefix + "operation_kind_ordinal " + operationType + "::" + variant,
+        "let kind_count %i32 if eq mode 2 2 " + (variant.startsWith("Collection") ? "24" : "add target_ordinal 1"),
+        "let ordinal %i32 if eq mode 5 add target_ordinal 1 target_ordinal",
+    ], "the " + variant + " fixture must include the operation it exercises");
+    const matcher = topLevelBlock(inventoryPartSource, "fn", operationPrefix + stem + "_payload_stage0_error_matches");
+    const ordinal = operationNames.indexOf(variant);
+    assert.ok(matcher.includes("PayloadMissing ordinal: and eq mode 1 eq ordinal " + ordinal + "\n"), "the missing payload must identify " + variant);
+    assert.ok(matcher.includes("PayloadOrdinalMismatch ordinal: and eq mode 5 eq ordinal " + (ordinal + 1) + "\n"), "the invalid ordinal must differ from " + variant);
+}
+assert.doesNotMatch(inventoryPartSource, /operation_kind_is_\w+/, "per-variant numeric predicates must not return");
+
+function ownedTableOperation(src, operation, table, record) {
+    const owner = "SelfhostMemoCallBackendPrivateCacheResourceIr" + table;
+    const arg = record ? " impure fn " + record : "";
+    const signature = "fn " + operation + " %impure fn " + owner + arg + " ";
+    const matches = src.split("\n").filter((line) => line.startsWith(signature));
+    assert.equal(matches.length, 1, "expected a single overload for " + signature);
+    const body = topLevelBlock(src.slice(src.indexOf(signature)), "fn", operation);
+    if (record) {
+        assertOrdered(body, ["Result::Err e", "v::vec_push_error_kind &e", "v::free v::vec_push_error_vec e"],
+            "failed pushes must preserve the original error and release the vector");
+    }
+    return body;
+}
+
+for (const [record, reason] of [["Node", "NodePushFailed"], ["Scope", "ScopePushFailed"], ["Edge", "EdgePushFailed"]]) {
+    const ty = "SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology" + record + "Record";
+    const body = ownedTableOperation(topologyPartSource, "push", "OperationTopology", ty);
+    assert.equal(countOccurrences(body, "v::free "), 3, "failed topology updates must release all three vectors");
+    assert.ok(body.includes("::" + reason + " error"), "failed topology updates must identify the affected table");
+}
+assert.equal(countOccurrences(ownedTableOperation(topologyPartSource, "free", "OperationTopology"), "v::free "), 3);
+
+function assertModeRange(caller, callback, end, message) {
+    const prefix = "selfhost_memo_call_backend_private_cache_resource_ir_";
+    const body = topLevelBlock(source, "fn", prefix + caller);
+    assert.match(body, new RegExp("stage0_all_modes @" + prefix + callback + " 0 " + end + "\\b"), message);
+}
+
+const allModes = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes");
+assert.match(
+    allModes,
+    /if ge first end:\s+then true\s+else:\s+if run_case first:\s+then selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @run_case \(add first 1\) end\s+else false/,
+    "Every mode in the half-open range must run exactly once, stopping at the first failure",
+);
+assertModeRange("expr_payload_runtime_stage0", "expr_payload_negative_stage0_case", 10, "expr_payload_runtime_stage0 must execute every mode");
+assertModeRange("collection_storage_relocate_payload_stage0", "collection_storage_relocate_payload_stage0_case", 10, "collection_storage_relocate_payload_stage0 must execute every mode");
+assertModeRange("branch_stage0_matrix", "branch_stage0_case", 62, "branch_stage0_matrix must execute every mode");
+assertModeRange("loop_stage0_matrix", "loop_stage0_case", 9, "loop_stage0_matrix must execute every mode");
 
 function assertOrdered(text, snippets, message) {
     let offset = 0;
@@ -561,7 +777,7 @@ assert.doesNotMatch(branchPayloadPartSource, /^pub\s/m, "Branch payload part mus
 assert.doesNotMatch(branchStage0PartSource, /^pub\s/m, "Branch stage0 part must not expose public declarations");
 assert.match(conditionFactPartSource, /enum SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactKind:[\s\S]*EqZero[\s\S]*NeZero[\s\S]*Positive[\s\S]*NonPositive[\s\S]*Negative[\s\S]*NonNegative[\s\S]*I32Relation[\s\S]*Any[\s\S]*All/, "condition fact owner must preserve every Rust fact variant without fallback");
 assert.match(conditionFactPartSource, /preorder_validate_result[\s\S]*child_node_ordinal next_node[\s\S]*cursor\.next_node[\s\S]*cursor\.next_edge/, "condition fact validator must consume direct child subtrees in canonical preorder");
-assert.match(conditionFactPartSource, /not eq root start[^\n]*ConditionFactPreorderInvalid/, "condition fact root must begin its exclusive owner range");
+assert.match(conditionFactPartSource, /not eq root start:\s+then Result::Err \w+::ConditionFactPreorderInvalid root/, "condition fact root must begin its exclusive owner range");
 const branchPayloadSignature = branchPayloadPartSource.match(/^fn selfhost_memo_call_backend_private_cache_resource_ir_branch_payload_inventory_validate_loop[^\n]+/m)?.[0] ?? "";
 assert.match(branchPayloadSignature, /OperationKindInventory.*PlaceInventory/, "Branch merge validator must require global kind and Place owners");
 assert.doesNotMatch(branchPayloadSignature, /ConditionFact/, "Branch sparse validator must not own generic fact exhaustion");
@@ -579,14 +795,24 @@ assert.match(loopPayloadPartSource, /struct SelfhostMemoCallBackendPrivateCacheR
 assert.doesNotMatch(topLevelBlock(loopPayloadPartSource, "struct", "SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord"), /condition_ops|body_ops|condition_fact|root|range|start|count/, "Loop header must not duplicate topology ranges or generic fact roots");
 assertOrdered(topLevelBlock(loopPayloadPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_validate_loop"), ["LoopPayloadUnexpected payload_idx", "OperationKind::Loop", "LoopPayloadMissing operation_idx", "LoopPayloadIdentityMismatch operation_idx", "LoopPayloadOrdinalMismatch payload.operation_ordinal", "loop_record_validate_result"], "Loop sparse owner must reject excess, gaps, identity mismatch, ordinal mismatch, and malformed Place");
 assertOrdered(topLevelBlock(inventoryPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_authority_result"), ["inventory_operation_topology_validate_result", "branch_payload_inventory_validate_loop", "loop_payload_inventory_validate_loop", "condition_fact_inventory_validate_loop"], "central authority must validate topology, Branch header, Loop header, then generic facts");
-assert.match(topLevelBlock(inventoryPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), /loop_payload_inventory_new[\s\S]*inventory_scope_authority_result[\s\S]*loop_payload_inventory_free/, "compatibility wrapper must own and close the empty Loop payload table");
+assert.match(topLevelBlock(inventoryPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), /%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture[\s\S]*inventory_scope_authority_result[\s\S]*free loop_payloads/, "compatibility wrapper must own and close the empty Loop payload table");
+assertOrdered(loopStage0PartSource, [
+    "ConditionFactRootBindingRecord key graph_id 21 Option::None",
+    "ConditionFactRootBindingRecord key graph_id 22 root",
+    "condition_fact_inventory_validate_loop &nodes &edges &bindings",
+], "the Loop fixture must include a root binding for the preceding Branch");
+assert.match(conditionFactPartSource, /lt node\.child_count 0[^\n]+\n\s+then Result::Err \w+::ConditionFactEdgeRangeInvalid/, "negative child counts must be rejected before preorder recursion");
+assert.match(branchStage0PartSource, /if eq mode 61 sub 0 1/, "the negative child count must be exercised");
+assert.match(branchStage0PartSource, /if eq mode 24 22 ordinal/, "the wrong Branch ordinal must not collide with an earlier operation");
+assert.match(branchStage0PartSource, /if eq mode 55 22/, "the wrong root binding ordinal must not collide with an earlier operation");
+assert.match(branchStage0PartSource, /nodes_fill_result nodes0 key graph_id fact0 fact1/, "invalid comparison operands must leave the Branch operands valid");
 assert.match(loopStage0PartSource, /operation_kind_inventory_stage0_result key graph_id 23/, "Loop stage0 must build the exact Loop global ordinal fixture");
 assert.match(loopStage0PartSource, /condition_fact_inventory_validate_loop &nodes &edges &bindings kinds places key graph_id 0 23/, "Loop stage0 must pass a real Loop binding through the generic fact validator");
 assertOrdered(topLevelBlock(loopStage0PartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_payload_push_result"), ["if eq mode 6 23", "if eq mode 3 0 22"], "Loop ordinal mismatch fixture must remain after the Loop operation instead of colliding with the preceding Branch");
 assert.match(loopStage0PartSource, /LoopPayloadOrdinalMismatch ordinal: and eq mode 6 eq ordinal 23/, "Loop ordinal mismatch matrix must pin the exact out-of-domain payload ordinal");
 assert.match(topologyPartSource, /Operation 22 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopCondition[\s\S]*Operation 22 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopBody/, "central topology fixture must retain Loop condition and body scopes");
-assert.match(inventoryPartSource, /loop_stage0_payload_push_result loop_payloads0 key graph_id place0 0[\s\S]*ConditionFactRootBindingRecord key graph_id 22 Option::None/, "central fixture must pass a nonempty Loop header and its generic None binding");
-assert.match(inventoryPartSource, /Result::Ok scope: and eq scope\.operation_count 24/, "central fixture must validate the shared Branch, Loop, and Match global ordinal domain");
+assert.match(inventoryPartSource, /loop_stage0_payload_push_result table key graph_id place0 0[\s\S]*ConditionFactRootBindingRecord key graph_id 22 Option::None/, "central fixture must pass a nonempty Loop header and its generic None binding");
+assert.match(inventoryPartSource, /Result::Ok scope:\s+and eq scope\.operation_count 24/, "central fixture must validate the shared Branch, Loop, and Match global ordinal domain");
 for (const errorName of ["LoopPayloadMissing", "LoopPayloadUnexpected", "LoopPayloadIdentityMismatch", "LoopPayloadOrdinalMismatch", "LoopConditionMissing", "LoopConditionGraphMismatch"]) {
     assert.match(inventoryPartSource, new RegExp(`${errorName} %i32`), `Loop typed error ${errorName} must remain declared`);
 }
@@ -607,9 +833,9 @@ assert.match(matchPayloadPartSource, /enum SelfhostMemoCallBackendPrivateCacheRe
 assert.doesNotMatch(topLevelBlock(selfhostTypeRecord, "enum", "SelfhostTypeRecord"), /Enum|Variant/, "TypeArena records do not yet carry enum declaration or variant membership authority");
 assert.doesNotMatch(topLevelBlock(selfhostTypeConstructor, "enum", "SelfhostTypeConstructorKind"), /Enum|Struct|Variant/, "type constructor arity must not be mistaken for enum declaration membership");
 const matchPatternValidator = topLevelBlock(matchPayloadPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_pattern_validate_result");
-assert.match(matchPatternValidator, /MatchPattern::Variant symbol:[\s\S]*call_symbol_member symbols symbol\.canonical/, "current Match Variant transport must validate canonical spelling membership");
+assert.match(matchPatternValidator, /MatchPattern::Variant symbol:[\s\S]*contains symbols symbol\.canonical/, "current Match Variant transport must validate canonical spelling membership");
 assert.doesNotMatch(matchPatternValidator, /bind_source_name|MatchBindSourceName|type_arena|TypeArena|PlaceInventory/, "canonical transport validation must stay separate from typed enum membership");
-assertOrdered(topLevelBlock(matchVariantMembershipPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_scrutinee_nominal_result"), ["place_inventory_get places scrutinee.place_id.index", "selfhost_type_arena_get_record types place.ty", "SelfhostTypeRecord::Named", "SelfhostTypeRecord::Applied", "MatchScrutineeTypeUnsupported"], "Variant membership must resolve the scrutinee Place type through Named and Applied nominal identities");
+assertOrdered(topLevelBlock(matchVariantMembershipPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_scrutinee_nominal_result"), ["get places scrutinee.place_id.index", "selfhost_type_arena_get_record types place.ty", "SelfhostTypeRecord::Named", "SelfhostTypeRecord::Applied", "MatchScrutineeTypeUnsupported"], "Variant membership must resolve the scrutinee Place type through Named and Applied nominal identities");
 assertOrdered(topLevelBlock(matchVariantMembershipPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_validate_result"), ["match_enum_definition_validate_loop", "match_variant_membership_payload_loop"], "Match semantic validation must first close the borrowed enum owner before checking patterns");
 assert.match(matchVariantMembershipPartSource, /match_enum_definition_find_loop definitions nominal_id[\s\S]*match_enum_variant_member_loop variants symbol\.canonical definition\.variant_start/, "Variant symbols must be members of the scrutinee nominal definition range");
 assertOrdered(topLevelBlock(matchVariantMembershipPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_enum_definition_validate_loop"), ["MatchEnumDefinitionIdentityMismatch", "match_enum_definition_duplicate_loop", "MatchEnumDefinitionDuplicate", "MatchEnumDefinitionRangeInvalid"], "enum definition validation must reject duplicate nominal authority before consuming its range");
@@ -619,21 +845,21 @@ assert.match(topLevelBlock(matchVariantMembershipPartSource, "fn", "selfhost_mem
 assert.match(topLevelBlock(matchVariantMembershipPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_stage0_matrix"), /stage0_owner_case 0 10[\s\S]*stage0_semantic_case 10 15/, "runtime enum membership matrix must execute every owner and semantic mode");
 assert.doesNotMatch(topLevelBlock(matchVariantMembershipPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_validate_result"), /bind_source_name|MatchBindSourceName/, "bind-source names must not participate in enum member identity");
 assert.doesNotMatch(topLevelBlock(matchVariantMembershipPartSource, "struct", "SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord"), /SelfhostTypeId|canonical_type|spelling|name/, "enum membership authority must stay keyed only by nominal identity and its dense resolved member range");
-assertOrdered(topLevelBlock(matchVariantMembershipPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_compat_validate_result"), ["match_enum_definition_inventory_new", "match_enum_variant_inventory_new", "match_variant_membership_validate_result", "match_enum_variant_inventory_free", "match_enum_definition_inventory_free"], "compatibility path must own, validate, and close both enum membership tables");
+assertOrdered(topLevelBlock(matchVariantMembershipPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_compat_validate_result"), ["%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new", "%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumVariantRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new", "match_variant_membership_validate_result", "free variants", "free definitions"], "compatibility path must own, validate, and close both enum membership tables");
 const matchValidator = topLevelBlock(matchPayloadPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop");
 assertOrdered(matchValidator, ["MatchPayloadUnexpected payload_idx", "MatchArmUnexpected arm_cursor", "OperationKind::Match", "MatchPayloadMissing operation_idx", "MatchPayloadIdentityMismatch operation_idx", "MatchPayloadOrdinalMismatch payload.operation_ordinal", "payload.arm_start arm_cursor", "match_record_validate_result"], "Match owner must close sparse header and global arm cursor gaps/excess");
 const matchTopologyValidator = topLevelBlock(matchPayloadPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop");
 assert.match(matchTopologyValidator, /found expected_count[\s\S]*parent operation_ordinal[\s\S]*OperationScopeRole::MatchArm ordinal[\s\S]*ordinal found/, "Match arm count must be cross-validated against dense topology MatchArm scopes");
 assertOrdered(topLevelBlock(inventoryPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_authority_result"), ["inventory_operation_topology_validate_result", "branch_payload_inventory_validate_loop", "loop_payload_inventory_validate_loop", "match_payload_inventory_validate_loop", "condition_fact_inventory_validate_loop"], "central authority must validate topology before Branch, Loop, Match, and generic fact owners");
-assert.match(topLevelBlock(inventoryPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), /match_payload_inventory_new[\s\S]*match_arm_inventory_new[\s\S]*inventory_scope_authority_result[\s\S]*match_arm_inventory_free[\s\S]*match_payload_inventory_free/, "compatibility wrapper must own and close Match payload and arm tables");
+assert.match(topLevelBlock(inventoryPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), /%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture[\s\S]*%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture[\s\S]*inventory_scope_authority_result[\s\S]*free match_arms[\s\S]*free match_payloads/, "compatibility wrapper must own and close Match payload and arm tables");
 assert.match(topologyPartSource, /Operation 23 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::MatchArm 0/, "central topology fixture must retain an exact MatchArm scope");
 assert.match(inventoryPartSource, /MatchPayloadRecord key graph_id 23 place0 place0 false 0 1[\s\S]*MatchArmRecord key graph_id 23 0[\s\S]*MatchPattern::Variant/, "central fixture must pass a typed Variant Match arm through the shared authority");
 assert.match(inventoryPartSource, /inventory_scope_authority_result key graph_id[\s\S]*Result::Ok scope:[\s\S]*match_variant_membership_compat_validate_result &match_payloads &match_arms places types symbols key control_fixture[\s\S]*Result::Ok _match_variant_membership: Result::Ok scope/, "central compatibility path must validate structural authority before borrowing validated Match ranges for enum membership");
-assert.match(inventoryPartSource, /branch_central_stage0_case 0[\s\S]*branch_central_stage0_case 1[\s\S]*branch_central_stage0_case 2[\s\S]*branch_central_stage0_case 3/, "central matrix must execute positive, topology-negative, wrong-enum-owner, and duplicate-definition cases");
+assertModeRange("branch_central_stage0", "branch_central_stage0_case", 4, "central matrix must execute positive, topology-negative, wrong-enum-owner, and duplicate-definition cases");
 assert.match(inventoryPartSource, /MatchEnumDefinitionMissing ordinal: eq ordinal 23/, "wrong-owner central case must match the exact Match operation ordinal");
 assert.match(inventoryPartSource, /MatchEnumDefinitionDuplicate ordinal: eq ordinal 1/, "duplicate enum definition central case must match the second definition ordinal");
 assert.match(inventoryPartSource, /if or eq mode 1 eq mode 2 2[\s\S]*OperationTopologyRejected topology_error/, "topology-negative central case must outrank a simultaneous wrong enum owner");
-assert.match(inventoryPartSource, /Result::Ok scope: and eq scope\.operation_count 24/, "central fixture must validate the Branch, Loop, and Match global ordinal domain");
+assert.match(inventoryPartSource, /Result::Ok scope:\s+and eq scope\.operation_count 24/, "central fixture must validate the Branch, Loop, and Match global ordinal domain");
 for (const token of ["Variant", "IntLiteral", "BoolLiteral", "Wildcard", "Owned", "Borrowed", "not eq mode 31", "Option::None", "Option::Some", "MatchArmTopologyCountMismatch", "MatchArmTopologyOrdinalMismatch", "MatchArmTopologyRoleMismatch"]) {
     assert.ok(matchPayloadPartSource.includes(token) || matchStage0PartSource.includes(token), `Match owner matrix must cover ${token}`);
 }
@@ -643,8 +869,8 @@ for (const errorName of ["MatchPayloadMissing", "MatchPayloadUnexpected", "Match
 for (const errorName of ["MatchEnumDefinitionIdentityMismatch", "MatchEnumDefinitionDuplicate", "MatchEnumDefinitionRangeInvalid", "MatchEnumVariantUnexpected", "MatchEnumVariantIdentityMismatch", "MatchEnumVariantOrdinalMismatch", "MatchEnumVariantSymbolMissing", "MatchEnumVariantDuplicate", "MatchScrutineePlaceReadFailed", "MatchScrutineeTypeMissing", "MatchScrutineeTypeUnsupported", "MatchEnumDefinitionMissing", "MatchVariantNotMember"]) {
     assert.match(inventoryPartSource, new RegExp(`${errorName} %i32`), `Match enum membership typed error ${errorName} must remain declared`);
 }
-assert.match(anchorSource, /loop_stage0_matrix \(\) selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_matrix \(\)/, "proof-gate lifecycle must execute the Match matrix after Loop");
-assert.match(anchorSource, /match_stage0_matrix \(\) selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_stage0_matrix \(\)/, "proof-gate lifecycle must execute Match enum membership after structural Match matrix");
+assert.match(anchorSource, /loop_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_matrix/, "proof-gate lifecycle must execute the Match matrix after Loop");
+assert.match(anchorSource, /match_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_stage0_matrix/, "proof-gate lifecycle must execute Match enum membership after structural Match matrix");
 assert.match(matchStage0PartSource, /arm0_name %Option[\s\S]*if eq mode 32 Option::None Option::Some name_symbol/, "Match matrix must isolate absent bind source name");
 assert.match(matchStage0PartSource, /arm0_local %Option[\s\S]*if eq mode 33 Option::None Option::Some arm0_bind/, "Match matrix must isolate absent bind local");
 assert.match(matchStage0PartSource, /arm0_mode %Option[\s\S]*if eq mode 37 Option::None Option::Some/, "Match matrix must isolate absent bind mode");
@@ -655,13 +881,12 @@ for (const token of ["Option::None", "EqZero", "NeZero", "Positive", "NonPositiv
 for (const errorName of ["BranchPayloadMissing", "BranchPayloadUnexpected", "BranchPayloadIdentityMismatch", "BranchPayloadOrdinalMismatch", "BranchOutputMissing", "BranchConditionMissing", "BranchThenValueMissing", "BranchElseValueMissing", "ConditionFactRootInvalid", "ConditionFactNodeIdentityMismatch", "ConditionFactNodeOrdinalMismatch", "ConditionFactNodeOwnerMismatch", "ConditionFactEdgeRangeInvalid", "ConditionFactEdgeIdentityMismatch", "ConditionFactEdgeOrdinalMismatch", "ConditionFactEdgeParentMismatch", "ConditionFactEdgeChildMissing", "ConditionFactEdgeChildOwnerMismatch", "ConditionFactLeafHasChildren", "ConditionFactPreorderInvalid", "ConditionFactEdgeUnexpected", "ConditionFactPlaceMissing", "ConditionFactPlaceGraphMismatch", "ConditionFactRootBindingMissing", "ConditionFactRootBindingUnexpected", "ConditionFactRootBindingIdentityMismatch", "ConditionFactRootBindingOrdinalMismatch", "ConditionFactRootMissing", "ConditionFactUnexpected"]) {
     assert.ok(branchStage0PartSource.includes(errorName), `Branch stage0 matrix must typed-match ${errorName}`);
 }
-assert.match(anchorSource, /operation_topology_stage0_matrix \(\) selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_matrix \(\)/, "proof-gate lifecycle must execute Branch matrix with recursive topology matrix");
-assert.match(anchorSource, /branch_stage0_matrix \(\) selfhost_memo_call_backend_private_cache_resource_ir_branch_central_stage0 \(\)/, "proof-gate lifecycle must execute the nonempty Branch central fixture");
-assert.match(anchorSource, /branch_central_stage0 \(\) selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_matrix \(\)/, "proof-gate lifecycle must execute the Loop matrix after the shared Branch and Loop central fixture");
-assert.match(inventoryPartSource, /branch_central_stage0_case 0[\s\S]*branch_central_stage0_case 1[\s\S]*branch_central_stage0_case 2[\s\S]*branch_central_stage0_case 3/, "central fixture must execute positive, topology-negative, enum-owner-negative, and duplicate-definition cases");
+assert.match(anchorSource, /operation_topology_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_matrix/, "proof-gate lifecycle must execute Branch matrix with recursive topology matrix");
+assert.match(anchorSource, /branch_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_branch_central_stage0/, "proof-gate lifecycle must execute the nonempty Branch central fixture");
+assert.match(anchorSource, /branch_central_stage0 selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_matrix/, "proof-gate lifecycle must execute the Loop matrix after the shared Branch and Loop central fixture");
 assert.match(inventoryPartSource, /if eq mode 1 22 23[\s\S]*OperationTopologyRejected topology_error[\s\S]*ScopeParentInvalid scope_id: eq scope_id 6/, "central mismatch negative must remove exactly the Match operation and match the MatchArm scope taxonomy");
 assert.match(topologyPartSource, /operation_topology_branch_fixture_result[\s\S]*BranchThen[\s\S]*BranchElse/, "central fixture topology must carry recursive Branch scopes");
-assert.match(inventoryPartSource, /gt control_fixture 0[\s\S]*branch_stage0_payload_push_result[\s\S]*branch_stage0_bindings_fill_result[\s\S]*branch_stage0_nodes_fill_result/, "central fixture must pass nonempty Branch and fact owners to the shared authority path");
+assert.match(inventoryPartSource, /branch_stage0_payload_push_result table[\s\S]*branch_stage0_bindings_fill_result table[\s\S]*branch_stage0_nodes_fill_result table[\s\S]*gt control_fixture 0[\s\S]*Stage0Control::add_control/, "central fixture must pass nonempty Branch and fact owners to the shared authority path");
 assert.match(branchStage0PartSource, /if eq mode 19 add 21 idx 21/, "stage0 bindings must assign Branch and Loop global ordinals");
 assert.match(branchStage0PartSource, /if and eq mode 19 eq idx 1 22 21/, "stage0 nodes must include a Loop-owned fact after the Branch-owned fact");
 for (const partSource of [conditionFactPartSource, branchPayloadPartSource, branchStage0PartSource, loopPayloadPartSource, loopStage0PartSource, matchPayloadPartSource, matchVariantMembershipPartSource, matchStage0PartSource]) {
@@ -693,12 +918,13 @@ assert.match(topologyPartSource, /lt record\.first_operation_ordinal 0[^\n]*lt r
 assert.match(topologyPartSource, /flat_fixture_negative_case 21[^\n]*flat_fixture_negative_case 22/, "flat fixture negative and overflow modes must execute in the runtime matrix");
 assert.match(topologyPartSource, /positive_node_block[\s\S]*fixture 5[^\n]*idx 3 1 0/, "multi-block fixture must assign the second root node to block one");
 assert.match(topologyPartSource, /positive_function_result[\s\S]*BlockInventoryRecord key graph_id 1 8[^\n]*ReturnPayload::None 3/, "multi-block fixture must bind block one to root scope three");
-assert.match(topologyPartSource, /positive_matrix_loop[\s\S]*ge fixture 6/, "positive matrix must execute the two-block nested fixture");
+assertModeRange("operation_topology_stage0_matrix", "operation_topology_positive_case", 6, "positive matrix must execute the two-block nested fixture");
+assertModeRange("operation_topology_stage0_matrix", "operation_topology_stage0_case", 21, "recursive topology must cover every malformed input");
 assert.doesNotMatch(topLevelBlock(inventoryPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_validate_loop"), /next_operation_ordinal/, "block structure validation must not retain a meaningless flat operation accumulator");
-assert.equal(countOccurrences(topLevelBlock(inventoryPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_authority_result"), "resource_ir_operation_topology_free topology"), 1, "stage0 central wrapper must close its topology owner exactly once after borrowing it");
-assert.equal(countOccurrences(topLevelBlock(topologyPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_blocks_result"), "resource_ir_operation_topology_free topology"), 2, "inventory read failure and invalid flat ranges must each close the partial topology owner exactly once");
-assert.equal(countOccurrences(topLevelBlock(topologyPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_negative_case"), "resource_ir_function_inventory_free inventory"), 1, "flat negative fixture must close function inventory exactly once");
-assert.equal(countOccurrences(topLevelBlock(topologyPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_case"), "resource_ir_operation_topology_free topology"), 1, "nested and multi-block positive fixtures must close topology exactly once");
+assert.equal(countOccurrences(topLevelBlock(inventoryPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_authority_result"), "free topology"), 1, "stage0 central wrapper must close its topology owner exactly once after borrowing it");
+assert.equal(countOccurrences(topLevelBlock(topologyPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_blocks_result"), "free topology"), 2, "inventory read failure and invalid flat ranges must each close the partial topology owner exactly once");
+assert.equal(countOccurrences(topLevelBlock(topologyPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_negative_case"), "free inventory"), 1, "flat negative fixture must close function inventory exactly once");
+assert.equal(countOccurrences(topLevelBlock(topologyPartSource, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_case"), "free topology"), 1, "nested and multi-block positive fixtures must close topology exactly once");
 assert.doesNotMatch(
     indirectCallStage0PartSource,
     /^pub\s/m,
@@ -767,23 +993,19 @@ assert.doesNotMatch(
 assert.match(rustEffects, /pub enum RawMemoryOp \{\s*Alloc,\s*Dealloc,\s*Realloc,\s*Load,\s*Store,\s*LoadU8,\s*StoreU8,\s*BulkCopy,\s*BulkMove,\s*MemorySize,\s*MemoryGrow,\s*FillBytes,\s*Fill,\s*\}/, "Rust RawMemoryOp must retain all 13 operations");
 assert.match(rustResourceModel, /RawMemory \{\s*operation: RawMemoryOp,\s*output: Place,\s*args: Vec<Place>,\s*span: Span,\s*\}/, "Rust RawMemory payload shape must retain operation, output, args, and span");
 for (const symbol of [
-    "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryOperation", "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadInventory", "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryOperation", "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord",
     "RawMemoryPayloadTableAllocFailed", "RawMemoryPayloadPushFailed", "RawMemoryArgTableAllocFailed", "RawMemoryArgPushFailed", "RawMemoryPayloadMissing", "RawMemoryPayloadUnexpected", "RawMemoryPayloadIdentityMismatch", "RawMemoryPayloadOrdinalMismatch", "RawMemoryArgRangeInvalid", "RawMemoryArgMissing", "RawMemoryArgUnexpected", "RawMemoryArgOrdinalMismatch", "RawMemoryArgPlaceMissing", "RawMemoryArgPlaceGraphMismatch", "RawMemoryOutputPlaceMissing", "RawMemoryOutputPlaceGraphMismatch",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `RawMemory structural payload contract must contain ${symbol}`);
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_is_raw_memory"), /operation_kind_tag kind 12/, "RawMemory owner must select kind tag 12");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_inventory_new"), ["v::new", "Result::Ok records", "RawMemoryPayloadTableAllocFailed"], "RawMemory header allocation must preserve typed failure");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_inventory_push"), ["v::push", "Result::Err e", "field::get e \"error\"", "v::free v::vec_push_error_vec e", "RawMemoryPayloadPushFailed error"], "RawMemory header push failure must close recovered owner");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_arg_inventory_new"), ["v::new", "Result::Ok records", "RawMemoryArgTableAllocFailed"], "RawMemory arg allocation must preserve typed failure");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_arg_inventory_push"), ["v::push", "Result::Err e", "field::get e \"error\"", "v::free v::vec_push_error_vec e", "RawMemoryArgPushFailed error"], "RawMemory arg push failure must close recovered owner");
+
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_record_validate_result"), ["RawMemoryPayloadIdentityMismatch", "RawMemoryPayloadOrdinalMismatch", "RawMemoryArgRangeInvalid", "RawMemoryOutputPlaceMissing", "RawMemoryOutputPlaceGraphMismatch"], "RawMemory header must validate identity, range, and output deterministically");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_arg_range_validate_loop"), ["RawMemoryArgMissing", "RawMemoryArgUnexpected", "RawMemoryArgOrdinalMismatch", "RawMemoryArgPlaceMissing", "RawMemoryArgPlaceGraphMismatch"], "RawMemory dense args must retain exact rejection taxonomy");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_stage0_error_matches"), ["RawMemoryPayloadMissing", "RawMemoryPayloadUnexpected", "RawMemoryPayloadIdentityMismatch", "RawMemoryPayloadOrdinalMismatch", "RawMemoryArgRangeInvalid", "RawMemoryArgMissing", "RawMemoryArgUnexpected", "RawMemoryArgOrdinalMismatch", "RawMemoryArgPlaceMissing", "RawMemoryArgPlaceGraphMismatch", "RawMemoryOutputPlaceMissing", "RawMemoryOutputPlaceGraphMismatch"], "RawMemory runtime must exact-match every typed rejection");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_stage0"), Array.from({ length: 29 }, (_, index) => `raw_memory_payload_stage0_case ${index}`), "RawMemory runtime must transport all 13 operations, zero/multiple args, and every negative mode");
+assertModeRange("raw_memory_payload_stage0", "raw_memory_payload_stage0_case", 29, "RawMemory runtime must transport all 13 operations, zero/multiple args, and every negative mode");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_stage0_case"), ["let output_index %i32 if eq mode 27 9 0", "let arg_index %i32 if eq mode 25 9 0", "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord arg_operation arg_ordinal arg_place", "SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord 12 1 output"], "RawMemory positive matrix must accept duplicate arg Place endpoints");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_after_operation_kinds_result"), /collection_slot_lifecycle_payload_inventory_validate_loop[\s\S]*raw_memory_payload_inventory_validate_loop/, "scope must validate RawMemory after CollectionSlotLifecycle");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_raw_memory_payload_stage0/, "public runtime must execute RawMemory matrix");
 for (const caller of ["selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_authority_result", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_operation_owners_stage0_result"]) assert.match(topLevelBlock(source, "fn", caller), /collection_slot_lifecycle_payloads raw_memory_payloads raw_memory_args/, `${caller} must propagate RawMemory after CollectionSlotLifecycle`);
-for (const caller of ["selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_authority_result", "selfhost_memo_call_backend_private_cache_resource_ir_operation_span_scope_stage0_case"]) assertOrdered(topLevelBlock(source, "fn", caller), ["Result::Ok collection_slot_lifecycle_payloads", "Result::Ok raw_memory_payloads", "Result::Ok raw_memory_args", "&collection_slot_lifecycle_payloads &raw_memory_payloads &raw_memory_args", "resource_ir_raw_memory_arg_inventory_free raw_memory_args", "resource_ir_raw_memory_payload_inventory_free raw_memory_payloads", "resource_ir_collection_slot_lifecycle_payload_inventory_free collection_slot_lifecycle_payloads"], `${caller} must borrow and close RawMemory inside CollectionSlotLifecycle lifecycle`);
+for (const caller of ["selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_authority_result", "selfhost_memo_call_backend_private_cache_resource_ir_operation_span_scope_stage0_case"]) assertOrdered(topLevelBlock(source, "fn", caller), ["Result::Ok collection_slot_lifecycle_payloads", "Result::Ok raw_memory_payloads", "Result::Ok raw_memory_args", "&collection_slot_lifecycle_payloads &raw_memory_payloads &raw_memory_args", "free raw_memory_args", "free raw_memory_payloads", "free collection_slot_lifecycle_payloads"], `${caller} must borrow and close RawMemory inside CollectionSlotLifecycle lifecycle`);
 assert.ok(
     runner.includes('"nodesrc/test_selfhost_memo_call_backend_private_cache_proof_gate_contract.js"'),
     "private-cache proof gate source policy test must be registered in run_source_policy_regressions.js",
@@ -1468,9 +1690,9 @@ assertOrdered(
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_lowering_traversal_scope_record_validate_result"),
     [
-        "selfhost_memo_call_backend_private_cache_proof_key_eq record.key key",
+        "eq record.key key",
         "ActualTraversalBodyInputKeyMismatch key",
-        "selfhost_memo_call_backend_private_cache_resource_graph_id_eq record.graph_id graph_id",
+        "eq record.graph_id graph_id",
         "ActualTraversalBodyInputGraphMismatch record.graph_id.index",
         "record.operation_ordinal expected_ordinal",
         "ActualWalkerOperationOrdinalMismatch record.operation_ordinal",
@@ -1666,11 +1888,11 @@ assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_validate_place_loop"),
     [
         "ge ordinal projection_count",
-        "resource_ir_projection_inventory_get projections cursor",
-        "proof_key_eq record.key key",
-        "resource_graph_id_eq record.graph_id graph_id",
+        "get projections cursor",
+        "eq record.key key",
+        "eq record.graph_id graph_id",
         "ProjectionIdentityMismatch cursor",
-        "resource_place_id_eq record.place_id place_id",
+        "eq record.place_id place_id",
         "ProjectionPlaceMismatch cursor",
         "record.projection_ordinal ordinal",
         "ProjectionOrdinalMismatch record.projection_ordinal",
@@ -1683,14 +1905,14 @@ assertOrdered(
         "link_index 0",
         "link_index place_count",
         "ProjectionPlaceLinkMissing link_index",
-        "resource_ir_place_inventory_get places link_index",
+        "get places link_index",
     ],
     "each projection range must validate identity, owner, ordinal, payload, and recursive Place membership before advancing",
 );
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_validate_places_validated_loop"),
     [
-        "resource_ir_place_inventory_get places place_idx",
+        "get places place_idx",
         "place.projection_count 0",
         "ProjectionCountInvalid place.projection_count",
         "resource_ir_projection_inventory_validate_place_loop projections places symbols key graph_id place.place_id 0 place.projection_count cursor place_count",
@@ -1710,7 +1932,7 @@ assertOrdered(
     "projection scope must validate the complete canonical owner once before traversing any projection, including non-Enum inventories",
 );
 assert.doesNotMatch(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_enum_projection_symbol_scope_validate_result"), /canonical_symbol_table_contains_result/, "per-Enum membership must not rescan the complete canonical table");
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_enum_projection_symbol_scope_validate_result"), /field::get_ref symbols "records"[\s\S]*variant_stable_symbol_eq record.symbol symbol/, "private per-Enum membership must read only the validated table's identity record");
+assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_enum_projection_symbol_scope_validate_result"), /validate_symbol field::get_ref symbols "records" symbol[\s\S]*ProjectionCanonicalSymbolInvalid e/, "private per-Enum membership must read only the validated table's identity record");
 assert.doesNotMatch(inventoryPartSource, /^pub\s+(?:struct|fn)\s+SelfhostMemoCallBackendPrivateCacheResourceIrCanonical/m, "validated canonical scope authority must remain private to the merged inventory module");
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"),
@@ -1758,10 +1980,9 @@ assertOrdered(
         "SelfhostMemoCallBackendPrivateCacheResourceIrReturnPayload::Place return_place",
         "return_place.place_id.index 0",
         "TerminatorReturnPlaceInvalid return_place.place_id.index",
-        "resource_graph_id_eq return_place.graph_id record.graph_id",
-        "TerminatorReturnPlaceGraphMismatch return_place.graph_id.index",
-        "resource_ir_place_inventory_contains_loop places record.key return_place 0 place_count",
+        "validate_place return_place places record.key record.graph_id",
         "TerminatorReturnPlaceMissing return_place.place_id.index",
+        "TerminatorReturnPlaceGraphMismatch return_place.graph_id.index",
         "SelfhostMemoCallBackendPrivateCacheResourceIrTerminatorKind::Unreachable",
         "SelfhostMemoCallBackendPrivateCacheResourceIrReturnPayload::Place _return_place",
         "TerminatorPayloadUnexpected record.terminator_ordinal",
@@ -1775,8 +1996,8 @@ assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_validate_loop"),
     [
         "resource_ir_function_inventory_get inventory idx",
-        "proof_key_eq record.key key",
-        "resource_graph_id_eq record.graph_id graph_id",
+        "eq record.key key",
+        "eq record.graph_id graph_id",
         "record.block_ordinal idx",
         "record.block_id 0",
         "BlockIdInvalid record.block_id",
@@ -1814,7 +2035,7 @@ assertOrdered(
     "function inventory constructor must own the ordered type parameter vector and close it if block allocation fails",
 );
 assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free"),
+    ownedTableOperation(inventoryPartSource, "free", "FunctionInventory"),
     [
         'field::get inventory "type_params"',
         'field::get inventory "params"',
@@ -1826,7 +2047,7 @@ assertOrdered(
     "function inventory free must close both ordered type parameters and block records",
 );
 assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_push_type_param"),
+    ownedTableOperation(inventoryPartSource, "push", "FunctionInventory", "SelfhostTypeId"),
     [
         'field::get inventory "type_params"',
         'field::get inventory "params"',
@@ -1841,7 +2062,7 @@ assertOrdered(
     "type parameter push must preserve header/block ownership and close every consumed owner on failure",
 );
 assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_push"),
+    ownedTableOperation(inventoryPartSource, "push", "FunctionInventory", "SelfhostMemoCallBackendPrivateCacheResourceIrBlockInventoryRecord"),
     [
         'field::get inventory "entry_block_id"',
         'field::get inventory "type_params"',
@@ -1881,7 +2102,7 @@ assertOrdered(
     "function type parameters must be traversed in owner order and exist in the borrowed type arena",
 );
 assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_push_parameter"),
+    ownedTableOperation(inventoryPartSource, "push", "FunctionInventory", "SelfhostMemoCallBackendPrivateCacheResourceFunctionParameterRecord"),
     [
         'field::get inventory "type_params"',
         'field::get inventory "params"',
@@ -1901,7 +2122,7 @@ assertOrdered(
     [
         "previous.local_identity parameter.local_identity",
         "FunctionParameterIdentityDuplicate end",
-        "resource_place_id_eq previous.place_id parameter.place_id",
+        "eq previous.place_id parameter.place_id",
         "FunctionParameterPlaceDuplicate end",
     ],
     "parameter identity and Place ownership must be unique under distinct typed errors",
@@ -1917,11 +2138,11 @@ assertOrdered(
         "FunctionParameterTypeInvalid ordinal",
         "selfhost_type_arena_get_record types parameter.ty",
         "FunctionParameterTypeMissing ordinal",
-        "resource_ir_place_inventory_get places parameter.place_id.index",
+        "get places parameter.place_id.index",
         "FunctionParameterPlaceMissing ordinal",
         "SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Local stable_symbol_identity",
         "FunctionParameterPlaceIdentityMismatch SelfhostMemoCallBackendPrivateCacheResourceFunctionParameterIdentityMismatch ordinal stable_symbol_identity parameter.local_identity",
-        "selfhost_type_id_eq place.ty parameter.ty",
+        "eq place.ty parameter.ty",
         "FunctionParameterPlaceTypeMismatch ordinal",
         "place.projection_count 0",
         "FunctionParameterPlaceProjected ordinal",
@@ -1934,15 +2155,15 @@ assertOrdered(
     [
         "source_span_new_unchecked 7 11 19",
         "resource_ir_function_inventory_new",
-        "resource_ir_function_inventory_push_type_param",
-        "resource_ir_function_inventory_push_parameter",
-        "resource_ir_function_inventory_push inventory2 block_record",
+        "push inventory0 selfhost_type_id_new 0",
+        "push inventory1 parameter",
+        "push inventory2 block_record",
         'field::get_ref &inventory3 "span"',
         "stored.mutable",
         "stored_span.file_id expected_span.file_id",
         "stored_span.start expected_span.start",
         "stored_span.end expected_span.end",
-        "resource_ir_function_inventory_free inventory3",
+        "free inventory3",
     ],
     "function span must survive every owner transition without sending the nonempty type-parameter fixture through scope validation",
 );
@@ -1962,22 +2183,22 @@ assertOrdered(
         "FunctionResultTypeInvalid selfhost_type_id_index result_ty",
         "selfhost_type_arena_get_record types result_ty",
         "FunctionResultTypeMissing selfhost_type_id_index result_ty",
-        "selfhost_effect_kind_eq key.source_effect SelfhostEffectKind::Pure",
+        "eq key.source_effect SelfhostEffectKind::Pure",
         "ProofKeyEffectUnsupported key.source_effect",
         "SelfhostMemoCallBackendPrivateCacheResourceFunctionSurfaceEffect::Impure",
         "FunctionEffectMismatch SelfhostMemoCallBackendPrivateCacheResourceFunctionSurfaceEffectMismatch effect SelfhostMemoCallBackendPrivateCacheResourceFunctionSurfaceEffect::Pure",
-        "resource_ir_place_inventory_len places",
+        "len places",
         "resource_ir_place_inventory_validate_loop places types key graph_id 0 place_count",
         "resource_ir_function_inventory_parameter_len inventory",
         "resource_ir_function_inventory_validate_parameters_loop inventory places types 0 parameter_count",
         "resource_ir_projection_inventory_validate_places_loop projections places symbols key graph_id 0 place_count 0",
-        "resource_ir_projection_inventory_len projections",
+        "len projections",
         "ProjectionCountMismatch actual_projection_count",
         "resource_ir_inventory_validate_loop inventory places key graph_id 0 block_count",
         "resource_ir_operation_topology_node_len topology",
-        "resource_ir_operation_span_inventory_len operation_spans",
+        "len operation_spans",
         "OperationSpanTableMismatch actual_operation_span_count",
-        "resource_ir_operation_kind_inventory_len operation_kinds",
+        "len operation_kinds",
         "OperationKindTableMismatch actual_operation_kind_count",
         "resource_ir_operation_span_inventory_validate_loop operation_spans key graph_id 0 actual_operation_span_count",
         "resource_ir_operation_kind_inventory_validate_loop operation_kinds key graph_id 0 actual_operation_kind_count",
@@ -1993,7 +2214,7 @@ for (const token of [
     "source_name_identity %i32",
     "mutable %bool",
     "SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalInitializer",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadInventory",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadRecord",
     "DeclareLocalPayloadMissing",
     "DeclareLocalPayloadUnexpected",
     "DeclareLocalPlaceNotBareLocal",
@@ -2007,7 +2228,7 @@ assertOrdered(
         "DeclareLocalPayloadIdentityMismatch",
         "DeclareLocalPayloadOrdinalMismatch",
         "DeclareLocalSourceNameIdentityInvalid",
-        "resource_ir_place_inventory_get places record.place.index",
+        "get places record.place.index",
         "place.projection_count 0",
         "ResourceIrPlaceRoot::Local identity",
         "identity record.source_name_identity",
@@ -2020,10 +2241,10 @@ assertOrdered(
     [
         "resource_ir_expr_payload_inventory_validate_loop",
         "Result::Ok _expr_payloads_valid",
-        "resource_ir_declare_local_payload_inventory_len declare_local_payloads",
+        "len declare_local_payloads",
         "resource_ir_declare_local_payload_inventory_validate_loop",
         "Result::Ok _declare_local_payloads_valid",
-        "resource_ir_read_payload_inventory_len read_payloads",
+        "len read_payloads",
         "resource_ir_read_payload_inventory_validate_loop",
         "Result::Ok _read_payloads_valid",
         "ResourceIrInventoryValidated",
@@ -2037,8 +2258,8 @@ assert.doesNotMatch(
 );
 assert.match(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_declare_local_initializer_validate_result"),
-    /handle\.graph_id graph_id[\s\S]*DeclareLocalInitializerGraphMismatch[\s\S]*resource_ir_place_inventory_contains_loop/,
-    "initializer graph identity must be rejected before Place membership",
+    /validate_place handle places key graph_id[\s\S]*DeclareLocalInitializerMissing ordinal[\s\S]*DeclareLocalInitializerGraphMismatch ordinal/,
+    "initializer validation must distinguish missing and foreign Place handles",
 );
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_declare_local_payload_stage0"),
@@ -2074,8 +2295,8 @@ assert.match(
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_declare_local_payload_inventory_validate_loop"),
     [
-        "operation_kind_inventory_get kinds operation_idx",
-        "resource_ir_operation_kind_is_declare_local kind_record.kind",
+        "get kinds operation_idx",
+        "eq kind_record.kind SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::DeclareLocal",
         "DeclareLocalPayloadMissing operation_idx",
         "declare_local_payload_record_validate_result",
         "DeclareLocalPayloadUnexpected operation_idx",
@@ -2098,19 +2319,19 @@ assertOrdered(
         'resource_ir_canonical_symbol_table_intern symbols0 "Variant"',
         "resource_ir_inventory_scope_with_empty_call_owners_result key graph_id inventory places projections &symbols types operations &topology &operation_spans &operation_kinds &expr_payloads &declare_local_payloads &read_payloads &assign_payloads",
         "resource_ir_canonical_symbol_table_free symbols",
-        "resource_ir_assign_payload_inventory_free assign_payloads",
-        "resource_ir_read_payload_inventory_free read_payloads",
-        "resource_ir_declare_local_payload_inventory_free declare_local_payloads",
-        "resource_ir_expr_payload_inventory_free expr_payloads",
-        "resource_ir_operation_kind_inventory_free operation_kinds",
-        "resource_ir_operation_span_inventory_free operation_spans",
+        "free assign_payloads",
+        "free read_payloads",
+        "free declare_local_payloads",
+        "free expr_payloads",
+        "free operation_kinds",
+        "free operation_spans",
         "result",
     ],
     "stage0 scope fixture must construct, borrow, pass, and close the DeclareLocal owner with the other operation owners",
 );
 assert.match(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_operation_owners_stage0_result"),
-    /resource_ir_canonical_symbol_table_new[\s\S]*resource_ir_canonical_symbol_table_intern symbols0 "FunctionValue"[\s\S]*resource_ir_inventory_scope_with_empty_call_owners_result key graph_id inventory places &projections &symbols &types2 operations topology operation_spans operation_kinds expr_payloads declare_local_payloads read_payloads assign_payloads borrow_payloads move_payloads drop_payloads end_scope_payloads end_scope_locals &function_value_payloads &function_value_args &call_effect_payloads collection_storage_relocate_payloads[\s\S]*resource_ir_call_effect_payload_inventory_free call_effect_payloads[\s\S]*resource_ir_function_value_type_arg_inventory_free function_value_args[\s\S]*resource_ir_function_value_payload_inventory_free function_value_payloads[\s\S]*resource_ir_canonical_symbol_table_free symbols/,
+    /resource_ir_canonical_symbol_table_new[\s\S]*resource_ir_canonical_symbol_table_intern symbols0 "FunctionValue"[\s\S]*resource_ir_inventory_scope_with_empty_call_owners_result key graph_id inventory places &projections &symbols &types2 operations topology operation_spans operation_kinds expr_payloads declare_local_payloads read_payloads assign_payloads borrow_payloads move_payloads drop_payloads end_scope_payloads end_scope_locals &function_value_payloads &function_value_args &call_effect_payloads collection_storage_relocate_payloads[\s\S]*free call_effect_payloads[\s\S]*free function_value_args[\s\S]*free function_value_payloads[\s\S]*resource_ir_canonical_symbol_table_free symbols/,
     "the explicit-owner stage0 caller must pass its borrowed sparse payload owners to scope authority",
 );
 
@@ -2118,7 +2339,7 @@ for (const token of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord",
     "source %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace",
     "output %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadInventory",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord",
     "ReadPayloadMissing",
     "ReadPayloadUnexpected",
     "ReadPayloadIdentityMismatch",
@@ -2130,19 +2351,15 @@ for (const token of [
 ]) assert.match(inventoryPartSource, new RegExp(token), `Read payload contract must retain ${token}`);
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_read_payload_record_validate_result"),
-    ["ReadPayloadIdentityMismatch", "ReadPayloadOrdinalMismatch", "read_place_validate_result record.source", "read_place_validate_result record.output"],
+    ["ReadPayloadIdentityMismatch", "ReadPayloadOrdinalMismatch", "validate_place record.source", "ReadSourceMissing ordinal", "ReadSourceGraphMismatch ordinal", "validate_place record.output", "ReadOutputMissing ordinal", "ReadOutputGraphMismatch ordinal"],
     "Read must validate payload identity and ordinal before both graph-bound Place handles",
 );
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_read_payload_inventory_validate_loop"),
-    ["operation_kind_inventory_get kinds operation_idx", "resource_ir_operation_kind_is_read operation.kind", "ReadPayloadMissing operation_idx", "read_payload_record_validate_result", "ReadPayloadUnexpected operation_idx"],
+    ["get kinds operation_idx", "eq operation.kind SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Read", "ReadPayloadMissing operation_idx", "read_payload_record_validate_result", "ReadPayloadUnexpected operation_idx"],
     "Read sparse payloads must be joined to operation kinds with a fail-closed merge cursor",
 );
-assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_read_payload_stage0"),
-    ["stage0_case 0", "stage0_case 1", "stage0_case 2", "stage0_case 3", "stage0_case 4", "stage0_case 5", "stage0_case 6", "stage0_case 7", "stage0_case 8", "stage0_case 9"],
-    "Read runtime matrix must cover positive, sparse join, identity, ordinal, and both Place boundaries",
-);
+assertModeRange("read_payload_stage0", "read_payload_stage0_case", 10, "Read runtime matrix must cover positive, sparse join, identity, ordinal, and both Place boundaries");
 assert.match(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"),
     /resource_ir_read_payload_stage0/,
@@ -2152,7 +2369,7 @@ for (const token of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord",
     "target %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace",
     "value %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadInventory",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord",
     "AssignPayloadMissing",
     "AssignPayloadUnexpected",
     "AssignPayloadIdentityMismatch",
@@ -2164,19 +2381,15 @@ for (const token of [
 ]) assert.match(inventoryPartSource, new RegExp(token), `Assign payload contract must retain ${token}`);
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_assign_payload_record_validate_result"),
-    ["AssignPayloadIdentityMismatch", "AssignPayloadOrdinalMismatch", "assign_place_validate_result record.target", "assign_place_validate_result record.value"],
+    ["AssignPayloadIdentityMismatch", "AssignPayloadOrdinalMismatch", "validate_place record.target", "AssignTargetMissing ordinal", "AssignTargetGraphMismatch ordinal", "validate_place record.value", "AssignValueMissing ordinal", "AssignValueGraphMismatch ordinal"],
     "Assign must validate payload identity and ordinal before both graph-bound Place handles",
 );
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_assign_payload_inventory_validate_loop"),
-    ["operation_kind_inventory_get kinds operation_idx", "resource_ir_operation_kind_is_assign operation.kind", "AssignPayloadMissing operation_idx", "assign_payload_record_validate_result", "AssignPayloadUnexpected operation_idx"],
+    ["get kinds operation_idx", "eq operation.kind SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Assign", "AssignPayloadMissing operation_idx", "assign_payload_record_validate_result", "AssignPayloadUnexpected operation_idx"],
     "Assign sparse payloads must be joined to operation kinds with a fail-closed merge cursor",
 );
-assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_assign_payload_stage0"),
-    ["stage0_case 0", "stage0_case 1", "stage0_case 2", "stage0_case 3", "stage0_case 4", "stage0_case 5", "stage0_case 6", "stage0_case 7", "stage0_case 8", "stage0_case 9"],
-    "Assign runtime matrix must cover positive, sparse join, identity, ordinal, and both Place boundaries",
-);
+assertModeRange("assign_payload_stage0", "assign_payload_stage0_case", 10, "Assign runtime matrix must cover positive, sparse join, identity, ordinal, and both Place boundaries");
 assert.match(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"),
     /resource_ir_assign_payload_stage0/,
@@ -2184,107 +2397,89 @@ assert.match(
 );
 for (const token of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord", "kind %SelfhostMemoCallBackendPrivateCacheResourceIrBorrowKind", "synthetic %bool",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadInventory", "BorrowPayloadMissing", "BorrowPayloadUnexpected",
+    "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord", "BorrowPayloadMissing", "BorrowPayloadUnexpected",
     "BorrowPayloadIdentityMismatch", "BorrowPayloadOrdinalMismatch", "BorrowSourceMissing", "BorrowSourceGraphMismatch", "BorrowOutputMissing", "BorrowOutputGraphMismatch",
 ]) assert.match(inventoryPartSource, new RegExp(token), `Borrow payload contract must retain ${token}`);
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_borrow_payload_record_validate_result"),
-    ["BorrowPayloadIdentityMismatch", "BorrowPayloadOrdinalMismatch", "borrow_place_validate_result record.source", "borrow_place_validate_result record.output"],
+    ["BorrowPayloadIdentityMismatch", "BorrowPayloadOrdinalMismatch", "validate_place record.source", "BorrowSourceMissing ordinal", "BorrowSourceGraphMismatch ordinal", "validate_place record.output", "BorrowOutputMissing ordinal", "BorrowOutputGraphMismatch ordinal"],
     "Borrow must validate identity and ordinal before both graph-bound Place handles",
 );
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_borrow_payload_inventory_validate_loop"),
-    ["operation_kind_inventory_get kinds operation_idx", "resource_ir_operation_kind_is_borrow operation.kind", "BorrowPayloadMissing operation_idx", "borrow_payload_record_validate_result", "BorrowPayloadUnexpected operation_idx"],
+    ["get kinds operation_idx", "eq operation.kind SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Borrow", "BorrowPayloadMissing operation_idx", "borrow_payload_record_validate_result", "BorrowPayloadUnexpected operation_idx"],
     "Borrow sparse payloads must use a fail-closed merge cursor",
 );
-assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_borrow_payload_stage0"),
-    ["stage0_case 0", "stage0_case 1", "stage0_case 2", "stage0_case 3", "stage0_case 4", "stage0_case 5", "stage0_case 6", "stage0_case 7", "stage0_case 8", "stage0_case 9", "stage0_case 10", "stage0_case 11", "stage0_case 12", "stage0_case 13"],
-    "Borrow runtime matrix must cover failures and all kind/synthetic combinations",
-);
+assertModeRange("borrow_payload_stage0", "borrow_payload_stage0_case", 14, "Borrow runtime matrix must cover failures and all kind/synthetic combinations");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_borrow_payload_stage0/, "public runtime must execute Borrow matrix");
 for (const token of [
-    "SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord",
     "MovePayloadMissing", "MovePayloadUnexpected", "MovePayloadIdentityMismatch", "MovePayloadOrdinalMismatch",
     "MoveSourceMissing", "MoveSourceGraphMismatch", "MoveOutputMissing", "MoveOutputGraphMismatch",
 ]) assert.match(inventoryPartSource, new RegExp(token), `Move payload contract must retain ${token}`);
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_move_payload_record_validate_result"),
-    ["MovePayloadIdentityMismatch", "MovePayloadOrdinalMismatch", "move_place_validate_result record.source", "move_place_validate_result record.output"],
+    ["MovePayloadIdentityMismatch", "MovePayloadOrdinalMismatch", "validate_place record.source", "MoveSourceMissing ordinal", "MoveSourceGraphMismatch ordinal", "validate_place record.output", "MoveOutputMissing ordinal", "MoveOutputGraphMismatch ordinal"],
     "Move must validate identity and ordinal before both graph-bound Place handles",
 );
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_move_payload_inventory_validate_loop"),
-    ["operation_kind_inventory_get kinds operation_idx", "resource_ir_operation_kind_is_move operation.kind", "MovePayloadMissing operation_idx", "move_payload_record_validate_result", "MovePayloadUnexpected operation_idx"],
+    ["get kinds operation_idx", "eq operation.kind SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Move", "MovePayloadMissing operation_idx", "move_payload_record_validate_result", "MovePayloadUnexpected operation_idx"],
     "Move sparse payloads must use a fail-closed merge cursor",
 );
-assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_move_payload_stage0"),
-    ["stage0_case 0", "stage0_case 1", "stage0_case 2", "stage0_case 3", "stage0_case 4", "stage0_case 5", "stage0_case 6", "stage0_case 7", "stage0_case 8", "stage0_case 9"],
-    "Move runtime matrix must cover positive, sparse join, identity, ordinal, and both Place boundaries",
-);
+assertModeRange("move_payload_stage0", "move_payload_stage0_case", 10, "Move runtime matrix must cover positive, sparse join, identity, ordinal, and both Place boundaries");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_move_payload_stage0/, "public runtime must execute Move matrix");
 for (const token of [
-    "SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord",
     "DropPayloadMissing", "DropPayloadUnexpected", "DropPayloadIdentityMismatch", "DropPayloadOrdinalMismatch",
     "DropPlaceMissing", "DropPlaceGraphMismatch",
 ]) assert.match(inventoryPartSource, new RegExp(token), `Drop payload contract must retain ${token}`);
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_drop_payload_record_validate_result"),
-    ["DropPayloadIdentityMismatch", "DropPayloadOrdinalMismatch", "DropPlaceGraphMismatch", "place_inventory_contains_loop", "DropPlaceMissing"],
+    ["DropPayloadIdentityMismatch", "DropPayloadOrdinalMismatch", "validate_place record.place places key graph_id", "DropPlaceMissing ordinal", "DropPlaceGraphMismatch ordinal"],
     "Drop must validate identity and ordinal before its graph-bound Place handle",
 );
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_drop_payload_inventory_validate_loop"),
-    ["operation_kind_inventory_get kinds operation_idx", "resource_ir_operation_kind_is_drop operation.kind", "DropPayloadMissing operation_idx", "drop_payload_record_validate_result", "DropPayloadUnexpected operation_idx"],
+    ["get kinds operation_idx", "eq operation.kind SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Drop", "DropPayloadMissing operation_idx", "drop_payload_record_validate_result", "DropPayloadUnexpected operation_idx"],
     "Drop sparse payloads must use a fail-closed merge cursor",
 );
-assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_drop_payload_stage0"),
-    ["stage0_case 0", "stage0_case 1", "stage0_case 2", "stage0_case 3", "stage0_case 4", "stage0_case 5", "stage0_case 6", "stage0_case 7"],
-    "Drop runtime matrix must cover positive, sparse join, identity, ordinal, and Place boundaries",
-);
+assertModeRange("drop_payload_stage0", "drop_payload_stage0_case", 8, "Drop runtime matrix must cover positive, sparse join, identity, ordinal, and Place boundaries");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_drop_payload_stage0/, "public runtime must execute Drop matrix");
 
 for (const symbol of [
-    "SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadInventory",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord",
     "EndScopePayloadMissing", "EndScopePayloadUnexpected", "EndScopePayloadIdentityMismatch", "EndScopePayloadOrdinalMismatch",
     "EndScopeLocalRangeInvalid", "EndScopeLocalMissing", "EndScopeLocalUnexpected", "EndScopeLocalOrdinalMismatch",
     "EndScopeLocalPlaceMissing", "EndScopeLocalPlaceGraphMismatch", "EndScopeResultPlaceMissing", "EndScopeResultPlaceGraphMismatch",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `EndScope structural payload contract must contain ${symbol}`);
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_record_validate_result"), ["EndScopePayloadIdentityMismatch", "EndScopePayloadOrdinalMismatch", "EndScopeLocalRangeInvalid", "EndScopeResultPlaceMissing", "EndScopeResultPlaceGraphMismatch"], "EndScope header must reject identity/range/result failures in deterministic order");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_inventory_validate_loop"), ["resource_ir_operation_kind_is_end_scope", "EndScopePayloadMissing", "end_scope_local_range_validate_loop", "EndScopePayloadUnexpected"], "EndScope sparse header and dense local endpoint owners must merge against operation kinds");
+assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_inventory_validate_loop"), ["eq operation.kind SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::EndScope", "EndScopePayloadMissing", "end_scope_local_range_validate_loop", "EndScopePayloadUnexpected"], "EndScope sparse header and dense local endpoint owners must merge against operation kinds");
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_stage0_error_matches"),
     ["EndScopePayloadMissing", "EndScopePayloadUnexpected", "EndScopePayloadIdentityMismatch", "EndScopePayloadOrdinalMismatch", "EndScopeLocalRangeInvalid", "EndScopeLocalMissing", "EndScopeLocalUnexpected", "EndScopeLocalOrdinalMismatch", "EndScopeLocalPlaceMissing", "EndScopeLocalPlaceGraphMismatch", "EndScopeResultPlaceMissing", "EndScopeResultPlaceGraphMismatch"],
     "EndScope runtime errors must retain exact typed variants and ordinals",
 );
-assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_stage0"),
-    Array.from({ length: 20 }, (_, mode) => `stage0_case ${mode}`),
-    "EndScope runtime matrix must cover three positives and every sparse header, dense endpoint, range, identity, ordinal, and Place rejection",
-);
+assertModeRange("end_scope_payload_stage0", "end_scope_payload_stage0_case", 20, "EndScope runtime matrix must cover three positives and every sparse header, dense endpoint, range, identity, ordinal, and Place rejection");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_end_scope_local_inventory_stage0_case_result"), /if eq mode 2 0 1/, "EndScope positive matrix must accept duplicate local Place endpoints without inventing distinctness");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_end_scope_payload_stage0/, "public runtime must execute EndScope matrix");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_after_operation_kinds_result"), /drop_payload_inventory_validate_loop[\s\S]*end_scope_payload_inventory_validate_loop/, "scope must validate EndScope after Drop");
 for (const symbol of [
-    "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord",
     "CollectionStorageRelocatePayloadMissing", "CollectionStorageRelocatePayloadUnexpected", "CollectionStorageRelocatePayloadIdentityMismatch", "CollectionStorageRelocatePayloadOrdinalMismatch",
     "CollectionStorageRelocateOldStorageMissing", "CollectionStorageRelocateOldStorageGraphMismatch", "CollectionStorageRelocateNewStorageMissing", "CollectionStorageRelocateNewStorageGraphMismatch",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `CollectionStorageRelocate payload contract must contain ${symbol}`);
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_is_collection_storage_relocate"), /operation_kind_tag kind 17/, "CollectionStorageRelocate owner must select kind tag 17");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_storage_relocate_payload_record_validate_result"), ["CollectionStorageRelocatePayloadIdentityMismatch", "CollectionStorageRelocatePayloadOrdinalMismatch", "record.old_storage", "record.new_storage"], "CollectionStorageRelocate payload must validate identity and both endpoints deterministically");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_storage_relocate_payload_stage0_case"), /not eq stored.old_storage.place_id.index stored.new_storage.place_id.index/, "positive CollectionStorageRelocate fixture must retain distinct storage endpoints");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_after_operation_kinds_result"), /end_scope_payload_inventory_validate_loop[\s\S]*collection_storage_relocate_payload_inventory_validate_loop/, "scope must validate CollectionStorageRelocate after EndScope");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_collection_storage_relocate_payload_stage0/, "public runtime must execute CollectionStorageRelocate matrix");
 for (const symbol of [
-    "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord",
     "CollectionSlotDropTraversalPayloadMissing", "CollectionSlotDropTraversalPayloadUnexpected", "CollectionSlotDropTraversalPayloadIdentityMismatch", "CollectionSlotDropTraversalPayloadOrdinalMismatch",
     "CollectionSlotDropTraversalStorageMissing", "CollectionSlotDropTraversalStorageGraphMismatch", "CollectionSlotDropTraversalInitializedCountMissing", "CollectionSlotDropTraversalInitializedCountGraphMismatch",
     "CollectionSlotDropTraversalExpectedTypeInvalid", "CollectionSlotDropTraversalExpectedTypeMissing",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `CollectionSlotDropTraversal payload contract must contain ${symbol}`);
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_is_collection_slot_drop_traversal"), /operation_kind_tag kind 18/, "CollectionSlotDropTraversal owner must select kind tag 18");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_traversal_payload_record_validate_result"), ["CollectionSlotDropTraversalPayloadIdentityMismatch", "CollectionSlotDropTraversalPayloadOrdinalMismatch", "record.storage", "record.initialized_count", "record.expected_ty"], "CollectionSlotDropTraversal payload must validate identity, both endpoints, and expected type deterministically");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_traversal_payload_stage0_with_types"), /not eq stored.storage.place_id.index stored.initialized_count.place_id.index/, "positive CollectionSlotDropTraversal fixture must retain distinct endpoints");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_after_operation_kinds_result"), /collection_storage_relocate_payload_inventory_validate_loop[\s\S]*collection_slot_drop_traversal_payload_inventory_validate_loop/, "scope must validate CollectionSlotDropTraversal after CollectionStorageRelocate");
@@ -2294,24 +2489,19 @@ assertOrdered(
     ["CollectionSlotDropTraversalPayloadMissing", "CollectionSlotDropTraversalPayloadUnexpected", "CollectionSlotDropTraversalPayloadIdentityMismatch", "CollectionSlotDropTraversalPayloadOrdinalMismatch", "CollectionSlotDropTraversalStorageMissing", "CollectionSlotDropTraversalStorageGraphMismatch", "CollectionSlotDropTraversalInitializedCountMissing", "CollectionSlotDropTraversalInitializedCountGraphMismatch", "CollectionSlotDropTraversalExpectedTypeInvalid", "CollectionSlotDropTraversalExpectedTypeMissing"],
     "CollectionSlotDropTraversal runtime must exact-match every typed rejection in diagnostic order",
 );
-assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_traversal_payload_stage0"),
-    Array.from({ length: 12 }, (_, mode) => `collection_slot_drop_traversal_payload_stage0_case ${mode}`),
-    "CollectionSlotDropTraversal public matrix must execute the positive case and all eleven negative modes",
-);
+assertModeRange("collection_slot_drop_traversal_payload_stage0", "collection_slot_drop_traversal_payload_stage0_case", 12, "CollectionSlotDropTraversal public matrix must execute the positive case and all eleven negative modes");
 assert.match(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_traversal_payload_record_validate_result"),
     /selfhost_type_arena_get_record types record\.expected_ty/,
     "CollectionSlotDropTraversal expected type must belong to the borrowed TypeArena",
 );
 for (const symbol of [
-    "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord",
     "CollectionSlotTransformRangePayloadMissing", "CollectionSlotTransformRangePayloadUnexpected", "CollectionSlotTransformRangePayloadIdentityMismatch", "CollectionSlotTransformRangePayloadOrdinalMismatch",
     "CollectionSlotTransformRangeSourceStorageMissing", "CollectionSlotTransformRangeSourceStorageGraphMismatch", "CollectionSlotTransformRangeSourceInitializedCountMissing", "CollectionSlotTransformRangeSourceInitializedCountGraphMismatch",
     "CollectionSlotTransformRangeOutputStorageMissing", "CollectionSlotTransformRangeOutputStorageGraphMismatch", "CollectionSlotTransformRangeOutputInitializedCountMissing", "CollectionSlotTransformRangeOutputInitializedCountGraphMismatch",
     "CollectionSlotTransformRangeExpectedTypeInvalid", "CollectionSlotTransformRangeExpectedTypeMissing",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `CollectionSlotTransformRange payload contract must contain ${symbol}`);
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_is_collection_slot_transform_range"), /operation_kind_tag kind 19/, "CollectionSlotTransformRange owner must select kind tag 19");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transform_range_payload_record_validate_result"), ["CollectionSlotTransformRangePayloadIdentityMismatch", "CollectionSlotTransformRangePayloadOrdinalMismatch", "record.source_storage", "record.source_initialized_count", "record.output_storage", "record.output_initialized_count", "record.expected_ty"], "CollectionSlotTransformRange payload must validate identity, all four endpoints, and expected type deterministically");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transform_range_payload_stage0_with_types"), /stored\.source_storage[\s\S]*stored\.source_initialized_count[\s\S]*stored\.output_storage[\s\S]*stored\.output_initialized_count/, "positive CollectionSlotTransformRange fixture must retain four distinct endpoints");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_after_operation_kinds_result"), /collection_slot_drop_traversal_payload_inventory_validate_loop[\s\S]*collection_slot_transform_range_payload_inventory_validate_loop/, "scope must validate CollectionSlotTransformRange after CollectionSlotDropTraversal");
@@ -2321,15 +2511,14 @@ assertOrdered(
     ["CollectionSlotTransformRangePayloadMissing", "CollectionSlotTransformRangePayloadUnexpected", "CollectionSlotTransformRangePayloadIdentityMismatch", "CollectionSlotTransformRangePayloadOrdinalMismatch", "CollectionSlotTransformRangeSourceStorageMissing", "CollectionSlotTransformRangeSourceStorageGraphMismatch", "CollectionSlotTransformRangeSourceInitializedCountMissing", "CollectionSlotTransformRangeSourceInitializedCountGraphMismatch", "CollectionSlotTransformRangeOutputStorageMissing", "CollectionSlotTransformRangeOutputStorageGraphMismatch", "CollectionSlotTransformRangeOutputInitializedCountMissing", "CollectionSlotTransformRangeOutputInitializedCountGraphMismatch", "CollectionSlotTransformRangeExpectedTypeInvalid", "CollectionSlotTransformRangeExpectedTypeMissing"],
     "CollectionSlotTransformRange runtime must exact-match every typed rejection in diagnostic order",
 );
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transform_range_payload_stage0"), Array.from({ length: 16 }, (_, mode) => `collection_slot_transform_range_payload_stage0_case ${mode}`), "CollectionSlotTransformRange public matrix must execute the positive case and all fifteen negative modes");
+assertModeRange("collection_slot_transform_range_payload_stage0", "collection_slot_transform_range_payload_stage0_case", 16, "CollectionSlotTransformRange public matrix must execute the positive case and all fifteen negative modes");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transform_range_payload_record_validate_result"), /selfhost_type_arena_get_record types record\.expected_ty/, "CollectionSlotTransformRange expected type must belong to the borrowed TypeArena");
 for (const symbol of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasKind", "Transparent", "InternalHelper", "OwnerTokenConstruct",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord",
     "RawAddressAliasPayloadMissing", "RawAddressAliasPayloadUnexpected", "RawAddressAliasPayloadIdentityMismatch", "RawAddressAliasPayloadOrdinalMismatch",
     "RawAddressAliasSourceMissing", "RawAddressAliasSourceGraphMismatch", "RawAddressAliasTargetMissing", "RawAddressAliasTargetGraphMismatch",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `RawAddressAlias payload contract must contain ${symbol}`);
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_is_raw_address_alias"), /operation_kind_tag kind 13/, "RawAddressAlias owner must select kind tag 13");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_alias_payload_record_validate_result"), ["RawAddressAliasPayloadIdentityMismatch", "RawAddressAliasPayloadOrdinalMismatch", "record.source", "record.target"], "RawAddressAlias payload must validate identity and both endpoints deterministically");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_alias_payload_stage0_error_matches"), ["RawAddressAliasPayloadMissing", "RawAddressAliasPayloadUnexpected", "RawAddressAliasPayloadIdentityMismatch", "RawAddressAliasPayloadOrdinalMismatch", "RawAddressAliasSourceMissing", "RawAddressAliasSourceGraphMismatch", "RawAddressAliasTargetMissing", "RawAddressAliasTargetGraphMismatch"], "RawAddressAlias runtime must exact-match every typed rejection in diagnostic order");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_alias_payload_stage0"), ["Transparent", "raw_address_alias_payload_stage0_case 0 transparent", "InternalHelper", "OwnerTokenConstruct", ...Array.from({ length: 9 }, (_, index) => `raw_address_alias_payload_stage0_case ${index + 1}`)], "RawAddressAlias runtime must transport all three kinds and execute all exact modes");
@@ -2337,17 +2526,15 @@ assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cac
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_raw_address_alias_payload_stage0/, "public runtime must execute RawAddressAlias matrix");
 for (const symbol of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewKind", "Offset", "MemPtrOffset", "NonOwningProjection", "InternalHelper",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord",
     "RawAddressViewPayloadTableAllocFailed", "RawAddressViewPayloadPushFailed",
     "RawAddressViewPayloadMissing", "RawAddressViewPayloadUnexpected", "RawAddressViewPayloadIdentityMismatch", "RawAddressViewPayloadOrdinalMismatch",
     "RawAddressViewSourceMissing", "RawAddressViewSourceGraphMismatch", "RawAddressViewTargetMissing", "RawAddressViewTargetGraphMismatch",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `RawAddressView payload contract must contain ${symbol}`);
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_is_raw_address_view"), /operation_kind_tag kind 14/, "RawAddressView owner must select kind tag 14");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_record_validate_result"), ["RawAddressViewPayloadIdentityMismatch", "RawAddressViewPayloadOrdinalMismatch", "record.source", "record.target"], "RawAddressView payload must validate identity and both endpoints deterministically");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_stage0_error_matches"), ["RawAddressViewPayloadMissing", "RawAddressViewPayloadUnexpected", "RawAddressViewPayloadIdentityMismatch", "RawAddressViewPayloadOrdinalMismatch", "RawAddressViewSourceMissing", "RawAddressViewSourceGraphMismatch", "RawAddressViewTargetMissing", "RawAddressViewTargetGraphMismatch"], "RawAddressView runtime must exact-match every typed rejection in diagnostic order");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_inventory_new"), ["v::new", "Result::Ok records", "RawAddressViewPayloadTableAllocFailed"], "RawAddressView allocation failure must retain its typed error mapping");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_inventory_push"), ["v::push", "Result::Err e", "field::get e \"error\"", "v::free v::vec_push_error_vec e", "RawAddressViewPayloadPushFailed error"], "RawAddressView push failure must close the recovered Vec before returning its typed error");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_inventory_stage0_fill_result"), ["resource_ir_raw_address_view_payload_inventory_push payloads record", "Result::Ok next", "Result::Err e: Result::Err e"], "RawAddressView fill must transfer the inventory owner through push success and preserve push failure ownership handling");
+
+assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_inventory_stage0_fill_result"), ["push payloads record", "Result::Ok next", "Result::Err e: Result::Err e"], "RawAddressView fill must transfer the inventory owner through push success and preserve push failure ownership handling");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_stage0"), ["Offset", "raw_address_view_payload_stage0_case 0 offset", "MemPtrOffset", "NonOwningProjection", "InternalHelper", ...Array.from({ length: 9 }, (_, index) => `raw_address_view_payload_stage0_case ${index + 1}`)], "RawAddressView runtime must transport all four kinds and execute all exact modes");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_after_operation_kinds_result"), /raw_address_alias_payload_inventory_validate_loop[\s\S]*raw_address_view_payload_inventory_validate_loop/, "scope must validate RawAddressView after RawAddressAlias");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_raw_address_view_payload_stage0/, "public runtime must execute RawAddressView matrix");
@@ -2358,28 +2545,26 @@ for (const caller of [
 for (const caller of [
     "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_authority_result",
     "selfhost_memo_call_backend_private_cache_resource_ir_operation_span_scope_stage0_case",
-]) assertOrdered(topLevelBlock(source, "fn", caller), ["Result::Ok raw_address_view_payloads", "&raw_address_alias_payloads &raw_address_view_payloads", "resource_ir_raw_address_view_payload_inventory_free raw_address_view_payloads"], `${caller} must borrow then close the generated RawAddressView owner`);
+]) assertOrdered(topLevelBlock(source, "fn", caller), ["Result::Ok raw_address_view_payloads", "&raw_address_alias_payloads &raw_address_view_payloads", "free raw_address_view_payloads"], `${caller} must borrow then close the generated RawAddressView owner`);
 for (const symbol of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrStorageOrigin", "Owned", "Unmanaged", "Internal",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord",
     "StorageOriginPayloadTableAllocFailed", "StorageOriginPayloadPushFailed", "StorageOriginPayloadMissing", "StorageOriginPayloadUnexpected",
     "StorageOriginPayloadIdentityMismatch", "StorageOriginPayloadOrdinalMismatch", "StorageOriginTargetMissing", "StorageOriginTargetGraphMismatch",
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `StorageOrigin payload contract must contain ${symbol}`);
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_is_storage_origin"), /operation_kind_tag kind 15/, "StorageOrigin owner must select kind tag 15");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_record_validate_result"), ["StorageOriginPayloadIdentityMismatch", "StorageOriginPayloadOrdinalMismatch", "record.target"], "StorageOrigin payload must validate identity and target deterministically");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_stage0_error_matches"), ["StorageOriginPayloadMissing", "StorageOriginPayloadUnexpected", "StorageOriginPayloadIdentityMismatch", "StorageOriginPayloadOrdinalMismatch", "StorageOriginTargetMissing", "StorageOriginTargetGraphMismatch"], "StorageOrigin runtime must exact-match every typed rejection in diagnostic order");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_inventory_new"), ["v::new", "Result::Ok records", "StorageOriginPayloadTableAllocFailed"], "StorageOrigin allocation failure must retain its typed error mapping");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_inventory_push"), ["v::push", "Result::Err e", "field::get e \"error\"", "v::free v::vec_push_error_vec e", "StorageOriginPayloadPushFailed error"], "StorageOrigin push failure must close the recovered Vec before returning its typed error");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_inventory_stage0_fill_result"), ["resource_ir_storage_origin_payload_inventory_push payloads record", "Result::Ok next", "Result::Err e: Result::Err e"], "StorageOrigin fill must transfer the inventory owner through push success and preserve push failure ownership handling");
+
+assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_inventory_stage0_fill_result"), ["push payloads record", "Result::Ok next", "Result::Err e: Result::Err e"], "StorageOrigin fill must transfer the inventory owner through push success and preserve push failure ownership handling");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_stage0"), ["Owned", "storage_origin_payload_stage0_case 0 owned", "Unmanaged", "Internal", ...Array.from({ length: 7 }, (_, index) => `storage_origin_payload_stage0_case ${index + 1}`)], "StorageOrigin runtime must transport all three origins and execute all exact modes");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_after_operation_kinds_result"), /raw_address_view_payload_inventory_validate_loop[\s\S]*storage_origin_payload_inventory_validate_loop/, "scope must validate StorageOrigin after RawAddressView");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_storage_origin_payload_stage0/, "public runtime must execute StorageOrigin matrix");
 for (const caller of ["selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_authority_result", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_operation_owners_stage0_result"]) assert.match(topLevelBlock(source, "fn", caller), /raw_address_view_payloads storage_origin_payloads/, `${caller} must propagate StorageOrigin after RawAddressView`);
-for (const caller of ["selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_authority_result", "selfhost_memo_call_backend_private_cache_resource_ir_operation_span_scope_stage0_case"]) assertOrdered(topLevelBlock(source, "fn", caller), ["Result::Ok storage_origin_payloads", "&raw_address_view_payloads &storage_origin_payloads", "resource_ir_storage_origin_payload_inventory_free storage_origin_payloads"], `${caller} must borrow then close the generated StorageOrigin owner`);
+for (const caller of ["selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_authority_result", "selfhost_memo_call_backend_private_cache_resource_ir_operation_span_scope_stage0_case"]) assertOrdered(topLevelBlock(source, "fn", caller), ["Result::Ok storage_origin_payloads", "&raw_address_view_payloads &storage_origin_payloads", "free storage_origin_payloads"], `${caller} must borrow then close the generated StorageOrigin owner`);
 for (const symbol of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecycleEvent", "InitializeEmpty", "BorrowRead", "MoveOut", "ReplaceInitialized", "DropInitialized", "StorageDealloc",
     "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotReplacement", "ReturnOldOwner", "DropOldOwner",
-    "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord", "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadInventory",
+    "SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord", "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord",
     "CollectionSlotLifecyclePayloadTableAllocFailed", "CollectionSlotLifecyclePayloadPushFailed", "CollectionSlotLifecyclePayloadMissing", "CollectionSlotLifecyclePayloadUnexpected",
     "CollectionSlotLifecyclePayloadIdentityMismatch", "CollectionSlotLifecyclePayloadOrdinalMismatch", "CollectionSlotLifecycleTargetMissing", "CollectionSlotLifecycleTargetGraphMismatch",
     "CollectionSlotLifecycleInitializeTypeMissing", "CollectionSlotLifecycleBorrowTypeMissing", "CollectionSlotLifecycleMoveTypeMissing", "CollectionSlotLifecycleReplaceOldTypeMissing", "CollectionSlotLifecycleReplaceNewTypeMissing", "CollectionSlotLifecycleDropTypeMissing", "CollectionSlotLifecycleStorageTypeMissing",
@@ -2390,21 +2575,19 @@ assert.match(
     /pub enum CollectionSlotLifecycleEvent \{\s*InitializeEmpty \{\s*value_ty: TypeId,\s*\},\s*BorrowRead \{\s*expected_ty: TypeId,\s*\},\s*MoveOut \{\s*expected_ty: TypeId,\s*\},\s*ReplaceInitialized \{\s*old_ty: TypeId,\s*new_ty: TypeId,\s*old_owner: CollectionSlotReplacement,\s*\},\s*DropInitialized \{\s*expected_ty: TypeId,\s*\},\s*StorageDealloc \{\s*value_ty: TypeId,\s*\},\s*\}/,
     "Rust CollectionSlotLifecycleEvent shape must retain all six variant-native payloads",
 );
-assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_is_collection_slot_lifecycle"), /operation_kind_tag kind 16/, "CollectionSlotLifecycle owner must select kind tag 16");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_inventory_new"), ["v::new", "Result::Ok records", "CollectionSlotLifecyclePayloadTableAllocFailed"], "CollectionSlotLifecycle allocation must preserve typed failure");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_inventory_push"), ["v::push", "Result::Err e", "field::get e \"error\"", "v::free v::vec_push_error_vec e", "CollectionSlotLifecyclePayloadPushFailed error"], "CollectionSlotLifecycle push failure must close recovered owner");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_inventory_stage0_fill_result"), ["collection_slot_lifecycle_payload_inventory_push payloads record", "Result::Ok next", "Result::Err e: Result::Err e"], "CollectionSlotLifecycle fill must transfer owner exactly");
+
+assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_inventory_stage0_fill_result"), ["push payloads record", "Result::Ok next", "Result::Err e: Result::Err e"], "CollectionSlotLifecycle fill must transfer owner exactly");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_event_validate_result"), ["InitializeEmpty", "BorrowRead", "MoveOut", "ReplaceInitialized", "replacement.old_ty", "CollectionSlotLifecycleReplaceOldTypeMissing", "replacement.new_ty", "CollectionSlotLifecycleReplaceNewTypeMissing", "DropInitialized", "StorageDealloc"], "CollectionSlotLifecycle must validate every variant-native type payload");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_stage0_error_matches"), ["CollectionSlotLifecyclePayloadMissing", "CollectionSlotLifecyclePayloadUnexpected", "CollectionSlotLifecyclePayloadIdentityMismatch", "CollectionSlotLifecyclePayloadOrdinalMismatch", "CollectionSlotLifecycleTargetMissing", "CollectionSlotLifecycleTargetGraphMismatch", "CollectionSlotLifecycleInitializeTypeMissing", "CollectionSlotLifecycleBorrowTypeMissing", "CollectionSlotLifecycleMoveTypeMissing", "CollectionSlotLifecycleReplaceOldTypeMissing", "CollectionSlotLifecycleReplaceNewTypeMissing", "CollectionSlotLifecycleDropTypeMissing", "CollectionSlotLifecycleStorageTypeMissing"], "CollectionSlotLifecycle runtime must exact-match every typed rejection");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_stage0"), ["stage0_case 0 0", "stage0_case 0 1", "stage0_case 0 2", "stage0_case 0 3", "stage0_case 0 4", "stage0_case 0 5", "stage0_case 0 6", ...Array.from({ length: 14 }, (_, index) => `stage0_case ${index + 1}`)], "CollectionSlotLifecycle runtime must transport all events and replacements before every negative mode");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_after_operation_kinds_result"), /storage_origin_payload_inventory_validate_loop[\s\S]*collection_slot_lifecycle_payload_inventory_validate_loop/, "scope must validate CollectionSlotLifecycle after StorageOrigin");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_collection_slot_lifecycle_payload_stage0/, "public runtime must execute CollectionSlotLifecycle matrix");
 for (const caller of ["selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_authority_result", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_operation_owners_stage0_result"]) assert.match(topLevelBlock(source, "fn", caller), /storage_origin_payloads collection_slot_lifecycle_payloads/, `${caller} must propagate CollectionSlotLifecycle after StorageOrigin`);
-for (const caller of ["selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_authority_result", "selfhost_memo_call_backend_private_cache_resource_ir_operation_span_scope_stage0_case"]) assertOrdered(topLevelBlock(source, "fn", caller), ["Result::Ok storage_origin_payloads", "Result::Ok collection_slot_lifecycle_payloads", "&storage_origin_payloads &collection_slot_lifecycle_payloads", "resource_ir_collection_slot_lifecycle_payload_inventory_free collection_slot_lifecycle_payloads", "resource_ir_storage_origin_payload_inventory_free storage_origin_payloads"], `${caller} must borrow and close CollectionSlotLifecycle inside StorageOrigin lifecycle`);
+for (const caller of ["selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_authority_result", "selfhost_memo_call_backend_private_cache_resource_ir_operation_span_scope_stage0_case"]) assertOrdered(topLevelBlock(source, "fn", caller), ["Result::Ok storage_origin_payloads", "Result::Ok collection_slot_lifecycle_payloads", "&storage_origin_payloads &collection_slot_lifecycle_payloads", "free collection_slot_lifecycle_payloads", "free storage_origin_payloads"], `${caller} must borrow and close CollectionSlotLifecycle inside StorageOrigin lifecycle`);
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_after_operation_kinds_result"),
     [
-        "resource_ir_expr_payload_inventory_len expr_payloads",
+        "len expr_payloads",
         "resource_ir_expr_payload_inventory_validate_loop expr_payloads operation_kinds places types key graph_id 0 operation_count 0 expr_payload_count",
         "resource_ir_declare_local_payload_inventory_validate_loop",
         "resource_ir_read_payload_inventory_validate_loop",
@@ -2468,11 +2651,11 @@ assertOrdered(
         "resource_ir_operation_span_inventory_fixture_result key graph_id span_count invalid_second_span",
         "resource_ir_operation_kind_inventory_fixture_result key graph_id kind_count bad_kind_identity",
         "resource_ir_inventory_scope_with_operation_owners_stage0_result key graph_id &inventory &places &operations &topology &operation_spans &operation_kinds",
-        "resource_ir_operation_kind_inventory_free operation_kinds",
-        "resource_ir_operation_span_inventory_free operation_spans",
+        "free operation_kinds",
+        "free operation_spans",
         "actual_walker_operation_table_free operations",
-        "resource_ir_place_inventory_free places",
-        "resource_ir_function_inventory_free inventory",
+        "free places",
+        "free inventory",
         "OperationSpanTableMismatch actual_count",
         "ActualWalkerOperationOrdinalMismatch actual_ordinal",
         "OperationKindTableMismatch actual_count",
@@ -2498,7 +2681,7 @@ assertOrdered(
         "mismatch.actual",
         "mismatch.expected",
         "ProofKeyEffectUnsupported actual_effect",
-        "selfhost_effect_kind_eq actual_effect key_effect",
+        "eq actual_effect key_effect",
         "FunctionTypeParametersUnsupported actual_count",
         "eq actual_count 1",
         "FunctionTypeParameterInvalid detail",
@@ -2555,24 +2738,42 @@ assertOrdered(
     "Place inventory validation must require every nonnegative local TypeId to exist in the borrowed type arena",
 );
 assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_stage0_projection_result"),
+    topLevelBlock(source, "fn", operationPrefix + "stage0_types_result"),
     [
-        "resource_ir_projection_inventory_stage0_result projection_key projection_graph_id projection_place_id projection_ordinal projection",
         "selfhost_type_arena_new",
         "selfhost_type_arena_add_type_parameter types0 selfhost_type_parameter_binding_new_unchecked 0 0",
         "selfhost_type_arena_add_primitive types1 SelfhostPrimitiveTypeKind::I32",
+        "Result::Ok selfhost_type_arena_alloc_into_arena allocated1",
+    ],
+    "the shared fixture must keep the type parameter at index zero and i32 at index one",
+);
+assertOrdered(
+    topLevelBlock(source, "fn", operationPrefix + "inventory_scope_with_stage0_projection_result"),
+    [
+        "resource_ir_projection_inventory_stage0_result projection_key projection_graph_id projection_place_id projection_ordinal projection",
+        "resource_ir_inventory_scope_with_projection_owner_stage0_result key graph_id inventory places operations projections",
+    ],
+    "the projection fixture must transfer its table to the shared owner",
+);
+assertOrdered(
+    topLevelBlock(source, "fn", operationPrefix + "inventory_scope_with_projection_owner_stage0_result"),
+    [
+        "resource_ir_stage0_types_result",
         "resource_ir_inventory_scope_stage0_authority_result key graph_id inventory places &projections &types2 operations",
         "selfhost_type_arena_free types2",
-        "resource_ir_projection_inventory_free projections",
+        "free projections",
+        "Result::Err e",
+        "free projections",
+        "TypeArenaAllocFailed e",
     ],
-    "runtime fixture must pass borrowed projection and type owners into scope validation and close both afterwards",
+    "the projection owner must release both tables after validation and the projection table on allocation failure",
 );
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_error_stage0_case"),
     [
         "resource_ir_inventory_scope_with_stage0_projection_result key graph_id &inventory &places &operations projection_key graph_id projection_place_id projection_ordinal projection",
-        "resource_ir_function_inventory_free inventory",
-        "resource_ir_place_inventory_free places",
+        "free inventory",
+        "free places",
         "actual_walker_operation_table_free operations",
         "ProjectionIdentityMismatch cursor",
         "ProjectionPlaceMismatch cursor",
@@ -2615,8 +2816,8 @@ assertOrdered(
     [
         "resource_ir_place_inventory_stage0_result second_place_index identity_ok second_root second_type",
         "resource_ir_inventory_scope_with_stage0_types_result key graph_id &inventory &places &operations",
-        "resource_ir_function_inventory_free inventory",
-        "resource_ir_place_inventory_free places",
+        "free inventory",
+        "free places",
         "actual_walker_operation_table_free operations",
         "PlaceIdentityMismatch idx",
         "PlaceOrdinalMismatch place_index",
@@ -3537,7 +3738,7 @@ assertOrdered(
         "SourceBodyIdentityMismatch",
         "coverage_authority.body_module_fingerprint context.body_module_fingerprint",
         "SourceBodyIdentityMismatch",
-        "selfhost_memo_call_backend_private_cache_resource_graph_id_eq coverage_authority.graph_id context.graph_id",
+        "eq coverage_authority.graph_id context.graph_id",
         "SourceGraphIdentityMismatch",
         "selfhost_memo_call_backend_private_cache_actual_traversal_private_effect_coverage_event_shape_validate_result coverage_authority",
     ],
@@ -4034,7 +4235,7 @@ assertOrdered(
     [
         "Result::Err actual:",
         "SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionProofUnsupported actual_key:",
-        "selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key",
+        "eq actual_key expected_key",
     ],
     "region proof unsupported result helper must verify the typed unsupported variant and expected proof key",
 );
@@ -4043,7 +4244,7 @@ assertOrdered(
     [
         "Result::Err actual:",
         "SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionProofObservationRejected actual_key:",
-        "selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key",
+        "eq actual_key expected_key",
     ],
     "region proof observation result helper must verify the typed observation variant and expected proof key",
 );
@@ -4205,29 +4406,33 @@ assertOrdered(
     [
         "stored.request_kind",
         "rebuilt.request_kind",
-        "selfhost_def_id_eq stored.source_function_def_id rebuilt.source_function_def_id",
-        "selfhost_type_id_eq stored.function_ty rebuilt.function_ty",
-        "selfhost_effect_kind_eq stored.source_effect SelfhostEffectKind::Pure",
-        "selfhost_effect_kind_eq rebuilt.source_effect SelfhostEffectKind::Pure",
+        "eq stored.source_function_def_id rebuilt.source_function_def_id",
+        "eq stored.function_ty rebuilt.function_ty",
+        "eq stored.source_effect SelfhostEffectKind::Pure",
+        "eq rebuilt.source_effect SelfhostEffectKind::Pure",
         "eq stored.type_arg_count 0",
         "eq rebuilt.type_arg_count 0",
     ],
     "private-cache proof gate recheck must compare typed request fields instead of diagnostic metadata",
 );
+for (const type of ["ResourceGraphId", "ResourcePlaceId"]) {
+    const name = "SelfhostMemoCallBackendPrivateCache" + type;
+    assertOrdered(topLevelBlock(source, "impl Eq for", name), ["fn eq %fn " + name + " fn " + name + " bool", "eq a.index b.index"], "resource identities compare the complete index within their enclosing graph and request");
+}
 assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_proof_key_eq"),
+    topLevelBlock(source, "impl Eq for", "SelfhostMemoCallBackendPrivateCacheProofKey"),
     [
         "a.memoized_expr_id",
         "b.memoized_expr_id",
-        "selfhost_def_id_eq a.source_function_def_id b.source_function_def_id",
-        "selfhost_type_id_eq a.function_ty b.function_ty",
+        "eq a.source_function_def_id b.source_function_def_id",
+        "eq a.function_ty b.function_ty",
         "a.root_expr_id",
         "b.root_expr_id",
         "eq a.body_module_fingerprint b.body_module_fingerprint",
-        "selfhost_memo_call_backend_private_cache_request_kind_eq a.request_kind b.request_kind",
-        "selfhost_effect_kind_eq a.source_effect b.source_effect",
+        "eq a.request_kind b.request_kind",
+        "eq a.source_effect b.source_effect",
         "eq a.type_arg_count b.type_arg_count",
-        "selfhost_memo_call_backend_private_cache_proof_kind_eq a.proof_kind b.proof_kind",
+        "eq a.proof_kind b.proof_kind",
         "eq a.proof_schema_version b.proof_schema_version",
     ],
     "proof key equality must use occurrence, source def, function type, root expr, body module fingerprint, request kind, source effect, type arg count, proof kind, and schema version",
@@ -4248,7 +4453,7 @@ assertOrdered(
         "selfhost_memo_call_backend_private_cache_proof_lookup_finish key found",
         "field::get_ref proofs \"records\"",
         "v::get records idx",
-        "selfhost_memo_call_backend_private_cache_proof_key_eq record.key key",
+        "eq record.key key",
         "ProofDuplicate key",
         "some record.status",
         "ProofRecordReadFailed idx",
@@ -4418,17 +4623,11 @@ assertOrdered(
     "upstream private-effect evidence conversion must carry evidence root/fingerprint into identity-bearing mask evidence",
 );
 assertOrdered(
-    topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_backend_readiness_identity_matches"),
-    [
-        "eq selfhost_hir_expr_id_index request.root_expr_id selfhost_hir_expr_id_index mask.root_expr_id",
-        "eq request.body_module_fingerprint mask.body_module_fingerprint",
-    ],
-    "backend readiness identity check must compare both root expression identity and body module fingerprint",
-);
-assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_backend_readiness_gate_result"),
     [
-        "not selfhost_memo_call_backend_private_cache_backend_readiness_identity_matches request mask",
+        "let same_root eq selfhost_hir_expr_id_index request.root_expr_id selfhost_hir_expr_id_index mask.root_expr_id",
+        "let same_body eq request.body_module_fingerprint mask.body_module_fingerprint",
+        "not and same_root same_body",
         "PrivateEffectMaskIdentityMismatch",
         "match mask.status:",
         "PrivateEffectMaskProven:",
@@ -6315,8 +6514,8 @@ assert.doesNotMatch(
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_region_no_escape_candidate_scan_record_result"),
     [
-        "selfhost_memo_call_backend_private_cache_proof_key_eq record.key expected_key",
-        "selfhost_memo_call_backend_private_cache_resource_graph_id_eq record.graph_id expected_graph_id",
+        "eq record.key expected_key",
+        "eq record.graph_id expected_graph_id",
         "PrivateCacheRegionRootCandidate:",
         "RegionProofRootDuplicate record.key",
         "RegionProofOperationOrdinalDuplicate record.operation_ordinal",
@@ -6442,8 +6641,8 @@ assert.doesNotMatch(
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_region_fresh_witness_scan_record_result"),
     [
-        "selfhost_memo_call_backend_private_cache_proof_key_eq record.key candidate.key",
-        "selfhost_memo_call_backend_private_cache_resource_graph_id_eq record.graph_id candidate.graph_id",
+        "eq record.key candidate.key",
+        "eq record.graph_id candidate.graph_id",
         "eq record.root_operation_ordinal candidate.root_operation_ordinal",
         "eq record.support_operation_ordinal candidate.support_operation_ordinal",
         "PrivateCacheRegionFreshWitnessCandidateAccepted:",
@@ -6806,8 +7005,8 @@ assertOrdered(
     [
         'field::get context "key"',
         'field::get context "graph_id"',
-        "selfhost_memo_call_backend_private_cache_proof_key_eq seed.key expected_key",
-        "selfhost_memo_call_backend_private_cache_resource_graph_id_eq seed.graph_id expected_graph_id",
+        "eq seed.key expected_key",
+        "eq seed.graph_id expected_graph_id",
         "ActualTraversalBodySeedGraphMismatch seed.graph_id.index",
         "ActualTraversalBodySeedKeyMismatch seed.key",
     ],
@@ -7868,10 +8067,10 @@ assertOrdered(
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_actual_traversal_body_resolution_record_matches_context"),
     [
-        "selfhost_def_id_eq record.source_function_def_id context.entry.request.source_function_def_id",
-        "selfhost_type_id_eq record.function_ty context.entry.request.function_ty",
-        "selfhost_memo_call_backend_private_cache_request_kind_eq record.request_kind context.entry.request.request_kind",
-        "selfhost_effect_kind_eq record.source_effect context.entry.request.source_effect",
+        "eq record.source_function_def_id context.entry.request.source_function_def_id",
+        "eq record.function_ty context.entry.request.function_ty",
+        "eq record.request_kind context.entry.request.request_kind",
+        "eq record.source_effect context.entry.request.source_effect",
         "eq record.type_arg_count context.entry.request.type_arg_count",
         "eq record.body_module_fingerprint context.body_module_fingerprint",
     ],
@@ -8304,8 +8503,8 @@ assertOrdered(
     [
         "field::get context \"key\"",
         "field::get context \"graph_id\"",
-        "selfhost_memo_call_backend_private_cache_proof_key_eq record.key expected_key",
-        "selfhost_memo_call_backend_private_cache_resource_graph_id_eq record.graph_id expected_graph_id",
+        "eq record.key expected_key",
+        "eq record.graph_id expected_graph_id",
         "ActualTraversalBodyInputGraphMismatch record.graph_id.index",
         "ActualTraversalBodyInputKeyMismatch record.key",
     ],

@@ -64,6 +64,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -187,40 +188,6 @@ fn selfhost_memo_trait_recursive_aggregate_visit_ok_new %impure fn Vec SelfhostT
 fn selfhost_memo_trait_recursive_aggregate_visit_error_after_free %impure fn Vec SelfhostTypeId impure fn SelfhostMemoTraitRecursiveAggregateErrorKind Result SelfhostMemoTraitRecursiveAggregateVisitOk SelfhostMemoTraitRecursiveAggregateErrorKind \stack\kind:
     v::free stack
     Result::Err kind
-
-//: selfhost_memo_trait_recursive_aggregate_std_error_kind_code: StdErrorKind payload 比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - `StdErrorKind` は payload を持たない enum なので、網羅 match で作った code を equality にだけ使います。
-//: - wildcard arm は使いません。`StdErrorKind` が増えた場合、この関数も明示的に更新します。
-fn selfhost_memo_trait_recursive_aggregate_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_recursive_aggregate_std_error_kind_eq: StdErrorKind payload が同じ分類か[返/かえ]す
-fn selfhost_memo_trait_recursive_aggregate_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_recursive_aggregate_std_error_kind_code a selfhost_memo_trait_recursive_aggregate_std_error_kind_code b
 
 //: selfhost_memo_trait_recursive_aggregate_error_kind_eq: recursive aggregate error が同じ分類か[返/かえ]す
 //:
@@ -372,7 +339,7 @@ pub fn selfhost_memo_trait_recursive_aggregate_error_kind_eq %fn SelfhostMemoTra
                 SelfhostMemoTraitRecursiveAggregateErrorKind::DepthLimitReached:
                     false
                 SelfhostMemoTraitRecursiveAggregateErrorKind::StackPushFailed b_push:
-                    selfhost_memo_trait_recursive_aggregate_std_error_kind_eq a_push b_push
+                    eq a_push b_push
 
 //: selfhost_memo_trait_recursive_aggregate_stack_contains_loop: ancestry stack に type id があるか[調/しら]べる
 fn selfhost_memo_trait_recursive_aggregate_stack_contains_loop %fn &Vec SelfhostTypeId fn SelfhostTypeId fn i32 bool \stack\type_id\idx:
@@ -384,7 +351,7 @@ fn selfhost_memo_trait_recursive_aggregate_stack_contains_loop %fn &Vec Selfhost
             match v::get stack idx:
                 Option::Some current:
                     if:
-                        selfhost_type_id_eq current type_id
+                        eq current type_id
                         then:
                             true
                         else:

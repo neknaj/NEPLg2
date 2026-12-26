@@ -8,6 +8,7 @@
 #import "../value" as *
 
 //: selfhost_token_is_expr_start: prefix expression の[先頭/せんとう]候補か[返/かえ]す
+//: [先頭/せんとう]の `|>` は左辺の欠落を演算子の[位置/いち]で[診断/しんだん]するため、式の構成[要素/ようそ]として保持する。
 pub fn selfhost_token_is_expr_start %fn SelfhostToken bool \token:
     match field::get token "kind":
         TokenKind::Indent:
@@ -23,7 +24,7 @@ pub fn selfhost_token_is_expr_start %fn SelfhostToken bool \token:
         TokenKind::Semicolon:
             false
         TokenKind::Pipe:
-            false
+            true
         TokenKind::LParen:
             true
         TokenKind::RParen:

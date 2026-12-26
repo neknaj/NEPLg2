@@ -61,6 +61,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -233,40 +234,6 @@ fn selfhost_memo_trait_operation_method_body_fact_table_inputs_loop %impure fn S
 pub fn selfhost_memo_trait_operation_method_body_fact_table_build_from_inputs_result %impure fn SelfhostMemoTraitOperationMethodBodyTable impure fn &SelfhostHirModule impure fn &SelfhostMemoTraitOperationMethodBodyFactBuildInputTable Result SelfhostMemoTraitOperationMethodBodyTable SelfhostMemoTraitOperationMethodBodyFactTableInputsErrorKind \table\module\inputs:
     selfhost_memo_trait_operation_method_body_fact_table_inputs_loop table module inputs 0
 
-//: selfhost_memo_trait_operation_method_body_fact_table_inputs_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - `StdErrorKind` は payload を持たない enum なので、網羅 match で variant を code 化します。
-//: - wildcard arm は使いません。`StdErrorKind` variant が増えた場合は、この境界を明示的に更新します。
-fn selfhost_memo_trait_operation_method_body_fact_table_inputs_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_method_body_fact_table_inputs_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_method_body_fact_table_inputs_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_method_body_fact_table_inputs_std_error_kind_code a selfhost_memo_trait_operation_method_body_fact_table_inputs_std_error_kind_code b
-
 //: selfhost_memo_trait_operation_method_body_fact_table_inputs_error_kind_eq: input batch error が同じ分類か[返/かえ]す
 //:
 //: [契約/けいやく]:
@@ -277,7 +244,7 @@ pub fn selfhost_memo_trait_operation_method_body_fact_table_inputs_error_kind_eq
         SelfhostMemoTraitOperationMethodBodyFactTableInputsErrorKind::InputPushFailed a_push:
             match b:
                 SelfhostMemoTraitOperationMethodBodyFactTableInputsErrorKind::InputPushFailed b_push:
-                    selfhost_memo_trait_operation_method_body_fact_table_inputs_std_error_kind_eq a_push b_push
+                    eq a_push b_push
                 SelfhostMemoTraitOperationMethodBodyFactTableInputsErrorKind::InputReadFailed _b_read:
                     false
                 SelfhostMemoTraitOperationMethodBodyFactTableInputsErrorKind::BuilderRejected _b_rejected:
@@ -489,7 +456,7 @@ fn selfhost_memo_trait_operation_method_body_fact_table_inputs_stage0_finish %im
 
 //: selfhost_memo_trait_operation_method_body_fact_table_inputs_stage0_external: ExternalIo call expression までの smoke module を[作/つく]る
 fn selfhost_memo_trait_operation_method_body_fact_table_inputs_stage0_external %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationMethodBodyFactTableInputsStage0Summary StdErrorKind \module\pure_id\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" selfhost_def_id_new 4401 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" SelfhostDefId 4401 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok external_alloc:
             let external_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &external_alloc

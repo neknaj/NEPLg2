@@ -8,7 +8,7 @@
 //:
 //: [契約/けいやく]:
 //: - 失敗理由は `SelfhostTypeReduceErrorKind` の enum variant で表し、表示文言や diagnostic formatting とは分離します。
-//: - public reduce error domain は `EmptyInput`, `UnexpectedEnd`, `VoidAsType`, `FunctionMissingArgument`, `FunctionMissingResult`, `GenericTypeArgumentMissing`, `TypeParameterConstructorNameConflict`, `UnsupportedTypePrefixItem`, `TrailingItems`, `OutOfMemory`, `InternalInvariant` です。
+//: - public reduce error domain は `EmptyInput`, `UnexpectedEnd`, `VoidAsType`, `FunctionMissingArgument`, `FunctionMissingResult`, `GenericTypeArgumentMissing`, `InvalidTypeLabel`, `UnsupportedTypePrefixItem`, `TrailingItems`, `OutOfMemory`, `InternalInvariant` です。
 //: - `void` は型ではないため、通常の型位置では `SelfhostTypeReduceErrorKind::VoidAsType` になります。`unit` は通常の unit 型・unit 値であり、`fn unit T` は unit 引数関数です。
 //: - `SelfhostTypeReduceBuildState` は `nodes`、`function_args`、`type_args` の owner をまとめ、成功時は `SelfhostTypeReduceStep` または `SelfhostResolvedTypeTree` へ移し、失敗時は `selfhost_type_reduce_build_state_free` または `selfhost_type_reduce_fail` が閉じます。
 //:
@@ -37,7 +37,7 @@
 //: - `VoidAsType` により、0 引数 marker の `void` が型 node として流れることを静的に検査しやすくします。
 //:
 //: [契約/けいやく]:
-//: - `EmptyInput`、`UnexpectedEnd`、`VoidAsType`、`FunctionMissingArgument`、`FunctionMissingResult`、`GenericTypeArgumentMissing`、`TypeParameterConstructorNameConflict`、`UnsupportedTypePrefixItem`、`TrailingItems`、`OutOfMemory`、`InternalInvariant` は reducer の public diagnostic kind です。
+//: - `EmptyInput`、`UnexpectedEnd`、`VoidAsType`、`FunctionMissingArgument`、`FunctionMissingResult`、`GenericTypeArgumentMissing`、`InvalidTypeLabel`、`UnsupportedTypePrefixItem`、`TrailingItems`、`OutOfMemory`、`InternalInvariant` は reducer の public diagnostic kind です。
 //: - caller は message string ではなくこの enum を `match` し、tests / source policy も typed variant を確認します。表示文言は別層の責務です。
 //: - `void` は型ではないため `VoidAsType` で拒否します。`unit` は通常の型なので、この enum には unit 用の error variant を置きません。
 //:
@@ -48,7 +48,7 @@
 //: - `FunctionMissingArgument`: `fn` の直後に引数 marker または引数型がありません。
 //: - `FunctionMissingResult`: `fn void` または `fn T` の後に戻り値型がありません。
 //: - `GenericTypeArgumentMissing`: constructor arity が要求する型引数数に prefix item が足りません。
-//: - `TypeParameterConstructorNameConflict`: 同じ名前が type parameter と named type constructor の両方にあり、どちらとして読むべきか一意に決まりません。
+//: - `InvalidTypeLabel` は `.` の位置またはソースの範囲が不正なラベルを示す。
 //: - `UnsupportedTypePrefixItem`: borrow marker や path separator など、現在の reducer がまだ処理しない item が型式内にあります。
 //: - `TrailingItems`: 1 つの型式を読み終わった後に余分な item が残りました。
 //: - `OutOfMemory`: node table または argument table の拡張に失敗しました。
@@ -63,7 +63,7 @@ pub enum SelfhostTypeReduceErrorKind:
     FunctionMissingArgument
     FunctionMissingResult
     GenericTypeArgumentMissing
-    TypeParameterConstructorNameConflict
+    InvalidTypeLabel
     UnsupportedTypePrefixItem
     TrailingItems
     OutOfMemory
@@ -78,6 +78,8 @@ pub enum SelfhostTypeReduceDispatchKind:
     VoidMarker
     PrimitiveType
     NamedType
+    TypeLabel %str
+    InvalidTypeLabel
     UnsupportedTypePrefixItem
 
 impl Clone for SelfhostTypeReduceDispatchKind:
@@ -199,7 +201,7 @@ impl Copy for SelfhostTypeReducePlanItem:
 //: - plan は Copy item の `Vec` だけを所有し、resolved tree の owner とは独立して解放できます。
 //:
 //: [契約/けいやく]:
-//: - `items` owner は `selfhost_type_reduce_plan_new` で plan へ移動し、`selfhost_type_reduce_plan_free` で閉じます。
+//: - `items` owner は `selfhost_type_reduce_plan_new` で plan へ移動し、`free` で閉じます。
 //: - `items` の要素は `SelfhostTypeReducePlanItem` です。
 //: - plan は `source text` から得た primitive / function / void / named classification の authority です。build 層は source string を再読せず、この plan item を信頼します。
 //: - bound plan を作る関数はこの plan を借用で読みます。bound plan 作成後も caller が plain plan owner を解放します。
@@ -215,7 +217,7 @@ pub struct SelfhostTypeReducePlan:
 //: - `SelfhostTypeReduceErrorKind` を enum の網羅的な `match` で比較し、tests / source policy が typed error classification を使えるようにします。
 //:
 //: [契約/けいやく]:
-//: - `EmptyInput`、`UnexpectedEnd`、`VoidAsType`、`FunctionMissingArgument`、`FunctionMissingResult`、`GenericTypeArgumentMissing`、`TypeParameterConstructorNameConflict`、`UnsupportedTypePrefixItem`、`TrailingItems`、`OutOfMemory`、`InternalInvariant` をすべて明示的に分岐します。
+//: - `EmptyInput`、`UnexpectedEnd`、`VoidAsType`、`FunctionMissingArgument`、`FunctionMissingResult`、`GenericTypeArgumentMissing`、`InvalidTypeLabel`、`UnsupportedTypePrefixItem`、`TrailingItems`、`OutOfMemory`、`InternalInvariant` をすべて明示的に分岐します。
 //:
 //: [戻/もど]り[値/ち]:
 //: - 同じ variant なら `true`、違う variant なら `false` です。
@@ -260,9 +262,9 @@ pub fn selfhost_type_reduce_error_kind_eq %fn SelfhostTypeReduceErrorKind fn Sel
                     true
                 _:
                     false
-        SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict:
+        SelfhostTypeReduceErrorKind::InvalidTypeLabel:
             match b:
-                SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict:
+                SelfhostTypeReduceErrorKind::InvalidTypeLabel:
                     true
                 _:
                     false
@@ -290,22 +292,6 @@ pub fn selfhost_type_reduce_error_kind_eq %fn SelfhostTypeReduceErrorKind fn Sel
                     true
                 _:
                     false
-
-//: selfhost_type_reduce_error_new: reduce error payload を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - typed error kind と source span を `SelfhostTypeReduceError` にまとめます。
-//:
-//: [契約/けいやく]:
-//: - 表示文言は作らず、`SelfhostTypeReduceErrorKind` と `SelfhostSourceSpan` だけを保存します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - 指定された `kind` と `span` を持つ error payload です。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-pub fn selfhost_type_reduce_error_new %fn SelfhostTypeReduceErrorKind fn SelfhostSourceSpan SelfhostTypeReduceError \kind\span:
-    SelfhostTypeReduceError kind span
 
 //: selfhost_type_reduce_build_state_new: build state owner payload を[作/つく]る
 //:
@@ -666,7 +652,7 @@ pub fn selfhost_type_prefix_reduce_prefix_result_free %impure fn SelfhostTypePre
 //: - cleanup 対象 vector owner の解放に比例します。error payload 作成は `O(1)` です。
 pub fn selfhost_type_reduce_fail %impure fn SelfhostTypeReduceBuildState impure fn SelfhostTypeReduceErrorKind impure fn SelfhostSourceSpan Result SelfhostTypeReduceStep SelfhostTypeReduceError \state\kind\span:
     selfhost_type_reduce_build_state_free state
-    Result::Err selfhost_type_reduce_error_new kind span
+    Result::Err SelfhostTypeReduceError kind span
 
 //: selfhost_type_reduce_empty_span: reducer 用の empty span を[返/かえ]す
 //:
@@ -704,8 +690,9 @@ pub fn selfhost_type_reduce_dispatch_kind_error %fn SelfhostTypeReduceDispatchKi
     match kind:
         SelfhostTypeReduceDispatchKind::VoidMarker:
             SelfhostTypeReduceErrorKind::VoidAsType
+        SelfhostTypeReduceDispatchKind::InvalidTypeLabel:
+            SelfhostTypeReduceErrorKind::InvalidTypeLabel
         SelfhostTypeReduceDispatchKind::UnsupportedTypePrefixItem:
             SelfhostTypeReduceErrorKind::UnsupportedTypePrefixItem
         _:
             SelfhostTypeReduceErrorKind::UnexpectedEnd
-

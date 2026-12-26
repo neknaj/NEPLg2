@@ -225,8 +225,7 @@ assertOrdered(
 assertOrdered(
     functionBlock(source, "selfhost_memo_trait_public_impl_scanner_operation_record"),
     [
-        "selfhost_memo_trait_operation_public_impl_materializer_record_new",
-        "record.type_id",
+        "SelfhostMemoTraitOperationPublicImplMaterializerRecord record.type_id",
         "record.module_fingerprint",
         "record.declaration_ordinal",
         "record.visibility",

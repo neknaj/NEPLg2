@@ -61,6 +61,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -312,7 +313,7 @@ pub fn selfhost_memo_trait_public_impl_surface_drop_candidate_connector_accepted
         Result::Ok summary:
             match summary.drop_candidate:
                 Result::Ok candidate:
-                    selfhost_memo_trait_operation_drop_evidence_eq candidate.drop_evidence expected
+                    eq candidate.drop_evidence expected
                 Result::Err _lookup_error:
                     false
         Result::Err _error:
@@ -547,7 +548,7 @@ fn selfhost_memo_trait_public_impl_surface_drop_candidate_connector_stage0_with_
         Result::Ok eq_alloc:
             let eq_root %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &eq_alloc
             let module1 %SelfhostHirModule selfhost_hir_module_expr_alloc_into_module eq_alloc
-            let drop_call %SelfhostHirExpr selfhost_hir_expr_call type_id span "alloc" selfhost_def_id_new 88201 type_id SelfhostEffectKind::InternalAlloc selfhost_hir_child_range_empty
+            let drop_call %SelfhostHirExpr selfhost_hir_expr_call type_id span "alloc" SelfhostDefId 88201 type_id SelfhostEffectKind::InternalAlloc selfhost_hir_child_range_empty
             match selfhost_hir_module_add_expr module1 drop_call:
                 Result::Ok drop_alloc:
                     let drop_root %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &drop_alloc

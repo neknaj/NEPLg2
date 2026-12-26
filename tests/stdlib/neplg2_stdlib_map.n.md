@@ -172,3 +172,38 @@ fn main %impure fn void i32 \void:
             let shown checks_print_report checks1
             checks_exit_code shown
 ```
+
+## resolves_import_from_lexeme_or_ast
+
+同じ[指令/しれい]を[原文/げんぶん]と AST の[項目/こうもく]から[解析/かいせき]し、[両方/りょうほう]の[結果/けっか]が[同/おな]じパスを[指/さ]すことを[確認/かくにん]する。
+[元/もと]のファイルの[先頭/せんとう]と[指令/しれい]の[先頭/せんとう]を[区別/くべつ]するため、[開始/かいし][位置/いち]を 7 に[設定/せってい]する。
+
+neplg2:test
+```neplg2
+#entry main
+#target core
+#indent 4
+
+#import "core/math" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/module/import_spec" as *
+#import "neplg2/core/module/stdlib_map" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+
+fn main %impure fn void i32 \void:
+    let map selfhost_module_path_map_new "user" "stdlib"
+    let lexeme "#import \"../共通\" as 名前"
+    let span source_span_new_unchecked 2 7 (add 7 text::len lexeme)
+    let item selfhost_module_item_new SelfhostModuleItemKind::ImportDirective span lexeme
+    let direct unwrap_ok selfhost_import_spec_parse span lexeme
+    let from_ast unwrap_ok selfhost_import_spec_parse item 4
+    let path unwrap_ok selfhost_import_spec_path lexeme direct
+    let alias unwrap_ok selfhost_import_spec_alias lexeme from_ast
+    let a unwrap_ok selfhost_module_path_resolve_import &map "user/app/main.nepl" span path
+    let b unwrap_ok selfhost_module_path_resolve_import &map "user/app/main.nepl" lexeme from_ast
+    let same_path and (text::eq a.path "user/共通.nepl") (text::eq a.path b.path)
+    let same_input and (eq from_ast.item_index 4) (text::eq alias "名前")
+    if and same_path same_input 0 1
+```

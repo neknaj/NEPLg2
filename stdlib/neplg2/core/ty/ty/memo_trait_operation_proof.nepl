@@ -74,6 +74,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -228,7 +229,7 @@ fn selfhost_memo_trait_operation_proof_find_loop %fn &SelfhostMemoTraitOperation
             match v::get records idx:
                 Option::Some record:
                     if:
-                        selfhost_type_id_eq record.type_id type_id
+                        eq record.type_id type_id
                         then:
                             match found:
                                 Option::Some _existing:
@@ -314,41 +315,7 @@ pub fn selfhost_memo_trait_operation_proof_error_kind_eq %fn SelfhostMemoTraitOp
                 SelfhostMemoTraitOperationProofErrorKind::MissingTypeRecord:
                     false
                 SelfhostMemoTraitOperationProofErrorKind::RecordPushFailed b_kind:
-                    selfhost_memo_trait_operation_proof_std_error_kind_eq a_kind b_kind
-
-//: selfhost_memo_trait_operation_proof_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - `StdErrorKind` は payload を持たない enum なので、網羅 match で作った code を equality にだけ使います。
-//: - wildcard arm は使いません。variant 追加時はこの match が更新漏れを検出します。
-fn selfhost_memo_trait_operation_proof_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_proof_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_proof_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_proof_std_error_kind_code a selfhost_memo_trait_operation_proof_std_error_kind_code b
+                    eq a_kind b_kind
 
 //: selfhost_memo_trait_operation_proof_result_is_accept: operation proof lookup result が成功か[返/かえ]す
 pub fn selfhost_memo_trait_operation_proof_result_is_accept %fn Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationProofErrorKind bool \result:

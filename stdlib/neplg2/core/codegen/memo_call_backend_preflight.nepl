@@ -52,6 +52,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -200,10 +201,10 @@ fn selfhost_memo_call_backend_preflight_request_record_matches %fn &SelfhostMemo
     let rebuilt_kind_ok %bool match rebuilt.request_kind:
         SelfhostMemoCallBackendRequestKind::MemoCall:
             true
-    let def_id_ok %bool selfhost_def_id_eq stored.source_function_def_id rebuilt.source_function_def_id
-    let type_ok %bool selfhost_type_id_eq stored.function_ty rebuilt.function_ty
-    let stored_effect_ok %bool selfhost_effect_kind_eq stored.source_effect SelfhostEffectKind::Pure
-    let rebuilt_effect_ok %bool selfhost_effect_kind_eq rebuilt.source_effect SelfhostEffectKind::Pure
+    let def_id_ok %bool eq stored.source_function_def_id rebuilt.source_function_def_id
+    let type_ok %bool eq stored.function_ty rebuilt.function_ty
+    let stored_effect_ok %bool eq stored.source_effect SelfhostEffectKind::Pure
+    let rebuilt_effect_ok %bool eq rebuilt.source_effect SelfhostEffectKind::Pure
     let type_args_ok %bool and eq stored.type_arg_count 0 eq rebuilt.type_arg_count 0
     and stored_kind_ok and rebuilt_kind_ok and and def_id_ok type_ok and and stored_effect_ok rebuilt_effect_ok type_args_ok
 
@@ -334,7 +335,7 @@ fn selfhost_memo_call_backend_preflight_stage0_build_memoized_module %impure fn 
 //: - request 0 件は成功し、memoized request 非空は PrivateCache proof 未接続で fail-closed になることを確認します。
 pub fn selfhost_memo_call_backend_preflight_stage0 %impure fn void Result SelfhostMemoCallBackendPreflightStage0Summary SelfhostMemoCallBackendPreflightErrorKind \void:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_preflight_stage0_build_plain_module function_ty span def_id:
         Result::Ok plain_module:

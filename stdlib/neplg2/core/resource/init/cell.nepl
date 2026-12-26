@@ -19,13 +19,16 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "neplg2/core/resource/init/cell" as *
 //: fn main %impure fn void i32 \void:
 //:     let initial %SelfhostResourceCellState selfhost_resource_cell_state_initial
-//:     if selfhost_resource_cell_state_eq initial SelfhostResourceCellState::Uninitialized 0 1
+//:     if eq initial SelfhostResourceCellState::Uninitialized 0 1
 //: ```
 
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
+#import "core/math" as *
 
 //: SelfhostResourceCellState: Resource IR cell の initialized / moved / dropped 状態
 //:
@@ -67,49 +70,34 @@ impl Copy for SelfhostResourceCellEventKind:
 pub fn selfhost_resource_cell_state_initial %fn void SelfhostResourceCellState \void:
     SelfhostResourceCellState::Uninitialized
 
-//: selfhost_resource_cell_state_eq: 2 つの cell state が同じか[返/かえ]す
-pub fn selfhost_resource_cell_state_eq %fn SelfhostResourceCellState fn SelfhostResourceCellState bool \left\right:
-    match left:
-        SelfhostResourceCellState::Uninitialized:
-            match right:
-                SelfhostResourceCellState::Uninitialized:
-                    true
-                SelfhostResourceCellState::Initialized:
-                    false
-                SelfhostResourceCellState::Moved:
-                    false
-                SelfhostResourceCellState::Dropped:
-                    false
-        SelfhostResourceCellState::Initialized:
-            match right:
-                SelfhostResourceCellState::Initialized:
-                    true
-                SelfhostResourceCellState::Uninitialized:
-                    false
-                SelfhostResourceCellState::Moved:
-                    false
-                SelfhostResourceCellState::Dropped:
-                    false
-        SelfhostResourceCellState::Moved:
-            match right:
-                SelfhostResourceCellState::Moved:
-                    true
-                SelfhostResourceCellState::Uninitialized:
-                    false
-                SelfhostResourceCellState::Initialized:
-                    false
-                SelfhostResourceCellState::Dropped:
-                    false
-        SelfhostResourceCellState::Dropped:
-            match right:
-                SelfhostResourceCellState::Dropped:
-                    true
-                SelfhostResourceCellState::Uninitialized:
-                    false
-                SelfhostResourceCellState::Initialized:
-                    false
-                SelfhostResourceCellState::Moved:
-                    false
+impl Eq for SelfhostResourceCellState:
+    fn eq %fn SelfhostResourceCellState fn SelfhostResourceCellState bool \left\right:
+        match left:
+            SelfhostResourceCellState::Uninitialized:
+                match right:
+                    SelfhostResourceCellState::Uninitialized: true
+                    _: false
+            SelfhostResourceCellState::Initialized:
+                match right:
+                    SelfhostResourceCellState::Initialized: true
+                    _: false
+            SelfhostResourceCellState::Moved:
+                match right:
+                    SelfhostResourceCellState::Moved: true
+                    _: false
+            SelfhostResourceCellState::Dropped:
+                match right:
+                    SelfhostResourceCellState::Dropped: true
+                    _: false
 
+//: 初期状態が未初期化であり、初期化済み、移動済み、破棄済みの状態を区別できることを確認する。すべて成立する場合は 0、[失敗/しっぱい]時は 1 を[返/かえ]す。
 pub fn selfhost_move_state_stage0 %fn void i32 \void:
-    0
+    let initial selfhost_resource_cell_state_initial
+    let initialized SelfhostResourceCellState::Initialized
+    let moved SelfhostResourceCellState::Moved
+    let dropped SelfhostResourceCellState::Dropped
+    let start_ok eq initial SelfhostResourceCellState::Uninitialized
+    let invalid_start or eq initial initialized or eq initial moved eq initial dropped
+    let duplicate or eq initialized moved or eq initialized dropped eq moved dropped
+    let same and eq initialized initialized and eq moved moved eq dropped dropped
+    if and and start_ok same not or invalid_start duplicate 0 1

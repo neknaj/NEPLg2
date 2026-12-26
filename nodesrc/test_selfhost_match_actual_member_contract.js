@@ -23,12 +23,13 @@ for (const needle of [
   if (!scrutinee.includes(needle)) throw new Error(`actual scrutinee evidence chain missing: ${needle}`);
 }
 for (const needle of [
-  "pub fn selfhost_exported_enum_origin_actual_context_result",
-  "selfhost_type_arena_get_record &arena actual_type",
+  "pub fn selfhost_exported_enum_origin_context_result",
+  "impure fn SelfhostExportName impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn Option SelfhostTypeId",
+  "selfhost_type_arena_get_record &arena actual",
   "selfhost_resolved_enum_module_session_attach_existing_with_file_id_result constructors file.source file.file_id",
   "SelfhostTypeRecord::Named named:",
   "SelfhostTypeRecord::Applied applied:",
-  "not selfhost_named_type_id_eq nominal definition.nominal_id",
+  "not eq nominal definition.nominal_id",
   "SelfhostExportedEnumOriginContext arena session witness",
 ]) {
   if (!origin.includes(needle)) throw new Error(`actual origin validation missing: ${needle}`);
@@ -38,21 +39,23 @@ for (const needle of [
   "pub fn selfhost_resolved_enum_module_session_attach_existing_with_file_id_result",
   "selfhost_type_constructor_table_find &constructors name",
   "not selfhost_type_constructor_kind_eq constructor.kind expected_kind",
-  "not selfhost_resolved_enum_surface_span_eq constructor.span name_span",
+  "not eq constructor.span name_span",
   "SelfhostResolvedEnumSurfaceErrorKind::ExistingConstructorOriginMismatch",
   "constructor.nominal_id declaration_span name_span",
 ]) {
   if (!surface.includes(needle)) throw new Error(`existing constructor attach contract missing: ${needle}`);
 }
-if (!consumer.includes("selfhost_exported_enum_origin_actual_context_result graph vfs order target_node visible_name arena constructors actual_type")) {
+if (!consumer.includes("selfhost_exported_enum_origin_context_result graph vfs order target_node visible_name arena constructors actual")) {
   throw new Error("actual exported member path does not use the actual origin gate");
 }
 for (const needle of [
+  "SelfhostExportName source spans.enum_name.start spans.enum_name.end",
+  "selfhost_public_export_table_lookup &exports owner visible_name",
   "selfhost_match_context_from_vfs vfs path function_ordinal segment_ordinal",
   "selfhost_match_scrutinee_single_named_value_result selfhost_match_context_tokens &context",
   "selfhost_match_actual_arm_spans &context arm_ordinal",
   "spans.alias spans.enum_name spans.member",
-  "selfhost_check_exported_enum_member_actual_context_result graph vfs order path",
+  "selfhost_check_exported_enum_member_context_result graph vfs order path",
 ]) {
   if (!composite.includes(needle)) throw new Error(`actual Match composite missing: ${needle}`);
 }
@@ -74,8 +77,14 @@ for (const needle of [
   "not eq selfhost_body_segment_list_len &segments 1",
   "TokenKind::Ident:",
   "SelfhostCheckedMatchArmBodyLookup::SingleNamedValue bytes",
-  "selfhost_checked_match_name_bytes_eq field::get_ref bind \"name_bytes\" body_bytes",
-  "selfhost_checked_match_name_from_bytes field::get_ref bind \"name_bytes\"",
+  "name_bytes %ByteBuf",
+  "SingleNamedValue %ByteBuf",
+  "bytes::from_str_range source span.start span.end",
+  'let name_bytes %&ByteBuf field::get_ref bind "name_bytes"',
+  "if not bytes::eq name_bytes body_bytes:",
+  "else match bytes::from_utf8 name_bytes 0 bytes::io_bytebuf_len name_bytes:",
+  "SelfhostCheckedMatchArmBodyLookup::SingleNamedValue name: bytes::io_bytebuf_free name",
+  'SelfhostCheckedMatchPayloadBinding::Bound bind: bytes::io_bytebuf_free field::get bind "name_bytes"',
   "selfhost_name_scope_fork parent_scope",
   "selfhost_value_type_evidence_table_fork parent_values",
   "selfhost_name_scope_add_result_def_id &added",
@@ -87,7 +96,7 @@ for (const needle of [
 }
 
 const lookupSignature = composite.match(/pub fn selfhost_checked_match_owned_arm_lookup_result[^\n]*/)?.[0] ?? "";
-for (const forbidden of ["SelfhostSourceSpan", "SelfhostSyntaxRange", "SelfhostTypeId", "str impure fn", "Vec i32"]) {
+for (const forbidden of ["SelfhostSourceSpan", "SelfhostSyntaxRange", "SelfhostTypeId", "str impure fn", "Vec i32", "ByteBuf"]) {
   if (lookupSignature.includes(forbidden)) throw new Error(`raw authority in public arm lookup: ${forbidden}`);
 }
 

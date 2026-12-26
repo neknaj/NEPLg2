@@ -101,7 +101,7 @@ assert.match(
 
 assert.match(
     source,
-    /selfhost_memo_trait_operation_evidence_find_loop[\s\S]*selfhost_type_id_eq record\.type_id type_id[\s\S]*selfhost_memo_trait_operation_evidence_kind_eq record\.operation operation[\s\S]*Option::Some _existing:[\s\S]*DuplicateRecord[\s\S]*Option::None:[\s\S]*some record/,
+    /selfhost_memo_trait_operation_evidence_find_loop[\s\S]*eq record\.type_id type_id[\s\S]*eq record\.operation operation[\s\S]*Option::Some _existing:[\s\S]*DuplicateRecord[\s\S]*Option::None:[\s\S]*some record/,
     "operation evidence lookup must key by TypeId plus operation kind and reject duplicates instead of using first-wins",
 );
 assert.match(
@@ -115,14 +115,17 @@ assert.match(
     "operation evidence table must project Copy, Drop, Eq, and Hash statuses into an operation proof record",
 );
 assert.match(
-    source,
-    /selfhost_memo_trait_operation_evidence_status_code[\s\S]*Proven:[\s\S]*0[\s\S]*Missing:[\s\S]*1[\s\S]*Unknown:[\s\S]*2[\s\S]*Impure:[\s\S]*3/,
-    "operation evidence status equality must preserve the solver status ordering",
+    codeOnly,
+    /impl Eq for SelfhostMemoTraitOperationEvidenceKind:[\s\S]*::Copy:[\s\S]*::Drop:[\s\S]*::Eq:[\s\S]*::Hash:/,
+    "operation identity must compare the typed operations",
 );
+const errorEq = codeOnly.match(/^impl Eq for SelfhostMemoTraitOperationEvidenceErrorKind:\n(?:    .*\n)+/m)?.[0];
+assert.ok(errorEq, "operation evidence errors must implement Eq");
+assert.doesNotMatch(errorEq, /_:/, "operation evidence error equality must cover both operands explicitly");
 assert.match(
-    source,
-    /wildcard arm は使いません[\s\S]*selfhost_memo_trait_operation_evidence_error_kind_eq[\s\S]*RecordMissing:[\s\S]*DuplicateRecord:[\s\S]*RecordPushFailed a_kind:[\s\S]*selfhost_memo_trait_operation_evidence_std_error_kind_eq a_kind b_kind/,
-    "operation evidence error equality must avoid wildcard arms and compare nested StdErrorKind payloads",
+    errorEq,
+    /RecordMissing:[\s\S]*DuplicateRecord:[\s\S]*RecordPushFailed a_kind:[\s\S]*eq a_kind b_kind/,
+    "operation evidence errors must compare nested StdErrorKind payloads",
 );
 assert.match(
     source,

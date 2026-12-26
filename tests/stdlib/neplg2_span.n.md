@@ -5,7 +5,7 @@
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
 stdout: mlstr:
-    ##: Checked [ok,ok,ok,ok,ok,ok,ok,ok]
+    ##: Checked [ok,ok,ok,ok,ok,ok,ok,ok,ok,ok]
     ##: [0] ok
     ##: [1] ok
     ##: [2] ok
@@ -14,6 +14,8 @@ stdout: mlstr:
     ##: [5] ok
     ##: [6] ok
     ##: [7] ok
+    ##: [8] ok
+    ##: [9] ok
 ```neplg2
 #entry main
 #target std
@@ -112,6 +114,71 @@ fn main %impure fn void i32 \void:
     let left %SelfhostSourceSpan source_span_new_unchecked 0 0 1
     let right %SelfhostSourceSpan source_span_new_unchecked 1 0 1
     let checks7 checks_push checks6 expect_different_file source_span_join_result left right
-    let shown checks_print_report checks7
+    let whole source_span_new_unchecked 0 0 8
+    let checks8 checks_push checks7 expect_end_before_start source_span_join_result whole invalid
+    let checks9 checks_push checks8 expect_end_before_start source_span_join_result invalid whole
+    let shown checks_print_report checks9
+    checks_exit_code shown
+```
+
+## span_identity_and_source_ranges
+
+ファイル ID と両端のバイト位置を比較する。UTF-8 の境界、空の範囲、異なるソースの同じ綴りを区別する。
+
+neplg2:test[stdio, normalize_newlines]
+exit_code: 0
+stdout: mlstr:
+    ##: Checked [ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok,ok]
+    ##: [0] ok
+    ##: [1] ok
+    ##: [2] ok
+    ##: [3] ok
+    ##: [4] ok
+    ##: [5] ok
+    ##: [6] ok
+    ##: [7] ok
+    ##: [8] ok
+    ##: [9] ok
+    ##: [10] ok
+    ##: [11] ok
+    ##: [12] ok
+    ##: [13] ok
+    ##: [14] ok
+    ##: [15] ok
+```neplg2
+#entry main
+#target std
+#indent 4
+#import "core/math" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "std/test" as *
+
+fn main %impure fn void i32 \void:
+    let source "Aああ"
+    let first source_span_new_unchecked 3 1 4
+    let second source_span_new_unchecked 3 4 7
+    let other source_span_new_unchecked 5 1 4
+    let split source_span_new_unchecked 3 1 3
+    let end source_span_empty_unchecked 3 7
+    let checks:
+        checks_new
+        |> checks_push check eq first (source_span_new_unchecked 3 1 4)
+        |> checks_push check ne first other
+        |> checks_push check ne first (source_span_new_unchecked 3 0 4)
+        |> checks_push check ne first split
+        |> checks_push check source_span_is_valid source 3 first
+        |> checks_push check not source_span_is_valid source 5 first
+        |> checks_push check not source_span_is_valid source split
+        |> checks_push check not source_span_is_valid source (source_span_new_unchecked 3 2 4)
+        |> checks_push check not source_span_is_valid source (source_span_new_unchecked 3 7 8)
+        |> checks_push check source_span_is_valid source end
+        |> checks_push check source_span_contains second end
+        |> checks_push check not source_span_contains second 7
+        |> checks_push check source_span_text_eq source first second
+        |> checks_push check not source_span_text_eq source first other
+        |> checks_push check source_span_text_eq source first "Bあ" other
+        |> checks_push check not source_span_text_eq source first "Bい" other
+    let shown checks_print_report checks
     checks_exit_code shown
 ```

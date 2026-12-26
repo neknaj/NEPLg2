@@ -75,6 +75,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -135,6 +136,46 @@ pub enum SelfhostMemoTraitAggregateProofStatus:
     Missing
     Impure
     Unknown
+
+//: 証明結果の種類を比較する。証明の欠落と判定不能を区別する。
+impl Eq for SelfhostMemoTraitAggregateProofStatus:
+    fn eq %fn SelfhostMemoTraitAggregateProofStatus fn SelfhostMemoTraitAggregateProofStatus bool \a\b:
+        match a:
+            SelfhostMemoTraitAggregateProofStatus::Proven:
+                match b:
+                    SelfhostMemoTraitAggregateProofStatus::Proven: true
+                    _: false
+            SelfhostMemoTraitAggregateProofStatus::Missing:
+                match b:
+                    SelfhostMemoTraitAggregateProofStatus::Missing: true
+                    _: false
+            SelfhostMemoTraitAggregateProofStatus::Impure:
+                match b:
+                    SelfhostMemoTraitAggregateProofStatus::Impure: true
+                    _: false
+            SelfhostMemoTraitAggregateProofStatus::Unknown:
+                match b:
+                    SelfhostMemoTraitAggregateProofStatus::Unknown: true
+                    _: false
+
+//: 証明結果を統合する。`Impure`、`Unknown`、`Missing`、`Proven` の順に優先し、すべての入力が `Proven` の場合に限り証明済みとする。
+//: 入力順と括弧の位置を変更しても結果は等しい。構造体の各フィールドの証明と、メソッド本体および Drop の証明に共通の規則を適用する。
+pub fn merge %fn SelfhostMemoTraitAggregateProofStatus fn SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitAggregateProofStatus \a\b:
+    match a:
+        SelfhostMemoTraitAggregateProofStatus::Proven: b
+        SelfhostMemoTraitAggregateProofStatus::Missing:
+            match b:
+                SelfhostMemoTraitAggregateProofStatus::Proven: a
+                SelfhostMemoTraitAggregateProofStatus::Missing: a
+                SelfhostMemoTraitAggregateProofStatus::Unknown: b
+                SelfhostMemoTraitAggregateProofStatus::Impure: b
+        SelfhostMemoTraitAggregateProofStatus::Unknown:
+            match b:
+                SelfhostMemoTraitAggregateProofStatus::Proven: a
+                SelfhostMemoTraitAggregateProofStatus::Missing: a
+                SelfhostMemoTraitAggregateProofStatus::Unknown: a
+                SelfhostMemoTraitAggregateProofStatus::Impure: b
+        SelfhostMemoTraitAggregateProofStatus::Impure: a
 
 impl Clone for SelfhostMemoTraitAggregateProofStatus:
     fn clone %fn &SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitAggregateProofStatus \self:

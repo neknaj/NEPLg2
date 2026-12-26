@@ -34,7 +34,7 @@ pub fn selfhost_parse_module_tokens %impure fn str impure fn &Vec SelfhostToken 
 //: selfhost_parse_module_source_with_file_id: file_id 付き source text を lex して module AST を[作/つく]る
 //:
 //: [注意/ちゅうい]:
-//: - 返された AST の item lexeme は source text の slice です。呼び出し側は source text の lifetime を AST 利用中に保つ必要があります。
+//: 構文木には各項目の[文字列/もじれつ]を[複製/ふくせい]し、元のソースに対する[範囲/はんい]を保持する。[位置/いち]を[診断/しんだん]に使用する際は同じソースを[参照/さんしょう]する。
 pub fn selfhost_parse_module_source_with_file_id %impure fn str impure fn i32 Result SelfhostModuleAst SelfhostDiagnostic \source\file_id:
     match lex_all_with_file_id source file_id:
         Result::Ok tokens:

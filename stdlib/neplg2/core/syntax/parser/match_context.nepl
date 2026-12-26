@@ -1,128 +1,76 @@
 #indent 4
 
 //: # parser/match_context
-//: current VFS の function body からtop-level `match`のbuffer ownerとborrowed source evidenceを構築します。
+//: [仮想/かそう]ファイルシステム（VFS）に[登録/とうろく]された[関数/かんすう]の本文から、`match` の対象式と各分岐の[範囲/はんい]を取得する。
 //:
 //: [目的/もくてき]:
-//: - 公開入口を VFS、logical path、function ordinal、body segment ordinal に限定し、caller が token range や file_id を偽造できないようにします。
-//: - exact-path lookup、file_id 付き lexer、module parser、body segmenter、match arm segmenter を一つの current-source chain として接続します。
+//: - パスの一意性とファイル ID を[検査/けんさ]し、同じソースから字句列、構文木、分岐の一覧を[生成/せいせい]する。
+//: - ファイル内の[関数/かんすう][宣言/せんげん]と、その本文の直下にある各区間に 0 から順に番号を付ける。
 //:
 //: [制約/せいやく]:
-//: - 現段階では function declaration body 直下の、head 先頭が `KwMatch` である `BlockIntro` だけを対象にします。
-//: - scrutinee は token range evidence であり、actual `TypeId` は生成しません。
-//: - function ordinal は FunctionDecl だけを数え、segment ordinal は選択 function の top-level body segment 全体を数えます。
-//: - contextのsource/path/AST lexemeはVFSのsource backingを借用します。VFSとそのsource backingはcontext解放まで生存させます。
+//: - 対象は[関数/かんすう]直下で `match` から始まるブロックである。対象式の型は型[検査/けんさ]で決定する。
+//: - パスと本文は VFS から[借用/しゃくよう]する。`selfhost_match_context_free` で構文情報を[解放/かいほう]した後に VFS を[解放/かいほう]する。
 //:
 //: neplg2:test
 //: ```neplg2
-//:| #indent 1
+//:| #indent 4
 //:| #entry main
 //:| #target std
 //:| #import "core/math" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/module/loader" as *
 //:| #import "neplg2/core/syntax/parser/match_context" as *
-//:| fn main %impure fn void i32 \void:
-//:|     match selfhost_vfs_new:
-//:|         Result::Err _e: 1
-//:|         Result::Ok v0:
-//:|             match selfhost_vfs_add v0 "padding.nepl" "fn pad %fn void i32 \\void:\n    0\n":
-//:|                 Result::Err _e: 1
-//:|                 Result::Ok v1:
-//:|                     let source "fn choose %fn void i32 \\void:\n    match value:\n        Enum::A:\n            1\n        Enum::B x:\n            2\n"
-//:|                     match selfhost_vfs_add v1 "main.nepl" source:
-//:|                         Result::Err _e: 1
-//:|                         Result::Ok vfs:
-//:|                             let code %i32 match selfhost_match_context_from_vfs &vfs "main.nepl" 0 0:
-//:|                                 Result::Err _e: 1
-//:|                                 Result::Ok context:
-//:|                                     let valid and eq selfhost_match_context_file_id &context 1 and selfhost_match_context_scrutinee_is_nonempty &context and selfhost_match_context_spans_use_current_file &context eq selfhost_match_context_arm_len &context 2
-//:|                                     selfhost_match_context_free context
-//:|                                     if valid 0 1
-//:|                             selfhost_vfs_free vfs
-//:|                             code
+//: fn main %impure fn void i32 \void:
+//:     match selfhost_vfs_new:
+//:         Result::Err _e: 1
+//:         Result::Ok v0:
+//:             match selfhost_vfs_add v0 "padding.nepl" "fn pad %fn void i32 \\void:\n    0\n":
+//:                 Result::Err _e: 1
+//:                 Result::Ok v1:
+//:                     let source "fn choose %fn void i32 \\void:\n    match value:\n        Enum::A:\n            1\n        Enum::B x:\n            2\n"
+//:                     match selfhost_vfs_add v1 "main.nepl" source:
+//:                         Result::Err _e: 1
+//:                         Result::Ok vfs:
+//:                             let code %i32 match selfhost_match_context_from_vfs &vfs "main.nepl" 0 0:
+//:                                 Result::Err _e: 1
+//:                                 Result::Ok context:
+//:                                     let valid and eq selfhost_match_context_file_id &context 1 and selfhost_match_context_scrutinee_is_nonempty &context and selfhost_match_context_spans_use_current_file &context eq selfhost_match_context_arm_len &context 2
+//:                                     selfhost_match_context_free context
+//:                                     if valid 0 1
+//:                             selfhost_vfs_free vfs
+//:                             code
 //: ```
 //:
-//: neplg2:example
+//: neplg2:test
 //: ```neplg2
-//:| #indent 1
 //:| #entry main
-//:| #target std
-//:| #import "alloc/collections/vec" as v
-//:| #import "core/field" as field
+//:| #target core
+//:| #import "core/math" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/module/loader" as *
 //:| #import "neplg2/core/syntax/parser/match_context" as *
-//:| fn is_missing %fn SelfhostMatchContextErrorKind bool \e:
-//:|  match e:
-//:|   SelfhostMatchContextErrorKind::SourceMissing: true
-//:|   _: false
-//:| fn is_duplicate %fn SelfhostMatchContextErrorKind bool \e:
-//:|  match e:
-//:|   SelfhostMatchContextErrorKind::SourceDuplicate: true
-//:|   _: false
-//:| fn is_forged %fn SelfhostMatchContextErrorKind bool \e:
-//:|  match e:
-//:|   SelfhostMatchContextErrorKind::FileIdOrdinalMismatch: true
-//:|   _: false
-//:| fn is_nonmatch %fn SelfhostMatchContextErrorKind bool \e:
-//:|  match e:
-//:|   SelfhostMatchContextErrorKind::SelectedSegmentNotMatch: true
-//:|   _: false
-//:| fn main %impure fn void i32 \void:
-//:|  match selfhost_vfs_new:
-//:|   Result::Err _e: 1
-//:|   Result::Ok empty:
-//:|    let missing %bool match selfhost_match_context_from_vfs &empty "missing.nepl" 0 0:
-//:|     Result::Ok context:
-//:|      selfhost_match_context_free context
-//:|      false
-//:|     Result::Err e: is_missing e
-//:|    selfhost_vfs_free empty
-//:|    match selfhost_vfs_new:
-//:|     Result::Err _e: 1
-//:|     Result::Ok d0:
-//:|      match selfhost_vfs_add d0 "same.nepl" "fn a %fn void i32 \\void:\n 0\n":
-//:|       Result::Err _e: 1
-//:|       Result::Ok d1:
-//:|        match selfhost_vfs_add d1 "same.nepl" "fn b %fn void i32 \\void:\n 0\n":
-//:|         Result::Err _e: 1
-//:|         Result::Ok duplicate_vfs:
-//:|          let duplicate %bool match selfhost_match_context_from_vfs &duplicate_vfs "same.nepl" 0 0:
-//:|           Result::Ok context:
-//:|            selfhost_match_context_free context
-//:|            false
-//:|           Result::Err e: is_duplicate e
-//:|          selfhost_vfs_free duplicate_vfs
-//:|          let files_result %Result Vec SelfhostVirtualFile StdErrorKind v::new
-//:|          match files_result:
-//:|           Result::Err _e: 1
-//:|           Result::Ok files0:
-//:|            match v::push files0 selfhost_vfs_file_new 7 "forged.nepl" "fn f %fn void i32 \\void:\n 0\n":
-//:|             Result::Err e:
-//:|              v::free v::vec_push_error_vec e
-//:|              1
-//:|             Result::Ok files:
-//:|              let forged_vfs SelfhostVirtualFileSystem files
-//:|              let forged %bool match selfhost_match_context_from_vfs &forged_vfs "forged.nepl" 0 0:
-//:|               Result::Ok context:
-//:|                selfhost_match_context_free context
-//:|                false
-//:|               Result::Err e: is_forged e
-//:|              selfhost_vfs_free forged_vfs
-//:|              match selfhost_vfs_new:
-//:|               Result::Err _e: 1
-//:|               Result::Ok n0:
-//:|                match selfhost_vfs_add n0 "plain.nepl" "fn f %fn void i32 \\void:\n 0\n":
-//:|                 Result::Err _e: 1
-//:|                 Result::Ok nonmatch_vfs:
-//:|                  let nonmatch %bool match selfhost_match_context_from_vfs &nonmatch_vfs "plain.nepl" 0 0:
-//:|                   Result::Ok context:
-//:|                    selfhost_match_context_free context
-//:|                    false
-//:|                   Result::Err e: is_nonmatch e
-//:|                  selfhost_vfs_free nonmatch_vfs
-//:|                  if and and missing duplicate and forged nonmatch 0 1
+//: fn rejected %impure fn SelfhostVirtualFileSystem impure fn i32 bool \vfs\mode:
+//:     let ok %bool match selfhost_match_context_from_vfs &vfs "main.nepl" 0 0:
+//:         Result::Ok context:
+//:             selfhost_match_context_free context
+//:             false
+//:         Result::Err e:
+//:             match e:
+//:                 SelfhostMatchContextErrorKind::SourceMissing: eq mode 0
+//:                 SelfhostMatchContextErrorKind::SourceDuplicate: eq mode 1
+//:                 SelfhostMatchContextErrorKind::FunctionNotFound: eq mode 2
+//:                 SelfhostMatchContextErrorKind::SelectedSegmentNotMatch: eq mode 3
+//:                 _: false
+//:     selfhost_vfs_free vfs
+//:     ok
+//: fn main %impure fn void i32 \void:
+//:     let source "fn f %fn void i32 \\void:\n    0\n"
+//:     let missing rejected (unwrap_ok selfhost_vfs_new) 0
+//:     let single unwrap_ok selfhost_vfs_add (unwrap_ok selfhost_vfs_new) "main.nepl" source
+//:     let duplicate rejected (unwrap_ok selfhost_vfs_add single "main.nepl" source) 1
+//:     let empty rejected (unwrap_ok selfhost_vfs_add (unwrap_ok selfhost_vfs_new) "main.nepl" "") 2
+//:     let nonmatch rejected (unwrap_ok selfhost_vfs_add (unwrap_ok selfhost_vfs_new) "main.nepl" source) 3
+//:     if and and missing duplicate and empty nonmatch 0 1
 //: ```
 
 #import "alloc/collections/vec" as v
@@ -168,6 +116,7 @@ pub struct SelfhostMatchContext:
     scrutinee %SelfhostSyntaxRange
     arms %SelfhostMatchVariantArmList
 
+//: ソースの読み込み時の[失敗/しっぱい]を `match` の[診断/しんだん]に[変換/へんかん]する。パスの重複、ファイル ID の不一致、字句[解析/かいせき]と構文[解析/かいせき]の[失敗/しっぱい]、メモリ不足を区別する。
 fn selfhost_match_context_load_error %fn SelfhostLoadedModuleTokensErrorKind SelfhostMatchContextErrorKind \e:
     match e:
         SelfhostLoadedModuleTokensErrorKind::MissingPath: SelfhostMatchContextErrorKind::SourceMissing
@@ -177,20 +126,27 @@ fn selfhost_match_context_load_error %fn SelfhostLoadedModuleTokensErrorKind Sel
         SelfhostLoadedModuleTokensErrorKind::ParseFailed: SelfhostMatchContextErrorKind::ParseFailed
         SelfhostLoadedModuleTokensErrorKind::OutOfMemory: SelfhostMatchContextErrorKind::OutOfMemory
 
-fn selfhost_match_context_function_loop %fn &SelfhostModuleAst fn i32 fn i32 fn i32 Option SelfhostModuleItem \ast\n\idx\remaining:
-    if:
-        ge idx n
-        then: none
-        else:
+//: 構文木を[先頭/せんとう]から走査し、[関数/かんすう][宣言/せんげん]だけを 0 から数えて `ordinal` 番目の項目を[返/かえ]す。時間は最大で項目数に比例し、補助[領域/りょういき]は O(1) である。
+fn function_at %fn &SelfhostModuleAst fn i32 Option SelfhostModuleItem \ast\ordinal:
+    let n %i32 selfhost_module_ast_len ast
+    let mut idx %i32 0
+    let mut remaining %i32 ordinal
+    let mut selected %Option SelfhostModuleItem none
+    while and lt idx n (is_none selected):
+        do:
             match selfhost_module_ast_get ast idx:
-                Option::None: none
+                Option::None: set idx n
                 Option::Some item:
                     match item.kind:
                         SelfhostModuleItemKind::FunctionDecl:
-                            if eq remaining 0 some item selfhost_match_context_function_loop ast n add idx 1 sub remaining 1
-                        _:
-                            selfhost_match_context_function_loop ast n add idx 1 remaining
+                            if eq remaining 0:
+                                then: set selected some item
+                                else: set remaining sub remaining 1
+                        _: unit
+                    set idx add idx 1
+    selected
 
+//: `match` キーワードに続く[対象/たいしょう]式の[範囲/はんい]をトークン列から[取得/しゅとく]する。キーワードの後に式がない場合や[範囲/はんい]を[取得/しゅとく]できない場合には `None` を[返/かえ]す。
 fn selfhost_match_context_scrutinee %fn &Vec SelfhostToken fn SelfhostBodySegment Option SelfhostSyntaxRange \tokens\intro:
     match intro.head:
         SelfhostSyntaxRange::Empty: none
@@ -205,6 +161,7 @@ fn selfhost_match_context_scrutinee %fn &Vec SelfhostToken fn SelfhostBodySegmen
                         SelfhostSyntaxRange::Empty: none
                         SelfhostSyntaxRange::Range range: some SelfhostSyntaxRange::Range range
 
+//: [選択/せんたく]された項目がブロックの開始を表し、[先頭/せんとう]トークンが `match` キーワードの場合に限り `true` を[返/かえ]す。
 fn selfhost_match_context_selected_is_match %fn &Vec SelfhostToken fn SelfhostBodySegment bool \tokens\segment:
     match segment.kind:
         SelfhostBodySegmentKind::ExpressionLine: false
@@ -219,9 +176,10 @@ fn selfhost_match_context_selected_is_match %fn &Vec SelfhostToken fn SelfhostBo
                                 TokenKind::KwMatch: true
                                 _: false
 
+//: [指定/してい]された[関数/かんすう]の本体を分割し、[選択/せんたく]された `match` の[対象/たいしょう]式と分岐の列を[取得/しゅとく]する。[成功/せいこう]時はソース、トークン列、構文木と分岐をまとめて保持し、[失敗/しっぱい]時は[取得/しゅとく]した[領域/りょういき]を[解放/かいほう]する。
 fn selfhost_match_context_from_loaded %impure fn SelfhostLoadedModuleTokens impure fn i32 impure fn i32 Result SelfhostMatchContext SelfhostMatchContextErrorKind \loaded\function_ordinal\segment_ordinal:
     let ast %&SelfhostModuleAst field::get_ref &loaded "ast"
-    match selfhost_match_context_function_loop ast selfhost_module_ast_len ast 0 function_ordinal:
+    match function_at ast function_ordinal:
         Option::None:
             selfhost_loaded_module_tokens_free loaded
             Result::Err SelfhostMatchContextErrorKind::FunctionNotFound
@@ -321,19 +279,22 @@ pub fn selfhost_match_context_tokens %fn &SelfhostMatchContext &Vec SelfhostToke
 pub fn selfhost_match_context_scrutinee_range %fn &SelfhostMatchContext SelfhostSyntaxRange \context:
     *field::get_ref context "scrutinee"
 
-fn selfhost_match_context_arm_spans_loop %fn &SelfhostMatchContext fn i32 fn i32 fn i32 bool \context\file_id\n\idx:
-    if:
-        ge idx n
-        then: true
-        else:
+//: 各分岐のパターン、コロン、本文のファイル ID を順に[照合/しょうごう]する。本文が空の場合や ID が一致しない場合には走査を終了して `false` を[返/かえ]す。
+fn arm_spans_use_file %fn &SelfhostMatchContext fn i32 bool \context\file_id:
+    let n %i32 selfhost_match_context_arm_len context
+    let mut idx %i32 0
+    let mut valid %bool true
+    while and valid lt idx n:
+        do:
             match selfhost_match_variant_arm_list_get selfhost_match_context_arms context idx:
-                Option::None: false
+                Option::None: set valid false
                 Option::Some arm:
-                    let pattern_ok eq arm.pattern_span.file_id file_id
                     let body_ok %bool match arm.body:
                         SelfhostSyntaxRange::Empty: false
                         SelfhostSyntaxRange::Range range: eq range.span.file_id file_id
-                    and and pattern_ok body_ok and eq arm.colon_span.file_id file_id selfhost_match_context_arm_spans_loop context file_id n add idx 1
+                    set valid and body_ok and eq arm.pattern_span.file_id file_id eq arm.colon_span.file_id file_id
+            set idx add idx 1
+    valid
 
 //: selfhost_match_context_spans_use_current_file: scrutinee、intro、全arm span が current file_id を使うか検証する
 pub fn selfhost_match_context_spans_use_current_file %fn &SelfhostMatchContext bool \context:
@@ -345,8 +306,7 @@ pub fn selfhost_match_context_spans_use_current_file %fn &SelfhostMatchContext b
     let intro_ok %bool match intro.head:
         SelfhostSyntaxRange::Empty: false
         SelfhostSyntaxRange::Range range: eq range.span.file_id file_id
-    let n selfhost_match_context_arm_len context
-    and and scrutinee_ok intro_ok selfhost_match_context_arm_spans_loop context file_id n 0
+    and and scrutinee_ok intro_ok arm_spans_use_file context file_id
 
 //: selfhost_match_context_free: arms、tokens、AST の全 owner buffer を解放する
 pub fn selfhost_match_context_free %impure fn SelfhostMatchContext unit \context:

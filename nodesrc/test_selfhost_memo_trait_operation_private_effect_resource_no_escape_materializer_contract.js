@@ -216,12 +216,12 @@ assert.doesNotMatch(
 assertOrdered(
     functionBlock(source, "selfhost_memo_trait_operation_private_effect_resource_no_escape_traversal_record_key_eq"),
     [
-        "selfhost_type_id_eq a.type_id b.type_id",
-        "selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation",
+        "eq a.type_id b.type_id",
+        "eq a.operation b.operation",
         "eq a.body_module_fingerprint b.body_module_fingerprint",
         "eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root",
-        "selfhost_effect_kind_eq a.effect b.effect",
-        "selfhost_memo_trait_operation_private_effect_resource_no_escape_materializer_escape_state_eq a.escape b.escape",
+        "eq a.effect b.effect",
+        "eq a.escape b.escape",
     ],
     "traversal record key equality must compare type, operation, module origin, body root, effect, and escape",
 );

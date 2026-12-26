@@ -5,8 +5,11 @@
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/ty/ty" as *
 
 //: SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent: operation scopeの親identity
 //:
@@ -101,6 +104,7 @@ struct SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology:
     scopes %Vec SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord
     edges %Vec SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord
 
+//: [操作/そうさ]の入れ子[構造/こうぞう]を作成・[検査/けんさ]する際の[診断/しんだん]を表す。表の[確保/かくほ]・[追加/ついか]では原因を、親子関係・[順序/じゅんじょ]・[範囲/はんい]の不整合では該当する番号または件数を保持する。
 enum SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind:
     NodeTableAllocFailed %StdErrorKind
     ScopeTableAllocFailed %StdErrorKind
@@ -141,6 +145,7 @@ enum SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind:
     SpanReadFailed %i32
     SpanIdentityMismatch %i32
 
+//: 節点、スコープ、辺の三つの表を順に[確保/かくほ]し、空の[構造/こうぞう]を[返/かえ]す。途中で[失敗/しっぱい]した場合は[確保/かくほ]済みの表を[解放/かいほう]し、[失敗/しっぱい]した段階と原因を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_new %impure fn void Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \void:
     let nodes_result %Result Vec SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord StdErrorKind v::new
     match nodes_result:
@@ -160,7 +165,8 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_new %
                             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::EdgeTableAllocFailed e
                         Result::Ok edges: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology nodes scopes edges
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_free %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology unit \topology:
+//: 入れ子[構造/こうぞう]が所有する節点、スコープ、辺の三つの表を[解放/かいほう]する。コピーを作成せず、受け取った[構造/こうぞう]を消費する。
+fn free %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology unit \topology:
     v::free field::get topology "edges"
     v::free field::get topology "scopes"
     v::free field::get topology "nodes"
@@ -176,38 +182,40 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_
         Result::Ok topology
         block:
             let node %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord key graph_id idx block_ordinal block_ordinal add idx 1
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_node topology node:
+            match push topology node:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_nodes_result next key graph_id block_ordinal add idx 1 end
 
+//: 平坦な試験用の[操作/そうさ]列で、各節点と同じ番号の辺をスコープに[追加/ついか]する。兄弟番号は[先頭/せんとう]の節点番号 `first` からの相対[位置/いち]である。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_edges_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\key\graph_id\scope_id\first\idx\end:
     if:
         ge idx end
         Result::Ok topology
         block:
             let edge %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord key graph_id idx scope_id sub idx first idx
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_edge topology edge:
+            match push topology edge:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_edges_result next key graph_id scope_id first add idx 1 end
 
+//: 各基本ブロックに一つのルートスコープを作成し、[操作/そうさ]をすべて直下の節点として登録する。[操作/そうさ]の[区間/くかん]が負または終端が `i32` の[範囲/はんい]外の場合は途中まで構成した表を[解放/かいほう]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_blocks_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn &SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\inventory\key\graph_id\idx\end:
     if:
         ge idx end
         Result::Ok topology
         match selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_get inventory idx:
             Option::None:
-                selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_free topology
+                free topology
                 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::RootScopeMissing idx
             Option::Some record:
                 if:
                     or or lt record.first_operation_ordinal 0 lt record.operation_count 0 gt record.operation_count sub 2147483647 record.first_operation_ordinal
                     block:
-                        selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_free topology
+                        free topology
                         Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::RangeInvalid idx
                     block:
                         let range_end %i32 add record.first_operation_ordinal record.operation_count
                         let scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id idx SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Block idx SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::BlockOps record.first_operation_ordinal record.operation_count record.first_operation_ordinal range_end
-                        match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope topology scope:
+                        match push topology scope:
                             Result::Err e: Result::Err e
                             Result::Ok with_scope:
                                 match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_nodes_result with_scope key graph_id idx record.first_operation_ordinal range_end:
@@ -217,6 +225,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_
                                             Result::Err e: Result::Err e
                                             Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_blocks_result next inventory key graph_id add idx 1 end
 
+//: 基本ブロックの表を借用し、入れ子のない[操作/そうさ]列を試験用に構成する。各ブロックの[順序/じゅんじょ]と[操作/そうさ]番号を維持し、[失敗/しっぱい]時は該当する表またはブロックを[診断/しんだん]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_result %impure fn &SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \inventory\key\graph_id:
     match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_new:
         Result::Err e: Result::Err e
@@ -228,70 +237,81 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_branc
         Result::Err e: Result::Err e
         Result::Ok topology:
             let then_scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id 2 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 21 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::BranchThen 22 0 22 22
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope topology then_scope:
+            match push topology then_scope:
                 Result::Err e: Result::Err e
                 Result::Ok with_then:
                     let else_scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id 3 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 21 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::BranchElse 22 0 22 22
-                    match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope with_then else_scope:
+                    match push with_then else_scope:
                         Result::Err e: Result::Err e
                         Result::Ok with_else:
                             let condition_scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id 4 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 22 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopCondition 23 0 23 23
-                            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope with_else condition_scope:
+                            match push with_else condition_scope:
                                 Result::Err e: Result::Err e
                                 Result::Ok with_condition:
                                     let body_scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id 5 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 22 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopBody 23 0 23 23
-                                    match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope with_condition body_scope:
+                                    match push with_condition body_scope:
                                         Result::Err e: Result::Err e
                                         Result::Ok with_body:
                                             let arm_scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id 6 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 23 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::MatchArm 0 24 0 24 24
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope with_body arm_scope
+                                            push with_body arm_scope
 
+//: 根と入れ子の[操作/そうさ]を合わせた節点数を[返/かえ]す。[操作/そうさ]の種類とソース[範囲/はんい]を[格納/かくのう]した各表の件数と[照合/しょうごう]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_node_len %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology i32 \topology: v::len field::get_ref topology "nodes"
+//: ブロック直下と[操作/そうさ]内部のスコープの総数を[返/かえ]す。[操作/そうさ]を含まない空のスコープも一件と数える。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_scope_len %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology i32 \topology: v::len field::get_ref topology "scopes"
+//: 各スコープから直下の[操作/そうさ]に向かう辺の総数を[返/かえ]す。各スコープに割り当てた辺の[区間/くかん]の終端と[照合/しょうごう]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_edge_len %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology i32 \topology: v::len field::get_ref topology "edges"
+//: 先行順の[操作/そうさ]番号で節点を[取得/しゅとく]する。番号が表の[範囲/はんい]外の場合は `None` を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_node_get %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn i32 Option SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord \topology\idx: v::get field::get_ref topology "nodes" idx
+//: スコープ番号で親、役割、直接の子の[範囲/はんい]を保持するレコードを[取得/しゅとく]する。未登録の番号では `None` を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_scope_get %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn i32 Option SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord \topology\idx: v::get field::get_ref topology "scopes" idx
+//: 辺の番号から所属するスコープ、兄弟番号、子の節点番号を[取得/しゅとく]する。表の[範囲/はんい]外では `None` を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_edge_get %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn i32 Option SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord \topology\idx: v::get field::get_ref topology "edges" idx
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_node %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\record:
+//: [操作/そうさ]を表す節点を先行順で[追加/ついか]し、[更新/こうしん]した[構造/こうぞう]を[返/かえ]す。[失敗/しっぱい]時は三つの表を[解放/かいほう]し、`NodePushFailed` に原因を[格納/かくのう]する。
+fn push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\record:
     let scopes %Vec SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord field::get topology "scopes"
     let edges %Vec SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord field::get topology "edges"
     match v::push field::get topology "nodes" record:
         Result::Ok nodes: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology nodes scopes edges
         Result::Err e:
-            let error %StdErrorKind field::get e "error"
+            let error %StdErrorKind v::vec_push_error_kind &e
             v::free v::vec_push_error_vec e
             v::free scopes
             v::free edges
             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::NodePushFailed error
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\record:
+//: 同一の親に属するスコープの[宣言/せんげん]順を維持して、一件を[追加/ついか]する。[失敗/しっぱい]時は三つの表を[解放/かいほう]し、`ScopePushFailed` を[返/かえ]す。
+fn push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\record:
     let nodes %Vec SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord field::get topology "nodes"
     let edges %Vec SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord field::get topology "edges"
     match v::push field::get topology "scopes" record:
         Result::Ok scopes: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology nodes scopes edges
         Result::Err e:
-            let error %StdErrorKind field::get e "error"
+            let error %StdErrorKind v::vec_push_error_kind &e
             v::free v::vec_push_error_vec e
             v::free nodes
             v::free edges
             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::ScopePushFailed error
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_edge %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\record:
+//: スコープから直下の[操作/そうさ]への辺を一件[追加/ついか]する。[失敗/しっぱい]時は三つの表を[解放/かいほう]し、`EdgePushFailed` を[返/かえ]す。
+fn push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\record:
     let nodes %Vec SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord field::get topology "nodes"
     let scopes %Vec SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord field::get topology "scopes"
     match v::push field::get topology "edges" record:
         Result::Ok edges: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology nodes scopes edges
         Result::Err e:
-            let error %StdErrorKind field::get e "error"
+            let error %StdErrorKind v::vec_push_error_kind &e
             v::free v::vec_push_error_vec e
             v::free nodes
             v::free scopes
             Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::EdgePushFailed error
 
+//: 証明キーとグラフの番号をそれぞれ[期待値/きたいち]と[照合/しょうごう]する。両方が一致する場合に限り、同じ[入力/にゅうりょく]に由来するレコードとして扱う。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_identity_matches %fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId bool \expected_key\expected_graph\actual_key\actual_graph:
-    and selfhost_memo_call_backend_private_cache_proof_key_eq expected_key actual_key eq expected_graph.index actual_graph.index
+    and eq expected_key actual_key eq expected_graph.index actual_graph.index
 
+//: スコープを含む基本ブロックを[取得/しゅとく]する。親が[操作/そうさ]の場合は、その節点がスコープの[先頭/せんとう]より前に存在することを確認し、親が属するブロックの番号を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_scope_block_result %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord Result i32 SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\scope:
     match scope.parent:
         SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Block block_ordinal:
@@ -302,6 +322,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_scope
                     if lt parent_node_ordinal scope.first_node Result::Ok node.owning_block_ordinal Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::ScopeParentInvalid scope.scope_id
                 Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::ScopeParentInvalid scope.scope_id
 
+//: [区間/くかん] `[idx, end)` の辺を走査し、[指定/してい]した[操作/そうさ]を子とする辺の本数を[返/かえ]す。親の欠落と、同じ[操作/そうさ]への複数の[参照/さんしょう]を区別する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_incoming_count_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn i32 fn i32 fn i32 i32 \topology\node_ordinal\idx\end:
     if:
         ge idx end
@@ -310,6 +331,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_incom
             Option::Some edge: add if eq edge.child_node_ordinal node_ordinal 1 0 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_incoming_count_loop topology node_ordinal add idx 1 end
             Option::None: 0
 
+//: スコープの[区間/くかん]で、[指定/してい]した基本ブロックを直接の親とするものを数える。各ブロックがルートスコープを一つだけ持つことの[検査/けんさ]に用いる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_root_count_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn i32 fn i32 fn i32 i32 \topology\block_ordinal\idx\end:
     if:
         ge idx end
@@ -322,6 +344,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_root_
                 add if matched 1 0 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_root_count_loop topology block_ordinal add idx 1 end
             Option::None: 0
 
+//: 分岐では真・偽、反復では[条件/じょうけん]・本体、`match` では節の順に零から始まる順位を[返/かえ]す。[操作/そうさ]の種類とスコープの役割が矛盾する場合は負[値/あたい]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_role_rank %fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole i32 \kind\role:
     match kind:
         SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Branch:
@@ -340,6 +363,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_role_
                 _: sub 0 1
         _: sub 0 1
 
+//: 一つの[操作/そうさ]に属するスコープを表の順に[検査/けんさ]し、子の役割と各部分木の連続性を確認する。分岐と反復には二つのスコープを要求し、[成功/せいこう]時は部分木の終端を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_node_scopes_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn i32 fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind fn i32 fn i32 fn i32 fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\node_ordinal\kind\idx\end\expected_rank\cursor:
     if:
         ge idx end
@@ -376,6 +400,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_node_
                                         Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::PreorderMismatch scope.scope_id
                                         selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_node_scopes_loop topology node_ordinal kind add idx 1 end add expected_rank 1 scope.subtree_end
 
+//: スコープ内の辺と兄弟の番号を順に[照合/しょうごう]し、各子の親、所属するブロック、部分木の[範囲/はんい]を[検査/けんさ]する。直前の子の終端を次の子の開始[位置/いち]として使用する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_edges_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord fn i32 fn i32 fn i32 fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\scope\idx\end\expected_sibling\cursor:
     if:
         ge idx end
@@ -415,6 +440,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_valid
                                                                 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::SubtreeInvalid child.node_ordinal
                                                                 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_edges_loop topology scope add idx 1 end add expected_sibling 1 child.subtree_end
 
+//: スコープの識別情報と親、辺の[区間/くかん]、直接の子を[検査/けんさ]する。辺の表に重複や欠落がないことを確認し、全件を消費した[位置/いち]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_scopes_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 fn i32 fn i32 fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\key\graph_id\block_count\edge_count\idx\end\expected_edge_start:
     if:
         ge idx end
@@ -457,7 +483,8 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_valid
                                                         Result::Err e: Result::Err e
                                                         Result::Ok _cursor: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_scopes_loop topology key graph_id block_count edge_count add idx 1 end add scope.edge_start scope.child_count
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_nodes_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventory fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\kinds\spans\key\graph_id\edge_count\idx\end:
+//: 節点ごとに入辺が一本であることを確認し、[操作/そうさ]の種類、ソース[範囲/はんい]、子スコープの[順序/じゅんじょ]を[照合/しょうごう]する。各節点で辺とスコープの両方を走査する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_nodes_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\kinds\spans\key\graph_id\edge_count\idx\end:
     if:
         ge idx end
         Result::Ok unit
@@ -478,13 +505,13 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_valid
                                 if:
                                     not eq incoming 1
                                     if eq incoming 0 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::ChildIncomingEdgeMissing idx Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::ChildIncomingEdgeDuplicate idx
-                                    match selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_get kinds idx:
+                                    match get kinds idx:
                                         Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::KindReadFailed idx
                                         Option::Some kind_record:
                                             if:
                                                 not and eq kind_record.operation_ordinal idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_identity_matches key graph_id kind_record.key kind_record.graph_id
                                                 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::KindIdentityMismatch idx
-                                                match selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_get spans idx:
+                                                match get spans idx:
                                                     Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::SpanReadFailed idx
                                                     Option::Some span_record:
                                                         if:
@@ -495,6 +522,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_valid
                                                                 Result::Ok subtree_end:
                                                                     if not eq subtree_end node.subtree_end Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::SubtreeInvalid idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_nodes_loop topology kinds spans key graph_id edge_count add idx 1 end
 
+//: 基本ブロックごとに唯一のルートスコープを確認する。各ルートの開始[位置/いち]を直前の部分木の終端と[照合/しょうごう]し、すべてのブロックを処理した[位置/いち]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_roots_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn &SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 fn i32 fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\function_inventory\key\graph_id\block_ordinal\block_count\scope_count\cursor:
     if:
         ge block_ordinal block_count
@@ -534,12 +562,12 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_valid
 //: - exactly-one-parent、blockごとのroot、closed control role、dense sibling、canonical preorder、exclusive subtree、cross-blockを検査します。overflowし得るrange加算は先に`count <= end - start`を確認します。
 //: - function inventoryは既存validatorでentry / block dense / terminator構造を検査済みのownerを借用します。ここではblock identityと予約root scope linkを再照合しますが、function inventory全体の意味検査を再実行しません。
 //: - semantic branch condition、value join、loop convergence、match patternは検査しません。また成功してもproduction traversal originは発行しません。
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_result %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn &SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventory fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result unit SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\function_inventory\kinds\spans\key\graph_id:
+fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_validate_result %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn &SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result unit SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\function_inventory\kinds\spans\key\graph_id:
     let node_count %i32 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_node_len topology
     let scope_count %i32 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_scope_len topology
     let edge_count %i32 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_edge_len topology
-    let kind_count %i32 selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_len kinds
-    let span_count %i32 selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_len spans
+    let kind_count %i32 len kinds
+    let span_count %i32 len spans
     if:
         not eq node_count kind_count
         Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::NodeCountMismatch kind_count
@@ -556,6 +584,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_valid
                                 Result::Err e: Result::Err e
                                 Result::Ok forest_end: if eq forest_end node_count Result::Ok unit Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::PreorderMismatch forest_end
 
+//: 分岐、二つの分岐先の式、後続の式を表す四節点を[追加/ついか]する。試験番号に応じて節点番号、所属先、部分木の終端、証明キーを一箇所ずつ変更する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_fill_nodes_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\key\graph_id\mode\idx:
     if:
         ge idx 4
@@ -565,10 +594,11 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage
             let valid_end %i32 if eq idx 0 3 add idx 1
             let record_key %SelfhostMemoCallBackendPrivateCacheProofKey if and eq mode 16 eq idx 2 selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_fingerprint 991 key
             let record %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord record_key graph_id if and eq mode 1 eq idx 2 7 idx if and eq mode 5 eq idx 1 1 0 parent_scope if and eq mode 8 eq idx 0 2 if and eq mode 9 eq idx 0 4 valid_end
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_node topology record:
+            match push topology record:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_fill_nodes_result next key graph_id mode add idx 1
 
+//: ブロックと分岐のスコープを登録する。役割の欠落と重複、親の誤り、辺の[範囲/はんい]外[参照/さんしょう]を再現するため、試験番号で件数と各フィールドを決定する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_fill_scopes_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\key\graph_id\mode\idx:
     let scope_count %i32 if eq mode 2 2 if or eq mode 18 eq mode 20 4 3
     if:
@@ -582,10 +612,11 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage
             let first_node %i32 if and or eq mode 18 eq mode 20 eq idx 3 4 if eq idx 0 0 idx
             let subtree_end %i32 if and or eq mode 18 eq mode 20 eq idx 3 4 if eq idx 0 if eq mode 14 3 4 add idx 1
             let scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id idx parent role edge_start child_count first_node subtree_end
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope topology scope:
+            match push topology scope:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_fill_scopes_result next key graph_id mode add idx 1
 
+//: 根の直下に分岐と後続の式を、各分岐先に式を一つずつ接続する。異常例では接続先、辺の番号、兄弟番号を変更する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_fill_edges_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\key\graph_id\mode\idx:
     if:
         ge idx 4
@@ -596,10 +627,11 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage
             let valid_child %i32 if eq idx 0 0 if eq idx 1 3 if eq idx 2 1 2
             let child %i32 if and eq mode 6 eq idx 3 1 valid_child
             let edge %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord key graph_id if and eq mode 15 eq idx 2 9 idx scope_id if and eq mode 13 eq idx 1 0 sibling child
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_edge topology edge:
+            match push topology edge:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_fill_edges_result next key graph_id mode add idx 1
 
+//: 空の[構造/こうぞう]に節点、スコープ、辺を順に[追加/ついか]し、一つの分岐を含む試験用の[操作/そうさ]列を作成する。各表の作成または[追加/ついか]に[失敗/しっぱい]した時点で[診断/しんだん]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \key\graph_id\mode:
     match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_new:
         Result::Err e: Result::Err e
@@ -611,22 +643,25 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage
                         Result::Err e: Result::Err e
                         Result::Ok topology2: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_fill_edges_result topology2 key graph_id mode 0
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_kind_fill_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \inventory\key\graph_id\idx\end:
+//: [操作/そうさ]の種類を[区間/くかん] `[idx, end)` に登録する。[先頭/せんとう]を分岐、残りを式として、先行順の[操作/そうさ]番号を付加する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_kind_fill_result %impure fn ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \inventory\key\graph_id\idx\end:
     if:
         ge idx end
         Result::Ok inventory
         block:
             let kind %SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind if eq idx 0 SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Branch SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Expr
             let record %SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord key graph_id idx kind
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_push inventory record:
+            match push inventory record:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_kind_fill_result next key graph_id add idx 1 end
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_kinds_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\mode:
-    match selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_new:
+//: 分岐の試験用に[操作/そうさ]の種類を登録する。試験番号 11 だけは最後の式を省略し、節点の数と件数が異なる表を作成する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_kinds_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\mode:
+    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
         Result::Err e: Result::Err e
         Result::Ok inventory: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_kind_fill_result inventory key graph_id 0 if eq mode 11 3 4
 
+//: 一つの基本ブロックを登録した[関数/かんすう]の情報を作成する。異常例ではブロックの証明キーや[操作/そうさ]の[範囲/はんい]を変更し、負の開始[位置/いち]と加算の桁あふれも[検査/けんさ]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_function_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\mode:
     match selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_new 7 selfhost_type_id_new 0 SelfhostMemoCallBackendPrivateCacheResourceFunctionSurfaceEffect::Pure source_span_new_unchecked 1 0 1:
         Result::Err e: Result::Err e
@@ -635,7 +670,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage
             let first_operation_ordinal %i32 if eq mode 21 sub 0 1 if eq mode 22 2147483647 0
             let operation_count %i32 if eq mode 22 1 4
             let block_record %SelfhostMemoCallBackendPrivateCacheResourceIrBlockInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrBlockInventoryRecord block_key graph_id 0 7 source_span_new_unchecked 1 0 1 first_operation_ordinal operation_count 0 source_span_new_unchecked 1 1 1 SelfhostMemoCallBackendPrivateCacheResourceIrTerminatorKind::Unreachable SelfhostMemoCallBackendPrivateCacheResourceIrReturnPayload::None 0
-            selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_push inventory block_record
+            push inventory block_record
 
 //: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_negative_case: flat互換fixtureのrange narrowing
 //:
@@ -652,11 +687,12 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_
                         SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind::RangeInvalid ordinal: eq ordinal 0
                         _: false
                 Result::Ok topology:
-                    selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_free topology
+                    free topology
                     false
-            selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free inventory
+            free inventory
             rejected
 
+//: 分岐を含む[操作/そうさ]列と対応する[関数/かんすう]、[操作/そうさ]の種類、ソース[範囲/はんい]の各表を準備し、試験番号 0 では受理、それ以外では拒否を確認する。準備の[失敗/しっぱい]は[検査/けんさ]の[成功/せいこう]に含めない。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_case %impure fn i32 bool \mode:
     let key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
     let graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId selfhost_memo_call_backend_private_cache_resource_graph_id_new 0
@@ -665,110 +701,126 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage
         Result::Ok function_inventory:
             match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_kinds_result key graph_id mode:
                 Result::Err _e:
-                    selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free function_inventory
+                    free function_inventory
                     false
                 Result::Ok kinds:
                     match selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_stage0_result key graph_id if eq mode 12 3 4:
                         Result::Err _e:
-                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
-                            selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free function_inventory
+                            free kinds
+                            free function_inventory
                             false
                         Result::Ok spans:
                             match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_result key graph_id mode:
                                 Result::Err _e:
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_free spans
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
-                                    selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free function_inventory
+                                    free spans
+                                    free kinds
+                                    free function_inventory
                                     false
                                 Result::Ok topology:
                                     let checked %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_inventory_operation_topology_validate_result &topology &function_inventory &kinds &spans key graph_id
                                     let accepted %bool match checked:
                                         Result::Ok _: eq mode 0
                                         Result::Err _e: not eq mode 0
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_free topology
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_free spans
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
-                                    selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free function_inventory
+                                    free topology
+                                    free spans
+                                    free kinds
+                                    free function_inventory
                                     accepted
 
+//: 正常例の[操作/そうさ]の総数を[返/かえ]す。各節点が一つのスコープにだけ属するため、この[値/あたい]を辺の総数にも使用する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_count %fn i32 i32 \fixture:
     if eq fixture 0 3 if or eq fixture 1 eq fixture 2 1 if or eq fixture 3 eq fixture 5 4 6
 
+//: 正常例に必要なルート、分岐先、反復[条件/じょうけん]、反復本体、`match` の節のスコープを数える。空の[操作/そうさ]列にも一つのスコープを割り当てる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_count %fn i32 i32 \fixture:
     if or eq fixture 0 eq fixture 1 3 if eq fixture 2 1 if or eq fixture 3 eq fixture 5 4 6
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_edge_count %fn i32 i32 \fixture:
-    if eq fixture 0 3 if or eq fixture 1 eq fixture 2 1 if or eq fixture 3 eq fixture 5 4 6
-
+//: 先行順の節点番号を基本ブロックに対応付ける。二つのブロックを持つ試験番号 5 では、[末尾/まつび]の節点 3 だけを後続ブロックに割り当てる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_block %fn i32 fn i32 i32 \fixture\idx:
     if and eq fixture 5 eq idx 3 1 0
 
+//: 正常例の節点を直接含むスコープの番号を[返/かえ]す。入れ子の深さに応じて、ブロック直下と分岐・反復・各節の内部を区別する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_parent %fn i32 fn i32 i32 \fixture\idx:
     if eq fixture 0 if eq idx 0 0 idx if or eq fixture 1 eq fixture 2 0 if eq fixture 5 if eq idx 0 0 if eq idx 1 1 if eq idx 2 2 3 if eq fixture 3 if eq idx 0 0 if eq idx 1 1 3 if eq idx 0 0 if eq idx 1 1 if eq idx 2 3 if eq idx 3 4 if eq idx 4 2 5
 
+//: 節点を根とする部分木の直後の番号を[返/かえ]す。葉では自身の次、子を持つ[操作/そうさ]ではすべての子孫を列挙した直後を示す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_end %fn i32 fn i32 i32 \fixture\idx:
     if eq fixture 0 if eq idx 0 3 add idx 1 if or eq fixture 1 eq fixture 2 1 if eq fixture 5 if eq idx 0 3 add idx 1 if eq fixture 3 if eq idx 0 4 add idx 1 if eq idx 0 6 if eq idx 1 4 if eq idx 4 6 add idx 1
 
+//: 先行順の各節点に分岐、反復、`match`、式のいずれかを割り当てる。試験番号 4 は三種類の制御[構造/こうぞう]を含む。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_kind %fn i32 fn i32 SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind \fixture\idx:
     if or eq fixture 0 eq fixture 1 if eq idx 0 SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Loop SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Expr if eq fixture 5 if eq idx 0 SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Branch SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Expr if or eq fixture 2 eq fixture 3 if eq idx 0 SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Match SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Expr if eq idx 0 SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Branch if eq idx 1 SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Loop if or eq idx 2 eq idx 4 SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Match SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Expr
 
+//: スコープの親を基本ブロックまたは[操作/そうさ]の番号で[指定/してい]する。二つのブロックがある例では、それぞれに独立したルートを割り当てる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_parent %fn i32 fn i32 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent \fixture\idx:
     if eq idx 0 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Block 0 if eq fixture 5 if lt idx 3 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 0 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Block 1 if or eq fixture 0 eq fixture 1 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 0 if eq fixture 3 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation 0 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation if lt idx 3 0 if lt idx 5 1 4
 
+//: 正常例のスコープにブロック直下、真偽の各分岐先、反復の[条件/じょうけん]と本体、番号付きの節のいずれかの役割を割り当てる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_role %fn i32 fn i32 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole \fixture\idx:
     if eq idx 0 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::BlockOps if eq fixture 5 if eq idx 1 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::BranchThen if eq idx 2 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::BranchElse SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::BlockOps if or eq fixture 0 eq fixture 1 if eq idx 1 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopCondition SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopBody if eq fixture 3 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::MatchArm sub idx 1 if eq idx 1 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::BranchThen if eq idx 2 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::BranchElse if eq idx 3 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopCondition if eq idx 4 SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::LoopBody SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::MatchArm 0
 
+//: スコープの直下の子に対応する辺の[先頭/せんとう][位置/いち]を[返/かえ]す。空のスコープでは、次に辺を持つスコープと開始[位置/いち]が一致する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_edge_start %fn i32 fn i32 i32 \fixture\idx:
     if eq fixture 0 idx if eq fixture 5 idx if eq fixture 1 if eq idx 0 0 1 if eq fixture 2 0 if eq fixture 3 if eq idx 0 0 if eq idx 1 1 2 idx
 
+//: スコープの直接の子の数を[返/かえ]す。空の反復や空の節には零を、複数の式を含む節には二つの子を割り当てる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_child_count %fn i32 fn i32 i32 \fixture\idx:
     if eq fixture 5 1 if eq fixture 1 if eq idx 0 1 0 if eq fixture 3 if eq idx 2 0 if eq idx 3 2 1 1
 
+//: スコープに含まれる部分木の先行順での開始[位置/いち]を[返/かえ]す。子を持たないスコープでも空[区間/くかん]を表せるようにする。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_first %fn i32 fn i32 i32 \fixture\idx:
     if eq fixture 0 idx if eq fixture 5 idx if eq fixture 1 if eq idx 0 0 1 if eq fixture 2 0 if eq fixture 3 if eq idx 0 0 if eq idx 1 1 2 if eq idx 0 0 if eq idx 1 1 if eq idx 2 4 if eq idx 3 2 if eq idx 4 3 5
 
+//: スコープ内の全[操作/そうさ]とその子孫を含む[区間/くかん]の終端を[返/かえ]す。空[区間/くかん]では開始[位置/いち]と一致する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_end %fn i32 fn i32 i32 \fixture\idx:
     if eq fixture 0 if eq idx 0 3 add idx 1 if eq fixture 5 if eq idx 0 3 add idx 1 if eq fixture 1 1 if eq fixture 2 1 if eq fixture 3 if eq idx 0 4 if eq idx 1 2 if eq idx 2 2 4 if eq idx 0 6 if eq idx 1 4 if eq idx 2 6 if eq idx 3 3 if eq idx 4 4 6
 
+//: 辺の番号からその辺を所有するスコープを求める。複数の子を持つ節の例では連続する二本を同じスコープに対応付ける。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_edge_scope %fn i32 fn i32 i32 \fixture\idx:
     if eq fixture 5 idx if eq fixture 3 if lt idx 2 idx 3 idx
 
+//: 同じスコープから出る辺の中での[位置/いち]を零から数える。正常例で二番目の子を持つのは試験番号 3 の最後の節である。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_edge_sibling %fn i32 fn i32 i32 \fixture\idx:
     if and eq fixture 3 eq idx 3 1 0
 
+//: 辺が指す子の節点番号を[返/かえ]す。入れ子を含む試験番号 4 では、スコープごとの辺の[格納/かくのう]順を節点の先行順に[変換/へんかん]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_edge_child %fn i32 fn i32 i32 \fixture\idx:
     if eq fixture 5 idx if eq fixture 3 if eq idx 0 0 if eq idx 1 1 if eq idx 2 2 3 if eq fixture 4 if eq idx 0 0 if eq idx 1 1 if eq idx 2 4 if eq idx 3 2 if eq idx 4 3 5 idx
 
+//: [指定/してい]した[区間/くかん]にある正常例の[操作/そうさ]ごとに、ブロック、親スコープ、部分木の終端を求め、先行順に節点を登録する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_fill_nodes_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\key\graph_id\fixture\idx\end:
     if:
         ge idx end
         Result::Ok topology
         block:
             let node %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyNodeRecord key graph_id idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_block fixture idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_parent fixture idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_end fixture idx
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_node topology node:
+            match push topology node:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_fill_nodes_result next key graph_id fixture add idx 1 end
 
+//: 正常例の各スコープに親と役割を設定し、直下の辺の[区間/くかん]と子孫を含む節点の[区間/くかん]を個別に[記録/きろく]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_fill_scopes_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\key\graph_id\fixture\idx\end:
     if:
         ge idx end
         Result::Ok topology
         block:
             let scope %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyScopeRecord key graph_id idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_parent fixture idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_role fixture idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_edge_start fixture idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_child_count fixture idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_first fixture idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_end fixture idx
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_scope topology scope:
+            match push topology scope:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_fill_scopes_result next key graph_id fixture add idx 1 end
 
+//: 正常例の各辺にスコープ、兄弟番号、子の節点番号を設定し、スコープに割り当てた[区間/くかん]の[順序/じゅんじょ]で登録する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_fill_edges_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \topology\key\graph_id\fixture\idx\end:
     if:
         ge idx end
         Result::Ok topology
         block:
             let edge %SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyEdgeRecord key graph_id idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_edge_scope fixture idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_edge_sibling fixture idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_edge_child fixture idx
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_push_edge topology edge:
+            match push topology edge:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_fill_edges_result next key graph_id fixture add idx 1 end
 
+//: 正常例の節点数とスコープ数から各表の[範囲/はんい]を決定し、節点、スコープ、辺の順に登録する。[失敗/しっぱい]した場合は登録を中止して原因を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopologyErrorKind \key\graph_id\fixture:
     match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_new:
         Result::Err e: Result::Err e
@@ -778,23 +830,26 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_posit
                 Result::Ok topology1:
                     match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_fill_scopes_result topology1 key graph_id fixture 0 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_scope_count fixture:
                         Result::Err e: Result::Err e
-                        Result::Ok topology2: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_fill_edges_result topology2 key graph_id fixture 0 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_edge_count fixture
+                        Result::Ok topology2: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_fill_edges_result topology2 key graph_id fixture 0 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_count fixture
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_kind_fill_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \inventory\key\graph_id\fixture\idx\end:
+//: 正常例の節点と同じ[順序/じゅんじょ]で[操作/そうさ]の種類を[追加/ついか]する。各レコードに証明キー、グラフ、節点番号を付加して、節点の表と[照合/しょうごう]できるようにする。
+fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_kind_fill_result %impure fn ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \inventory\key\graph_id\fixture\idx\end:
     if:
         ge idx end
         Result::Ok inventory
         block:
             let record %SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord key graph_id idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_kind fixture idx
-            match selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_push inventory record:
+            match push inventory record:
                 Result::Err e: Result::Err e
                 Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_kind_fill_result next key graph_id fixture add idx 1 end
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_kinds_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\fixture:
-    match selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_new:
+//: [操作/そうさ]の種類を[格納/かくのう]する空の表を[確保/かくほ]し、[指定/してい]した正常例の全節点に対応するレコードを登録する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_kinds_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\fixture:
+    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
         Result::Err e: Result::Err e
         Result::Ok inventory: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_kind_fill_result inventory key graph_id fixture 0 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_count fixture
 
+//: 正常例の[関数/かんすう]と基本ブロックを登録する。試験番号 5 では二件目のブロックを[追加/ついか]し、ルートスコープ 3 と対応付ける。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_function_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\fixture:
     match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_function_result key graph_id 0:
         Result::Err e: Result::Err e
@@ -804,8 +859,9 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_posit
                 Result::Ok inventory
                 block:
                     let second %SelfhostMemoCallBackendPrivateCacheResourceIrBlockInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrBlockInventoryRecord key graph_id 1 8 source_span_new_unchecked 1 1 2 3 1 1 source_span_new_unchecked 1 2 2 SelfhostMemoCallBackendPrivateCacheResourceIrTerminatorKind::Unreachable SelfhostMemoCallBackendPrivateCacheResourceIrReturnPayload::None 3
-                    selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_push inventory second
+                    push inventory second
 
+//: [指定/してい]した正常例のスコープ[構造/こうぞう]を[関数/かんすう]、[操作/そうさ]の種類、ソース[範囲/はんい]と[照合/しょうごう]する。作成した表を順に[解放/かいほう]し、すべての[検査/けんさ]が[成功/せいこう]した場合に真を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_case %impure fn i32 bool \fixture:
     let key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
     let graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId selfhost_memo_call_backend_private_cache_resource_graph_id_new 0
@@ -814,40 +870,33 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_posit
         Result::Ok function_inventory:
             match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_kinds_result key graph_id fixture:
                 Result::Err _e:
-                    selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free function_inventory
+                    free function_inventory
                     false
                 Result::Ok kinds:
                     match selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_stage0_result key graph_id selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_count fixture:
                         Result::Err _e:
-                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
-                            selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free function_inventory
+                            free kinds
+                            free function_inventory
                             false
                         Result::Ok spans:
                             match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_result key graph_id fixture:
                                 Result::Err _e:
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_free spans
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
-                                    selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free function_inventory
+                                    free spans
+                                    free kinds
+                                    free function_inventory
                                     false
                                 Result::Ok topology:
                                     let checked %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_inventory_operation_topology_validate_result &topology &function_inventory &kinds &spans key graph_id
                                     let accepted %bool match checked:
                                         Result::Ok _: true
                                         Result::Err _e: false
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_free topology
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_free spans
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
-                                    selfhost_memo_call_backend_private_cache_resource_ir_function_inventory_free function_inventory
+                                    free topology
+                                    free spans
+                                    free kinds
+                                    free function_inventory
                                     accepted
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_matrix_loop %impure fn i32 bool \fixture:
-    if ge fixture 6 true and selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_case fixture selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_matrix_loop add fixture 1
-
-fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_matrix_loop %impure fn i32 bool \mode:
-    if ge mode 21 true and selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_case mode selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_matrix_loop add mode 1
-
-//: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_matrix: nested Branch topologyのruntime matrix
-//:
-//: mode 0のBranch(Then Expr / Else Expr)と後続root Exprに加え、nonempty / empty Loop、0-arm / multiple dense-arm Match、Branch / Loop / Matchの相互nestを実validatorで受理します。negative modeはnode/scope/edge gap、role欠落/重複、wrong parent、cross-block、two-parent、cycle形状、subtree不足/過剰、range overflow、kind/span count、sibling、orphan、node / block identity、root role、block範囲外rootを拒否します。
+//: 分岐、反復、`match`、複数のブロックから成る[操作/そうさ]列を[検査/けんさ]し、正常な入れ子[構造/こうぞう]の受理と、不正な親子関係、節点の[範囲/はんい]、番号、所属の拒否を確認する。
+//: 平坦な[操作/そうさ]列を構成する際は、開始[位置/いち]が負の場合と、[区間/くかん]の終端が `i32` に収まらない場合も[検査/けんさ]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_matrix %impure fn void bool \void:
-    and and and selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_matrix_loop 0 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_matrix_loop 0 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_negative_case 21 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_negative_case 22
+    and and and selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_case 0 21 selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_case 0 6 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_negative_case 21 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_flat_fixture_negative_case 22

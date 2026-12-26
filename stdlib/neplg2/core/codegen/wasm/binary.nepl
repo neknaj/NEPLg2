@@ -22,5 +22,7 @@
 //: fn main %fn void i32 \void:
 //:     selfhost_wasm_binary_stage0
 //: ```
+
+//: Wasm 出力モジュールの[読/よ]み[込/こ]みを確認する。戻り値は常に 0 であり、この関数は Wasm の命令列を[生成/せいせい]しない。
 pub fn selfhost_wasm_binary_stage0 %fn void i32 \void:
     0

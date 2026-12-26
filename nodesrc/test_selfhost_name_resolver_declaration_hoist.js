@@ -59,28 +59,23 @@ assert.match(
     "impl declarations must not create named scope bindings in the initial hoist boundary",
 );
 
+const declaration = functionBlock(source, "selfhost_named_declaration");
+assert.match(declaration, /SelfhostModuleDeclarationHeadKind::Name:\s*some SelfhostNamedDeclaration kind head\.span/, "declarations preserve the typed name span");
+assert.match(declaration, /SelfhostModuleDeclarationHeadKind::TypeLabel:\s*none/, "type-label heads introduce no bindings");
+
 const bindingBlock = functionBlock(source, "selfhost_name_binding_from_declaration_header");
 assert.match(
     bindingBlock,
-    /SelfhostModuleDeclarationHeadKind::Name:[\s\S]*string_slice::str_slice source head\.span\.start head\.span\.end[\s\S]*selfhost_name_binding_pending name def_kind head\.span/,
-    "declaration hoist must derive names from typed head spans, not from whole header text",
+    /selfhost_named_declaration header:[\s\S]*source_span_is_valid source span[\s\S]*string_slice::str_slice_result source span\.start span\.end[\s\S]*selfhost_name_binding_pending name named\.kind span[\s\S]*StdErrorKind::OutOfMemory/,
+    "name allocation must succeed before creating a pending binding",
 );
-assert.match(
-    bindingBlock,
-    /SelfhostModuleDeclarationHeadKind::TypeLabel:\s*\n\s*none/,
-    "type-label heads must not be treated as named bindings",
-);
-assert.doesNotMatch(
-    bindingBlock,
-    /\bheader\.header_span\b|\bitem\.lexeme\b/,
-    "declaration hoist must not reparse header lexemes to recover declaration names",
-);
+assert.doesNotMatch(bindingBlock, /\bheader\.header_span\b|\bitem\.lexeme\b/, "the resolver must not reparse header lexemes");
 
 const entryBlock = functionBlock(source, "selfhost_name_scope_hoist_module_declarations");
 assert.match(
     entryBlock,
-    /selfhost_name_scope_new[\s\S]*selfhost_name_scope_hoist_module_declarations_loop source ast selfhost_module_ast_len ast 0 scope/,
-    "declaration hoist entry must build a fresh scope and iterate over the module AST",
+    /selfhost_module_ast_len ast[\s\S]*selfhost_name_scope_new[\s\S]*while lt idx n:[\s\S]*selfhost_module_ast_get ast idx[\s\S]*selfhost_name_scope_hoist_declaration_item source scope declaration/,
+    "hoist declarations into a fresh scope in source order",
 );
 
 console.log("selfhost name resolver declaration hoist contract passed");

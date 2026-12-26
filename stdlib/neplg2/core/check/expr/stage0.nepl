@@ -15,6 +15,7 @@
 //: - fixture prefix list の構築は引数数 k に対して O(k) です。
 //: - stage0 全体は固定サイズの候補と型だけを作るため O(1) です。
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -212,7 +213,7 @@ fn selfhost_check_expr_stage0_make_candidate_vec %impure fn SelfhostTypeId impur
     let candidates_result %Result Vec SelfhostCallableCandidate StdErrorKind v::new
     match candidates_result:
         Result::Ok candidates0:
-            let candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "add" selfhost_def_id_new 0 callable_type SelfhostEffectKind::Pure generic_state source_span_new_unchecked 0 0 3
+            let candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "add" SelfhostDefId 0 callable_type SelfhostEffectKind::Pure generic_state source_span_new_unchecked 0 0 3
             match v::push candidates0 candidate:
                 Result::Ok candidates1:
                     Result::Ok candidates1
@@ -271,7 +272,7 @@ fn selfhost_check_expr_stage0_error_is %fn Result SelfhostCallReduceResult Selfh
         Result::Ok _reduced:
             false
         Result::Err e:
-            selfhost_call_reduce_error_kind_eq e.kind expected
+            eq e.kind expected
 
 //: selfhost_check_expr_stage0_direct_ok: 2 引数 direct call が成功するか[確認/かくにん]する
 //:
@@ -290,7 +291,7 @@ fn selfhost_check_expr_stage0_direct_ok %impure fn &SelfhostTypeArena impure fn 
         Result::Ok reduced:
             match reduced:
                 SelfhostCallReduceResult::DirectCall call:
-                    and eq call.argument_count 2 selfhost_type_id_eq call.result_type i32_type
+                    and eq call.argument_count 2 eq call.result_type i32_type
         Result::Err _e:
             false
 
@@ -407,8 +408,8 @@ fn selfhost_check_expr_stage0_generic_rejected %impure fn &SelfhostTypeArena imp
             false
         Result::Err e:
             and:
-                selfhost_call_reduce_error_kind_eq e.kind SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing
-                selfhost_generic_inference_state_eq e.generic_state SelfhostGenericInferenceState::EvidenceMissing
+                eq e.kind SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing
+                eq e.generic_state SelfhostGenericInferenceState::EvidenceMissing
 
 //: selfhost_check_expr_stage0_ambiguous_rejected: 同じ call に候補が 2 件ある場合の ambiguity を[確認/かくにん]する
 //:
@@ -431,7 +432,7 @@ fn selfhost_check_expr_stage0_ambiguous_rejected %impure fn &SelfhostTypeArena i
         Result::Ok prefix:
             match selfhost_check_expr_stage0_make_candidate_vec add_type SelfhostGenericInferenceState::NoneRequired:
                 Result::Ok candidates1:
-                    let candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "add" selfhost_def_id_new 1 add_type SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired source_span_new_unchecked 0 0 3
+                    let candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "add" SelfhostDefId 1 add_type SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired source_span_new_unchecked 0 0 3
                     match v::push candidates1 candidate:
                         Result::Ok candidates2:
                             let result %Result SelfhostCallReduceResult SelfhostCallReduceError selfhost_call_reduce_prefix arena &prefix &candidates2 none

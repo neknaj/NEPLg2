@@ -1,10 +1,11 @@
 #indent 4
 
 //: # ty/inference_match
-//: Match arm由来expected型を具体型へ照合するtransaction-local inference evidenceです。
+//: `match` の各分岐から得た[期待型/きたいがた]と、[候補/こうほ]の[型/かた]を[照合/しょうごう]する。推論変数への束縛は[候補/こうほ]ごとに独立した表に[記録/きろく]する。
 //:
-//: [契約/けいやく]: arena recordは変更しません。各候補は空binding tableから開始し、成功・失敗ともtable ownerを閉じることで候補間の束縛漏れを防ぎます。
+//: [契約/けいやく] [型/かた]の表は借用し、変更しない。[照合/しょうごう]に[成功/せいこう]すると束縛の表を[返/かえ]し、[失敗/しっぱい]するとその表を[解放/かいほう]する。
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -15,6 +16,7 @@
 #import "./arena" as *
 #import "./eq" as *
 
+//: 一つの[候補/こうほ]について、[期待型/きたいがた]に現れる推論変数の[識別子/しきべつし]と対応する具体[型/かた]の ID を[記録/きろく]する。
 pub struct SelfhostInferenceBinding:
     variable_id %SelfhostInferenceVariableId
     concrete_type %SelfhostTypeId
@@ -26,81 +28,73 @@ impl Copy for SelfhostInferenceBinding:
     fn copy_mark %fn SelfhostInferenceBinding SelfhostInferenceBinding \self:
         self
 
+//: [候補/こうほ]の[照合/しょうごう]中に確定した束縛を登録順に所有する。同じ推論変数の再出現時には既存の束縛を[照合/しょうごう]し、新しい行を[追加/ついか]しない。
 pub struct SelfhostInferenceBindingTable:
     bindings %Vec SelfhostInferenceBinding
 
+//: [型/かた] ID の不整合、[候補/こうほ]に残った未[解決/かいけつ]の推論変数、束縛の衝突、表の[確保/かくほ][失敗/しっぱい]を区別する。[型/かた]が一致しない[候補/こうほ]には `BindingConflict` を[返/かえ]す。
 pub enum SelfhostInferenceMatchErrorKind:
     InvalidTypeId
     UnresolvedActualInferenceVariable
     BindingConflict
     OutOfMemory
 
+//: [候補/こうほ]の[検査/けんさ]を開始するために、空の束縛表を[確保/かくほ]する。[失敗/しっぱい]時には[確保/かくほ]時のエラーを[返/かえ]す。
 pub fn selfhost_inference_binding_table_new %impure fn void Result SelfhostInferenceBindingTable StdErrorKind \void:
     let bindings_result %Result Vec SelfhostInferenceBinding StdErrorKind v::new
     match bindings_result:
         Result::Ok bindings: Result::Ok SelfhostInferenceBindingTable bindings
         Result::Err e: Result::Err e
 
+//: 束縛表と各行の[格納/かくのう][領域/りょういき]を[解放/かいほう]する。各行が[参照/さんしょう]する[型/かた]の表は[呼/よ]び[出/だ]し元が保持する。
 pub fn selfhost_inference_binding_table_free %impure fn SelfhostInferenceBindingTable unit \table:
     v::free field::get table "bindings"
 
+//: [候補/こうほ]に対して既に束縛した推論変数の個数を定数時間で[返/かえ]す。
 pub fn selfhost_inference_binding_table_len %fn &SelfhostInferenceBindingTable i32 \table:
     let bindings %&Vec SelfhostInferenceBinding field::get_ref table "bindings"
     v::len bindings
 
+//: 登録順の番号から束縛を一件[取得/しゅとく]する。負の番号または件数以上の番号には `None` を[返/かえ]す。
 pub fn selfhost_inference_binding_table_get %fn &SelfhostInferenceBindingTable fn i32 Option SelfhostInferenceBinding \table\idx:
     let bindings %&Vec SelfhostInferenceBinding field::get_ref table "bindings"
     v::get bindings idx
 
-fn selfhost_inference_binding_find_loop %fn &SelfhostInferenceBindingTable fn SelfhostInferenceVariableId fn i32 Option SelfhostTypeId \table\variable_id\idx:
-    if:
-        ge idx selfhost_inference_binding_table_len table
-        then: none
-        else:
-            match selfhost_inference_binding_table_get table idx:
-                Option::None: none
+//: [候補/こうほ]の束縛を[先頭/せんとう]から走査し、一致する推論変数があれば束縛先の[型/かた] ID を[返/かえ]す。最悪時の[比較/ひかく]回数は登録件数に等しい。
+fn lookup_binding %fn &SelfhostInferenceBindingTable fn SelfhostInferenceVariableId Option SelfhostTypeId \table\variable_id:
+    let count selfhost_inference_binding_table_len table
+    let mut cursor 0
+    let mut found %Option SelfhostTypeId none
+    while lt cursor count:
+        do:
+            match selfhost_inference_binding_table_get table cursor:
+                Option::None:
+                    set cursor count
                 Option::Some binding:
-                    if:
-                        selfhost_inference_variable_id_eq binding.variable_id variable_id
-                        then: some binding.concrete_type
-                        else: selfhost_inference_binding_find_loop table variable_id add idx 1
+                    if same_binding binding.variable_id variable_id:
+                        then:
+                            set found some binding.concrete_type
+                            set cursor count
+                        else:
+                            set cursor add cursor 1
+    found
 
-fn selfhost_inference_actual_applied_args_valid %fn &SelfhostTypeArena fn SelfhostTypeId fn i32 fn i32 Result unit SelfhostInferenceMatchErrorKind \arena\type_id\count\idx:
-    if:
-        ge idx count
-        then: Result::Ok unit
+//: [型/かた][引数/ひきすう]と[関数/かんすう]の[仮引数/かりひきすう]を `arg_at` で順に読み出し、各[型/かた]が既に登録されていることと、その内部に未[解決/かいけつ]の推論変数が残っていないことを確認する。
+fn validate_actual_arguments %fn &SelfhostTypeArena fn SelfhostTypeId fn i32 fn i32 fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId Result unit SelfhostInferenceMatchErrorKind \arena\type_id\count\idx\arg_at:
+    if ge idx count:
+        then Result::Ok unit
         else:
-            match selfhost_type_arena_applied_arg arena type_id idx:
+            match arg_at arena type_id idx:
                 Option::None: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
                 Option::Some arg:
-                    if:
-                        ge selfhost_type_id_index arg selfhost_type_id_index type_id
-                        then: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                    if not registered_before arg type_id:
+                        then Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
                         else:
                             match selfhost_inference_actual_type_valid arena arg:
                                 Result::Err e: Result::Err e
-                                Result::Ok _unit: selfhost_inference_actual_applied_args_valid arena type_id count add idx 1
+                                Result::Ok _unit: validate_actual_arguments arena type_id count (add idx 1) arg_at
 
-fn selfhost_inference_actual_function_args_valid %fn &SelfhostTypeArena fn SelfhostTypeId fn i32 fn i32 Result unit SelfhostInferenceMatchErrorKind \arena\type_id\count\idx:
-    if:
-        ge idx count
-        then:
-            match selfhost_type_arena_function_result arena type_id:
-                Option::None: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
-                Option::Some result_type:
-                    if ge selfhost_type_id_index result_type selfhost_type_id_index type_id (Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId) (selfhost_inference_actual_type_valid arena result_type)
-        else:
-            match selfhost_type_arena_function_arg arena type_id idx:
-                Option::None: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
-                Option::Some arg:
-                    if:
-                        ge selfhost_type_id_index arg selfhost_type_id_index type_id
-                        then: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
-                        else:
-                            match selfhost_inference_actual_type_valid arena arg:
-                                Result::Err e: Result::Err e
-                                Result::Ok _unit: selfhost_inference_actual_function_args_valid arena type_id count add idx 1
-
+//: 推論変数に束縛する[型/かた]を再帰的に[検査/けんさ]する。[型/かた]適用では各[型/かた][引数/ひきすう]、[関数/かんすう][型/かた]では[引数/ひきすう]と[結果/けっか][型/かた]のいずれも具体化されている必要がある。
 fn selfhost_inference_actual_type_valid %fn &SelfhostTypeArena fn SelfhostTypeId Result unit SelfhostInferenceMatchErrorKind \arena\type_id:
     match selfhost_type_arena_get_record arena type_id:
         Option::None: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
@@ -108,27 +102,33 @@ fn selfhost_inference_actual_type_valid %fn &SelfhostTypeArena fn SelfhostTypeId
             match record:
                 SelfhostTypeRecord::InferenceVariable _variable: Result::Err SelfhostInferenceMatchErrorKind::UnresolvedActualInferenceVariable
                 SelfhostTypeRecord::Applied applied:
-                    selfhost_inference_actual_applied_args_valid arena type_id (selfhost_applied_type_arg_range_count selfhost_applied_type_record_args applied) 0
-                SelfhostTypeRecord::Function _function:
-                    match selfhost_type_arena_function_arg_count arena type_id:
-                        Option::None: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
-                        Option::Some count: selfhost_inference_actual_function_args_valid arena type_id count 0
+                    let args selfhost_applied_type_record_args applied
+                    if selfhost_applied_type_arg_range_is_valid args:
+                        then validate_actual_arguments arena type_id (selfhost_applied_type_arg_range_count args) 0 @selfhost_type_arena_applied_arg
+                        else Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                SelfhostTypeRecord::Function function:
+                    if not selfhost_function_type_arg_range_is_valid function.args:
+                        then Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                        else:
+                            match validate_actual_arguments arena type_id (selfhost_function_type_arg_range_count function.args) 0 @selfhost_type_arena_function_arg:
+                                Result::Err e: Result::Err e
+                                Result::Ok _unit:
+                                    if registered_before function.result type_id:
+                                        then selfhost_inference_actual_type_valid arena function.result
+                                        else Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
                 _: Result::Ok unit
 
+//: 具体[型/かた]に未[解決/かいけつ]の推論変数がないことを確認し、初出の変数を束縛する。再出現時は既存の[型/かた]と[構造/こうぞう]を[比較/ひかく]し、不一致なら表を[解放/かいほう]して `BindingConflict` を[返/かえ]す。
 fn selfhost_inference_binding_add_result %impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostInferenceVariableId impure fn SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \arena\table\variable_id\concrete_type:
     match selfhost_inference_actual_type_valid arena concrete_type:
-        Result::Err e:
-            selfhost_inference_binding_table_free table
-            Result::Err e
+        Result::Err e: reject_candidate table e
         Result::Ok _unit:
-            match selfhost_inference_binding_find_loop &table variable_id 0:
+            match lookup_binding &table variable_id:
                 Option::Some bound:
                     if:
                         selfhost_type_arena_types_equal arena bound concrete_type
                         then: Result::Ok table
-                        else:
-                            selfhost_inference_binding_table_free table
-                            Result::Err SelfhostInferenceMatchErrorKind::BindingConflict
+                        else reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
                 Option::None:
                     let bindings %Vec SelfhostInferenceBinding field::get table "bindings"
                     match v::push bindings SelfhostInferenceBinding variable_id concrete_type:
@@ -137,66 +137,95 @@ fn selfhost_inference_binding_add_result %impure fn &SelfhostTypeArena impure fn
                             v::free v::vec_push_error_vec e
                             Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
 
-fn selfhost_inference_match_applied_args_result %impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn i32 impure fn i32 Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \arena\table\expected\actual\count\idx:
-    if:
-        ge idx count
-        then: Result::Ok table
-        else:
-            match selfhost_type_arena_applied_arg arena expected idx:
-                Option::None:
-                    selfhost_inference_binding_table_free table
-                    Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
-                Option::Some expected_arg:
-                    match selfhost_type_arena_applied_arg arena actual idx:
-                        Option::None:
-                            selfhost_inference_binding_table_free table
-                            Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
-                        Option::Some actual_arg:
-                            match selfhost_inference_match_types_result arena table expected_arg actual_arg:
-                                Result::Err e: Result::Err e
-                                Result::Ok next: selfhost_inference_match_applied_args_result arena next expected actual count add idx 1
+//: [呼/よ]び[出/だ]し側から受け取った束縛の表を[解放/かいほう]し、[候補/こうほ]を棄却した理由を[返/かえ]す。
+fn reject_candidate %impure fn SelfhostInferenceBindingTable impure fn SelfhostInferenceMatchErrorKind Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \table\error:
+    selfhost_inference_binding_table_free table
+    Result::Err error
 
+//: [型/かた]の構成[要素/ようそ]は、その[型/かた]を[記録/きろく]する前に登録されている必要がある。負の番号と自己[参照/さんしょう]以降の番号を拒否して再帰の停止を保証する。
+fn registered_before %fn SelfhostTypeId fn SelfhostTypeId bool \child\parent:
+    let idx selfhost_type_id_index child
+    and (ge idx 0) (lt idx selfhost_type_id_index parent)
+
+//: [型/かた]適用または[関数/かんすう]の各[引数/ひきすう]を `arg_at` で読み出し、対応する[型/かた]を同じ束縛表で[照合/しょうごう]する。どちらの[型/かた]でも[引数/ひきすう]が親より先に登録されていることを確認する。
+fn match_type_arguments %impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn i32 impure fn i32 impure fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \arena\table\expected\actual\count\idx\arg_at:
+    if ge idx count:
+        then Result::Ok table
+        else:
+            match arg_at arena expected idx:
+                Option::None: reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
+                Option::Some expected_arg:
+                    match arg_at arena actual idx:
+                        Option::None: reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
+                        Option::Some actual_arg:
+                            if not and (registered_before expected_arg expected) (registered_before actual_arg actual):
+                                then reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
+                                else:
+                                    match selfhost_inference_match_types_result arena table expected_arg actual_arg:
+                                        Result::Err e: Result::Err e
+                                        Result::Ok next: match_type_arguments arena next expected actual count (add idx 1) arg_at
+
+//: 二つの[型/かた]適用の構築子と[型/かた][引数/ひきすう]の個数を[照合/しょうごう]する。構築子と個数が一致した場合だけ、各[型/かた][引数/ひきすう]を[宣言/せんげん]順に[照合/しょうごう]する。
+fn match_components %impure fn SelfhostAppliedTypeRecord impure fn SelfhostAppliedTypeRecord impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \left\right\arena\table\expected\actual:
+    let left_args selfhost_applied_type_record_args left
+    let right_args selfhost_applied_type_record_args right
+    let count selfhost_applied_type_arg_range_count left_args
+    if not and (selfhost_applied_type_arg_range_is_valid left_args) (selfhost_applied_type_arg_range_is_valid right_args):
+        then reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
+        else:
+            let same_constructor eq (selfhost_applied_type_record_id left) (selfhost_applied_type_record_id right)
+            if and same_constructor (eq count selfhost_applied_type_arg_range_count right_args):
+                then match_type_arguments arena table expected actual count 0 @selfhost_type_arena_applied_arg
+                else reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
+
+//: 二つの[関数/かんすう][型/かた]の[引数/ひきすう]を[照合/しょうごう]した後、同じ束縛表で[結果/けっか][型/かた]を[照合/しょうごう]する。[引数/ひきすう]と[結果/けっか]に同じ推論変数が現れた場合は両者に同じ[型/かた]を要求する。
+fn match_components %impure fn SelfhostFunctionTypeRecord impure fn SelfhostFunctionTypeRecord impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \left\right\arena\table\expected\actual:
+    let count selfhost_function_type_arg_range_count left.args
+    if not and (selfhost_function_type_arg_range_is_valid left.args) (selfhost_function_type_arg_range_is_valid right.args):
+        then reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
+        else:
+            if not eq count selfhost_function_type_arg_range_count right.args:
+                then reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
+                else:
+                    match match_type_arguments arena table expected actual count 0 @selfhost_type_arena_function_arg:
+                        Result::Err e: Result::Err e
+                        Result::Ok next:
+                            if and (registered_before left.result expected) (registered_before right.result actual):
+                                then selfhost_inference_match_types_result arena next left.result right.result
+                                else reject_candidate next SelfhostInferenceMatchErrorKind::InvalidTypeId
+
+//: [期待型/きたいがた]の推論変数を実際の[型/かた]に束縛する。[型/かた]適用と[関数/かんすう][型/かた]は構成[要素/ようそ]まで再帰的に[照合/しょうごう]し、実際の[型/かた]に残る未[解決/かいけつ]変数を拒否する。[成功/せいこう]時には[更新/こうしん]した表を[返/かえ]し、[失敗/しっぱい]時には表を[解放/かいほう]する。
 pub fn selfhost_inference_match_types_result %impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \arena\table\expected\actual:
     match selfhost_type_arena_get_record arena expected:
-        Option::None:
-            selfhost_inference_binding_table_free table
-            Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+        Option::None: reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
         Option::Some expected_record:
             match selfhost_type_arena_get_record arena actual:
-                Option::None:
-                    selfhost_inference_binding_table_free table
-                    Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                Option::None: reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
                 Option::Some actual_record:
                     match actual_record:
-                        SelfhostTypeRecord::InferenceVariable _actual_variable:
-                            selfhost_inference_binding_table_free table
-                            Result::Err SelfhostInferenceMatchErrorKind::UnresolvedActualInferenceVariable
+                        SelfhostTypeRecord::InferenceVariable _variable:
+                            reject_candidate table SelfhostInferenceMatchErrorKind::UnresolvedActualInferenceVariable
                         _:
                             match expected_record:
                                 SelfhostTypeRecord::InferenceVariable variable:
-                                    selfhost_inference_binding_add_result arena table (selfhost_inference_variable_record_id variable) actual
-                                SelfhostTypeRecord::Applied expected_applied:
+                                    let variable_id selfhost_inference_variable_record_id variable
+                                    if selfhost_inference_variable_id_is_valid variable_id:
+                                        then selfhost_inference_binding_add_result arena table variable_id actual
+                                        else reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
+                                SelfhostTypeRecord::Applied left:
                                     match actual_record:
-                                        SelfhostTypeRecord::Applied actual_applied:
-                                            let expected_count %i32 selfhost_applied_type_arg_range_count selfhost_applied_type_record_args expected_applied
-                                            let actual_count %i32 selfhost_applied_type_arg_range_count selfhost_applied_type_record_args actual_applied
-                                            if:
-                                                not and selfhost_named_type_id_eq (selfhost_applied_type_record_id expected_applied) (selfhost_applied_type_record_id actual_applied) eq expected_count actual_count
-                                                then:
-                                                    selfhost_inference_binding_table_free table
-                                                    Result::Err SelfhostInferenceMatchErrorKind::BindingConflict
-                                                else: selfhost_inference_match_applied_args_result arena table expected actual expected_count 0
-                                        _:
-                                            selfhost_inference_binding_table_free table
-                                            Result::Err SelfhostInferenceMatchErrorKind::BindingConflict
+                                        SelfhostTypeRecord::Applied right: match_components left right arena table expected actual
+                                        _: reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
+                                SelfhostTypeRecord::Function left:
+                                    match actual_record:
+                                        SelfhostTypeRecord::Function right: match_components left right arena table expected actual
+                                        _: reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
                                 _:
-                                    if:
-                                        selfhost_type_arena_types_equal arena expected actual
-                                        then: Result::Ok table
-                                        else:
-                                            selfhost_inference_binding_table_free table
-                                            Result::Err SelfhostInferenceMatchErrorKind::BindingConflict
+                                    if selfhost_type_arena_types_equal arena expected actual:
+                                        then Result::Ok table
+                                        else reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
 
+//: [候補/こうほ]ごとに空の束縛表を作成し、[期待型/きたいがた]と[候補/こうほ]の[型/かた]を[照合/しょうごう]する。[成功/せいこう]時には[呼/よ]び[出/だ]し元が表を引き取り、[失敗/しっぱい]時には次の[候補/こうほ]へ束縛を引き継がない。
 pub fn selfhost_inference_match_expected_result %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \arena\expected\actual:
     match selfhost_inference_binding_table_new:
         Result::Err _e: Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory

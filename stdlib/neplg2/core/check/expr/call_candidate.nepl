@@ -1,18 +1,15 @@
 #indent 4
 
 //: # check/expr/call_candidate
-//: prefix call reduction に渡す callable candidate と rejection reason を表す module です。
-//:
-//: [目的/もくてき]:
-//: - name resolver / signature table が集めた候補を、checker が型付きに評価できる形で受け取ります。
-//: - overload 候補の拒否理由を enum で残し、候補なし・曖昧・generic 未解決を同じエラーに潰さないようにします。
-//:
+//: 前置式の[呼/よ]び[出/だ]しについて、[名前/なまえ][解決/かいけつ]と署名の検索で得た[候補/こうほ]、[型/かた][引数/ひきすう]の推論状態、棄却理由を保持する。
+//
 //: [契約/けいやく]:
-//: - `callable_type` は function type であることをこの module の constructor では仮定しません。reduction 側が arena record を確認し、function でなければ `NotCallable` として拒否します。
-//: - generic inference state は候補ごとに保持します。未対応 generic を monomorphic な成功として扱うことは禁止です。
-//: - candidate identity は name 文字列だけではなく `SelfhostDefId` を保持します。HIR function value identity lowering や `memo_call` は、この DefId evidence がない candidate を accepted path に入れてはいけません。
+//: - [候補/こうほ]の `callable_type` が[関数/かんすう][型/かた]であることは、[呼/よ]び[出/だ]しの[検査/けんさ]時に[型/かた]アリーナで確認する。[関数/かんすう][型/かた]以外には `NotCallable` を[返/かえ]す。
+//: - [型/かた][引数/ひきすう]の推論状態は[候補/こうほ]ごとに保持し、情報の不足、[制約/せいやく]の矛盾、未対応の[操作/そうさ]を区別する。
+//: - [関数/かんすう][値/あたい]の HIR への[変換/へんかん]や `memo_call` の[検査/けんさ]には、[名前/なまえ][解決/かいけつ]で得た `SelfhostDefId` を使用する。
 
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/ty/effect" as *
@@ -105,36 +102,27 @@ pub fn selfhost_callable_candidate_new %fn str fn SelfhostDefId fn SelfhostTypeI
 pub fn selfhost_overload_candidate_rejection_new %fn SelfhostOverloadCandidateRejectionKind fn i32 fn SelfhostSourceSpan SelfhostOverloadCandidateRejection \kind\candidate_index\span:
     SelfhostOverloadCandidateRejection kind candidate_index span
 
-//: selfhost_generic_inference_state_eq: generic inference state が同じ分類か[返/かえ]す
-pub fn selfhost_generic_inference_state_eq %fn SelfhostGenericInferenceState fn SelfhostGenericInferenceState bool \a\b:
-    match a:
-        SelfhostGenericInferenceState::NoneRequired:
-            match b:
-                SelfhostGenericInferenceState::NoneRequired:
-                    true
-                _:
-                    false
-        SelfhostGenericInferenceState::Unique:
-            match b:
-                SelfhostGenericInferenceState::Unique:
-                    true
-                _:
-                    false
-        SelfhostGenericInferenceState::EvidenceMissing:
-            match b:
-                SelfhostGenericInferenceState::EvidenceMissing:
-                    true
-                _:
-                    false
-        SelfhostGenericInferenceState::Conflict:
-            match b:
-                SelfhostGenericInferenceState::Conflict:
-                    true
-                _:
-                    false
-        SelfhostGenericInferenceState::Unsupported:
-            match b:
-                SelfhostGenericInferenceState::Unsupported:
-                    true
-                _:
-                    false
+//: [候補/こうほ]の総称[型/かた]の推論状態を[比較/ひかく]する。推論が不要な場合、[型/かた]が一意に決まる場合、情報の不足、[制約/せいやく]の矛盾、未対応の[操作/そうさ]を区別する。
+impl Eq for SelfhostGenericInferenceState:
+    fn eq %fn SelfhostGenericInferenceState fn SelfhostGenericInferenceState bool \a\b:
+        match a:
+            SelfhostGenericInferenceState::NoneRequired:
+                match b:
+                    SelfhostGenericInferenceState::NoneRequired: true
+                    _: false
+            SelfhostGenericInferenceState::Unique:
+                match b:
+                    SelfhostGenericInferenceState::Unique: true
+                    _: false
+            SelfhostGenericInferenceState::EvidenceMissing:
+                match b:
+                    SelfhostGenericInferenceState::EvidenceMissing: true
+                    _: false
+            SelfhostGenericInferenceState::Conflict:
+                match b:
+                    SelfhostGenericInferenceState::Conflict: true
+                    _: false
+            SelfhostGenericInferenceState::Unsupported:
+                match b:
+                    SelfhostGenericInferenceState::Unsupported: true
+                    _: false

@@ -16,76 +16,87 @@
 //:
 //: neplg2:test
 //: ```neplg2
-//:| #indent 1
+//:| #indent 4
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
 //:| #import "core/math" as *
+//:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/infra/span" as *
 //:| #import "neplg2/core/syntax/ast/match_pattern" as *
 //:| #import "neplg2/core/syntax/lexer" as *
 //:| #import "neplg2/core/syntax/parser/match_pattern" as *
 //:| #import "neplg2/core/syntax/token" as *
-//:| fn push %impure fn Vec SelfhostToken impure fn TokenKind impure fn i32 impure fn i32 Vec SelfhostToken \tokens\kind\start\end:
-//:|     match v::push tokens selfhost_token_new kind source_span_new_unchecked 7 start end:
-//:|         Result::Ok next: next
-//:|         Result::Err e: v::vec_push_error_vec e
-//:| fn path_ok %impure fn str impure fn i32 impure fn bool bool \source\expected_len\expected_direct:
-//:|     match lex_all_with_file_id source 9:
-//:|         Result::Err _e: false
-//:|         Result::Ok tokens:
-//:|             match selfhost_parse_match_variant_pattern &tokens 0:
-//:|                 Result::Err _e:
-//:|                     v::free tokens
-//:|                     false
-//:|                 Result::Ok pattern:
-//:|                     let direct %bool match selfhost_match_variant_pattern_direct_alias &pattern:
-//:|                         Option::Some _value: true
-//:|                         Option::None: false
-//:|                     let direct_ok %bool or and direct expected_direct and not direct not expected_direct
-//:|                     let path_valid %bool and eq selfhost_match_variant_pattern_len &pattern expected_len direct_ok
-//:|                     selfhost_match_variant_pattern_free pattern
-//:|                     v::free tokens
-//:|                     path_valid
-//:| fn missing_rejected %impure fn void bool \void:
-//:|     match lex_all "a::":
-//:|         Result::Err _e: false
-//:|         Result::Ok tokens:
-//:|             let rejected %bool match selfhost_parse_match_variant_pattern &tokens 0:
-//:|                 Result::Err e:
-//:|                     match e.kind:
-//:|                         SelfhostMatchPatternParseErrorKind::ExpectedIdentifierAfterPathSeparator: true
-//:|                         _: false
-//:|                 Result::Ok pattern:
-//:|                     selfhost_match_variant_pattern_free pattern
-//:|                     false
-//:|             v::free tokens
-//:|             rejected
-//:| fn main %impure fn void i32 \void:
-//:|     let matrix %bool and and and and path_ok "Member" 1 false path_ok "Enum::Member" 2 false path_ok "dep::Enum::Member" 3 true path_ok "root::dep::Enum::Member" 4 false missing_rejected
-//:|     let tokens_result %Result Vec SelfhostToken StdErrorKind v::new
-//:|     match tokens_result:
-//:|         Result::Ok tokens0:
-//:|             let tokens1 push tokens0 TokenKind::Ident 0 1
-//:|             let tokens2 push tokens1 TokenKind::PathSep 1 3
-//:|             let tokens3 push tokens2 TokenKind::Ident 3 4
-//:|             let tokens4 push tokens3 TokenKind::PathSep 4 6
-//:|             let tokens5 push tokens4 TokenKind::Ident 6 7
-//:|             let tokens6 push tokens5 TokenKind::Ident 8 9
-//:|             match selfhost_parse_match_variant_pattern &tokens6 0:
-//:|                 Result::Ok pattern:
-//:|                     let cursor_ok and eq selfhost_match_variant_pattern_len &pattern 3 eq selfhost_match_variant_pattern_next_token &pattern 6
-//:|                     let direct selfhost_match_variant_pattern_direct_alias &pattern
-//:|                     selfhost_match_variant_pattern_free pattern
-//:|                     v::free tokens6
-//:|                     match direct:
-//:|                         Option::Some _e: if and cursor_ok matrix 0 1
-//:|                         Option::None: 1
-//:|                 Result::Err _e:
-//:|                     v::free tokens6
-//:|                     1
-//:|         Result::Err _e: 1
+//: fn push %impure fn Vec SelfhostToken impure fn TokenKind impure fn i32 impure fn i32 Vec SelfhostToken \tokens\kind\start\end:
+//:     unwrap_ok v::push tokens selfhost_token_new kind source_span_new_unchecked 7 start end
+//: fn path_ok %impure fn str impure fn i32 impure fn bool bool \source\expected_len\expected_direct:
+//:     match lex_all_with_file_id source 9:
+//:         Result::Err _e: false
+//:         Result::Ok tokens:
+//:             match selfhost_parse_match_variant_pattern &tokens 0:
+//:                 Result::Err _e:
+//:                     v::free tokens
+//:                     false
+//:                 Result::Ok pattern:
+//:                     let direct %bool match selfhost_match_variant_pattern_direct_alias &pattern:
+//:                         Option::Some _value: true
+//:                         Option::None: false
+//:                     let direct_ok %bool eq direct expected_direct
+//:                     let path_valid %bool and eq selfhost_match_variant_pattern_len &pattern expected_len direct_ok
+//:                     selfhost_match_variant_pattern_free pattern
+//:                     v::free tokens
+//:                     path_valid
+//: fn missing_rejected %impure fn void bool \void:
+//:     match lex_all "a::":
+//:         Result::Err _e: false
+//:         Result::Ok tokens:
+//:             let rejected %bool match selfhost_parse_match_variant_pattern &tokens 0:
+//:                 Result::Err e:
+//:                     match e.kind:
+//:                         SelfhostMatchPatternParseErrorKind::ExpectedIdentifierAfterPathSeparator: true
+//:                         _: false
+//:                 Result::Ok pattern:
+//:                     selfhost_match_variant_pattern_free pattern
+//:                     false
+//:             v::free tokens
+//:             rejected
+//: fn outside %impure fn &Vec SelfhostToken impure fn i32 impure fn i32 bool \tokens\index\position:
+//:     match selfhost_parse_match_variant_pattern tokens index:
+//:         Result::Err error:
+//:             match error.kind:
+//:                 SelfhostMatchPatternParseErrorKind::TokenOutOfBounds:
+//:                     and eq error.span.file_id 7 and eq error.span.start position eq error.span.end position
+//:                 _: false
+//:         Result::Ok unexpected:
+//:             selfhost_match_variant_pattern_free unexpected
+//:             false
+//: fn main %impure fn void i32 \void:
+//:     let matrix %bool and and and and path_ok "Member" 1 false path_ok "Enum::Member" 2 false path_ok "dep::Enum::Member" 3 true path_ok "root::dep::Enum::Member" 4 false missing_rejected
+//:     let tokens_result %Result Vec SelfhostToken StdErrorKind v::new
+//:     match tokens_result:
+//:         Result::Ok tokens0:
+//:             let tokens1 push tokens0 TokenKind::Ident 0 1
+//:             let tokens2 push tokens1 TokenKind::PathSep 1 3
+//:             let tokens3 push tokens2 TokenKind::Ident 3 4
+//:             let tokens4 push tokens3 TokenKind::PathSep 4 6
+//:             let tokens5 push tokens4 TokenKind::Ident 6 7
+//:             let tokens6 push tokens5 TokenKind::Ident 8 9
+//:             let before %bool outside &tokens6 -1 0
+//:             let after %bool outside &tokens6 6 9
+//:             match selfhost_parse_match_variant_pattern &tokens6 0:
+//:                 Result::Ok pattern:
+//:                     let cursor_ok and eq selfhost_match_variant_pattern_len &pattern 3 eq selfhost_match_variant_pattern_next_token &pattern 6
+//:                     let direct selfhost_match_variant_pattern_direct_alias &pattern
+//:                     selfhost_match_variant_pattern_free pattern
+//:                     v::free tokens6
+//:                     match direct:
+//:                         Option::Some _e: if and and cursor_ok matrix and before after 0 1
+//:                         Option::None: 1
+//:                 Result::Err _e:
+//:                     v::free tokens6
+//:                     1
+//:         Result::Err _e: 1
 //: ```
 
 #import "alloc/collections/vec" as v
@@ -109,24 +120,26 @@ pub struct SelfhostMatchPatternParseError:
     span %SelfhostSourceSpan
     token_index %i32
 
-pub fn selfhost_match_pattern_parse_error_new %fn SelfhostMatchPatternParseErrorKind fn SelfhostSourceSpan fn i32 SelfhostMatchPatternParseError \kind\span\token_index:
-    SelfhostMatchPatternParseError kind span token_index
-
-fn selfhost_match_pattern_error_span %fn &Vec SelfhostToken fn i32 SelfhostSourceSpan \tokens\index:
-    match v::get tokens index:
+//: [範囲/はんい]外のトークン番号に最も近い端点を長さ 0 の[範囲/はんい]として[返/かえ]す。負の番号は[先頭/せんとう]の開始[位置/いち]、[末尾/まつび]以降の番号は最終トークンの終了[位置/いち]を用いる。空の列ではファイル 0 の[先頭/せんとう]を使用する。
+fn outside_pattern_span %fn &Vec SelfhostToken fn i32 SelfhostSourceSpan \tokens\index:
+    let before %bool lt index 0
+    let nearest %i32 if before 0 sub (v::len tokens) 1
+    match v::get tokens nearest:
         Option::Some token:
-            token.span
+            source_span_empty_unchecked token.span.file_id (if before token.span.start token.span.end)
         Option::None:
             source_span_empty_unchecked 0 0
 
+//: パスの[要素/ようそ]をソース順に登録する。[追加/ついか]に[失敗/しっぱい]した場合は[配列/はいれつ]を[解放/かいほう]し、登録できなかった[識別子/しきべつし]の[位置/いち]とトークン番号を[返/かえ]す。
 fn selfhost_match_pattern_push_segment %impure fn Vec SelfhostMatchPatternSegment impure fn SelfhostMatchPatternSegment Result Vec SelfhostMatchPatternSegment SelfhostMatchPatternParseError \segments\segment:
     match v::push segments segment:
         Result::Ok next:
             Result::Ok next
         Result::Err e:
             v::free v::vec_push_error_vec e
-            Result::Err selfhost_match_pattern_parse_error_new SelfhostMatchPatternParseErrorKind::SegmentAllocationFailed segment.span segment.token_index
+            Result::Err SelfhostMatchPatternParseError SelfhostMatchPatternParseErrorKind::SegmentAllocationFailed segment.span segment.token_index
 
+//: `::` の直後に[識別子/しきべつし]を要求し、パスの[範囲/はんい]をその終端まで延長する。区切りのない[識別子/しきべつし]は束縛として[取得/しゅとく]し、パスの[範囲/はんい]を維持する。
 fn selfhost_parse_match_variant_pattern_tail %impure fn &Vec SelfhostToken impure fn i32 impure fn Vec SelfhostMatchPatternSegment impure fn SelfhostSourceSpan Result SelfhostMatchVariantPattern SelfhostMatchPatternParseError \tokens\cursor\segments\path_span:
     match v::get tokens cursor:
         Option::Some token:
@@ -137,7 +150,7 @@ fn selfhost_parse_match_variant_pattern_tail %impure fn &Vec SelfhostToken impur
                         Option::Some ident:
                             match ident.kind:
                                 TokenKind::Ident:
-                                    let segment selfhost_match_pattern_segment_new ident_index ident.span
+                                    let segment SelfhostMatchPatternSegment ident_index ident.span
                                     match selfhost_match_pattern_push_segment segments segment:
                                         Result::Ok next_segments:
                                             let next_span source_span_new_unchecked path_span.file_id path_span.start ident.span.end
@@ -146,12 +159,12 @@ fn selfhost_parse_match_variant_pattern_tail %impure fn &Vec SelfhostToken impur
                                             Result::Err e
                                 _:
                                     v::free segments
-                                    Result::Err selfhost_match_pattern_parse_error_new SelfhostMatchPatternParseErrorKind::ExpectedIdentifierAfterPathSeparator ident.span ident_index
+                                    Result::Err SelfhostMatchPatternParseError SelfhostMatchPatternParseErrorKind::ExpectedIdentifierAfterPathSeparator ident.span ident_index
                         Option::None:
                             v::free segments
-                            Result::Err selfhost_match_pattern_parse_error_new SelfhostMatchPatternParseErrorKind::ExpectedIdentifierAfterPathSeparator token.span ident_index
+                            Result::Err SelfhostMatchPatternParseError SelfhostMatchPatternParseErrorKind::ExpectedIdentifierAfterPathSeparator token.span ident_index
                 TokenKind::Ident:
-                    let bind some selfhost_match_pattern_bind_new cursor token.span
+                    let bind some SelfhostMatchPatternBind cursor token.span
                     Result::Ok selfhost_match_variant_pattern_new segments bind path_span add cursor 1
                 _:
                     Result::Ok selfhost_match_variant_pattern_new segments none path_span cursor
@@ -172,15 +185,15 @@ pub fn selfhost_parse_match_variant_pattern %impure fn &Vec SelfhostToken impure
                     let segments_result %Result Vec SelfhostMatchPatternSegment StdErrorKind v::new
                     match segments_result:
                         Result::Ok segments:
-                            let first_segment selfhost_match_pattern_segment_new first_token first.span
+                            let first_segment SelfhostMatchPatternSegment first_token first.span
                             match selfhost_match_pattern_push_segment segments first_segment:
                                 Result::Ok first_segments:
                                     selfhost_parse_match_variant_pattern_tail tokens add first_token 1 first_segments first.span
                                 Result::Err e:
                                     Result::Err e
                         Result::Err _e:
-                            Result::Err selfhost_match_pattern_parse_error_new SelfhostMatchPatternParseErrorKind::SegmentAllocationFailed first.span first_token
+                            Result::Err SelfhostMatchPatternParseError SelfhostMatchPatternParseErrorKind::SegmentAllocationFailed first.span first_token
                 _:
-                    Result::Err selfhost_match_pattern_parse_error_new SelfhostMatchPatternParseErrorKind::ExpectedIdentifier first.span first_token
+                    Result::Err SelfhostMatchPatternParseError SelfhostMatchPatternParseErrorKind::ExpectedIdentifier first.span first_token
         Option::None:
-            Result::Err selfhost_match_pattern_parse_error_new SelfhostMatchPatternParseErrorKind::TokenOutOfBounds selfhost_match_pattern_error_span tokens first_token first_token
+            Result::Err SelfhostMatchPatternParseError SelfhostMatchPatternParseErrorKind::TokenOutOfBounds outside_pattern_span tokens first_token first_token

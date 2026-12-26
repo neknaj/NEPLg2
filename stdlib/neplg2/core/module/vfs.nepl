@@ -1,24 +1,13 @@
-#indent 4
-
 //: # vfs
-//: NEPLg2.0 self-host compiler core が[扱/あつか]う in-memory source set です。
+//: セルフホストコンパイラの[仮想/かそう]ファイルシステムを[提供/ていきょう]する。
 //:
-//: [目的/もくてき]:
-//: - CLI [層/そう]が filesystem から[読/よ]んだ source を、core [層/そう]へ logical path と source text の[組/く]みとして[渡/わた]します。
-//: - import graph や module loader が、parser へ依存せずに source lookup だけを[使/つか]えるようにします。
+//: [実装/じっそう]
+//: - CLI が[読/よ]み[込/こ]んだソースを、[論理/ろんり]パスと[本文/ほんぶん]の[組/くみ]で[登録/とうろく]する。
+//: - [登録/とうろく][順/じゅん]に 0 からファイル ID を[付与/ふよ]し、[字句/じく][解析/かいせき]、[構文/こうぶん][解析/かいせき]、[診断/しんだん]で[共有/きょうゆう]する。
+//: - `selfhost_vfs_find` は[最初/さいしょ]の[一致/いっち]を[返/かえ]し、`selfhost_vfs_find_exact` は[一意性/いちいせい]も[検査/けんさ]する。
 //:
-//: [実装/じっそう]:
-//: - `SelfhostVirtualFileSystem` は `Vec SelfhostVirtualFile` を所有します。
-//: - `file_id` は追加順の連番です。lexer / parser diagnostic の span に同じ ID を[渡/わた]します。
-//: - path lookup は現段階では線形探索です。module graph の要求が固まったら HashMap へ移行できます。
-//:
-//: [注意/ちゅうい]:
-//: - 同じ path を複数回追加した場合は、現段階では先に見つかった entry を使います。
-//: - `SelfhostVirtualFileSystem` の buffer は caller が `selfhost_vfs_free` で[解放/かいほう]してください。
-//:
-//: [計算量/けいさんりょう]:
-//: - `selfhost_vfs_add` は `Vec` push の償却 O(1) です。
-//: - `selfhost_vfs_find` は登録 file 数 n に対して O(n) です。
+//: [計算量/けいさんりょう]
+//: - [追加/ついか]は[償却/しょうきゃく] O(1)、[添字/そえじ]による[参照/さんしょう]は O(1) である。パスの[検索/けんさく]は[登録/とうろく][件数/けんすう]に[比例/ひれい]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -51,6 +40,8 @@
 //:             1
 //: ```
 
+#indent 4
+
 #import "alloc/collections/vec" as v
 #import "core/str" as string
 #import "core/field" as field
@@ -58,7 +49,7 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
-#import "core/field" as *
+#import "neplg2/core/infra/text" as *
 
 //: SelfhostVirtualFile: core loader が[扱/あつか]う 1 source
 //:
@@ -77,6 +68,30 @@ impl Clone for SelfhostVirtualFile:
 impl Copy for SelfhostVirtualFile:
     fn copy_mark %fn SelfhostVirtualFile SelfhostVirtualFile \self:
         self
+
+//: 行索引を持つソースから、ファイル ID、パス、本文を取り出す。行索引は元の[値/あたい]が所有し、[文字列/もじれつ]の[複製/ふくせい]やメモリ[確保/かくほ]は行わない。
+//: ファイル ID と UTF-8 の[範囲/はんい]だけで[名前/なまえ]を[照合/しょうごう]する場合に使用する。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/traits/eq" as *
+//:| #import "neplg2/core/infra/text" as *
+//:| #import "neplg2/core/module/vfs" as *
+//: fn main %impure fn void i32 \void:
+//:     match source_text_new 7 "例.nepl" "あ\nβ":
+//:         Result::Err _: 1
+//:         Result::Ok text:
+//:             let file virtual_file &text
+//:             let lines source_text_line_count &text
+//:             source_text_free text
+//:             if and eq lines 2 and eq file.file_id 7 and eq file.path "例.nepl" eq file.source "あ\nβ" 0 1
+//: ```
+pub fn virtual_file %fn &SelfhostSourceText SelfhostVirtualFile \text:
+    SelfhostVirtualFile (*field::get_ref text "file_id") (*field::get_ref text "path") (*field::get_ref text "source")
 
 //: SelfhostVirtualFileSystem: core [層/そう]の in-memory source set
 //:
@@ -99,10 +114,6 @@ impl Copy for SelfhostVfsExactLookupErrorKind:
     fn copy_mark %fn SelfhostVfsExactLookupErrorKind SelfhostVfsExactLookupErrorKind \self:
         self
 
-//: selfhost_vfs_file_new: VFS entry を[作/つく]る
-pub fn selfhost_vfs_file_new %fn i32 fn str fn str SelfhostVirtualFile \file_id\path\source:
-    SelfhostVirtualFile file_id path source
-
 //: selfhost_vfs_new: [空/から]の VFS を[作/つく]る
 pub fn selfhost_vfs_new %impure fn void Result SelfhostVirtualFileSystem StdErrorKind \void:
     let files_result %Result Vec SelfhostVirtualFile StdErrorKind v::new
@@ -115,15 +126,15 @@ pub fn selfhost_vfs_new %impure fn void Result SelfhostVirtualFileSystem StdErro
 //: selfhost_vfs_add: source file を VFS に[追加/ついか]する
 //:
 //: [注意/ちゅうい]:
-//: - 同じ path の重複検査は import resolver の仕様確定後に追加します。現段階では先に見つかった entry を使います。
+//: - 同一パスの追加を許容する。先頭のファイルを参照する場合は `selfhost_vfs_find`、一意性を検査する場合は `selfhost_vfs_find_exact` を用いる。
 pub fn selfhost_vfs_add %impure fn SelfhostVirtualFileSystem impure fn str impure fn str Result SelfhostVirtualFileSystem StdErrorKind \vfs\path\source:
     let file_id %i32 selfhost_vfs_len &vfs
-    let file %SelfhostVirtualFile selfhost_vfs_file_new file_id path source
-    match v::push field::get vfs "files" file:
+    let file %SelfhostVirtualFile SelfhostVirtualFile file_id path source
+    match v::push vfs.files file:
         Result::Ok files:
             Result::Ok SelfhostVirtualFileSystem files
         Result::Err e:
-            let error %StdErrorKind field::get e "error"
+            let error %StdErrorKind e.error
             v::free v::vec_push_error_vec e
             Result::Err error
 
@@ -137,61 +148,60 @@ pub fn selfhost_vfs_get %fn &SelfhostVirtualFileSystem fn i32 Option SelfhostVir
     let files %&Vec SelfhostVirtualFile field::get_ref vfs "files"
     v::get files idx
 
-//: selfhost_vfs_find_loop: path が[一致/いっち]する entry を線形探索する
-pub fn selfhost_vfs_find_loop %fn &SelfhostVirtualFileSystem fn str fn i32 fn i32 Option SelfhostVirtualFile \vfs\path\n\idx:
-    if:
-        ge idx n
-        then:
-            none
-        else:
+//: パスが[一致/いっち]する[最初/さいしょ]のファイルを[返/かえ]す。
+//: [登録/とうろく][順/じゅん]に[最大/さいだい] n [件/けん]を[比較/ひかく]し、[一致/いっち]した[時点/じてん]で[終了/しゅうりょう]する。
+pub fn selfhost_vfs_find %fn &SelfhostVirtualFileSystem fn str Option SelfhostVirtualFile \vfs\path:
+    let n selfhost_vfs_len vfs
+    let mut idx 0
+    let mut found %Option SelfhostVirtualFile none
+    while and (is_none found) lt idx n:
+        do:
             match selfhost_vfs_get vfs idx:
                 Option::Some file:
                     if:
                         string::eq file.path path
-                        then:
-                            some file
-                        else:
-                            selfhost_vfs_find_loop vfs path n add idx 1
+                        then: set found some file
+                        else: unit
                 Option::None:
-                    none
+                    set idx n
+            set idx add idx 1
+    found
 
-//: selfhost_vfs_find: path が[一致/いっち]する entry を[返/かえ]す
-pub fn selfhost_vfs_find %fn &SelfhostVirtualFileSystem fn str Option SelfhostVirtualFile \vfs\path:
-    selfhost_vfs_find_loop vfs path selfhost_vfs_len vfs 0
-
-//: selfhost_vfs_find_exact_loop: path の唯一性と file_id の追加順不変条件を同時に検査する
-fn selfhost_vfs_find_exact_loop %fn &SelfhostVirtualFileSystem fn str fn i32 fn i32 fn Option SelfhostVirtualFile Result SelfhostVirtualFile SelfhostVfsExactLookupErrorKind \vfs\path\n\idx\found:
-    if:
-        ge idx n
-        then:
+//: パスが[一意/いちい]であり、[全/すべ]てのファイル ID が[登録/とうろく][順/じゅん]と[一致/いっち]することを[確認/かくにん]する。
+//: [最初/さいしょ]の[一致/いっち]の[後/あと]も[走査/そうさ]を[続/つづ]け、[重複/ちょうふく]と ID の[不一致/ふいっち]を[区別/くべつ]する。
+//: [登録/とうろく][件数/けんすう]を n とするとパスの[比較/ひかく]は[最大/さいだい] n [回/かい]、[補助/ほじょ][領域/りょういき]は O(1) である。
+pub fn selfhost_vfs_find_exact %fn &SelfhostVirtualFileSystem fn str Result SelfhostVirtualFile SelfhostVfsExactLookupErrorKind \vfs\path:
+    let n selfhost_vfs_len vfs
+    let mut idx 0
+    let mut found %Option SelfhostVirtualFile none
+    let mut error %Option SelfhostVfsExactLookupErrorKind none
+    while and (is_none error) lt idx n:
+        do:
+            match selfhost_vfs_get vfs idx:
+                Option::None:
+                    set error some SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch
+                Option::Some file:
+                    if:
+                        ne file.file_id idx
+                        then:
+                            set error some SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch
+                        else if:
+                            string::eq file.path path
+                            then:
+                                if:
+                                    is_some found
+                                    then: set error some SelfhostVfsExactLookupErrorKind::Duplicate
+                                    else: set found some file
+                            else:
+                                unit
+            set idx add idx 1
+    match error:
+        Option::Some e: Result::Err e
+        Option::None:
             match found:
                 Option::None: Result::Err SelfhostVfsExactLookupErrorKind::Missing
                 Option::Some file: Result::Ok file
-        else:
-            match selfhost_vfs_get vfs idx:
-                Option::None: Result::Err SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch
-                Option::Some file:
-                    if:
-                        not eq file.file_id idx
-                        then:
-                            Result::Err SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch
-                        else:
-                            if:
-                                string::eq file.path path
-                                then:
-                                    match found:
-                                        Option::Some _prior: Result::Err SelfhostVfsExactLookupErrorKind::Duplicate
-                                        Option::None: selfhost_vfs_find_exact_loop vfs path n add idx 1 some file
-                                else:
-                                    selfhost_vfs_find_exact_loop vfs path n add idx 1 found
-
-//: selfhost_vfs_find_exact: current VFS から唯一の exact-path entry を検証して返す
-//:
-//: [注意/ちゅうい]:
-//: - path 重複と、entry の file_id が Vec ordinal と異なる状態を typed error にします。
-pub fn selfhost_vfs_find_exact %fn &SelfhostVirtualFileSystem fn str Result SelfhostVirtualFile SelfhostVfsExactLookupErrorKind \vfs\path:
-    selfhost_vfs_find_exact_loop vfs path selfhost_vfs_len vfs 0 none
 
 //: selfhost_vfs_free: VFS の file entry buffer を[解放/かいほう]する
 pub fn selfhost_vfs_free %impure fn SelfhostVirtualFileSystem unit \vfs:
-    v::free field::get vfs "files"
+    v::free vfs.files

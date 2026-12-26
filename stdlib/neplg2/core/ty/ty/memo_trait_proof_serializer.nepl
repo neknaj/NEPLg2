@@ -74,6 +74,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -150,76 +151,6 @@ fn selfhost_memo_trait_neplproof_serializer_record_words %fn void i32 \void:
 fn selfhost_memo_trait_neplproof_serializer_index_words %fn void i32 \void:
     4
 
-//: selfhost_memo_trait_neplproof_serializer_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_neplproof_serializer_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    match a:
-        StdErrorKind::Failure:
-            match b:
-                StdErrorKind::Failure:
-                    true
-                _:
-                    false
-        StdErrorKind::OutOfMemory:
-            match b:
-                StdErrorKind::OutOfMemory:
-                    true
-                _:
-                    false
-        StdErrorKind::EmptyCollection:
-            match b:
-                StdErrorKind::EmptyCollection:
-                    true
-                _:
-                    false
-        StdErrorKind::IndexOutOfBounds:
-            match b:
-                StdErrorKind::IndexOutOfBounds:
-                    true
-                _:
-                    false
-        StdErrorKind::KeyNotFound:
-            match b:
-                StdErrorKind::KeyNotFound:
-                    true
-                _:
-                    false
-        StdErrorKind::CapacityExceeded:
-            match b:
-                StdErrorKind::CapacityExceeded:
-                    true
-                _:
-                    false
-        StdErrorKind::InvalidOperation:
-            match b:
-                StdErrorKind::InvalidOperation:
-                    true
-                _:
-                    false
-        StdErrorKind::InvalidUtf8:
-            match b:
-                StdErrorKind::InvalidUtf8:
-                    true
-                _:
-                    false
-        StdErrorKind::ParseError:
-            match b:
-                StdErrorKind::ParseError:
-                    true
-                _:
-                    false
-        StdErrorKind::IoError:
-            match b:
-                StdErrorKind::IoError:
-                    true
-                _:
-                    false
-        StdErrorKind::Other:
-            match b:
-                StdErrorKind::Other:
-                    true
-                _:
-                    false
-
 //: selfhost_memo_trait_neplproof_serializer_error_kind_code: serializer error の variant code を[返/かえ]す
 fn selfhost_memo_trait_neplproof_serializer_error_kind_code %fn SelfhostMemoTraitNeplProofSerializerErrorKind i32 \kind:
     match kind:
@@ -275,13 +206,13 @@ pub fn selfhost_memo_trait_neplproof_serializer_error_kind_eq %fn SelfhostMemoTr
                 SelfhostMemoTraitNeplProofSerializerErrorKind::WordPushInvalid a_kind:
                     match b:
                         SelfhostMemoTraitNeplProofSerializerErrorKind::WordPushInvalid b_kind:
-                            selfhost_memo_trait_neplproof_serializer_std_error_kind_eq a_kind b_kind
+                            eq a_kind b_kind
                         _:
                             false
                 SelfhostMemoTraitNeplProofSerializerErrorKind::PayloadBytePushInvalid a_kind:
                     match b:
                         SelfhostMemoTraitNeplProofSerializerErrorKind::PayloadBytePushInvalid b_kind:
-                            selfhost_memo_trait_neplproof_serializer_std_error_kind_eq a_kind b_kind
+                            eq a_kind b_kind
                         _:
                             false
                 _:

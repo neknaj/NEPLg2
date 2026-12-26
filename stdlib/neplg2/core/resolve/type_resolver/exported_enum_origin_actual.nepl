@@ -8,6 +8,7 @@
 //:| #indent 1
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -46,10 +47,10 @@
 //:|             Result::Ok allocated:
 //:|              let actual_type selfhost_type_arena_alloc_type_id &allocated
 //:|              let arena selfhost_type_arena_alloc_into_arena allocated
-//:|              match selfhost_exported_enum_origin_actual_context_result graph vfs order root "Choice" arena constructors actual_type:
+//:|              match selfhost_exported_enum_origin_context_result graph vfs order root "Choice" arena constructors (some actual_type):
 //:|               Result::Ok context:
 //:|                let witness selfhost_exported_enum_origin_context_witness &context
-//:|                let preserved and not mismatch and selfhost_type_id_eq witness.scrutinee_type_id actual_type selfhost_named_type_id_eq witness.nominal_id choice_id
+//:|                let preserved and not mismatch and eq witness.scrutinee_type_id actual_type eq witness.nominal_id choice_id
 //:|                selfhost_exported_enum_origin_context_free context
 //:|                preserved
 //:|               Result::Err e:
@@ -103,6 +104,7 @@
 //:| #indent 1
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "alloc/collections/vec" as v
 //:| #import "core/math" as *
 //:| #import "core/option" as *
@@ -144,11 +146,11 @@
 //:|             Result::Ok applied_alloc:
 //:|              let actual_type selfhost_type_arena_alloc_type_id &applied_alloc
 //:|              let arena selfhost_type_arena_alloc_into_arena applied_alloc
-//:|              match selfhost_exported_enum_origin_actual_context_result graph vfs order root "Choice" arena constructors actual_type:
+//:|              match selfhost_exported_enum_origin_context_result graph vfs order root "Choice" arena constructors (some actual_type):
 //:|               Result::Err _e: false
 //:|               Result::Ok context:
 //:|                let witness selfhost_exported_enum_origin_context_witness &context
-//:|                let preserved and selfhost_type_id_eq witness.scrutinee_type_id actual_type selfhost_named_type_id_eq witness.nominal_id choice_id
+//:|                let preserved and eq witness.scrutinee_type_id actual_type eq witness.nominal_id choice_id
 //:|                selfhost_exported_enum_origin_context_free context
 //:|                preserved
 //:| fn main %impure fn void i32 \void:

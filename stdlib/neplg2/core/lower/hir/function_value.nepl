@@ -24,6 +24,7 @@
 //: [計算量/けいさんりょう]:
 //: - candidate payload の確認と identity 生成は O(1) です。
 
+#import "core/traits/eq" as *
 #import "core/result" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -198,7 +199,7 @@ pub fn selfhost_memoized_function_value_identity_is_phase1_accepted %fn Selfhost
                 then:
                     false
                 else:
-                    selfhost_effect_kind_eq identity.effect SelfhostEffectKind::Pure
+                    eq identity.effect SelfhostEffectKind::Pure
 
 //: selfhost_memoized_function_value_identity_phase1_result: memoized value 用 identity を fail-closed に検査する
 //:
@@ -229,7 +230,7 @@ pub fn selfhost_memoized_function_value_identity_phase1_result %fn SelfhostHirFu
                     Result::Err selfhost_function_value_lower_error_new SelfhostFunctionValueLowerErrorKind::GenericUnsupported span
                 else:
                     if:
-                        not selfhost_effect_kind_eq identity.effect SelfhostEffectKind::Pure
+                        not eq identity.effect SelfhostEffectKind::Pure
                         then:
                             Result::Err selfhost_function_value_lower_error_new SelfhostFunctionValueLowerErrorKind::MemoSourceImpureUnsupported span
                         else:

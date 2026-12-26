@@ -1,6 +1,6 @@
 {
   "schema": "neplg2-issues/v1",
-  "generated_at": "2026-07-22T04:15:44.566Z",
+  "generated_at": "2026-12-26T11:17:52.332Z",
   "counts": {
     "total": 1463,
     "open": 62,
@@ -578,7 +578,7 @@
       "priority": "P1",
       "type": "doc",
       "created": "2026-06-05",
-      "updated": "2026-06-21",
+      "updated": "2026-12-26",
       "target": "stdlib/neplg2/**, nodesrc/test_selfhost_documentation_contract.js",
       "legacy_id": "",
       "source": "",

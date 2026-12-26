@@ -69,6 +69,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
@@ -88,6 +89,27 @@ pub enum SelfhostMemoTraitOperationPrivateEffectMaskStatus:
     Refuted
     Missing
     Unknown
+
+//: mask の判定結果を比較する。`Missing` と `Unknown` は原因が異なるため区別する。
+impl Eq for SelfhostMemoTraitOperationPrivateEffectMaskStatus:
+    fn eq %fn SelfhostMemoTraitOperationPrivateEffectMaskStatus fn SelfhostMemoTraitOperationPrivateEffectMaskStatus bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationPrivateEffectMaskStatus::Proven:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectMaskStatus::Proven: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectMaskStatus::Refuted:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectMaskStatus::Refuted: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectMaskStatus::Missing:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectMaskStatus::Missing: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectMaskStatus::Unknown:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectMaskStatus::Unknown: true
+                    _: false
 
 //: SelfhostMemoTraitOperationPrivateEffectMaskEvidence: same-body private-effect mask evidence
 //:
@@ -268,97 +290,32 @@ pub fn selfhost_memo_trait_operation_private_effect_mask_evidence_result %fn &Se
                 Result::Err e:
                     Result::Err e
 
-//: selfhost_memo_trait_operation_private_effect_mask_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_mask_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_private_effect_mask_error_kind_eq: mask evidence error が同じ分類と payload か[返/かえ]す
-pub fn selfhost_memo_trait_operation_private_effect_mask_error_kind_eq %fn SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind fn SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableAllocFailed a_alloc:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableAllocFailed b_alloc:
-                    eq selfhost_memo_trait_operation_private_effect_mask_std_error_kind_code a_alloc selfhost_memo_trait_operation_private_effect_mask_std_error_kind_code b_alloc
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableBuildRejected _b_build:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::BodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofLookupRejected _b_lookup:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableBuildRejected a_build:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableBuildRejected b_build:
-                    selfhost_memo_trait_operation_private_effect_no_escape_error_kind_eq a_build b_build
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::BodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofLookupRejected _b_lookup:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::BodyModuleFingerprintPlaceholder:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::BodyModuleFingerprintPlaceholder:
-                    true
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableBuildRejected _b_build:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofLookupRejected _b_lookup:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofLookupRejected a_lookup:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofLookupRejected b_lookup:
-                    selfhost_memo_trait_operation_private_effect_no_escape_error_kind_eq a_lookup b_lookup
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableBuildRejected _b_build:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::BodyModuleFingerprintPlaceholder:
-                    false
-
-//: selfhost_memo_trait_operation_private_effect_mask_status_code: mask status を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_mask_status_code %fn SelfhostMemoTraitOperationPrivateEffectMaskStatus i32 \status:
-    match status:
-        SelfhostMemoTraitOperationPrivateEffectMaskStatus::Proven:
-            1
-        SelfhostMemoTraitOperationPrivateEffectMaskStatus::Refuted:
-            2
-        SelfhostMemoTraitOperationPrivateEffectMaskStatus::Missing:
-            3
-        SelfhostMemoTraitOperationPrivateEffectMaskStatus::Unknown:
-            4
-
-//: selfhost_memo_trait_operation_private_effect_mask_status_eq: mask status が同じ variant か[返/かえ]す
-pub fn selfhost_memo_trait_operation_private_effect_mask_status_eq %fn SelfhostMemoTraitOperationPrivateEffectMaskStatus fn SelfhostMemoTraitOperationPrivateEffectMaskStatus bool \a\b:
-    eq selfhost_memo_trait_operation_private_effect_mask_status_code a selfhost_memo_trait_operation_private_effect_mask_status_code b
+//: 同じ種類のエラーに限り、添字や原因を含む付随情報の一致を判定する。入れ子のエラーも各型の比較規則に従う。
+impl Eq for SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind fn SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableAllocFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableAllocFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableBuildRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofTableBuildRejected right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::BodyModuleFingerprintPlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::BodyModuleFingerprintPlaceholder: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofLookupRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind::ProofLookupRejected right: eq left right
+                    _: false
 
 //: selfhost_memo_trait_operation_private_effect_mask_evidence_result_status_eq: evidence result の status が期待通りか[返/かえ]す
 pub fn selfhost_memo_trait_operation_private_effect_mask_evidence_result_status_eq %fn Result SelfhostMemoTraitOperationPrivateEffectMaskEvidence SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind fn SelfhostMemoTraitOperationPrivateEffectMaskStatus bool \result\expected:
     match result:
         Result::Ok evidence:
-            selfhost_memo_trait_operation_private_effect_mask_status_eq evidence.status expected
+            eq evidence.status expected
         Result::Err _error:
             false
 
@@ -374,7 +331,7 @@ pub fn selfhost_memo_trait_operation_private_effect_mask_evidence_result_proven_
 pub fn selfhost_memo_trait_operation_private_effect_mask_status_result_eq %fn Result SelfhostMemoTraitOperationPrivateEffectMaskStatus SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind fn SelfhostMemoTraitOperationPrivateEffectMaskStatus bool \result\expected:
     match result:
         Result::Ok status:
-            selfhost_memo_trait_operation_private_effect_mask_status_eq status expected
+            eq status expected
         Result::Err _error:
             false
 
@@ -384,7 +341,7 @@ pub fn selfhost_memo_trait_operation_private_effect_mask_evidence_count_error_re
         Result::Ok _count:
             false
         Result::Err error:
-            selfhost_memo_trait_operation_private_effect_mask_error_kind_eq error expected
+            eq error expected
 
 //: selfhost_memo_trait_operation_private_effect_mask_evidence_status_result: evidence result から status result を[取/と]り[出/だ]す
 fn selfhost_memo_trait_operation_private_effect_mask_evidence_status_result %fn Result SelfhostMemoTraitOperationPrivateEffectMaskEvidence SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind Result SelfhostMemoTraitOperationPrivateEffectMaskStatus SelfhostMemoTraitOperationPrivateEffectMaskEvidenceErrorKind \result:

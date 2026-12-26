@@ -8,6 +8,7 @@
 //:| #indent 1
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "core/math" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/infra/span" as *
@@ -46,7 +47,7 @@
 //:|                                     let negative_ok %bool match selfhost_resolved_enum_session_definition_parameter_name_span &session 0 sub 0 1:
 //:|                                         Option::None: true
 //:|                                         Option::Some _span: false
-//:|                                     if and and and selfhost_named_type_id_eq definition.nominal_id expected bounds_ok invalid_ok negative_ok 0 1
+//:|                                     if and and and eq definition.nominal_id expected bounds_ok invalid_ok negative_ok 0 1
 //:|                             selfhost_resolved_enum_session_free session
 //:|                             status
 //: ```

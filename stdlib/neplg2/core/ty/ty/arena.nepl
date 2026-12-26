@@ -8,6 +8,7 @@
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "neplg2/core/infra/append_elements" as *
 #import "./id" as *
 #import "./kind/model" as *
 #import "./kind/eq" as *
@@ -57,88 +58,35 @@ pub fn selfhost_type_arena_free %impure fn SelfhostTypeArena unit \arena:
     v::free field::get arena "function_args"
     v::free field::get arena "type_args"
 
-fn selfhost_type_arena_copy_records %impure fn Vec SelfhostTypeRecord impure fn &Vec SelfhostTypeRecord impure fn i32 impure fn i32 Result Vec SelfhostTypeRecord StdErrorKind \out\source\n\idx:
-    if:
-        ge idx n
-        then:
-            Result::Ok out
-        else:
-            match v::get source idx:
-                Option::None:
-                    v::free out
-                    Result::Err StdErrorKind::IndexOutOfBounds
-                Option::Some record:
-                    match v::push out record:
-                        Result::Ok next:
-                            selfhost_type_arena_copy_records next source n add idx 1
-                        Result::Err e:
-                            let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
-                            Result::Err error
-
-fn selfhost_type_arena_copy_ids %impure fn Vec SelfhostTypeId impure fn &Vec SelfhostTypeId impure fn i32 impure fn i32 Result Vec SelfhostTypeId StdErrorKind \out\source\n\idx:
-    if:
-        ge idx n
-        then:
-            Result::Ok out
-        else:
-            match v::get source idx:
-                Option::None:
-                    v::free out
-                    Result::Err StdErrorKind::IndexOutOfBounds
-                Option::Some type_id:
-                    match v::push out type_id:
-                        Result::Ok next:
-                            selfhost_type_arena_copy_ids next source n add idx 1
-                        Result::Err e:
-                            let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
-                            Result::Err error
-
-//: selfhost_type_arena_fork: arena-local identityを保った独立transaction branchを作る
+//: selfhost_type_arena_fork
 //:
-//: [目的/もくてき]: expression検査を試行して失敗ownerを解放した後でも、同じ初期TypeId配置から再試行できるように、三つの内部bufferを順序どおり複製します。
-//: [契約/けいやく]: sourceは借用したまま変更しません。成功branchへの追記はsourceの長さ・record・argument tableへ影響しません。fork時点のTypeId indexは両arenaで対応しますが、このsnapshot-relative対応を一般のarena間identityとして扱ったり、branch間で後から追加したTypeIdを持ち出したりしてはいけません。
-//: [owner boundary]: 成功時はcallerがsourceとbranchを別々に解放します。allocation失敗時は途中まで作ったbranch bufferをこの関数が解放します。
-//: [計算量/けいさんりょう]: record数、function argument数、type argument数の合計に対してO(n)です。
+//: [目的/もくてき]
+//: - [候補/こうほ]ごとに[型/かた]の推論を独立して行うため、[型/かた]のレコード、[関数/かんすう]の[引数/ひきすう]、[型/かた]適用の[引数/ひきすう]を[順序/じゅんじょ]を保って[複製/ふくせい]する。
+//:
+//: [契約/けいやく]
+//: - 元の表と[複製/ふくせい]した表は別々に所有し、片方への[追加/ついか]は他方に影響しない。
+//: - [複製/ふくせい]時点までの[型/かた] ID は両方の表で同じ[型/かた]を指す。[複製/ふくせい]後に[追加/ついか]した[型/かた]の ID は[追加/ついか]先の表でのみ使用できる。
+//: - [確保/かくほ]に[失敗/しっぱい]した場合は作成済みの表を[解放/かいほう]してエラーを[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: - 3 表の[要素/ようそ]数の合計を n とすると、時間と[追加/ついか][領域/りょういき]は O(n)、[呼/よ]び[出/だ]しの深さは O(1) である。
 pub fn selfhost_type_arena_fork %impure fn &SelfhostTypeArena Result SelfhostTypeArena StdErrorKind \source:
-    let source_records %&Vec SelfhostTypeRecord field::get_ref source "records"
-    let source_function_args %&Vec SelfhostTypeId field::get_ref source "function_args"
-    let source_type_args %&Vec SelfhostTypeId field::get_ref source "type_args"
-    let records_result %Result Vec SelfhostTypeRecord StdErrorKind v::new
-    match records_result:
+    match v::try_clone (field::get_ref source "records"):
         Result::Err e:
             Result::Err e
-        Result::Ok records0:
-            match selfhost_type_arena_copy_records records0 source_records v::len source_records 0:
+        Result::Ok records:
+            match v::try_clone (field::get_ref source "function_args"):
                 Result::Err e:
+                    v::free records
                     Result::Err e
-                Result::Ok records:
-                    let function_args_result %Result Vec SelfhostTypeId StdErrorKind v::new
-                    match function_args_result:
+                Result::Ok function_args:
+                    match v::try_clone (field::get_ref source "type_args"):
                         Result::Err e:
                             v::free records
+                            v::free function_args
                             Result::Err e
-                        Result::Ok function_args0:
-                            match selfhost_type_arena_copy_ids function_args0 source_function_args v::len source_function_args 0:
-                                Result::Err e:
-                                    v::free records
-                                    Result::Err e
-                                Result::Ok function_args:
-                                    let type_args_result %Result Vec SelfhostTypeId StdErrorKind v::new
-                                    match type_args_result:
-                                        Result::Err e:
-                                            v::free records
-                                            v::free function_args
-                                            Result::Err e
-                                        Result::Ok type_args0:
-                                            match selfhost_type_arena_copy_ids type_args0 source_type_args v::len source_type_args 0:
-                                                Result::Err e:
-                                                    v::free records
-                                                    v::free function_args
-                                                    Result::Err e
-                                                Result::Ok type_args:
-                                                    Result::Ok SelfhostTypeArena records function_args type_args
+                        Result::Ok type_args:
+                            Result::Ok SelfhostTypeArena records function_args type_args
 
 //: selfhost_type_arena_len: arena に登録された型数を[返/かえ]す
 pub fn selfhost_type_arena_len %fn &SelfhostTypeArena i32 \arena:
@@ -253,6 +201,7 @@ pub fn selfhost_type_arena_add_fresh_inference_variable %impure fn SelfhostTypeA
     let variable_id %SelfhostInferenceVariableId selfhost_inference_variable_id_new_unchecked selfhost_type_arena_len &arena
     selfhost_type_arena_push_record arena selfhost_type_record_inference_variable variable_id
 
+//: [指定/してい]した[型/かた] ID に対応するレコードが推論変数なら、その[識別子/しきべつし]を[返/かえ]す。未登録の[型/かた]と他の種類のレコードには `None` を[返/かえ]す。
 pub fn selfhost_type_arena_inference_variable_id %fn &SelfhostTypeArena fn SelfhostTypeId Option SelfhostInferenceVariableId \arena\type_id:
     match selfhost_type_arena_get_record arena type_id:
         Option::Some record:
@@ -264,31 +213,10 @@ pub fn selfhost_type_arena_inference_variable_id %fn &SelfhostTypeArena fn Selfh
         Option::None:
             none
 
-//: selfhost_type_arena_copy_type_args: applied type argument TypeId を arena argument table に[複製/ふくせい]する
-pub fn selfhost_type_arena_copy_type_args %impure fn Vec SelfhostTypeId impure fn &Vec SelfhostTypeId impure fn i32 impure fn i32 Result Vec SelfhostTypeId StdErrorKind \out\params\n\idx:
-    if:
-        ge idx n
-        then:
-            Result::Ok out
-        else:
-            match v::get params idx:
-                Option::Some type_id:
-                    match v::push out type_id:
-                        Result::Ok next_out:
-                            selfhost_type_arena_copy_type_args next_out params n add idx 1
-                        Result::Err e:
-                            let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
-                            Result::Err error
-                Option::None:
-                    v::free out
-                    Result::Err StdErrorKind::IndexOutOfBounds
-
-//: selfhost_type_arena_add_applied_named: generic application type を arena に[追加/ついか]する
-//:
-//: [注意/ちゅうい]:
-//: - `params` はこの関数が消費し、成功・失敗どちらでも解放します。
-//: - `params` が空の場合は generic application として不正なので `IndexOutOfBounds` を返します。arity 0 constructor は `selfhost_type_arena_add_named` を使います。
+//: selfhost_type_arena_add_applied_named
+//: [型/かた][引数/ひきすう]を表に追記し、[名前/なまえ]付き[型/かた]への適用を[記録/きろく]する。[型/かた][引数/ひきすう]が空の場合は `IndexOutOfBounds` を[返/かえ]す。[引数/ひきすう]を取らない[型/かた]は `selfhost_type_arena_add_named` で登録する。
+//: [入力/にゅうりょく]する[型/かた] ID 列の[所有権/しょゆうけん]を受け取る。追記先が空の場合は[入力/にゅうりょく]の[領域/りょういき]を再利用する。
+//: 追記に[失敗/しっぱい]した場合は、[型/かた] ID 列と[型/かた]の表を[解放/かいほう]してエラーを[返/かえ]す。
 pub fn selfhost_type_arena_add_applied_named %impure fn SelfhostTypeArena impure fn SelfhostNamedTypeId impure fn Vec SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\nominal_id\params:
     let first_arg %i32 selfhost_type_arena_type_arg_len &arena
     let arg_count %i32 v::len &params
@@ -302,51 +230,28 @@ pub fn selfhost_type_arena_add_applied_named %impure fn SelfhostTypeArena impure
             let records %Vec SelfhostTypeRecord field::get arena "records"
             let function_args %Vec SelfhostTypeId field::get arena "function_args"
             let type_args %Vec SelfhostTypeId field::get arena "type_args"
-            match selfhost_type_arena_copy_type_args type_args &params arg_count 0:
+            match append_elements type_args params:
                 Result::Ok next_type_args:
-                    v::free params
                     let args %SelfhostAppliedTypeArgRange selfhost_applied_type_arg_range_new_unchecked first_arg arg_count
                     let record %SelfhostTypeRecord selfhost_type_record_applied nominal_id args
                     selfhost_type_arena_push_record (SelfhostTypeArena records function_args next_type_args) record
                 Result::Err e:
                     v::free records
                     v::free function_args
-                    v::free params
                     Result::Err e
 
-//: selfhost_type_arena_copy_function_args: function 引数 TypeId を arena argument table に[複製/ふくせい]する
-pub fn selfhost_type_arena_copy_function_args %impure fn Vec SelfhostTypeId impure fn &Vec SelfhostTypeId impure fn i32 impure fn i32 Result Vec SelfhostTypeId StdErrorKind \out\params\n\idx:
-    if:
-        ge idx n
-        then:
-            Result::Ok out
-        else:
-            match v::get params idx:
-                Option::Some type_id:
-                    match v::push out type_id:
-                        Result::Ok next_out:
-                            selfhost_type_arena_copy_function_args next_out params n add idx 1
-                        Result::Err e:
-                            let error %StdErrorKind field::get e "error"
-                            v::free v::vec_push_error_vec e
-                            Result::Err error
-                Option::None:
-                    v::free out
-                    Result::Err StdErrorKind::IndexOutOfBounds
-
-//: selfhost_type_arena_add_function: function type を arena に[追加/ついか]する
-//:
-//: [注意/ちゅうい]:
-//: - `params` はこの関数が消費し、成功・失敗どちらでも解放します。
+//: selfhost_type_arena_add_function
+//: [関数/かんすう]の[引数/ひきすう][型/かた]と[結果/けっか][型/かた]を表に[記録/きろく]する。[引数/ひきすう]が零件の場合は空の[区間/くかん]を[記録/きろく]する。
+//: [入力/にゅうりょく]する[型/かた] ID 列の[所有権/しょゆうけん]を受け取る。追記先が空の場合は[入力/にゅうりょく]の[領域/りょういき]を再利用する。
+//: 追記に[失敗/しっぱい]した場合は、[型/かた] ID 列と[型/かた]の表を[解放/かいほう]してエラーを[返/かえ]す。
 pub fn selfhost_type_arena_add_function %impure fn SelfhostTypeArena impure fn Vec SelfhostTypeId impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\params\result:
     let first_arg %i32 selfhost_type_arena_function_arg_len &arena
     let arg_count %i32 v::len &params
     let records %Vec SelfhostTypeRecord field::get arena "records"
     let function_args %Vec SelfhostTypeId field::get arena "function_args"
     let type_args %Vec SelfhostTypeId field::get arena "type_args"
-    match selfhost_type_arena_copy_function_args function_args &params arg_count 0:
+    match append_elements function_args params:
         Result::Ok next_args:
-            v::free params
             let args %SelfhostFunctionTypeArgRange:
                 if eq arg_count 0 selfhost_function_type_arg_range_empty selfhost_function_type_arg_range_new_unchecked first_arg arg_count
             let record %SelfhostTypeRecord selfhost_type_record_function args result
@@ -354,7 +259,6 @@ pub fn selfhost_type_arena_add_function %impure fn SelfhostTypeArena impure fn V
         Result::Err e:
             v::free records
             v::free type_args
-            v::free params
             Result::Err e
 
 //: selfhost_type_arena_get_record: TypeId の record を[返/かえ]す

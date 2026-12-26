@@ -63,6 +63,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -298,41 +299,13 @@ fn selfhost_memo_trait_operation_method_body_effect_check_expr_result %fn &Selfh
 pub fn selfhost_memo_trait_operation_method_body_effect_check_result %fn &SelfhostHirModule fn SelfhostHirExprId fn i32 Result SelfhostMemoTraitOperationMethodBodyEffectSummary SelfhostMemoTraitOperationMethodBodyEffectCheckerErrorKind \module\root\fuel:
     selfhost_memo_trait_operation_method_body_effect_check_expr_result module root fuel
 
-//: selfhost_memo_trait_operation_method_body_effect_checker_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_method_body_effect_checker_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_memo_trait_operation_method_body_effect_checker_summary_result_eq: summary result が期待 effect / escape か[確認/かくにん]する
 pub fn selfhost_memo_trait_operation_method_body_effect_checker_summary_result_eq %fn Result SelfhostMemoTraitOperationMethodBodyEffectSummary SelfhostMemoTraitOperationMethodBodyEffectCheckerErrorKind fn SelfhostEffectKind fn SelfhostEffectEscapeState bool \result\expected_effect\expected_escape:
     match result:
         Result::Ok summary:
             and:
-                selfhost_effect_kind_eq summary.effect expected_effect
-                selfhost_memo_trait_operation_method_body_effect_checker_escape_state_eq summary.escape expected_escape
+                eq summary.effect expected_effect
+                eq summary.escape expected_escape
         Result::Err _e:
             false
 
@@ -456,7 +429,7 @@ fn selfhost_memo_trait_operation_method_body_effect_checker_stage0_error %impure
 
 //: selfhost_memo_trait_operation_method_body_effect_checker_stage0_alloc: InternalAlloc call までの smoke module を[作/つく]る
 fn selfhost_memo_trait_operation_method_body_effect_checker_stage0_alloc %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationMethodBodyEffectCheckerStage0Summary StdErrorKind \module\unit_id\external_id\ty\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call ty span "alloc" selfhost_def_id_new 301 ty SelfhostEffectKind::InternalAlloc selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call ty span "alloc" SelfhostDefId 301 ty SelfhostEffectKind::InternalAlloc selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok alloc_alloc:
             let alloc_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &alloc_alloc
@@ -467,7 +440,7 @@ fn selfhost_memo_trait_operation_method_body_effect_checker_stage0_alloc %impure
 
 //: selfhost_memo_trait_operation_method_body_effect_checker_stage0_external: ExternalIo call までの smoke module を[作/つく]る
 fn selfhost_memo_trait_operation_method_body_effect_checker_stage0_external %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationMethodBodyEffectCheckerStage0Summary StdErrorKind \module\unit_id\ty\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call ty span "read" selfhost_def_id_new 300 ty SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call ty span "read" SelfhostDefId 300 ty SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok external_alloc:
             let external_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &external_alloc

@@ -32,6 +32,7 @@
 //:| #target std
 //:| #import "core/option" as *
 //:| #import "core/result" as *
+//:| #import "core/traits/eq" as *
 //:| #import "std/test" as *
 //:| #import "neplg2/core/infra/span" as *
 //:| #import "neplg2/core/resolve/name_resolver" as *
@@ -50,12 +51,12 @@
 //:                         Result::Ok add2:
 //:                             let second_id %SelfhostDefId selfhost_name_scope_add_result_def_id &add2
 //:                             let scope2 %SelfhostNameScope selfhost_name_scope_add_result_into_scope add2
-//:                             let checks1 checks_push checks0 check_eq_i32 0 selfhost_def_id_index first_id
-//:                             let checks2 checks_push checks1 check_eq_i32 1 selfhost_def_id_index second_id
+//:                             let checks1 checks_push checks0 check eq first_id SelfhostDefId 0
+//:                             let checks2 checks_push checks1 check eq second_id SelfhostDefId 1
 //:                             match selfhost_name_scope_find &scope2 "x":
 //:                                 Option::Some binding:
 //:                                     let checks3 checks_push checks2 check selfhost_name_binding_def_id_eq binding second_id
-//:                                     let checks4 checks_push checks3 check selfhost_def_kind_eq binding.kind SelfhostDefKind::Param
+//:                                     let checks4 checks_push checks3 check eq binding.kind SelfhostDefKind::Param
 //:                                     let checks5 checks_push checks4 check_eq_i32 2 selfhost_name_scope_len &scope2
 //:                                     let shown checks_print_report checks5
 //:                                     selfhost_name_scope_free scope2

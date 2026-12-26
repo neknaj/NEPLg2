@@ -173,7 +173,7 @@ assertOrdered(
     [
         "selfhost_memo_trait_operation_source_fingerprint_result source",
         "selfhost_memo_trait_operation_trusted_source_for_operation registry source.operation",
-        "selfhost_memo_trait_operation_source_identity_eq source expected",
+        "eq source expected",
         "Result::Ok unit",
         "TraitSourceNotTrusted source.operation",
     ],

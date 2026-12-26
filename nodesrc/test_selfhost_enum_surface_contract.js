@@ -27,9 +27,12 @@ const memberId = topLevelBlock("pub fn", "selfhost_resolved_enum_session_member_
 assert.match(memberId, /selfhost_resolved_enum_session_definition_get[\s\S]*variant_ordinal[\s\S]*definition\.variant_count[\s\S]*lt definition\.variant_start 0[\s\S]*2147483647[\s\S]*selfhost_resolved_enum_session_variant_get[\s\S]*SelfhostResolvedEnumMemberId definition\.nominal_id variant_ordinal/, "member identity must be issued only from an overflow-safe same-session definition range membership");
 assert.doesNotMatch(memberId, /str|string_slice|name_span|canonical/, "member identity producer must not derive identity from source spelling");
 const memberLookup = topLevelBlock("pub fn", "selfhost_resolved_enum_session_member_lookup_result");
-assert.match(memberLookup, /&SelfhostSourceText[\s\S]*query_span\.file_id[\s\S]*query_file_id[\s\S]*string::len query_source[\s\S]*selfhost_resolved_enum_surface_utf8_boundary[\s\S]*selfhost_resolved_enum_member_definition_find_loop[\s\S]*selfhost_resolved_enum_member_query_lookup_loop/, "member lookup must bind the query span to its source owner before same-session lookup");
+assert.match(memberLookup, /&SelfhostVirtualFile[\s\S]*field::get_ref query_file "file_id"[\s\S]*field::get_ref query_file "source"[\s\S]*ge query_span\.start query_span\.end[\s\S]*source_span_is_valid query_source query_file_id query_span[\s\S]*selfhost_resolved_enum_session_definition_index_result session nominal_id[\s\S]*lookup_member session definition_idx definition query_source query_span/, "member lookup must bind the query span to its source owner before same-session lookup");
+assert.match(source, /pub fn selfhost_resolved_enum_session_member_lookup_result .*fn &SelfhostSourceText .*\n    let file virtual_file query_text\n    selfhost_resolved_enum_session_member_lookup_result session nominal_id &file query_span/, "indexed source and virtual file queries must use the same member lookup");
 assert.doesNotMatch(memberLookup, /split|alias|qualified|string_slice/, "member lookup must accept resolved nominal evidence instead of interpreting qualifier spelling");
-assert.match(memberLookup, /selfhost_resolved_enum_member_definition_count_loop[\s\S]*definition_count[\s\S]*not eq definition_count 1/, "member lookup must reject duplicate nominal definitions");
+assert.match(source, /fn definition_index <\.K: Copy>[\s\S]*while and \(is_none issue\) lt idx n:[\s\S]*accept session definition key[\s\S]*is_some found[\s\S]*SelfhostResolvedEnumDefinitionLookupErrorKind::Duplicate/, "definition lookup must reject the second match");
+assert.match(memberLookup, /SelfhostResolvedEnumDefinitionLookupErrorKind::Duplicate: Result::Err invalid/, "member lookup must reject duplicate nominal definitions");
+assert.match(memberLookup, /gt definition\.variant_start \(sub variant_count definition\.variant_count\)/, "the whole variant range must fit within the session table before indexing");
 assert.match(memberLookup, /SelfhostResolvedNominalDeclarationKind::Enum[\s\S]*selfhost_resolved_enum_session_constructor_kind/, "member lookup must rejoin enum definitions to same-session constructor membership");
 assert.match(source, /pub struct SelfhostResolvedEnumSession:[\s\S]*source %str[\s\S]*tokens %Vec SelfhostToken[\s\S]*constructors %SelfhostTypeConstructorTable[\s\S]*definitions %Vec SelfhostResolvedEnumDefinition[\s\S]*variants %Vec SelfhostResolvedEnumVariantHeader/, "module session must own one parse origin, constructor identity space, dense definitions, and ordered variants");
 assert.doesNotMatch(source, /impl (?:Clone|Copy) for SelfhostResolvedEnumSession/, "module session must remain move-only");
@@ -51,13 +54,12 @@ assert.doesNotMatch(source, /pub fn selfhost_resolved_enum_session_nominal_id/, 
 assert.doesNotMatch(source, /pub fn selfhost_resolved_enum_variant_name_eq/, "variant spelling must not be compared against an external source");
 const nameEq = topLevelBlock("fn", "selfhost_resolved_enum_session_variant_name_eq");
 assert.match(nameEq, /&SelfhostResolvedEnumSession[\s\S]*variant_idx[\s\S]*field::get_ref session "source"/, "variant spelling lookup must remain bound to the session-owned source and variant index");
-assert.match(nameEq, /let variant_value %SelfhostResolvedEnumVariantHeader variant[\s\S]*let name_span %SelfhostSourceSpan variant_value\.name_span/, "variant spelling lookup must copy the matched payload and nested span before projection");
-assert.doesNotMatch(nameEq, /variant\.name_span/, "variant spelling lookup must not project nested fields through the matched Option payload");
+assert.match(nameEq, /Option::Some variant:[\s\S]*string::range_eq source variant\.name_span\.start variant\.name_span\.end expected/, "variant spelling lookup must compare the matched name range in the session source");
 const append = topLevelBlock("fn", "selfhost_resolved_enum_session_append_result");
 assert.match(append, /SelfhostModuleItemKind::EnumDecl[\s\S]*item\.declaration[\s\S]*item\.declaration_body[\s\S]*selfhost_resolved_enum_surface_materialize_header_result/, "session append must start from actual parser EnumDecl evidence");
 assert.doesNotMatch(append, /selfhost_named_type_id_new/, "session append must not forge a raw table-local nominal ID");
 const origin = topLevelBlock("fn", "selfhost_resolved_enum_surface_validate_origin");
-assert.match(origin, /item\.span[\s\S]*header\.header_span[\s\S]*span_inside[\s\S]*selfhost_parser_declaration_body_range[\s\S]*selfhost_resolved_enum_surface_body_eq/, "item, header, keyword/head, and exact body ranges must share one parser origin");
+assert.match(origin, /item\.span[\s\S]*header\.header_span[\s\S]*source_span_contains[\s\S]*selfhost_parser_declaration_body_range[\s\S]*selfhost_resolved_enum_surface_body_eq/, "item, header, keyword/head, and exact body ranges must share one parser origin");
 
 const finish = topLevelBlock("fn", "selfhost_resolved_enum_surface_finish");
 const finishDefinition = topLevelBlock("fn", "selfhost_resolved_enum_surface_finish_definition");

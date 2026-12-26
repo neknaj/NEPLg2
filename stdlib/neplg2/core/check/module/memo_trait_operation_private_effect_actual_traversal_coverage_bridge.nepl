@@ -32,7 +32,7 @@
 //:| #target std
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_private_effect_actual_traversal_coverage_bridge" as *
-//: fn main %fn void i32 \void:
+//: fn main %impure fn void i32 \void:
 //:     match selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge_stage0:
 //:         Result::Ok summary:
 //:             if:
@@ -45,6 +45,7 @@
 //:             1
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
@@ -147,7 +148,7 @@ fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge
 //: selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge_validate_effect_result: handoff effect が期待 slot と一致するか[確認/かくにん]する
 fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge_validate_effect_result %fn SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectCoverageHandoffEvidence fn SelfhostEffectKind Result unit SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind \handoff\expected:
     if:
-        selfhost_effect_kind_eq handoff.effect expected
+        eq handoff.effect expected
         then:
             Result::Ok unit
         else:
@@ -260,39 +261,13 @@ pub fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_br
         Result::Err e:
             Result::Err e
 
-//: selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
 //: selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge_error_kind_eq: bridge error が同じ分類と payload か[返/かえ]す
 pub fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge_error_kind_eq %fn SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind fn SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind bool \a\b:
     match a:
         SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageTableAllocFailed a_alloc:
             match b:
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageTableAllocFailed b_alloc:
-                    eq selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge_std_error_kind_code a_alloc selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_bridge_std_error_kind_code b_alloc
+                    eq a_alloc b_alloc
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageHandoffIdentityMismatch:
                     false
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageHandoffRequestIdentityMismatch:
@@ -340,7 +315,7 @@ pub fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_br
         SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageHandoffEffectMismatch a_effect:
             match b:
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageHandoffEffectMismatch b_effect:
-                    selfhost_effect_kind_eq a_effect b_effect
+                    eq a_effect b_effect
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageTableAllocFailed _b_alloc:
                     false
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageHandoffIdentityMismatch:
@@ -356,7 +331,7 @@ pub fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_br
         SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::SlotCoverageRejected a_slot:
             match b:
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::SlotCoverageRejected b_slot:
-                    selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_eq a_slot b_slot
+                    eq a_slot b_slot
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageTableAllocFailed _b_alloc:
                     false
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageHandoffIdentityMismatch:
@@ -372,7 +347,7 @@ pub fn selfhost_memo_trait_operation_private_effect_actual_traversal_coverage_br
         SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::MaskEvidenceRejected a_mask:
             match b:
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::MaskEvidenceRejected b_mask:
-                    selfhost_memo_trait_operation_private_effect_mask_error_kind_eq a_mask b_mask
+                    eq a_mask b_mask
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageTableAllocFailed _b_alloc:
                     false
                 SelfhostMemoTraitOperationPrivateEffectActualTraversalCoverageBridgeErrorKind::CoverageHandoffIdentityMismatch:

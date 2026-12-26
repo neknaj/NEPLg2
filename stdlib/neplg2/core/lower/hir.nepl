@@ -40,7 +40,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let checks0 checks_new
 //:     let span %SelfhostSourceSpan source_span_new_unchecked 7 10 14
-//:     let def_id %SelfhostDefId selfhost_def_id_new 11
+//:     let def_id %SelfhostDefId SelfhostDefId 11
 //:     let function_ty %SelfhostTypeId selfhost_type_id_new 3
 //:     let candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "add" def_id function_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
 //:     match selfhost_function_value_identity_from_candidate candidate:

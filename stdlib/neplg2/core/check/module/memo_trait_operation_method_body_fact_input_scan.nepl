@@ -56,6 +56,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -273,41 +274,11 @@ pub fn selfhost_memo_trait_operation_method_body_fact_inputs_from_scan_records_r
         Result::Err e:
             Result::Err SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::OutputInputAllocFailed e
 
-//: selfhost_memo_trait_operation_method_body_fact_input_scan_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_method_body_fact_input_scan_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_method_body_fact_input_scan_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_method_body_fact_input_scan_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_method_body_fact_input_scan_std_error_kind_code a selfhost_memo_trait_operation_method_body_fact_input_scan_std_error_kind_code b
-
 //: selfhost_memo_trait_operation_method_body_fact_input_scan_indexed_operation_eq: index / operation payload が同じか[返/かえ]す
 fn selfhost_memo_trait_operation_method_body_fact_input_scan_indexed_operation_eq %fn SelfhostMemoTraitOperationMethodBodyFactInputScanIndexedOperation fn SelfhostMemoTraitOperationMethodBodyFactInputScanIndexedOperation bool \a\b:
     and:
         eq a.index b.index
-        selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+        eq a.operation b.operation
 
 //: selfhost_memo_trait_operation_method_body_fact_input_scan_error_kind_eq: scan error が同じ分類か[返/かえ]す
 //:
@@ -319,7 +290,7 @@ pub fn selfhost_memo_trait_operation_method_body_fact_input_scan_error_kind_eq %
         SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::SourcePushFailed a_push:
             match b:
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::SourcePushFailed b_push:
-                    selfhost_memo_trait_operation_method_body_fact_input_scan_std_error_kind_eq a_push b_push
+                    eq a_push b_push
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::OutputInputAllocFailed _b_alloc:
                     false
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::SourceReadFailed _b_read:
@@ -335,7 +306,7 @@ pub fn selfhost_memo_trait_operation_method_body_fact_input_scan_error_kind_eq %
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::SourcePushFailed _b_push:
                     false
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::OutputInputAllocFailed b_alloc:
-                    selfhost_memo_trait_operation_method_body_fact_input_scan_std_error_kind_eq a_alloc b_alloc
+                    eq a_alloc b_alloc
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::SourceReadFailed _b_read:
                     false
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::OutputInputPushFailed _b_output:
@@ -419,7 +390,7 @@ pub fn selfhost_memo_trait_operation_method_body_fact_input_scan_required_error_
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::RequiredMethodBodyMissing payload:
                     and:
                         eq payload.index expected_index
-                        selfhost_memo_trait_operation_evidence_kind_eq payload.operation expected_operation
+                        eq payload.operation expected_operation
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::SourcePushFailed _push:
                     false
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::OutputInputAllocFailed _alloc:
@@ -441,7 +412,7 @@ pub fn selfhost_memo_trait_operation_method_body_fact_input_scan_unexpected_erro
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::UnexpectedMethodBodyRoot payload:
                     and:
                         eq payload.index expected_index
-                        selfhost_memo_trait_operation_evidence_kind_eq payload.operation expected_operation
+                        eq payload.operation expected_operation
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::SourcePushFailed _push:
                     false
                 SelfhostMemoTraitOperationMethodBodyFactInputScanErrorKind::OutputInputAllocFailed _alloc:

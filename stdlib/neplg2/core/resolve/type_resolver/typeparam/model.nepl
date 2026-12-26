@@ -4,7 +4,7 @@
 //:
 //: [目的/もくてき]:
 //: - type resolver が generic binder から作る parameter header、environment owner、add result、typed error payload を定義します。
-//: - named type constructor table と type parameter environment を別 model に分け、`T` のような binder-local parameter を user-defined named type と混同しないようにします。
+//: - 型構築子の表と型パラメータの環境を分離し、`.T` と `T` の束縛を区別する。
 //:
 //: [契約/けいやく]:
 //: - `SelfhostTypeParameter` は `name`、`parameter_id`、`kind_arity`、`span` をまとめる Copy header です。
@@ -61,7 +61,7 @@
 //:     let span %SelfhostSourceSpan source_span_empty_unchecked 0 0
 //:     let parameter_id %SelfhostTypeParameterId selfhost_type_parameter_id_new 4
 //:     let parameter %SelfhostTypeParameter SelfhostTypeParameter "T" parameter_id 0 span
-//:     let error %SelfhostTypeParameterEnvError selfhost_type_parameter_env_error_new SelfhostTypeParameterEnvErrorKind::ReservedTypeParameterName span
+//:     let error %SelfhostTypeParameterEnvError SelfhostTypeParameterEnvError SelfhostTypeParameterEnvErrorKind::ReservedTypeParameterName span
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 check_eq_i32 4 selfhost_type_parameter_id_index parameter.parameter_id
 //:     let checks2 checks_push checks1:
@@ -116,7 +116,7 @@ pub struct SelfhostTypeParameter:
 //: SelfhostTypeParameterEnv: type resolver が参照する generic type parameter environment
 //:
 //: [目的/もくてき]:
-//: - 型式 reduction 中に `T` / `E` などを未解決 named type へ落とさず、generic parameter node として識別します。
+//: - 宣言された `.T` や `.E` は型パラメータの ID を保持する。
 //: - constructor table とは別 table にし、nominal type と generic parameter の依存方向を混ぜません。
 //:
 //: [現状/げんじょう]:
@@ -167,7 +167,7 @@ pub struct SelfhostTypeParameterEnvAddResult:
 //: - `NegativeKindArity`: kind arity が負で、binder header の構造が壊れています。
 //: - `HigherKindedTypeParameterUnsupported`: `kind_arity > 0` で、現在の self-host compiler がまだ受理しない higher-kinded parameter です。
 //: - `DuplicateTypeParameter`: 同じ environment 内に同名 parameter がすでにあります。
-//: - `ReservedTypeParameterName`: primitive / `void` / function marker と衝突する予約名です。
+//: - `ReservedTypeParameterName` は字句解析で識別子として扱えない名前を示す。
 //: - `OutOfMemory`: entry vector の拡張に失敗しました。
 //:
 //: [契約/けいやく]:
@@ -285,26 +285,3 @@ pub fn selfhost_type_parameter_env_error_kind_eq %fn SelfhostTypeParameterEnvErr
                     true
                 _:
                     false
-
-//: selfhost_type_parameter_env_error_new: parameter environment error payload を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - typed error kind と diagnostic span を 1 つの error payload にまとめます。
-//:
-//: [契約/けいやく]:
-//: - この関数は error payload を作るだけで、message formatting は行いません。
-//: - caller は `kind` に static diagnostic identity を、`span` に原因位置を渡します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `SelfhostTypeParameterEnvError`: enum error kind と source span を保持する Copy payload です。
-//:
-//: [計算量/けいさんりょう]:
-//: - `O(1)` です。
-//:
-//: [authority boundary]:
-//: - 表示 authority は持たず、typed enum と span だけを保持します。
-//:
-//: [error variant]:
-//: - `kind` は `SelfhostTypeParameterEnvErrorKind::*` のいずれかです。
-pub fn selfhost_type_parameter_env_error_new %fn SelfhostTypeParameterEnvErrorKind fn SelfhostSourceSpan SelfhostTypeParameterEnvError \kind\span:
-    SelfhostTypeParameterEnvError kind span

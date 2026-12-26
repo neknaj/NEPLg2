@@ -2,15 +2,18 @@
 //:
 //: Match固有headerとsource順のarm metadataを保持し、各armのoperation列はrecursive topologyのMatchArm scopeへ一元化します。
 
-#import "alloc/collections/vec" as v
-#import "core/field" as field
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "./resource_ir_place_projection" as *
 
+//: パターンに記した列挙[型/かた]のバリアントを、正規化したシンボルで識別する。束縛する変数名とは別の[型/かた]で保持する。
 struct SelfhostMemoCallBackendPrivateCacheResourceIrMatchPatternVariantSymbol:
     canonical %SelfhostResourceIrVariantStableSymbol
 
+//: パターンが束縛する変数のソース上の[名前/なまえ]を、正規化したシンボルで保持する。変数の[格納/かくのう]先は対応する `place` に[記録/きろく]する。
 struct SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindSourceNameSymbol:
     canonical %SelfhostResourceIrVariantStableSymbol
 
@@ -23,6 +26,7 @@ impl Clone for SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindSourceNameS
 impl Copy for SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindSourceNameSymbol:
     fn copy_mark %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindSourceNameSymbol SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindSourceNameSymbol \self: self
 
+//: `match` のパターンをバリアント、[整数/せいすう]リテラル、真偽[値/あたい]リテラル、ワイルドカードの四つに分類し、[比較/ひかく]に使用する[値/あたい]を保持する。
 enum SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern:
     Variant %SelfhostMemoCallBackendPrivateCacheResourceIrMatchPatternVariantSymbol
     IntLiteral %i32
@@ -34,6 +38,7 @@ impl Clone for SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern:
 impl Copy for SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern:
     fn copy_mark %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern \self: self
 
+//: パターンの束縛による[所有権/しょゆうけん]の移動と借用を区別する。`Borrowed` の真偽[値/あたい]は借用の可変性を表す。
 enum SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindMode:
     Owned
     Borrowed %bool
@@ -43,6 +48,7 @@ impl Clone for SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindMode:
 impl Copy for SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindMode:
     fn copy_mark %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindMode SelfhostMemoCallBackendPrivateCacheResourceIrMatchBindMode \self: self
 
+//: `match` の[結果/けっか]と[照合/しょうごう][対象/たいしょう]の `place`、借用[対象/たいしょう]であるかの[判定/はんてい]、各節を[格納/かくのう]する連続[区間/くかん]を一つの[操作/そうさ]に対応付ける。
 struct SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord:
     key %SelfhostMemoCallBackendPrivateCacheProofKey
     graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId
@@ -58,6 +64,7 @@ impl Clone for SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord:
 impl Copy for SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord:
     fn copy_mark %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord \self: self
 
+//: 各節について、所属する[操作/そうさ]、節の番号、パターン、束縛に関する情報、[結果/けっか]を[格納/かくのう]する `place`、ソース上の[範囲/はんい]を[記録/きろく]する。
 struct SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord:
     key %SelfhostMemoCallBackendPrivateCacheProofKey
     graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId
@@ -75,144 +82,159 @@ impl Clone for SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord:
 impl Copy for SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord:
     fn copy_mark %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord \self: self
 
-struct SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory:
-    records %Vec SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord
+//: [結果/けっか]、[照合/しょうごう][対象/たいしょう]、束縛先、節の[値/あたい]の各 `place` を[検査/けんさ]する。役割に応じた[診断/しんだん]に[操作/そうさ]番号または節の番号を付加する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result %fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \places\key\graph_id\place\ordinal\role:
+    if not eq place.graph_id graph_id:
+        then:
+            if eq role 0:
+                then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchOutputGraphMismatch ordinal
+                else:
+                    if eq role 1:
+                        then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchScrutineeGraphMismatch ordinal
+                        else:
+                            if eq role 2:
+                                then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmBindLocalGraphMismatch ordinal
+                                else Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmValueGraphMismatch ordinal
+        else:
+            match contains places key place:
+                Result::Err e: Result::Err e
+                Result::Ok present:
+                    if present:
+                        then Result::Ok unit
+                        else:
+                            if eq role 0:
+                                then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchOutputMissing ordinal
+                                else:
+                                    if eq role 1:
+                                        then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchScrutineeMissing ordinal
+                                        else:
+                                            if eq role 2:
+                                                then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmBindLocalMissing ordinal
+                                                else Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmValueMissing ordinal
 
-struct SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory:
-    records %Vec SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord
-
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_new %impure fn void Result SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \void:
-    match v::new:
-        Result::Ok records: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory records
-        Result::Err e: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadTableAllocFailed e
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_free %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory unit \inventory: v::free inventory.records
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_len %fn &SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory i32 \inventory: v::len field::get_ref inventory "records"
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_get %fn &SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory fn i32 Option SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord \inventory\idx: v::get field::get_ref inventory "records" idx
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory impure fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord Result SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \inventory\record:
-    match v::push inventory.records record:
-        Result::Ok records: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory records
-        Result::Err e:
-            v::free e.vec
-            Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadPushFailed e.error
-
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_new %impure fn void Result SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \void:
-    match v::new:
-        Result::Ok records: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory records
-        Result::Err e: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTableAllocFailed e
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_free %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory unit \inventory: v::free inventory.records
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_len %fn &SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory i32 \inventory: v::len field::get_ref inventory "records"
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_get %fn &SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory fn i32 Option SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord \inventory\idx: v::get field::get_ref inventory "records" idx
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_push %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory impure fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord Result SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \inventory\record:
-    match v::push inventory.records record:
-        Result::Ok records: Result::Ok SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory records
-        Result::Err e:
-            v::free e.vec
-            Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmPushFailed e.error
-
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result %fn &SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventory fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \places\key\graph_id\place\ordinal\role:
-    if not selfhost_memo_call_backend_private_cache_resource_graph_id_eq place.graph_id graph_id:
-        if eq role 0 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchOutputGraphMismatch ordinal
-        else if eq role 1 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchScrutineeGraphMismatch ordinal
-        else if eq role 2 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmBindLocalGraphMismatch ordinal
-        else Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmValueGraphMismatch ordinal
-    else match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_contains_loop places key place 0 selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_len places:
-        Result::Err e: Result::Err e
-        Result::Ok present:
-            if present Result::Ok unit
-            else if eq role 0 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchOutputMissing ordinal
-            else if eq role 1 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchScrutineeMissing ordinal
-            else if eq role 2 Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmBindLocalMissing ordinal
-            else Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmValueMissing ordinal
-
+//: バリアントを[照合/しょうごう]する節では、シンボルが正規化済みの表に存在することを確認する。リテラルとワイルドカードにはシンボルの登録を要求しない。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_pattern_validate_result %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern fn &SelfhostResourceIrCanonicalSymbolTable fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \pattern\symbols\arm_ordinal:
     match pattern:
-        SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern::Variant symbol: if selfhost_memo_call_backend_private_cache_resource_ir_call_symbol_member symbols symbol.canonical Result::Ok unit else Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmPatternSymbolMissing arm_ordinal
+        SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern::Variant symbol: if contains symbols symbol.canonical Result::Ok unit else Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmPatternSymbolMissing arm_ordinal
         SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern::IntLiteral _value: Result::Ok unit
         SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern::BoolLiteral _value: Result::Ok unit
         SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern::Wildcard: Result::Ok unit
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_arm_validate_result %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord fn &SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventory fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \arm\places\symbols\key\graph_id\operation_ordinal\expected_ordinal:
-    if or not selfhost_memo_call_backend_private_cache_proof_key_eq arm.key key not selfhost_memo_call_backend_private_cache_resource_graph_id_eq arm.graph_id graph_id Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmIdentityMismatch expected_ordinal
-    else if or not eq arm.operation_ordinal operation_ordinal not eq arm.arm_ordinal expected_ordinal Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmOrdinalMismatch expected_ordinal
-    else if not source_span_is_valid arm.span Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmSpanInvalid expected_ordinal
-    else match selfhost_memo_call_backend_private_cache_resource_ir_match_pattern_validate_result arm.pattern symbols expected_ordinal:
-        Result::Err e: Result::Err e
-        Result::Ok _pattern:
-            match arm.bind_source_name:
-                Option::Some name:
-                    if not selfhost_memo_call_backend_private_cache_resource_ir_call_symbol_member symbols name.canonical Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmBindSourceNameMissing expected_ordinal
-                    else match arm.bind_local:
-                        Option::None: selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id arm.value expected_ordinal 3
-                        Option::Some bind_local:
-                            match selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id bind_local expected_ordinal 2:
+//: 節の番号と所属、ソース上の[範囲/はんい]、パターンを確認し、変数名と束縛先があれば各表と[照合/しょうごう]する。最後に節の[値/あたい]を[格納/かくのう]する `place` を[検査/けんさ]する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_match_arm_validate_result %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \arm\places\symbols\key\graph_id\operation_ordinal\expected_ordinal:
+    if or not eq arm.key key not eq arm.graph_id graph_id:
+        then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmIdentityMismatch expected_ordinal
+        else:
+            if or not eq arm.operation_ordinal operation_ordinal not eq arm.arm_ordinal expected_ordinal:
+                then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmOrdinalMismatch expected_ordinal
+                else:
+                    if not source_span_is_valid arm.span:
+                        then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmSpanInvalid expected_ordinal
+                        else:
+                            match selfhost_memo_call_backend_private_cache_resource_ir_match_pattern_validate_result arm.pattern symbols expected_ordinal:
                                 Result::Err e: Result::Err e
-                                Result::Ok _bind: selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id arm.value expected_ordinal 3
-                Option::None:
-                    match arm.bind_local:
-                        Option::None: selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id arm.value expected_ordinal 3
-                        Option::Some bind_local:
-                            match selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id bind_local expected_ordinal 2:
-                                Result::Err e: Result::Err e
-                                Result::Ok _bind: selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id arm.value expected_ordinal 3
+                                Result::Ok _pattern:
+                                    match arm.bind_source_name:
+                                        Option::Some name:
+                                            if not contains symbols name.canonical:
+                                                then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmBindSourceNameMissing expected_ordinal
+                                                else:
+                                                    match arm.bind_local:
+                                                        Option::None: selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id arm.value expected_ordinal 3
+                                                        Option::Some bind_local:
+                                                            match selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id bind_local expected_ordinal 2:
+                                                                Result::Err e: Result::Err e
+                                                                Result::Ok _bind: selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id arm.value expected_ordinal 3
+                                        Option::None:
+                                            match arm.bind_local:
+                                                Option::None: selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id arm.value expected_ordinal 3
+                                                Option::Some bind_local:
+                                                    match selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id bind_local expected_ordinal 2:
+                                                        Result::Err e: Result::Err e
+                                                        Result::Ok _bind: selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id arm.value expected_ordinal 3
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_arms_validate_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory fn &SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventory fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \arms\places\symbols\key\graph_id\operation_ordinal\start\cursor\end:
-    if eq cursor end Result::Ok unit
-    else match selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_get arms cursor:
-        Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmUnexpected cursor
-        Option::Some arm:
-            match selfhost_memo_call_backend_private_cache_resource_ir_match_arm_validate_result arm places symbols key graph_id operation_ordinal sub cursor start:
-                Result::Err e: Result::Err e
-                Result::Ok _arm: selfhost_memo_call_backend_private_cache_resource_ir_match_arms_validate_loop arms places symbols key graph_id operation_ordinal start add cursor 1 end
+//: 節の連続[区間/くかん]を `cursor` から順に[検査/けんさ]する。表の[位置/いち]から `start` を引いた[値/あたい]を節の番号として使用し、最初の不整合を[返/かえ]す。
+fn selfhost_memo_call_backend_private_cache_resource_ir_match_arms_validate_loop %fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \arms\places\symbols\key\graph_id\operation_ordinal\start\cursor\end:
+    if eq cursor end:
+        then Result::Ok unit
+        else:
+            match get arms cursor:
+                Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmUnexpected cursor
+                Option::Some arm:
+                    match selfhost_memo_call_backend_private_cache_resource_ir_match_arm_validate_result arm places symbols key graph_id operation_ordinal sub cursor start:
+                        Result::Err e: Result::Err e
+                        Result::Ok _arm: selfhost_memo_call_backend_private_cache_resource_ir_match_arms_validate_loop arms places symbols key graph_id operation_ordinal start add cursor 1 end
 
+//: [指定/してい]した `match` に直属するスコープを抽出し、すべてが `MatchArm` であること、節の番号が零から連続すること、件数が一致することを確認する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn i32 fn i32 fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \topology\operation_ordinal\expected_count\scope_idx\found:
     if eq scope_idx selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_scope_len topology:
-        if eq found expected_count Result::Ok unit else Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTopologyCountMismatch operation_ordinal
-    else match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_scope_get topology scope_idx:
-        Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTopologyReadFailed scope_idx
-        Option::Some scope:
-            match scope.parent:
-                SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Block _block: selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop topology operation_ordinal expected_count add scope_idx 1 found
-                SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation parent:
-                    if not eq parent operation_ordinal selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop topology operation_ordinal expected_count add scope_idx 1 found
-                    else match scope.role:
-                        SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::MatchArm ordinal:
-                            if not eq ordinal found Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTopologyOrdinalMismatch ordinal
-                            else selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop topology operation_ordinal expected_count add scope_idx 1 add found 1
-                        _: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTopologyRoleMismatch scope_idx
+        then:
+            if eq found expected_count Result::Ok unit else Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTopologyCountMismatch operation_ordinal
+        else:
+            match selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_scope_get topology scope_idx:
+                Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTopologyReadFailed scope_idx
+                Option::Some scope:
+                    match scope.parent:
+                        SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Block _block: selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop topology operation_ordinal expected_count add scope_idx 1 found
+                        SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeParent::Operation parent:
+                            if not eq parent operation_ordinal:
+                                then selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop topology operation_ordinal expected_count add scope_idx 1 found
+                                else:
+                                    match scope.role:
+                                        SelfhostMemoCallBackendPrivateCacheResourceIrOperationScopeRole::MatchArm ordinal:
+                                            if not eq ordinal found:
+                                                then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTopologyOrdinalMismatch ordinal
+                                                else selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop topology operation_ordinal expected_count add scope_idx 1 add found 1
+                                        _: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTopologyRoleMismatch scope_idx
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_record_validate_result %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord fn &SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory fn &SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventory fn &SelfhostResourceIrCanonicalSymbolTable fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \payload\arms\places\symbols\topology\key\graph_id:
+//: 一件の `match` について、節の[範囲/はんい]と加算時の桁あふれを確認した後、[結果/けっか]と[照合/しょうごう][対象/たいしょう]、スコープ[構造/こうぞう]、各節を順に[検査/けんさ]する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_match_record_validate_result %fn SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord fn &SelfhostResourceIrCanonicalSymbolTable fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \payload\arms\places\symbols\topology\key\graph_id:
     let arm_end %i32 add payload.arm_start payload.arm_count
-    if or lt payload.arm_start 0 or lt payload.arm_count 0 or lt arm_end payload.arm_start gt arm_end selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_len arms Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmRangeInvalid payload.operation_ordinal
-    else match selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id payload.output payload.operation_ordinal 0:
-        Result::Err e: Result::Err e
-        Result::Ok _output:
-            match selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id payload.scrutinee payload.operation_ordinal 1:
+    if or lt payload.arm_start 0 or lt payload.arm_count 0 or lt arm_end payload.arm_start gt arm_end len arms:
+        then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmRangeInvalid payload.operation_ordinal
+        else:
+            match selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id payload.output payload.operation_ordinal 0:
                 Result::Err e: Result::Err e
-                Result::Ok _scrutinee:
-                    match selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop topology payload.operation_ordinal payload.arm_count 0 0:
+                Result::Ok _output:
+                    match selfhost_memo_call_backend_private_cache_resource_ir_match_place_validate_result places key graph_id payload.scrutinee payload.operation_ordinal 1:
                         Result::Err e: Result::Err e
-                        Result::Ok _topology: selfhost_memo_call_backend_private_cache_resource_ir_match_arms_validate_loop arms places symbols key graph_id payload.operation_ordinal payload.arm_start payload.arm_start arm_end
-
-fn selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop %fn &SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadInventory fn &SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmInventory fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory fn &SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventory fn &SelfhostResourceIrCanonicalSymbolTable fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 fn i32 fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \payloads\arms\kinds\places\symbols\topology\key\graph_id\operation_idx\operation_count\payload_idx\payload_count\arm_cursor:
-    if eq operation_idx operation_count:
-        if not eq payload_idx payload_count Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadUnexpected payload_idx
-        else if not eq arm_cursor selfhost_memo_call_backend_private_cache_resource_ir_match_arm_inventory_len arms Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmUnexpected arm_cursor
-        else Result::Ok unit
-    else match selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_get kinds operation_idx:
-        Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::OperationKindReadFailed operation_idx
-        Option::Some operation:
-            match operation.kind:
-                SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Match:
-                    match selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_get payloads payload_idx:
-                        Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadMissing operation_idx
-                        Option::Some payload:
-                            if or not selfhost_memo_call_backend_private_cache_proof_key_eq payload.key key not selfhost_memo_call_backend_private_cache_resource_graph_id_eq payload.graph_id graph_id Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadIdentityMismatch operation_idx
-                            else if not eq payload.operation_ordinal operation_idx Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadOrdinalMismatch payload.operation_ordinal
-                            else if not eq payload.arm_start arm_cursor Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmRangeInvalid operation_idx
-                            else match selfhost_memo_call_backend_private_cache_resource_ir_match_record_validate_result payload arms places symbols topology key graph_id:
+                        Result::Ok _scrutinee:
+                            match selfhost_memo_call_backend_private_cache_resource_ir_match_topology_arms_validate_loop topology payload.operation_ordinal payload.arm_count 0 0:
                                 Result::Err e: Result::Err e
-                                Result::Ok _payload: selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop payloads arms kinds places symbols topology key graph_id add operation_idx 1 operation_count add payload_idx 1 payload_count add arm_cursor payload.arm_count
-                _:
-                    match selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_get payloads payload_idx:
-                        Option::Some payload: if eq payload.operation_ordinal operation_idx Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadUnexpected operation_idx selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop payloads arms kinds places symbols topology key graph_id add operation_idx 1 operation_count payload_idx payload_count arm_cursor
-                        Option::None: selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop payloads arms kinds places symbols topology key graph_id add operation_idx 1 operation_count payload_idx payload_count arm_cursor
+                                Result::Ok _topology: selfhost_memo_call_backend_private_cache_resource_ir_match_arms_validate_loop arms places symbols key graph_id payload.operation_ordinal payload.arm_start payload.arm_start arm_end
+
+//: [操作/そうさ]、`match` の情報、節の三つの表を[操作/そうさ]順に[照合/しょうごう]する。対応する項目の欠落、余分な項目、節の[区間/くかん]の重複や欠落を検出する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop %fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord fn &SelfhostResourceIrCanonicalSymbolTable fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 fn i32 fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \payloads\arms\kinds\places\symbols\topology\key\graph_id\operation_idx\operation_count\payload_idx\payload_count\arm_cursor:
+    if eq operation_idx operation_count:
+        then:
+            if not eq payload_idx payload_count:
+                then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadUnexpected payload_idx
+                else:
+                    if not eq arm_cursor len arms:
+                        then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmUnexpected arm_cursor
+                        else Result::Ok unit
+        else:
+            match get kinds operation_idx:
+                Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::OperationKindReadFailed operation_idx
+                Option::Some operation:
+                    match operation.kind:
+                        SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Match:
+                            match get payloads payload_idx:
+                                Option::None: Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadMissing operation_idx
+                                Option::Some payload:
+                                    if or not eq payload.key key not eq payload.graph_id graph_id:
+                                        then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadIdentityMismatch operation_idx
+                                        else:
+                                            if not eq payload.operation_ordinal operation_idx:
+                                                then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadOrdinalMismatch payload.operation_ordinal
+                                                else:
+                                                    if not eq payload.arm_start arm_cursor:
+                                                        then Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmRangeInvalid operation_idx
+                                                        else:
+                                                            match selfhost_memo_call_backend_private_cache_resource_ir_match_record_validate_result payload arms places symbols topology key graph_id:
+                                                                Result::Err e: Result::Err e
+                                                                Result::Ok _payload: selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop payloads arms kinds places symbols topology key graph_id add operation_idx 1 operation_count add payload_idx 1 payload_count add arm_cursor payload.arm_count
+                        _:
+                            match get payloads payload_idx:
+                                Option::Some payload: if eq payload.operation_ordinal operation_idx Result::Err SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadUnexpected operation_idx selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop payloads arms kinds places symbols topology key graph_id add operation_idx 1 operation_count payload_idx payload_count arm_cursor
+                                Option::None: selfhost_memo_call_backend_private_cache_resource_ir_match_payload_inventory_validate_loop payloads arms kinds places symbols topology key graph_id add operation_idx 1 operation_count payload_idx payload_count arm_cursor

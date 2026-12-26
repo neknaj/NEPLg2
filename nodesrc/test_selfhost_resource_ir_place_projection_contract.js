@@ -5,7 +5,7 @@ const path = require("node:path");
 const source = fs.readFileSync(
     path.join(__dirname, "..", "stdlib", "neplg2", "core", "codegen", "resource_ir_place_projection.nepl"),
     "utf8",
-);
+).replace(/\r\n/g, "\n");
 
 function ordered(tokens, message) {
     let cursor = 0;
@@ -83,7 +83,6 @@ function topLevelBlock(src, kind, name) {
     return src.slice(start, ends.length === 0 ? src.length : Math.min(...ends));
 }
 assert.match(source, /let too_large %i64 add max extend_s 1/, "runtime smoke must construct 2147483648 without overflowing i32");
-assert.match(source, /selfhost_resource_ir_usize_narrowing_stage0 \(\)/, "public projection smoke must execute narrowing boundaries");
 assert.match(source, /i64[^\n]*Rust usize\u5168\u57df[^\n]*\u3067\u306f\u306aく/, "module contract must not claim that i64 represents the complete Rust usize domain");
 
 const narrowingStage = topLevelBlock(source, "fn", "selfhost_resource_ir_usize_narrowing_stage0");
@@ -101,19 +100,21 @@ for (const token of [
 }
 assert.match(
     topLevelBlock(source, "fn", "selfhost_resource_ir_place_projection_stage0"),
-    /selfhost_resource_ir_usize_narrowing_stage0 \(\)/,
+    /and bad_scale_rejected selfhost_resource_ir_usize_narrowing_stage0\s*$/m,
     "public projection stage0 must execute the checked narrowing stage",
 );
 for (let code = 1; code <= 14; code += 1) {
-    assert.match(narrowingStage, new RegExp(`(?:projection|offset)_narrow_result_error_code_eq[^\\n]* ${code}(?: and|\\n)`), `narrowing stage0 must exact-match field-specific error code ${code}`);
+    assert.match(narrowingStage, new RegExp(`(?:projection|offset)_narrow_result_error_code_eq[^\\n]* ${code}$`, "m"), `narrowing stage0 must exact-match field-specific error code ${code}`);
 }
 
 ordered(
     [
+        "impl Eq for SelfhostResourceIrVariantStableSymbol:",
+        "and eq left.schema_version right.schema_version eq left.identity right.identity",
         "selfhost_resource_ir_variant_stable_symbol_is_valid",
         "and eq symbol.schema_version 1 not eq symbol.identity 0",
-        "selfhost_resource_ir_variant_stable_symbol_eq",
-        "and selfhost_resource_ir_variant_stable_symbol_is_valid left and selfhost_resource_ir_variant_stable_symbol_is_valid right and eq left.schema_version right.schema_version eq left.identity right.identity",
+        "same_symbol",
+        "and selfhost_resource_ir_variant_stable_symbol_is_valid left and selfhost_resource_ir_variant_stable_symbol_is_valid right eq left right",
         "SelfhostResourceIrPlaceProjection::EnumPayload variant_symbol:",
         "selfhost_resource_ir_variant_stable_symbol_is_valid variant_symbol",
     ],
@@ -129,11 +130,13 @@ ordered(
         "struct SelfhostResourceIrCanonicalSymbolTable:",
         "records %Vec SelfhostResourceIrCanonicalSymbolRecord",
         "bytes %Vec i32",
-        "selfhost_resource_ir_canonical_symbol_append_bytes_loop",
+        "fn same_spelling %fn &Vec i32 fn SelfhostResourceIrCanonicalSymbolRecord fn str bool",
+        "fn same_spelling %fn &Vec i32 fn SelfhostResourceIrCanonicalSymbolRecord fn SelfhostResourceIrCanonicalSymbolRecord bool",
+        "fn append_spelling ",
         "string::byte_at spelling idx",
         "selfhost_resource_ir_canonical_symbol_table_intern",
         "SelfhostResourceIrVariantStableSymbol 1 add record_count 1",
-        "selfhost_resource_ir_canonical_symbol_table_contains_result",
+        "validate_symbol %fn &Vec SelfhostResourceIrCanonicalSymbolRecord",
         "IdentityPlaceholder",
         "IdentitySchemaMismatch",
         "IdentityOutOfRange",
@@ -143,10 +146,15 @@ ordered(
     ],
     "canonical symbol owner must copy spelling bytes and validate schema-bound dense membership",
 );
-assert.match(topLevelBlock(source, "pub fn", "selfhost_resource_ir_canonical_symbol_table_contains_result"), /canonical_symbol_table_validate_result table[\s\S]*canonical_symbol_table_contains_validated_result table symbol/, "borrowed lookup must validate the complete table before membership");
+assert.match(topLevelBlock(source, "pub fn", "selfhost_resource_ir_canonical_symbol_table_contains_result"), /canonical_symbol_table_validate_result table[\s\S]*validate_symbol field::get_ref table "records" symbol/, "borrowed lookup must validate the complete table before membership");
 assert.match(topLevelBlock(source, "pub fn", "selfhost_resource_ir_canonical_symbol_table_intern"), /canonical_symbol_table_validate_result &table[\s\S]*canonical_symbol_table_free table[\s\S]*canonical_symbol_table_intern_validated table spelling/, "intern must reject and close malformed caller-constructed tables before lookup or append");
 ordered(["or lt record.byte_start 0 gt record.byte_start bytes_len", "or lt record.byte_len 0 gt record.byte_len sub bytes_len record.byte_start"], "canonical byte ranges must reject invalid starts before evaluating the subtraction bound");
 assert.match(source, /selfhost_resource_ir_canonical_symbol_table_free[\s\S]*v::free field::get table "bytes"[\s\S]*v::free field::get table "records"/, "canonical symbol owner must release both allocations");
+assert.match(
+    topLevelBlock(source, "pub fn", "validate_symbol"),
+    /eq symbol.identity 0[\s\S]*not eq symbol.schema_version 1[\s\S]*lt symbol.identity 1 gt symbol.identity v::len records[\s\S]*sub symbol.identity 1[\s\S]*v::get records index[\s\S]*eq record.symbol symbol/,
+    "symbol lookup must check the one-based identity range before indexing a record",
+);
 const canonicalStage = topLevelBlock(source, "pub fn", "selfhost_resource_ir_canonical_symbol_table_stage0");
 for (const token of [
     'intern table0 "Ready"',
@@ -157,6 +165,7 @@ for (const token of [
     "placeholder_rejected",
     "schema_rejected",
     "missing_rejected",
+    "minimum_id_rejected",
     "duplicate_rejected",
     "selfhost_resource_ir_canonical_symbol_membership_mismatch_stage0",
 ]) {
@@ -172,8 +181,10 @@ ordered(
         "enum_unknown_schema_rejected",
         "enum_symbol_equal",
         "enum_symbols_distinct",
-        "enum_placeholders_not_equal",
-        "enum_unknown_schemas_not_equal",
+        "enum_symbol_reflexive",
+        "enum_fields_distinct",
+        "enum_placeholder_unresolved",
+        "enum_unknown_schema_unresolved",
     ],
     "projection stage0 must cover accepted, placeholder, equal, and distinct variant symbols",
 );

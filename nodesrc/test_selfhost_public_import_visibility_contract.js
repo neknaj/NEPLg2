@@ -8,7 +8,7 @@ const scan = fs.readFileSync(path.join(root, "stdlib/neplg2/core/module/import_s
 assert.match(scan, /pub enum SelfhostImportVisibility:[\s\S]*Private[\s\S]*Public/);
 assert.match(scan, /pub enum SelfhostImportClauseKind:[\s\S]*Alias[\s\S]*Open[\s\S]*Merge/);
 assert.match(scan, /pub struct SelfhostImportRecord:[\s\S]*span %SelfhostSourceSpan[\s\S]*import_span %SelfhostSourceSpan[\s\S]*visibility %SelfhostImportVisibility[\s\S]*visibility_span %Option SelfhostSourceSpan/);
-assert.match(scan, /selfhost_import_scan_public_directive_start[\s\S]*string::starts_with_at source line_start "pub"[\s\S]*selfhost_import_scan_skip_inline_space[\s\S]*gt directive_start after_pub[\s\S]*string::starts_with_at source directive_start "#import"/);
+assert.match(scan, /selfhost_import_scan_public_directive_start[\s\S]*string::starts_with_at source line_start "pub"[\s\S]*scanner::str_skip_inline_space_range[\s\S]*gt directive_start after_pub[\s\S]*string::starts_with_at source directive_start "#import"/);
 assert.match(scan, /source_span_new_unchecked file_id line_start line_end[\s\S]*source_span_new_unchecked file_id directive_start line_end/);
 assert.match(scan, /selfhost_import_record_is_public/);
 assert.match(scan, /selfhost_import_record_visibility_span/);

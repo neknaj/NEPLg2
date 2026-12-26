@@ -44,6 +44,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_purity_gate" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_evidence_producer" as *
@@ -57,16 +58,17 @@
 //:     let checks2 checks_push checks1 check selfhost_memo_trait_operation_purity_gate_method_result_eq summary.alloc_no_escape_method SelfhostMemoTraitOperationMethodBodyEvidence::Pure
 //:     let checks3 checks_push checks2 check selfhost_memo_trait_operation_purity_gate_method_result_eq summary.alloc_escape_method SelfhostMemoTraitOperationMethodBodyEvidence::Impure
 //:     let checks4 checks_push checks3 check selfhost_memo_trait_operation_purity_gate_method_result_eq summary.missing_method SelfhostMemoTraitOperationMethodBodyEvidence::Missing
-//:     let checks5 checks_push checks4 check selfhost_memo_trait_operation_purity_gate_error_result_eq unwrap_err summary.unexpected_method SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence
+//:     let checks5 checks_push checks4 check eq unwrap_err summary.unexpected_method SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence
 //:     let checks6 checks_push checks5 check selfhost_memo_trait_operation_purity_gate_drop_result_eq summary.no_drop_required SelfhostMemoTraitOperationDropEvidence::NoDropRequired
 //:     let checks7 checks_push checks6 check selfhost_memo_trait_operation_purity_gate_drop_result_eq summary.pure_drop SelfhostMemoTraitOperationDropEvidence::PureDrop
 //:     let checks8 checks_push checks7 check selfhost_memo_trait_operation_purity_gate_drop_result_eq summary.unknown_drop SelfhostMemoTraitOperationDropEvidence::Unknown
-//:     let checks9 checks_push checks8 check selfhost_memo_trait_operation_purity_gate_error_result_eq unwrap_err summary.drop_required SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired
-//:     let checks10 checks_push checks9 check selfhost_memo_trait_operation_purity_gate_error_result_eq unwrap_err summary.unexpected_drop SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence
+//:     let checks9 checks_push checks8 check eq unwrap_err summary.drop_required SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired
+//:     let checks10 checks_push checks9 check eq unwrap_err summary.unexpected_drop SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence
 //:     let shown checks_print_report checks10
 //:     checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "neplg2/core/check/module/memo_trait_operation_evidence_producer" as *
@@ -357,58 +359,56 @@ pub fn selfhost_memo_trait_operation_purity_gate_drop_evidence_result %fn Selfho
         SelfhostMemoTraitOperationEvidenceKind::Hash:
             selfhost_memo_trait_operation_purity_gate_drop_not_required_result check
 
-//: selfhost_memo_trait_operation_purity_gate_error_kind_eq: purity gate error が同じ variant か[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - wildcard arm は使いません。error variant が増えた場合はこの equality 境界を明示的に更新します。
-pub fn selfhost_memo_trait_operation_purity_gate_error_kind_eq %fn SelfhostMemoTraitOperationPurityGateErrorKind fn SelfhostMemoTraitOperationPurityGateErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
-            match b:
-                SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
-                    true
-                SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
-                    false
-                SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
-                    false
-                SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
-                    false
-        SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
-            match b:
-                SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
-                    false
-                SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
-                    true
-                SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
-                    false
-                SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
-                    false
-        SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
-            match b:
-                SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
-                    false
-                SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
-                    false
-                SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
-                    true
-                SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
-                    false
-        SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
-            match b:
-                SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
-                    false
-                SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
-                    false
-                SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
-                    false
-                SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
-                    true
+//: 検査失敗の種類を判定する。両辺で全種類を列挙し、種類を追加した際に分岐の網羅性を検査する。
+impl Eq for SelfhostMemoTraitOperationPurityGateErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationPurityGateErrorKind fn SelfhostMemoTraitOperationPurityGateErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
+                match b:
+                    SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
+                        true
+                    SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
+                        false
+                    SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
+                        false
+                    SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
+                        false
+            SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
+                match b:
+                    SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
+                        false
+                    SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
+                        true
+                    SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
+                        false
+                    SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
+                        false
+            SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
+                match b:
+                    SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
+                        false
+                    SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
+                        false
+                    SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
+                        true
+                    SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
+                        false
+            SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
+                match b:
+                    SelfhostMemoTraitOperationPurityGateErrorKind::MethodBodyEvidenceRequired:
+                        false
+                    SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedMethodBodyEvidence:
+                        false
+                    SelfhostMemoTraitOperationPurityGateErrorKind::DropEvidenceRequired:
+                        false
+                    SelfhostMemoTraitOperationPurityGateErrorKind::UnexpectedDropEvidence:
+                        true
 
 //: selfhost_memo_trait_operation_purity_gate_method_result_eq: method evidence result が期待値か[確認/かくにん]する
 pub fn selfhost_memo_trait_operation_purity_gate_method_result_eq %fn Result SelfhostMemoTraitOperationMethodBodyEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn SelfhostMemoTraitOperationMethodBodyEvidence bool \result\expected:
     match result:
         Result::Ok evidence:
-            selfhost_memo_trait_operation_method_body_evidence_eq evidence expected
+            eq evidence expected
         Result::Err _e:
             false
 
@@ -416,165 +416,9 @@ pub fn selfhost_memo_trait_operation_purity_gate_method_result_eq %fn Result Sel
 pub fn selfhost_memo_trait_operation_purity_gate_drop_result_eq %fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn SelfhostMemoTraitOperationDropEvidence bool \result\expected:
     match result:
         Result::Ok evidence:
-            selfhost_memo_trait_operation_drop_evidence_eq evidence expected
+            eq evidence expected
         Result::Err _e:
             false
-
-//: selfhost_memo_trait_operation_purity_gate_error_result_eq: error result が期待 error か[確認/かくにん]する
-pub fn selfhost_memo_trait_operation_purity_gate_error_result_eq %fn SelfhostMemoTraitOperationPurityGateErrorKind fn SelfhostMemoTraitOperationPurityGateErrorKind bool \actual\expected:
-    selfhost_memo_trait_operation_purity_gate_error_kind_eq actual expected
-
-//: selfhost_memo_trait_operation_method_body_evidence_eq: method body evidence が同じ variant か[返/かえ]す
-pub fn selfhost_memo_trait_operation_method_body_evidence_eq %fn SelfhostMemoTraitOperationMethodBodyEvidence fn SelfhostMemoTraitOperationMethodBodyEvidence bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationMethodBodyEvidence::Pure:
-            match b:
-                SelfhostMemoTraitOperationMethodBodyEvidence::Pure:
-                    true
-                SelfhostMemoTraitOperationMethodBodyEvidence::Missing:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Impure:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Unknown:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::NotRequired:
-                    false
-        SelfhostMemoTraitOperationMethodBodyEvidence::Missing:
-            match b:
-                SelfhostMemoTraitOperationMethodBodyEvidence::Pure:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Missing:
-                    true
-                SelfhostMemoTraitOperationMethodBodyEvidence::Impure:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Unknown:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::NotRequired:
-                    false
-        SelfhostMemoTraitOperationMethodBodyEvidence::Impure:
-            match b:
-                SelfhostMemoTraitOperationMethodBodyEvidence::Pure:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Missing:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Impure:
-                    true
-                SelfhostMemoTraitOperationMethodBodyEvidence::Unknown:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::NotRequired:
-                    false
-        SelfhostMemoTraitOperationMethodBodyEvidence::Unknown:
-            match b:
-                SelfhostMemoTraitOperationMethodBodyEvidence::Pure:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Missing:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Impure:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Unknown:
-                    true
-                SelfhostMemoTraitOperationMethodBodyEvidence::NotRequired:
-                    false
-        SelfhostMemoTraitOperationMethodBodyEvidence::NotRequired:
-            match b:
-                SelfhostMemoTraitOperationMethodBodyEvidence::Pure:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Missing:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Impure:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::Unknown:
-                    false
-                SelfhostMemoTraitOperationMethodBodyEvidence::NotRequired:
-                    true
-
-//: selfhost_memo_trait_operation_drop_evidence_eq: Drop evidence が同じ variant か[返/かえ]す
-pub fn selfhost_memo_trait_operation_drop_evidence_eq %fn SelfhostMemoTraitOperationDropEvidence fn SelfhostMemoTraitOperationDropEvidence bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationDropEvidence::NoDropRequired:
-            match b:
-                SelfhostMemoTraitOperationDropEvidence::NoDropRequired:
-                    true
-                SelfhostMemoTraitOperationDropEvidence::PureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Missing:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::ImpureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Unknown:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::NotRequired:
-                    false
-        SelfhostMemoTraitOperationDropEvidence::PureDrop:
-            match b:
-                SelfhostMemoTraitOperationDropEvidence::NoDropRequired:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::PureDrop:
-                    true
-                SelfhostMemoTraitOperationDropEvidence::Missing:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::ImpureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Unknown:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::NotRequired:
-                    false
-        SelfhostMemoTraitOperationDropEvidence::Missing:
-            match b:
-                SelfhostMemoTraitOperationDropEvidence::NoDropRequired:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::PureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Missing:
-                    true
-                SelfhostMemoTraitOperationDropEvidence::ImpureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Unknown:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::NotRequired:
-                    false
-        SelfhostMemoTraitOperationDropEvidence::ImpureDrop:
-            match b:
-                SelfhostMemoTraitOperationDropEvidence::NoDropRequired:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::PureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Missing:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::ImpureDrop:
-                    true
-                SelfhostMemoTraitOperationDropEvidence::Unknown:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::NotRequired:
-                    false
-        SelfhostMemoTraitOperationDropEvidence::Unknown:
-            match b:
-                SelfhostMemoTraitOperationDropEvidence::NoDropRequired:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::PureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Missing:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::ImpureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Unknown:
-                    true
-                SelfhostMemoTraitOperationDropEvidence::NotRequired:
-                    false
-        SelfhostMemoTraitOperationDropEvidence::NotRequired:
-            match b:
-                SelfhostMemoTraitOperationDropEvidence::NoDropRequired:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::PureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Missing:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::ImpureDrop:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::Unknown:
-                    false
-                SelfhostMemoTraitOperationDropEvidence::NotRequired:
-                    true
 
 //: selfhost_memo_trait_operation_purity_gate_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_memo_trait_operation_purity_gate_stage0_summary_new %fn Result SelfhostMemoTraitOperationMethodBodyEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationPurityGateErrorKind fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationPurityGateErrorKind SelfhostMemoTraitOperationPurityGateStage0Summary \pure_method\alloc_no_escape_method\alloc_escape_method\private_cache_no_escape_method\private_state_unknown_method\missing_method\unexpected_method\no_drop_required\pure_drop\unknown_drop\drop_required\unexpected_drop:

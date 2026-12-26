@@ -161,6 +161,7 @@ assert.ok(
             "./memo_trait_operation_impl_table",
             "./memo_trait_operation_public_impl_drop_fact_orchestrator",
             "./memo_trait_operation_public_impl_materializer",
+            "./memo_trait_operation_public_impl_materializer_record",
             "./memo_trait_operation_purity_gate",
             "./memo_trait_public_impl_header",
         ],

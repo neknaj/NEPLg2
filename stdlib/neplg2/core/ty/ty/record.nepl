@@ -204,9 +204,11 @@ pub fn selfhost_type_record_named %fn SelfhostNamedTypeId SelfhostTypeRecord \no
 pub fn selfhost_type_record_parameter %fn SelfhostTypeParameterBinding SelfhostTypeRecord \binding:
     SelfhostTypeRecord::Parameter SelfhostTypeParameterRecord binding
 
+//: 推論変数の[識別子/しきべつし]を[型/かた]のレコードに[格納/かくのう]する。具体[型/かた]への束縛は[候補/こうほ]ごとに独立した表で[管理/かんり]する。
 pub fn selfhost_type_record_inference_variable %fn SelfhostInferenceVariableId SelfhostTypeRecord \variable_id:
     SelfhostTypeRecord::InferenceVariable SelfhostInferenceVariableRecord variable_id
 
+//: 推論変数のレコードから[識別子/しきべつし]を[取得/しゅとく]し、[候補/こうほ]ごとの束縛を検索できるようにする。
 pub fn selfhost_inference_variable_record_id %fn SelfhostInferenceVariableRecord SelfhostInferenceVariableId \record:
     record.variable_id
 

@@ -62,6 +62,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "core/math" as *
@@ -91,6 +92,39 @@ pub enum SelfhostMemoTraitOperationDropAbsenceProducerErrorKind:
     SurfaceUnknown
     DropCheckNotRequired
     UnexpectedDropEvidence %SelfhostMemoTraitOperationDropEvidence
+
+//: Drop 実装の有無を確定できなかった理由を比較する。原因となった検査の失敗や観測した Drop の状態も照合する。
+impl Eq for SelfhostMemoTraitOperationDropAbsenceProducerErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationDropAbsenceProducerErrorKind fn SelfhostMemoTraitOperationDropAbsenceProducerErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected left:
+                match b:
+                    SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected left:
+                match b:
+                    SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
+                match b:
+                    SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent: true
+                    _: false
+            SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
+                match b:
+                    SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing: true
+                    _: false
+            SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
+                match b:
+                    SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown: true
+                    _: false
+            SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
+                match b:
+                    SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired: true
+                    _: false
+            SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence left:
+                match b:
+                    SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence right: eq left right
+                    _: false
 
 //: SelfhostMemoTraitOperationDropAbsenceProducerStage0Summary: no-drop absence producer smoke の代表結果
 //:
@@ -191,183 +225,11 @@ pub fn selfhost_memo_trait_operation_drop_absence_evidence_result %fn SelfhostMe
         Result::Err resolver_error:
             Result::Err SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected resolver_error
 
-//: selfhost_memo_trait_operation_drop_absence_error_kind_code: error variant を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - code は doctest / source policy 用の比較補助です。diagnostic code や artifact key ではありません。
-fn selfhost_memo_trait_operation_drop_absence_error_kind_code %fn SelfhostMemoTraitOperationDropAbsenceProducerErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected _resolver:
-            1
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected _gate:
-            2
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
-            3
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
-            4
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
-            5
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
-            6
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence _evidence:
-            7
-
-//: selfhost_memo_trait_operation_drop_absence_drop_evidence_code: Drop evidence を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_drop_absence_drop_evidence_code %fn SelfhostMemoTraitOperationDropEvidence i32 \evidence:
-    match evidence:
-        SelfhostMemoTraitOperationDropEvidence::NoDropRequired:
-            1
-        SelfhostMemoTraitOperationDropEvidence::PureDrop:
-            2
-        SelfhostMemoTraitOperationDropEvidence::Missing:
-            3
-        SelfhostMemoTraitOperationDropEvidence::ImpureDrop:
-            4
-        SelfhostMemoTraitOperationDropEvidence::Unknown:
-            5
-        SelfhostMemoTraitOperationDropEvidence::NotRequired:
-            6
-
-//: selfhost_memo_trait_operation_drop_absence_error_payload_eq: error payload が同じか[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - nested resolver / purity gate error は lower boundary の equality helper で比較します。
-//: - payload が無い variant は true を返します。variant の一致は caller 側で別に確認します。
-fn selfhost_memo_trait_operation_drop_absence_error_payload_eq %fn SelfhostMemoTraitOperationDropAbsenceProducerErrorKind fn SelfhostMemoTraitOperationDropAbsenceProducerErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected a_resolver:
-            match b:
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected b_resolver:
-                    selfhost_memo_trait_operation_drop_impl_resolver_error_kind_eq a_resolver b_resolver
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected _b_gate:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence _b_evidence:
-                    false
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected a_gate:
-            match b:
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected _b_resolver:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected b_gate:
-                    selfhost_memo_trait_operation_purity_gate_error_kind_eq a_gate b_gate
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence _b_evidence:
-                    false
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
-            match b:
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
-                    true
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected _b_resolver:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected _b_gate:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence _b_evidence:
-                    false
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
-            match b:
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
-                    true
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected _b_resolver:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected _b_gate:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence _b_evidence:
-                    false
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
-            match b:
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
-                    true
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected _b_resolver:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected _b_gate:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence _b_evidence:
-                    false
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
-            match b:
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
-                    true
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected _b_resolver:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected _b_gate:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence _b_evidence:
-                    false
-        SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence a_evidence:
-            match b:
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::UnexpectedDropEvidence b_evidence:
-                    let a_code %i32 selfhost_memo_trait_operation_drop_absence_drop_evidence_code a_evidence
-                    let b_code %i32 selfhost_memo_trait_operation_drop_absence_drop_evidence_code b_evidence
-                    eq a_code b_code
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::ResolverRejected _b_resolver:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::PurityGateRejected _b_gate:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceMissing:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::SurfaceUnknown:
-                    false
-                SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropCheckNotRequired:
-                    false
-
-//: selfhost_memo_trait_operation_drop_absence_error_kind_eq: error が同じ分類と payload か[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - variant code と nested payload を両方比較します。表示文字列は使いません。
-pub fn selfhost_memo_trait_operation_drop_absence_error_kind_eq %fn SelfhostMemoTraitOperationDropAbsenceProducerErrorKind fn SelfhostMemoTraitOperationDropAbsenceProducerErrorKind bool \a\b:
-    let a_code %i32 selfhost_memo_trait_operation_drop_absence_error_kind_code a
-    let b_code %i32 selfhost_memo_trait_operation_drop_absence_error_kind_code b
-    and:
-        eq a_code b_code
-        selfhost_memo_trait_operation_drop_absence_error_payload_eq a b
-
 //: selfhost_memo_trait_operation_drop_absence_producer_evidence_result_eq: Result が期待 Drop evidence か[返/かえ]す
 pub fn selfhost_memo_trait_operation_drop_absence_producer_evidence_result_eq %fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationDropAbsenceProducerErrorKind fn SelfhostMemoTraitOperationDropEvidence bool \result\expected:
     match result:
         Result::Ok evidence:
-            let evidence_code %i32 selfhost_memo_trait_operation_drop_absence_drop_evidence_code evidence
-            let expected_code %i32 selfhost_memo_trait_operation_drop_absence_drop_evidence_code expected
-            eq evidence_code expected_code
+            eq evidence expected
         Result::Err _error:
             false
 
@@ -377,7 +239,7 @@ pub fn selfhost_memo_trait_operation_drop_absence_producer_error_result_eq %fn R
         Result::Ok _evidence:
             false
         Result::Err error:
-            selfhost_memo_trait_operation_drop_absence_error_kind_eq error expected
+            eq error expected
 
 //: selfhost_memo_trait_operation_drop_absence_producer_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_memo_trait_operation_drop_absence_producer_stage0_summary_new %fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationDropAbsenceProducerErrorKind fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationDropAbsenceProducerErrorKind fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationDropAbsenceProducerErrorKind fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationDropAbsenceProducerErrorKind fn Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationDropAbsenceProducerErrorKind SelfhostMemoTraitOperationDropAbsenceProducerStage0Summary \absent_evidence\present_rejected\missing_rejected\unknown_rejected\duplicate_rejected:

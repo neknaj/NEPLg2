@@ -14,6 +14,7 @@
 //:         false: 1
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/math" as *
 #import "core/option" as *
@@ -51,19 +52,19 @@ pub fn selfhost_type_arena_fork_fixture %impure fn void bool \void:
         Option::Some kind: selfhost_type_kind_eq kind SelfhostTypeKind::I32
         Option::None: false
     let named_preserved %bool match selfhost_type_arena_named_id &branch0 named_type:
-        Option::Some nominal_id: selfhost_named_type_id_eq nominal_id selfhost_named_type_id_new 7
+        Option::Some nominal_id: eq nominal_id selfhost_named_type_id_new 7
         Option::None: false
     let applied_constructor_preserved %bool match selfhost_type_arena_applied_constructor_id &branch0 applied_type:
-        Option::Some nominal_id: selfhost_named_type_id_eq nominal_id selfhost_named_type_id_new 7
+        Option::Some nominal_id: eq nominal_id selfhost_named_type_id_new 7
         Option::None: false
     let applied_arg_preserved %bool match selfhost_type_arena_applied_arg &branch0 applied_type 0:
-        Option::Some type_id: selfhost_type_id_eq type_id i32_type
+        Option::Some type_id: eq type_id i32_type
         Option::None: false
     let function_arg_preserved %bool match selfhost_type_arena_function_arg &branch0 function_type 0:
-        Option::Some type_id: selfhost_type_id_eq type_id i32_type
+        Option::Some type_id: eq type_id i32_type
         Option::None: false
     let function_result_preserved %bool match selfhost_type_arena_function_result &branch0 function_type:
-        Option::Some type_id: selfhost_type_id_eq type_id applied_type
+        Option::Some type_id: eq type_id applied_type
         Option::None: false
     let records_preserved %bool and primitive_preserved and named_preserved and applied_constructor_preserved and applied_arg_preserved and function_arg_preserved function_result_preserved
     let bool_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_primitive branch0 SelfhostPrimitiveTypeKind::Bool
@@ -72,7 +73,7 @@ pub fn selfhost_type_arena_fork_fixture %impure fn void bool \void:
     let branch_extended %bool eq (selfhost_type_arena_len &branch) 5
     let isolated %bool and source_unchanged branch_extended
     let args_preserved %bool match selfhost_type_arena_type_arg_at &branch 0:
-        Option::Some type_id: selfhost_type_id_eq type_id i32_type
+        Option::Some type_id: eq type_id i32_type
         Option::None: false
     selfhost_type_arena_free branch
     selfhost_type_arena_free source

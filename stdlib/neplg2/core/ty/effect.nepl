@@ -15,12 +15,13 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "neplg2/core/ty/effect" as *
 //: fn main %impure fn void i32 \void:
-//:     if selfhost_effect_kind_eq SelfhostEffectKind::Pure SelfhostEffectKind::Pure 0 1
+//:     if eq SelfhostEffectKind::Pure SelfhostEffectKind::Pure 0 1
 //: ```
 
-#import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/traits/copy" as *
 
 //: SelfhostEffectKind: self-host compiler が扱う内部 effect 分類
@@ -79,28 +80,52 @@ impl Copy for SelfhostEffectContext:
     fn copy_mark %fn SelfhostEffectContext SelfhostEffectContext \self:
         self
 
-//: selfhost_effect_kind_code: effect kind の比較用 code を[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - この code は equality helper 専用であり、永続 artifact key ではありません。
-//: - 新しい effect kind を追加した場合は、既存 kind と同じ code に潰さず専用 code を割り当てます。
-fn selfhost_effect_kind_code %fn SelfhostEffectKind i32 \kind:
-    match kind:
-        SelfhostEffectKind::Pure:
-            1
-        SelfhostEffectKind::InternalAlloc:
-            2
-        SelfhostEffectKind::PrivateState:
-            3
-        SelfhostEffectKind::PrivateCache:
-            4
-        SelfhostEffectKind::UnsafeMemory:
-            5
-        SelfhostEffectKind::ExternalIo:
-            6
-        SelfhostEffectKind::Nondet:
-            7
+//: effect の分類を比較する。異なる分類には、許容される処理が共通する場合も `false` を返す。
+impl Eq for SelfhostEffectKind:
+    fn eq %fn SelfhostEffectKind fn SelfhostEffectKind bool \a\b:
+        match a:
+            SelfhostEffectKind::Pure:
+                match b:
+                    SelfhostEffectKind::Pure: true
+                    _: false
+            SelfhostEffectKind::InternalAlloc:
+                match b:
+                    SelfhostEffectKind::InternalAlloc: true
+                    _: false
+            SelfhostEffectKind::PrivateState:
+                match b:
+                    SelfhostEffectKind::PrivateState: true
+                    _: false
+            SelfhostEffectKind::PrivateCache:
+                match b:
+                    SelfhostEffectKind::PrivateCache: true
+                    _: false
+            SelfhostEffectKind::UnsafeMemory:
+                match b:
+                    SelfhostEffectKind::UnsafeMemory: true
+                    _: false
+            SelfhostEffectKind::ExternalIo:
+                match b:
+                    SelfhostEffectKind::ExternalIo: true
+                    _: false
+            SelfhostEffectKind::Nondet:
+                match b:
+                    SelfhostEffectKind::Nondet: true
+                    _: false
 
-//: selfhost_effect_kind_eq: effect kind が同じ分類か[返/かえ]す
-pub fn selfhost_effect_kind_eq %fn SelfhostEffectKind fn SelfhostEffectKind bool \left\right:
-    eq selfhost_effect_kind_code left selfhost_effect_kind_code right
+//: 証明の状態を比較する。未検査の状態と適用対象外の状態を区別する。
+impl Eq for SelfhostEffectEscapeState:
+    fn eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
+        match a:
+            SelfhostEffectEscapeState::NotApplicable:
+                match b:
+                    SelfhostEffectEscapeState::NotApplicable: true
+                    _: false
+            SelfhostEffectEscapeState::NoEscapeProven:
+                match b:
+                    SelfhostEffectEscapeState::NoEscapeProven: true
+                    _: false
+            SelfhostEffectEscapeState::MayEscape:
+                match b:
+                    SelfhostEffectEscapeState::MayEscape: true
+                    _: false

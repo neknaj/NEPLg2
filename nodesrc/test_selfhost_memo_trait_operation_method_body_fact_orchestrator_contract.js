@@ -220,7 +220,7 @@ assertOrdered(
         "InputScanRejected a_scan:",
         "selfhost_memo_trait_operation_method_body_fact_input_scan_error_kind_eq a_scan b_scan",
         "OutputTableAllocFailed a_alloc:",
-        "selfhost_memo_trait_operation_method_body_fact_orchestrator_std_error_kind_eq a_alloc b_alloc",
+        "eq a_alloc b_alloc",
         "BatchBuildRejected a_batch:",
         "selfhost_memo_trait_operation_method_body_fact_table_inputs_error_kind_eq a_batch b_batch",
     ],

@@ -1,0 +1,92 @@
+//: # infra/append_elements
+//: 式木と[型/かた]の表に `Copy` の[要素/ようそ]を追記する。[失敗/しっぱい]時に作成中の表を破棄する[検査/けんさ]処理で使用する。
+//: [入力/にゅうりょく]が借用されている場合は[呼/よ]び[出/だ]し元が保持し、[所有権/しょゆうけん]を受け取る場合は[成功/せいこう]後の表に移動するか[解放/かいほう]する。
+//:
+//: neplg2:test
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "alloc/collections/vec" as v
+//:| #import "core/math" as *
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "neplg2/core/infra/append_elements" as *
+//: fn main %impure fn void i32 \void:
+//:     let source %Vec i32 unwrap_ok v::filled 3 7
+//:     let reserved %Vec i32 unwrap_ok v::with_capacity 12
+//:     let first unwrap_ok append_elements reserved &source
+//:     let reused and (eq (v::cap &first) 12) (eq (v::len &source) 3)
+//:     let copied unwrap_ok append_elements (v::vec_empty) &source
+//:     v::replace &source 1 9
+//:     let separate eq (unwrap v::get &copied 1) 7
+//:     let moved unwrap_ok append_elements (v::vec_empty) first
+//:     let retained and (eq (v::cap &moved) 12) (eq (v::len &moved) 3)
+//:     let both unwrap_ok append_elements moved source
+//:     let appended and (eq (v::len &both) 6) (eq (unwrap v::get &both 4) 9)
+//:     v::free both
+//:     v::free copied
+//:     if and and reused separate and retained appended 0 1
+//: ```
+
+#indent 4
+#import "alloc/collections/vec" as v
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: append_elements
+//:
+//: [目的/もくてき]
+//: - [借用中/しゃくようちゅう]の[表/ひょう]の[要素/ようそ]を[添字/そえじ]の[順/じゅん]に[追記/ついき]する。
+//:
+//: [契約/けいやく]
+//: - 追記先が空で容量も不足する場合は、元の表を[複製/ふくせい]する。ほかの場合は追記先の[領域/りょういき]を再利用する。
+//: - [失敗/しっぱい][時/じ]には[追記先/ついきさき]を[解放/かいほう]し、[最初/さいしょ]のエラーを[返/かえ]す。[複製元/ふくせいもと]は[変更/へんこう]しない。
+//:
+//: [計算量/けいさんりょう]
+//: - [要素数/ようそすう]を n とすると[償却/しょうきゃく][時間/じかん]は O(n)、[呼/よ]び[出/だ]しの[深/ふか]さは O(1) である。
+pub fn append_elements <.T: Copy> %impure fn Vec .T impure fn &Vec .T Result Vec .T StdErrorKind \out\source:
+    let n v::len source
+    if:
+        and (v::is_empty &out) (lt (v::cap &out) n)
+        then:
+            v::free out
+            v::try_clone source
+        else:
+            let mut i 0
+            let mut current %Result Vec .T StdErrorKind Result::Ok out
+            while lt i n:
+                do:
+                    set current match current:
+                        Result::Err e:
+                            set i n
+                            Result::Err e
+                        Result::Ok items:
+                            match v::get source i:
+                                Option::None:
+                                    v::free items
+                                    Result::Err StdErrorKind::IndexOutOfBounds
+                                Option::Some value:
+                                    set i add i 1
+                                    match v::push items value:
+                                        Result::Ok next:
+                                            Result::Ok next
+                                        Result::Err e:
+                                            let kind v::vec_push_error_kind &e
+                                            v::free v::vec_push_error_vec e
+                                            Result::Err kind
+            current
+
+//: [追記先/ついきさき]が[空/から]なら[元/もと]の[表/ひょう]の[所有権/しょゆうけん]を O(1) で[移動/いどう]する。
+//: [既存/きそん]の[要素/ようそ]があるときは[末尾/まつび]に[追記/ついき]し、[成否/せいひ]にかかわらず[元/もと]の[表/ひょう]を[解放/かいほう]する。
+pub fn append_elements <.T: Copy> %impure fn Vec .T impure fn Vec .T Result Vec .T StdErrorKind \out\source:
+    if:
+        v::is_empty &out
+        then:
+            v::free out
+            Result::Ok source
+        else:
+            let result append_elements out &source
+            v::free source
+            result

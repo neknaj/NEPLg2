@@ -76,6 +76,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -496,53 +497,6 @@ fn selfhost_memo_trait_aggregate_field_evidence_eq %fn SelfhostMemoTraitAggregat
                 SelfhostMemoTraitAggregateFieldEvidence::CycleLimitReached:
                     true
 
-//: selfhost_memo_trait_aggregate_proof_status_eq: operation proof status が同じか[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - Copy / Drop / Eq / Hash proof は同じ enum を共有します。preseed conflict 判定では `Proven` と `Missing`、`Impure`、`Unknown` を明確に区別します。
-fn selfhost_memo_trait_aggregate_proof_status_eq %fn SelfhostMemoTraitAggregateProofStatus fn SelfhostMemoTraitAggregateProofStatus bool \a\b:
-    match a:
-        SelfhostMemoTraitAggregateProofStatus::Proven:
-            match b:
-                SelfhostMemoTraitAggregateProofStatus::Proven:
-                    true
-                SelfhostMemoTraitAggregateProofStatus::Missing:
-                    false
-                SelfhostMemoTraitAggregateProofStatus::Impure:
-                    false
-                SelfhostMemoTraitAggregateProofStatus::Unknown:
-                    false
-        SelfhostMemoTraitAggregateProofStatus::Missing:
-            match b:
-                SelfhostMemoTraitAggregateProofStatus::Proven:
-                    false
-                SelfhostMemoTraitAggregateProofStatus::Missing:
-                    true
-                SelfhostMemoTraitAggregateProofStatus::Impure:
-                    false
-                SelfhostMemoTraitAggregateProofStatus::Unknown:
-                    false
-        SelfhostMemoTraitAggregateProofStatus::Impure:
-            match b:
-                SelfhostMemoTraitAggregateProofStatus::Proven:
-                    false
-                SelfhostMemoTraitAggregateProofStatus::Missing:
-                    false
-                SelfhostMemoTraitAggregateProofStatus::Impure:
-                    true
-                SelfhostMemoTraitAggregateProofStatus::Unknown:
-                    false
-        SelfhostMemoTraitAggregateProofStatus::Unknown:
-            match b:
-                SelfhostMemoTraitAggregateProofStatus::Proven:
-                    false
-                SelfhostMemoTraitAggregateProofStatus::Missing:
-                    false
-                SelfhostMemoTraitAggregateProofStatus::Impure:
-                    false
-                SelfhostMemoTraitAggregateProofStatus::Unknown:
-                    true
-
 //: selfhost_memo_trait_aggregate_hazard_evidence_eq: cache hazard evidence が同じか[返/かえ]す
 //:
 //: [目的/もくてき]:
@@ -667,13 +621,13 @@ fn selfhost_memo_trait_stored_aggregate_proof_eq %fn SelfhostMemoTraitStoredAggr
     and:
         selfhost_memo_trait_aggregate_field_evidence_eq a.fields b.fields
         and:
-            selfhost_memo_trait_aggregate_proof_status_eq a.copy_proof b.copy_proof
+            eq a.copy_proof b.copy_proof
             and:
-                selfhost_memo_trait_aggregate_proof_status_eq a.drop_proof b.drop_proof
+                eq a.drop_proof b.drop_proof
                 and:
-                    selfhost_memo_trait_aggregate_proof_status_eq a.eq_proof b.eq_proof
+                    eq a.eq_proof b.eq_proof
                     and:
-                        selfhost_memo_trait_aggregate_proof_status_eq a.hash_proof b.hash_proof
+                        eq a.hash_proof b.hash_proof
                         and:
                             selfhost_memo_trait_aggregate_hazard_evidence_eq a.hazard b.hazard
                             and:
@@ -1276,20 +1230,20 @@ fn selfhost_memo_trait_proof_store_canonical_nodes_equal_cross %fn &SelfhostCano
         SelfhostCanonicalTypeKeyNode::Named a_named:
             match b:
                 SelfhostCanonicalTypeKeyNode::Named b_named:
-                    selfhost_named_type_id_eq a_named b_named
+                    eq a_named b_named
                 _:
                     false
         SelfhostCanonicalTypeKeyNode::Parameter a_parameter:
             match b:
                 SelfhostCanonicalTypeKeyNode::Parameter b_parameter:
-                    selfhost_type_parameter_binding_eq a_parameter b_parameter
+                    same_binding a_parameter b_parameter
                 _:
                     false
         SelfhostCanonicalTypeKeyNode::Applied a_applied:
             match b:
                 SelfhostCanonicalTypeKeyNode::Applied b_applied:
                     and:
-                        selfhost_named_type_id_eq a_applied.nominal_id b_applied.nominal_id
+                        eq a_applied.nominal_id b_applied.nominal_id
                         selfhost_memo_trait_proof_store_key_arg_ranges_equal_cross a_arena a_applied.args b_arena b_applied.args
                 _:
                     false

@@ -99,7 +99,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_memo_trait_operation_proof_find_loop[\s\S]*selfhost_type_id_eq record\.type_id type_id[\s\S]*Option::Some _existing:[\s\S]*DuplicateRecord[\s\S]*Option::None:[\s\S]*selfhost_memo_trait_operation_proof_find_loop table type_id add idx 1 some record/,
+    /selfhost_memo_trait_operation_proof_find_loop[\s\S]*eq record\.type_id type_id[\s\S]*Option::Some _existing:[\s\S]*DuplicateRecord[\s\S]*Option::None:[\s\S]*selfhost_memo_trait_operation_proof_find_loop table type_id add idx 1 some record/,
     "operation proof lookup must compare typed TypeId values and reject duplicate records instead of using first-wins",
 );
 assert.match(
@@ -107,10 +107,13 @@ assert.match(
     /selfhost_memo_trait_operation_proof_record_for_type_or_missing_result[\s\S]*RecordMissing:[\s\S]*Result::Ok selfhost_memo_trait_operation_proof_record_all_missing type_id[\s\S]*DuplicateRecord:[\s\S]*Result::Err SelfhostMemoTraitOperationProofErrorKind::DuplicateRecord/,
     "operation proof aggregate path must convert only missing table records into Missing status records and preserve duplicate errors",
 );
+const errorComparison = codeOnly.match(/^(?:pub )?fn selfhost_memo_trait_operation_proof_error_kind_eq [^\n]+\n(?:    .*\n)+/m)?.[0];
+assert.ok(errorComparison);
+assert.doesNotMatch(errorComparison, /^\s*_:/m, "compare every operation proof error explicitly");
 assert.match(
-    source,
-    /wildcard arm は使いません[\s\S]*selfhost_memo_trait_operation_proof_error_kind_eq[\s\S]*DuplicateRecord:[\s\S]*true[\s\S]*RecordPushFailed a_kind:[\s\S]*RecordPushFailed b_kind:[\s\S]*selfhost_memo_trait_operation_proof_std_error_kind_eq a_kind b_kind[\s\S]*selfhost_memo_trait_operation_proof_std_error_kind_code[\s\S]*StdErrorKind::Failure:[\s\S]*StdErrorKind::Other:/,
-    "operation proof error equality must avoid wildcard arms, include DuplicateRecord, and compare RecordPushFailed payload variants",
+    errorComparison,
+    /DuplicateRecord:[\s\S]*true[\s\S]*RecordPushFailed a_kind:[\s\S]*RecordPushFailed b_kind:[\s\S]*eq a_kind b_kind/,
+    "operation proof error equality must preserve DuplicateRecord and compare RecordPushFailed payloads through Eq",
 );
 assert.match(
     source,

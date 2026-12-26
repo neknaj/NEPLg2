@@ -31,6 +31,7 @@
 #import "neplg2/core/check/expr/value_evidence" as *
 #import "neplg2/core/ty/ty" as *
 
+//: `match` の[対象/たいしょう]式を単一の[識別子/しきべつし]として[検査/けんさ]する際の[失敗/しっぱい]を表す。前置式の構築、[名前/なまえ]の[解決/かいけつ]、[定義/ていぎ]と[型/かた]の[照合/しょうごう]の各段階を区別する。
 pub enum SelfhostMatchScrutineeRootErrorKind:
     PrefixBuildFailed
     RootMissing
@@ -48,6 +49,7 @@ impl Clone for SelfhostMatchScrutineeRootErrorKind:
 impl Copy for SelfhostMatchScrutineeRootErrorKind:
     fn copy_mark %fn SelfhostMatchScrutineeRootErrorKind SelfhostMatchScrutineeRootErrorKind \self: self
 
+//: 現在の[型/かた]アリーナで存在を確認した[型/かた] ID と、[対象/たいしょう]式内の[識別子/しきべつし]の[範囲/はんい]を保持する。[型/かた] ID はそのアリーナ内でのみ有効である。
 pub struct SelfhostMatchScrutineeRootEvidence:
     ty %SelfhostTypeId
     span %SelfhostSourceSpan
@@ -58,6 +60,7 @@ impl Clone for SelfhostMatchScrutineeRootEvidence:
 impl Copy for SelfhostMatchScrutineeRootEvidence:
     fn copy_mark %fn SelfhostMatchScrutineeRootEvidence SelfhostMatchScrutineeRootEvidence \self: self
 
+//: [名前/なまえ]の[定義/ていぎ]が[関数/かんすう]、局所変数、[仮引数/かりひきすう]または組み込みの[値/あたい]であれば `true` を[返/かえ]す。[型/かた]名などは[値/あたい]として受理しない。
 fn selfhost_match_scrutinee_binding_is_value %fn SelfhostDefKind bool \kind:
     match kind:
         SelfhostDefKind::Function: true
@@ -66,6 +69,7 @@ fn selfhost_match_scrutinee_binding_is_value %fn SelfhostDefKind bool \kind:
         SelfhostDefKind::Builtin: true
         _: false
 
+//: 前置式の項目からトークンを[取得/しゅとく]し、現在有効な[定義/ていぎ]の `DefId` で[型/かた]情報を検索する。同一のアリーナに[型/かた]レコードが存在する場合に[型/かた] ID と[参照/さんしょう]箇所を[返/かえ]す。
 fn selfhost_match_scrutinee_named_value %fn &Vec SelfhostToken fn str fn &SelfhostNameScope fn &SelfhostValueTypeEvidenceTable fn &SelfhostTypeArena fn SelfhostExprPrefixItem Result SelfhostMatchScrutineeRootEvidence SelfhostMatchScrutineeRootErrorKind \tokens\source\scope\value_types\arena\item:
     match v::get tokens item.token_index:
         Option::None: Result::Err SelfhostMatchScrutineeRootErrorKind::TokenMissing

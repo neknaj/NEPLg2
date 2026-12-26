@@ -103,3 +103,27 @@ fn lex_keyword_kind %fn str fn i32 fn i32 TokenKind \source\start\end:
 pub fn lex_ident_or_keyword_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\file_id\start\end:
     let kind lex_keyword_kind source start end
     selfhost_token_new kind file_id start end
+
+//: [目的/もくてき]
+//: - ソースの[半開区間/はんかいくかん] `[start, end)` が 1 個の[識別子/しきべつし]に[一致/いっち]するかを[判定/はんてい]する。
+//:
+//: [契約/けいやく]
+//: - [先頭/せんとう]は[英字/えいじ]または `_`、[後続/こうぞく]には[数字/すうじ]も[使用/しよう]できる。
+//: - [字句/じく][解析/かいせき]と[同/おな]じ[規則/きそく]で[予約語/よやくご]を[識別/しきべつ]する。`void` は 0 引数の[関数/かんすう]を[表/あらわ]すマーカー、`unit` は unit 型の[値/あたい]である。
+//:
+//: [戻/もど]り[値/ち]
+//: - [空/から]の[区間/くかん]、[範囲/はんい][外/がい]、[予約語/よやくご]、[不正/ふせい]な[文字/もじ]を[含/ふく]む[場合/ばあい]は `false` を[返/かえ]す。
+//:
+//: [計算量/けいさんりょう]
+//: - [区間/くかん]のバイト[数/すう]を `n` として[時間/じかん]は `O(n)`、[追加/ついか][領域/りょういき]は `O(1)` である。
+pub fn is_identifier %fn str fn i32 fn i32 bool \source\start\end:
+    if:
+        or (lt start 0) (or (ge start end) (gt end string::len source))
+        then: false
+        else if:
+            not lex_is_ident_start lex_byte_or_end source start
+            then: false
+            else:
+                match lex_keyword_kind source start end:
+                    TokenKind::Ident: eq (lex_ident_end source end add start 1) end
+                    _: false

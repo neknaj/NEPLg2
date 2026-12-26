@@ -8,7 +8,7 @@ const vfs = implementation("stdlib/neplg2/core/module/vfs.nepl");
 const loader = implementation("stdlib/neplg2/core/module/loader.nepl");
 const context = implementation("stdlib/neplg2/core/syntax/parser/match_context.nepl");
 
-for (const needle of ["SelfhostVfsExactLookupErrorKind::Missing", "SelfhostVfsExactLookupErrorKind::Duplicate", "SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch", "not eq file.file_id idx", "selfhost_vfs_find_exact_loop vfs path selfhost_vfs_len vfs 0 none"]) {
+for (const needle of ["SelfhostVfsExactLookupErrorKind::Missing", "SelfhostVfsExactLookupErrorKind::Duplicate", "SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch", "ne file.file_id idx", "while and (is_none error) lt idx n:", "string::eq file.path path", "is_some found"]) {
   if (!vfs.includes(needle)) throw new Error(`exact VFS prerequisite missing: ${needle}`);
 }
 

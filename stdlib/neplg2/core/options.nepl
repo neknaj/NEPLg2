@@ -9,7 +9,7 @@
 //:
 //: [注意/ちゅうい]:
 //: - target / profile の文字列 parsing は CLI / syntax parser 側の責務です。この module は解析済み enum 値だけを扱います。
-//: - profile の既定値は実行環境の build mode に依存するため、`selfhost_compile_resolve_profile` の呼び出し側が default profile を渡します。
+//: - profile の既定値は実行環境の build mode に依存するため、`resolve_option` の呼び出し側が default profile を渡します。
 //:
 //: [計算量/けいさんりょう]:
 //: - [時間/じかん]: O(1)
@@ -21,24 +21,26 @@
 //:| #target std
 //:| #import "core/math" as *
 //:| #import "core/option" as *
+//:| #import "core/traits/eq" as *
 //:| #import "neplg2/core/options" as *
 //: fn main %impure fn void i32 \void:
 //:     let opts0 %SelfhostCompileOptions selfhost_compile_options_default
-//:     let opts1 %SelfhostCompileOptions selfhost_compile_options_with_target opts0 SelfhostCompileTarget::Wasm
-//:     let opts2 %SelfhostCompileOptions selfhost_compile_options_with_profile opts1 SelfhostBuildProfile::Release
-//:     let opts3 %SelfhostCompileOptions selfhost_compile_options_with_verbose opts2 true
-//:     let target %SelfhostCompileTarget selfhost_compile_resolve_target opts3 some SelfhostCompileTarget::Wasi
-//:     let profile %SelfhostBuildProfile selfhost_compile_resolve_profile opts3 SelfhostBuildProfile::Debug
+//:     let opts1 %SelfhostCompileOptions with_option opts0 SelfhostCompileTarget::Wasm
+//:     let opts2 %SelfhostCompileOptions with_option opts1 SelfhostBuildProfile::Release
+//:     let opts3 %SelfhostCompileOptions with_verbose opts2 true
+//:     let target %SelfhostCompileTarget resolve_option opts3 some SelfhostCompileTarget::Wasi
+//:     let profile %SelfhostBuildProfile resolve_option opts3 SelfhostBuildProfile::Debug
 //:     let ok %bool and:
-//:         selfhost_compile_target_is_wasm target
+//:         eq target SelfhostCompileTarget::Wasm
 //:         and:
-//:             selfhost_build_profile_is_release profile
+//:             eq profile SelfhostBuildProfile::Release
 //:             selfhost_compile_options_verbose opts3
-//:     if ok 0 1
+//:     if ok selfhost_options_stage0 1
 //: ```
 
 #import "core/option" as *
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 #import "core/math" as *
 
 //: SelfhostCompileTarget: compiler core が扱う compile target
@@ -73,6 +75,38 @@ impl Copy for SelfhostBuildProfile:
     fn copy_mark %fn SelfhostBuildProfile SelfhostBuildProfile \self:
         self
 
+impl Eq for SelfhostCompileTarget:
+    fn eq %fn SelfhostCompileTarget fn SelfhostCompileTarget bool \left\right:
+        match left:
+            SelfhostCompileTarget::Wasm:
+                match right:
+                    SelfhostCompileTarget::Wasm: true
+                    _: false
+            SelfhostCompileTarget::Wasi:
+                match right:
+                    SelfhostCompileTarget::Wasi: true
+                    _: false
+            SelfhostCompileTarget::Wasix:
+                match right:
+                    SelfhostCompileTarget::Wasix: true
+                    _: false
+            SelfhostCompileTarget::Llvm:
+                match right:
+                    SelfhostCompileTarget::Llvm: true
+                    _: false
+
+impl Eq for SelfhostBuildProfile:
+    fn eq %fn SelfhostBuildProfile fn SelfhostBuildProfile bool \left\right:
+        match left:
+            SelfhostBuildProfile::Debug:
+                match right:
+                    SelfhostBuildProfile::Debug: true
+                    _: false
+            SelfhostBuildProfile::Release:
+                match right:
+                    SelfhostBuildProfile::Release: true
+                    _: false
+
 //: SelfhostCompileOptions: compiler core に渡す compile option record
 //:
 //: [目的/もくてき]:
@@ -102,28 +136,24 @@ pub fn selfhost_compile_options_new %fn Option SelfhostCompileTarget fn bool fn 
 pub fn selfhost_compile_options_default %fn void SelfhostCompileOptions \void:
     selfhost_compile_options_new none false none
 
-//: selfhost_compile_options_with_target: 明示 target override を[設定/せってい]する
-pub fn selfhost_compile_options_with_target %fn SelfhostCompileOptions fn SelfhostCompileTarget SelfhostCompileOptions \options\target:
+//: コンパイル先を[指定/してい]した設定を[返/かえ]す。ビルド設定と詳細[出力/しゅつりょく]の[指定/してい]は保持する。
+pub fn with_option %fn SelfhostCompileOptions fn SelfhostCompileTarget SelfhostCompileOptions \options\target:
     selfhost_compile_options_new some target options.verbose options.profile
 
-//: selfhost_compile_options_with_profile: 明示 profile override を[設定/せってい]する
-pub fn selfhost_compile_options_with_profile %fn SelfhostCompileOptions fn SelfhostBuildProfile SelfhostCompileOptions \options\profile:
+//: ビルド設定を[指定/してい]した[値/あたい]に置き換え、コンパイル先と詳細[出力/しゅつりょく]の[指定/してい]を保持する。
+pub fn with_option %fn SelfhostCompileOptions fn SelfhostBuildProfile SelfhostCompileOptions \options\profile:
     selfhost_compile_options_new options.target options.verbose some profile
 
-//: selfhost_compile_options_with_verbose: verbose flag を[設定/せってい]する
-pub fn selfhost_compile_options_with_verbose %fn SelfhostCompileOptions fn bool SelfhostCompileOptions \options\verbose:
+//: 詳細[出力/しゅつりょく]の有無を[指定/してい]する。`bool` がどの設定に対応するかを[関数/かんすう]名で示す。
+pub fn with_verbose %fn SelfhostCompileOptions fn bool SelfhostCompileOptions \options\verbose:
     selfhost_compile_options_new options.target verbose options.profile
 
 //: selfhost_compile_options_verbose: verbose flag を[返/かえ]す
 pub fn selfhost_compile_options_verbose %fn SelfhostCompileOptions bool \options:
     options.verbose
 
-//: selfhost_compile_resolve_target: option override / module target / default から有効 target を[決/き]める
-//:
-//: [実装/じっそう]:
-//: - Rust 実装と同じく、明示 option target が最優先です。
-//: - option target が無い場合だけ module `#target` の結果を使い、それも無ければ `Wasm` にします。
-pub fn selfhost_compile_resolve_target %fn SelfhostCompileOptions fn Option SelfhostCompileTarget SelfhostCompileTarget \options\module_target:
+//: コンパイル先は、明示的な[指定/してい]、モジュールの `#target` の順に[選択/せんたく]する。両方を省略した場合は `Wasm` を[返/かえ]す。
+pub fn resolve_option %fn SelfhostCompileOptions fn Option SelfhostCompileTarget SelfhostCompileTarget \options\module_target:
     match options.target:
         Option::Some target:
             target
@@ -134,63 +164,23 @@ pub fn selfhost_compile_resolve_target %fn SelfhostCompileOptions fn Option Self
                 Option::None:
                     SelfhostCompileTarget::Wasm
 
-//: selfhost_compile_resolve_profile: option override / default から有効 profile を[決/き]める
-pub fn selfhost_compile_resolve_profile %fn SelfhostCompileOptions fn SelfhostBuildProfile SelfhostBuildProfile \options\default_profile:
+//: 明示されたビルド設定を[返/かえ]す。省略時は実行環境に応じて[呼/よ]び[出/だ]し側が渡した[既定値/きていち]を使用する。
+pub fn resolve_option %fn SelfhostCompileOptions fn SelfhostBuildProfile SelfhostBuildProfile \options\default_profile:
     match options.profile:
         Option::Some profile:
             profile
         Option::None:
             default_profile
 
-//: selfhost_compile_target_is_wasm: target が Wasm か[返/かえ]す
-pub fn selfhost_compile_target_is_wasm %fn SelfhostCompileTarget bool \target:
-    match target:
-        SelfhostCompileTarget::Wasm:
-            true
-        _:
-            false
-
-//: selfhost_compile_target_is_wasi: target が Wasi か[返/かえ]す
-pub fn selfhost_compile_target_is_wasi %fn SelfhostCompileTarget bool \target:
-    match target:
-        SelfhostCompileTarget::Wasi:
-            true
-        _:
-            false
-
-//: selfhost_compile_target_is_wasix: target が Wasix か[返/かえ]す
-pub fn selfhost_compile_target_is_wasix %fn SelfhostCompileTarget bool \target:
-    match target:
-        SelfhostCompileTarget::Wasix:
-            true
-        _:
-            false
-
-//: selfhost_compile_target_is_llvm: target が Llvm か[返/かえ]す
-pub fn selfhost_compile_target_is_llvm %fn SelfhostCompileTarget bool \target:
-    match target:
-        SelfhostCompileTarget::Llvm:
-            true
-        _:
-            false
-
-//: selfhost_build_profile_is_debug: profile が Debug か[返/かえ]す
-pub fn selfhost_build_profile_is_debug %fn SelfhostBuildProfile bool \profile:
-    match profile:
-        SelfhostBuildProfile::Debug:
-            true
-        _:
-            false
-
-//: selfhost_build_profile_is_release: profile が Release か[返/かえ]す
-pub fn selfhost_build_profile_is_release %fn SelfhostBuildProfile bool \profile:
-    match profile:
-        SelfhostBuildProfile::Release:
-            true
-        _:
-            false
-
+//: 既定のコンパイル先、モジュールの[指定/してい]、明示的な[指定/してい]の優先順位を[検査/けんさ]する。ビルド設定の[既定値/きていち]と[指定/してい][値/あたい]も[照合/しょうごう]し、すべて成立すれば 0 を[返/かえ]す。
 pub fn selfhost_options_stage0 %fn void i32 \void:
-    let options %SelfhostCompileOptions selfhost_compile_options_default
-    let target %SelfhostCompileTarget selfhost_compile_resolve_target options none
-    if selfhost_compile_target_is_wasm target 0 1
+    let defaults selfhost_compile_options_default
+    let target_default eq (resolve_option defaults none) SelfhostCompileTarget::Wasm
+    let module_target eq (resolve_option defaults some SelfhostCompileTarget::Wasi) SelfhostCompileTarget::Wasi
+    let configured with_option defaults SelfhostCompileTarget::Wasix
+    let overridden eq (resolve_option configured some SelfhostCompileTarget::Llvm) SelfhostCompileTarget::Wasix
+    let profile_default eq (resolve_option defaults SelfhostBuildProfile::Debug) SelfhostBuildProfile::Debug
+    let release with_option configured SelfhostBuildProfile::Release
+    let profile_set eq (resolve_option release SelfhostBuildProfile::Debug) SelfhostBuildProfile::Release
+    let retained eq (resolve_option release none) SelfhostCompileTarget::Wasix
+    if and and target_default module_target and and overridden retained and profile_default profile_set 0 1

@@ -68,6 +68,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -338,118 +339,24 @@ fn selfhost_drop_resource_graph_walker_get_unsupported %fn &SelfhostDropResource
 fn selfhost_drop_resource_graph_input_scanner_graph_id_eq %fn SelfhostDropResourceGraphId fn SelfhostDropResourceGraphId bool \a\b:
     eq a.index b.index
 
-//: selfhost_drop_resource_graph_input_scanner_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_drop_resource_graph_input_scanner_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            1
-        StdErrorKind::OutOfMemory:
-            2
-        StdErrorKind::EmptyCollection:
-            3
-        StdErrorKind::IndexOutOfBounds:
-            4
-        StdErrorKind::KeyNotFound:
-            5
-        StdErrorKind::CapacityExceeded:
-            6
-        StdErrorKind::InvalidOperation:
-            7
-        StdErrorKind::InvalidUtf8:
-            8
-        StdErrorKind::ParseError:
-            9
-        StdErrorKind::IoError:
-            10
-        StdErrorKind::Other:
-            11
-
-//: selfhost_drop_resource_graph_input_scanner_effect_kind_code: effect kind を比較用 code へ[写/うつ]す
-fn selfhost_drop_resource_graph_input_scanner_effect_kind_code %fn SelfhostEffectKind i32 \kind:
-    match kind:
-        SelfhostEffectKind::Pure:
-            1
-        SelfhostEffectKind::InternalAlloc:
-            2
-        SelfhostEffectKind::PrivateState:
-            3
-        SelfhostEffectKind::PrivateCache:
-            4
-        SelfhostEffectKind::UnsafeMemory:
-            5
-        SelfhostEffectKind::ExternalIo:
-            6
-        SelfhostEffectKind::Nondet:
-            7
-
-//: selfhost_drop_resource_graph_input_scanner_escape_state_code: escape state を比較用 code へ[写/うつ]す
-fn selfhost_drop_resource_graph_input_scanner_escape_state_code %fn SelfhostEffectEscapeState i32 \state:
-    match state:
-        SelfhostEffectEscapeState::NotApplicable:
-            1
-        SelfhostEffectEscapeState::NoEscapeProven:
-            2
-        SelfhostEffectEscapeState::MayEscape:
-            3
-
-//: selfhost_drop_resource_graph_input_scanner_status_code: traversal status を比較用 code へ[写/うつ]す
-fn selfhost_drop_resource_graph_input_scanner_status_code %fn SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus i32 \status:
-    match status:
-        SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::AllTraversedPlacesPrivate:
-            1
-        SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::EscapingPlaceObserved:
-            2
-        SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::ResourceGraphMissing:
-            3
-        SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus::TraversalUnsupported:
-            4
-
-//: selfhost_drop_resource_graph_input_scanner_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_drop_resource_graph_input_scanner_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_drop_resource_graph_walker_body_key_eq: body key が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_walker_body_key_eq %fn SelfhostDropResourceGraphWalkerBodyRecord fn SelfhostDropResourceGraphWalkerBodyRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
             eq a.body_module_fingerprint b.body_module_fingerprint
             and:
                 eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root
                 and:
-                    selfhost_effect_kind_eq a.effect b.effect
+                    eq a.effect b.effect
                     and:
-                        selfhost_drop_resource_graph_input_scanner_escape_state_eq a.escape b.escape
+                        eq a.escape b.escape
                         selfhost_drop_resource_graph_input_scanner_graph_id_eq a.graph_id b.graph_id
 
 //: selfhost_drop_resource_graph_walker_place_body_key_eq: body と place event の body key が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_walker_place_body_key_eq %fn SelfhostDropResourceGraphWalkerBodyRecord fn SelfhostDropResourceGraphWalkerPlaceEventRecord bool \body\place:
     and:
-        selfhost_type_id_eq body.type_id place.type_id
+        eq body.type_id place.type_id
         and:
             eq body.body_module_fingerprint place.body_module_fingerprint
             and:
@@ -459,7 +366,7 @@ fn selfhost_drop_resource_graph_walker_place_body_key_eq %fn SelfhostDropResourc
 //: selfhost_drop_resource_graph_walker_edge_body_key_eq: body と edge event の body key が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_walker_edge_body_key_eq %fn SelfhostDropResourceGraphWalkerBodyRecord fn SelfhostDropResourceGraphWalkerEdgeEventRecord bool \body\edge:
     and:
-        selfhost_type_id_eq body.type_id edge.type_id
+        eq body.type_id edge.type_id
         and:
             eq body.body_module_fingerprint edge.body_module_fingerprint
             and:
@@ -469,7 +376,7 @@ fn selfhost_drop_resource_graph_walker_edge_body_key_eq %fn SelfhostDropResource
 //: selfhost_drop_resource_graph_walker_unsupported_body_key_eq: body と unsupported event の body key が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_walker_unsupported_body_key_eq %fn SelfhostDropResourceGraphWalkerBodyRecord fn SelfhostDropResourceGraphWalkerUnsupportedEventRecord bool \body\unsupported:
     and:
-        selfhost_type_id_eq body.type_id unsupported.type_id
+        eq body.type_id unsupported.type_id
         and:
             eq body.body_module_fingerprint unsupported.body_module_fingerprint
             and:
@@ -489,7 +396,7 @@ fn selfhost_drop_resource_graph_walker_validate_body_result %fn SelfhostDropReso
                     Result::Err SelfhostDropResourceGraphInputScannerErrorKind::GraphIdInvalid body.graph_id.index
                 else:
                     if:
-                        selfhost_effect_kind_eq body.effect SelfhostEffectKind::InternalAlloc
+                        eq body.effect SelfhostEffectKind::InternalAlloc
                         then:
                             match body.escape:
                                 SelfhostEffectEscapeState::NotApplicable:
@@ -1149,107 +1056,100 @@ pub fn selfhost_drop_resource_graph_input_scanner_output_result %impure fn &Self
         Result::Err e:
             Result::Err e
 
-//: selfhost_drop_resource_graph_input_scanner_error_payload_code: error payload を比較用 code へ[写/うつ]す
-pub fn selfhost_drop_resource_graph_input_scanner_error_payload_code %fn SelfhostDropResourceGraphInputScannerErrorKind i32 \kind:
-    match kind:
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerBodyPushFailed error:
-            selfhost_drop_resource_graph_input_scanner_std_error_kind_code error
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerPlaceEventPushFailed error:
-            selfhost_drop_resource_graph_input_scanner_std_error_kind_code error
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerEdgeEventPushFailed error:
-            selfhost_drop_resource_graph_input_scanner_std_error_kind_code error
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerUnsupportedEventPushFailed error:
-            selfhost_drop_resource_graph_input_scanner_std_error_kind_code error
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerBodyReadFailed idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerPlaceEventReadFailed idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerEdgeEventReadFailed idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerUnsupportedEventReadFailed idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::GraphBodyDuplicate:
-            0
-        SelfhostDropResourceGraphInputScannerErrorKind::GraphOperationDuplicate:
-            0
-        SelfhostDropResourceGraphInputScannerErrorKind::GraphBodyMissing idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::EventForNonClosedGraph idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::BodyModuleFingerprintPlaceholder:
-            0
-        SelfhostDropResourceGraphInputScannerErrorKind::GraphIdInvalid idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::OperationOrdinalInvalid idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::PlaceIdInvalid idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::EdgeEndpointInvalid idx:
-            idx
-        SelfhostDropResourceGraphInputScannerErrorKind::EffectNotInternalAlloc effect:
-            selfhost_drop_resource_graph_input_scanner_effect_kind_code effect
-        SelfhostDropResourceGraphInputScannerErrorKind::EscapeNotApplicable escape:
-            selfhost_drop_resource_graph_input_scanner_escape_state_code escape
-        SelfhostDropResourceGraphInputScannerErrorKind::OutputGraphInputAllocFailed error:
-            selfhost_drop_resource_graph_input_scanner_std_error_kind_code error
-        SelfhostDropResourceGraphInputScannerErrorKind::OutputCollectorInputRejected collector_error:
-            selfhost_drop_resource_graph_collector_error_payload_code collector_error
-
-//: selfhost_drop_resource_graph_input_scanner_error_kind_code: error variant を比較用 code へ[写/うつ]す
-fn selfhost_drop_resource_graph_input_scanner_error_kind_code %fn SelfhostDropResourceGraphInputScannerErrorKind i32 \kind:
-    match kind:
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerBodyPushFailed _error:
-            1
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerPlaceEventPushFailed _error:
-            2
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerEdgeEventPushFailed _error:
-            3
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerUnsupportedEventPushFailed _error:
-            4
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerBodyReadFailed _idx:
-            5
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerPlaceEventReadFailed _idx:
-            6
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerEdgeEventReadFailed _idx:
-            7
-        SelfhostDropResourceGraphInputScannerErrorKind::WalkerUnsupportedEventReadFailed _idx:
-            8
-        SelfhostDropResourceGraphInputScannerErrorKind::GraphBodyDuplicate:
-            9
-        SelfhostDropResourceGraphInputScannerErrorKind::GraphOperationDuplicate:
-            10
-        SelfhostDropResourceGraphInputScannerErrorKind::GraphBodyMissing _idx:
-            11
-        SelfhostDropResourceGraphInputScannerErrorKind::EventForNonClosedGraph _idx:
-            12
-        SelfhostDropResourceGraphInputScannerErrorKind::BodyModuleFingerprintPlaceholder:
-            13
-        SelfhostDropResourceGraphInputScannerErrorKind::GraphIdInvalid _idx:
-            14
-        SelfhostDropResourceGraphInputScannerErrorKind::OperationOrdinalInvalid _idx:
-            15
-        SelfhostDropResourceGraphInputScannerErrorKind::PlaceIdInvalid _idx:
-            16
-        SelfhostDropResourceGraphInputScannerErrorKind::EdgeEndpointInvalid _idx:
-            17
-        SelfhostDropResourceGraphInputScannerErrorKind::EffectNotInternalAlloc _effect:
-            18
-        SelfhostDropResourceGraphInputScannerErrorKind::EscapeNotApplicable _escape:
-            19
-        SelfhostDropResourceGraphInputScannerErrorKind::OutputGraphInputAllocFailed _error:
-            20
-        SelfhostDropResourceGraphInputScannerErrorKind::OutputCollectorInputRejected _collector_error:
-            21
-
-//: selfhost_drop_resource_graph_input_scanner_error_kind_eq: error kind が同じか[返/かえ]す
-pub fn selfhost_drop_resource_graph_input_scanner_error_kind_eq %fn SelfhostDropResourceGraphInputScannerErrorKind fn SelfhostDropResourceGraphInputScannerErrorKind bool \a\b:
-    eq selfhost_drop_resource_graph_input_scanner_error_kind_code a selfhost_drop_resource_graph_input_scanner_error_kind_code b
+//: エラーの種類と付随する値を比較する。添字は `i32` の全範囲で区別し、入れ子のエラーには対応する `Eq` の実装を適用する。
+impl Eq for SelfhostDropResourceGraphInputScannerErrorKind:
+    fn eq %fn SelfhostDropResourceGraphInputScannerErrorKind fn SelfhostDropResourceGraphInputScannerErrorKind bool \a\b:
+        match a:
+            SelfhostDropResourceGraphInputScannerErrorKind::WalkerBodyPushFailed left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::WalkerBodyPushFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::WalkerPlaceEventPushFailed left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::WalkerPlaceEventPushFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::WalkerEdgeEventPushFailed left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::WalkerEdgeEventPushFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::WalkerUnsupportedEventPushFailed left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::WalkerUnsupportedEventPushFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::WalkerBodyReadFailed left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::WalkerBodyReadFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::WalkerPlaceEventReadFailed left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::WalkerPlaceEventReadFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::WalkerEdgeEventReadFailed left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::WalkerEdgeEventReadFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::WalkerUnsupportedEventReadFailed left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::WalkerUnsupportedEventReadFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::GraphBodyDuplicate:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::GraphBodyDuplicate: true
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::GraphOperationDuplicate:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::GraphOperationDuplicate: true
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::GraphBodyMissing left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::GraphBodyMissing right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::EventForNonClosedGraph left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::EventForNonClosedGraph right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::BodyModuleFingerprintPlaceholder:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::BodyModuleFingerprintPlaceholder: true
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::GraphIdInvalid left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::GraphIdInvalid right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::OperationOrdinalInvalid left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::OperationOrdinalInvalid right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::PlaceIdInvalid left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::PlaceIdInvalid right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::EdgeEndpointInvalid left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::EdgeEndpointInvalid right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::EffectNotInternalAlloc left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::EffectNotInternalAlloc right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::EscapeNotApplicable left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::EscapeNotApplicable right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::OutputGraphInputAllocFailed left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::OutputGraphInputAllocFailed right: eq left right
+                    _: false
+            SelfhostDropResourceGraphInputScannerErrorKind::OutputCollectorInputRejected left:
+                match b:
+                    SelfhostDropResourceGraphInputScannerErrorKind::OutputCollectorInputRejected right: eq left right
+                    _: false
 
 //: selfhost_drop_resource_graph_input_scanner_status_result_eq: status result を[検査/けんさ]する test helper
 pub fn selfhost_drop_resource_graph_input_scanner_status_result_eq %fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphInputScannerErrorKind fn SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus bool \result\expected:
     match result:
         Result::Ok actual:
-            eq selfhost_drop_resource_graph_input_scanner_status_code actual selfhost_drop_resource_graph_input_scanner_status_code expected
+            eq actual expected
         Result::Err _e:
             false
 
@@ -1267,9 +1167,7 @@ pub fn selfhost_drop_resource_graph_input_scanner_error_result_eq %fn Result i32
         Result::Ok _value:
             false
         Result::Err actual:
-            and:
-                selfhost_drop_resource_graph_input_scanner_error_kind_eq actual expected
-                eq selfhost_drop_resource_graph_input_scanner_error_payload_code actual selfhost_drop_resource_graph_input_scanner_error_payload_code expected
+            eq actual expected
 
 //: selfhost_drop_resource_graph_input_scanner_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_drop_resource_graph_input_scanner_stage0_summary_new %fn Result i32 SelfhostDropResourceGraphInputScannerErrorKind fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphInputScannerErrorKind fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphInputScannerErrorKind fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphInputScannerErrorKind fn Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphInputScannerErrorKind fn Result i32 SelfhostDropResourceGraphInputScannerErrorKind fn Result i32 SelfhostDropResourceGraphInputScannerErrorKind fn Result i32 SelfhostDropResourceGraphInputScannerErrorKind SelfhostDropResourceGraphInputScannerStage0Summary \scanned_body_len\private_status\escape_status\unsupported_status\missing_status\duplicate_ordinal_rejected\missing_body_event_rejected\placeholder_rejected:
@@ -1432,14 +1330,14 @@ fn selfhost_drop_resource_graph_input_scanner_traversal_get_record %fn &Selfhost
 //: selfhost_drop_resource_graph_input_scanner_traversal_record_matches_body: traversal record と collector body の key が同じか[返/かえ]す
 fn selfhost_drop_resource_graph_input_scanner_traversal_record_matches_body %fn SelfhostMemoTraitOperationDropResourceNoEscapeTraversalRecord fn SelfhostDropResourceGraphBodyRecord bool \record\body:
     and:
-        selfhost_type_id_eq record.type_id body.type_id
+        eq record.type_id body.type_id
         and:
             eq record.body_module_fingerprint body.body_module_fingerprint
             and:
                 eq selfhost_hir_expr_id_index record.body_root selfhost_hir_expr_id_index body.body_root
                 and:
-                    selfhost_effect_kind_eq record.effect body.effect
-                    selfhost_drop_resource_graph_input_scanner_escape_state_eq record.escape body.escape
+                    eq record.effect body.effect
+                    eq record.escape body.escape
 
 //: selfhost_drop_resource_graph_input_scanner_traversal_status_for_body_loop: traversal table から body status を[探/さが]す
 fn selfhost_drop_resource_graph_input_scanner_traversal_status_for_body_loop %fn &SelfhostMemoTraitOperationDropResourceNoEscapeTraversalTable fn SelfhostDropResourceGraphBodyRecord fn i32 Result SelfhostMemoTraitOperationDropResourceNoEscapeTraversalStatus SelfhostDropResourceGraphInputScannerErrorKind \table\body\idx:

@@ -39,6 +39,9 @@
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
+//:| #import "neplg2/core/infra/span" as *
+//:| #import "neplg2/core/infra/text" as *
+//:| #import "neplg2/core/module/vfs" as *
 //:| #import "neplg2/core/resolve/type_resolver/constructor" as *
 //:| #import "neplg2/core/resolve/type_resolver/enum_surface" as *
 //:| #import "neplg2/core/syntax/ast/module_ast" as *
@@ -143,7 +146,11 @@
 //:                                                             Option::Some first_variant:
 //:                                                                 match selfhost_resolved_enum_session_variant_get &enum_session 2:
 //:                                                                     Option::Some last_variant:
-//:                                                                         and and and and and eq definition.declaration_span.file_id item.span.file_id eq definition.declaration_span.start item.span.start gt definition.declaration_span.end item.span.end le definition.declaration_span.start first_variant.name_span.start le last_variant.name_span.end definition.declaration_span.end
+//:                                                                         let same_start and eq definition.declaration_span.file_id item.span.file_id eq definition.declaration_span.start item.span.start
+//:                                                                         let covers_body gt definition.declaration_span.end item.span.end
+//:                                                                         let covers_first source_span_contains definition.declaration_span first_variant.name_span
+//:                                                                         let covers_last source_span_contains definition.declaration_span last_variant.name_span
+//:                                                                         and and same_start covers_body and covers_first covers_last
 //:                                                                     Option::None: false
 //:                                                             Option::None: false
 //:                                                     Option::None:
@@ -155,7 +162,13 @@
 //:                                                             Option::Some last_member:
 //:                                                                 match selfhost_resolved_enum_session_member_id &enum_session 1 0:
 //:                                                                     Option::Some other_member:
-//:                                                                         and and and and and and eq selfhost_named_type_id_index first_member.nominal_id 0 eq first_member.variant_ordinal 0 eq last_member.variant_ordinal 2 eq selfhost_named_type_id_index other_member.nominal_id 1 eq other_member.variant_ordinal 0 match selfhost_resolved_enum_session_member_id &enum_session 0 sub 0 1: Option::None: true Option::Some _member: false match selfhost_resolved_enum_session_member_id &enum_session 0 3: Option::None: true Option::Some _member: false match selfhost_resolved_enum_session_member_id &enum_session 2 0: Option::None: true Option::Some _member: false
+//:                                                                         let first_valid and eq selfhost_named_type_id_index first_member.nominal_id 0 eq first_member.variant_ordinal 0
+//:                                                                         let last_valid eq last_member.variant_ordinal 2
+//:                                                                         let other_valid and eq selfhost_named_type_id_index other_member.nominal_id 1 eq other_member.variant_ordinal 0
+//:                                                                         let negative is_none selfhost_resolved_enum_session_member_id &enum_session 0 sub 0 1
+//:                                                                         let past_end is_none selfhost_resolved_enum_session_member_id &enum_session 0 3
+//:                                                                         let missing is_none selfhost_resolved_enum_session_member_id &enum_session 2 0
+//:                                                                         and and and and and first_valid last_valid other_valid negative past_end missing
 //:                                                                     Option::None:
 //:                                                                         false
 //:                                                             Option::None:
@@ -165,7 +178,10 @@
 //:                                             selfhost_resolved_enum_session_free enum_session
 //:                                             selfhost_module_ast_free ast
 //:                                             v::free tokens
-//:                                             if and and and and and and and eq nominal_index 0 eq variant_count 4 eq definition_count 2 constructor_ok variants_ok definition_ranges_ok second_definition_ok declaration_span_ok member_ids_ok Result::Ok unit Result::Err "resolved enum surface mismatch"
+//:                                             let counts_ok and and eq nominal_index 0 eq variant_count 4 eq definition_count 2
+//:                                             let definitions_ok and and definition_ranges_ok second_definition_ok declaration_span_ok
+//:                                             let members_ok and and constructor_ok variants_ok member_ids_ok
+//:                                             if and and counts_ok definitions_ok members_ok Result::Ok unit Result::Err "resolved enum surface mismatch"
 //:                                         Result::Err _e:
 //:                                             selfhost_module_ast_free ast
 //:                                             v::free tokens
@@ -366,18 +382,70 @@
 //:                                 Option::Some other_definition:
 //:                                     match source_text_new 7 "use.nepl" "xxErr yyOk zzMissing あ Only":
 //:                                         Result::Ok query_text:
-//:                                             let first_ok %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 2 5: Result::Ok member: eq member.variant_ordinal 2 Result::Err _e: false
-//:                                             let result_ok %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 8 10: Result::Ok member: and eq selfhost_named_type_id_index member.nominal_id selfhost_named_type_id_index result_definition.nominal_id eq member.variant_ordinal 1 Result::Err _e: false
-//:                                             let other_ok %bool match selfhost_resolved_enum_session_member_lookup_result &session other_definition.nominal_id &query_text source_span_new_unchecked 7 8 10: Result::Ok member: and eq selfhost_named_type_id_index member.nominal_id selfhost_named_type_id_index other_definition.nominal_id eq member.variant_ordinal 0 Result::Err _e: false
-//:                                             let wrong_owner %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 25 29: Result::Err e: match e.kind: SelfhostResolvedEnumMemberLookupErrorKind::MemberUnknown: true _: false Result::Ok _member: false
-//:                                             let unknown %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 13 20: Result::Err e: match e.kind: SelfhostResolvedEnumMemberLookupErrorKind::MemberUnknown: true _: false Result::Ok _member: false
-//:                                             let file_mismatch %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 8 2 5: Result::Err e: match e.kind: SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true _: false Result::Ok _member: false
-//:                                             let end_oob %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 2 99: Result::Err e: match e.kind: SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true _: false Result::Ok _member: false
-//:                                             let utf8_mid %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 22 24: Result::Err e: match e.kind: SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true _: false Result::Ok _member: false
-//:                                             let empty %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 2 2: Result::Err e: match e.kind: SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true _: false Result::Ok _member: false
-//:                                             let negative %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 sub 0 1 2: Result::Err e: match e.kind: SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true _: false Result::Ok _member: false
-//:                                             let reversed %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 5 2: Result::Err e: match e.kind: SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true _: false Result::Ok _member: false
-//:                                             let nominal_missing %bool match selfhost_resolved_enum_session_member_lookup_result &session selfhost_named_type_id_new 99 &query_text source_span_new_unchecked 7 2 5: Result::Err e: match e.kind: SelfhostResolvedEnumMemberLookupErrorKind::DefinitionMissing: true _: false Result::Ok _member: false
+//:                                             let query_file virtual_file &query_text
+//:                                             let first_ok %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_file source_span_new_unchecked 7 2 5:
+//:                                                 Result::Ok member: eq member.variant_ordinal 2
+//:                                                 Result::Err _: false
+//:                                             let result_ok %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 8 10:
+//:                                                 Result::Ok member: and eq selfhost_named_type_id_index member.nominal_id selfhost_named_type_id_index result_definition.nominal_id eq member.variant_ordinal 1
+//:                                                 Result::Err _: false
+//:                                             let other_ok %bool match selfhost_resolved_enum_session_member_lookup_result &session other_definition.nominal_id &query_text source_span_new_unchecked 7 8 10:
+//:                                                 Result::Ok member: and eq selfhost_named_type_id_index member.nominal_id selfhost_named_type_id_index other_definition.nominal_id eq member.variant_ordinal 0
+//:                                                 Result::Err _: false
+//:                                             let wrong_owner %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 25 29:
+//:                                                 Result::Err e:
+//:                                                     match e.kind:
+//:                                                         SelfhostResolvedEnumMemberLookupErrorKind::MemberUnknown: true
+//:                                                         _: false
+//:                                                 Result::Ok _: false
+//:                                             let unknown %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 13 20:
+//:                                                 Result::Err e:
+//:                                                     match e.kind:
+//:                                                         SelfhostResolvedEnumMemberLookupErrorKind::MemberUnknown: true
+//:                                                         _: false
+//:                                                 Result::Ok _: false
+//:                                             let file_mismatch %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_file source_span_new_unchecked 8 2 5:
+//:                                                 Result::Err e:
+//:                                                     match e.kind:
+//:                                                         SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true
+//:                                                         _: false
+//:                                                 Result::Ok _: false
+//:                                             let end_oob %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 2 99:
+//:                                                 Result::Err e:
+//:                                                     match e.kind:
+//:                                                         SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true
+//:                                                         _: false
+//:                                                 Result::Ok _: false
+//:                                             let utf8_mid %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_file source_span_new_unchecked 7 22 24:
+//:                                                 Result::Err e:
+//:                                                     match e.kind:
+//:                                                         SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true
+//:                                                         _: false
+//:                                                 Result::Ok _: false
+//:                                             let empty %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_file source_span_new_unchecked 7 2 2:
+//:                                                 Result::Err e:
+//:                                                     match e.kind:
+//:                                                         SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true
+//:                                                         _: false
+//:                                                 Result::Ok _: false
+//:                                             let negative %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 sub 0 1 2:
+//:                                                 Result::Err e:
+//:                                                     match e.kind:
+//:                                                         SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true
+//:                                                         _: false
+//:                                                 Result::Ok _: false
+//:                                             let reversed %bool match selfhost_resolved_enum_session_member_lookup_result &session result_definition.nominal_id &query_text source_span_new_unchecked 7 5 2:
+//:                                                 Result::Err e:
+//:                                                     match e.kind:
+//:                                                         SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid: true
+//:                                                         _: false
+//:                                                 Result::Ok _: false
+//:                                             let nominal_missing %bool match selfhost_resolved_enum_session_member_lookup_result &session selfhost_named_type_id_new 99 &query_text source_span_new_unchecked 7 2 5:
+//:                                                 Result::Err e:
+//:                                                     match e.kind:
+//:                                                         SelfhostResolvedEnumMemberLookupErrorKind::DefinitionMissing: true
+//:                                                         _: false
+//:                                                 Result::Ok _: false
 //:                                             source_text_free query_text
 //:                                             selfhost_resolved_enum_session_free session
 //:                                             if and and and and and and and and and and and first_ok result_ok other_ok wrong_owner unknown file_mismatch end_oob utf8_mid empty negative reversed nominal_missing Result::Ok unit Result::Err "member lookup boundary mismatch"
@@ -415,13 +483,14 @@
 #import "alloc/collections/vec" as v
 #import "core/str" as string
 #import "alloc/string/slice" as string_slice
-#import "alloc/string/utf8" as string_utf8
 #import "core/field" as field
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/infra/text" as *
+#import "neplg2/core/module/vfs" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/lexer" as *
 #import "neplg2/core/syntax/parser/module_parser" as *
@@ -658,16 +727,6 @@ impl Copy for SelfhostResolvedEnumSurfaceError:
     fn copy_mark %fn SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceError \self:
         self
 
-//: selfhost_resolved_enum_surface_error_new: typed failure と diagnostic span を組み立てる
-//: [契約/けいやく]: 入力を検証・所有せず Copy record にまとめます。計算量は O(1) です。
-fn selfhost_resolved_enum_surface_error_new %fn SelfhostResolvedEnumSurfaceErrorKind fn SelfhostSourceSpan SelfhostResolvedEnumSurfaceError \kind\span:
-    SelfhostResolvedEnumSurfaceError kind span
-
-//: selfhost_resolved_enum_surface_span_eq: 二つの source span identity を比較する
-//: [契約/けいやく]: file_id、start、end がすべて一致する時だけ true です。計算量は O(1) です。
-fn selfhost_resolved_enum_surface_span_eq %fn SelfhostSourceSpan fn SelfhostSourceSpan bool \a\b:
-    and and eq a.file_id b.file_id eq a.start b.start eq a.end b.end
-
 //: selfhost_resolved_enum_surface_range_eq: parser syntax range を構造比較する
 //: [契約/けいやく]: Empty 同士、または token index/count/span が同じ Range 同士だけを同一とし、計算量は O(1) です。
 fn selfhost_resolved_enum_surface_range_eq %fn SelfhostSyntaxRange fn SelfhostSyntaxRange bool \a\b:
@@ -681,7 +740,7 @@ fn selfhost_resolved_enum_surface_range_eq %fn SelfhostSyntaxRange fn SelfhostSy
         SelfhostSyntaxRange::Range left:
             match b:
                 SelfhostSyntaxRange::Range right:
-                    and and eq left.first_token right.first_token eq left.token_count right.token_count selfhost_resolved_enum_surface_span_eq left.span right.span
+                    and and eq left.first_token right.first_token eq left.token_count right.token_count eq left.span right.span
                 _:
                     false
 
@@ -689,29 +748,6 @@ fn selfhost_resolved_enum_surface_range_eq %fn SelfhostSyntaxRange fn SelfhostSy
 //: [契約/けいやく]: envelope と first_expression の双方が一致する時だけ true です。計算量は O(1) です。
 fn selfhost_resolved_enum_surface_body_eq %fn SelfhostModuleDeclarationBody fn SelfhostModuleDeclarationBody bool \a\b:
     and selfhost_resolved_enum_surface_range_eq a.envelope b.envelope selfhost_resolved_enum_surface_range_eq a.first_expression b.first_expression
-
-//: selfhost_resolved_enum_surface_span_inside: inner span が同一 file の outer span 内か検査する
-//: [契約/けいやく]: inner が valid で両端を包含する時だけ true です。計算量は O(1) です。
-fn selfhost_resolved_enum_surface_span_inside %fn SelfhostSourceSpan fn SelfhostSourceSpan bool \outer\inner:
-    and and and eq outer.file_id inner.file_id le outer.start inner.start le inner.end outer.end source_span_is_valid inner
-
-//: selfhost_resolved_enum_surface_utf8_boundary: byte index が source の UTF-8 境界か検査する
-//: [契約/けいやく]: 0 と終端を許可し、範囲外または continuation byte 位置は false です。計算量は O(1) です。
-fn selfhost_resolved_enum_surface_utf8_boundary %fn str fn i32 bool \source\idx:
-    if:
-        or lt idx 0 gt idx string::len source
-        then:
-            false
-        else if:
-            eq idx string::len source
-            then:
-                true
-            else:
-                match string::byte_at source idx:
-                    Option::Some byte:
-                        not string_utf8::string_utf8_is_continuation byte
-                    Option::None:
-                        false
 
 //: selfhost_resolved_enum_surface_find_span_token: exact span を持つ token index を前方検索する
 //: [契約/けいやく]: idx 以降の先頭一致を返し、見つからない時は None です。token 数を n として O(n) です。
@@ -725,7 +761,7 @@ fn selfhost_resolved_enum_surface_find_span_token %fn &Vec SelfhostToken fn i32 
             match v::get tokens idx:
                 Option::Some token:
                     if:
-                        selfhost_resolved_enum_surface_span_eq token.span span
+                        eq token.span span
                         then:
                             some idx
                         else:
@@ -741,27 +777,27 @@ fn selfhost_resolved_enum_surface_generic_arity_loop %fn &Vec SelfhostToken fn i
     match v::get tokens idx:
         Option::Some dot_token:
             if:
-                or not selfhost_resolved_enum_surface_span_inside header_span dot_token.span lt dot_token.span.start previous_end
+                or not source_span_contains header_span dot_token.span lt dot_token.span.start previous_end
                 then:
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch dot_token.span
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch dot_token.span
                 else:
                     match dot_token.kind:
                         TokenKind::Dot:
                             match v::get tokens add idx 1:
                                 Option::Some name_token:
                                     if:
-                                        or not selfhost_resolved_enum_surface_span_inside header_span name_token.span lt name_token.span.start dot_token.span.end
+                                        or not source_span_contains header_span name_token.span lt name_token.span.start dot_token.span.end
                                         then:
-                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch name_token.span
+                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch name_token.span
                                         else:
                                             match name_token.kind:
                                                 TokenKind::Ident:
                                                     match v::get tokens add idx 2:
                                                         Option::Some separator:
                                                             if:
-                                                                or not selfhost_resolved_enum_surface_span_inside header_span separator.span lt separator.span.start name_token.span.end
+                                                                or not source_span_contains header_span separator.span lt separator.span.start name_token.span.end
                                                                 then:
-                                                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch separator.span
+                                                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch separator.span
                                                                 else:
                                                                     match separator.kind:
                                                                         TokenKind::Comma:
@@ -772,29 +808,29 @@ fn selfhost_resolved_enum_surface_generic_arity_loop %fn &Vec SelfhostToken fn i
                                                                                     match colon.kind:
                                                                                         TokenKind::Colon:
                                                                                             if:
-                                                                                                and and selfhost_resolved_enum_surface_span_inside header_span colon.span ge colon.span.start separator.span.end eq colon.span.end header_span.end
+                                                                                                and and source_span_contains header_span colon.span ge colon.span.start separator.span.end eq colon.span.end header_span.end
                                                                                                 then:
                                                                                                     Result::Ok add count 1
                                                                                                 else:
-                                                                                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid colon.span
+                                                                                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid colon.span
                                                                                         _:
-                                                                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid colon.span
+                                                                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid colon.span
                                                                                 Option::None:
-                                                                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid separator.span
+                                                                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid separator.span
                                                                         TokenKind::Colon:
-                                                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericBoundsUnsupported separator.span
+                                                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericBoundsUnsupported separator.span
                                                                         _:
-                                                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid separator.span
+                                                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid separator.span
                                                         Option::None:
-                                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid name_token.span
+                                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid name_token.span
                                                 _:
-                                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid name_token.span
+                                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid name_token.span
                                 Option::None:
-                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid dot_token.span
+                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid dot_token.span
                         _:
-                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid dot_token.span
+                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid dot_token.span
         Option::None:
-            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid source_span_empty_unchecked 0 0
+            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid source_span_empty_unchecked 0 0
 
 //: selfhost_resolved_enum_surface_header_arity: parser enum header を照合して constructor arity を得る
 //: [契約/けいやく]: keyword/head/colon または generic 列が同一 header origin にある時だけ成功します。
@@ -809,9 +845,9 @@ fn selfhost_resolved_enum_surface_header_arity %fn &Vec SelfhostToken fn Selfhos
                     match v::get tokens add keyword_idx 1:
                         Option::Some head_token:
                             if:
-                                not selfhost_resolved_enum_surface_span_eq head_token.span head.span
+                                not eq head_token.span head.span
                                 then:
-                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch head.span
+                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch head.span
                                 else:
                                     match head_token.kind:
                                         TokenKind::Ident:
@@ -824,70 +860,21 @@ fn selfhost_resolved_enum_surface_header_arity %fn &Vec SelfhostToken fn Selfhos
                                                                 then:
                                                                     Result::Ok 0
                                                                 else:
-                                                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch after_head.span
+                                                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch after_head.span
                                                         TokenKind::LAngle:
                                                             selfhost_resolved_enum_surface_generic_arity_loop tokens n add keyword_idx 3 0 header.header_span after_head.span.end
                                                         _:
-                                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid after_head.span
+                                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid after_head.span
                                                 Option::None:
-                                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid head.span
+                                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid head.span
                                         _:
-                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid head_token.span
+                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid head_token.span
                         Option::None:
-                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid head.span
+                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid head.span
                 _:
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid keyword_token.span
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid keyword_token.span
         Option::None:
-            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid header.keyword_span
-
-//: selfhost_resolved_enum_surface_source_ranges_eq_loop: 同長 source range を byte 単位で比較する
-//: [契約/けいやく]: remaining が 0 以下なら成功し、byte 取得不能または不一致なら false です。
-//: [計算量/けいさんりょう]: remaining を n として O(n) です。
-fn selfhost_resolved_enum_surface_source_ranges_eq_loop %fn str fn i32 fn i32 fn i32 bool \source\left\right\remaining:
-    if:
-        le remaining 0
-        then:
-            true
-        else:
-            match string::byte_at source left:
-                Option::Some left_byte:
-                    match string::byte_at source right:
-                        Option::Some right_byte:
-                            and eq left_byte right_byte selfhost_resolved_enum_surface_source_ranges_eq_loop source add left 1 add right 1 sub remaining 1
-                        Option::None:
-                            false
-                Option::None:
-                    false
-
-//: selfhost_resolved_enum_surface_source_ranges_eq: 二つの span の source spelling を比較する
-//: [契約/けいやく]: 同一 file_id・同一 byte 長の span だけを比較し、source owner は借用します。
-//: [計算量/けいさんりょう]: span の byte 長を n として O(n) です。
-fn selfhost_resolved_enum_surface_source_ranges_eq %fn str fn SelfhostSourceSpan fn SelfhostSourceSpan bool \source\left\right:
-    if:
-        or not eq left.file_id right.file_id not eq sub left.end left.start sub right.end right.start
-        then:
-            false
-        else:
-            selfhost_resolved_enum_surface_source_ranges_eq_loop source left.start right.start sub left.end left.start
-
-//: selfhost_resolved_enum_surface_span_text_eq_loop: source slice と expected text を byte 単位で比較する
-//: [契約/けいやく]: remaining byte がすべて一致する時だけ true で、どちらかの範囲外は false です。
-//: [計算量/けいさんりょう]: remaining を n として O(n) です。
-fn selfhost_resolved_enum_surface_span_text_eq_loop %fn str fn i32 fn str fn i32 fn i32 bool \source\source_idx\expected\expected_idx\remaining:
-    if:
-        le remaining 0
-        then:
-            true
-        else:
-            match string::byte_at source source_idx:
-                Option::Some source_byte:
-                    match string::byte_at expected expected_idx:
-                        Option::Some expected_byte:
-                            and eq source_byte expected_byte selfhost_resolved_enum_surface_span_text_eq_loop source add source_idx 1 expected add expected_idx 1 sub remaining 1
-                        Option::None:
-                            false
-                Option::None:
-                    false
+            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid header.keyword_span
 
 //: selfhost_resolved_enum_session_variant_name_eq: session-owned source上のvariant名を比較する
 //:
@@ -900,15 +887,8 @@ pub fn selfhost_resolved_enum_session_variant_name_eq %fn &SelfhostResolvedEnumS
     let variants %&Vec SelfhostResolvedEnumVariantHeader field::get_ref session "variants"
     match v::get variants variant_idx:
         Option::Some variant:
-            let variant_value %SelfhostResolvedEnumVariantHeader variant
-            let name_span %SelfhostSourceSpan variant_value.name_span
-            if:
-                not eq sub name_span.end name_span.start string::len expected
-                then:
-                    false
-                else:
-                    let source %str *field::get_ref session "source"
-                    selfhost_resolved_enum_surface_span_text_eq_loop source name_span.start expected 0 string::len expected
+            let source %str *field::get_ref session "source"
+            string::range_eq source variant.name_span.start variant.name_span.end expected
         Option::None:
             false
 
@@ -924,7 +904,7 @@ fn selfhost_resolved_enum_surface_variant_duplicate_loop %fn str fn &Vec Selfhos
             match v::get variants idx:
                 Option::Some existing:
                     if:
-                        selfhost_resolved_enum_surface_source_ranges_eq source existing.name_span name_span
+                        source_span_text_eq source existing.name_span name_span
                         then:
                             true
                         else:
@@ -950,30 +930,30 @@ fn selfhost_resolved_enum_surface_range_span %fn SelfhostSyntaxRange SelfhostSou
 fn selfhost_resolved_enum_surface_variant_from_segment %fn str fn &Vec SelfhostToken fn &Vec SelfhostResolvedEnumVariantHeader fn SelfhostBodySegment Result SelfhostResolvedEnumVariantHeader SelfhostResolvedEnumSurfaceError \source\tokens\variants\segment:
     match segment.kind:
         SelfhostBodySegmentKind::BlockIntro:
-            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::VariantSegmentKindInvalid selfhost_resolved_enum_surface_range_span segment.head
+            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::VariantSegmentKindInvalid selfhost_resolved_enum_surface_range_span segment.head
         SelfhostBodySegmentKind::ExpressionLine:
             match segment.head:
                 SelfhostSyntaxRange::Empty:
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing source_span_empty_unchecked 0 0
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing source_span_empty_unchecked 0 0
                 SelfhostSyntaxRange::Range range:
                     if:
                         or le range.token_count 0 or lt range.first_token 0 gt range.first_token v::len tokens
                         then:
-                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing range.span
+                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing range.span
                         else:
                             match v::get tokens range.first_token:
                                 Option::Some name_token:
                                     match name_token.kind:
                                         TokenKind::Ident:
                                             if:
-                                                or or or not source_span_is_valid name_token.span lt name_token.span.start 0 gt name_token.span.end string::len source or not selfhost_resolved_enum_surface_utf8_boundary source name_token.span.start not selfhost_resolved_enum_surface_utf8_boundary source name_token.span.end
+                                                not source_span_is_valid source name_token.span
                                                 then:
-                                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::VariantSpanUnavailable name_token.span
+                                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::VariantSpanUnavailable name_token.span
                                                 else:
                                                     if:
                                                         selfhost_resolved_enum_surface_variant_duplicate_loop source variants name_token.span 0
                                                         then:
-                                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::DuplicateVariant name_token.span
+                                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::DuplicateVariant name_token.span
                                                         else:
                                                             if:
                                                                 eq range.token_count 1
@@ -988,13 +968,13 @@ fn selfhost_resolved_enum_surface_variant_from_segment %fn str fn &Vec SelfhostT
                                                                                 TokenKind::LAngle:
                                                                                     Result::Ok SelfhostResolvedEnumVariantHeader name_token.span some selfhost_parser_syntax_range_from_indices tokens v::len tokens add range.first_token 1 add range.first_token range.token_count
                                                                                 _:
-                                                                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::InvalidPayloadIntroducer payload_intro.span
+                                                                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::InvalidPayloadIntroducer payload_intro.span
                                                                         Option::None:
-                                                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::InvalidPayloadIntroducer range.span
+                                                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::InvalidPayloadIntroducer range.span
                                         _:
-                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::VariantNameTokenInvalid name_token.span
+                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::VariantNameTokenInvalid name_token.span
                                 Option::None:
-                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing range.span
+                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing range.span
 
 //: selfhost_resolved_enum_surface_variant_scan_loop: segment 列を宣言順 variant buffer へ蓄積する
 //: [契約/けいやく]: 成功時は全 record を持つ Vec、失敗時は作成中 Vec を解放して typed error を返します。
@@ -1015,13 +995,13 @@ fn selfhost_resolved_enum_surface_variant_scan_loop %impure fn str impure fn &Ve
                                     selfhost_resolved_enum_surface_variant_scan_loop source tokens segments add idx 1 next_variants
                                 Result::Err push_error:
                                     v::free v::vec_push_error_vec push_error
-                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory variant.name_span
+                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory variant.name_span
                         Result::Err e:
                             v::free variants
                             Result::Err e
                 Option::None:
                     v::free variants
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing source_span_empty_unchecked 0 0
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing source_span_empty_unchecked 0 0
 
 //: selfhost_resolved_enum_surface_scan_variants: declaration envelope を分割して ordered variant table を作る
 //: [契約/けいやく]: body segmenter の結果を全件検査し、一時 segment owner は成功・失敗の双方で解放します。
@@ -1038,9 +1018,9 @@ fn selfhost_resolved_enum_surface_scan_variants %impure fn str impure fn &Vec Se
                     result
                 Result::Err _e:
                     selfhost_body_segment_list_free segments
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory source_span_empty_unchecked 0 0
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory selfhost_resolved_enum_surface_range_span envelope
         Result::Err e:
-            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::BodySegmentation e.kind e.span
+            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::BodySegmentation e.kind e.span
 
 //: selfhost_resolved_enum_surface_append_local_loop: local variant 列を session-global 列へ順序通り追記する
 //: [契約/けいやく]: 成功時は追記後 global owner を返し、失敗時は global owner を解放します。
@@ -1059,11 +1039,13 @@ fn selfhost_resolved_enum_surface_append_local_loop %impure fn Vec SelfhostResol
                             selfhost_resolved_enum_surface_append_local_loop next_global local add idx 1
                         Result::Err push_error:
                             v::free v::vec_push_error_vec push_error
-                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory variant.name_span
+                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory variant.name_span
                 Option::None:
                     v::free global
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing source_span_empty_unchecked 0 0
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::VariantNameMissing source_span_empty_unchecked 0 0
 
+//: [列挙/れっきょ][型/がた]の[定義/ていぎ]に[型/かた]パラメータとバリアントの[範囲/はんい]を[記録/きろく]してセッションに[追加/ついか]する。
+//: [追加/ついか]に[失敗/しっぱい]した[場合/ばあい]は、トークン、コンストラクタ、[定義/ていぎ]、バリアントの[各/かく][配列/はいれつ]を[解放/かいほう]する。
 fn selfhost_resolved_enum_surface_finish_definition %impure fn str impure fn Vec SelfhostToken impure fn SelfhostTypeConstructorTable impure fn Vec SelfhostResolvedEnumDefinition impure fn Vec SelfhostResolvedEnumVariantHeader impure fn bool impure fn SelfhostNamedTypeId impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn Option i32 impure fn i32 impure fn i32 impure fn i32 Result SelfhostResolvedEnumSession SelfhostResolvedEnumSurfaceError \source\tokens\constructors\definitions\variants\attach_existing\nominal_id\declaration_span\name_span\parameter_first_token\parameter_count\variant_start\variant_count:
     let definition %SelfhostResolvedEnumDefinition SelfhostResolvedEnumDefinition SelfhostResolvedNominalDeclarationKind::Enum nominal_id declaration_span name_span parameter_first_token parameter_count variant_start variant_count
     match v::push definitions definition:
@@ -1074,7 +1056,7 @@ fn selfhost_resolved_enum_surface_finish_definition %impure fn str impure fn Vec
             v::free variants
             v::free tokens
             selfhost_type_constructor_table_free constructors
-            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory declaration_span
+            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory declaration_span
 
 //: selfhost_resolved_enum_surface_finish: 検査済み enum を同一 session identity space へ確定する
 //: [契約/けいやく]: 通常modeはchecked constructor addの結果だけからnominal IDを取得します。attach modeは既存constructorのkind/arityと宣言名span identityを検査し、そのnominal IDを再利用します。
@@ -1103,7 +1085,7 @@ fn selfhost_resolved_enum_surface_finish %impure fn SelfhostResolvedEnumSession 
                             v::free next_variants
                             v::free tokens
                             selfhost_type_constructor_table_free constructors
-                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::ExistingConstructorMissing name_span
+                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::ExistingConstructorMissing name_span
                         Option::Some constructor:
                             let expected_kind %SelfhostTypeConstructorKind if eq arity 0 SelfhostTypeConstructorKind::Type SelfhostTypeConstructorKind::TypeConstructor arity
                             if:
@@ -1113,16 +1095,16 @@ fn selfhost_resolved_enum_surface_finish %impure fn SelfhostResolvedEnumSession 
                                     v::free next_variants
                                     v::free tokens
                                     selfhost_type_constructor_table_free constructors
-                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::ExistingConstructorMismatch name_span
+                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::ExistingConstructorMismatch name_span
                                 else:
                                     if:
-                                        not selfhost_resolved_enum_surface_span_eq constructor.span name_span
+                                        not eq constructor.span name_span
                                         then:
                                             v::free definitions
                                             v::free next_variants
                                             v::free tokens
                                             selfhost_type_constructor_table_free constructors
-                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::ExistingConstructorOriginMismatch name_span
+                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::ExistingConstructorOriginMismatch name_span
                                         else:
                                             selfhost_resolved_enum_surface_finish_definition source tokens constructors definitions next_variants attach_existing constructor.nominal_id declaration_span name_span parameter_first_token arity variant_start variant_count
                 else:
@@ -1135,7 +1117,7 @@ fn selfhost_resolved_enum_surface_finish %impure fn SelfhostResolvedEnumSession 
                             v::free definitions
                             v::free next_variants
                             v::free tokens
-                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::ConstructorTable e.kind e.span
+                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::ConstructorTable e.kind e.span
         Result::Err e:
             v::free local_variants
             v::free definitions
@@ -1150,13 +1132,13 @@ fn selfhost_resolved_enum_surface_finish %impure fn SelfhostResolvedEnumSession 
 //: [error variant]: item/header/body origin と missing token を別の typed kind で返します。
 fn selfhost_resolved_enum_surface_validate_origin %fn &Vec SelfhostToken fn SelfhostModuleItem fn SelfhostModuleDeclarationHeader fn SelfhostModuleDeclarationHead fn SelfhostModuleDeclarationBody Result i32 SelfhostResolvedEnumSurfaceError \tokens\item\header\head\body:
     if:
-        not selfhost_resolved_enum_surface_span_eq item.span header.header_span
+        not eq item.span header.header_span
         then:
-            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::ItemHeaderOriginMismatch item.span
+            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::ItemHeaderOriginMismatch item.span
         else if:
-            or not selfhost_resolved_enum_surface_span_inside header.header_span header.keyword_span not selfhost_resolved_enum_surface_span_inside header.header_span head.span
+            or not source_span_contains header.header_span header.keyword_span not source_span_contains header.header_span head.span
             then:
-                Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch header.header_span
+                Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderOriginMismatch header.header_span
             else:
                 let n %i32 v::len tokens
                 match selfhost_resolved_enum_surface_find_span_token tokens n header.keyword_span 0:
@@ -1167,9 +1149,9 @@ fn selfhost_resolved_enum_surface_validate_origin %fn &Vec SelfhostToken fn Self
                             then:
                                 Result::Ok keyword_idx
                             else:
-                                Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::BodyOriginMismatch selfhost_resolved_enum_surface_range_span body.envelope
+                                Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::BodyOriginMismatch selfhost_resolved_enum_surface_range_span body.envelope
                     Option::None:
-                        Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid header.keyword_span
+                        Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid header.keyword_span
 
 //: selfhost_resolved_enum_surface_materialize_header_result: 検査済み parser EnumDecl を session へ一件反映する
 //: [契約/けいやく]: declaration kind/head/origin/arity/name boundary/variant surface を順に検査してから finish します。
@@ -1190,10 +1172,10 @@ fn selfhost_resolved_enum_surface_materialize_header_result %impure fn SelfhostR
                                         Result::Ok arity:
                                             let parameter_first_token %Option i32 if eq arity 0 none some add keyword_idx 3
                                             if:
-                                                or or or not source_span_is_valid head.span lt head.span.start 0 gt head.span.end string::len source or not selfhost_resolved_enum_surface_utf8_boundary source head.span.start not selfhost_resolved_enum_surface_utf8_boundary source head.span.end
+                                                not source_span_is_valid source head.span
                                                 then:
                                                     selfhost_resolved_enum_session_free session
-                                                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::DeclarationNameUnavailable head.span
+                                                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::DeclarationNameUnavailable head.span
                                                 else:
                                                     match string_slice::str_slice_result source head.span.start head.span.end:
                                                         Result::Ok name:
@@ -1205,13 +1187,13 @@ fn selfhost_resolved_enum_surface_materialize_header_result %impure fn SelfhostR
                                                                         Result::Err _e:
                                                                             v::free variants
                                                                             selfhost_resolved_enum_session_free session
-                                                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::BodyOriginMismatch body_span
+                                                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::BodyOriginMismatch body_span
                                                                 Result::Err e:
                                                                     selfhost_resolved_enum_session_free session
                                                                     Result::Err e
                                                         Result::Err _e:
                                                             selfhost_resolved_enum_session_free session
-                                                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory head.span
+                                                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory head.span
                                         Result::Err e:
                                             selfhost_resolved_enum_session_free session
                                             Result::Err e
@@ -1220,13 +1202,13 @@ fn selfhost_resolved_enum_surface_materialize_header_result %impure fn SelfhostR
                                     Result::Err e
                         SelfhostModuleDeclarationHeadKind::TypeLabel:
                             selfhost_resolved_enum_session_free session
-                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::DeclarationHeadKindInvalid head.span
+                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::DeclarationHeadKindInvalid head.span
                 Option::None:
                     selfhost_resolved_enum_session_free session
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::DeclarationHeadMissing header.header_span
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::DeclarationHeadMissing header.header_span
         _:
             selfhost_resolved_enum_session_free session
-            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::DeclarationKindMismatch header.header_span
+            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::DeclarationKindMismatch header.header_span
 
 //: selfhost_resolved_enum_session_append_result: parser item を内部 session scanへ反映する
 //:
@@ -1251,10 +1233,10 @@ fn selfhost_resolved_enum_session_append_result %impure fn SelfhostResolvedEnumS
                             selfhost_resolved_enum_surface_materialize_header_result session source tokens item header body
                         Option::None:
                             selfhost_resolved_enum_session_free session
-                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::DeclarationBodyMissing item.span
+                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::DeclarationBodyMissing item.span
                 Option::None:
                     selfhost_resolved_enum_session_free session
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::DeclarationHeaderMissing item.span
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::DeclarationHeaderMissing item.span
         _:
             Result::Ok session
 
@@ -1308,7 +1290,7 @@ fn selfhost_resolved_enum_module_collect_loop %impure fn SelfhostResolvedEnumSes
                             Result::Err e
                 Option::None:
                     selfhost_resolved_enum_session_free session
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::ModuleItemUnavailable source_span_empty_unchecked 0 0
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::ModuleItemUnavailable source_span_empty_unchecked 0 0
 
 //: selfhost_resolved_enum_session_attach_tokens: placeholder token buffer を実 parse token owner へ置換する
 //: [契約/けいやく]: 空の placeholder を解放し、他の session component を変更せず保持します。計算量は O(1) です。
@@ -1347,15 +1329,17 @@ fn selfhost_resolved_enum_module_session_materialize_mode_with_file_id_result %i
                         Result::Err _e:
                             selfhost_module_ast_free ast
                             v::free tokens
-                            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory source_span_empty_unchecked file_id 0
+                            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory source_span_empty_unchecked file_id 0
                 Result::Err _e:
                     v::free tokens
                     selfhost_type_constructor_table_free constructor_seed
-                    Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::ModuleParseFailed source_span_empty_unchecked file_id 0
+                    Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::ModuleParseFailed source_span_empty_unchecked file_id 0
         Result::Err e:
             selfhost_type_constructor_table_free constructor_seed
-            Result::Err selfhost_resolved_enum_surface_error_new SelfhostResolvedEnumSurfaceErrorKind::LexFailed e.span
+            Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::LexFailed e.span
 
+//: [指定/してい]したファイル ID でソースを[解析/かいせき]し、[列挙/れっきょ][型/がた]のコンストラクタと[定義/ていぎ]を[登録/とうろく]する。
+//: [宣言/せんげん]の[位置/いち]を VFS のファイルと[照合/しょうごう]する[場合/ばあい]に[用/もち]いる。
 pub fn selfhost_resolved_enum_module_session_materialize_with_file_id_result %impure fn SelfhostTypeConstructorTable impure fn str impure fn i32 Result SelfhostResolvedEnumSession SelfhostResolvedEnumSurfaceError \constructor_seed\source\file_id:
     selfhost_resolved_enum_module_session_materialize_mode_with_file_id_result constructor_seed source file_id false
 
@@ -1393,16 +1377,22 @@ pub fn selfhost_resolved_enum_session_definition_get %fn &SelfhostResolvedEnumSe
     let definitions %&Vec SelfhostResolvedEnumDefinition field::get_ref session "definitions"
     v::get definitions idx
 
+//: [宣言/せんげん]と[名前/なまえ]の[範囲/はんい]が[同/おな]じソースの UTF-8 [文字/もじ][境界/きょうかい]にあり、
+//: [空/から]でない[名前/なまえ]が[宣言/せんげん]の[範囲/はんい]に[含/ふく]まれることを O(1) で[確認/かくにん]する。
+fn valid_name_in_declaration %fn str fn SelfhostSourceSpan fn SelfhostSourceSpan bool \source\declaration\name:
+    let valid and (source_span_is_valid source declaration) (source_span_is_valid source name)
+    and valid and (lt name.start name.end) (source_span_contains declaration name)
+
 //: selfhost_resolved_enum_session_definition_name_eq: definition name spanと文字列をsession source上で比較する
 //: [契約/けいやく]: spanがdefinition declaration内の有効なUTF-8 rangeで、byte列が完全一致する場合だけtrueです。
 pub fn selfhost_resolved_enum_session_definition_name_eq %fn &SelfhostResolvedEnumSession fn SelfhostResolvedEnumDefinition fn str bool \session\definition\expected:
     let source %str *field::get_ref session "source"
     if:
-        or or or or or or or or or not source_span_is_valid definition.declaration_span gt definition.declaration_span.end string::len source not selfhost_resolved_enum_surface_utf8_boundary source definition.declaration_span.start not selfhost_resolved_enum_surface_utf8_boundary source definition.declaration_span.end not source_span_is_valid definition.name_span ge definition.name_span.start definition.name_span.end not selfhost_resolved_enum_surface_span_inside definition.declaration_span definition.name_span gt definition.name_span.end string::len source not selfhost_resolved_enum_surface_utf8_boundary source definition.name_span.start not selfhost_resolved_enum_surface_utf8_boundary source definition.name_span.end
+        not valid_name_in_declaration source definition.declaration_span definition.name_span
         then:
             false
         else:
-            and eq sub definition.name_span.end definition.name_span.start string::len expected selfhost_resolved_enum_surface_span_text_eq_loop source definition.name_span.start expected 0 string::len expected
+            string::range_eq source definition.name_span.start definition.name_span.end expected
 
 //: selfhost_resolved_enum_session_source: session が所有する parser source を借用する
 //: [契約/けいやく]: session lifetime を越えない参照を返し、owner は移動しません。計算量は O(1) です。
@@ -1468,8 +1458,8 @@ pub fn selfhost_resolved_enum_session_definition_parameter_name_span %fn &Selfho
                                                             Option::Some name_token:
                                                                 match name_token.kind:
                                                                     TokenKind::Ident:
-                                                                        let dot_inside %bool selfhost_resolved_enum_surface_span_inside definition.declaration_span dot_token.span
-                                                                        let name_inside %bool selfhost_resolved_enum_surface_span_inside definition.declaration_span name_token.span
+                                                                        let dot_inside %bool source_span_contains definition.declaration_span dot_token.span
+                                                                        let name_inside %bool source_span_contains definition.declaration_span name_token.span
                                                                         if and and dot_inside name_inside le dot_token.span.end name_token.span.start (some name_token.span) none
                                                                     _: none
                                                             Option::None: none
@@ -1528,139 +1518,156 @@ pub fn selfhost_resolved_enum_session_member_id %fn &SelfhostResolvedEnumSession
         Option::None:
             none
 
-//: selfhost_resolved_enum_member_lookup_error_new: 利用側span付きlookup errorを作る
-fn selfhost_resolved_enum_member_lookup_error_new %fn SelfhostResolvedEnumMemberLookupErrorKind fn SelfhostSourceSpan SelfhostResolvedEnumMemberLookupError \kind\span:
-    SelfhostResolvedEnumMemberLookupError kind span
+//: [定義/ていぎ]の[欠落/けつらく]、[重複/ちょうふく]、[解析/かいせき]セッション[内/ない]の[不整合/ふせいごう]を[区別/くべつ]する。
+pub enum SelfhostResolvedEnumDefinitionLookupErrorKind:
+    Missing
+    Duplicate
+    SessionInvariant
 
-//: selfhost_resolved_enum_member_query_eq_loop: 宣言sourceと利用sourceのbyte列を比較する
-//: [契約/けいやく]: callerが両rangeのUTF-8境界と同じbyte長を検査済みの場合だけ使います。source ownerを混ぜず、各indexを対応するsourceだけへ適用します。
-//: [計算量/けいさんりょう]: member byte長をnとしてO(n)です。
-fn selfhost_resolved_enum_member_query_eq_loop %fn str fn i32 fn str fn i32 fn i32 bool \declaration_source\declaration_idx\query_source\query_idx\remaining:
-    if:
-        le remaining 0
-        then:
-            true
-        else:
-            match string::byte_at declaration_source declaration_idx:
-                Option::Some declaration_byte:
-                    match string::byte_at query_source query_idx:
-                        Option::Some query_byte:
-                            and eq declaration_byte query_byte selfhost_resolved_enum_member_query_eq_loop declaration_source add declaration_idx 1 query_source add query_idx 1 sub remaining 1
-                        Option::None:
-                            false
-                Option::None:
-                    false
+impl Clone for SelfhostResolvedEnumDefinitionLookupErrorKind:
+    fn clone %fn &SelfhostResolvedEnumDefinitionLookupErrorKind SelfhostResolvedEnumDefinitionLookupErrorKind \self: *self
 
-//: selfhost_resolved_enum_member_definition_find_loop: nominal ownerのdefinition indexを探す
-//: [契約/けいやく]: sessionのdense definitionだけを走査し、source spellingからnominal identityを推測しません。
-fn selfhost_resolved_enum_member_definition_find_loop %fn &SelfhostResolvedEnumSession fn SelfhostNamedTypeId fn i32 Option i32 \session\nominal_id\idx:
+impl Copy for SelfhostResolvedEnumDefinitionLookupErrorKind:
+    fn copy_mark %fn SelfhostResolvedEnumDefinitionLookupErrorKind SelfhostResolvedEnumDefinitionLookupErrorKind \self: self
+
+//: [公開/こうかい]された[宣言/せんげん]を[特定/とくてい]するための[元/もと]の[名前/なまえ]と、そのソース[範囲/はんい]を[保持/ほじ]する。
+struct DeclarationName:
+    span %SelfhostSourceSpan
+    spelling %str
+
+impl Clone for DeclarationName:
+    fn clone %fn &DeclarationName DeclarationName \self: *self
+
+impl Copy for DeclarationName:
+    fn copy_mark %fn DeclarationName DeclarationName \self: self
+
+//: [同一/どういつ]セッションで[発行/はっこう]した[名目/めいもく][型/がた]の ID を O(1) で[比較/ひかく]する。
+fn matches_definition %fn &SelfhostResolvedEnumSession fn SelfhostResolvedEnumDefinition fn SelfhostNamedTypeId bool \_\definition\nominal_id:
+    eq definition.nominal_id nominal_id
+
+//: [名前/なまえ]の[位置/いち]と、セッションのソースに[記録/きろく]された[綴/つづ]りを[照合/しょうごう]する。
+fn matches_definition %fn &SelfhostResolvedEnumSession fn SelfhostResolvedEnumDefinition fn DeclarationName bool \session\definition\name:
     if:
-        ge idx selfhost_resolved_enum_session_definition_len session
-        then:
-            none
-        else:
+        eq definition.name_span name.span
+        then: selfhost_resolved_enum_session_definition_name_eq session definition name.spelling
+        else: false
+
+//: [定義/ていぎ]の[配列/はいれつ]を 1 [回/かい][走査/そうさ]し、[一意/いちい]に[一致/いっち]した[要素/ようそ]の[添字/そえじ]を[返/かえ]す。
+//: 2 [件目/けんめ]が[一致/いっち]した[時点/じてん]で[重複/ちょうふく]を[報告/ほうこく]する。[補助/ほじょ][領域/りょういき]は O(1) である。
+fn definition_index <.K: Copy> %fn &SelfhostResolvedEnumSession fn .K fn fn &SelfhostResolvedEnumSession fn SelfhostResolvedEnumDefinition fn .K bool Result i32 SelfhostResolvedEnumDefinitionLookupErrorKind \session\key\accept:
+    let n selfhost_resolved_enum_session_definition_len session
+    let mut idx 0
+    let mut found %Option i32 none
+    let mut issue %Option SelfhostResolvedEnumDefinitionLookupErrorKind none
+    while and (is_none issue) lt idx n:
+        do:
             match selfhost_resolved_enum_session_definition_get session idx:
-                Option::Some definition:
-                    if selfhost_named_type_id_eq definition.nominal_id nominal_id some idx selfhost_resolved_enum_member_definition_find_loop session nominal_id add idx 1
                 Option::None:
-                    none
-
-//: selfhost_resolved_enum_member_definition_count_loop: nominal ownerのdefinition重複を数える
-//: [契約/けいやく]: producer sessionではexactly 1です。0件や複数件をsemantic lookupへ通しません。
-fn selfhost_resolved_enum_member_definition_count_loop %fn &SelfhostResolvedEnumSession fn SelfhostNamedTypeId fn i32 fn i32 i32 \session\nominal_id\idx\count:
-    if:
-        ge idx selfhost_resolved_enum_session_definition_len session
-        then:
-            count
-        else:
-            match selfhost_resolved_enum_session_definition_get session idx:
+                    set issue some SelfhostResolvedEnumDefinitionLookupErrorKind::SessionInvariant
                 Option::Some definition:
-                    selfhost_resolved_enum_member_definition_count_loop session nominal_id add idx 1 if selfhost_named_type_id_eq definition.nominal_id nominal_id add count 1 count
-                Option::None:
-                    count
+                    if:
+                        accept session definition key
+                        then:
+                            if:
+                                is_some found
+                                then: set issue some SelfhostResolvedEnumDefinitionLookupErrorKind::Duplicate
+                                else: set found some idx
+                        else: unit
+            set idx add idx 1
+    match issue:
+        Option::Some e: Result::Err e
+        Option::None:
+            match found:
+                Option::None: Result::Err SelfhostResolvedEnumDefinitionLookupErrorKind::Missing
+                Option::Some index: Result::Ok index
 
-//: selfhost_resolved_enum_member_query_lookup_loop: 限定済みdefinition内で利用側member spellingを探す
-//: [契約/けいやく]: declaration spanはsession source、query spanはquery sourceにだけ適用します。一致時もIDはsame-session producerから発行します。
-fn selfhost_resolved_enum_member_query_lookup_loop %fn &SelfhostResolvedEnumSession fn i32 fn SelfhostResolvedEnumDefinition fn &SelfhostSourceText fn SelfhostSourceSpan fn i32 Result SelfhostResolvedEnumMemberId SelfhostResolvedEnumMemberLookupError \session\definition_idx\definition\query_text\query_span\ordinal:
-    if:
-        ge ordinal definition.variant_count
-        then:
-            Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::MemberUnknown query_span
-        else if:
-            or lt ordinal 0 gt definition.variant_start sub 2147483647 ordinal
-            then:
-                Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
-            else:
-                match selfhost_resolved_enum_session_variant_get session add definition.variant_start ordinal:
-                    Option::Some variant:
-                        let variant_name_span %SelfhostSourceSpan variant.name_span
-                        let query_source %str *field::get_ref query_text "source"
-                        let query_len %i32 sub query_span.end query_span.start
-                        let declaration_len %i32 sub variant_name_span.end variant_name_span.start
-                        let declaration_source %str *field::get_ref session "source"
-                        if:
-                            or or or or or or or or or not source_span_is_valid definition.declaration_span gt definition.declaration_span.end string::len declaration_source not selfhost_resolved_enum_surface_utf8_boundary declaration_source definition.declaration_span.start not selfhost_resolved_enum_surface_utf8_boundary declaration_source definition.declaration_span.end not source_span_is_valid variant_name_span not selfhost_resolved_enum_surface_span_inside definition.declaration_span variant_name_span ge variant_name_span.start variant_name_span.end gt variant_name_span.end string::len declaration_source not selfhost_resolved_enum_surface_utf8_boundary declaration_source variant_name_span.start not selfhost_resolved_enum_surface_utf8_boundary declaration_source variant_name_span.end
+//: [名目/めいもく][型/がた]の ID に[対応/たいおう]する[定義/ていぎ]を[検索/けんさく]する。
+//: ID は[引数/ひきすう]のセッションで[発行/はっこう]したものを[指定/してい]する。[定義/ていぎ][数/すう]を n とすると[時間/じかん] O(n) である。
+pub fn selfhost_resolved_enum_session_definition_index_result %fn &SelfhostResolvedEnumSession fn SelfhostNamedTypeId Result i32 SelfhostResolvedEnumDefinitionLookupErrorKind \session\nominal_id:
+    definition_index session nominal_id @matches_definition
+
+//: [宣言/せんげん][元/もと]の[名前/なまえ]の[範囲/はんい]と[綴/つづ]りから[定義/ていぎ]を[検索/けんさく]する。
+//: [再公開/さいこうかい]された[別名/べつめい]を[参照/さんしょう]する[場合/ばあい]も、[元/もと]の[宣言/せんげん]の[位置/いち]を[指定/してい]する。
+//: [定義/ていぎ][数/すう]を n、[名前/なまえ]のバイト[数/すう]を m とすると、[最悪/さいあく][時間/じかん] O(nm) である。
+pub fn selfhost_resolved_enum_session_definition_index_result %fn &SelfhostResolvedEnumSession fn SelfhostSourceSpan fn str Result i32 SelfhostResolvedEnumDefinitionLookupErrorKind \session\span\name:
+    definition_index session (DeclarationName span name) @matches_definition
+
+//: [指定/してい]された[列挙/れっきょ][型/がた]に[属/ぞく]するバリアントの[名前/なまえ]と、[参照/さんしょう][側/がわ]の[文字列/もじれつ]を[比較/ひかく]する。
+//: [宣言/せんげん][側/がわ]と[参照/さんしょう][側/がわ]の[範囲/はんい]は、それぞれのソースに[対/たい]して[検査/けんさ]する。
+fn lookup_member %fn &SelfhostResolvedEnumSession fn i32 fn SelfhostResolvedEnumDefinition fn str fn SelfhostSourceSpan Result SelfhostResolvedEnumMemberId SelfhostResolvedEnumMemberLookupError \session\definition_idx\definition\query_source\query_span:
+    let source %str *field::get_ref session "source"
+    let mut ordinal 0
+    let mut found %Option SelfhostResolvedEnumMemberId none
+    let mut valid true
+    while and valid and (is_none found) lt ordinal definition.variant_count:
+        do:
+            match selfhost_resolved_enum_session_variant_get session (add definition.variant_start ordinal):
+                Option::None:
+                    set valid false
+                Option::Some variant:
+                    if:
+                        not valid_name_in_declaration source definition.declaration_span variant.name_span
+                        then:
+                            set valid false
+                        else if:
+                            source_span_text_eq source variant.name_span query_source query_span
                             then:
-                                Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
-                            else if:
-                                and eq query_len declaration_len selfhost_resolved_enum_member_query_eq_loop declaration_source variant_name_span.start query_source query_span.start query_len
-                                then:
-                                    match selfhost_resolved_enum_session_member_id session definition_idx ordinal:
-                                        Option::Some member_id:
-                                            Result::Ok member_id
-                                        Option::None:
-                                            Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
-                                else:
-                                    selfhost_resolved_enum_member_query_lookup_loop session definition_idx definition query_text query_span add ordinal 1
-                    Option::None:
-                        Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
-
-//: selfhost_resolved_enum_session_member_lookup_result: 解決済みnominal owner内の利用側spellingをmember identityへ正規化する
-//:
-//: [目的/もくてき]: checkerがqualified / alias pathをnominal IDへ解決した後、member tail spellingを一度だけdeclaration member identityへ変換します。
-//: [契約/けいやく]: `nominal_id`はscrutinee ownerと照合済みのsame-session table-local keyでなければなりません。raw qualifierやalias文字列をこの関数内でidentityへ変換しません。
-//: [計算量/けいさんりょう]: definition数をd、対象variant数をv、member byte長をnとしてO(d+vn)です。
-//: [authority boundary]: resolved nominal owner、session-owned declaration source/span、明示的な利用側source/spanの組だけをauthorityにします。
-//: [owner boundary]: sessionと`SelfhostSourceText`をborrowし、成功時はCopy member IDだけを返します。
-//: [source boundary]: query spanのfile_idはquery text ownerと一致させます。declaration sourceとquery sourceのfile_id一致は要求せず、各spanは対応するsource ownerにだけ適用します。
-pub fn selfhost_resolved_enum_session_member_lookup_result %fn &SelfhostResolvedEnumSession fn SelfhostNamedTypeId fn &SelfhostSourceText fn SelfhostSourceSpan Result SelfhostResolvedEnumMemberId SelfhostResolvedEnumMemberLookupError \session\nominal_id\query_text\query_span:
-    let query_file_id %i32 *field::get_ref query_text "file_id"
-    let query_source %str *field::get_ref query_text "source"
+                                set found selfhost_resolved_enum_session_member_id session definition_idx ordinal
+                                set valid is_some found
+                            else: unit
+            set ordinal add ordinal 1
     if:
-        or or or or or not source_span_is_valid query_span not eq query_span.file_id query_file_id ge query_span.start query_span.end gt query_span.end string::len query_source not selfhost_resolved_enum_surface_utf8_boundary query_source query_span.start not selfhost_resolved_enum_surface_utf8_boundary query_source query_span.end
-        then:
-            Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid query_span
+        not valid
+        then: Result::Err SelfhostResolvedEnumMemberLookupError SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
         else:
-            let definition_count %i32 selfhost_resolved_enum_member_definition_count_loop session nominal_id 0 0
-            if:
-                eq definition_count 0
-                then:
-                    Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::DefinitionMissing query_span
-                else if:
-                    not eq definition_count 1
-                    then:
-                        Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
-                    else:
-                        match selfhost_resolved_enum_member_definition_find_loop session nominal_id 0:
-                            Option::Some definition_idx:
-                                match selfhost_resolved_enum_session_definition_get session definition_idx:
-                                    Option::Some definition:
-                                        let enum_kind_ok %bool match definition.kind:
-                                            SelfhostResolvedNominalDeclarationKind::Enum: true
-                                            _: false
-                                        let constructor_member %bool match selfhost_resolved_enum_session_constructor_kind session definition_idx:
-                                            Option::Some _kind: true
-                                            Option::None: false
-                                        if:
-                                            or or or not enum_kind_ok not constructor_member lt definition.variant_start 0 lt definition.variant_count 0
-                                            then:
-                                                Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
-                                            else:
-                                                selfhost_resolved_enum_member_query_lookup_loop session definition_idx definition query_text query_span 0
-                                    Option::None:
-                                        Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
-                            Option::None:
-                                Result::Err selfhost_resolved_enum_member_lookup_error_new SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
+            match found:
+                Option::None: Result::Err SelfhostResolvedEnumMemberLookupError SelfhostResolvedEnumMemberLookupErrorKind::MemberUnknown query_span
+                Option::Some member: Result::Ok member
+
+//: [名前/なまえ][解決/かいけつ][済/ず]みの[列挙/れっきょ][型/がた]に[対/たい]し、[利用/りよう][側/がわ]の[名前/なまえ]をバリアントの ID に[変換/へんかん]する。
+//: [型/かた]の ID、[宣言/せんげん]、[型/かた]コンストラクタを[同/おな]じセッションで[照合/しょうごう]する。
+//: [参照/さんしょう][側/がわ]の[範囲/はんい]は `query_file` のファイル ID と UTF-8 の[文字/もじ][境界/きょうかい]に[従/したが]う。
+//: [定義/ていぎ][数/すう]を d、バリアント[数/すう]を v、[名前/なまえ]のバイト[数/すう]を m とすると[時間/じかん] O(d + vm)、[補助/ほじょ][領域/りょういき] O(1) である。
+pub fn selfhost_resolved_enum_session_member_lookup_result %fn &SelfhostResolvedEnumSession fn SelfhostNamedTypeId fn &SelfhostVirtualFile fn SelfhostSourceSpan Result SelfhostResolvedEnumMemberId SelfhostResolvedEnumMemberLookupError \session\nominal_id\query_file\query_span:
+    let query_file_id %i32 *field::get_ref query_file "file_id"
+    let query_source %str *field::get_ref query_file "source"
+    let invalid SelfhostResolvedEnumMemberLookupError SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
+    if:
+        or (ge query_span.start query_span.end) (not source_span_is_valid query_source query_file_id query_span)
+        then:
+            Result::Err SelfhostResolvedEnumMemberLookupError SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid query_span
+        else:
+            match selfhost_resolved_enum_session_definition_index_result session nominal_id:
+                Result::Err e:
+                    match e:
+                        SelfhostResolvedEnumDefinitionLookupErrorKind::Missing:
+                            Result::Err SelfhostResolvedEnumMemberLookupError SelfhostResolvedEnumMemberLookupErrorKind::DefinitionMissing query_span
+                        SelfhostResolvedEnumDefinitionLookupErrorKind::Duplicate: Result::Err invalid
+                        SelfhostResolvedEnumDefinitionLookupErrorKind::SessionInvariant: Result::Err invalid
+                Result::Ok definition_idx:
+                    match selfhost_resolved_enum_session_definition_get session definition_idx:
+                        Option::None: Result::Err invalid
+                        Option::Some definition:
+                            let enum_kind_ok match definition.kind:
+                                SelfhostResolvedNominalDeclarationKind::Enum: true
+                                _: false
+                            let constructor_member is_some selfhost_resolved_enum_session_constructor_kind session definition_idx
+                            let variant_count selfhost_resolved_enum_session_variant_len session
+                            if:
+                                or (not enum_kind_ok) (not constructor_member)
+                                then: Result::Err invalid
+                                else if:
+                                    or (lt definition.variant_start 0) (lt definition.variant_count 0)
+                                    then: Result::Err invalid
+                                    else if:
+                                        gt definition.variant_start (sub variant_count definition.variant_count)
+                                        then: Result::Err invalid
+                                        else: lookup_member session definition_idx definition query_source query_span
+
+//: 行索引を持つソースを借用してバリアントを検索する。ファイルの本文と ID はそのまま使用し、行索引を再構築しない。
+pub fn selfhost_resolved_enum_session_member_lookup_result %fn &SelfhostResolvedEnumSession fn SelfhostNamedTypeId fn &SelfhostSourceText fn SelfhostSourceSpan Result SelfhostResolvedEnumMemberId SelfhostResolvedEnumMemberLookupError \session\nominal_id\query_text\query_span:
+    let file virtual_file query_text
+    selfhost_resolved_enum_session_member_lookup_result session nominal_id &file query_span
 
 //: selfhost_resolved_enum_session_constructor_kind: definitionのsame-session constructor kindを読む
 //:

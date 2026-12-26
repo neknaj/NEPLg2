@@ -142,13 +142,13 @@ assert.doesNotMatch(
 
 assert.match(
     importSpecSrc,
-    /fn\s+selfhost_import_spec_path\s+%fn\s+str\s+fn\s+SelfhostImportSpec\s+str\b[\s\S]*string_slice::str_slice\s+lexeme\s+spec\.path_start\s+spec\.path_end/,
+    /fn\s+selfhost_import_spec_path\s+%fn\s+str\s+fn\s+SelfhostImportSpec\s+Result str SelfhostDiagnostic\b[\s\S]*selfhost_import_text\s+lexeme\s+spec\.path_start\s+spec\.path_end/,
     'import spec path extraction must slice from the source lexeme at the owner boundary',
 );
 
 assert.match(
     importSpecSrc,
-    /fn\s+selfhost_import_spec_alias\s+%fn\s+str\s+fn\s+SelfhostImportSpec\s+str\b[\s\S]*string_slice::str_slice\s+lexeme\s+spec\.alias_start\s+spec\.alias_end/,
+    /fn\s+selfhost_import_spec_alias\s+%fn\s+str\s+fn\s+SelfhostImportSpec\s+Result str SelfhostDiagnostic\b[\s\S]*selfhost_import_text\s+lexeme\s+spec\.alias_start\s+spec\.alias_end/,
     'import spec alias extraction must slice from the source lexeme at the owner boundary',
 );
 
@@ -178,7 +178,7 @@ assert.doesNotMatch(
 
 assert.match(
     stdlibMapSrc,
-    /fn\s+selfhost_module_path_resolve_import_spec\s+%impure\s+fn\s+&SelfhostModulePathMap\s+impure\s+fn\s+str\s+impure\s+fn\s+str\s+impure\s+fn\s+SelfhostImportSpec\b/,
+    /fn\s+selfhost_module_path_resolve_import\s+%impure\s+fn\s+&SelfhostModulePathMap\s+impure\s+fn\s+str\s+impure\s+fn\s+str\s+impure\s+fn\s+SelfhostImportSpec\b/,
     'stdlib path map import-spec resolver must receive the source lexeme for range-only specs',
 );
 

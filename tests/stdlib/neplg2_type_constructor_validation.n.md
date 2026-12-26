@@ -253,6 +253,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/option" as *
 #import "core/result" as *
@@ -334,20 +335,20 @@ fn build_result_i32_str_unit_list %impure fn void Result SelfhostTypePrefixList 
 fn reduce_list_with_constructors %impure fn str impure fn SelfhostTypePrefixList impure fn &SelfhostTypeConstructorTable Result SelfhostResolvedTypeTreeRoot str \source\list\constructors:
     match selfhost_type_prefix_list_reduce_with_constructors source constructors &list:
         Result::Ok root:
-            selfhost_type_prefix_list_free list
+            free list
             Result::Ok root
         Result::Err _e:
-            selfhost_type_prefix_list_free list
+            free list
             Result::Err "reduce failed"
 
 fn reduce_list_error_kind_with_constructors %impure fn str impure fn SelfhostTypePrefixList impure fn &SelfhostTypeConstructorTable Result SelfhostTypeReduceErrorKind str \source\list\constructors:
     match selfhost_type_prefix_list_reduce_with_constructors source constructors &list:
         Result::Ok root:
             selfhost_resolved_type_tree_root_free root
-            selfhost_type_prefix_list_free list
+            free list
             Result::Err "reduction unexpectedly succeeded"
         Result::Err e:
-            selfhost_type_prefix_list_free list
+            free list
             Result::Ok e.kind
 
 fn check_node_kind %fn &SelfhostResolvedTypeTree fn SelfhostResolvedTypeNodeId fn SelfhostResolvedTypeNodeKind Result unit str \tree\node_id\expected:
@@ -360,7 +361,7 @@ fn check_node_kind %fn &SelfhostResolvedTypeTree fn SelfhostResolvedTypeNodeId f
 fn check_named_id_option %fn Option SelfhostNamedTypeId fn SelfhostNamedTypeId Result unit str \actual\expected:
     match actual:
         Option::Some nominal_id:
-            if selfhost_named_type_id_eq nominal_id expected Result::Ok unit Result::Err "named id mismatch"
+            if eq nominal_id expected Result::Ok unit Result::Err "named id mismatch"
         Option::None:
             Result::Err "named id missing"
 
@@ -445,4 +446,52 @@ fn main %impure fn void i32 \void:
             let checks1 checks_push checks0 Result::Err "constructor table allocation failed"
             let shown checks_print_report checks1
             checks_exit_code shown
+```
+
+## 型注釈の末尾を指す診断
+
+末尾で次の型を要求した場合、名前を解決する前後で同じファイルとバイト位置を報告する。先頭の `字` は UTF-8 で 3 バイトを占める。
+
+neplg2:test
+exit_code: 0
+```neplg2
+#target core
+#entry main
+#no_prelude
+#import "alloc/collections/vec" as v
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/test" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/type_resolver" as *
+
+fn main %impure fn void i32 \void:
+    let source "字 i32"
+    let span source_span_new_unchecked 7 4 7
+    let item selfhost_type_prefix_item_new SelfhostTypePrefixItemKind::NamedType 0 span
+    let values %Vec SelfhostTypePrefixItem unwrap_ok v::new
+    let list selfhost_type_prefix_list_new unwrap_ok v::push values item
+    let plan unwrap_ok selfhost_type_reduce_plan_from_prefix_list &source &list
+    let constructors unwrap_ok selfhost_type_constructor_table_new
+    let bound unwrap_ok selfhost_type_bound_plan_from_reduce_plan_with_constructors &source &constructors &plan
+    let expected source_span_empty_unchecked 7 7
+    assert eq 1 len &list
+    assert eq 1 len &plan
+    assert eq 1 len &bound
+    assert eq expected end_span &list
+    assert eq expected end_span &plan
+    assert eq expected end_span &bound
+    let simple_error unwrap_err selfhost_type_prefix_list_validate_at &plan 1
+    let bound_error unwrap_err selfhost_type_prefix_list_validate_at_bound &bound 1
+    free bound
+    selfhost_type_constructor_table_free constructors
+    free plan
+    free list
+    assert selfhost_type_reduce_error_kind_eq simple_error.kind SelfhostTypeReduceErrorKind::UnexpectedEnd
+    assert selfhost_type_reduce_error_kind_eq bound_error.kind SelfhostTypeReduceErrorKind::UnexpectedEnd
+    assert eq expected simple_error.span
+    assert eq expected bound_error.span
+    0
 ```

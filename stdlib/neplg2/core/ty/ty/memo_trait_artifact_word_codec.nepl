@@ -52,6 +52,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/cast" as *
 #import "core/field" as field
@@ -226,76 +227,6 @@ pub fn selfhost_memo_trait_artifact_word_codec_push_word_std_result %impure fn V
         Result::Err e:
             Result::Err selfhost_memo_trait_artifact_word_codec_write_error_to_std e
 
-//: selfhost_memo_trait_artifact_word_codec_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_artifact_word_codec_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    match a:
-        StdErrorKind::Failure:
-            match b:
-                StdErrorKind::Failure:
-                    true
-                _:
-                    false
-        StdErrorKind::OutOfMemory:
-            match b:
-                StdErrorKind::OutOfMemory:
-                    true
-                _:
-                    false
-        StdErrorKind::EmptyCollection:
-            match b:
-                StdErrorKind::EmptyCollection:
-                    true
-                _:
-                    false
-        StdErrorKind::IndexOutOfBounds:
-            match b:
-                StdErrorKind::IndexOutOfBounds:
-                    true
-                _:
-                    false
-        StdErrorKind::KeyNotFound:
-            match b:
-                StdErrorKind::KeyNotFound:
-                    true
-                _:
-                    false
-        StdErrorKind::CapacityExceeded:
-            match b:
-                StdErrorKind::CapacityExceeded:
-                    true
-                _:
-                    false
-        StdErrorKind::InvalidOperation:
-            match b:
-                StdErrorKind::InvalidOperation:
-                    true
-                _:
-                    false
-        StdErrorKind::InvalidUtf8:
-            match b:
-                StdErrorKind::InvalidUtf8:
-                    true
-                _:
-                    false
-        StdErrorKind::ParseError:
-            match b:
-                StdErrorKind::ParseError:
-                    true
-                _:
-                    false
-        StdErrorKind::IoError:
-            match b:
-                StdErrorKind::IoError:
-                    true
-                _:
-                    false
-        StdErrorKind::Other:
-            match b:
-                StdErrorKind::Other:
-                    true
-                _:
-                    false
-
 //: selfhost_memo_trait_artifact_word_codec_read_error_kind_eq: read error が同じ分類か[返/かえ]す
 pub fn selfhost_memo_trait_artifact_word_codec_read_error_kind_eq %fn SelfhostMemoTraitArtifactWordReadErrorKind fn SelfhostMemoTraitArtifactWordReadErrorKind bool \a\b:
     match a:
@@ -338,7 +269,7 @@ pub fn selfhost_memo_trait_artifact_word_codec_write_error_kind_eq %fn SelfhostM
                 SelfhostMemoTraitArtifactWordWriteErrorKind::NegativeWordUnsupported:
                     false
                 SelfhostMemoTraitArtifactWordWriteErrorKind::PushFailed b_error:
-                    selfhost_memo_trait_artifact_word_codec_std_error_kind_eq a_error b_error
+                    eq a_error b_error
 
 //: selfhost_memo_trait_artifact_word_codec_push_word_unit_owned: stage0 用に word append 結果を unit へ[畳/たた]む
 fn selfhost_memo_trait_artifact_word_codec_push_word_unit_owned %impure fn Vec u8 impure fn i32 Result unit SelfhostMemoTraitArtifactWordWriteErrorKind \bytes\word:

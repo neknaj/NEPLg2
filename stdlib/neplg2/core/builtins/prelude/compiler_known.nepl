@@ -36,7 +36,7 @@
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let checks0 checks_new
-//:     let def_id %SelfhostDefId selfhost_def_id_new 42
+//:     let def_id %SelfhostDefId SelfhostDefId 42
 //:     let identity %SelfhostCompilerKnownPrimitiveIdentity selfhost_compiler_known_memo_call_identity_new def_id
 //:     let checks1 checks_push checks0 check selfhost_compiler_known_primitive_kind_eq identity.kind SelfhostCompilerKnownPrimitiveKind::MemoCall
 //:     let checks2 checks_push checks1 assert_str_eq "module path" "stdlib/core/memo.nepl" identity.module_path
@@ -46,6 +46,7 @@
 //:     checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -185,5 +186,5 @@ pub fn selfhost_compiler_known_primitive_kind_at %fn i32 Option SelfhostCompiler
 //: - enum 比較と integer index 比較だけなので O(1) です。
 pub fn selfhost_compiler_known_primitive_identity_matches_def_id %fn &SelfhostCompilerKnownPrimitiveIdentity fn SelfhostCompilerKnownPrimitiveKind fn SelfhostDefId bool \identity\kind\def_id:
     let kind_ok %bool selfhost_compiler_known_primitive_kind_eq *field::get_ref identity "kind" kind
-    let def_id_ok %bool selfhost_def_id_eq *field::get_ref identity "def_id" def_id
+    let def_id_ok %bool eq *field::get_ref identity "def_id" def_id
     and kind_ok def_id_ok

@@ -203,11 +203,11 @@ assertOrdered(
     [
         "PublicSurfaceHashMissing:",
         "EvidenceTableAllocFailed a_alloc:",
-        "selfhost_memo_trait_public_impl_operation_evidence_connector_std_error_kind_eq a_alloc b_alloc",
+        "eq a_alloc b_alloc",
         "OperationImplRejected a_impl:",
         "selfhost_memo_trait_operation_impl_table_error_kind_eq a_impl b_impl",
         "EvidenceTablePushRejected a_push:",
-        "selfhost_memo_trait_operation_evidence_error_kind_eq a_push b_push",
+        "eq a_push b_push",
         "OperationSolverRejected a_solver:",
         "selfhost_memo_trait_operation_solver_error_kind_eq a_solver b_solver",
     ],

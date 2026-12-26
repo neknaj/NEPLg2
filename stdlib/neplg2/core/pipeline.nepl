@@ -24,6 +24,7 @@
 //:| #import "core/result" as *
 //:| #import "neplg2/core/pipeline" as *
 //:| #import "neplg2/core/module/loader" as *
+//:| #import "core/traits/eq" as *
 //:| #import "neplg2/core/options" as *
 //:| #import "neplg2/core/syntax/ast/module_ast" as *
 //: fn main %impure fn void i32 \void:
@@ -32,17 +33,17 @@
 //:             match selfhost_vfs_add vfs0 "main.nepl" "fn main %fn void i32 \\void:\n    0\n":
 //:                 Result::Ok vfs1:
 //:                     let options0 %SelfhostCompileOptions selfhost_compile_options_default
-//:                     let options1 %SelfhostCompileOptions selfhost_compile_options_with_target options0 SelfhostCompileTarget::Wasi
+//:                     let options1 %SelfhostCompileOptions with_option options0 SelfhostCompileTarget::Wasi
 //:                     let request %SelfhostCompileRequest selfhost_compile_request_new "main.nepl" options1
 //:                     match selfhost_pipeline_load_root &vfs1 request:
 //:                         Result::Ok loaded:
 //:                             let ast_ref %&SelfhostModuleAst selfhost_pipeline_loaded_root_ast &loaded
 //:                             let n %i32 selfhost_module_ast_len ast_ref
 //:                             let got_options %SelfhostCompileOptions selfhost_pipeline_loaded_root_options &loaded
-//:                             let target %SelfhostCompileTarget selfhost_compile_resolve_target got_options none
+//:                             let target %SelfhostCompileTarget resolve_option got_options none
 //:                             selfhost_pipeline_loaded_root_free loaded
 //:                             selfhost_vfs_free vfs1
-//:                             if and eq n 1 selfhost_compile_target_is_wasi target 0 1
+//:                             if and eq n 1 eq target SelfhostCompileTarget::Wasi selfhost_pipeline_stage0 1
 //:                         Result::Err _diag:
 //:                             selfhost_vfs_free vfs1
 //:                             1
@@ -63,6 +64,7 @@
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "core/field" as *
 #import "core/math" as *
+#import "core/traits/eq" as *
 
 //: SelfhostCompileRequest: core pipeline へ渡す compile request
 //:
@@ -151,5 +153,10 @@ pub fn selfhost_pipeline_check_loaded_root %fn &SelfhostPipelineLoadedRoot Resul
 pub fn selfhost_pipeline_loaded_root_free %impure fn SelfhostPipelineLoadedRoot unit \loaded:
     selfhost_loaded_module_free field::get loaded "module"
 
+//: コンパイル要求からルートのパスと設定を[取得/しゅとく]し、パスおよび既定のコンパイル先が保持されていれば 0 を[返/かえ]す。ファイルの読み込みは行わない。
 pub fn selfhost_pipeline_stage0 %fn void i32 \void:
-    selfhost_options_stage0
+    let request selfhost_compile_request_default "main.nepl"
+    let path_ok eq (selfhost_compile_request_root_path request) "main.nepl"
+    let options selfhost_compile_request_options request
+    let target_ok eq (resolve_option options none) SelfhostCompileTarget::Wasm
+    if and path_ok target_ok 0 1

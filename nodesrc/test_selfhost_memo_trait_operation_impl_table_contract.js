@@ -198,9 +198,9 @@ assertOrdered(
         "eq a_idx b_idx",
         "CandidatePushFailed a_push:",
         "ClassifierRejected a_classifier:",
-        "selfhost_memo_trait_operation_classifier_error_kind_eq a_classifier b_classifier",
+        "eq a_classifier b_classifier",
         "ProducerRejected a_producer:",
-        "selfhost_memo_trait_operation_evidence_producer_error_kind_eq a_producer b_producer",
+        "eq a_producer b_producer",
     ],
     "error equality must be exhaustive and compare nested classifier / producer payloads",
 );

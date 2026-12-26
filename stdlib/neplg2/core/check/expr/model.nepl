@@ -1,20 +1,17 @@
 #indent 4
 
 //: # check/expr/model
-//: prefix call reduction の成功 payload と失敗 payload を定義する module です。
-//:
-//: [目的/もくてき]:
-//: - expression checker の初期 slice で、HIR をまだ生成せずに reduction の判断結果を型付きで返します。
-//: - 成功 payload は selected candidate、実引数数、result type、span を保持し、後続の HIR lowering が同じ evidence を使えるようにします。
-//: - 失敗 payload は error kind、span、generic state を保持し、generic 証拠不足や partial application を曖昧な通常失敗へ潰しません。
-//:
+//: 前置式の[呼/よ]び[出/だ]しを[検査/けんさ]した[結果/けっか]を保持する。
+//
 //: [契約/けいやく]:
-//: - `SelfhostCallReduceResult::DirectCall` は「call tree へ縮約できる」という checker-side plan であり、HIR node ではありません。
-//: - unsupported / fail-closed は `Result::Err` として返します。未対応機能を成功 variant にして後段へ流してはいけません。
+//: - [成功/せいこう]時は[選択/せんたく]した[候補/こうほ]、[実引数/じつひきすう]の個数、[結果/けっか][型/かた]、ソース上の[範囲/はんい]を保持し、後続の HIR [生成/せいせい]で使用する。
+//: - [失敗/しっぱい]時はエラーの分類、[位置/いち]、[型/かた][引数/ひきすう]の推論状態を保持する。[型/かた]の情報が不足している場合や、部分適用を要求する場合には個別の[診断/しんだん]を[返/かえ]す。
+//: - `SelfhostCallReduceResult::DirectCall` は[呼/よ]び[出/だ]しの[構造/こうぞう]を示す。未対応の構文は `Result::Err` として報告する。
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/ty/ty" as *
@@ -335,480 +332,323 @@ pub fn selfhost_call_reduce_error_new %fn SelfhostCallReduceErrorKind fn Selfhos
 pub fn selfhost_call_reduce_error_generic %fn SelfhostCallReduceErrorKind fn SelfhostSourceSpan fn SelfhostGenericInferenceState SelfhostCallReduceError \kind\span\state:
     SelfhostCallReduceError kind span state
 
-//: selfhost_call_reduce_error_kind_eq: error kind が同じ分類か[返/かえ]す
-pub fn selfhost_call_reduce_error_kind_eq %fn SelfhostCallReduceErrorKind fn SelfhostCallReduceErrorKind bool \a\b:
-    match a:
-        SelfhostCallReduceErrorKind::EmptyInput:
-            match b:
-                SelfhostCallReduceErrorKind::EmptyInput:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::UnsupportedPrefixItem:
-            match b:
-                SelfhostCallReduceErrorKind::UnsupportedPrefixItem:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::UnresolvedName:
-            match b:
-                SelfhostCallReduceErrorKind::UnresolvedName:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::NotCallable:
-            match b:
-                SelfhostCallReduceErrorKind::NotCallable:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PartialApplicationRejected:
-            match b:
-                SelfhostCallReduceErrorKind::PartialApplicationRejected:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentTypeMismatch:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentTypeMismatch:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNamedValueUnresolved:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNamedValueUnresolved:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNamedValuePendingBinding:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNamedValuePendingBinding:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNamedValueUnsupportedBinding:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNamedValueUnsupportedBinding:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNamedValueEvidenceMissing:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNamedValueEvidenceMissing:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValueMissingName:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValueMissingName:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValueUnresolved:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValueUnresolved:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValuePendingBinding:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValuePendingBinding:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValueMissingSignature:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValueMissingSignature:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValueHeadTokenOutOfBounds:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValueHeadTokenOutOfBounds:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValueOutOfMemory:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValueOutOfMemory:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralTokenOutOfBounds:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralTokenOutOfBounds:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralBoolInvalid:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralBoolInvalid:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralI32Invalid:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralI32Invalid:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralI32RadixUnsupported:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralI32RadixUnsupported:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralF32Invalid:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralF32Invalid:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralStringMalformed:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralStringMalformed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralStringEscapeUnsupported:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralStringEscapeUnsupported:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralStringEscapeMalformed:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralStringEscapeMalformed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralStringSliceFailed:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralStringSliceFailed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralStringBuildFailed:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralStringBuildFailed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralCharMalformed:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralCharMalformed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralCharEscapeUnsupported:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralCharEscapeUnsupported:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralCharInvalidScalar:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralCharInvalidScalar:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentLiteralCharMultipleScalars:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentLiteralCharMultipleScalars:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNegativeLiteralMissingOperand:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNegativeLiteralMissingOperand:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNegativeLiteralOperandNotNumeric:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNegativeLiteralOperandNotNumeric:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNegativeLiteralSpanJoinFailed:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNegativeLiteralSpanJoinFailed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNestedCandidatePendingBinding:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNestedCandidatePendingBinding:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNestedCandidateMissingSignature:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNestedCandidateMissingSignature:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNestedCandidateHeadTokenOutOfBounds:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNestedCandidateHeadTokenOutOfBounds:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNestedCandidateOutOfMemory:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNestedCandidateOutOfMemory:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ArgumentNestedCandidateInternalInvariant:
-            match b:
-                SelfhostCallReduceErrorKind::ArgumentNestedCandidateInternalInvariant:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::TrailingBlockBodySegmentFailed:
-            match b:
-                SelfhostCallReduceErrorKind::TrailingBlockBodySegmentFailed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::TrailingBlockBodyEmpty:
-            match b:
-                SelfhostCallReduceErrorKind::TrailingBlockBodyEmpty:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::TrailingBlockBodyMultipleSegments:
-            match b:
-                SelfhostCallReduceErrorKind::TrailingBlockBodyMultipleSegments:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::TrailingBlockBodyNestedBlockUnsupported:
-            match b:
-                SelfhostCallReduceErrorKind::TrailingBlockBodyNestedBlockUnsupported:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::TrailingBlockBodyPrefixBuildFailed:
-            match b:
-                SelfhostCallReduceErrorKind::TrailingBlockBodyPrefixBuildFailed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::TrailingBlockBodyCandidateCollectFailed:
-            match b:
-                SelfhostCallReduceErrorKind::TrailingBlockBodyCandidateCollectFailed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::TrailingBlockBodyUnitTypeMissing:
-            match b:
-                SelfhostCallReduceErrorKind::TrailingBlockBodyUnitTypeMissing:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::UnexpectedTrailingBlockArgument:
-            match b:
-                SelfhostCallReduceErrorKind::UnexpectedTrailingBlockArgument:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeMissingLeftOperand:
-            match b:
-                SelfhostCallReduceErrorKind::PipeMissingLeftOperand:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeMissingRightTarget:
-            match b:
-                SelfhostCallReduceErrorKind::PipeMissingRightTarget:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeUnsupportedMultiple:
-            match b:
-                SelfhostCallReduceErrorKind::PipeUnsupportedMultiple:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeRightTargetUnsupported:
-            match b:
-                SelfhostCallReduceErrorKind::PipeRightTargetUnsupported:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetPendingBinding:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetPendingBinding:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetMissingSignature:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetMissingSignature:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetHeadTokenOutOfBounds:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetHeadTokenOutOfBounds:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetOutOfMemory:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetOutOfMemory:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetInternalInvariant:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetInternalInvariant:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetUnresolved:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetUnresolved:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetAmbiguous:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetAmbiguous:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetAscriptionProjectionFailed:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetAscriptionProjectionFailed:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeTargetRequiresInput:
-            match b:
-                SelfhostCallReduceErrorKind::PipeTargetRequiresInput:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue:
-            match b:
-                SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::UnsupportedArgumentExpression:
-            match b:
-                SelfhostCallReduceErrorKind::UnsupportedArgumentExpression:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::OverloadNoCandidate:
-            match b:
-                SelfhostCallReduceErrorKind::OverloadNoCandidate:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::OverloadAmbiguous:
-            match b:
-                SelfhostCallReduceErrorKind::OverloadAmbiguous:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing:
-            match b:
-                SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::GenericInferenceConflict:
-            match b:
-                SelfhostCallReduceErrorKind::GenericInferenceConflict:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::GenericInferenceUnsupported:
-            match b:
-                SelfhostCallReduceErrorKind::GenericInferenceUnsupported:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
-            match b:
-                SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::CheckedTreeBuildInvalidOperation:
-            match b:
-                SelfhostCallReduceErrorKind::CheckedTreeBuildInvalidOperation:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::OutOfMemory:
-            match b:
-                SelfhostCallReduceErrorKind::OutOfMemory:
-                    true
-                _:
-                    false
-        SelfhostCallReduceErrorKind::InternalInvariant:
-            match b:
-                SelfhostCallReduceErrorKind::InternalInvariant:
-                    true
-                _:
-                    false
+//: [呼/よ]び[出/だ]しの[検査/けんさ]で生じたエラーの分類を[比較/ひかく]する。[診断/しんだん][位置/いち]や[候補/こうほ]固有の推論状態は[比較/ひかく]に含めない。
+impl Eq for SelfhostCallReduceErrorKind:
+    fn eq %fn SelfhostCallReduceErrorKind fn SelfhostCallReduceErrorKind bool \a\b:
+        match a:
+            SelfhostCallReduceErrorKind::EmptyInput:
+                match b:
+                    SelfhostCallReduceErrorKind::EmptyInput: true
+                    _: false
+            SelfhostCallReduceErrorKind::UnsupportedPrefixItem:
+                match b:
+                    SelfhostCallReduceErrorKind::UnsupportedPrefixItem: true
+                    _: false
+            SelfhostCallReduceErrorKind::UnresolvedName:
+                match b:
+                    SelfhostCallReduceErrorKind::UnresolvedName: true
+                    _: false
+            SelfhostCallReduceErrorKind::NotCallable:
+                match b:
+                    SelfhostCallReduceErrorKind::NotCallable: true
+                    _: false
+            SelfhostCallReduceErrorKind::PartialApplicationRejected:
+                match b:
+                    SelfhostCallReduceErrorKind::PartialApplicationRejected: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentTypeMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentTypeMismatch: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNamedValueUnresolved:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNamedValueUnresolved: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNamedValuePendingBinding:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNamedValuePendingBinding: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNamedValueUnsupportedBinding:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNamedValueUnsupportedBinding: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNamedValueEvidenceMissing:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNamedValueEvidenceMissing: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueMissingName:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueMissingName: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueUnresolved:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueUnresolved: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValuePendingBinding:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValuePendingBinding: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueMissingSignature:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueMissingSignature: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueHeadTokenOutOfBounds:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueHeadTokenOutOfBounds: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueOutOfMemory:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueOutOfMemory: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralTokenOutOfBounds:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralTokenOutOfBounds: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralBoolInvalid:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralBoolInvalid: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralI32Invalid:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralI32Invalid: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralI32RadixUnsupported:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralI32RadixUnsupported: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralF32Invalid:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralF32Invalid: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralStringMalformed:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralStringMalformed: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralStringEscapeUnsupported:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralStringEscapeUnsupported: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralStringEscapeMalformed:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralStringEscapeMalformed: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralStringSliceFailed:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralStringSliceFailed: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralStringBuildFailed:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralStringBuildFailed: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralCharMalformed:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralCharMalformed: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralCharEscapeUnsupported:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralCharEscapeUnsupported: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralCharInvalidScalar:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralCharInvalidScalar: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralCharMultipleScalars:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralCharMultipleScalars: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNegativeLiteralMissingOperand:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNegativeLiteralMissingOperand: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNegativeLiteralOperandNotNumeric:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNegativeLiteralOperandNotNumeric: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNegativeLiteralSpanJoinFailed:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNegativeLiteralSpanJoinFailed: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNestedCandidatePendingBinding:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNestedCandidatePendingBinding: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNestedCandidateMissingSignature:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNestedCandidateMissingSignature: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNestedCandidateHeadTokenOutOfBounds:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNestedCandidateHeadTokenOutOfBounds: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNestedCandidateOutOfMemory:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNestedCandidateOutOfMemory: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentNestedCandidateInternalInvariant:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentNestedCandidateInternalInvariant: true
+                    _: false
+            SelfhostCallReduceErrorKind::TrailingBlockBodySegmentFailed:
+                match b:
+                    SelfhostCallReduceErrorKind::TrailingBlockBodySegmentFailed: true
+                    _: false
+            SelfhostCallReduceErrorKind::TrailingBlockBodyEmpty:
+                match b:
+                    SelfhostCallReduceErrorKind::TrailingBlockBodyEmpty: true
+                    _: false
+            SelfhostCallReduceErrorKind::TrailingBlockBodyMultipleSegments:
+                match b:
+                    SelfhostCallReduceErrorKind::TrailingBlockBodyMultipleSegments: true
+                    _: false
+            SelfhostCallReduceErrorKind::TrailingBlockBodyNestedBlockUnsupported:
+                match b:
+                    SelfhostCallReduceErrorKind::TrailingBlockBodyNestedBlockUnsupported: true
+                    _: false
+            SelfhostCallReduceErrorKind::TrailingBlockBodyPrefixBuildFailed:
+                match b:
+                    SelfhostCallReduceErrorKind::TrailingBlockBodyPrefixBuildFailed: true
+                    _: false
+            SelfhostCallReduceErrorKind::TrailingBlockBodyCandidateCollectFailed:
+                match b:
+                    SelfhostCallReduceErrorKind::TrailingBlockBodyCandidateCollectFailed: true
+                    _: false
+            SelfhostCallReduceErrorKind::TrailingBlockBodyUnitTypeMissing:
+                match b:
+                    SelfhostCallReduceErrorKind::TrailingBlockBodyUnitTypeMissing: true
+                    _: false
+            SelfhostCallReduceErrorKind::UnexpectedTrailingBlockArgument:
+                match b:
+                    SelfhostCallReduceErrorKind::UnexpectedTrailingBlockArgument: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeMissingLeftOperand:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeMissingLeftOperand: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeMissingRightTarget:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeMissingRightTarget: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeUnsupportedMultiple:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeUnsupportedMultiple: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeRightTargetUnsupported:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeRightTargetUnsupported: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetPendingBinding:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetPendingBinding: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetMissingSignature:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetMissingSignature: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetHeadTokenOutOfBounds:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetHeadTokenOutOfBounds: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetOutOfMemory:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetOutOfMemory: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetInternalInvariant:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetInternalInvariant: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetUnresolved:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetUnresolved: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetAmbiguous:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetAmbiguous: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetAscriptionProjectionFailed:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetAscriptionProjectionFailed: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeTargetRequiresInput:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeTargetRequiresInput: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue: true
+                    _: false
+            SelfhostCallReduceErrorKind::UnsupportedArgumentExpression:
+                match b:
+                    SelfhostCallReduceErrorKind::UnsupportedArgumentExpression: true
+                    _: false
+            SelfhostCallReduceErrorKind::OverloadNoCandidate:
+                match b:
+                    SelfhostCallReduceErrorKind::OverloadNoCandidate: true
+                    _: false
+            SelfhostCallReduceErrorKind::OverloadAmbiguous:
+                match b:
+                    SelfhostCallReduceErrorKind::OverloadAmbiguous: true
+                    _: false
+            SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing:
+                match b:
+                    SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing: true
+                    _: false
+            SelfhostCallReduceErrorKind::GenericInferenceConflict:
+                match b:
+                    SelfhostCallReduceErrorKind::GenericInferenceConflict: true
+                    _: false
+            SelfhostCallReduceErrorKind::GenericInferenceUnsupported:
+                match b:
+                    SelfhostCallReduceErrorKind::GenericInferenceUnsupported: true
+                    _: false
+            SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::ExpectedTypeMismatch: true
+                    _: false
+            SelfhostCallReduceErrorKind::CheckedTreeBuildInvalidOperation:
+                match b:
+                    SelfhostCallReduceErrorKind::CheckedTreeBuildInvalidOperation: true
+                    _: false
+            SelfhostCallReduceErrorKind::OutOfMemory:
+                match b:
+                    SelfhostCallReduceErrorKind::OutOfMemory: true
+                    _: false
+            SelfhostCallReduceErrorKind::InternalInvariant:
+                match b:
+                    SelfhostCallReduceErrorKind::InternalInvariant: true
+                    _: false

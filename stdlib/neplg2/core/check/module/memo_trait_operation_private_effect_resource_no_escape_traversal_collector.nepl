@@ -71,6 +71,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -128,6 +129,39 @@ pub enum SelfhostPrivateEffectResourceEdgeKind:
     StoreToPublic
     Return
     CallBoundaryUnsupported
+
+//: 辺の種類を比較する。始点と終点の一致は呼び出し側で判定する。
+impl Eq for SelfhostPrivateEffectResourceEdgeKind:
+    fn eq %fn SelfhostPrivateEffectResourceEdgeKind fn SelfhostPrivateEffectResourceEdgeKind bool \a\b:
+        match a:
+            SelfhostPrivateEffectResourceEdgeKind::Owns:
+                match b:
+                    SelfhostPrivateEffectResourceEdgeKind::Owns: true
+                    _: false
+            SelfhostPrivateEffectResourceEdgeKind::Field:
+                match b:
+                    SelfhostPrivateEffectResourceEdgeKind::Field: true
+                    _: false
+            SelfhostPrivateEffectResourceEdgeKind::BorrowView:
+                match b:
+                    SelfhostPrivateEffectResourceEdgeKind::BorrowView: true
+                    _: false
+            SelfhostPrivateEffectResourceEdgeKind::MoveTo:
+                match b:
+                    SelfhostPrivateEffectResourceEdgeKind::MoveTo: true
+                    _: false
+            SelfhostPrivateEffectResourceEdgeKind::StoreToPublic:
+                match b:
+                    SelfhostPrivateEffectResourceEdgeKind::StoreToPublic: true
+                    _: false
+            SelfhostPrivateEffectResourceEdgeKind::Return:
+                match b:
+                    SelfhostPrivateEffectResourceEdgeKind::Return: true
+                    _: false
+            SelfhostPrivateEffectResourceEdgeKind::CallBoundaryUnsupported:
+                match b:
+                    SelfhostPrivateEffectResourceEdgeKind::CallBoundaryUnsupported: true
+                    _: false
 
 //: SelfhostPrivateEffectResourceGraphBodyRecord: 1 PrivateEffect method body の Resource graph header
 pub struct SelfhostPrivateEffectResourceGraphBodyRecord:
@@ -407,34 +441,6 @@ pub fn selfhost_private_effect_resource_graph_edge_len %fn &SelfhostPrivateEffec
     let edges %&Vec SelfhostPrivateEffectResourceGraphEdgeRecord field::get_ref input "edges"
     v::len edges
 
-//: selfhost_private_effect_resource_graph_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_private_effect_resource_graph_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_private_effect_resource_graph_id_eq: graph id が同じか[返/かえ]す
 fn selfhost_private_effect_resource_graph_id_eq %fn SelfhostPrivateEffectResourceGraphId fn SelfhostPrivateEffectResourceGraphId bool \a\b:
     eq a.index b.index
@@ -446,39 +452,39 @@ fn selfhost_private_effect_resource_place_id_eq %fn SelfhostPrivateEffectResourc
 //: selfhost_private_effect_resource_graph_body_key_eq: body record と body record の key が同じか[返/かえ]す
 fn selfhost_private_effect_resource_graph_body_key_eq %fn SelfhostPrivateEffectResourceGraphBodyRecord fn SelfhostPrivateEffectResourceGraphBodyRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+            eq a.operation b.operation
             and:
                 eq a.body_module_fingerprint b.body_module_fingerprint
                 and:
                     eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root
                     and:
-                        selfhost_effect_kind_eq a.effect b.effect
+                        eq a.effect b.effect
                         and:
-                            selfhost_private_effect_resource_graph_escape_state_eq a.escape b.escape
+                            eq a.escape b.escape
                             selfhost_private_effect_resource_graph_id_eq a.graph_id b.graph_id
 
 //: selfhost_private_effect_resource_graph_body_materializer_key_eq: materializer record key が同じか[返/かえ]す
 fn selfhost_private_effect_resource_graph_body_materializer_key_eq %fn SelfhostPrivateEffectResourceGraphBodyRecord fn SelfhostPrivateEffectResourceGraphBodyRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+            eq a.operation b.operation
             and:
                 eq a.body_module_fingerprint b.body_module_fingerprint
                 and:
                     eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root
                     and:
-                        selfhost_effect_kind_eq a.effect b.effect
-                        selfhost_private_effect_resource_graph_escape_state_eq a.escape b.escape
+                        eq a.effect b.effect
+                        eq a.escape b.escape
 
 //: selfhost_private_effect_resource_graph_place_body_key_eq: body record と place record の key が同じか[返/かえ]す
 fn selfhost_private_effect_resource_graph_place_body_key_eq %fn SelfhostPrivateEffectResourceGraphBodyRecord fn SelfhostPrivateEffectResourceGraphPlaceRecord bool \body\place:
     and:
-        selfhost_type_id_eq body.type_id place.type_id
+        eq body.type_id place.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq body.operation place.operation
+            eq body.operation place.operation
             and:
                 eq body.body_module_fingerprint place.body_module_fingerprint
                 and:
@@ -488,9 +494,9 @@ fn selfhost_private_effect_resource_graph_place_body_key_eq %fn SelfhostPrivateE
 //: selfhost_private_effect_resource_graph_edge_body_key_eq: body record と edge record の key が同じか[返/かえ]す
 fn selfhost_private_effect_resource_graph_edge_body_key_eq %fn SelfhostPrivateEffectResourceGraphBodyRecord fn SelfhostPrivateEffectResourceGraphEdgeRecord bool \body\edge:
     and:
-        selfhost_type_id_eq body.type_id edge.type_id
+        eq body.type_id edge.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq body.operation edge.operation
+            eq body.operation edge.operation
             and:
                 eq body.body_module_fingerprint edge.body_module_fingerprint
                 and:
@@ -500,9 +506,9 @@ fn selfhost_private_effect_resource_graph_edge_body_key_eq %fn SelfhostPrivateEf
 //: selfhost_private_effect_resource_graph_place_identity_eq: place identity が同じか[返/かえ]す
 fn selfhost_private_effect_resource_graph_place_identity_eq %fn SelfhostPrivateEffectResourceGraphPlaceRecord fn SelfhostPrivateEffectResourceGraphPlaceRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+            eq a.operation b.operation
             and:
                 eq a.body_module_fingerprint b.body_module_fingerprint
                 and:
@@ -511,30 +517,12 @@ fn selfhost_private_effect_resource_graph_place_identity_eq %fn SelfhostPrivateE
                         selfhost_private_effect_resource_graph_id_eq a.graph_id b.graph_id
                         selfhost_private_effect_resource_place_id_eq a.place_id b.place_id
 
-//: selfhost_private_effect_resource_graph_edge_kind_code: edge kind の比較用 code を[返/かえ]す
-fn selfhost_private_effect_resource_graph_edge_kind_code %fn SelfhostPrivateEffectResourceEdgeKind i32 \kind:
-    match kind:
-        SelfhostPrivateEffectResourceEdgeKind::Owns:
-            1
-        SelfhostPrivateEffectResourceEdgeKind::Field:
-            2
-        SelfhostPrivateEffectResourceEdgeKind::BorrowView:
-            3
-        SelfhostPrivateEffectResourceEdgeKind::MoveTo:
-            4
-        SelfhostPrivateEffectResourceEdgeKind::StoreToPublic:
-            5
-        SelfhostPrivateEffectResourceEdgeKind::Return:
-            6
-        SelfhostPrivateEffectResourceEdgeKind::CallBoundaryUnsupported:
-            7
-
 //: selfhost_private_effect_resource_graph_edge_identity_eq: edge identity が同じか[返/かえ]す
 fn selfhost_private_effect_resource_graph_edge_identity_eq %fn SelfhostPrivateEffectResourceGraphEdgeRecord fn SelfhostPrivateEffectResourceGraphEdgeRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+            eq a.operation b.operation
             and:
                 eq a.body_module_fingerprint b.body_module_fingerprint
                 and:
@@ -545,7 +533,7 @@ fn selfhost_private_effect_resource_graph_edge_identity_eq %fn SelfhostPrivateEf
                             selfhost_private_effect_resource_place_id_eq a.from_place b.from_place
                             and:
                                 selfhost_private_effect_resource_place_id_eq a.to_place b.to_place
-                                eq selfhost_private_effect_resource_graph_edge_kind_code a.kind selfhost_private_effect_resource_graph_edge_kind_code b.kind
+                                eq a.kind b.kind
 
 //: selfhost_private_effect_resource_graph_effect_is_private: private-effect traversal が受理できる effect か[返/かえ]す
 fn selfhost_private_effect_resource_graph_effect_is_private %fn SelfhostEffectKind bool \effect:
@@ -944,9 +932,9 @@ fn selfhost_private_effect_resource_graph_edge_has_body %fn &SelfhostPrivateEffe
 //: selfhost_private_effect_resource_graph_place_edge_key_eq: edge と place が同じ graph body に[属/ぞく]するか[返/かえ]す
 fn selfhost_private_effect_resource_graph_place_edge_key_eq %fn SelfhostPrivateEffectResourceGraphEdgeRecord fn SelfhostPrivateEffectResourceGraphPlaceRecord bool \edge\place:
     and:
-        selfhost_type_id_eq edge.type_id place.type_id
+        eq edge.type_id place.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq edge.operation place.operation
+            eq edge.operation place.operation
             and:
                 eq edge.body_module_fingerprint place.body_module_fingerprint
                 and:
@@ -1354,173 +1342,96 @@ pub fn selfhost_private_effect_resource_graph_traversal_collector_table_result %
         Result::Err e:
             Result::Err e
 
-//: selfhost_private_effect_resource_graph_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_private_effect_resource_graph_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            1
-        StdErrorKind::OutOfMemory:
-            2
-        StdErrorKind::EmptyCollection:
-            3
-        StdErrorKind::IndexOutOfBounds:
-            4
-        StdErrorKind::KeyNotFound:
-            5
-        StdErrorKind::CapacityExceeded:
-            6
-        StdErrorKind::InvalidOperation:
-            7
-        StdErrorKind::InvalidUtf8:
-            8
-        StdErrorKind::ParseError:
-            9
-        StdErrorKind::IoError:
-            10
-        StdErrorKind::Other:
-            11
-
-//: selfhost_private_effect_resource_graph_effect_kind_code: effect kind を比較用 code へ[写/うつ]す
-fn selfhost_private_effect_resource_graph_effect_kind_code %fn SelfhostEffectKind i32 \kind:
-    match kind:
-        SelfhostEffectKind::Pure:
-            1
-        SelfhostEffectKind::InternalAlloc:
-            2
-        SelfhostEffectKind::PrivateState:
-            3
-        SelfhostEffectKind::PrivateCache:
-            4
-        SelfhostEffectKind::UnsafeMemory:
-            5
-        SelfhostEffectKind::ExternalIo:
-            6
-        SelfhostEffectKind::Nondet:
-            7
-
-//: selfhost_private_effect_resource_graph_escape_state_code: escape state を比較用 code へ[写/うつ]す
-fn selfhost_private_effect_resource_graph_escape_state_code %fn SelfhostEffectEscapeState i32 \state:
-    match state:
-        SelfhostEffectEscapeState::NotApplicable:
-            0
-        SelfhostEffectEscapeState::NoEscapeProven:
-            1
-        SelfhostEffectEscapeState::MayEscape:
-            2
-
-//: selfhost_private_effect_resource_graph_collector_error_kind_code: collector error variant を比較用 code へ[写/うつ]す
-pub fn selfhost_private_effect_resource_graph_collector_error_kind_code %fn SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind i32 \kind:
-    match kind:
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed _error:
-            1
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed _error:
-            2
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed _error:
-            3
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyReadFailed _idx:
-            4
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlaceReadFailed _idx:
-            5
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgeReadFailed _idx:
-            6
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyDuplicate:
-            7
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyMissing _idx:
-            8
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlaceDuplicate:
-            9
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgeDuplicate:
-            10
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::BodyModuleFingerprintPlaceholder:
-            11
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphIdInvalid _idx:
-            12
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::PlaceIdInvalid _idx:
-            13
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EdgeEndpointInvalid _idx:
-            14
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EdgeEndpointMissing _idx:
-            15
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EffectNotPrivate _effect:
-            16
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EscapeNotApplicable _escape:
-            17
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::OutputTraversalTableAllocFailed _error:
-            18
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::OutputTraversalTableRejected _materializer_error:
-            19
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphMaterializerKeyDuplicate:
-            20
-
-//: selfhost_private_effect_resource_graph_collector_error_payload_code: collector error payload を比較用 code へ[写/うつ]す
-pub fn selfhost_private_effect_resource_graph_collector_error_payload_code %fn SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind i32 \kind:
-    match kind:
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed error:
-            selfhost_private_effect_resource_graph_std_error_kind_code error
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed error:
-            selfhost_private_effect_resource_graph_std_error_kind_code error
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed error:
-            selfhost_private_effect_resource_graph_std_error_kind_code error
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyReadFailed idx:
-            idx
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlaceReadFailed idx:
-            idx
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgeReadFailed idx:
-            idx
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyDuplicate:
-            0
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphMaterializerKeyDuplicate:
-            0
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyMissing idx:
-            idx
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlaceDuplicate:
-            0
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgeDuplicate:
-            0
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::BodyModuleFingerprintPlaceholder:
-            0
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphIdInvalid idx:
-            idx
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::PlaceIdInvalid idx:
-            idx
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EdgeEndpointInvalid idx:
-            idx
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EdgeEndpointMissing idx:
-            idx
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EffectNotPrivate effect:
-            selfhost_private_effect_resource_graph_effect_kind_code effect
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EscapeNotApplicable escape:
-            selfhost_private_effect_resource_graph_escape_state_code escape
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::OutputTraversalTableAllocFailed error:
-            selfhost_private_effect_resource_graph_std_error_kind_code error
-        SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::OutputTraversalTableRejected materializer_error:
-            add:
-                mul selfhost_memo_trait_operation_private_effect_resource_no_escape_materializer_error_kind_code materializer_error 100000
-                selfhost_memo_trait_operation_private_effect_resource_no_escape_materializer_error_payload_code materializer_error
-
-//: selfhost_private_effect_resource_graph_collector_error_kind_eq: collector error が同じ分類と payload か[返/かえ]す
-pub fn selfhost_private_effect_resource_graph_collector_error_kind_eq %fn SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind bool \a\b:
-    and:
-        eq selfhost_private_effect_resource_graph_collector_error_kind_code a selfhost_private_effect_resource_graph_collector_error_kind_code b
-        eq selfhost_private_effect_resource_graph_collector_error_payload_code a selfhost_private_effect_resource_graph_collector_error_payload_code b
-
-//: selfhost_private_effect_resource_graph_status_code: traversal status を比較用 code へ[写/うつ]す
-fn selfhost_private_effect_resource_graph_status_code %fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus i32 \status:
-    match status:
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus::AllTraversedPlacesPrivate:
-            1
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus::EscapingPlaceObserved:
-            2
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus::ResourceGraphMissing:
-            3
-        SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus::TraversalUnsupported:
-            4
+//: 同じ種類のエラーに限り、添字や原因を含む付随情報の一致を判定する。入れ子のエラーも各型の比較規則に従う。
+impl Eq for SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind:
+    fn eq %fn SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind bool \a\b:
+        match a:
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyPushFailed right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlacePushFailed right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgePushFailed right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyReadFailed left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyReadFailed right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlaceReadFailed left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlaceReadFailed right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgeReadFailed left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgeReadFailed right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyDuplicate:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyDuplicate: true
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphMaterializerKeyDuplicate:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphMaterializerKeyDuplicate: true
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyMissing left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphBodyMissing right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlaceDuplicate:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphPlaceDuplicate: true
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgeDuplicate:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphEdgeDuplicate: true
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::BodyModuleFingerprintPlaceholder:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::BodyModuleFingerprintPlaceholder: true
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphIdInvalid left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::GraphIdInvalid right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::PlaceIdInvalid left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::PlaceIdInvalid right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EdgeEndpointInvalid left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EdgeEndpointInvalid right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EdgeEndpointMissing left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EdgeEndpointMissing right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EffectNotPrivate left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EffectNotPrivate right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EscapeNotApplicable left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::EscapeNotApplicable right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::OutputTraversalTableAllocFailed left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::OutputTraversalTableAllocFailed right: eq left right
+                    _: false
+            SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::OutputTraversalTableRejected left:
+                match b:
+                    SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind::OutputTraversalTableRejected right: eq left right
+                    _: false
 
 //: selfhost_memo_trait_operation_private_effect_resource_traversal_collector_status_result_eq: traversal status result が期待値か[返/かえ]す
 pub fn selfhost_memo_trait_operation_private_effect_resource_traversal_collector_status_result_eq %fn Result SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus bool \result\expected:
     match result:
         Result::Ok actual:
-            eq selfhost_private_effect_resource_graph_status_code actual selfhost_private_effect_resource_graph_status_code expected
+            eq actual expected
         Result::Err _error:
             false
 
@@ -1538,7 +1449,7 @@ pub fn selfhost_memo_trait_operation_private_effect_resource_traversal_collector
         Result::Ok _len:
             false
         Result::Err error:
-            selfhost_private_effect_resource_graph_collector_error_kind_eq error expected
+            eq error expected
 
 //: selfhost_private_effect_resource_graph_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_private_effect_resource_graph_stage0_summary_new %fn Result i32 SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn Result SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn Result SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn Result SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn Result SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn Result SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeTraversalStatus SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn Result i32 SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn Result i32 SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn Result i32 SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind fn Result i32 SelfhostPrivateEffectResourceGraphTraversalCollectorErrorKind SelfhostPrivateEffectResourceGraphTraversalCollectorStage0Summary \collected_len\private_status\escape_status\missing_status\unsupported_status\fresh_missing_status\duplicate_rejected\materializer_key_duplicate_rejected\placeholder_rejected\endpoint_missing_rejected:

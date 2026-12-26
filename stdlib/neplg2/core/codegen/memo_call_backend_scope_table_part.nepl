@@ -1,0 +1,319 @@
+//: # Resource IR の[検査/けんさ]で使用する表
+//: 各表が所有する `Vec` の[操作/そうさ]を共通化し、[格納/かくのう]するレコードの[型/かた]で表の種別を区別する。
+//: 表の作成と[要素/ようそ]の[追加/ついか]では、[操作/そうさ]の種類とレコード[型/かた]に対応する[診断/しんだん]を[返/かえ]す。
+//: 複数の表を一括して[管理/かんり]する[関数/かんすう]情報は、各表の[所有権/しょゆうけん]を個別に処理する。
+
+#import "alloc/collections/vec" as v
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: レコードを登録順に[格納/かくのう]する表である。レコードの[型/かた]により、異なる表への[追加/ついか]や異なる種別の表の受け渡しを[型/かた][検査/けんさ]時に拒否する。
+struct ResourceTable<.Record>:
+    records %Vec .Record
+
+//: 表の[更新/こうしん]に[失敗/しっぱい]した際の[操作/そうさ]を表す。作成ではレコードを要求せず、[追加/ついか]では登録されなかったレコードを保持する。
+enum ResourceTableUpdate<.Record>:
+    Allocate
+    Push %.Record
+
+//: 表の種類に応じて、[確保/かくほ]と[追加/ついか]の[失敗/しっぱい]を対応する[診断/しんだん]に[変換/へんかん]する。
+//: レコードの実装は[失敗/しっぱい]した[操作/そうさ]を区別し、受け取った `StdErrorKind` を保持する。
+trait ResourceTableRecord:
+    //: `update` が示す[操作/そうさ]と実装先のレコード[型/かた]から[診断/しんだん]の種類を[選択/せんたく]し、`cause` をそのまま[格納/かくのう]する。
+    fn table_error %fn ResourceTableUpdate Self fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        #intrinsic "unreachable" ()
+
+//: [戻/もど]り[値/ち]からレコード[型/かた]を決定して空の表を[確保/かくほ]する。[失敗/しっぱい]時はその[型/かた]の `Allocate` に対応する[診断/しんだん]を[返/かえ]す。
+fn new <.Record: ResourceTableRecord&Copy> %impure fn void Result ResourceTable .Record SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \void:
+    let records_result %Result Vec .Record StdErrorKind v::new
+    match records_result:
+        Result::Ok records:
+            Result::Ok ResourceTable records
+        Result::Err cause:
+            let update %ResourceTableUpdate .Record ResourceTableUpdate::Allocate
+            Result::Err ResourceTableRecord::table_error update cause
+
+//: 表を消費し、レコードの[格納/かくのう][領域/りょういき]を[解放/かいほう]する。レコードは `Copy` を満たすため、[参照/さんしょう]先の別の表の[所有権/しょゆうけん]は移動しない。
+fn free <.Record: Copy> %impure fn ResourceTable .Record unit \table:
+    v::free field::get table "records"
+
+//: 表を借用し、登録済みのレコード数を O(1) で[返/かえ]す。[操作/そうさ]番号と表の[位置/いち]の対応は、表ごとの[検査/けんさ]で確認する。
+fn len <.Record: Copy> %fn &ResourceTable .Record i32 \table:
+    v::len field::get_ref table "records"
+
+//: 表内の[位置/いち]を 0 から数え、対応するレコードを O(1) で[取得/しゅとく]する。負の[位置/いち]と登録件数以上の[位置/いち]には `None` を[返/かえ]す。
+fn get <.Record: Copy> %fn &ResourceTable .Record fn i32 Option .Record \table\idx:
+    v::get field::get_ref table "records" idx
+
+//: レコードを[末尾/まつび]に[追加/ついか]し、[成功/せいこう]時は[更新/こうしん]した表を[返/かえ]す。
+//: [失敗/しっぱい]時は `VecPushError` から元の[領域/りょういき]を回収して[解放/かいほう]し、登録できなかったレコードと[失敗/しっぱい]の原因を[診断/しんだん]に[変換/へんかん]する。
+//: いずれの場合も元の表を消費する。[領域/りょういき]の拡張時には既存のレコード数に比例する時間を要する。
+fn push <.Record: ResourceTableRecord&Copy> %impure fn ResourceTable .Record impure fn .Record Result ResourceTable .Record SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \table\record:
+    match v::push field::get table "records" record:
+        Result::Ok records:
+            Result::Ok ResourceTable records
+        Result::Err failure:
+            let cause v::vec_push_error_kind &failure
+            v::free v::vec_push_error_vec failure
+            Result::Err ResourceTableRecord::table_error (ResourceTableUpdate::Push record) cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::BranchPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::BranchPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConditionFactNodeTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConditionFactNodePushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConditionFactEdgeTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConditionFactEdgePushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConditionFactRootBindingTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConditionFactRootBindingPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::OperationSpanTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::OperationSpanPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::OperationKindTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::OperationKindPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ExprPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ExprPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::DeclareLocalPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::DeclareLocalPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::PlaceTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::PlacePushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ProjectionTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ProjectionPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ReadPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ReadPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MovePayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MovePayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::RawAddressAliasPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::RawAddressAliasPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::RawAddressViewPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::RawAddressViewPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::StorageOriginPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::StorageOriginPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CollectionSlotLifecyclePayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CollectionSlotLifecyclePayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CollectionStorageRelocatePayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CollectionStorageRelocatePayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CollectionSlotDropTraversalPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CollectionSlotDropTraversalPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CollectionSlotTransformRangePayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CollectionSlotTransformRangePayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::DropPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::DropPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::EndScopePayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::EndScopePayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::RawMemoryPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::RawMemoryPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::RawMemoryArgTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::RawMemoryArgPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::EndScopeLocalTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::EndScopeLocalPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::AssignPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::AssignPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::BorrowPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::BorrowPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallArgTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallArgPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallTypeArgTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallTypeArgPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::IndirectCallPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::IndirectCallPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::IndirectCallParamTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::IndirectCallParamPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::IndirectCallArgTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::IndirectCallArgPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConstructPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConstructPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConstructInputTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConstructInputPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConstructFieldOffsetTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::ConstructFieldOffsetPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValuePayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValuePayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueTypeArgTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueTypeArgPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallEffectPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallEffectPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::LoopPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::LoopPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchEnumDefinitionTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchEnumDefinitionPushFailed cause
+
+impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumVariantRecord:
+    fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumVariantRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
+        match update:
+            ResourceTableUpdate::Allocate: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchEnumVariantTableAllocFailed cause
+            ResourceTableUpdate::Push _: SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchEnumVariantPushFailed cause

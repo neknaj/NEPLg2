@@ -56,6 +56,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -137,36 +138,6 @@ pub fn selfhost_memo_trait_operation_method_body_fact_table_from_scan_records_re
         Result::Err scan_error:
             Result::Err SelfhostMemoTraitOperationMethodBodyFactOrchestratorErrorKind::InputScanRejected scan_error
 
-//: selfhost_memo_trait_operation_method_body_fact_orchestrator_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_method_body_fact_orchestrator_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_method_body_fact_orchestrator_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_method_body_fact_orchestrator_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_method_body_fact_orchestrator_std_error_kind_code a selfhost_memo_trait_operation_method_body_fact_orchestrator_std_error_kind_code b
-
 //: selfhost_memo_trait_operation_method_body_fact_orchestrator_error_kind_eq: orchestrator error が同じ分類か[返/かえ]す
 //:
 //: [契約/けいやく]:
@@ -187,7 +158,7 @@ pub fn selfhost_memo_trait_operation_method_body_fact_orchestrator_error_kind_eq
                 SelfhostMemoTraitOperationMethodBodyFactOrchestratorErrorKind::InputScanRejected _b_scan:
                     false
                 SelfhostMemoTraitOperationMethodBodyFactOrchestratorErrorKind::OutputTableAllocFailed b_alloc:
-                    selfhost_memo_trait_operation_method_body_fact_orchestrator_std_error_kind_eq a_alloc b_alloc
+                    eq a_alloc b_alloc
                 SelfhostMemoTraitOperationMethodBodyFactOrchestratorErrorKind::BatchBuildRejected _b_batch:
                     false
         SelfhostMemoTraitOperationMethodBodyFactOrchestratorErrorKind::BatchBuildRejected a_batch:
@@ -337,7 +308,7 @@ fn selfhost_memo_trait_operation_method_body_fact_orchestrator_stage0_finish %im
 
 //: selfhost_memo_trait_operation_method_body_fact_orchestrator_stage0_external: ExternalIo expression までの smoke HIR module を[作/つく]る
 fn selfhost_memo_trait_operation_method_body_fact_orchestrator_stage0_external %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationMethodBodyFactOrchestratorStage0Summary StdErrorKind \module\pure_id\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" selfhost_def_id_new 4501 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" SelfhostDefId 4501 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok external_alloc:
             let external_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &external_alloc

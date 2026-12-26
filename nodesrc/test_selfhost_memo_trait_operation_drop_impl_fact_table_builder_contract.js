@@ -255,7 +255,7 @@ assertOrdered(
         "EffectCheckRejected a_effect:",
         "selfhost_memo_trait_operation_method_body_effect_checker_error_kind_eq a_effect b_effect",
         "TableRejected a_table:",
-        "selfhost_memo_trait_operation_drop_impl_resolver_error_kind_eq a_table b_table",
+        "eq a_table b_table",
     ],
     "builder error equality must compare nested effect-checker and resolver payloads",
 );

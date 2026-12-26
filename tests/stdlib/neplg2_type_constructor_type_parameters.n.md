@@ -22,9 +22,9 @@ stdout: mlstr:
 #import "neplg2/core/resolve/type_resolver" as *
 #import "std/test" as *
 
-fn push_named_item %impure fn Vec SelfhostTypePrefixItem impure fn i32 impure fn i32 impure fn i32 Result Vec SelfhostTypePrefixItem str \items\token_index\start\end:
+fn push_item %impure fn Vec SelfhostTypePrefixItem impure fn SelfhostTypePrefixItemKind impure fn i32 impure fn i32 impure fn i32 Result Vec SelfhostTypePrefixItem str \items\kind\token_index\start\end:
     let span %SelfhostSourceSpan source_span_new_unchecked 0 start end
-    let item %SelfhostTypePrefixItem selfhost_type_prefix_item_new SelfhostTypePrefixItemKind::NamedType token_index span
+    let item %SelfhostTypePrefixItem selfhost_type_prefix_item_new kind token_index span
     match v::push items item:
         Result::Ok next_items:
             Result::Ok next_items
@@ -36,11 +36,11 @@ fn build_result_t_e_list %impure fn void Result SelfhostTypePrefixList str \void
     let items_result %Result Vec SelfhostTypePrefixItem StdErrorKind v::new
     match items_result:
         Result::Ok items0:
-            match push_named_item items0 0 0 6:
+            match push_item items0 SelfhostTypePrefixItemKind::NamedType 0 0 6:
                 Result::Ok items1:
-                    match push_named_item items1 1 7 8:
+                    match push_item items1 SelfhostTypePrefixItemKind::DotMarker 1 7 9:
                         Result::Ok items2:
-                            match push_named_item items2 2 9 10:
+                            match push_item items2 SelfhostTypePrefixItemKind::DotMarker 3 10 12:
                                 Result::Ok items3:
                                     Result::Ok selfhost_type_prefix_list_new items3
                                 Result::Err e:
@@ -61,12 +61,12 @@ fn add_param %impure fn SelfhostTypeParameterEnv impure fn str impure fn i32 Res
             Result::Err "type parameter add failed"
 
 fn reduce_list_with_type_parameters %impure fn SelfhostTypePrefixList impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv Result SelfhostResolvedTypeTreeRoot str \list\constructors\params:
-    match selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters "Result T E" constructors params &list:
+    match selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters "Result .T .E" constructors params &list:
         Result::Ok root:
-            selfhost_type_prefix_list_free list
+            free list
             Result::Ok root
         Result::Err _e:
-            selfhost_type_prefix_list_free list
+            free list
             Result::Err "type parameter reduce failed"
 
 fn check_node_kind %fn &SelfhostResolvedTypeTree fn SelfhostResolvedTypeNodeId fn SelfhostResolvedTypeNodeKind Result unit str \tree\node_id\expected:

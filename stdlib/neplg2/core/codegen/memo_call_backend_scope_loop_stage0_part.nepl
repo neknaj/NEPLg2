@@ -7,45 +7,50 @@
 #import "core/result" as *
 #import "neplg2/core/ty/ty" as *
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_payload_push_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadInventory impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \payloads\key\graph_id\condition\mode:
+//: 反復を一件[追加/ついか]する。試験番号に従って証明キー、グラフ、[操作/そうさ]番号を設定し、継続[条件/じょうけん]の `place` とともに登録する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_payload_push_result %impure fn ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \payloads\key\graph_id\condition\mode:
     let wrong_key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_fingerprint 78
     let wrong_graph %SelfhostMemoCallBackendPrivateCacheResourceGraphId selfhost_memo_call_backend_private_cache_resource_graph_id_new 1
     let record_key %SelfhostMemoCallBackendPrivateCacheProofKey if eq mode 4 wrong_key key
     let record_graph %SelfhostMemoCallBackendPrivateCacheResourceGraphId if eq mode 5 wrong_graph graph_id
     let ordinal %i32 if eq mode 6 23 if eq mode 3 0 22
     let record %SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord record_key record_graph ordinal condition
-    selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_push payloads record
+    push payloads record
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_validate_owned %impure fn SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadInventory impure fn SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeInventory impure fn SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeInventory impure fn SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingInventory impure fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventory impure fn &SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventory impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn i32 bool \payloads0\nodes0\edges\bindings0\kinds\places\key\graph_id\place0\mode:
-    let payload_result %Result SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 2 Result::Ok payloads0 selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_payload_push_result payloads0 key graph_id if eq mode 7 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 99 if eq mode 8 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace selfhost_memo_call_backend_private_cache_resource_graph_id_new 1 place0.place_id place0 mode
+//: [条件/じょうけん]木の有無が異なる正常例と、[操作/そうさ]や[条件/じょうけん]の[参照/さんしょう]に誤りがある例を[検査/けんさ]する。[操作/そうさ]番号 22 の反復に対する[診断/しんだん]を[照合/しょうごう]し、受け取った四つの表を[解放/かいほう]する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_validate_owned %impure fn ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord impure fn ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord impure fn ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord impure fn ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn i32 bool \payloads0\nodes0\edges\bindings0\kinds\places\key\graph_id\place0\mode:
+    let payload_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 2 Result::Ok payloads0 selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_payload_push_result payloads0 key graph_id if eq mode 7 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 99 if eq mode 8 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace selfhost_memo_call_backend_private_cache_resource_graph_id_new 1 place0.place_id place0 mode
     match payload_result:
         Result::Err _e:
-            selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_root_binding_inventory_free bindings0
-            selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_edge_inventory_free edges
-            selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_node_inventory_free nodes0
+            free bindings0
+            free edges
+            free nodes0
             false
         Result::Ok payloads:
-            let binding_result %Result SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 1:
-                selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_root_binding_inventory_push bindings0 SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord key graph_id 22 Option::Some 0
-            else selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_root_binding_inventory_push bindings0 SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord key graph_id 22 Option::None
+            let root %Option i32 if eq mode 1 Option::Some 0 Option::None
+            let binding_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match push bindings0 SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord key graph_id 21 Option::None:
+                Result::Err e: Result::Err e
+                Result::Ok branch_binding:
+                    push branch_binding SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord key graph_id 22 root
             match binding_result:
                 Result::Err _e:
-                    selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_edge_inventory_free edges
-                    selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_node_inventory_free nodes0
-                    selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_free payloads
+                    free edges
+                    free nodes0
+                    free payloads
                     false
                 Result::Ok bindings:
-                    let node_result %Result SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 1:
-                        selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_node_inventory_push nodes0 SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord key graph_id 0 22 SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactKind::EqZero place0 0 0
-                    else Result::Ok nodes0
+                    let node_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 1:
+                        then:
+                            push nodes0 SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord key graph_id 0 22 SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactKind::EqZero place0 0 0
+                        else Result::Ok nodes0
                     match node_result:
                         Result::Err _e:
-                            selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_root_binding_inventory_free bindings
-                            selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_edge_inventory_free edges
-                            selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_free payloads
+                            free bindings
+                            free edges
+                            free payloads
                             false
                         Result::Ok nodes:
-                            let loop_validation %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_validate_loop &payloads kinds places key graph_id 0 23 0 selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_len &payloads
+                            let loop_validation %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_validate_loop &payloads kinds places key graph_id 0 23 0 len &payloads
                             let validation %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match loop_validation:
                                 Result::Err e: Result::Err e
                                 Result::Ok _loop: selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_inventory_validate_loop &nodes &edges &bindings kinds places key graph_id 0 23 0 0 0
@@ -60,59 +65,57 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_validate_own
                                         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::LoopConditionMissing ordinal: and eq mode 7 eq ordinal 22
                                         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::LoopConditionGraphMismatch ordinal: and eq mode 8 eq ordinal 22
                                         _: false
-                            selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_node_inventory_free nodes
-                            selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_root_binding_inventory_free bindings
-                            selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_edge_inventory_free edges
-                            selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_free payloads
+                            free nodes
+                            free bindings
+                            free edges
+                            free payloads
                             accepted
 
+//: 試験用の[操作/そうさ]と `place` を登録し、反復と[条件/じょうけん]木の[検査/けんさ][結果/けっか]を[照合/しょうごう]する。作成した表を[解放/かいほう]し、試験の準備に[失敗/しっぱい]した場合は偽を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_case %impure fn i32 bool \mode:
     let key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
     let graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId selfhost_memo_call_backend_private_cache_resource_graph_id_new 0
     match selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_stage0_result key graph_id 23:
         Result::Err _e: false
         Result::Ok kinds:
-            match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_result 1 true SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Projection selfhost_type_id_new 1:
+            match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_result 1 true SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Temporary 1 selfhost_type_id_new 1:
                 Result::Err _e:
-                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                    free kinds
                     false
                 Result::Ok places:
                     let place0 %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 0
-                    match selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_new:
+                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
                         Result::Err _e:
-                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                            free places
+                            free kinds
                             false
                         Result::Ok payloads:
-                            match selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_node_inventory_new:
+                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
                                 Result::Err _e:
-                                    selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_free payloads
-                                    selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                    free payloads
+                                    free places
+                                    free kinds
                                     false
                                 Result::Ok nodes:
-                                    match selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_edge_inventory_new:
+                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
                                         Result::Err _e:
-                                            selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_node_inventory_free nodes
-                                            selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_free payloads
-                                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                            free nodes
+                                            free payloads
+                                            free places
+                                            free kinds
                                             false
                                         Result::Ok edges:
-                                            let accepted %bool match selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_root_binding_inventory_new:
+                                            let accepted %bool match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
                                                 Result::Err _e:
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_edge_inventory_free edges
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_condition_fact_node_inventory_free nodes
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_loop_payload_inventory_free payloads
+                                                    free edges
+                                                    free nodes
+                                                    free payloads
                                                     false
                                                 Result::Ok bindings: selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_validate_owned payloads nodes edges bindings &kinds &places key graph_id place0 mode
-                                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                            free places
+                                            free kinds
                                             accepted
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_loop %impure fn i32 bool \mode:
-    if gt mode 8 true and selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_case mode selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_loop add mode 1
-
-//: Noneとgeneric fact実binding、sparse gap/excess、identity/ordinal、Place missing/graph mismatchを実validatorで検査します。
+//: 番号 0 から 8 までの試験を実行し、継続[条件/じょうけん]の登録と省略、反復と[条件/じょうけん]の対応、各種の[参照/さんしょう]エラーに対する[診断/しんだん]を確認する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_matrix %impure fn void bool \void:
-    selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_loop 0
+    selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_case 0 9

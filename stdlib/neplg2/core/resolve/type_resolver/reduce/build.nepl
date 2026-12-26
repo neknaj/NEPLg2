@@ -61,7 +61,7 @@ fn selfhost_type_reduce_build_state_push_node %impure fn SelfhostTypeReduceBuild
             v::free v::vec_push_error_vec e
             v::free function_args
             v::free type_args
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span
 
 //: selfhost_type_reduce_single_param_vec: 1 個の function argument id を持つ vector を[作/つく]る
 //:
@@ -197,7 +197,7 @@ fn selfhost_type_reduce_add_function_from_params %impure fn SelfhostTypeReduceBu
             v::free nodes
             v::free type_args
             v::free params
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span
 
 //: selfhost_type_reduce_add_function_empty_params: 0 引数 function node を[追加/ついか]する
 //:
@@ -271,6 +271,35 @@ pub fn selfhost_type_reduce_add_function_nonempty_params %impure fn SelfhostType
                 Result::Err _e:
                     selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::OutOfMemory span
 
+//: [同/おな]じ[型/かた][式/しき]で[未/み][束縛/そくばく]の `.T` が[再度/さいど][出現/しゅつげん]した[場合/ばあい]、[先/さき]に[割/わ]り[当/あ]てた[番号/ばんごう]を[再利用/さいりよう]する。
+//: [匿名/とくめい]の `.` は[出現/しゅつげん]ごとに[独立/どくりつ]した[変数/へんすう]となる。[既存/きそん]のノードを[走査/そうさ]し、[文字列/もじれつ]の[複製/ふくせい]と[追加/ついか]の[領域/りょういき][確保/かくほ]を[省/はぶ]く。
+pub fn selfhost_type_reduce_inference_atom %fn &SelfhostTypeReduceBuildState fn str fn SelfhostSourceSpan SelfhostResolvedTypeNode \state\source\span:
+    let nodes %&Vec SelfhostResolvedTypeNode field::get_ref state "nodes"
+    let n v::len nodes
+    let named gt (sub span.end span.start) 1
+    let mut index 0
+    let mut pos 0
+    while lt pos n:
+        do:
+            let item v::get nodes pos
+            set pos add pos 1
+            match item:
+                Option::None: set pos n
+                Option::Some node:
+                    match node:
+                        SelfhostResolvedTypeNode::Inference label:
+                            if:
+                                and named (source_span_text_eq label.source label.span source span)
+                                then:
+                                    set index label.index
+                                    set pos n
+                                else if:
+                                    ge label.index index
+                                    then: set index add label.index 1
+                                    else: unit
+                        _: unit
+    SelfhostResolvedTypeNode::Inference SelfhostResolvedInferenceLabel source span index
+
 //: selfhost_type_reduce_atom_node_unchecked: primitive / named atom node を[作/つく]る
 //:
 //: [目的/もくてき]:
@@ -285,13 +314,15 @@ pub fn selfhost_type_reduce_add_function_nonempty_params %impure fn SelfhostType
 //:
 //: [計算量/けいさんりょう]:
 //: - `O(1)` です。
-fn selfhost_type_reduce_atom_node_unchecked %fn bool fn SelfhostSourceSpan fn SelfhostPrimitiveTypeKind SelfhostResolvedTypeNode \is_primitive\span\primitive:
-    if:
-        is_primitive
-        then:
-            SelfhostResolvedTypeNode::Primitive primitive
-        else:
-            SelfhostResolvedTypeNode::Named SelfhostResolvedNamedTypeRef span
+fn selfhost_type_reduce_atom_node_unchecked %fn &SelfhostTypeReduceBuildState fn SelfhostTypeReducePlanItem SelfhostResolvedTypeNode \state\item:
+    match item.dispatch_kind:
+        SelfhostTypeReduceDispatchKind::TypeLabel source:
+            selfhost_type_reduce_inference_atom state source item.span
+        _:
+            if:
+                item.is_primitive
+                then: SelfhostResolvedTypeNode::Primitive item.primitive
+                else: SelfhostResolvedTypeNode::Named SelfhostResolvedNamedTypeRef item.span
 
 //: selfhost_type_prefix_list_build_at: plain plan の index から resolved subtree を 1 つ[構築/こうちく]する
 //:
@@ -310,7 +341,7 @@ fn selfhost_type_reduce_atom_node_unchecked %fn bool fn SelfhostSourceSpan fn Se
 //: [計算量/けいさんりょう]:
 //: - 構築する subtree の item 数を `n` として `O(n)` です。
 pub fn selfhost_type_prefix_list_build_at %impure fn &SelfhostTypeReducePlan impure fn i32 impure fn SelfhostTypeReduceBuildState Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\idx\state:
-    match selfhost_type_reduce_plan_get plan idx:
+    match get plan idx:
         Option::Some item:
             let span %SelfhostSourceSpan item.span
             let dispatch_kind %SelfhostTypeReduceDispatchKind item.dispatch_kind
@@ -321,12 +352,12 @@ pub fn selfhost_type_prefix_list_build_at %impure fn &SelfhostTypeReducePlan imp
                 else if:
                     or item.is_primitive item.is_named
                     then:
-                        let node %SelfhostResolvedTypeNode selfhost_type_reduce_atom_node_unchecked item.is_primitive span item.primitive
+                        let node %SelfhostResolvedTypeNode selfhost_type_reduce_atom_node_unchecked &state item
                         selfhost_type_reduce_build_state_push_node state node span add idx 1
                     else:
                         selfhost_type_reduce_fail state (selfhost_type_reduce_dispatch_kind_error dispatch_kind) span
         Option::None:
-            selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::UnexpectedEnd selfhost_type_reduce_empty_span
+            selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
 
 //: selfhost_type_prefix_list_build_function_nonvoid_arg: non-void 引数 function type を[構築/こうちく]する
 //:
@@ -381,7 +412,7 @@ fn selfhost_type_prefix_list_build_function_nonvoid_arg %impure fn &SelfhostType
 //: - `fn void T` は result subtree の item 数、`fn A T` は argument/result subtree と flatten argument 数に比例します。
 fn selfhost_type_prefix_list_build_function %impure fn &SelfhostTypeReducePlan impure fn SelfhostSourceSpan impure fn i32 impure fn SelfhostTypeReduceBuildState Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\fn_span\idx\state:
     let arg_idx %i32 add idx 1
-    match selfhost_type_reduce_plan_get plan arg_idx:
+    match get plan arg_idx:
         Option::Some arg_item:
             if:
                 arg_item.is_void
@@ -399,4 +430,3 @@ fn selfhost_type_prefix_list_build_function %impure fn &SelfhostTypeReducePlan i
                     selfhost_type_prefix_list_build_function_nonvoid_arg plan arg_idx fn_span state
         Option::None:
             selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::FunctionMissingArgument fn_span
-

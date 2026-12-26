@@ -69,7 +69,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let span %SelfhostSourceSpan source_span_empty_unchecked 0 0
 //:     let item %SelfhostTypePrefixItem selfhost_type_prefix_item_new SelfhostTypePrefixItemKind::VoidMarker 7 span
-//:     let err %SelfhostTypePrefixBuildError selfhost_type_prefix_build_error_new SelfhostTypePrefixBuildErrorKind::InvalidToken span
+//:     let err %SelfhostTypePrefixBuildError SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::InvalidToken span
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 assert selfhost_type_prefix_item_kind_eq item.kind SelfhostTypePrefixItemKind::VoidMarker
 //:     let checks2 checks_push checks1 assert_eq_i32 7 item.token_index
@@ -89,7 +89,7 @@
 //:
 //: [契約/けいやく]:
 //: - `FunctionMarker` は `fn` token、`VoidMarker` は `fn void T` の 0 引数 marker、`NamedType` は primitive / constructor / type parameter 候補を表します。
-//: - `PathSeparator`, `BorrowMarker`, `PointerMarker`, `DotMarker` は入力では分類しますが、受理できる型式かどうかは reducer / projector が別の typed error で判断します。
+//: - `DotMarker` は `.` または識別子が直後に続く型ラベルを表す。`PathSeparator`、`BorrowMarker`、`PointerMarker` の解釈は型式の検査段階で行う。
 //:
 //: [計算量/けいさんりょう]:
 //: - enum payload は `Copy` 可能な固定サイズ値で、clone / copy / equality helper は `O(1)` です。
@@ -355,26 +355,3 @@ pub fn selfhost_type_prefix_build_error_kind_eq %fn SelfhostTypePrefixBuildError
 //: - 返り値は type tree ではありません。後段 reducer が `SelfhostTypePrefixItemKind` を読んで型式境界を決めます。
 pub fn selfhost_type_prefix_item_new %fn SelfhostTypePrefixItemKind fn i32 fn SelfhostSourceSpan SelfhostTypePrefixItem \kind\token_index\span:
     SelfhostTypePrefixItem kind token_index span
-
-//: selfhost_type_prefix_build_error_new: build error payload を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - input boundary の失敗分類と source span を、表示層から独立した typed diagnostic payload にまとめます。
-//:
-//: [契約/けいやく]:
-//: - `kind` は `SelfhostTypePrefixBuildErrorKind` の原因分類です。
-//: - `span` は原因位置の `SelfhostSourceSpan` です。この constructor は span の内包関係や token table 境界を検査しません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `SelfhostTypePrefixBuildError`: `kind` と `span` を保持する error payload です。
-//:
-//: [計算量/けいさんりょう]:
-//: - 固定サイズ payload を作るだけなので `O(1)` です。
-//:
-//: [authority boundary]:
-//: - error kind と source span を分離し、display message の authority をここに持ち込まないようにします。
-//:
-//: [error variant]:
-//: - 受け取る `kind` は `SelfhostTypePrefixBuildErrorKind::*` のいずれかであり、後段 reducer error とは混ぜません。
-pub fn selfhost_type_prefix_build_error_new %fn SelfhostTypePrefixBuildErrorKind fn SelfhostSourceSpan SelfhostTypePrefixBuildError \kind\span:
-    SelfhostTypePrefixBuildError kind span

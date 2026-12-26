@@ -44,6 +44,7 @@ function assertRecordAccessorMatches(fnName) {
     assert.match(block, /^\s*SelfhostTypeRecord::Primitive\b/m, `${fnName} must handle primitive records`);
     assert.match(block, /^\s*SelfhostTypeRecord::Named\b/m, `${fnName} must handle named records`);
     assert.match(block, /^\s*SelfhostTypeRecord::Parameter\b/m, `${fnName} must handle type parameter records`);
+    assert.match(block, /^\s*SelfhostTypeRecord::InferenceVariable\b/m, `${fnName} must handle inference variables`);
     assert.match(block, /^\s*SelfhostTypeRecord::Applied\b/m, `${fnName} must handle applied records`);
     assert.match(block, /^\s*SelfhostTypeRecord::Function\b/m, `${fnName} must handle function records`);
 }
@@ -56,8 +57,8 @@ assert.doesNotMatch(ty, /\bSelfhostTypeRecord\s+kind\s+first_arg\s+arg_count\s+r
 
 assert.deepEqual(
     enumVariants(ty, "SelfhostTypeRecord"),
-    ["Primitive", "Named", "Parameter", "Applied", "Function"],
-    "SelfhostTypeRecord must split primitive, named, type parameter, applied, and function payloads",
+    ["Primitive", "Named", "Parameter", "InferenceVariable", "Applied", "Function"],
+    "SelfhostTypeRecord must split primitive, named, type parameter, inference variable, applied, and function payloads",
 );
 assert.deepEqual(
     enumVariants(ty, "SelfhostFunctionTypeArgRange"),
@@ -78,6 +79,8 @@ assert.match(ty, /(?:pub\s+)?struct SelfhostFunctionTypeArgRangeItems:[\s\S]*?\b
 assert.match(ty, /(?:pub\s+)?struct SelfhostFunctionTypeRecord:[\s\S]*?\bargs\s+<SelfhostFunctionTypeArgRange>[\s\S]*?\bresult\s+<SelfhostTypeId>/, "function payload must own a typed argument range and result");
 assert.match(ty, /(?:pub\s+)?struct SelfhostNamedTypeRecord:[\s\S]*?\bnominal_id\s+<SelfhostNamedTypeId>/, "named payload must own a nominal type identity");
 assert.match(ty, /(?:pub\s+)?struct SelfhostTypeParameterRecord:[\s\S]*?\bbinding\s+<SelfhostTypeParameterBinding>/, "type parameter payload must own a binder-indexed identity");
+assert.match(ty, /(?:pub\s+)?struct SelfhostInferenceVariableRecord:\s+variable_id\s+<SelfhostInferenceVariableId>/, "inference variables must retain their identity");
+assert.match(ty, /\bSelfhostTypeRecord::InferenceVariable\s+SelfhostInferenceVariableRecord\s+variable_id\b/, "inference type constructor must use the variable payload");
 assert.match(ty, /(?:pub\s+)?struct SelfhostAppliedTypeArgRange:[\s\S]*?\bfirst_arg\s+<i32>[\s\S]*?\barg_count\s+<i32>/, "applied type argument range payload must own table fields");
 assert.match(ty, /(?:pub\s+)?struct SelfhostAppliedTypeRecord:[\s\S]*?\bnominal_id\s+<SelfhostNamedTypeId>[\s\S]*?\bargs\s+<SelfhostAppliedTypeArgRange>/, "applied payload must own a nominal identity and typed argument range");
 assert.match(ty, /\bSelfhostTypeRecord::Primitive\s+kind\b/, "primitive record constructor must use the primitive payload variant");
@@ -112,8 +115,9 @@ assert.match(recordsEqual, /\bmatch\s+b:/, "record equality must dispatch on the
 assert.doesNotMatch(recordsEqual, /\b[ab]\.(?:kind|first_arg|arg_count|result)\b/, "record equality must not read old flat fields");
 assert.match(ty, /\bselfhost_type_arena_function_arg_ranges_equal\b[\s\S]*selfhost_function_type_arg_range_is_valid/, "function type equality must reject invalid range payloads before raw recursion");
 assert.match(ty, /\bselfhost_type_arena_applied_arg_ranges_equal\b[\s\S]*selfhost_applied_type_arg_range_is_valid/, "applied type equality must reject invalid range payloads before raw recursion");
-assert.match(recordsEqual, /\bselfhost_type_parameter_binding_eq\b/, "record equality must compare type parameter records by binder identity");
-for (const variant of ["Primitive", "Named", "Parameter", "Applied", "Function"]) {
+assert.match(recordsEqual, /\bsame_binding \(selfhost_type_parameter_record_binding a_parameter\) \(selfhost_type_parameter_record_binding b_parameter\)/, "record equality must compare valid parameter bindings");
+assert.match(recordsEqual, /\bsame_binding \(selfhost_inference_variable_record_id a_variable\) \(selfhost_inference_variable_record_id b_variable\)/, "record equality must compare valid inference variables");
+for (const variant of ["Primitive", "Named", "Parameter", "InferenceVariable", "Applied", "Function"]) {
     assert.match(recordsEqual, new RegExp(`^\\s*SelfhostTypeRecord::${variant}\\b`, "m"), `record equality must handle ${variant}`);
 }
 

@@ -85,6 +85,7 @@ pub fn selfhost_cli_profile_to_build_profile %fn SelfhostCliProfile SelfhostBuil
 //:| #target std
 //:| #import "alloc/diag/error" as *
 //:| #import "neplg2/cli/args" as *
+//:| #import "core/traits/eq" as *
 //:| #import "neplg2/core/options" as *
 //:| #import "alloc/collections/vec" as v
 //:| #import "core/math" as *
@@ -109,10 +110,10 @@ pub fn selfhost_cli_profile_to_build_profile %fn SelfhostCliProfile SelfhostBuil
 //:             test_report_exit_code shown
 //:         Result::Ok opts:
 //:             let compile_options %SelfhostCompileOptions selfhost_cli_options_to_compile_options opts
-//:             let target %SelfhostCompileTarget selfhost_compile_resolve_target compile_options none
-//:             let profile %SelfhostBuildProfile selfhost_compile_resolve_profile compile_options SelfhostBuildProfile::Debug
-//:             let target_ok %bool selfhost_compile_target_is_wasi target
-//:             let profile_ok %bool selfhost_build_profile_is_release profile
+//:             let target %SelfhostCompileTarget resolve_option compile_options none
+//:             let profile %SelfhostBuildProfile resolve_option compile_options SelfhostBuildProfile::Debug
+//:             let target_ok %bool eq target SelfhostCompileTarget::Wasi
+//:             let profile_ok %bool eq profile SelfhostBuildProfile::Release
 //:             let verbose_ok %bool selfhost_compile_options_verbose compile_options
 //:             v::free args;
 //:             let report %TestReport:
@@ -128,12 +129,12 @@ pub fn selfhost_cli_options_to_compile_options %fn SelfhostCliOptions SelfhostCo
     let base0 %SelfhostCompileOptions selfhost_compile_options_default
     let base1 %SelfhostCompileOptions match options.target:
         Option::Some target:
-            selfhost_compile_options_with_target base0 selfhost_cli_target_to_compile_target target
+            with_option base0 selfhost_cli_target_to_compile_target target
         Option::None:
             base0
     let base2 %SelfhostCompileOptions match options.profile:
         Option::Some profile:
-            selfhost_compile_options_with_profile base1 selfhost_cli_profile_to_build_profile profile
+            with_option base1 selfhost_cli_profile_to_build_profile profile
         Option::None:
             base1
-    selfhost_compile_options_with_verbose base2 options.verbose
+    with_verbose base2 options.verbose

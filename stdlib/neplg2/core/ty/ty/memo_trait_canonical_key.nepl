@@ -59,6 +59,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "alloc/hash/hash32" as *
 #import "core/field" as field
@@ -388,7 +389,7 @@ fn selfhost_memo_trait_stable_nominal_key_table_find_loop %fn &SelfhostMemoTrait
             match v::get records idx:
                 Option::Some record:
                     if:
-                        selfhost_named_type_id_eq record.nominal_id nominal_id
+                        eq record.nominal_id nominal_id
                         then:
                             match found:
                                 Option::Some _existing:

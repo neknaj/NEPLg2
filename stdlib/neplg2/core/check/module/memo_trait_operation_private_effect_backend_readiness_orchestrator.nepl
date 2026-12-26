@@ -44,6 +44,7 @@
 //:             1
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
@@ -152,7 +153,7 @@ pub fn selfhost_memo_trait_operation_private_effect_backend_readiness_error_kind
         SelfhostMemoTraitOperationPrivateEffectBackendReadinessOrchestratorErrorKind::MaskEvidenceRejected a_mask:
             match b:
                 SelfhostMemoTraitOperationPrivateEffectBackendReadinessOrchestratorErrorKind::MaskEvidenceRejected b_mask:
-                    selfhost_memo_trait_operation_private_effect_mask_error_kind_eq a_mask b_mask
+                    eq a_mask b_mask
                 SelfhostMemoTraitOperationPrivateEffectBackendReadinessOrchestratorErrorKind::BackendReadinessRejected _b_backend:
                     false
         SelfhostMemoTraitOperationPrivateEffectBackendReadinessOrchestratorErrorKind::BackendReadinessRejected a_backend:

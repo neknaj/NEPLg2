@@ -80,6 +80,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -538,36 +539,6 @@ pub fn selfhost_memo_trait_operation_impl_candidate_table_from_builder_inputs_wi
         Result::Err e:
             Result::Err e
 
-//: selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_code a selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_code b
-
 //: selfhost_memo_trait_operation_impl_candidate_builder_indexed_operation_eq: index 付き operation payload が同じか[返/かえ]す
 //:
 //: [契約/けいやく]:
@@ -575,7 +546,7 @@ fn selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_eq %fn St
 fn selfhost_memo_trait_operation_impl_candidate_builder_indexed_operation_eq %fn SelfhostMemoTraitOperationImplCandidateBuilderIndexedOperation fn SelfhostMemoTraitOperationImplCandidateBuilderIndexedOperation bool \a\b:
     and:
         eq a.index b.index
-        selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+        eq a.operation b.operation
 
 //: selfhost_memo_trait_operation_impl_candidate_builder_error_kind_eq: builder error が同じ分類か[返/かえ]す
 //:
@@ -587,7 +558,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_error_kind_eq %fn Se
         SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::HirSetupFailed a_setup:
             match b:
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::HirSetupFailed b_setup:
-                    selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_eq a_setup b_setup
+                    eq a_setup b_setup
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::InputTableAllocFailed _b_alloc:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::SourcePushFailed _b_push:
@@ -623,7 +594,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_error_kind_eq %fn Se
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::HirSetupFailed _b_setup:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::InputTableAllocFailed b_alloc:
-                    selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_eq a_alloc b_alloc
+                    eq a_alloc b_alloc
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::SourcePushFailed _b_push:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::MethodScanTableAllocFailed _b_scan_alloc:
@@ -659,7 +630,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_error_kind_eq %fn Se
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::InputTableAllocFailed _b_alloc:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::SourcePushFailed b_push:
-                    selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_eq a_push b_push
+                    eq a_push b_push
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::MethodScanTableAllocFailed _b_scan_alloc:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::SourceReadFailed _b_read:
@@ -695,7 +666,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_error_kind_eq %fn Se
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::SourcePushFailed _b_push:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::MethodScanTableAllocFailed b_scan_alloc:
-                    selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_eq a_scan_alloc b_scan_alloc
+                    eq a_scan_alloc b_scan_alloc
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::SourceReadFailed _b_read:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::MethodScanRecordPushFailed _b_scan_push:
@@ -839,7 +810,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_error_kind_eq %fn Se
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::MethodFactBuildRejected _b_fact:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::PrivateEffectNoEscapeGateRejected b_private_effect:
-                    selfhost_memo_trait_operation_private_effect_no_escape_error_kind_eq a_private_effect b_private_effect
+                    eq a_private_effect b_private_effect
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::DropTableAllocFailed _b_drop_alloc:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::OutputTableAllocFailed _b_output_alloc:
@@ -875,7 +846,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_error_kind_eq %fn Se
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::PrivateEffectNoEscapeGateRejected _b_private_effect:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::DropTableAllocFailed b_drop_alloc:
-                    selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_eq a_drop_alloc b_drop_alloc
+                    eq a_drop_alloc b_drop_alloc
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::OutputTableAllocFailed _b_output_alloc:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::BodyCheckRejected _b_body:
@@ -911,7 +882,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_error_kind_eq %fn Se
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::DropTableAllocFailed _b_drop_alloc:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::OutputTableAllocFailed b_output_alloc:
-                    selfhost_memo_trait_operation_impl_candidate_builder_std_error_kind_eq a_output_alloc b_output_alloc
+                    eq a_output_alloc b_output_alloc
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::BodyCheckRejected _b_body:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::CandidateRejected _b_candidate:
@@ -983,7 +954,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_error_kind_eq %fn Se
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::BodyCheckRejected _b_body:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::CandidateRejected b_candidate:
-                    selfhost_memo_trait_operation_purity_gate_error_kind_eq a_candidate b_candidate
+                    eq a_candidate b_candidate
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::CandidateDuplicate:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::CandidateLookupRejected _b_lookup:
@@ -1141,7 +1112,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_accepted_len_eq %fn 
 fn selfhost_memo_trait_operation_impl_candidate_builder_candidate_result_method_evidence_eq %fn Result SelfhostMemoTraitOperationImplCandidate SelfhostMemoTraitOperationImplTableErrorKind fn SelfhostMemoTraitOperationMethodBodyEvidence bool \result\expected:
     match result:
         Result::Ok candidate:
-            selfhost_memo_trait_operation_method_body_evidence_eq candidate.method_body expected
+            eq candidate.method_body expected
         Result::Err _error:
             false
 
@@ -1259,7 +1230,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_drop_unsupported_err
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::DropOperationUnsupportedUntilResourceProof payload:
                     and:
                         eq payload.index expected_index
-                        selfhost_memo_trait_operation_evidence_kind_eq payload.operation SelfhostMemoTraitOperationEvidenceKind::Drop
+                        eq payload.operation SelfhostMemoTraitOperationEvidenceKind::Drop
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::HirSetupFailed _setup:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::InputTableAllocFailed _alloc:
@@ -1299,7 +1270,7 @@ pub fn selfhost_memo_trait_operation_impl_candidate_builder_private_gate_error_r
         Result::Err error:
             match error:
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::PrivateEffectNoEscapeGateRejected nested:
-                    selfhost_memo_trait_operation_private_effect_no_escape_error_kind_eq nested expected
+                    eq nested expected
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::HirSetupFailed _setup:
                     false
                 SelfhostMemoTraitOperationImplCandidateBuilderErrorKind::InputTableAllocFailed _alloc:
@@ -1622,7 +1593,7 @@ fn selfhost_memo_trait_operation_impl_candidate_builder_stage0_registry %impure 
 
 //: selfhost_memo_trait_operation_impl_candidate_builder_stage0_private_cache: PrivateCache expression までの smoke HIR module を[作/つく]る
 fn selfhost_memo_trait_operation_impl_candidate_builder_stage0_private_cache %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationImplCandidateBuilderStage0Summary SelfhostMemoTraitOperationImplCandidateBuilderErrorKind \module\pure_root\external_root\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "cache" selfhost_def_id_new 4602 type_id SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "cache" SelfhostDefId 4602 type_id SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok private_cache_alloc:
             let private_cache_root %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &private_cache_alloc
@@ -1633,7 +1604,7 @@ fn selfhost_memo_trait_operation_impl_candidate_builder_stage0_private_cache %im
 
 //: selfhost_memo_trait_operation_impl_candidate_builder_stage0_external: ExternalIo expression までの smoke HIR module を[作/つく]る
 fn selfhost_memo_trait_operation_impl_candidate_builder_stage0_external %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationImplCandidateBuilderStage0Summary SelfhostMemoTraitOperationImplCandidateBuilderErrorKind \module\pure_root\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" selfhost_def_id_new 4601 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "read" SelfhostDefId 4601 type_id SelfhostEffectKind::ExternalIo selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok external_alloc:
             let external_root %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &external_alloc

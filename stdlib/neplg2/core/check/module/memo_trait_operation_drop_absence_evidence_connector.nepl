@@ -68,6 +68,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
@@ -255,7 +256,7 @@ pub fn selfhost_memo_trait_operation_drop_absence_evidence_connector_error_kind_
         SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::AbsenceProducerRejected a_producer:
             match b:
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::AbsenceProducerRejected b_producer:
-                    selfhost_memo_trait_operation_drop_absence_error_kind_eq a_producer b_producer
+                    eq a_producer b_producer
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::EvidenceTableRejected _b_table:
                     false
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::DropEvidenceAlreadyPresent _b_status:
@@ -267,7 +268,7 @@ pub fn selfhost_memo_trait_operation_drop_absence_evidence_connector_error_kind_
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::AbsenceProducerRejected _b_producer:
                     false
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::EvidenceTableRejected b_table:
-                    selfhost_memo_trait_operation_evidence_error_kind_eq a_table b_table
+                    eq a_table b_table
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::DropEvidenceAlreadyPresent _b_status:
                     false
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::UnexpectedDropEvidence _b_evidence:
@@ -279,7 +280,7 @@ pub fn selfhost_memo_trait_operation_drop_absence_evidence_connector_error_kind_
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::EvidenceTableRejected _b_table:
                     false
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::DropEvidenceAlreadyPresent b_status:
-                    selfhost_memo_trait_operation_evidence_status_eq a_status b_status
+                    eq a_status b_status
                 SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::UnexpectedDropEvidence _b_evidence:
                     false
         SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::UnexpectedDropEvidence a_evidence:
@@ -297,7 +298,7 @@ pub fn selfhost_memo_trait_operation_drop_absence_evidence_connector_error_kind_
 fn selfhost_memo_trait_operation_drop_absence_evidence_connector_status_result_eq %fn Result SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitOperationEvidenceErrorKind fn SelfhostMemoTraitAggregateProofStatus bool \result\expected:
     match result:
         Result::Ok status:
-            selfhost_memo_trait_operation_evidence_status_eq status expected
+            eq status expected
         Result::Err _e:
             false
 

@@ -250,10 +250,9 @@ assertOrdered(
     ],
     "drop required path must distinguish no-drop proof, pure drop, missing, unknown, and required evidence",
 );
-assert.ok(
-    source.includes("wildcard arm は使いません。error variant が増えた場合はこの equality 境界を明示的に更新します"),
-    "error equality docs must forbid wildcard arms",
-);
+const purityErrorEq = source.match(/^impl Eq for SelfhostMemoTraitOperationPurityGateErrorKind:\r?\n(?:    .*\r?\n)+/m)?.[0];
+assert.ok(purityErrorEq, "purity gate error equality must be available through Eq");
+assert.doesNotMatch(purityErrorEq, /_:/, "error equality must cover both operands explicitly");
 assert.doesNotMatch(
     code,
     /source_text|source_span|\bspan\b|lexeme|display_name|diagnostic|module_path|file_path|path_suffix|payload_hash|signature_hash|body_hash/,

@@ -1,16 +1,11 @@
-#indent 4
-
 //: # name_resolver/qualified_enum_import
-//: qualified import aliasとtarget moduleのdirect public enum宣言を、module origin付きDefIdへ解決します。
+//: [明示/めいじ][的/てき]な[別名/べつめい]でインポートされたモジュールの[公開/こうかい][列挙/れっきょ][型/がた]を[解決/かいけつ]する。
+//: [別名/べつめい]、インポートの[辺/へん]、[参照/さんしょう][元/もと]と[参照/さんしょう][先/さき]のファイルを[検証/けんしょう]した[後/あと]に AST と[宣言/せんげん][表/ひょう]を[照合/しょうごう]する。
 //:
-//: [目的/もくてき]:
-//: - import scan・module graph・VFSを再結合して、1つのexplicit aliasが指すtarget moduleを確定します。
-//: - target sourceをparse/hoistし、ASTのPublic Enum evidenceとmodule-local scope bindingを照合します。
-//:
-//: [注意/ちゅうい]:
-//: - `as *`、re-export、selective/open/mergeはこのdirect declaration tableの対象外です。
-//: - lookup結果はCopy payloadであり単体をcapabilityにしません。table ownerを保持したlookup成功経路か、graph/VFS/AST/scopeへの再validationがauthorityです。
-//: - nominal ID、TypeArena common origin、checked Match/HIR/Resource identityは発行しません。
+//: [制約/せいやく]
+//: - [対象/たいしょう]は[直接/ちょくせつ][宣言/せんげん]である。`as *` と `as @merge` は[別名/べつめい]を[導入/どうにゅう]しない。
+//: - [再公開/さいこうかい]を[含/ふく]む[参照/さんしょう]では、[取得/しゅとく]した[頂点/ちょうてん][番号/ばんごう]を[公開/こうかい][表/ひょう]と[照合/しょうごう]する。
+//: - [定義/ていぎ] ID の[有効/ゆうこう][範囲/はんい]は[参照/さんしょう][先/さき]のモジュールに[限定/げんてい]する。VFS の[更新/こうしん][後/ご]は[再/さい][検証/けんしょう]する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -18,6 +13,7 @@
 //:| #target std
 //:| #import "core/math" as *
 //:| #import "core/result" as *
+//:| #import "core/traits/eq" as *
 //:| #import "neplg2/core/infra/span" as *
 //:| #import "neplg2/core/module/graph" as *
 //:| #import "neplg2/core/module/vfs" as *
@@ -35,9 +31,9 @@
 //:                                         Result::Ok table:
 //:                                             let public_ok %bool match selfhost_qualified_enum_import_lookup &table source_span_new_unchecked 0 31 37:
 //:                                                 Result::Ok origin:
-//:                                                     let node_ok %bool eq selfhost_qualified_enum_definition_origin_module_node_index origin 1
-//:                                                     let file_ok %bool eq selfhost_qualified_enum_definition_origin_module_file_id origin 1
-//:                                                     let def_ok %bool eq selfhost_def_id_index selfhost_qualified_enum_definition_origin_definition_id origin 1
+//:                                                     let node_ok %bool eq origin.module_node_index 1
+//:                                                     let file_ok %bool eq origin.module_file_id 1
+//:                                                     let def_ok %bool eq origin.definition_id SelfhostDefId 1
 //:                                                     and node_ok and file_ok def_ok
 //:                                                 Result::Err _e: false
 //:                                             let private_hidden %bool match selfhost_qualified_enum_import_lookup &table source_span_new_unchecked 0 43 50:
@@ -147,13 +143,13 @@
 //:         Result::Err _e: 1
 //: ```
 
+#indent 4
+
 #import "alloc/collections/vec" as v
 #import "core/str" as string
-#import "alloc/string/byte_index" as string_byte_index
-#import "alloc/string/slice" as string_slice
-#import "alloc/string/utf8" as string_utf8
 #import "core/field" as field
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
@@ -185,15 +181,6 @@ impl Clone for SelfhostQualifiedEnumAliasTarget:
 impl Copy for SelfhostQualifiedEnumAliasTarget:
     fn copy_mark %fn SelfhostQualifiedEnumAliasTarget SelfhostQualifiedEnumAliasTarget \self: self
 
-fn selfhost_qualified_alias_target_source_file_id %fn &SelfhostQualifiedEnumAliasTarget i32 \target:
-    *field::get_ref target "source_file_id"
-
-fn selfhost_qualified_alias_target_node_index %fn &SelfhostQualifiedEnumAliasTarget i32 \target:
-    *field::get_ref target "target_node_index"
-
-fn selfhost_qualified_alias_target_file_id %fn &SelfhostQualifiedEnumAliasTarget i32 \target:
-    *field::get_ref target "target_file_id"
-
 //: SelfhostQualifiedEnumImportTable: 1 aliasのtarget module parse/scope owner
 //: [所有権/しょゆうけん]: target ASTとscopeを所有します。文字列はVFS sourceのborrowed viewなので、callerはtable freeまでVFS ownerを生存させます。
 //: [制約/せいやく]: exact-VFS graphのdirect declaration専用per-alias sessionであり、path-map graph、full export table、re-export traversalには使用しません。
@@ -218,22 +205,6 @@ impl Clone for SelfhostQualifiedEnumDefinitionOrigin:
 impl Copy for SelfhostQualifiedEnumDefinitionOrigin:
     fn copy_mark %fn SelfhostQualifiedEnumDefinitionOrigin SelfhostQualifiedEnumDefinitionOrigin \self: self
 
-//: target module node indexを返します。値単体はresolver capabilityではありません。
-pub fn selfhost_qualified_enum_definition_origin_module_node_index %fn SelfhostQualifiedEnumDefinitionOrigin i32 \origin:
-    origin.module_node_index
-
-//: target module file IDを返します。graph/VFSとの再照合に使用します。
-pub fn selfhost_qualified_enum_definition_origin_module_file_id %fn SelfhostQualifiedEnumDefinitionOrigin i32 \origin:
-    origin.module_file_id
-
-//: target module内のhoist順DefIdを返します。
-pub fn selfhost_qualified_enum_definition_origin_definition_id %fn SelfhostQualifiedEnumDefinitionOrigin SelfhostDefId \origin:
-    origin.definition_id
-
-//: originが指すtarget module内の宣言名spanを返します。
-pub fn selfhost_qualified_enum_definition_origin_name_span %fn SelfhostQualifiedEnumDefinitionOrigin SelfhostSourceSpan \origin:
-    origin.name_span
-
 //: SelfhostQualifiedEnumImportErrorKind: graph/VFS/import/AST/scopeのfail-closed拒否理由です。
 pub enum SelfhostQualifiedEnumImportErrorKind:
     SourceNodeMissing
@@ -247,6 +218,7 @@ pub enum SelfhostQualifiedEnumImportErrorKind:
     AliasMissing
     AliasDuplicate
     AliasWildcard
+    AliasMerge
     EdgeMissing
     EdgeDuplicate
     EdgeInvariant
@@ -255,6 +227,7 @@ pub enum SelfhostQualifiedEnumImportErrorKind:
     TargetNodeDuplicate
     TargetFileMissing
     TargetFileDuplicate
+    TargetFileIdMismatch
     ParseFailed
     ScopeFailed
     DefinitionMissing
@@ -270,8 +243,8 @@ impl Copy for SelfhostQualifiedEnumImportErrorKind:
 
 //: tableが所有するtarget ASTとscopeを解放します。計算量は各ownerの解放量に比例します。
 pub fn selfhost_qualified_enum_import_table_free %impure fn SelfhostQualifiedEnumImportTable unit \table:
-    selfhost_module_ast_free field::get table "target_ast"
-    selfhost_name_scope_free field::get table "target_scope"
+    selfhost_module_ast_free table.target_ast
+    selfhost_name_scope_free table.target_scope
 
 //: selfhost_qualified_enum_import_table_source: validated importer sourceをborrowする
 pub fn selfhost_qualified_enum_import_table_source %fn &SelfhostQualifiedEnumImportTable &str \table:
@@ -279,408 +252,263 @@ pub fn selfhost_qualified_enum_import_table_source %fn &SelfhostQualifiedEnumImp
 
 //: selfhost_qualified_enum_import_table_source_file_id: validated importerのfile identityを返す
 pub fn selfhost_qualified_enum_import_table_source_file_id %fn &SelfhostQualifiedEnumImportTable i32 \table:
-    selfhost_qualified_alias_target_source_file_id field::get_ref table "target"
+    let target %SelfhostQualifiedEnumAliasTarget *field::get_ref table "target"
+    target.source_file_id
 
 //: selfhost_qualified_enum_import_table_target_node_index: build時に検証したalias target nodeを同一session内で観測する
 pub fn selfhost_qualified_enum_import_table_target_node_index %fn &SelfhostQualifiedEnumImportTable i32 \table:
-    let target %&SelfhostQualifiedEnumAliasTarget field::get_ref table "target"
-    selfhost_qualified_alias_target_node_index target
+    let target %SelfhostQualifiedEnumAliasTarget *field::get_ref table "target"
+    target.target_node_index
 
-fn selfhost_qualified_span_eq %fn SelfhostSourceSpan fn SelfhostSourceSpan bool \a\b:
-    and and eq a.file_id b.file_id eq a.start b.start eq a.end b.end
+//: [参照/さんしょう][元/もと]と[参照/さんしょう][先/さき]を[区別/くべつ]し、[不整合/ふせいごう]が[生/しょう]じた[側/がわ]の[診断/しんだん]を[返/かえ]す。
+enum ImportSide:
+    Source
+    Target
 
-fn selfhost_qualified_utf8_boundary %fn str fn i32 bool \source\idx:
-    if:
-        or lt idx 0 gt idx string::len source
-        then: false
-        else if:
-            eq idx string::len source
-            then: true
-            else:
-                match string_byte_index::checked_string_byte_at source idx:
-                    Option::Some byte: not string_utf8::string_utf8_is_continuation byte
-                    Option::None: false
+//: [一意/いち]なグラフの[頂点/ちょうてん]と、[登録/とうろく][位置/いち]まで[照合/しょうごう]した VFS のファイルを[保持/ほじ]する。
+struct ImportModule:
+    node_index %i32
+    file %SelfhostVirtualFile
 
-fn selfhost_qualified_span_in_source %fn str fn i32 fn SelfhostSourceSpan bool \source\file_id\span:
-    and and and and source_span_is_valid span eq span.file_id file_id le span.end string::len source selfhost_qualified_utf8_boundary source span.start selfhost_qualified_utf8_boundary source span.end
+impl Clone for ImportModule:
+    fn clone %fn &ImportModule ImportModule \self: *self
 
-fn selfhost_qualified_graph_node_count %fn &SelfhostModuleGraph fn str fn i32 fn i32 i32 \graph\path\idx\count:
-    if:
-        ge idx selfhost_module_graph_node_len graph
-        then: count
-        else:
+impl Copy for ImportModule:
+    fn copy_mark %fn ImportModule ImportModule \self: self
+
+//: グラフと VFS をそれぞれ 1 [回/かい]ずつ[走査/そうさ]する。[同一/どういつ]パスの[重複/ちょうふく]とファイル ID の[不一致/ふいっち]を[区別/くべつ]する。
+fn import_module %fn &SelfhostModuleGraph fn &SelfhostVirtualFileSystem fn str fn ImportSide Result ImportModule SelfhostQualifiedEnumImportErrorKind \graph\vfs\path\side:
+    let source %bool match side:
+        ImportSide::Source: true
+        ImportSide::Target: false
+    let mut found %Option i32 none
+    let mut failure %Option SelfhostQualifiedEnumImportErrorKind none
+    let n selfhost_module_graph_node_len graph
+    let mut idx 0
+    while and (is_none failure) (lt idx n):
+        do:
             match selfhost_module_graph_node_at graph idx:
+                Option::None: set failure some SelfhostQualifiedEnumImportErrorKind::TableInvariant
                 Option::Some node:
-                    selfhost_qualified_graph_node_count graph path add idx 1 if string::eq node.path path add count 1 count
-                Option::None: count
-
-fn selfhost_qualified_graph_node_find %fn &SelfhostModuleGraph fn str fn i32 Option i32 \graph\path\idx:
-    if:
-        ge idx selfhost_module_graph_node_len graph
-        then: none
-        else:
-            match selfhost_module_graph_node_at graph idx:
-                Option::Some node:
-                    if string::eq node.path path some idx selfhost_qualified_graph_node_find graph path add idx 1
-                Option::None: none
-
-fn selfhost_qualified_vfs_file_count %fn &SelfhostVirtualFileSystem fn str fn i32 fn i32 i32 \vfs\path\idx\count:
-    if:
-        ge idx selfhost_vfs_len vfs
-        then: count
-        else:
-            match selfhost_vfs_get vfs idx:
-                Option::Some file:
-                    let matches %bool string::eq file.path path
-                    selfhost_qualified_vfs_file_count vfs path add idx 1 if matches add count 1 count
-                Option::None: count
-
-fn selfhost_qualified_vfs_file_find %fn &SelfhostVirtualFileSystem fn str fn i32 Option SelfhostVirtualFile \vfs\path\idx:
-    if:
-        ge idx selfhost_vfs_len vfs
-        then: none
-        else:
-            match selfhost_vfs_get vfs idx:
-                Option::Some file:
-                    if string::eq file.path path some file selfhost_qualified_vfs_file_find vfs path add idx 1
-                Option::None: none
-
-fn selfhost_qualified_alias_record_count %fn &Vec SelfhostImportRecord fn SelfhostSourceSpan fn i32 fn i32 i32 \records\alias_span\idx\count:
-    if:
-        ge idx v::len records
-        then: count
-        else:
-            match v::get records idx:
-                Option::Some record:
-                    let matches %bool selfhost_qualified_span_eq record.alias_span alias_span
-                    selfhost_qualified_alias_record_count records alias_span add idx 1 if matches add count 1 count
-                Option::None: count
-
-fn selfhost_qualified_alias_record_find %fn &Vec SelfhostImportRecord fn SelfhostSourceSpan fn i32 Option SelfhostImportRecord \records\alias_span\idx:
-    if:
-        ge idx v::len records
-        then: none
-        else:
-            match v::get records idx:
-                Option::Some record:
-                    if selfhost_qualified_span_eq record.alias_span alias_span some record selfhost_qualified_alias_record_find records alias_span add idx 1
-                Option::None: none
-
-fn selfhost_qualified_alias_name_count %fn &Vec SelfhostImportRecord fn str fn i32 fn i32 i32 \records\alias\idx\count:
-    if:
-        ge idx v::len records
-        then: count
-        else:
-            match v::get records idx:
-                Option::Some record:
-                    let matches %bool and not record.is_wildcard string::eq record.alias alias
-                    selfhost_qualified_alias_name_count records alias add idx 1 if matches add count 1 count
-                Option::None: count
-
-fn selfhost_qualified_alias_name_find %fn &Vec SelfhostImportRecord fn str fn i32 Option SelfhostImportRecord \records\alias\idx:
-    if:
-        ge idx v::len records
-        then: none
-        else:
-            match v::get records idx:
-                Option::None: none
-                Option::Some record:
-                    if string::eq record.alias alias (some record) (selfhost_qualified_alias_name_find records alias add idx 1)
-
-fn selfhost_qualified_alias_record_from_reference %fn &Vec SelfhostImportRecord fn str fn SelfhostSourceSpan Result SelfhostImportRecord SelfhostQualifiedEnumImportErrorKind \records\source\alias_span:
-    let exact_count %i32 selfhost_qualified_alias_record_count records alias_span 0 0
-    if:
-        gt exact_count 1
-        then: Result::Err SelfhostQualifiedEnumImportErrorKind::AliasDuplicate
-        else:
-            if:
-                eq exact_count 1
-                then:
-                    match selfhost_qualified_alias_record_find records alias_span 0:
-                        Option::Some record: Result::Ok record
-                        Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
-                else:
-                    let alias %str string_slice::str_slice source alias_span.start alias_span.end
-                    let name_count %i32 selfhost_qualified_alias_name_count records alias 0 0
                     if:
-                        eq name_count 0
-                        then: Result::Err SelfhostQualifiedEnumImportErrorKind::AliasMissing
-                        else:
+                        string::eq node.path path
+                        then:
                             if:
-                                ne name_count 1
-                                then: Result::Err SelfhostQualifiedEnumImportErrorKind::AliasDuplicate
-                                else:
-                                    match selfhost_qualified_alias_name_find records alias 0:
-                                        Option::Some record: Result::Ok record
-                                        Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
-fn selfhost_qualified_edge_count %fn &SelfhostModuleGraph fn str fn str fn SelfhostSourceSpan fn i32 fn i32 i32 \graph\from\to\directive_span\idx\count:
+                                is_some found
+                                then:
+                                    let duplicate if source SelfhostQualifiedEnumImportErrorKind::SourceNodeDuplicate SelfhostQualifiedEnumImportErrorKind::TargetNodeDuplicate
+                                    set failure some duplicate
+                                else: set found some idx
+                        else: unit
+            set idx add idx 1
+    match failure:
+        Option::Some e: Result::Err e
+        Option::None:
+            match found:
+                Option::None: Result::Err if source SelfhostQualifiedEnumImportErrorKind::SourceNodeMissing SelfhostQualifiedEnumImportErrorKind::TargetNodeMissing
+                Option::Some node_index:
+                    let mismatch if source SelfhostQualifiedEnumImportErrorKind::SourceFileIdMismatch SelfhostQualifiedEnumImportErrorKind::TargetFileIdMismatch
+                    match selfhost_vfs_find_exact vfs path:
+                        Result::Err e:
+                            match e:
+                                SelfhostVfsExactLookupErrorKind::Missing: Result::Err if source SelfhostQualifiedEnumImportErrorKind::SourceFileMissing SelfhostQualifiedEnumImportErrorKind::TargetFileMissing
+                                SelfhostVfsExactLookupErrorKind::Duplicate: Result::Err if source SelfhostQualifiedEnumImportErrorKind::SourceFileDuplicate SelfhostQualifiedEnumImportErrorKind::TargetFileDuplicate
+                                SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch: Result::Err mismatch
+                        Result::Ok file:
+                            match selfhost_module_graph_node_at graph node_index:
+                                Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
+                                Option::Some node:
+                                    if:
+                                        eq file.file_id node.file_id
+                                        then: Result::Ok ImportModule node_index file
+                                        else: Result::Err mismatch
+
+//: [宣言/せんげん][位置/いち]からでも[参照/さんしょう][位置/いち]からでも[同/おな]じ[綴/つづ]りの[別名/べつめい]を[検索/けんさく]する。
+//: [一致/いっち]した[位置/いち]だけで[確定/かくてい]せず、[同名/どうめい]の[別/べつ]の[指令/しれい]があれば[重複/ちょうふく]を[報告/ほうこく]する。
+fn select_alias %fn &Vec SelfhostImportRecord fn str fn SelfhostSourceSpan Result SelfhostImportRecord SelfhostQualifiedEnumImportErrorKind \records\source\span:
+    let n v::len records
+    let mut idx 0
+    let mut found %Option SelfhostImportRecord none
+    let mut failure %Option SelfhostQualifiedEnumImportErrorKind none
+    while and (is_none failure) (lt idx n):
+        do:
+            match v::get records idx:
+                Option::None: set failure some SelfhostQualifiedEnumImportErrorKind::TableInvariant
+                Option::Some record:
+                    if:
+                        string::range_eq source span.start span.end record.alias
+                        then:
+                            if:
+                                is_some found
+                                then: set failure some SelfhostQualifiedEnumImportErrorKind::AliasDuplicate
+                                else: set found some record
+                        else: unit
+            set idx add idx 1
+    match failure:
+        Option::Some e: Result::Err e
+        Option::None:
+            match found:
+                Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::AliasMissing
+                Option::Some record:
+                    match record.clause:
+                        SelfhostImportClauseKind::Alias: Result::Ok record
+                        SelfhostImportClauseKind::Open: Result::Err SelfhostQualifiedEnumImportErrorKind::AliasWildcard
+                        SelfhostImportClauseKind::Merge: Result::Err SelfhostQualifiedEnumImportErrorKind::AliasMerge
+
+//: [別名/べつめい]の[参照/さんしょう][範囲/はんい]を[確認/かくにん]し、[該当/がいとう]するインポートの[記録/きろく]を[取得/しゅとく]する。[検索/けんさく][後/ご]は[配列/はいれつ]を[解放/かいほう]する。
+fn read_alias %impure fn SelfhostVirtualFile impure fn SelfhostSourceSpan Result SelfhostImportRecord SelfhostQualifiedEnumImportErrorKind \source_file\alias_span:
     if:
-        ge idx selfhost_module_graph_edge_len graph
-        then: count
+        not source_span_is_valid source_file.source source_file.file_id alias_span
+        then: Result::Err SelfhostQualifiedEnumImportErrorKind::AliasSpanInvalid
         else:
-            match selfhost_module_graph_edge_at graph idx:
-                Option::Some edge:
-                    let matches %bool and and string::eq edge.from from string::eq edge.to to selfhost_qualified_span_eq edge.span directive_span
-                    selfhost_qualified_edge_count graph from to directive_span add idx 1 if matches add count 1 count
-                Option::None: count
+            match selfhost_scan_module_imports_with_file_id source_file.source source_file.file_id:
+                Result::Err _: Result::Err SelfhostQualifiedEnumImportErrorKind::ImportScanFailed
+                Result::Ok records:
+                    let selected select_alias &records source_file.source alias_span
+                    v::free records
+                    selected
 
-fn selfhost_qualified_edge_find %fn &SelfhostModuleGraph fn str fn str fn SelfhostSourceSpan fn i32 Option SelfhostModuleGraphEdge \graph\from\to\directive_span\idx:
-    if:
-        ge idx selfhost_module_graph_edge_len graph
-        then: none
-        else:
-            match selfhost_module_graph_edge_at graph idx:
-                Option::Some edge:
-                    if and and string::eq edge.from from string::eq edge.to to selfhost_qualified_span_eq edge.span directive_span some edge selfhost_qualified_edge_find graph from to directive_span add idx 1
-                Option::None: none
+//: [照合/しょうごう][済/ず]みの[参照/さんしょう][元/もと]、[参照/さんしょう][先/さき]と[指令/しれい]を[保持/ほじ]する。ソースは VFS に[属/ぞく]する。
+struct ResolvedAlias:
+    target %SelfhostQualifiedEnumAliasTarget
+    importer %str
+    imported %str
 
-fn selfhost_qualified_edge_directive_count %fn &SelfhostModuleGraph fn str fn SelfhostSourceSpan fn i32 fn i32 i32 \graph\from\directive_span\idx\count:
-    if:
-        ge idx selfhost_module_graph_edge_len graph
-        then: count
-        else:
-            match selfhost_module_graph_edge_at graph idx:
-                Option::Some edge:
-                    let matches %bool and string::eq edge.from from selfhost_qualified_span_eq edge.span directive_span
-                    selfhost_qualified_edge_directive_count graph from directive_span add idx 1 if matches add count 1 count
-                Option::None: count
+//: [同/おな]じ[指令/しれい]から[異/こと]なる[頂点/ちょうてん]に[辺/へん]が[伸/の]びる[場合/ばあい]も[重複/ちょうふく]とする。
+//: [指令/しれい]のパスと[解決/かいけつ][先/さき]のパスが[異/こと]なる[場合/ばあい]は、パス[変換/へんかん]を[必要/ひつよう]とするため[拒否/きょひ]する。
+fn resolve_target %fn &SelfhostModuleGraph fn &SelfhostVirtualFileSystem fn ImportModule fn SelfhostImportRecord Result ResolvedAlias SelfhostQualifiedEnumImportErrorKind \graph\vfs\source\record:
+    match selfhost_module_graph_import_edge_exact graph source.file.path record.span:
+        SelfhostModuleGraphImportEdgeLookup::Missing: Result::Err SelfhostQualifiedEnumImportErrorKind::EdgeMissing
+        SelfhostModuleGraphImportEdgeLookup::Duplicate: Result::Err SelfhostQualifiedEnumImportErrorKind::EdgeDuplicate
+        SelfhostModuleGraphImportEdgeLookup::Invariant: Result::Err SelfhostQualifiedEnumImportErrorKind::EdgeInvariant
+        SelfhostModuleGraphImportEdgeLookup::Found edge:
+            if:
+                not string::eq record.path edge.to
+                then: Result::Err SelfhostQualifiedEnumImportErrorKind::ResolvedTargetUnsupported
+                else:
+                    match import_module graph vfs edge.to ImportSide::Target:
+                        Result::Err e: Result::Err e
+                        Result::Ok destination:
+                            let target SelfhostQualifiedEnumAliasTarget source.node_index source.file.file_id record.alias_span record.span destination.node_index destination.file.file_id
+                            Result::Ok ResolvedAlias target source.file.source destination.file.source
 
-fn selfhost_qualified_enum_import_finish %impure fn SelfhostQualifiedEnumAliasTarget impure fn str impure fn str impure fn SelfhostModuleAst Result SelfhostQualifiedEnumImportTable SelfhostQualifiedEnumImportErrorKind \target\source_source\target_source\ast:
-    match selfhost_name_scope_hoist_module_declarations target_source &ast:
-        Result::Ok scope:
-            Result::Ok SelfhostQualifiedEnumImportTable target source_source target_source ast scope
-        Result::Err _e:
-            selfhost_module_ast_free ast
-            Result::Err SelfhostQualifiedEnumImportErrorKind::ScopeFailed
+//: [別名/べつめい]の[参照/さんしょう]と[列挙/れっきょ][型/がた]の[宣言/せんげん][表/ひょう]の[構築/こうちく]で、グラフ、VFS、[指令/しれい]の[照合/しょうごう]を[共通化/きょうつうか]する。
+fn resolve_alias %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn str impure fn SelfhostSourceSpan Result ResolvedAlias SelfhostQualifiedEnumImportErrorKind \graph\vfs\source_path\alias_span:
+    match import_module graph vfs source_path ImportSide::Source:
+        Result::Err e: Result::Err e
+        Result::Ok source:
+            match read_alias source.file alias_span:
+                Result::Err e: Result::Err e
+                Result::Ok record: resolve_target graph vfs source record
 
-fn selfhost_qualified_enum_import_target %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn str impure fn i32 impure fn SelfhostVirtualFile impure fn SelfhostImportRecord Result SelfhostQualifiedEnumImportTable SelfhostQualifiedEnumImportErrorKind \graph\vfs\source_path\source_node_index\source_file\record:
-    let edge_count %i32 selfhost_qualified_edge_count graph source_path record.path record.span 0 0
-    let directive_edge_count %i32 selfhost_qualified_edge_directive_count graph source_path record.span 0 0
-    if:
-        eq edge_count 0
-        then: Result::Err if gt directive_edge_count 0 SelfhostQualifiedEnumImportErrorKind::ResolvedTargetUnsupported SelfhostQualifiedEnumImportErrorKind::EdgeMissing
-        else if:
-            ne edge_count 1
-            then: Result::Err SelfhostQualifiedEnumImportErrorKind::EdgeDuplicate
-            else:
-                match selfhost_qualified_edge_find graph source_path record.path record.span 0:
-                    Option::Some edge:
-                        let target_count %i32 selfhost_qualified_graph_node_count graph edge.to 0 0
-                        if:
-                            eq target_count 0
-                            then: Result::Err SelfhostQualifiedEnumImportErrorKind::TargetNodeMissing
-                            else if:
-                                ne target_count 1
-                                then: Result::Err SelfhostQualifiedEnumImportErrorKind::TargetNodeDuplicate
-                                else:
-                                    match selfhost_qualified_graph_node_find graph edge.to 0:
-                                        Option::Some target_node_index:
-                                            match selfhost_module_graph_node_at graph target_node_index:
-                                                Option::Some target_node:
-                                                    let file_count %i32 selfhost_qualified_vfs_file_count vfs target_node.path 0 0
-                                                    if:
-                                                        eq file_count 0
-                                                        then: Result::Err SelfhostQualifiedEnumImportErrorKind::TargetFileMissing
-                                                        else if:
-                                                            ne file_count 1
-                                                            then: Result::Err SelfhostQualifiedEnumImportErrorKind::TargetFileDuplicate
-                                                            else:
-                                                                match selfhost_qualified_vfs_file_find vfs target_node.path 0:
-                                                                    Option::Some target_file:
-                                                                        if:
-                                                                            ne target_file.file_id target_node.file_id
-                                                                            then: Result::Err SelfhostQualifiedEnumImportErrorKind::TargetFileMissing
-                                                                            else:
-                                                                                match selfhost_parse_module_source_with_file_id target_file.source target_file.file_id:
-                                                                                    Result::Ok ast:
-                                                                                        let target %SelfhostQualifiedEnumAliasTarget SelfhostQualifiedEnumAliasTarget source_node_index source_file.file_id record.alias_span record.span target_node_index target_file.file_id
-                                                                                        selfhost_qualified_enum_import_finish target source_file.source target_file.source ast
-                                                                                    Result::Err _diag: Result::Err SelfhostQualifiedEnumImportErrorKind::ParseFailed
-                                                                    Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
-                                                Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
-                                        Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
-                    Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::EdgeInvariant
-
+//: [参照/さんしょう][先/さき]の[頂点/ちょうてん][番号/ばんごう]を[取得/しゅとく]する。[宣言/せんげん][表/ひょう]を[必要/ひつよう]としないため、[参照/さんしょう][先/さき]の[構文/こうぶん][解析/かいせき]は[行/おこな]わない。
 pub fn selfhost_qualified_enum_import_target_node_index_from_reference %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn str impure fn SelfhostSourceSpan Result i32 SelfhostQualifiedEnumImportErrorKind \graph\vfs\source_path\alias_span:
-    match selfhost_qualified_graph_node_find graph source_path 0:
-        Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::SourceNodeMissing
-        Option::Some source_node_index:
-            match selfhost_module_graph_node_at graph source_node_index:
-                Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
-                Option::Some source_node:
-                    match selfhost_vfs_find_exact vfs source_node.path:
-                        Result::Err _e: Result::Err SelfhostQualifiedEnumImportErrorKind::SourceFileMissing
-                        Result::Ok source_file:
-                            if:
-                                or ne source_file.file_id source_node.file_id not selfhost_qualified_span_in_source source_file.source source_file.file_id alias_span
-                                then: Result::Err SelfhostQualifiedEnumImportErrorKind::AliasSpanInvalid
-                                else:
-                                    match selfhost_scan_module_imports_with_file_id source_file.source source_file.file_id:
-                                        Result::Err _e: Result::Err SelfhostQualifiedEnumImportErrorKind::ImportScanFailed
-                                        Result::Ok records:
-                                            let resolved %Result i32 SelfhostQualifiedEnumImportErrorKind match selfhost_qualified_alias_record_from_reference &records source_file.source alias_span:
-                                                Result::Err e: Result::Err e
-                                                Result::Ok record:
-                                                    let edge_count %i32 selfhost_qualified_edge_count graph source_path record.path record.span 0 0
-                                                    if:
-                                                        ne edge_count 1
-                                                        then: Result::Err if eq edge_count 0 SelfhostQualifiedEnumImportErrorKind::EdgeMissing SelfhostQualifiedEnumImportErrorKind::EdgeDuplicate
-                                                        else:
-                                                            match selfhost_qualified_edge_find graph source_path record.path record.span 0:
-                                                                Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::EdgeInvariant
-                                                                Option::Some edge:
-                                                                    let target_count %i32 selfhost_qualified_graph_node_count graph edge.to 0 0
-                                                                    if:
-                                                                        ne target_count 1
-                                                                        then: Result::Err if eq target_count 0 SelfhostQualifiedEnumImportErrorKind::TargetNodeMissing SelfhostQualifiedEnumImportErrorKind::TargetNodeDuplicate
-                                                                        else:
-                                                                            match selfhost_qualified_graph_node_find graph edge.to 0:
-                                                                                Option::Some target: Result::Ok target
-                                                                                Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
-                                            v::free records
-                                            resolved
+    match resolve_alias graph vfs source_path alias_span:
+        Result::Err e: Result::Err e
+        Result::Ok resolved: Result::Ok resolved.target.target_node_index
 
-//: selfhost_qualified_enum_import_table_build: explicit aliasのdirect target sessionをco-produceする
-//: [アルゴリズム]: source/target graph node、logical VFS path、import alias、from/to/span edgeをexactly-oneで結合し、targetをparse/hoistします。
-//: [制約]: exact-VFS graphだけを受理します。path-map graph、wildcard、重複alias/path/edge、parse/scope失敗をtyped errorで拒否します。計算量はgraph/VFS/import/target ASTの各要素数に線形です。
+//: [別名/べつめい]で[指定/してい]したモジュールを[解析/かいせき]し、[宣言/せんげん][表/ひょう]を[構築/こうちく]する。[登録/とうろく]に[失敗/しっぱい]した[場合/ばあい]は AST を[解放/かいほう]する。
 pub fn selfhost_qualified_enum_import_table_build %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn str impure fn SelfhostSourceSpan Result SelfhostQualifiedEnumImportTable SelfhostQualifiedEnumImportErrorKind \graph\vfs\source_path\alias_span:
-    let node_count %i32 selfhost_qualified_graph_node_count graph source_path 0 0
-    if:
-        eq node_count 0
-        then: Result::Err SelfhostQualifiedEnumImportErrorKind::SourceNodeMissing
-        else if:
-            ne node_count 1
-            then: Result::Err SelfhostQualifiedEnumImportErrorKind::SourceNodeDuplicate
-            else:
-                match selfhost_qualified_graph_node_find graph source_path 0:
-                    Option::Some source_node_index:
-                        match selfhost_module_graph_node_at graph source_node_index:
-                            Option::Some source_node:
-                                let file_count %i32 selfhost_qualified_vfs_file_count vfs source_node.path 0 0
-                                if:
-                                    eq file_count 0
-                                    then: Result::Err SelfhostQualifiedEnumImportErrorKind::SourceFileMissing
-                                    else if:
-                                        ne file_count 1
-                                        then: Result::Err SelfhostQualifiedEnumImportErrorKind::SourceFileDuplicate
-                                        else:
-                                            match selfhost_qualified_vfs_file_find vfs source_node.path 0:
-                                                Option::Some source_file:
-                                                    if:
-                                                        or ne source_file.file_id source_node.file_id not selfhost_qualified_span_in_source source_file.source source_file.file_id alias_span
-                                                        then: Result::Err if ne source_file.file_id source_node.file_id SelfhostQualifiedEnumImportErrorKind::SourceFileIdMismatch SelfhostQualifiedEnumImportErrorKind::AliasSpanInvalid
-                                                        else:
-                                                            match selfhost_scan_module_imports_with_file_id source_file.source source_file.file_id:
-                                                                Result::Ok records:
-                                                                    match selfhost_qualified_alias_record_from_reference &records source_file.source alias_span:
-                                                                        Result::Err e:
-                                                                            v::free records
-                                                                            Result::Err e
-                                                                        Result::Ok record:
-                                                                            if:
-                                                                                record.is_wildcard
-                                                                                then:
-                                                                                    v::free records
-                                                                                    Result::Err SelfhostQualifiedEnumImportErrorKind::AliasWildcard
-                                                                                else if:
-                                                                                    ne selfhost_qualified_alias_name_count &records record.alias 0 0 1
-                                                                                    then:
-                                                                                        v::free records
-                                                                                        Result::Err SelfhostQualifiedEnumImportErrorKind::AliasDuplicate
-                                                                                    else:
-                                                                                        let out %Result SelfhostQualifiedEnumImportTable SelfhostQualifiedEnumImportErrorKind selfhost_qualified_enum_import_target graph vfs source_path source_node_index source_file record
-                                                                                        v::free records
-                                                                                        out
-                                                                Result::Err _diag: Result::Err SelfhostQualifiedEnumImportErrorKind::ImportScanFailed
-                                                Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
-                            Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
-                    Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
+    match resolve_alias graph vfs source_path alias_span:
+        Result::Err e: Result::Err e
+        Result::Ok resolved:
+            let target resolved.target
+            let source resolved.imported
+            match selfhost_parse_module_source_with_file_id source target.target_file_id:
+                Result::Err _: Result::Err SelfhostQualifiedEnumImportErrorKind::ParseFailed
+                Result::Ok ast:
+                    match selfhost_name_scope_hoist_module_declarations source &ast:
+                        Result::Ok scope:
+                            Result::Ok SelfhostQualifiedEnumImportTable target resolved.importer source ast scope
+                        Result::Err _:
+                            selfhost_module_ast_free ast
+                            Result::Err SelfhostQualifiedEnumImportErrorKind::ScopeFailed
 
-fn selfhost_qualified_span_bytes_eq %fn str fn SelfhostSourceSpan fn str fn SelfhostSourceSpan fn i32 bool \left\left_span\right\right_span\offset:
-    let byte_len %i32 sub left_span.end left_span.start
-    if:
-        ge offset byte_len
-        then: true
-        else:
-            match string_byte_index::checked_string_byte_at left add left_span.start offset:
-                Option::Some a:
-                    match string_byte_index::checked_string_byte_at right add right_span.start offset:
-                        Option::Some b: if eq a b selfhost_qualified_span_bytes_eq left left_span right right_span add offset 1 false
-                        Option::None: false
-                Option::None: false
-
-fn selfhost_qualified_query_matches %fn str fn SelfhostSourceSpan fn str fn SelfhostSourceSpan bool \source\query_span\target_source\name_span:
-    and eq sub query_span.end query_span.start sub name_span.end name_span.start selfhost_qualified_span_bytes_eq source query_span target_source name_span 0
-
-fn selfhost_qualified_binding_matches %fn &SelfhostNameScope fn SelfhostDefId fn SelfhostNameBinding bool \scope\def_id\expected:
+//: [定義/ていぎ] ID、[宣言/せんげん]の[種別/しゅべつ]、[名前/なまえ]の[範囲/はんい]と[綴/つづ]りを、[登録/とうろく][済/ず]みの[束縛/そくばく]と[照合/しょうごう]する。
+fn selfhost_qualified_binding_matches %fn &SelfhostNameScope fn SelfhostDefId fn str fn SelfhostSourceSpan bool \scope\def_id\source\span:
     match selfhost_name_scope_get scope def_id:
-        Option::Some actual:
-            and and and selfhost_name_binding_def_id_eq actual def_id selfhost_def_kind_eq actual.kind SelfhostDefKind::Enum selfhost_qualified_span_eq actual.span expected.span string::eq actual.name expected.name
         Option::None: false
+        Option::Some actual:
+            let same_id selfhost_name_binding_def_id_eq actual def_id
+            let same_kind eq actual.kind SelfhostDefKind::Enum
+            let same_name string::range_eq source span.start span.end actual.name
+            and (and same_id same_kind) (and (eq actual.span span) same_name)
 
-fn selfhost_qualified_enum_lookup_loop %fn &SelfhostQualifiedEnumImportTable fn SelfhostSourceSpan fn i32 fn i32 fn i32 fn Option SelfhostQualifiedEnumDefinitionOrigin Result SelfhostQualifiedEnumDefinitionOrigin SelfhostQualifiedEnumImportErrorKind \table\query_span\idx\def_index\count\found:
+//: [公開/こうかい]された[列挙/れっきょ][型/がた]の[直接/ちょくせつ][宣言/せんげん]のみを[参照/さんしょう]する。
+//: [名前/なまえ]が[一致/いっち]する[別/べつ]の[宣言/せんげん]がある[場合/ばあい]は[種別/しゅべつ]と[公開/こうかい][範囲/はんい]にかかわらず[重複/ちょうふく]を[報告/ほうこく]する。
+fn lookup_qualified_enum %fn &SelfhostQualifiedEnumImportTable fn SelfhostSourceSpan Result SelfhostQualifiedEnumDefinitionOrigin SelfhostQualifiedEnumImportErrorKind \table\query_span:
     let ast %&SelfhostModuleAst field::get_ref table "target_ast"
     let scope %&SelfhostNameScope field::get_ref table "target_scope"
-    let target_source_ref %&str field::get_ref table "target_source"
-    let source_source_ref %&str field::get_ref table "source_source"
-    let target_ref %&SelfhostQualifiedEnumAliasTarget field::get_ref table "target"
-    if:
-        ge idx selfhost_module_ast_len ast
-        then:
-            if:
-                eq count 0
-                then: Result::Err SelfhostQualifiedEnumImportErrorKind::DefinitionMissing
-                else if:
-                    eq count 1
-                    then:
-                        match found:
-                            Option::Some origin: Result::Ok origin
-                            Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::DefinitionMissing
-                    else: Result::Err SelfhostQualifiedEnumImportErrorKind::DefinitionDuplicate
-        else:
-            match selfhost_module_ast_get ast idx:
-                Option::Some item:
-                    match item.declaration:
+    let source %str *field::get_ref table "target_source"
+    let importer %str *field::get_ref table "source_source"
+    let target %SelfhostQualifiedEnumAliasTarget *field::get_ref table "target"
+    let n selfhost_module_ast_len ast
+    let mut idx 0
+    let mut def_index 0
+    let mut found %Option SelfhostQualifiedEnumDefinitionOrigin none
+    let mut count 0
+    let mut failure %Option SelfhostQualifiedEnumImportErrorKind none
+    while lt idx n:
+        do:
+            let item selfhost_module_ast_get ast idx
+            set idx add idx 1
+            match item:
+                Option::None:
+                    set failure some SelfhostQualifiedEnumImportErrorKind::TableInvariant
+                    set idx n
+                Option::Some declaration:
+                    match declaration.declaration:
+                        Option::None: unit
                         Option::Some header:
-                            match selfhost_name_binding_from_declaration_header *target_source_ref header:
-                                Option::Some binding:
-                                    let def_id %SelfhostDefId selfhost_def_id_new def_index
-                                    let is_public_enum %bool match header.visibility:
-                                        SelfhostModuleDeclarationVisibility::Public:
-                                            match header.kind:
-                                                SelfhostModuleDeclarationKind::Enum: true
-                                                _: false
-                                        SelfhostModuleDeclarationVisibility::Private: false
-                                    let matches %bool and is_public_enum selfhost_qualified_query_matches *source_source_ref query_span *target_source_ref binding.span
-                                    let origin %SelfhostQualifiedEnumDefinitionOrigin SelfhostQualifiedEnumDefinitionOrigin selfhost_qualified_alias_target_node_index target_ref selfhost_qualified_alias_target_file_id target_ref def_id binding.span
+                            match selfhost_named_declaration header:
+                                Option::None: unit
+                                Option::Some named:
+                                    let def_id SelfhostDefId def_index
+                                    set def_index add def_index 1
                                     if:
-                                        selfhost_qualified_query_matches *source_source_ref query_span *target_source_ref binding.span
+                                        source_span_text_eq importer query_span source named.span
                                         then:
+                                            set count add count 1
+                                            let is_public_enum %bool match header.visibility:
+                                                SelfhostModuleDeclarationVisibility::Public:
+                                                    match header.kind:
+                                                        SelfhostModuleDeclarationKind::Enum: true
+                                                        _: false
+                                                SelfhostModuleDeclarationVisibility::Private: false
+                                            let valid source_span_is_valid source target.target_file_id named.span
                                             if:
-                                                not selfhost_qualified_span_in_source *target_source_ref selfhost_qualified_alias_target_file_id target_ref binding.span
-                                                then: Result::Err SelfhostQualifiedEnumImportErrorKind::BindingMismatch
+                                                not valid
+                                                then:
+                                                    set failure some SelfhostQualifiedEnumImportErrorKind::BindingMismatch
+                                                    set idx n
                                                 else if:
-                                                    matches
+                                                    is_public_enum
                                                     then:
                                                         if:
-                                                            selfhost_qualified_binding_matches scope def_id binding
-                                                            then: selfhost_qualified_enum_lookup_loop table query_span add idx 1 add def_index 1 add count 1 some origin
-                                                            else: Result::Err SelfhostQualifiedEnumImportErrorKind::BindingMismatch
-                                                    else: selfhost_qualified_enum_lookup_loop table query_span add idx 1 add def_index 1 add count 1 found
-                                        else: selfhost_qualified_enum_lookup_loop table query_span add idx 1 add def_index 1 count found
-                                Option::None:
-                                    selfhost_qualified_enum_lookup_loop table query_span add idx 1 def_index count found
-                        Option::None:
-                            selfhost_qualified_enum_lookup_loop table query_span add idx 1 def_index count found
-                Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::TableInvariant
+                                                            selfhost_qualified_binding_matches scope def_id source named.span
+                                                            then: set found some SelfhostQualifiedEnumDefinitionOrigin target.target_node_index target.target_file_id def_id named.span
+                                                            else:
+                                                                set failure some SelfhostQualifiedEnumImportErrorKind::BindingMismatch
+                                                                set idx n
+                                                    else: unit
+                                        else: unit
+    match failure:
+        Option::Some e: Result::Err e
+        Option::None:
+            if:
+                gt count 1
+                then: Result::Err SelfhostQualifiedEnumImportErrorKind::DefinitionDuplicate
+                else:
+                    match found:
+                        Option::Some origin: Result::Ok origin
+                        Option::None: Result::Err SelfhostQualifiedEnumImportErrorKind::DefinitionMissing
 
-//: selfhost_qualified_enum_import_lookup: alias target内のdirect public enumをmodule origin付きDefIdへ解決する
-//: [アルゴリズム]: 全named declarationをhoist順に走査し、同名exactly-one、Public Enum、scope binding identityを順に検査します。
-//: [制約]: member spanはimporter sourceのUTF-8境界でなければならず、re-export/open/selective importは探索しません。計算量はtarget宣言数と名前byte長に比例します。
+//: [参照/さんしょう][元/もと]の UTF-8 [境界/きょうかい]を[検査/けんさ]した[後/あと]、[宣言/せんげん][順/じゅん]に[名前/なまえ]を[照合/しょうごう]する。
+//: [名前/なまえ]の[照合/しょうごう]に[文字列/もじれつ]の[切/き]り[出/だ]しは[不要/ふよう]であり、[補助/ほじょ][領域/りょういき]は O(1) である。
 pub fn selfhost_qualified_enum_import_lookup %fn &SelfhostQualifiedEnumImportTable fn SelfhostSourceSpan Result SelfhostQualifiedEnumDefinitionOrigin SelfhostQualifiedEnumImportErrorKind \table\member_span:
-    let source_source_ref %&str field::get_ref table "source_source"
-    let target_ref %&SelfhostQualifiedEnumAliasTarget field::get_ref table "target"
+    let importer %str *field::get_ref table "source_source"
+    let target %SelfhostQualifiedEnumAliasTarget *field::get_ref table "target"
     if:
-        not selfhost_qualified_span_in_source *source_source_ref selfhost_qualified_alias_target_source_file_id target_ref member_span
-        then: Result::Err SelfhostQualifiedEnumImportErrorKind::MemberSpanInvalid
-        else: selfhost_qualified_enum_lookup_loop table member_span 0 0 0 none
+        source_span_is_valid importer target.source_file_id member_span
+        then: lookup_qualified_enum table member_span
+        else: Result::Err SelfhostQualifiedEnumImportErrorKind::MemberSpanInvalid

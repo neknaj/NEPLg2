@@ -74,6 +74,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -216,61 +217,33 @@ pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_table_len %fn 
     let records %&Vec SelfhostMemoTraitOperationPrivateEffectSlotCoverageRecord field::get_ref table "records"
     v::len records
 
-//: selfhost_memo_trait_operation_private_effect_slot_coverage_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_private_effect_slot_coverage_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_memo_trait_operation_private_effect_slot_coverage_record_key_eq: 2 coverage record が同じ body slot を指すか[返/かえ]す
 fn selfhost_memo_trait_operation_private_effect_slot_coverage_record_key_eq %fn SelfhostMemoTraitOperationPrivateEffectSlotCoverageRecord fn SelfhostMemoTraitOperationPrivateEffectSlotCoverageRecord bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+            eq a.operation b.operation
             and:
                 eq a.body_module_fingerprint b.body_module_fingerprint
                 and:
                     eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root
                     and:
-                        selfhost_effect_kind_eq a.effect b.effect
-                        selfhost_memo_trait_operation_private_effect_slot_coverage_escape_state_eq a.escape b.escape
+                        eq a.effect b.effect
+                        eq a.escape b.escape
 
 //: selfhost_memo_trait_operation_private_effect_slot_coverage_key_matches: coverage record が target body slot に一致するか[返/かえ]す
 fn selfhost_memo_trait_operation_private_effect_slot_coverage_key_matches %fn SelfhostMemoTraitOperationPrivateEffectSlotCoverageRecord fn SelfhostTypeId fn SelfhostMemoTraitOperationEvidenceKind fn i32 fn SelfhostHirExprId fn SelfhostEffectKind bool \record\type_id\operation\body_module_fingerprint\body_root\effect:
     and:
-        selfhost_type_id_eq record.type_id type_id
+        eq record.type_id type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq record.operation operation
+            eq record.operation operation
             and:
                 eq record.body_module_fingerprint body_module_fingerprint
                 and:
                     eq selfhost_hir_expr_id_index record.body_root selfhost_hir_expr_id_index body_root
                     and:
-                        selfhost_effect_kind_eq record.effect effect
-                        selfhost_memo_trait_operation_private_effect_slot_coverage_escape_state_eq record.escape SelfhostEffectEscapeState::NotApplicable
+                        eq record.effect effect
+                        eq record.escape SelfhostEffectEscapeState::NotApplicable
 
 //: selfhost_memo_trait_operation_private_effect_slot_coverage_validate_effect: private effect だけを[受/う]け[入/い]れる
 fn selfhost_memo_trait_operation_private_effect_slot_coverage_validate_effect %fn SelfhostEffectKind Result unit SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind \effect:
@@ -473,183 +446,54 @@ pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_proof_table_re
         Result::Err e:
             Result::Err e
 
-//: selfhost_memo_trait_operation_private_effect_slot_coverage_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_slot_coverage_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_private_effect_slot_coverage_effect_kind_code: effect kind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_slot_coverage_effect_kind_code %fn SelfhostEffectKind i32 \kind:
-    match kind:
-        SelfhostEffectKind::Pure:
-            0
-        SelfhostEffectKind::InternalAlloc:
-            1
-        SelfhostEffectKind::PrivateState:
-            2
-        SelfhostEffectKind::PrivateCache:
-            3
-        SelfhostEffectKind::UnsafeMemory:
-            4
-        SelfhostEffectKind::ExternalIo:
-            5
-        SelfhostEffectKind::Nondet:
-            6
-
-//: selfhost_memo_trait_operation_private_effect_slot_coverage_escape_state_code: escape state を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_slot_coverage_escape_state_code %fn SelfhostEffectEscapeState i32 \state:
-    match state:
-        SelfhostEffectEscapeState::NotApplicable:
-            0
-        SelfhostEffectEscapeState::NoEscapeProven:
-            1
-        SelfhostEffectEscapeState::MayEscape:
-            2
-
-//: selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code: producer error variant を比較用 code へ[写/うつ]す
-pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code %fn SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordPushFailed _error:
-            1
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordReadFailed _idx:
-            2
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordDuplicate:
-            3
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageSlotMissing _effect:
-            4
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::BodyModuleFingerprintPlaceholder:
-            5
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEffectNotPrivate _effect:
-            6
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEscapeNotApplicable _escape:
-            7
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableAllocFailed _error:
-            8
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableRejected _producer_error:
-            9
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ProofTableRejected _producer_error:
-            10
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::MaskEvidenceRejected _mask_error:
-            11
-
-//: selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code: producer error payload を比較用 code へ[写/うつ]す
-pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code %fn SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordPushFailed error:
-            selfhost_memo_trait_operation_private_effect_slot_coverage_std_error_kind_code error
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordReadFailed idx:
-            idx
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordDuplicate:
-            0
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageSlotMissing effect:
-            selfhost_memo_trait_operation_private_effect_slot_coverage_effect_kind_code effect
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::BodyModuleFingerprintPlaceholder:
-            0
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEffectNotPrivate effect:
-            selfhost_memo_trait_operation_private_effect_slot_coverage_effect_kind_code effect
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEscapeNotApplicable escape:
-            selfhost_memo_trait_operation_private_effect_slot_coverage_escape_state_code escape
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableAllocFailed error:
-            selfhost_memo_trait_operation_private_effect_slot_coverage_std_error_kind_code error
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableRejected producer_error:
-            add:
-                mul selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_kind_code producer_error 100000
-                selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_payload_code producer_error
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ProofTableRejected producer_error:
-            add:
-                mul selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_kind_code producer_error 100000
-                selfhost_memo_trait_operation_private_effect_resource_no_escape_producer_error_payload_code producer_error
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::MaskEvidenceRejected _mask_error:
-            0
-
-//: selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_eq: producer error が同じ分類と payload か[返/かえ]す
-pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_eq %fn SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind fn SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::MaskEvidenceRejected a_mask:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::MaskEvidenceRejected b_mask:
-                    selfhost_memo_trait_operation_private_effect_mask_error_kind_eq a_mask b_mask
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordPushFailed _b_error:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordReadFailed _b_idx:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageSlotMissing _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::BodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEffectNotPrivate _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEscapeNotApplicable _b_escape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableAllocFailed _b_error:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableRejected _b_producer:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ProofTableRejected _b_producer:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordPushFailed _a_error:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordReadFailed _a_idx:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordDuplicate:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageSlotMissing _a_effect:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::BodyModuleFingerprintPlaceholder:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEffectNotPrivate _a_effect:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEscapeNotApplicable _a_escape:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableAllocFailed _a_error:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableRejected _a_producer:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
-        SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ProofTableRejected _a_producer:
-            and:
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_code b
-                eq selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code a selfhost_memo_trait_operation_private_effect_slot_coverage_error_payload_code b
+//: 同じ種類のエラーに限り、添字や原因を含む付随情報の一致を判定する。入れ子のエラーも各型の比較規則に従う。
+impl Eq for SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind fn SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordPushFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordPushFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordReadFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordReadFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordDuplicate:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageRecordDuplicate: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageSlotMissing left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageSlotMissing right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::BodyModuleFingerprintPlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::BodyModuleFingerprintPlaceholder: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEffectNotPrivate left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEffectNotPrivate right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEscapeNotApplicable left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEscapeNotApplicable right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableAllocFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableAllocFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ObservationTableRejected right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ProofTableRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::ProofTableRejected right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::MaskEvidenceRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::MaskEvidenceRejected right: eq left right
+                    _: false
 
 //: selfhost_memo_trait_operation_private_effect_slot_coverage_len_result_eq: i32 Result が期待 length か[返/かえ]す
 pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_len_result_eq %fn Result i32 SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind fn i32 bool \result\expected:
@@ -665,14 +509,14 @@ pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_error_result_e
         Result::Ok _len:
             false
         Result::Err error:
-            selfhost_memo_trait_operation_private_effect_slot_coverage_error_kind_eq error expected
+            eq error expected
 
 //: selfhost_memo_trait_operation_private_effect_slot_coverage_mask_result_eq: mask evidence result の status/count が期待通りか[返/かえ]す
 pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_mask_result_eq %fn Result SelfhostMemoTraitOperationPrivateEffectMaskEvidence SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind fn SelfhostMemoTraitOperationPrivateEffectMaskStatus fn i32 bool \result\expected_status\expected_count:
     match result:
         Result::Ok evidence:
             and:
-                selfhost_memo_trait_operation_private_effect_mask_status_eq evidence.status expected_status
+                eq evidence.status expected_status
                 eq evidence.proven_slot_count expected_count
         Result::Err _error:
             false
@@ -681,7 +525,7 @@ pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_mask_result_eq
 pub fn selfhost_memo_trait_operation_private_effect_slot_coverage_mask_status_result_eq %fn Result SelfhostMemoTraitOperationPrivateEffectMaskStatus SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind fn SelfhostMemoTraitOperationPrivateEffectMaskStatus bool \result\expected:
     match result:
         Result::Ok actual:
-            selfhost_memo_trait_operation_private_effect_mask_status_eq actual expected
+            eq actual expected
         Result::Err _error:
             false
 

@@ -118,7 +118,7 @@ assert.match(
 );
 assert.match(
     source,
-    /pub fn selfhost_memo_trait_neplproof_serializer_error_kind_eq[\s\S]*selfhost_memo_trait_neplproof_artifact_error_kind_eq[\s\S]*selfhost_memo_trait_neplproof_serializer_std_error_kind_eq/,
+    /pub fn selfhost_memo_trait_neplproof_serializer_error_kind_eq[\s\S]*selfhost_memo_trait_neplproof_artifact_error_kind_eq[\s\S]*eq/,
     "serializer equality helper must compare nested artifact and StdErrorKind payloads",
 );
 assert.match(

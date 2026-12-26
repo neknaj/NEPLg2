@@ -10,7 +10,7 @@
 //: [契約/けいやく]:
 //: - `void` は型でも値でもなく、`fn void T` の 0 引数 marker としてだけ扱います。`unit` は通常の unit 型・unit 値なので、`fn unit T` は unit 型の引数を 1 個取る function type です。
 //: - constructor-aware path は `SelfhostTypeConstructorKind::TypeConstructor` の arity に従って型引数 subtree をちょうど消費し、不足時は `SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing`、余りは whole-list entry で `TrailingItems` として返します。
-//: - type parameter と constructor の同名衝突は片方を優先せず、`SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict` として fail-closed にします。
+//: - `.T` は型パラメータ、`T` は名前付き型の名前空間で解決する。未束縛のラベルは推論変数として保持する。`SelfhostTypeReduceErrorKind::InvalidTypeLabel` はラベルの範囲と字句の不一致を示す。
 //: - `SelfhostTypeReduceBuildState`、`Vec SelfhostResolvedTypeNodeId`、`SelfhostTypeReducePlan`、`SelfhostTypeBoundPlan` の owner は、成功時に返却 payload へ移動し、失敗時に該当 helper が解放します。
 //:
 //: [現状/げんじょう]:
@@ -89,7 +89,7 @@ fn selfhost_type_reduce_generic_arg_build_new %impure fn SelfhostTypeReduceBuild
 fn selfhost_type_reduce_generic_arg_build_fail %impure fn SelfhostTypeReduceBuildState impure fn Vec SelfhostResolvedTypeNodeId impure fn SelfhostTypeReduceErrorKind impure fn SelfhostSourceSpan Result SelfhostTypeReduceGenericArgBuild SelfhostTypeReduceError \state\params\kind\span:
     selfhost_type_reduce_build_state_free state
     v::free params
-    Result::Err selfhost_type_reduce_error_new kind span
+    Result::Err SelfhostTypeReduceError kind span
 
 //: selfhost_type_reduce_generic_arg_push: 型引数 node id を generic argument vector へ[追加/ついか]する
 //:
@@ -114,7 +114,7 @@ fn selfhost_type_reduce_generic_arg_push %impure fn SelfhostTypeReduceBuildState
         Result::Err e:
             v::free v::vec_push_error_vec e
             selfhost_type_reduce_build_state_free state
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span
 
 //: selfhost_type_reduce_push_node_with_state: resolved node を build state に[追加/ついか]して step を[返/かえ]す
 //:
@@ -145,7 +145,7 @@ fn selfhost_type_reduce_push_node_with_state %impure fn SelfhostTypeReduceBuildS
             v::free v::vec_push_error_vec e
             v::free function_args
             v::free type_args
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span
 
 //: selfhost_type_reduce_copy_applied_args: applied type argument node id を type-arg table へ[写/うつ]す
 //:
@@ -209,7 +209,7 @@ fn selfhost_type_reduce_add_applied_named_from_params %impure fn SelfhostTypeRed
         then:
             selfhost_type_reduce_build_state_free state
             v::free params
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::InternalInvariant span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::InternalInvariant span
         else:
             let nodes %Vec SelfhostResolvedTypeNode field::get state "nodes"
             let function_args %Vec SelfhostResolvedTypeNodeId field::get state "function_args"
@@ -224,7 +224,7 @@ fn selfhost_type_reduce_add_applied_named_from_params %impure fn SelfhostTypeRed
                     v::free nodes
                     v::free function_args
                     v::free params
-                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory span
+                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span
 
 //: selfhost_type_prefix_list_validate_generic_args_loop_bound: bound plan 上の generic type argument 列を[検査/けんさ]する
 //:
@@ -244,11 +244,11 @@ fn selfhost_type_prefix_list_validate_generic_args_loop_bound %fn &SelfhostTypeB
         then:
             Result::Ok idx
         else:
-            let n %i32 selfhost_type_bound_plan_len plan
+            let n %i32 len plan
             if:
                 ge idx n
                 then:
-                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing span
+                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing span
                 else:
                     match selfhost_type_prefix_list_validate_at_bound plan idx:
                         Result::Ok next_idx:
@@ -256,13 +256,13 @@ fn selfhost_type_prefix_list_validate_generic_args_loop_bound %fn &SelfhostTypeB
                         Result::Err e:
                             Result::Err e
 
-//: selfhost_type_prefix_list_validate_bound_named: bound named item の arity と衝突を[検査/けんさ]する
+//: selfhost_type_prefix_list_validate_bound_named: 型構築子の引数の個数とラベルの範囲を検査する。
 //:
 //: [場合分/ばあいわ]け:
 //: - `Constructor(Type)`: named type 1 item を消費します。
 //: - `Constructor(TypeConstructor(n))`: `n` 個の型引数 subtree を消費します。
 //: - `TypeParameter`: type parameter 1 item を消費します。
-//: - `Conflict`: constructor と type parameter の同名衝突として失敗します。
+//: - `Inference` は 1 項目として受理する。
 //: - `Unresolved`: unknown named type は projection diagnostic に委ねるため、ここでは 1 item として通します。
 //:
 //: [契約/けいやく]:
@@ -279,12 +279,12 @@ fn selfhost_type_prefix_list_validate_bound_named %fn &SelfhostTypeBoundPlan fn 
                     selfhost_type_prefix_list_validate_generic_args_loop_bound plan add idx 1 arg_count item.span
         SelfhostTypeBoundName::TypeParameter _parameter:
             Result::Ok add idx 1
-        SelfhostTypeBoundName::Conflict:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict item.span
+        SelfhostTypeBoundName::Inference _:
+            Result::Ok add idx 1
         SelfhostTypeBoundName::Unresolved:
             Result::Ok add idx 1
         SelfhostTypeBoundName::NotNamed:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::InternalInvariant item.span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::InternalInvariant item.span
 
 //: selfhost_type_prefix_list_validate_function_nonvoid_arg_bound: non-void 引数を持つ function type を[検査/けんさ]する
 //:
@@ -295,13 +295,13 @@ fn selfhost_type_prefix_list_validate_bound_named %fn &SelfhostTypeBoundPlan fn 
 //: - 引数または返り値が不足していれば function marker の span で typed error を返します。
 //: - 引数と返り値が揃っていれば、返り値 subtree を消費した後の index を返します。
 fn selfhost_type_prefix_list_validate_function_nonvoid_arg_bound %fn &SelfhostTypeBoundPlan fn i32 fn SelfhostSourceSpan Result i32 SelfhostTypeReduceError \plan\arg_idx\fn_span:
-    let n %i32 selfhost_type_bound_plan_len plan
+    let n %i32 len plan
     match selfhost_type_prefix_list_validate_at_bound plan arg_idx:
         Result::Ok result_idx:
             if:
                 ge result_idx n
                 then:
-                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::FunctionMissingResult fn_span
+                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingResult fn_span
                 else:
                     selfhost_type_prefix_list_validate_at_bound plan result_idx
         Result::Err e:
@@ -317,14 +317,14 @@ fn selfhost_type_prefix_list_validate_function_nonvoid_arg_bound %fn &SelfhostTy
 //: - `FunctionMissingResult`: argument marker / argument type はあるが result type がありません。
 //: - `Ok(next_idx)`: function type subtree 全体を消費しました。
 fn selfhost_type_prefix_list_validate_function_bound %fn &SelfhostTypeBoundPlan fn SelfhostSourceSpan fn i32 Result i32 SelfhostTypeReduceError \plan\fn_span\idx:
-    let n %i32 selfhost_type_bound_plan_len plan
+    let n %i32 len plan
     let arg_idx %i32 add idx 1
     if:
         ge arg_idx n
         then:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::FunctionMissingArgument fn_span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingArgument fn_span
         else:
-            match selfhost_type_bound_plan_get plan arg_idx:
+            match get plan arg_idx:
                 Option::Some arg_item:
                     if:
                         arg_item.is_void
@@ -333,13 +333,13 @@ fn selfhost_type_prefix_list_validate_function_bound %fn &SelfhostTypeBoundPlan 
                             if:
                                 ge result_idx n
                                 then:
-                                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::FunctionMissingResult fn_span
+                                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingResult fn_span
                                 else:
                                     selfhost_type_prefix_list_validate_at_bound plan result_idx
                         else:
                             selfhost_type_prefix_list_validate_function_nonvoid_arg_bound plan arg_idx fn_span
                 Option::None:
-                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::FunctionMissingArgument fn_span
+                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::FunctionMissingArgument fn_span
 
 //: selfhost_type_prefix_list_validate_at_bound: bound plan の index から type expression を 1 つ[検査/けんさ]する
 //:
@@ -356,19 +356,19 @@ fn selfhost_type_prefix_list_validate_function_bound %fn &SelfhostTypeBoundPlan 
 //: - `Err(SelfhostTypeReduceErrorKind::UnexpectedEnd)`: index が範囲外、または function / generic argument の途中で入力が尽きました。
 //: - `Err(SelfhostTypeReduceErrorKind::VoidAsType)`: `void` marker が型式として現れました。
 //: - `Err(SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing)`: constructor arity が要求する型引数が足りません。
-//: - `Err(SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict)`: 同じ spelling が constructor と type parameter の両方に束縛されました。
+//: - `Err(SelfhostTypeReduceErrorKind::InvalidTypeLabel)` はラベルの範囲と字句の不一致を示す。
 //: - `Err(SelfhostTypeReduceErrorKind::FunctionMissingArgument)` / `Err(SelfhostTypeReduceErrorKind::FunctionMissingResult)`: function type の引数 marker / result type が不足しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - 消費する subtree の item 数に対して `O(n)` です。lookup は含みません。
 pub fn selfhost_type_prefix_list_validate_at_bound %fn &SelfhostTypeBoundPlan fn i32 Result i32 SelfhostTypeReduceError \plan\idx:
-    let n %i32 selfhost_type_bound_plan_len plan
+    let n %i32 len plan
     if:
         ge idx n
         then:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::UnexpectedEnd selfhost_type_reduce_empty_span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
         else:
-            match selfhost_type_bound_plan_get plan idx:
+            match get plan idx:
                 Option::Some item:
                     let span %SelfhostSourceSpan item.span
                     let dispatch_kind %SelfhostTypeReduceDispatchKind item.dispatch_kind
@@ -385,9 +385,9 @@ pub fn selfhost_type_prefix_list_validate_at_bound %fn &SelfhostTypeBoundPlan fn
                                 then:
                                     selfhost_type_prefix_list_validate_bound_named plan item idx
                                 else:
-                                    Result::Err selfhost_type_reduce_error_new (selfhost_type_reduce_dispatch_kind_error dispatch_kind) span
+                                    Result::Err SelfhostTypeReduceError (selfhost_type_reduce_dispatch_kind_error dispatch_kind) span
                 Option::None:
-                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::UnexpectedEnd selfhost_type_reduce_empty_span
+                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
 
 //: selfhost_type_prefix_list_build_generic_args_loop_bound: bound plan から generic argument node list を[構築/こうちく]する
 //:
@@ -406,7 +406,7 @@ fn selfhost_type_prefix_list_build_generic_args_loop_bound %impure fn &SelfhostT
         then:
             Result::Ok selfhost_type_reduce_generic_arg_build_new state params idx
         else:
-            let n %i32 selfhost_type_bound_plan_len plan
+            let n %i32 len plan
             if:
                 ge idx n
                 then:
@@ -435,7 +435,7 @@ fn selfhost_type_prefix_list_build_generic_args_loop_bound %impure fn &SelfhostT
 //: - `Constructor(Type)` は `Named` node を追加します。
 //: - `Constructor(TypeConstructor(n))` は `n` 個の型引数を構築し、`Applied` node を追加します。
 //: - `TypeParameter` は `Parameter` node を追加します。
-//: - `Conflict` は typed error として `state` owner を閉じます。
+//: - `Inference` には型式内で一意な推論変数を割り当てる。同じ名前のラベルは番号を共有する。
 //: - `Unresolved` は unknown named type diagnostic を projection へ委ねるため、`Named` node として保持します。
 //:
 //: [契約/けいやく]:
@@ -466,8 +466,9 @@ fn selfhost_type_prefix_list_build_bound_named %impure fn &SelfhostTypeBoundPlan
         SelfhostTypeBoundName::TypeParameter parameter:
             let node %SelfhostResolvedTypeNode SelfhostResolvedTypeNode::Parameter selfhost_resolved_type_parameter_ref_new parameter.parameter_id item.span
             selfhost_type_reduce_push_node_with_state state node item.span add idx 1
-        SelfhostTypeBoundName::Conflict:
-            selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict item.span
+        SelfhostTypeBoundName::Inference text:
+            let node selfhost_type_reduce_inference_atom &state text item.span
+            selfhost_type_reduce_push_node_with_state state node item.span add idx 1
         SelfhostTypeBoundName::Unresolved:
             let node %SelfhostResolvedTypeNode SelfhostResolvedTypeNode::Named SelfhostResolvedNamedTypeRef item.span
             selfhost_type_reduce_push_node_with_state state node item.span add idx 1
@@ -491,14 +492,14 @@ fn selfhost_type_prefix_list_build_bound_named %impure fn &SelfhostTypeBoundPlan
 //: - `Err(SelfhostTypeReduceErrorKind::UnexpectedEnd)`: index が範囲外です。
 //: - `Err(SelfhostTypeReduceErrorKind::VoidAsType)`: `void` marker が通常型式位置に現れました。
 //: - `Err(SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing)`: applied type の型引数が不足しました。
-//: - `Err(SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict)`: constructor と type parameter が同名です。
+//: - `Err(SelfhostTypeReduceErrorKind::InvalidTypeLabel)` はラベルの範囲と字句の不一致を示す。
 //: - `Err(SelfhostTypeReduceErrorKind::OutOfMemory)`: node table、function argument table、type argument table の拡張に失敗しました。
 //: - `Err(SelfhostTypeReduceErrorKind::InternalInvariant)`: validate 済み input と bound plan の構造が矛盾しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - 構築する subtree の node 数に対して `O(n)` です。
 pub fn selfhost_type_prefix_list_build_at_bound %impure fn &SelfhostTypeBoundPlan impure fn i32 impure fn SelfhostTypeReduceBuildState Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\idx\state:
-    match selfhost_type_bound_plan_get plan idx:
+    match get plan idx:
         Option::Some item:
             let span %SelfhostSourceSpan item.span
             let dispatch_kind %SelfhostTypeReduceDispatchKind item.dispatch_kind
@@ -518,7 +519,7 @@ pub fn selfhost_type_prefix_list_build_at_bound %impure fn &SelfhostTypeBoundPla
                         else:
                             selfhost_type_reduce_fail state (selfhost_type_reduce_dispatch_kind_error dispatch_kind) span
         Option::None:
-            selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::UnexpectedEnd selfhost_type_reduce_empty_span
+            selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
 
 //: selfhost_type_prefix_list_build_function_nonvoid_arg_bound: non-void 引数 function type node を[構築/こうちく]する
 //:
@@ -554,7 +555,7 @@ fn selfhost_type_prefix_list_build_function_nonvoid_arg_bound %impure fn &Selfho
 //: - `void` でない argument item は通常の type expression subtree として構築します。
 fn selfhost_type_prefix_list_build_function_bound %impure fn &SelfhostTypeBoundPlan impure fn SelfhostSourceSpan impure fn i32 impure fn SelfhostTypeReduceBuildState Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\fn_span\idx\state:
     let arg_idx %i32 add idx 1
-    match selfhost_type_bound_plan_get plan arg_idx:
+    match get plan arg_idx:
         Option::Some arg_item:
             if:
                 arg_item.is_void
@@ -620,7 +621,7 @@ fn selfhost_type_prefix_list_reduce_prefix_from_plan %impure fn &SelfhostTypeRed
                         Result::Err e:
                             Result::Err e
                 Result::Err _e:
-                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
+                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
         Result::Err e:
             Result::Err e
 
@@ -634,7 +635,7 @@ fn selfhost_type_prefix_list_reduce_prefix_from_plan %impure fn &SelfhostTypeRed
 //: - `plan` は借用で受け取り、この関数は解放しません。
 //: - `SelfhostTypeBoundPlan` owner の解放は caller が行います。この関数は borrowed bound plan から result owner を作ります。
 //: - `void` marker は `fn void T` の空 parameter list としてだけ消費し、`SelfhostResolvedTypeNode` には `void` 専用 node を作りません。
-//: - `SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing`、`SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict`、`SelfhostTypeReduceErrorKind::VoidAsType` などの fail-closed error は validate/build helper からそのまま返します。
+//: - `SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing`、`SelfhostTypeReduceErrorKind::InvalidTypeLabel`、`SelfhostTypeReduceErrorKind::VoidAsType` などを返す。
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok(SelfhostTypePrefixReducePrefixResult)`: resolved root と消費済み `next_index` です。
@@ -654,7 +655,7 @@ fn selfhost_type_prefix_list_reduce_prefix_from_bound_plan %impure fn &SelfhostT
                         Result::Err e:
                             Result::Err e
                 Result::Err _e:
-                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
+                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
         Result::Err e:
             Result::Err e
 
@@ -684,11 +685,11 @@ fn selfhost_type_prefix_list_reduce_prefix_from_bound_plan %impure fn &SelfhostT
 //: [計算量/けいさんりょう]:
 //: - prefix item 数を `n`、primitive 判定に使う span 長合計を `s` として `O(n + s)` です。constructor lookup は行いません。
 pub fn selfhost_type_prefix_list_reduce %impure fn str impure fn &SelfhostTypePrefixList Result SelfhostResolvedTypeTreeRoot SelfhostTypeReduceError \source\list:
-    let n %i32 selfhost_type_prefix_list_len list
+    let n %i32 len list
     if:
         eq n 0
         then:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
         else:
             match selfhost_type_reduce_plan_from_prefix_list &source list:
                 Result::Ok plan:
@@ -697,14 +698,14 @@ pub fn selfhost_type_prefix_list_reduce %impure fn str impure fn &SelfhostTypePr
                             if:
                                 ne validated_next n
                                 then:
-                                    match selfhost_type_reduce_plan_get &plan validated_next:
+                                    match get &plan validated_next:
                                         Option::Some trailing:
                                             let span %SelfhostSourceSpan trailing.span
-                                            selfhost_type_reduce_plan_free plan
-                                            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::TrailingItems span
+                                            free plan
+                                            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::TrailingItems span
                                         Option::None:
-                                            selfhost_type_reduce_plan_free plan
-                                            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::TrailingItems selfhost_type_reduce_empty_span
+                                            free plan
+                                            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::TrailingItems selfhost_type_reduce_empty_span
                                 else:
                                     match selfhost_resolved_type_tree_new:
                                         Result::Ok tree:
@@ -713,16 +714,16 @@ pub fn selfhost_type_prefix_list_reduce %impure fn str impure fn &SelfhostTypePr
                                                 Result::Ok step:
                                                     let root_id %SelfhostResolvedTypeNodeId selfhost_type_reduce_step_node_id &step
                                                     let result_tree %SelfhostResolvedTypeTree selfhost_type_reduce_step_into_tree step
-                                                    selfhost_type_reduce_plan_free plan
+                                                    free plan
                                                     Result::Ok selfhost_resolved_type_tree_root_new result_tree root_id
                                                 Result::Err e:
-                                                    selfhost_type_reduce_plan_free plan
+                                                    free plan
                                                     Result::Err e
                                         Result::Err _e:
-                                            selfhost_type_reduce_plan_free plan
-                                            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
+                                            free plan
+                                            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
                         Result::Err e:
-                            selfhost_type_reduce_plan_free plan
+                            free plan
                             Result::Err e
                 Result::Err e:
                     Result::Err e
@@ -748,16 +749,16 @@ pub fn selfhost_type_prefix_list_reduce %impure fn str impure fn &SelfhostTypePr
 //: [計算量/けいさんりょう]:
 //: - 先頭型式の subtree item 数を k とすると、validate と build は `O(k)` です。後続 expression token の数には比例しません。
 pub fn selfhost_type_prefix_list_reduce_prefix %impure fn str impure fn &SelfhostTypePrefixList Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \source\list:
-    let n %i32 selfhost_type_prefix_list_len list
+    let n %i32 len list
     if:
         eq n 0
         then:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
         else:
             match selfhost_type_reduce_plan_from_prefix_list &source list:
                 Result::Ok plan:
                     let reduced %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError selfhost_type_prefix_list_reduce_prefix_from_plan &plan
-                    selfhost_type_reduce_plan_free plan
+                    free plan
                     reduced
                 Result::Err e:
                     Result::Err e
@@ -773,7 +774,7 @@ pub fn selfhost_type_prefix_list_reduce_prefix %impure fn str impure fn &Selfhos
 //: - `SelfhostTypeConstructorTable` が named type の arity authority です。
 //: - 型引数が不足した場合は `GenericTypeArgumentMissing` を返します。
 //: - constructor table に存在しない named type は旧 reducer と同じ未解決 named type として保持します。
-//: - `SelfhostTypeReducePlan` は bound plan 作成後すぐに解放し、`SelfhostTypeBoundPlan` は validate/build の完了後に `selfhost_type_bound_plan_free` で必ず解放します。
+//: - `SelfhostTypeReducePlan` は bound plan 作成後すぐに解放し、`SelfhostTypeBoundPlan` は validate/build の完了後に `free` で必ず解放します。
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok(SelfhostResolvedTypeTreeRoot)`: list 全体を constructor-aware resolved tree owner へ縮約しました。
@@ -789,30 +790,30 @@ pub fn selfhost_type_prefix_list_reduce_prefix %impure fn str impure fn &Selfhos
 //: [計算量/けいさんりょう]:
 //: - prefix item 数を `n`、constructor 数を `c` として、bound plan 作成は `O(n * c)`、validate/build は subtree item 数に比例します。
 pub fn selfhost_type_prefix_list_reduce_with_constructors %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypePrefixList Result SelfhostResolvedTypeTreeRoot SelfhostTypeReduceError \source\constructors\list:
-    let n %i32 selfhost_type_prefix_list_len list
+    let n %i32 len list
     if:
         eq n 0
         then:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
         else:
             match selfhost_type_reduce_plan_from_prefix_list &source list:
                 Result::Ok plan:
                     match selfhost_type_bound_plan_from_reduce_plan_with_constructors &source constructors &plan:
                         Result::Ok bound_plan:
-                            selfhost_type_reduce_plan_free plan
+                            free plan
                             match selfhost_type_prefix_list_validate_at_bound &bound_plan 0:
                                 Result::Ok validated_next:
                                     if:
                                         ne validated_next n
                                         then:
-                                            match selfhost_type_bound_plan_get &bound_plan validated_next:
+                                            match get &bound_plan validated_next:
                                                 Option::Some trailing:
                                                     let span %SelfhostSourceSpan trailing.span
-                                                    selfhost_type_bound_plan_free bound_plan
-                                                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::TrailingItems span
+                                                    free bound_plan
+                                                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::TrailingItems span
                                                 Option::None:
-                                                    selfhost_type_bound_plan_free bound_plan
-                                                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::TrailingItems selfhost_type_reduce_empty_span
+                                                    free bound_plan
+                                                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::TrailingItems selfhost_type_reduce_empty_span
                                         else:
                                             match selfhost_resolved_type_tree_new:
                                                 Result::Ok tree:
@@ -821,19 +822,19 @@ pub fn selfhost_type_prefix_list_reduce_with_constructors %impure fn str impure 
                                                         Result::Ok step:
                                                             let root_id %SelfhostResolvedTypeNodeId selfhost_type_reduce_step_node_id &step
                                                             let result_tree %SelfhostResolvedTypeTree selfhost_type_reduce_step_into_tree step
-                                                            selfhost_type_bound_plan_free bound_plan
+                                                            free bound_plan
                                                             Result::Ok selfhost_resolved_type_tree_root_new result_tree root_id
                                                         Result::Err e:
-                                                            selfhost_type_bound_plan_free bound_plan
+                                                            free bound_plan
                                                             Result::Err e
                                                 Result::Err _e:
-                                                    selfhost_type_bound_plan_free bound_plan
-                                                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
+                                                    free bound_plan
+                                                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
                                 Result::Err e:
-                                    selfhost_type_bound_plan_free bound_plan
+                                    free bound_plan
                                     Result::Err e
                         Result::Err e:
-                            selfhost_type_reduce_plan_free plan
+                            free plan
                             Result::Err e
                 Result::Err e:
                     Result::Err e
@@ -862,22 +863,22 @@ pub fn selfhost_type_prefix_list_reduce_with_constructors %impure fn str impure 
 //: [計算量/けいさんりょう]:
 //: - 先頭型式に含まれる named item 数を `m`、constructor 数を `c` として `O(m * c)` です。
 pub fn selfhost_type_prefix_list_reduce_prefix_with_constructors %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypePrefixList Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \source\constructors\list:
-    let n %i32 selfhost_type_prefix_list_len list
+    let n %i32 len list
     if:
         eq n 0
         then:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
         else:
             match selfhost_type_reduce_plan_from_prefix_list &source list:
                 Result::Ok plan:
                     match selfhost_type_bound_plan_from_reduce_plan_with_constructors &source constructors &plan:
                         Result::Ok bound_plan:
-                            selfhost_type_reduce_plan_free plan
+                            free plan
                             let reduced %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError selfhost_type_prefix_list_reduce_prefix_from_bound_plan &bound_plan
-                            selfhost_type_bound_plan_free bound_plan
+                            free bound_plan
                             reduced
                         Result::Err e:
-                            selfhost_type_reduce_plan_free plan
+                            free plan
                             Result::Err e
                 Result::Err e:
                     Result::Err e
@@ -890,8 +891,8 @@ pub fn selfhost_type_prefix_list_reduce_prefix_with_constructors %impure fn str 
 //:
 //: [契約/けいやく]:
 //: - `SelfhostTypeConstructorTable` は named constructor arity の authority、`SelfhostTypeParameterEnv` は binder-local type parameter の authority です。
-//: - primitive type は type parameter lookup より先に primitive node へ縮約します。`unit` などの予約名は parameter environment 作成時にも拒否されます。
-//: - 同じ source spelling が constructor table と type parameter environment の両方にある場合は、曖昧なまま片方を優先せず `TypeParameterConstructorNameConflict` を返します。
+//: - `i32` は組み込み型、`.i32` は型パラメータまたは推論変数を表す。
+//: - `T` と `.T` は個別に解決する。暗黙の trait 引数 `Self` は既存の束縛を参照できる。
 //: - constructor table に存在しない named type は、従来どおり未解決 named type として保持します。
 //: - list 全体を 1 型式として消費する entry なので、余りがあれば `SelfhostTypeReduceErrorKind::TrailingItems` を返します。
 //:
@@ -899,7 +900,7 @@ pub fn selfhost_type_prefix_list_reduce_prefix_with_constructors %impure fn str 
 //: - `Ok(SelfhostResolvedTypeTreeRoot)`: constructor と type parameter を反映した resolved tree owner です。
 //: - `Err(SelfhostTypeReduceErrorKind::EmptyInput)`: list が空です。
 //: - `Err(SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing)`: constructor arity に対して型引数が不足しました。
-//: - `Err(SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict)`: constructor と type parameter が同名です。
+//: - `Err(SelfhostTypeReduceErrorKind::InvalidTypeLabel)` はラベルの範囲と字句の不一致を示す。
 //: - `Err(SelfhostTypeReduceErrorKind::TrailingItems)`: 全体 entry で余分な item が残りました。
 //: - `Err(SelfhostTypeReduceErrorKind::VoidAsType)` / `Err(SelfhostTypeReduceErrorKind::FunctionMissingArgument)` / `Err(SelfhostTypeReduceErrorKind::FunctionMissingResult)`: prefix type grammar に違反しました。
 //: - `Err(SelfhostTypeReduceErrorKind::OutOfMemory)` / `Err(SelfhostTypeReduceErrorKind::InternalInvariant)`: bound plan または resolved tree owner の構築に失敗しました。
@@ -911,30 +912,30 @@ pub fn selfhost_type_prefix_list_reduce_prefix_with_constructors %impure fn str 
 //: [計算量/けいさんりょう]:
 //: - 各 named item ごとに constructor lookup と parameter lookup を行うため、`O(m * (c + p))` です。`m` は prefix item 数、`c` は constructor 数、`p` は type parameter 数です。
 pub fn selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv impure fn &SelfhostTypePrefixList Result SelfhostResolvedTypeTreeRoot SelfhostTypeReduceError \source\constructors\type_parameters\list:
-    let n %i32 selfhost_type_prefix_list_len list
+    let n %i32 len list
     if:
         eq n 0
         then:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
         else:
             match selfhost_type_reduce_plan_from_prefix_list &source list:
                 Result::Ok plan:
                     match selfhost_type_bound_plan_from_reduce_plan_with_constructors_and_type_parameters &source constructors type_parameters &plan:
                         Result::Ok bound_plan:
-                            selfhost_type_reduce_plan_free plan
+                            free plan
                             match selfhost_type_prefix_list_validate_at_bound &bound_plan 0:
                                 Result::Ok validated_next:
                                     if:
                                         ne validated_next n
                                         then:
-                                            match selfhost_type_bound_plan_get &bound_plan validated_next:
+                                            match get &bound_plan validated_next:
                                                 Option::Some trailing:
                                                     let span %SelfhostSourceSpan trailing.span
-                                                    selfhost_type_bound_plan_free bound_plan
-                                                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::TrailingItems span
+                                                    free bound_plan
+                                                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::TrailingItems span
                                                 Option::None:
-                                                    selfhost_type_bound_plan_free bound_plan
-                                                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::TrailingItems selfhost_type_reduce_empty_span
+                                                    free bound_plan
+                                                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::TrailingItems selfhost_type_reduce_empty_span
                                         else:
                                             match selfhost_resolved_type_tree_new:
                                                 Result::Ok tree:
@@ -943,19 +944,19 @@ pub fn selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters %i
                                                         Result::Ok step:
                                                             let root_id %SelfhostResolvedTypeNodeId selfhost_type_reduce_step_node_id &step
                                                             let result_tree %SelfhostResolvedTypeTree selfhost_type_reduce_step_into_tree step
-                                                            selfhost_type_bound_plan_free bound_plan
+                                                            free bound_plan
                                                             Result::Ok selfhost_resolved_type_tree_root_new result_tree root_id
                                                         Result::Err e:
-                                                            selfhost_type_bound_plan_free bound_plan
+                                                            free bound_plan
                                                             Result::Err e
                                                 Result::Err _e:
-                                                    selfhost_type_bound_plan_free bound_plan
-                                                    Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
+                                                    free bound_plan
+                                                    Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
                                 Result::Err e:
-                                    selfhost_type_bound_plan_free bound_plan
+                                    free bound_plan
                                     Result::Err e
                         Result::Err e:
-                            selfhost_type_reduce_plan_free plan
+                            free plan
                             Result::Err e
                 Result::Err e:
                     Result::Err e
@@ -968,7 +969,7 @@ pub fn selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters %i
 //:
 //: [契約/けいやく]:
 //: - `SelfhostTypeConstructorTable` は named constructor arity の authority、`SelfhostTypeParameterEnv` は binder-local type parameter の authority です。
-//: - 同名の type parameter と constructor がある場合は、全体 reducer と同じく `TypeParameterConstructorNameConflict` を返します。
+//: - 型式全体の検査と同じ規則で `.T` と `T` を個別に解決する。
 //: - この関数は型式の trailing item を検査しません。後続 token は expression checker が扱います。
 //: - 返却される `SelfhostTypePrefixReducePrefixResult` は resolved tree owner を含むため、caller が projection 後に解放します。
 //:
@@ -976,7 +977,7 @@ pub fn selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters %i
 //: - `Ok(SelfhostTypePrefixReducePrefixResult)`: constructor / type parameter を反映した先頭型式と次 index です。
 //: - `Err(SelfhostTypeReduceErrorKind::EmptyInput)`: list が空です。
 //: - `Err(SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing)`: constructor arity に対して型引数が不足しました。
-//: - `Err(SelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict)`: constructor と type parameter が同名です。
+//: - `Err(SelfhostTypeReduceErrorKind::InvalidTypeLabel)` はラベルの範囲と字句の不一致を示す。
 //: - `Err(SelfhostTypeReduceErrorKind::VoidAsType)` / `Err(SelfhostTypeReduceErrorKind::FunctionMissingArgument)` / `Err(SelfhostTypeReduceErrorKind::FunctionMissingResult)`: prefix type grammar に違反しました。
 //: - `Err(SelfhostTypeReduceErrorKind::OutOfMemory)` / `Err(SelfhostTypeReduceErrorKind::InternalInvariant)`: owner 構築や defensive invariant に失敗しました。
 //:
@@ -986,22 +987,22 @@ pub fn selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters %i
 //: [計算量/けいさんりょう]:
 //: - 先頭型式の named item 数を `m`、constructor 数を `c`、type parameter 数を `p` として `O(m * (c + p))` です。
 pub fn selfhost_type_prefix_list_reduce_prefix_with_constructors_and_type_parameters %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv impure fn &SelfhostTypePrefixList Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \source\constructors\type_parameters\list:
-    let n %i32 selfhost_type_prefix_list_len list
+    let n %i32 len list
     if:
         eq n 0
         then:
-            Result::Err selfhost_type_reduce_error_new SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
+            Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::EmptyInput selfhost_type_reduce_empty_span
         else:
             match selfhost_type_reduce_plan_from_prefix_list &source list:
                 Result::Ok plan:
                     match selfhost_type_bound_plan_from_reduce_plan_with_constructors_and_type_parameters &source constructors type_parameters &plan:
                         Result::Ok bound_plan:
-                            selfhost_type_reduce_plan_free plan
+                            free plan
                             let reduced %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError selfhost_type_prefix_list_reduce_prefix_from_bound_plan &bound_plan
-                            selfhost_type_bound_plan_free bound_plan
+                            free bound_plan
                             reduced
                         Result::Err e:
-                            selfhost_type_reduce_plan_free plan
+                            free plan
                             Result::Err e
                 Result::Err e:
                     Result::Err e

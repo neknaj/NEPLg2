@@ -659,7 +659,7 @@ fn selfhost_memo_call_backend_request_table_stage0_range_invalid_result %impure 
 //: selfhost_memo_call_backend_request_table_stage0: request table collector の代表 smoke を[返/かえ]す
 pub fn selfhost_memo_call_backend_request_table_stage0 %impure fn void Result SelfhostMemoCallBackendRequestTableStage0Summary SelfhostMemoCallBackendRequestCollectorErrorKind \void:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 31
+    let def_id %SelfhostDefId SelfhostDefId 31
     let function_ty %SelfhostTypeId selfhost_type_id_new 7
     let other_ty %SelfhostTypeId selfhost_type_id_new 8
     match selfhost_memo_call_backend_request_table_stage0_accepting_result function_ty span def_id:

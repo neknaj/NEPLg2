@@ -189,12 +189,16 @@ assertOrdered(
     ],
     "stage0 must exercise positive missing TypeId, parameter unsupported, and target/trait role-swap hash cases through the public producer",
 );
+const typeKey = stripDocComments(read("stdlib/neplg2/core/ty/ty/key.nepl"));
+assert.match(typeKey, /impl Eq for SelfhostCanonicalTypeKeyProjectError:\s+fn eq[^\n]*\n\s+and eq a\.kind b\.kind eq a\.type_id b\.type_id/, "Type projection errors must compare their kind and the exact source type");
+const typeErrorEquality = code.split("impl Eq for SelfhostMemoTraitPublicImplGenericSubstitutionProjectionTypeErrorKind:")[1]?.split("\nimpl ")[0];
+assert.ok(typeErrorEquality, "Projection type errors require typed equality");
 assertOrdered(
-    functionBlock(source, "selfhost_memo_trait_public_impl_generic_substitution_projection_type_error_eq"),
+    typeErrorEquality,
     [
         "ProjectionRejected error:",
         "ProjectionRejected other:",
-        "selfhost_memo_trait_public_impl_generic_substitution_projection_project_error_eq error other",
+        "eq error other",
         "FingerprintRejected error:",
         "FingerprintRejected other:",
         "selfhost_memo_trait_canonical_fingerprint_error_kind_eq error other",

@@ -255,7 +255,7 @@ assertOrdered(
         "BodyModuleFingerprintPlaceholder",
         "lt body.graph_id.index 0",
         "GraphIdInvalid body.graph_id.index",
-        "selfhost_effect_kind_eq body.effect SelfhostEffectKind::InternalAlloc",
+        "eq body.effect SelfhostEffectKind::InternalAlloc",
         "SelfhostEffectEscapeState::NotApplicable:",
         "Result::Ok unit",
         "EscapeNotApplicable body.escape",

@@ -26,7 +26,7 @@ stdout: mlstr:
 #import "std/test" as *
 
 fn check_item %fn &SelfhostTypePrefixList fn i32 fn SelfhostTypePrefixItemKind Result unit str \list\idx\expected:
-    match selfhost_type_prefix_list_get list idx:
+    match get list idx:
         Option::Some item:
             if:
                 selfhost_type_prefix_item_kind_eq item.kind expected
@@ -45,13 +45,13 @@ fn main %impure fn void i32 \void:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    let checks1 checks_push checks0 check_eq_i32 5 selfhost_type_prefix_list_len &list
+                    let checks1 checks_push checks0 check_eq_i32 5 len &list
                     let checks2 checks_push checks1 check_item &list 0 SelfhostTypePrefixItemKind::FunctionMarker
                     let checks3 checks_push checks2 check_item &list 1 SelfhostTypePrefixItemKind::NamedType
                     let checks4 checks_push checks3 check_item &list 2 SelfhostTypePrefixItemKind::FunctionMarker
                     let checks5 checks_push checks4 check_item &list 3 SelfhostTypePrefixItemKind::NamedType
                     let checks6 checks_push checks5 check_item &list 4 SelfhostTypePrefixItemKind::NamedType
-                    selfhost_type_prefix_list_free list
+                    free list
                     v::free tokens
                     let shown checks_print_report checks6
                     checks_exit_code shown
@@ -116,11 +116,11 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
                 Result::Ok list:
                     match selfhost_type_prefix_list_reduce source &list:
                         Result::Ok root:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok root
                         Result::Err _e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduce failed"
                 Result::Err _e:
@@ -223,11 +223,11 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
                 Result::Ok list:
                     match selfhost_type_prefix_list_reduce source &list:
                         Result::Ok root:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok root
                         Result::Err _e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduce failed"
                 Result::Err _e:
@@ -314,11 +314,11 @@ fn reduce_header_error_kind %impure fn str Result SelfhostTypeReduceErrorKind st
                     match selfhost_type_prefix_list_reduce source &list:
                         Result::Ok root:
                             selfhost_resolved_type_tree_root_free root
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduction unexpectedly succeeded"
                         Result::Err e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok e.kind
                 Result::Err _e:
@@ -381,11 +381,11 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
                 Result::Ok list:
                     match selfhost_type_prefix_list_reduce source &list:
                         Result::Ok root:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok root
                         Result::Err _e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduce failed"
                 Result::Err _e:
@@ -480,11 +480,11 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
                 Result::Ok list:
                     match selfhost_type_prefix_list_reduce source &list:
                         Result::Ok root:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok root
                         Result::Err _e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduce failed"
                 Result::Err _e:
@@ -544,6 +544,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/option" as *
 #import "core/result" as *
@@ -562,11 +563,11 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
                 Result::Ok list:
                     match selfhost_type_prefix_list_reduce source &list:
                         Result::Ok root:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok root
                         Result::Err _e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduce failed"
                 Result::Err _e:
@@ -585,7 +586,7 @@ fn check_type_kind_option %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTy
 fn check_named_id %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostNamedTypeId Result unit str \arena\type_id\expected:
     match selfhost_type_arena_named_id arena type_id:
         Option::Some actual:
-            if selfhost_named_type_id_eq actual expected Result::Ok unit Result::Err "named id mismatch"
+            if eq actual expected Result::Ok unit Result::Err "named id mismatch"
         Option::None:
             Result::Err "named id missing"
 
@@ -665,6 +666,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/math" as *
 #import "core/option" as *
@@ -695,11 +697,11 @@ fn reduce_header_with_constructors %impure fn str impure fn &SelfhostTypeConstru
                 Result::Ok list:
                     match selfhost_type_prefix_list_reduce_with_constructors source constructors &list:
                         Result::Ok root:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok root
                         Result::Err _e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduce failed"
                 Result::Err _e:
@@ -732,7 +734,7 @@ fn check_resolved_applied_arg_primitive %fn &SelfhostResolvedTypeTree fn Selfhos
 fn check_named_id_option %fn Option SelfhostNamedTypeId fn SelfhostNamedTypeId Result unit str \actual\expected:
     match actual:
         Option::Some nominal_id:
-            if selfhost_named_type_id_eq nominal_id expected Result::Ok unit Result::Err "named id mismatch"
+            if eq nominal_id expected Result::Ok unit Result::Err "named id mismatch"
         Option::None:
             Result::Err "named id missing"
 
@@ -847,11 +849,11 @@ fn reduce_header_error_kind_with_constructors %impure fn str impure fn &Selfhost
                     match selfhost_type_prefix_list_reduce_with_constructors source constructors &list:
                         Result::Ok root:
                             selfhost_resolved_type_tree_root_free root
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduction unexpectedly succeeded"
                         Result::Err e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok e.kind
                 Result::Err _e:
@@ -923,11 +925,11 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
                 Result::Ok list:
                     match selfhost_type_prefix_list_reduce source &list:
                         Result::Ok root:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok root
                         Result::Err _e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduce failed"
                 Result::Err _e:
@@ -1012,11 +1014,11 @@ fn reduce_header %impure fn str Result SelfhostResolvedTypeTreeRoot str \source:
                 Result::Ok list:
                     match selfhost_type_prefix_list_reduce source &list:
                         Result::Ok root:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Ok root
                         Result::Err _e:
-                            selfhost_type_prefix_list_free list
+                            free list
                             v::free tokens
                             Result::Err "reduce failed"
                 Result::Err _e:
@@ -1104,7 +1106,7 @@ stdout: mlstr:
 #import "std/test" as *
 
 fn check_item %fn &SelfhostTypePrefixList fn i32 fn SelfhostTypePrefixItemKind Result unit str \list\idx\expected:
-    match selfhost_type_prefix_list_get list idx:
+    match get list idx:
         Option::Some item:
             if:
                 selfhost_type_prefix_item_kind_eq item.kind expected
@@ -1123,11 +1125,11 @@ fn main %impure fn void i32 \void:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    let checks1 checks_push checks0 check_eq_i32 3 selfhost_type_prefix_list_len &list
+                    let checks1 checks_push checks0 check_eq_i32 3 len &list
                     let checks2 checks_push checks1 check_item &list 0 SelfhostTypePrefixItemKind::FunctionMarker
                     let checks3 checks_push checks2 check_item &list 1 SelfhostTypePrefixItemKind::VoidMarker
                     let checks4 checks_push checks3 check_item &list 2 SelfhostTypePrefixItemKind::NamedType
-                    selfhost_type_prefix_list_free list
+                    free list
                     v::free tokens
                     let shown checks_print_report checks4
                     checks_exit_code shown

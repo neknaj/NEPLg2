@@ -79,6 +79,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -140,54 +141,6 @@ impl Copy for SelfhostMemoTraitOperationSolverStage0Summary:
 //: selfhost_memo_trait_operation_solver_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_memo_trait_operation_solver_stage0_summary_new %fn Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationSolverErrorKind fn Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationSolverErrorKind fn Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationSolverErrorKind fn Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationSolverErrorKind fn Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationProofErrorKind fn Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationSolverErrorKind fn Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationSolverErrorKind fn Result unit SelfhostMemoTraitOperationSolverErrorKind fn Result unit SelfhostMemoTraitOperationSolverErrorKind SelfhostMemoTraitOperationSolverStage0Summary \empty_record\i32_field_record\f32_field_record\missing_layout_rejected\i32_table_lookup\nested_i32_record\nested_f32_record\nested_missing_layout_rejected\recursive_cycle_rejected:
     SelfhostMemoTraitOperationSolverStage0Summary empty_record i32_field_record f32_field_record missing_layout_rejected i32_table_lookup nested_i32_record nested_f32_record nested_missing_layout_rejected recursive_cycle_rejected
-
-//: selfhost_memo_trait_operation_solver_status_code: proof status を merge 用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - private helper です。status は public API では enum のまま保持し、数値 code を外へ出しません。
-fn selfhost_memo_trait_operation_solver_status_code %fn SelfhostMemoTraitAggregateProofStatus i32 \status:
-    match status:
-        SelfhostMemoTraitAggregateProofStatus::Proven:
-            0
-        SelfhostMemoTraitAggregateProofStatus::Missing:
-            1
-        SelfhostMemoTraitAggregateProofStatus::Unknown:
-            2
-        SelfhostMemoTraitAggregateProofStatus::Impure:
-            3
-
-//: selfhost_memo_trait_operation_solver_status_from_code: merge 用 code を proof status へ[戻/もど]す
-fn selfhost_memo_trait_operation_solver_status_from_code %fn i32 SelfhostMemoTraitAggregateProofStatus \code:
-    if:
-        ge code 3
-        then:
-            SelfhostMemoTraitAggregateProofStatus::Impure
-        else:
-            if:
-                eq code 2
-                then:
-                    SelfhostMemoTraitAggregateProofStatus::Unknown
-                else:
-                    if:
-                        eq code 1
-                        then:
-                            SelfhostMemoTraitAggregateProofStatus::Missing
-                        else:
-                            SelfhostMemoTraitAggregateProofStatus::Proven
-
-//: selfhost_memo_trait_operation_solver_status_merge: field status を aggregate status へ[畳/たた]む
-//:
-//: [契約/けいやく]:
-//: - どちらかが `Impure` なら `Impure`、次に `Unknown`、次に `Missing` を優先します。`Proven` だけを成功として扱います。
-fn selfhost_memo_trait_operation_solver_status_merge %fn SelfhostMemoTraitAggregateProofStatus fn SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitAggregateProofStatus \a\b:
-    let a_code %i32 selfhost_memo_trait_operation_solver_status_code a
-    let b_code %i32 selfhost_memo_trait_operation_solver_status_code b
-    let merged_code %i32 if gt a_code b_code a_code b_code
-    selfhost_memo_trait_operation_solver_status_from_code merged_code
-
-//: selfhost_memo_trait_operation_solver_status_eq: proof status が同じか[返/かえ]す
-pub fn selfhost_memo_trait_operation_solver_status_eq %fn SelfhostMemoTraitAggregateProofStatus fn SelfhostMemoTraitAggregateProofStatus bool \a\b:
-    eq selfhost_memo_trait_operation_solver_status_code a selfhost_memo_trait_operation_solver_status_code b
 
 //: selfhost_memo_trait_operation_solver_record_unknown: 4 operation を Unknown にした record を[作/つく]る
 fn selfhost_memo_trait_operation_solver_record_unknown %fn SelfhostTypeId SelfhostMemoTraitOperationProofRecord \type_id:
@@ -253,10 +206,10 @@ fn selfhost_memo_trait_operation_solver_field_record_result %fn &SelfhostTypeAre
 
 //: selfhost_memo_trait_operation_solver_record_merge: field record を aggregate record へ[畳/たた]む
 fn selfhost_memo_trait_operation_solver_record_merge %fn SelfhostMemoTraitOperationProofRecord fn SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationProofRecord \aggregate\field_record:
-    let copy_proof %SelfhostMemoTraitAggregateProofStatus selfhost_memo_trait_operation_solver_status_merge aggregate.copy_proof field_record.copy_proof
-    let drop_proof %SelfhostMemoTraitAggregateProofStatus selfhost_memo_trait_operation_solver_status_merge aggregate.drop_proof field_record.drop_proof
-    let eq_proof %SelfhostMemoTraitAggregateProofStatus selfhost_memo_trait_operation_solver_status_merge aggregate.eq_proof field_record.eq_proof
-    let hash_proof %SelfhostMemoTraitAggregateProofStatus selfhost_memo_trait_operation_solver_status_merge aggregate.hash_proof field_record.hash_proof
+    let copy_proof %SelfhostMemoTraitAggregateProofStatus merge aggregate.copy_proof field_record.copy_proof
+    let drop_proof %SelfhostMemoTraitAggregateProofStatus merge aggregate.drop_proof field_record.drop_proof
+    let eq_proof %SelfhostMemoTraitAggregateProofStatus merge aggregate.eq_proof field_record.eq_proof
+    let hash_proof %SelfhostMemoTraitAggregateProofStatus merge aggregate.hash_proof field_record.hash_proof
     selfhost_memo_trait_operation_proof_record_new aggregate.type_id copy_proof drop_proof eq_proof hash_proof
 
 //: selfhost_memo_trait_operation_solver_fold_fields_result: layout field range を operation status へ[畳/たた]む
@@ -378,16 +331,16 @@ pub fn selfhost_memo_trait_operation_solver_table_for_type_with_operation_eviden
 //: selfhost_memo_trait_operation_solver_record_is_all_proven: record の 4 operation が Proven か[返/かえ]す
 pub fn selfhost_memo_trait_operation_solver_record_is_all_proven %fn SelfhostMemoTraitOperationProofRecord bool \record:
     and:
-        selfhost_memo_trait_operation_solver_status_eq record.copy_proof SelfhostMemoTraitAggregateProofStatus::Proven
+        eq record.copy_proof SelfhostMemoTraitAggregateProofStatus::Proven
         and:
-            selfhost_memo_trait_operation_solver_status_eq record.drop_proof SelfhostMemoTraitAggregateProofStatus::Proven
+            eq record.drop_proof SelfhostMemoTraitAggregateProofStatus::Proven
             and:
-                selfhost_memo_trait_operation_solver_status_eq record.eq_proof SelfhostMemoTraitAggregateProofStatus::Proven
-                selfhost_memo_trait_operation_solver_status_eq record.hash_proof SelfhostMemoTraitAggregateProofStatus::Proven
+                eq record.eq_proof SelfhostMemoTraitAggregateProofStatus::Proven
+                eq record.hash_proof SelfhostMemoTraitAggregateProofStatus::Proven
 
 //: selfhost_memo_trait_operation_solver_record_has_hash_unknown: record の Hash proof が Unknown か[返/かえ]す
 pub fn selfhost_memo_trait_operation_solver_record_has_hash_unknown %fn SelfhostMemoTraitOperationProofRecord bool \record:
-    selfhost_memo_trait_operation_solver_status_eq record.hash_proof SelfhostMemoTraitAggregateProofStatus::Unknown
+    eq record.hash_proof SelfhostMemoTraitAggregateProofStatus::Unknown
 
 //: selfhost_memo_trait_operation_solver_record_is_all_proven_result: Result payload が all proven record か[返/かえ]す
 pub fn selfhost_memo_trait_operation_solver_record_is_all_proven_result %fn Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationSolverErrorKind bool \result:
@@ -462,7 +415,7 @@ pub fn selfhost_memo_trait_operation_solver_error_kind_eq %fn SelfhostMemoTraitO
                 SelfhostMemoTraitOperationSolverErrorKind::FieldReadRejected _b_field:
                     false
                 SelfhostMemoTraitOperationSolverErrorKind::TableAllocFailed b_alloc:
-                    selfhost_memo_trait_operation_solver_std_error_kind_eq a_alloc b_alloc
+                    eq a_alloc b_alloc
                 SelfhostMemoTraitOperationSolverErrorKind::TablePushRejected _b_push:
                     false
                 SelfhostMemoTraitOperationSolverErrorKind::OperationEvidenceRejected _b_evidence:
@@ -494,37 +447,7 @@ pub fn selfhost_memo_trait_operation_solver_error_kind_eq %fn SelfhostMemoTraitO
                 SelfhostMemoTraitOperationSolverErrorKind::TablePushRejected _b_push:
                     false
                 SelfhostMemoTraitOperationSolverErrorKind::OperationEvidenceRejected b_evidence:
-                    selfhost_memo_trait_operation_evidence_error_kind_eq a_evidence b_evidence
-
-//: selfhost_memo_trait_operation_solver_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_solver_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_solver_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_solver_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_solver_std_error_kind_code a selfhost_memo_trait_operation_solver_std_error_kind_code b
+                    eq a_evidence b_evidence
 
 //: selfhost_memo_trait_operation_solver_stage0_empty_record: empty aggregate record を[計算/けいさん]する
 fn selfhost_memo_trait_operation_solver_stage0_empty_record %impure fn void Result Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationSolverErrorKind StdErrorKind \void:

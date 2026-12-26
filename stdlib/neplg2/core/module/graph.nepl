@@ -1,24 +1,19 @@
-#indent 4
-
 //: # graph
-//: NEPLg2.0 self-host compiler の import graph を[構築/こうちく]するモジュールです。
+//: VFS に[登録/とうろく]されたモジュールのインポート[関係/かんけい]をグラフとして[表現/ひょうげん]する。
 //:
-//: [目的/もくてき]:
-//: - VFS 上の root module から `#import` を[辿/たど]り、module path と import edge の closure を[作/つく]ります。
-//: - missing module と import cycle を `SelfhostDiagnostic` として[返/かえ]し、resolver が loader/parser の内部表現へ直接依存しないようにします。
+//: [実装/じっそう]
+//: - ルートから[到達/とうたつ]できるモジュールを[深/ふか]さ[優先/ゆうせん]で[探索/たんさく]する。
+//: - [探索/たんさく][中/ちゅう]の[頂点/ちょうてん]への[参照/さんしょう]を[循環/じゅんかん]として[報告/ほうこく]し、[探索/たんさく][済/ず]みの[頂点/ちょうてん]を[再利用/さいりよう]する。
+//: - [頂点/ちょうてん]はパスとファイル ID、[辺/へん]は[参照元/さんしょうもと]、[参照先/さんしょうさき]、インポート[指令/しれい]の[範囲/はんい]を[保持/ほじ]する。
 //:
-//: [実装/じっそう]:
-//: - `SelfhostModuleGraph` は `Vec SelfhostModuleGraphNode` と `Vec SelfhostModuleGraphEdge` を所有します。
-//: - node は `Visiting` / `Done` の状態を持ち、DFS 中の再訪問を cycle として検出します。
-//: - module source から top-level import directive だけを scan し、graph には path、file_id、edge span だけを残します。
+//: [制約/せいやく]
+//: - グラフが[所有/しょゆう]する[頂点/ちょうてん]と[辺/へん]の[配列/はいれつ]は `selfhost_module_graph_free` で[解放/かいほう]する。
+//: - パスの[文字列/もじれつ]を[参照/さんしょう]する[間/あいだ]は VFS とルートのパスを[保持/ほじ]する。
+//: - `selfhost_build_module_graph` は VFS のパスを[完全/かんぜん][一致/いっち]で[検索/けんさく]する。
+//: - [標準/ひょうじゅん]ライブラリや[利用者/りようしゃ]のディレクトリを[基準/きじゅん]に[解決/かいけつ]するときは `selfhost_build_module_graph_with_path_map` を[用/もち]いる。
 //:
-//: [注意/ちゅうい]:
-//: - graph 内の path は VFS source または caller が渡した path に由来する `str` です。graph 利用中は VFS と root path の lifetime を保ってください。
-//: - `selfhost_build_module_graph` は VFS path の完全一致 API です。stdlib root / user root を解決する場合は `selfhost_build_module_graph_with_path_map` を使います。
-//:
-//: [計算量/けいさんりょう]:
-//: - path lookup と visited lookup は現段階では線形探索です。module 数 n、import edge 数 e に対して O(n^2 + e n) です。
-//: - S2 の stdlib map / resolver 要求が固まった段階で HashMap へ移行できます。
+//: [計算量/けいさんりょう]
+//: - [頂点/ちょうてん][数/すう]を n、[辺/へん][数/すう]を e、VFS の[登録/とうろく][件数/けんすう]を f とすると、パスの[比較/ひかく][回数/かいすう]は O(n² + ne + nf) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -30,10 +25,13 @@
 //:     selfhost_module_graph_stage0
 //: ```
 
+#indent 4
+
 #import "alloc/collections/vec" as v
 #import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
@@ -42,7 +40,6 @@
 #import "neplg2/core/module/import_scan" as *
 #import "neplg2/core/module/stdlib_map" as *
 #import "neplg2/core/module/vfs" as *
-#import "core/field" as *
 
 //: SelfhostModuleGraphNodeStatus: DFS 中の module node 状態
 pub enum SelfhostModuleGraphNodeStatus:
@@ -98,14 +95,6 @@ pub struct SelfhostModuleGraph:
     nodes %Vec SelfhostModuleGraphNode
     edges %Vec SelfhostModuleGraphEdge
 
-//: selfhost_module_graph_node_new: module graph node を[作/つく]る
-pub fn selfhost_module_graph_node_new %fn str fn i32 fn SelfhostModuleGraphNodeStatus fn i32 SelfhostModuleGraphNode \path\file_id\status\import_count:
-    SelfhostModuleGraphNode path file_id status import_count
-
-//: selfhost_module_graph_edge_new: import edge を[作/つく]る
-pub fn selfhost_module_graph_edge_new %fn str fn str fn SelfhostSourceSpan SelfhostModuleGraphEdge \from\to\span:
-    SelfhostModuleGraphEdge from to span
-
 //: selfhost_module_graph_new: [空/から]の module graph を[作/つく]る
 pub fn selfhost_module_graph_new %impure fn void Result SelfhostModuleGraph StdErrorKind \void:
     let nodes_result %Result Vec SelfhostModuleGraphNode StdErrorKind v::new
@@ -123,10 +112,8 @@ pub fn selfhost_module_graph_new %impure fn void Result SelfhostModuleGraph StdE
 
 //: selfhost_module_graph_free: graph が所有する buffer を[解放/かいほう]する
 pub fn selfhost_module_graph_free %impure fn SelfhostModuleGraph unit \graph:
-    let nodes %Vec SelfhostModuleGraphNode field::get graph "nodes"
-    let edges %Vec SelfhostModuleGraphEdge field::get graph "edges"
-    v::free nodes
-    v::free edges
+    v::free graph.nodes
+    v::free graph.edges
 
 //: selfhost_module_graph_node_len: module node 数を[返/かえ]す
 pub fn selfhost_module_graph_node_len %fn &SelfhostModuleGraph i32 \graph:
@@ -155,73 +142,82 @@ pub enum SelfhostModuleGraphImportEdgeLookup:
     Invariant
     Found %SelfhostModuleGraphEdge
 
-//: selfhost_module_graph_import_edge_exact_loop: import recordに一致するedgeをexactly-oneで[探/さが]す
-//:
-//: [目的/もくてき]: qualified import tableがalias recordとgraph targetを再結合するとき、pathだけのfirst-winsを避けます。
-//: [契約/けいやく]: from path、resolved target path、directive spanがすべて一致するedgeがちょうど1件の場合だけ返します。
-fn selfhost_module_graph_import_edge_exact_loop %fn &SelfhostModuleGraph fn str fn str fn SelfhostSourceSpan fn i32 fn i32 fn Option SelfhostModuleGraphEdge SelfhostModuleGraphImportEdgeLookup \graph\from\to\span\idx\count\found:
-    if:
-        ge idx selfhost_module_graph_edge_len graph
-        then:
-            if:
-                eq count 0
-                then:
-                    SelfhostModuleGraphImportEdgeLookup::Missing
-                else if:
-                    eq count 1
-                    then:
-                        match found:
-                            Option::Some edge:
-                                SelfhostModuleGraphImportEdgeLookup::Found edge
-                            Option::None:
-                                SelfhostModuleGraphImportEdgeLookup::Invariant
-                    else:
-                        SelfhostModuleGraphImportEdgeLookup::Duplicate
-        else:
+//: [指令/しれい]ごとに[該当/がいとう]する[辺/へん]を[数/かぞ]え、[解決/かいけつ][先/さき]が[指定/してい]された[場合/ばあい]はパスも[照合/しょうごう]する。
+//: [辺/へん]の[数/かず]を E とし、パスの[比較/ひかく]を[除/のぞ]くと[時間/じかん] O(E)、[補助/ほじょ][領域/りょういき] O(1) である。
+fn import_edge %fn &SelfhostModuleGraph fn str fn Option str fn SelfhostSourceSpan SelfhostModuleGraphImportEdgeLookup \graph\from\to\span:
+    let n selfhost_module_graph_edge_len graph
+    let mut idx 0
+    let mut found %Option SelfhostModuleGraphEdge none
+    let mut duplicate false
+    let mut invariant true
+    while and invariant lt idx n:
+        do:
             match selfhost_module_graph_edge_at graph idx:
-                Option::Some edge:
-                    let same_span %bool and and eq edge.span.file_id span.file_id eq edge.span.start span.start eq edge.span.end span.end
-                    let matches %bool and and string::eq edge.from from string::eq edge.to to same_span
-                    selfhost_module_graph_import_edge_exact_loop graph from to span add idx 1 if matches add count 1 count if matches some edge found
                 Option::None:
-                    SelfhostModuleGraphImportEdgeLookup::Invariant
-
-//: selfhost_module_graph_import_edge_exact: scan recordとgraph edgeをexactly-oneで[再結合/さいけつごう]する
-//:
-//: [注意/ちゅうい]: alias spellingはこの関数のauthorityではありません。callerは同じrecordのalias spanをsourceへ検証してから使います。
-//: [計算量/けいさんりょう]: edge数をeとしてO(e)です。
-pub fn selfhost_module_graph_import_edge_exact %fn &SelfhostModuleGraph fn str fn str fn &SelfhostImportRecord SelfhostModuleGraphImportEdgeLookup \graph\from\resolved_to\record:
-    selfhost_module_graph_import_edge_exact_loop graph from resolved_to selfhost_import_record_span record 0 0 none
-
-//: selfhost_module_graph_find_node_loop: path に一致する node index を[探/さが]す
-pub fn selfhost_module_graph_find_node_loop %fn &SelfhostModuleGraph fn str fn i32 fn i32 Option i32 \graph\path\n\idx:
+                    set invariant false
+                Option::Some edge:
+                    let target_matches %bool match to:
+                        Option::None: true
+                        Option::Some path: string::eq edge.to path
+                    let matches and (eq edge.span span) and (string::eq edge.from from) target_matches
+                    if:
+                        matches
+                        then:
+                            set duplicate is_some found
+                            set found some edge
+                        else:
+                            unit
+            set idx add idx 1
     if:
-        ge idx n
+        not invariant
         then:
-            none
-        else:
+            SelfhostModuleGraphImportEdgeLookup::Invariant
+        else if:
+            duplicate
+            then:
+                SelfhostModuleGraphImportEdgeLookup::Duplicate
+            else:
+                match found:
+                    Option::None: SelfhostModuleGraphImportEdgeLookup::Missing
+                    Option::Some edge: SelfhostModuleGraphImportEdgeLookup::Found edge
+
+//: インポート[元/もと]と[指令/しれい]の[範囲/はんい]が[一致/いっち]する[辺/へん]を[取得/しゅとく]する。
+//: 1 [個/こ]の[指令/しれい]から[異/こと]なるパスに[辺/へん]が[伸/の]びている[場合/ばあい]も `Duplicate` とする。
+pub fn selfhost_module_graph_import_edge_exact %fn &SelfhostModuleGraph fn str fn SelfhostSourceSpan SelfhostModuleGraphImportEdgeLookup \graph\from\span:
+    import_edge graph from none span
+
+//: インポート元、[解決/かいけつ][先/さき]、[指令/しれい]のソース[範囲/はんい]を[照合/しょうごう]する。
+//: [同一/どういつ]ファイルを[参照/さんしょう]する[別/べつ]の[指令/しれい]は、[異/こと]なる[辺/へん]として[扱/あつか]う。
+//: [辺/へん]の[数/かず]を E とし、パスの[比較/ひかく]を[除/のぞ]くと[時間/じかん] O(E)、[補助/ほじょ][領域/りょういき] O(1) である。
+pub fn selfhost_module_graph_import_edge_exact %fn &SelfhostModuleGraph fn str fn str fn SelfhostSourceSpan SelfhostModuleGraphImportEdgeLookup \graph\from\to\span:
+    import_edge graph from (some to) span
+
+//: インポート[記録/きろく]から[指令/しれい]の[範囲/はんい]を[取得/しゅとく]し、[対応/たいおう]する[辺/へん]を[検索/けんさく]する。
+//: [別名/べつめい]の[綴/つづ]りは[呼/よ]び[出/だ]し[側/がわ]でソースと[照合/しょうごう]する。
+pub fn selfhost_module_graph_import_edge_exact %fn &SelfhostModuleGraph fn str fn str fn &SelfhostImportRecord SelfhostModuleGraphImportEdgeLookup \graph\from\resolved_to\record:
+    selfhost_module_graph_import_edge_exact graph from resolved_to selfhost_import_record_span record
+
+//: パスが[一致/いっち]する[最初/さいしょ]の[頂点/ちょうてん]の[添字/そえじ]を[返/かえ]す。パスの[比較/ひかく]は[頂点/ちょうてん][数/すう]を V として[最大/さいだい] V [回/かい]である。
+pub fn selfhost_module_graph_find_node %fn &SelfhostModuleGraph fn str Option i32 \graph\path:
+    let n selfhost_module_graph_node_len graph
+    let mut idx 0
+    let mut found %Option i32 none
+    while and (is_none found) lt idx n:
+        do:
             match selfhost_module_graph_node_at graph idx:
                 Option::Some node:
                     if:
                         string::eq node.path path
-                        then:
-                            some idx
-                        else:
-                            selfhost_module_graph_find_node_loop graph path n add idx 1
+                        then: set found some idx
+                        else: unit
                 Option::None:
-                    none
+                    set idx n
+            set idx add idx 1
+    found
 
-//: selfhost_module_graph_find_node: path に一致する node index を[返/かえ]す
-pub fn selfhost_module_graph_find_node %fn &SelfhostModuleGraph fn str Option i32 \graph\path:
-    selfhost_module_graph_find_node_loop graph path selfhost_module_graph_node_len graph 0
-
-//: selfhost_module_graph_has_path: graph が path を[含/ふく]むか[返/かえ]す
+//: パスに[対応/たいおう]する[頂点/ちょうてん]が[存在/そんざい]するかを[線形/せんけい][探索/たんさく]で[判定/はんてい]する。
 pub fn selfhost_module_graph_has_path %fn &SelfhostModuleGraph fn str bool \graph\path:
-    match selfhost_module_graph_find_node graph path:
-        Option::Some _idx:
-            true
-        Option::None:
-            false
+    is_some selfhost_module_graph_find_node graph path
 
 //: selfhost_module_graph_diag: graph diagnostic を[作/つく]る
 pub fn selfhost_module_graph_diag %fn SelfhostSourceSpan fn SelfhostResolveDiagnosticCode fn str fn str fn str SelfhostDiagnostic \span\code\message\label\note:
@@ -245,28 +241,24 @@ pub fn selfhost_module_graph_cycle_diag %fn SelfhostSourceSpan fn str SelfhostDi
 pub fn selfhost_module_graph_internal_diag %fn SelfhostSourceSpan fn str SelfhostDiagnostic \span\note:
     selfhost_module_graph_diag span SelfhostResolveDiagnosticCode::ModuleGraphInternal "module graph internal invariant failed" "module graph invariant failed here" note
 
-//: selfhost_module_graph_push_node: node を graph に[追加/ついか]する
-pub fn selfhost_module_graph_push_node %impure fn SelfhostModuleGraph impure fn SelfhostModuleGraphNode impure fn SelfhostSourceSpan Result SelfhostModuleGraph SelfhostDiagnostic \graph\node\span:
-    let nodes %Vec SelfhostModuleGraphNode field::get graph "nodes"
-    let edges %Vec SelfhostModuleGraphEdge field::get graph "edges"
-    match v::push nodes node:
+//: [頂点/ちょうてん]を[追加/ついか]する。[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は[頂点/ちょうてん]と[辺/へん]の[両方/りょうほう]の[配列/はいれつ]を[解放/かいほう]する。
+pub fn selfhost_module_graph_push %impure fn SelfhostModuleGraph impure fn SelfhostModuleGraphNode impure fn SelfhostSourceSpan Result SelfhostModuleGraph SelfhostDiagnostic \graph\node\span:
+    match v::push graph.nodes node:
         Result::Ok next_nodes:
-            Result::Ok SelfhostModuleGraph next_nodes edges
+            Result::Ok SelfhostModuleGraph next_nodes graph.edges
         Result::Err e:
             v::free v::vec_push_error_vec e
-            v::free edges
+            v::free graph.edges
             Result::Err selfhost_module_graph_oom_diag span
 
-//: selfhost_module_graph_push_edge: edge を graph に[追加/ついか]する
-pub fn selfhost_module_graph_push_edge %impure fn SelfhostModuleGraph impure fn SelfhostModuleGraphEdge impure fn SelfhostSourceSpan Result SelfhostModuleGraph SelfhostDiagnostic \graph\edge\span:
-    let nodes %Vec SelfhostModuleGraphNode field::get graph "nodes"
-    let edges %Vec SelfhostModuleGraphEdge field::get graph "edges"
-    match v::push edges edge:
+//: インポートの[辺/へん]を[追加/ついか]する。[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は[両方/りょうほう]の[配列/はいれつ]を[解放/かいほう]する。
+pub fn selfhost_module_graph_push %impure fn SelfhostModuleGraph impure fn SelfhostModuleGraphEdge impure fn SelfhostSourceSpan Result SelfhostModuleGraph SelfhostDiagnostic \graph\edge\span:
+    match v::push graph.edges edge:
         Result::Ok next_edges:
-            Result::Ok SelfhostModuleGraph nodes next_edges
+            Result::Ok SelfhostModuleGraph graph.nodes next_edges
         Result::Err e:
             v::free v::vec_push_error_vec e
-            v::free nodes
+            v::free graph.nodes
             Result::Err selfhost_module_graph_oom_diag span
 
 //: selfhost_module_graph_set_node: node を in-place に[置/お]き[換/か]える
@@ -279,7 +271,7 @@ pub fn selfhost_module_graph_set_node %impure fn SelfhostModuleGraph impure fn i
 pub fn selfhost_module_graph_set_state %impure fn SelfhostModuleGraph impure fn i32 impure fn SelfhostModuleGraphNodeStatus impure fn i32 SelfhostModuleGraph \graph\idx\status\import_count:
     match selfhost_module_graph_node_at &graph idx:
         Option::Some node:
-            selfhost_module_graph_set_node graph idx selfhost_module_graph_node_new node.path node.file_id status import_count
+            selfhost_module_graph_set_node graph idx SelfhostModuleGraphNode node.path node.file_id status import_count
         Option::None:
             graph
 
@@ -296,8 +288,8 @@ pub fn selfhost_module_graph_visit_import_records %impure fn &SelfhostVirtualFil
         else:
             match v::get imports idx:
                 Option::Some record:
-                    let edge %SelfhostModuleGraphEdge selfhost_module_graph_edge_new from_path record.path record.span
-                    match selfhost_module_graph_push_edge graph edge record.span:
+                    let edge %SelfhostModuleGraphEdge SelfhostModuleGraphEdge from_path record.path record.span
+                    match selfhost_module_graph_push graph edge record.span:
                         Result::Ok edge_graph:
                             match selfhost_module_graph_visit vfs record.path record.span edge_graph:
                                 Result::Ok next_graph:
@@ -321,8 +313,8 @@ pub fn selfhost_module_graph_visit_import_records_with_path_map %impure fn &Self
                 Option::Some record:
                     match selfhost_module_path_resolve_import path_map from_path record.span record.path:
                         Result::Ok resolved:
-                            let edge %SelfhostModuleGraphEdge selfhost_module_graph_edge_new from_path resolved.path record.span
-                            match selfhost_module_graph_push_edge graph edge record.span:
+                            let edge %SelfhostModuleGraphEdge SelfhostModuleGraphEdge from_path resolved.path record.span
+                            match selfhost_module_graph_push graph edge record.span:
                                 Result::Ok edge_graph:
                                     match selfhost_module_graph_visit_with_path_map vfs path_map resolved.path record.span edge_graph:
                                         Result::Ok next_graph:
@@ -369,8 +361,8 @@ pub fn selfhost_module_graph_visit_new %impure fn &SelfhostVirtualFileSystem imp
             match selfhost_scan_module_imports_with_file_id file.source file.file_id:
                 Result::Ok imports:
                     let node_idx %i32 selfhost_module_graph_node_len &graph
-                    let node %SelfhostModuleGraphNode selfhost_module_graph_node_new file.path file.file_id SelfhostModuleGraphNodeStatus::Visiting 0
-                    match selfhost_module_graph_push_node graph node span:
+                    let node %SelfhostModuleGraphNode SelfhostModuleGraphNode file.path file.file_id SelfhostModuleGraphNodeStatus::Visiting 0
+                    match selfhost_module_graph_push graph node span:
                         Result::Ok graph_with_node:
                             selfhost_module_graph_extract_scanned_imports vfs file.path node_idx graph_with_node imports
                         Result::Err diag:
@@ -390,8 +382,8 @@ pub fn selfhost_module_graph_visit_new_with_path_map %impure fn &SelfhostVirtual
             match selfhost_scan_module_imports_with_file_id file.source file.file_id:
                 Result::Ok imports:
                     let node_idx %i32 selfhost_module_graph_node_len &graph
-                    let node %SelfhostModuleGraphNode selfhost_module_graph_node_new file.path file.file_id SelfhostModuleGraphNodeStatus::Visiting 0
-                    match selfhost_module_graph_push_node graph node span:
+                    let node %SelfhostModuleGraphNode SelfhostModuleGraphNode file.path file.file_id SelfhostModuleGraphNodeStatus::Visiting 0
+                    match selfhost_module_graph_push graph node span:
                         Result::Ok graph_with_node:
                             selfhost_module_graph_extract_scanned_imports_with_path_map vfs path_map file.path node_idx graph_with_node imports
                         Result::Err diag:
@@ -488,7 +480,7 @@ pub fn selfhost_module_graph_stage0 %impure fn void i32 \void:
                                                         _: false
                                                     match selfhost_module_graph_edge_at &graph 0:
                                                         Option::Some edge:
-                                                            match selfhost_module_graph_push_edge graph edge record.span:
+                                                            match selfhost_module_graph_push graph edge record.span:
                                                                 Result::Ok duplicate_graph:
                                                                     let duplicate %bool match selfhost_module_graph_import_edge_exact &duplicate_graph "main.nepl" "util.nepl" &record:
                                                                         SelfhostModuleGraphImportEdgeLookup::Duplicate: true

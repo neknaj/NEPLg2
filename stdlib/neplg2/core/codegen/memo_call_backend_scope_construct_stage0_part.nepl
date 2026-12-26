@@ -2,12 +2,12 @@
 //: Resource IR の[値/あたい]の構築[操作/そうさ] `Construct` を[対象/たいしょう]に、[入力/にゅうりょく]、フィールドの[位置/いち]、列挙[型/かた]の[名前/なまえ]とバリアントの対応を[検査/けんさ]する。
 //: 妥当な例と、[参照/さんしょう]先、[要素/ようそ]の[順序/じゅんじょ]、[区間/くかん]のいずれかに不整合を含む例を用いて、[検査/けんさ][結果/けっか]と[診断/しんだん]の種別を確認する。
 
-#import "alloc/collections/vec" as v
-#import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
+#import "neplg2/core/ty/ty" as *
+#import "./resource_ir_place_projection" as *
 
 //: modeごとの期待error familyとordinalをexact matchし、誤分類されたnegativeを成功扱いしません。
 fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_error_matches %fn i32 fn SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind bool \mode\error:
@@ -50,31 +50,31 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
         Result::Ok kinds:
             match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_result 1 true SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Local 1 selfhost_type_id_new 1:
                 Result::Err _e:
-                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                    free kinds
                     selfhost_resource_ir_canonical_symbol_table_free symbols
                     false
                 Result::Ok places:
-                    match selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_new:
+                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
                         Result::Err _e:
-                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                            free places
+                            free kinds
                             selfhost_resource_ir_canonical_symbol_table_free symbols
                             false
                         Result::Ok payloads0:
-                            match selfhost_memo_call_backend_private_cache_resource_ir_construct_input_inventory_new:
+                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
                                 Result::Err _e:
-                                    selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_free payloads0
-                                    selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                    free payloads0
+                                    free places
+                                    free kinds
                                     selfhost_resource_ir_canonical_symbol_table_free symbols
                                     false
                                 Result::Ok inputs0:
-                                    match selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_inventory_new:
+                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
                                         Result::Err _e:
-                                            selfhost_memo_call_backend_private_cache_resource_ir_construct_input_inventory_free inputs0
-                                            selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_free payloads0
-                                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                            free inputs0
+                                            free payloads0
+                                            free places
+                                            free kinds
                                             selfhost_resource_ir_canonical_symbol_table_free symbols
                                             false
                                         Result::Ok offsets0:
@@ -85,35 +85,35 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
                                             let input_place_index %i32 if eq mode 15 99 0
                                             let input0 %SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord input_key graph_id 20 if eq mode 14 1 0 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace input_place_graph selfhost_memo_call_backend_private_cache_resource_place_id_new input_place_index
                                             let input1 %SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord key graph_id 20 1 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 0
-                                            let input_result0 %Result SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if no_input_records Result::Ok inputs0 selfhost_memo_call_backend_private_cache_resource_ir_construct_input_inventory_push inputs0 input0
-                                            let input_result1 %Result SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match input_result0:
+                                            let input_result0 %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if no_input_records Result::Ok inputs0 push inputs0 input0
+                                            let input_result1 %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match input_result0:
                                                 Result::Err e: Result::Err e
-                                                Result::Ok inputs1: if no_input_records Result::Ok inputs1 selfhost_memo_call_backend_private_cache_resource_ir_construct_input_inventory_push inputs1 input1
-                                            let input_result %Result SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match input_result1:
+                                                Result::Ok inputs1: if no_input_records Result::Ok inputs1 push inputs1 input1
+                                            let input_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match input_result1:
                                                 Result::Err e: Result::Err e
-                                                Result::Ok inputs2: if eq mode 31 selfhost_memo_call_backend_private_cache_resource_ir_construct_input_inventory_push inputs2 input1 Result::Ok inputs2
+                                                Result::Ok inputs2: if eq mode 31 push inputs2 input1 Result::Ok inputs2
                                             let accepted %bool match input_result:
                                                 Result::Err _e:
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_inventory_free offsets0
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_free payloads0
+                                                    free offsets0
+                                                    free payloads0
                                                     false
                                                 Result::Ok inputs:
-                                                    let is_enum %bool or eq mode 2 or and ge mode 26 le mode 28
+                                                    let is_enum %bool or eq mode 2 (and ge mode 26 le mode 28)
                                                     let offset_count %i32 if eq mode 28 1 if or is_enum eq mode 3 0 if eq mode 19 sub 0 1 if eq mode 20 3 2
                                                     let no_offset_records %bool le offset_count 0
                                                     let offset_key %SelfhostMemoCallBackendPrivateCacheProofKey if eq mode 21 wrong_key key
                                                     let offset0 %SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord offset_key graph_id 20 if eq mode 22 1 0 if eq mode 23 sub 0 1 if eq mode 1 7 4
                                                     let offset1 %SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord key graph_id 20 1 if eq mode 1 3 4
-                                                    let offset_result0 %Result SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if no_offset_records Result::Ok offsets0 selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_inventory_push offsets0 offset0
-                                                    let offset_result1 %Result SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match offset_result0:
+                                                    let offset_result0 %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if no_offset_records Result::Ok offsets0 push offsets0 offset0
+                                                    let offset_result1 %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match offset_result0:
                                                         Result::Err e: Result::Err e
-                                                        Result::Ok offsets1: if no_offset_records Result::Ok offsets1 selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_inventory_push offsets1 offset1
-                                                    let offset_result %Result SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match offset_result1:
+                                                        Result::Ok offsets1: if no_offset_records Result::Ok offsets1 push offsets1 offset1
+                                                    let offset_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match offset_result1:
                                                         Result::Err e: Result::Err e
-                                                        Result::Ok offsets2: if eq mode 32 selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_inventory_push offsets2 offset1 Result::Ok offsets2
+                                                        Result::Ok offsets2: if eq mode 32 push offsets2 offset1 Result::Ok offsets2
                                                     let checked %bool match offset_result:
                                                         Result::Err _e:
-                                                            selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_free payloads0
+                                                            free payloads0
                                                             false
                                                         Result::Ok offsets:
                                                             let missing_symbol %SelfhostResourceIrVariantStableSymbol SelfhostResourceIrVariantStableSymbol 1 99
@@ -121,7 +121,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
                                                             let enum_variant %SelfhostResourceIrVariantStableSymbol if eq mode 27 missing_symbol variant_symbol
                                                             let struct_name %SelfhostResourceIrVariantStableSymbol if eq mode 29 missing_symbol name_symbol
                                                             let enum_symbols %SelfhostMemoCallBackendPrivateCacheResourceIrConstructEnumSymbols SelfhostMemoCallBackendPrivateCacheResourceIrConstructEnumSymbols SelfhostMemoCallBackendPrivateCacheResourceIrConstructEnumNameSymbol enum_name SelfhostMemoCallBackendPrivateCacheResourceIrConstructEnumVariantSymbol enum_variant
-                                                            let aggregate %SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind if is_enum SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind::Enum enum_symbols if eq mode 1 or eq mode 29 SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind::Struct SelfhostMemoCallBackendPrivateCacheResourceIrConstructStructNameSymbol struct_name SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind::TupleAggregate
+                                                            let aggregate %SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind if is_enum SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind::Enum enum_symbols if or eq mode 1 eq mode 29 SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind::Struct SelfhostMemoCallBackendPrivateCacheResourceIrConstructStructNameSymbol struct_name SelfhostMemoCallBackendPrivateCacheResourceIrConstructAggregateKind::TupleAggregate
                                                             let payload_key %SelfhostMemoCallBackendPrivateCacheProofKey if eq mode 6 wrong_key key
                                                             let payload_graph %SelfhostMemoCallBackendPrivateCacheResourceGraphId if eq mode 7 wrong_graph graph_id
                                                             let payload_ordinal %i32 if eq mode 8 21 if eq mode 5 0 20
@@ -132,28 +132,31 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
                                                             let offset_start %i32 if eq mode 17 1 if eq mode 18 2147483647 0
                                                             let effective_offset_count %i32 if eq mode 18 1 if eq mode 28 1 offset_count
                                                             let payload %SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord payload_key payload_graph payload_ordinal SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace output_graph selfhost_memo_call_backend_private_cache_resource_place_id_new output_index aggregate input_start effective_input_count offset_start effective_offset_count
-                                                            let payload_result0 %Result SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 4 Result::Ok payloads0 selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_push payloads0 payload
-                                                            let payload_result %Result SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match payload_result0:
+                                                            let payload_result0 %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 4 Result::Ok payloads0 push payloads0 payload
+                                                            let payload_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match payload_result0:
                                                                 Result::Err e: Result::Err e
-                                                                Result::Ok payloads1: if eq mode 30 selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_push payloads1 payload Result::Ok payloads1
+                                                                Result::Ok payloads1: if eq mode 30 push payloads1 payload Result::Ok payloads1
                                                             let result %bool match payload_result:
                                                                 Result::Err _e: false
                                                                 Result::Ok payloads:
-                                                                    let validation %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_validate_loop &payloads &inputs &offsets &kinds &places &symbols key graph_id 0 kind_count 0 selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_len &payloads 0 0
-                                                                    let valid %bool if le mode 3 match validation:
-                                                                        Result::Ok _unit: true
-                                                                        Result::Err _e: false
-                                                                    else match validation:
-                                                                        Result::Ok _unit: false
-                                                                        Result::Err e: selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_error_matches mode e
-                                                                    selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_free payloads
+                                                                    let validation %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_inventory_validate_loop &payloads &inputs &offsets &kinds &places &symbols key graph_id 0 kind_count 0 len &payloads 0 0
+                                                                    let valid %bool if le mode 3:
+                                                                        then:
+                                                                            match validation:
+                                                                                Result::Ok _unit: true
+                                                                                Result::Err _e: false
+                                                                        else:
+                                                                            match validation:
+                                                                                Result::Ok _unit: false
+                                                                                Result::Err e: selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_error_matches mode e
+                                                                    free payloads
                                                                     valid
-                                                            selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_inventory_free offsets
+                                                            free offsets
                                                             result
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_construct_input_inventory_free inputs
+                                                    free inputs
                                                     checked
-                                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                            free places
+                                            free kinds
                                             selfhost_resource_ir_canonical_symbol_table_free symbols
                                             accepted
 
@@ -165,13 +168,12 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
             match selfhost_resource_ir_canonical_symbol_table_intern symbols0 "aggregate":
                 Result::Err _e: false
                 Result::Ok named:
-                    match selfhost_resource_ir_canonical_symbol_table_intern named.table "variant":
+                    let name_symbol selfhost_resource_ir_interned_symbol &named
+                    match selfhost_resource_ir_canonical_symbol_table_intern (selfhost_resource_ir_interned_into_table named) "variant":
                         Result::Err _e: false
-                        Result::Ok variant: selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_with_symbols mode variant.table named.symbol variant.symbol
-
-//: mode 0..32を昇順に実行し、いずれかのvalidator結果が違えば即座にfalseを返します。
-fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_loop %impure fn i32 bool \mode:
-    if gt mode 32 true and selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_case mode selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_loop add mode 1
+                        Result::Ok variant:
+                            let variant_symbol selfhost_resource_ir_interned_symbol &variant
+                            selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_with_symbols mode (selfhost_resource_ir_interned_into_table variant) name_symbol variant_symbol
 
 //: Constructのvariant、独立したordered inputs/offsets、重複、usize narrowingを実validatorで検査する非production matrix
 //: i64 narrowingの0 / 最大 / 負 / 上限超過を先に検査し、その後mode 0..32を実行します。
@@ -180,16 +182,16 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
     let maximum %SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetNarrowResult selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_narrow_result extend_s 2147483647
     let negative %SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetNarrowResult selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_narrow_result sub extend_s 0 extend_s 1
     let excessive %SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetNarrowResult selfhost_memo_call_backend_private_cache_resource_ir_construct_field_offset_narrow_result add extend_s 2147483647 extend_s 1
-    and match zero:
+    let zero_ok %bool match zero:
         SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetNarrowResult::Ok value: eq value 0
         _: false
-    and match maximum:
+    let maximum_ok %bool match maximum:
         SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetNarrowResult::Ok value: eq value 2147483647
         _: false
-    and match negative:
+    let negative_rejected %bool match negative:
         SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetNarrowResult::Negative: true
         _: false
-    and match excessive:
+    let excessive_rejected %bool match excessive:
         SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetNarrowResult::OutOfRange: true
         _: false
-    selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_loop 0
+    and (and zero_ok maximum_ok) and (and negative_rejected excessive_rejected) selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_case 0 33

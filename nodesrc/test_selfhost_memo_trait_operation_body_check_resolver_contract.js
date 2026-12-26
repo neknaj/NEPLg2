@@ -296,7 +296,7 @@ assertOrdered(
         "selfhost_memo_trait_operation_method_body_resolver_error_kind_eq a_method b_method",
         "DropImplResolverRejected a_drop:",
         "DropImplResolverRejected b_drop:",
-        "selfhost_memo_trait_operation_drop_impl_resolver_error_kind_eq a_drop b_drop",
+        "eq a_drop b_drop",
     ],
     "error equality must be exhaustive and compare nested payloads",
 );

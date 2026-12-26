@@ -47,6 +47,7 @@
 //:             1
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -310,7 +311,7 @@ pub fn selfhost_memo_trait_public_impl_operation_evidence_connector_error_kind_e
                 SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::PublicSurfaceHashMissing:
                     false
                 SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::EvidenceTableAllocFailed b_alloc:
-                    selfhost_memo_trait_public_impl_operation_evidence_connector_std_error_kind_eq a_alloc b_alloc
+                    eq a_alloc b_alloc
                 SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::OperationImplRejected _b_impl:
                     false
                 SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::EvidenceTablePushRejected _b_push:
@@ -338,7 +339,7 @@ pub fn selfhost_memo_trait_public_impl_operation_evidence_connector_error_kind_e
                 SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::OperationImplRejected _b_impl:
                     false
                 SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::EvidenceTablePushRejected b_push:
-                    selfhost_memo_trait_operation_evidence_error_kind_eq a_push b_push
+                    eq a_push b_push
                 SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::OperationSolverRejected _b_solver:
                     false
         SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::OperationSolverRejected a_solver:
@@ -354,44 +355,11 @@ pub fn selfhost_memo_trait_public_impl_operation_evidence_connector_error_kind_e
                 SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::OperationSolverRejected b_solver:
                     selfhost_memo_trait_operation_solver_error_kind_eq a_solver b_solver
 
-//: selfhost_memo_trait_public_impl_operation_evidence_connector_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-//:
-//: [契約/けいやく]:
-//: - code は equality helper の内部実装です。public error payload は enum のまま保持します。
-fn selfhost_memo_trait_public_impl_operation_evidence_connector_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_public_impl_operation_evidence_connector_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_public_impl_operation_evidence_connector_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_public_impl_operation_evidence_connector_std_error_kind_code a selfhost_memo_trait_public_impl_operation_evidence_connector_std_error_kind_code b
-
 //: selfhost_memo_trait_public_impl_operation_evidence_connector_status_result_eq: status Result が期待 status か[返/かえ]す
 fn selfhost_memo_trait_public_impl_operation_evidence_connector_status_result_eq %fn Result SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitOperationEvidenceErrorKind fn SelfhostMemoTraitAggregateProofStatus bool \result\expected:
     match result:
         Result::Ok status:
-            selfhost_memo_trait_operation_evidence_status_eq status expected
+            eq status expected
         Result::Err _e:
             false
 

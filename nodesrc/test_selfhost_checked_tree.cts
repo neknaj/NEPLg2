@@ -68,7 +68,7 @@ fn fork_tree %impure fn SelfhostCheckedExprTree impure fn SelfhostCheckedExprId 
 fn build %impure fn &Vec SelfhostCheckedArgument impure fn bool i32 \arguments\invalid_block:
     let span source_span_new_unchecked 1 10 20
     let ty selfhost_type_id_new 7
-    let candidate selfhost_callable_candidate_new "callee" (selfhost_def_id_new 9) ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+    let candidate selfhost_callable_candidate_new "callee" (SelfhostDefId 9) ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
     let n v::len arguments
     let tree selfhost_checked_expr_tree_new
     match selfhost_checked_expr_tree_add_direct_call tree candidate ty span arguments:

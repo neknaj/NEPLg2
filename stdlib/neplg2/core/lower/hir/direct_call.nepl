@@ -62,9 +62,9 @@
 //:     let span %SelfhostSourceSpan source_span_new_unchecked 9 20 30
 //:     let fn_ty %SelfhostTypeId selfhost_type_id_new 3
 //:     let result_ty %SelfhostTypeId selfhost_type_id_new 4
-//:     let arg_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "add" selfhost_def_id_new 31 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
-//:     let callee_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "takes" selfhost_def_id_new 32 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
-//:     let named_identity %SelfhostCheckedValueIdentity selfhost_checked_value_identity_new "x" selfhost_def_id_new 41 SelfhostDefKind::Local
+//:     let arg_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "add" SelfhostDefId 31 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+//:     let callee_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "takes" SelfhostDefId 32 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+//:     let named_identity %SelfhostCheckedValueIdentity selfhost_checked_value_identity_new "x" SelfhostDefId 41 SelfhostDefKind::Local
 //:     let checked_arg0 %SelfhostCheckedArgument selfhost_checked_argument_unit_value 1 2 result_ty span
 //:     let checked_arg1 %SelfhostCheckedArgument selfhost_checked_argument_named_value 2 3 result_ty span named_identity
 //:     let checked_arg2 %SelfhostCheckedArgument selfhost_checked_argument_function_value 3 5 fn_ty span arg_candidate
@@ -201,8 +201,8 @@
 //:     let checks0 checks_new
 //:     let span %SelfhostSourceSpan source_span_new_unchecked 4 10 20
 //:     let ty %SelfhostTypeId selfhost_type_id_new 6
-//:     let inner_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "inner" selfhost_def_id_new 44 ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
-//:     let outer_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "outer" selfhost_def_id_new 45 ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+//:     let inner_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "inner" SelfhostDefId 44 ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+//:     let outer_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "outer" SelfhostDefId 45 ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
 //:     let tree0 selfhost_checked_expr_tree_new
 //:     let inner_args %Vec SelfhostCheckedArgument unwrap_ok v::new
 //:     match selfhost_checked_expr_tree_add_direct_call tree0 inner_candidate ty span inner_args:
@@ -303,7 +303,7 @@
 //:     let span %SelfhostSourceSpan source_span_new_unchecked 7 11 13
 //:     let fn_ty %SelfhostTypeId selfhost_type_id_new 9
 //:     let result_ty %SelfhostTypeId selfhost_type_id_new 10
-//:     let generic_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "map" selfhost_def_id_new 77 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::Unique span
+//:     let generic_candidate %SelfhostCallableCandidate selfhost_callable_candidate_new "map" SelfhostDefId 77 fn_ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::Unique span
 //:     let checked_args0 %Vec SelfhostCheckedArgument unwrap_ok v::new
 //:     let candidates0 %Vec SelfhostCallableCandidate unwrap_ok v::new
 //:     let candidates1 %Vec SelfhostCallableCandidate unwrap_ok v::push candidates0 generic_candidate

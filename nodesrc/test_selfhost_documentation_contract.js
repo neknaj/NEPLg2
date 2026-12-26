@@ -10,13 +10,13 @@ const selfhostRoot = path.join(repoRoot, "stdlib", "neplg2");
 const DOC_GAP_TRACKING_ISSUE = "issues/items/ISS-20260605T150033175Z-SELFHOST-COMPILER-DOC-COMMENTS-NEED--FF439E41.md";
 
 const BASELINE = {
-    moduleNoDoc: 59,
+    moduleNoDoc: 0,
     moduleNoDoctest: 68,
-    declarationNoDoc: 71,
+    declarationNoDoc: 0,
     declarationNoDoctest: 6057,
-    publicNoDoc: 28,
+    publicNoDoc: 0,
     publicNoDoctest: 2732,
-    privateNoDoc: 43,
+    privateNoDoc: 0,
     privateNoDoctest: 3325,
 };
 const HARD_DOC_BASELINE_KEYS = [
@@ -160,7 +160,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
             requiredPattern("zero argument marker reserved", /void.*0 引数関数 marker/),
             requiredPattern("unit remains primitive type and value", /unit.*型.*値|unit.*unit 値/),
             requiredPattern("registration error variants", /\bNegativeConstructorArity\b[\s\S]*\bDuplicateTypeConstructor\b[\s\S]*\bReservedTypeConstructorName\b[\s\S]*\bOutOfMemory\b/),
-            requiredPattern("temporary source key", /一時.*lookup key/),
+            requiredPattern("direct source comparison", /登録済みの名前を直接比較/),
             requiredPattern("linear lookup current implementation", /線形/),
             requiredPattern("no import graph scan", /import graph/),
         ],
@@ -168,7 +168,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
     moduleRequirement("stdlib/neplg2/core/resolve/type_resolver/input.nepl", ["purpose", "contract", "current", "complexity", "authorityBoundary", "ownerBoundary", "typeBoundary", "errorVariant", "doctest"], {
         doctestUses: [
             "selfhost_type_prefix_list_from_syntax_range",
-            "selfhost_type_prefix_list_get",
+            "get",
             "SelfhostTypePrefixItemKind::FunctionMarker",
             "SelfhostTypePrefixItemKind::VoidMarker",
             "SelfhostTypePrefixItemKind::NamedType",
@@ -200,7 +200,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
     moduleRequirement("stdlib/neplg2/core/resolve/type_resolver/model.nepl", ["purpose", "contract", "current", "complexity", "authorityBoundary", "ownerBoundary", "typeBoundary", "errorVariant", "doctest"], {
         doctestUses: [
             "selfhost_type_prefix_item_new",
-            "selfhost_type_prefix_build_error_new",
+            "SelfhostTypePrefixBuildError",
             "selfhost_type_prefix_item_kind_eq",
             "selfhost_type_prefix_build_error_kind_eq",
             "SelfhostTypePrefixItemKind::VoidMarker",
@@ -250,7 +250,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
             requiredPattern("syntax range authority", /\bSelfhostSyntaxRange\b/),
             requiredPattern("prefix list boundary", /\bSelfhostTypePrefixList\b/),
             requiredPattern("prefix list build", /\bselfhost_type_prefix_list_from_syntax_range\b/),
-            requiredPattern("prefix list cleanup", /\bselfhost_type_prefix_list_free\b/),
+            requiredPattern("prefix list cleanup", /\bfree\b/),
             requiredPattern("token cleanup", /\bv::free tokens\b/),
             requiredPattern("percent marker excluded", /%.*除外|%.*含みます[\s\S]*除外/),
             requiredPattern("function marker check", /\bSelfhostTypePrefixItemKind::FunctionMarker\b/),
@@ -384,7 +384,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
             requiredPattern("push error cleanup", /\bvec_push_error_vec\b|push error/),
             requiredPattern("reserved names", /void[\s\S]*fn[\s\S]*impure[\s\S]*unit[\s\S]*bool[\s\S]*i32[\s\S]*i64[\s\S]*u8[\s\S]*char[\s\S]*str[\s\S]*f32[\s\S]*f64[\s\S]*never/),
             requiredPattern("all checked add errors", /\bReservedTypeParameterName\b[\s\S]*\bNegativeKindArity\b[\s\S]*\bHigherKindedTypeParameterUnsupported\b[\s\S]*\bDuplicateTypeParameter\b[\s\S]*\bOutOfMemory\b/),
-            requiredPattern("constructor conflict handled later", /\bSelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict\b|reducer 境界/),
+            requiredPattern("constructor and label resolution", /reducer 境界/),
             requiredPattern("span diagnostic only", /\bSelfhostSourceSpan\b[\s\S]*(?:diagnostic|診断)/),
             requiredPattern("linear lookup current", /線形探索|線形検索|O\(n\)|末尾から探索/),
             requiredPattern("option branches", /\bOption::Some\b[\s\S]*\bOption::None\b/),
@@ -542,7 +542,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
             requiredPattern("zero-argument void marker", /fn void T|void.*0 引数 marker/),
             requiredPattern("unit remains type and value", /unit.*型.*値|unit 型.*unit 値/),
             requiredPattern("generic argument missing error", /\bSelfhostTypeReduceErrorKind::GenericTypeArgumentMissing\b/),
-            requiredPattern("constructor type parameter conflict", /\bSelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict\b/),
+            requiredPattern("invalid type label", /\bSelfhostTypeReduceErrorKind::InvalidTypeLabel\b/),
             requiredPattern("trailing items error", /\bTrailingItems\b/),
             requiredPattern("no import graph scan", /import graph/),
         ],
@@ -562,7 +562,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
     moduleRequirement("stdlib/neplg2/core/resolve/type_resolver/reduce/model.nepl", ["purpose", "contract", "current", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], {
         requiredPatterns: [
             requiredPattern("typed reduce error enum", /\bSelfhostTypeReduceErrorKind\b/),
-            requiredPattern("all reduce error variants", /\bEmptyInput\b[\s\S]*\bUnexpectedEnd\b[\s\S]*\bVoidAsType\b[\s\S]*\bFunctionMissingArgument\b[\s\S]*\bFunctionMissingResult\b[\s\S]*\bGenericTypeArgumentMissing\b[\s\S]*\bTypeParameterConstructorNameConflict\b[\s\S]*\bUnsupportedTypePrefixItem\b[\s\S]*\bTrailingItems\b[\s\S]*\bOutOfMemory\b[\s\S]*\bInternalInvariant\b/),
+            requiredPattern("all reduce error variants", /\bEmptyInput\b[\s\S]*\bUnexpectedEnd\b[\s\S]*\bVoidAsType\b[\s\S]*\bFunctionMissingArgument\b[\s\S]*\bFunctionMissingResult\b[\s\S]*\bGenericTypeArgumentMissing\b[\s\S]*\bInvalidTypeLabel\b[\s\S]*\bUnsupportedTypePrefixItem\b[\s\S]*\bTrailingItems\b[\s\S]*\bOutOfMemory\b[\s\S]*\bInternalInvariant\b/),
             requiredPattern("build state owner payload", /\bSelfhostTypeReduceBuildState\b/),
             requiredPattern("type args owner", /\btype_args\b/),
             requiredPattern("build state cleanup helper", /\bselfhost_type_reduce_build_state_free\b/),
@@ -580,7 +580,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
             requiredPattern("void marker classification", /\bSelfhostTypeReduceDispatchKind::VoidMarker\b/),
             requiredPattern("void as type error", /\bSelfhostTypeReduceErrorKind::VoidAsType\b/),
             requiredPattern("unit primitive kind", /\bSelfhostPrimitiveTypeKind::Unit\b/),
-            requiredPattern("conflict bound name", /\bSelfhostTypeBoundName::Conflict\b/),
+            requiredPattern("unbound type label", /\bSelfhostTypeBoundName::Inference\b/),
             requiredPattern("linear lookup current implementation", /線形検索/),
         ],
     }),
@@ -633,10 +633,6 @@ const DOC_SECTION_REQUIREMENTS = [
     ]),
     typeConstructorRequirement("selfhost_type_constructor_table_error_kind_eq", ["purpose", "contract", "returns", "complexity", "errorVariant"], [
         requiredPattern("all constructor error variants", /\bNegativeConstructorArity\b[\s\S]*\bDuplicateTypeConstructor\b[\s\S]*\bReservedTypeConstructorName\b[\s\S]*\bOutOfMemory\b/),
-    ]),
-    typeConstructorRequirement("selfhost_type_constructor_table_error_new", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "errorVariant"], [
-        requiredPattern("typed constructor error kind", /\bSelfhostTypeConstructorTableErrorKind\b/),
-        requiredPattern("source span authority", /\bSelfhostSourceSpan\b/),
     ]),
     typeConstructorRequirement("selfhost_type_constructor_table_new", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
         requiredPattern("table owner return", /\bSelfhostTypeConstructorTable\b/),
@@ -773,13 +769,6 @@ const DOC_SECTION_REQUIREMENTS = [
             requiredPattern("item payload return", /\bSelfhostTypePrefixItem\b/),
             requiredPattern("token index and span not rechecked", /token index.*再検査しません|span.*再検査しません/),
             requiredPattern("void marker constructor boundary", /\bVoidMarker\b[\s\S]*0 引数/),
-        ],
-    }),
-    requirement("stdlib/neplg2/core/resolve/type_resolver/model.nepl", "selfhost_type_prefix_build_error_new", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "errorVariant"], {
-        requiredPatterns: [
-            requiredPattern("error payload return", /\bSelfhostTypePrefixBuildError\b/),
-            requiredPattern("typed build error kind", /\bSelfhostTypePrefixBuildErrorKind\b/),
-            requiredPattern("display authority separation", /display message|表示.*authority|表示層/),
         ],
     }),
     typeResolvedRequirement("SelfhostResolvedFunctionArgRange", ["purpose", "contract", "complexity", "typeBoundary"], [
@@ -989,11 +978,6 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("all error variants matched", /\bNegativeKindArity\b[\s\S]*\bHigherKindedTypeParameterUnsupported\b[\s\S]*\bDuplicateTypeParameter\b[\s\S]*\bReservedTypeParameterName\b[\s\S]*\bOutOfMemory\b/),
         requiredPattern("true false returns", /true[\s\S]*false|false[\s\S]*true/),
     ]),
-    typeParameterRequirement("model.nepl", "selfhost_type_parameter_env_error_new", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "errorVariant"], [
-        requiredPattern("error payload return", /\bSelfhostTypeParameterEnvError\b/),
-        requiredPattern("typed error kind", /\bSelfhostTypeParameterEnvErrorKind\b/),
-        requiredPattern("display authority separated", /表示|display/),
-    ]),
     typeParameterRequirement("env.nepl", "selfhost_type_parameter_env_new", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
         requiredPattern("ok branch owner", /\bResult::Ok\b[\s\S]*owner/),
         requiredPattern("err branch no owner", /\bResult::Err\b[\s\S]*owner.*存在しません|owner.*存在しません[\s\S]*\bResult::Err\b/),
@@ -1014,11 +998,12 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("consumes add result", /消費/),
         requiredPattern("env owner return", /\bSelfhostTypeParameterEnv\b[\s\S]*owner/),
     ]),
-    typeParameterRequirement("env.nepl", "selfhost_type_parameter_name_is_reserved", ["purpose", "contract", "current", "returns", "complexity", "typeBoundary"], [
-        requiredPattern("reserved names", /void[\s\S]*fn[\s\S]*impure[\s\S]*unit[\s\S]*bool[\s\S]*i32[\s\S]*i64[\s\S]*u8[\s\S]*char[\s\S]*str[\s\S]*f32[\s\S]*f64[\s\S]*never/),
-        requiredPattern("void marker reserved", /void.*0 引数/),
-        requiredPattern("unit type value reserved", /unit.*型.*値|unit.*unit 型/),
-    ]),
+    requirement("stdlib/neplg2/core/syntax/lexer/keyword.nepl", "is_identifier", ["purpose", "contract", "returns", "complexity"], {
+        requiredPatterns: [
+            requiredPattern("void marker reserved", /void.*0 引数/),
+            requiredPattern("unit type value reserved", /unit.*型.*値/),
+        ],
+    }),
     typeParameterRequirement("env.nepl", "selfhost_type_parameter_env_get", ["purpose", "contract", "returns", "complexity", "typeBoundary"], [
         requiredPattern("option some none", /\bOption::Some\b[\s\S]*\bOption::None\b/),
         requiredPattern("negative index none", /負 index.*none|負.*index.*none/),
@@ -1035,8 +1020,8 @@ const DOC_SECTION_REQUIREMENTS = [
     ]),
     typeParameterRequirement("env.nepl", "selfhost_type_parameter_env_find_span", ["purpose", "contract", "returns", "complexity", "authorityBoundary"], [
         requiredPattern("source span boundary", /\bSelfhostSourceSpan\b/),
-        requiredPattern("temporary lookup key", /一時 lookup key/),
-        requiredPattern("not canonical key", /canonical key.*保存しません|永続 artifact key.*保存しません/),
+        requiredPattern("direct source comparison", /入力の範囲.*直接比較/),
+        requiredPattern("no persistence", /永続キーに使用しない/),
     ]),
     typeParameterRequirement("env.nepl", "selfhost_type_parameter_env_add_fail", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "errorVariant"], [
         requiredPattern("env free call", /\bselfhost_type_parameter_env_free\b/),
@@ -1050,7 +1035,7 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("duplicate error", /\bSelfhostTypeParameterEnvErrorKind::DuplicateTypeParameter\b/),
         requiredPattern("out of memory error", /\bSelfhostTypeParameterEnvErrorKind::OutOfMemory\b/),
         requiredPattern("push error cleanup", /\bvec_push_error_vec\b/),
-        requiredPattern("constructor conflict reducer boundary", /\bSelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict\b|reducer 境界/),
+        requiredPattern("constructor and label resolution boundary", /reducer 境界/),
     ], {
         doctestUses: [
             "selfhost_type_parameter_env_add_checked",
@@ -1081,16 +1066,16 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("token span authority", /\bSelfhostToken\b[\s\S]*span|span.*SelfhostToken/),
         requiredPattern("invalid token none boundary", /\bInvalidToken\b|None/),
     ]),
-    typeInputRequirement("selfhost_type_prefix_list_len", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
+    typeInputRequirement("len", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
         requiredPattern("borrow only list", /borrow|owner を消費しません/),
         requiredPattern("percent marker not counted", /%.*数えません|%.*含め/),
     ]),
-    typeInputRequirement("selfhost_type_prefix_list_get", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
+    typeInputRequirement("get", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
         requiredPattern("option return", /\bOption::(?:Some|None)\b|Option/),
         requiredPattern("range outside none", /範囲外|negative index|length 以上/),
         requiredPattern("copy payload", /Copy payload/),
     ]),
-    typeInputRequirement("selfhost_type_prefix_list_free", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
+    typeInputRequirement("free", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], [
         requiredPattern("vector owner cleanup", /\bv::free\b|vector owner/),
         requiredPattern("no deep owner per item", /deep owner|追加 resource cleanup/),
     ]),
@@ -1121,7 +1106,7 @@ const DOC_SECTION_REQUIREMENTS = [
             requiredPattern("kind comparison", /\bselfhost_type_prefix_item_kind_eq\b/),
             requiredPattern("fail closed false", /fail-closed.*false|false.*fail-closed/),
             requiredPattern("prefix item kind payload", /\bSelfhostTypePrefixItemKind\b/),
-            requiredPattern("list cleanup remains caller responsibility", /\bselfhost_type_prefix_list_free\b/),
+            requiredPattern("list cleanup remains caller responsibility", /\bfree\b/),
         ],
     }),
     requirement("stdlib/neplg2/core/resolve/type_resolver/stage0.nepl", "selfhost_type_resolver_stage0_header_type_range", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "ownerBoundary"], {
@@ -1141,7 +1126,7 @@ const DOC_SECTION_REQUIREMENTS = [
             requiredPattern("function marker assertion", /\bSelfhostTypePrefixItemKind::FunctionMarker\b/),
             requiredPattern("void marker assertion", /\bSelfhostTypePrefixItemKind::VoidMarker\b/),
             requiredPattern("named type assertion", /\bSelfhostTypePrefixItemKind::NamedType\b/),
-            requiredPattern("prefix list cleanup", /\bselfhost_type_prefix_list_free\b/),
+            requiredPattern("prefix list cleanup", /\bfree\b/),
             requiredPattern("token cleanup", /\bv::free tokens\b/),
             requiredPattern("success code zero", /`0`/),
             requiredPattern("failure code one", /`1`/),
@@ -1168,7 +1153,6 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("parameter vector owner payload", /\bVec SelfhostTypeId\b/),
     ]),
     typeProjectRequirement("selfhost_type_project_error_kind_eq", ["purpose", "returns", "complexity", "errorVariant"]),
-    typeProjectRequirement("selfhost_type_project_error_new", ["purpose", "contract", "returns", "complexity", "errorVariant"]),
     typeProjectRequirement("selfhost_type_project_empty_span", ["purpose", "contract", "returns", "complexity", "authorityBoundary"]),
     typeProjectRequirement("selfhost_type_project_arg_build_new", ["purpose", "contract", "returns", "complexity", "ownerBoundary"]),
     typeProjectRequirement("selfhost_type_project_arg_build_free", ["purpose", "contract", "returns", "complexity", "ownerBoundary"]),
@@ -1239,7 +1223,7 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("function missing argument error", /\bFunctionMissingArgument\b/),
         requiredPattern("function missing result error", /\bFunctionMissingResult\b/),
         requiredPattern("generic type argument missing error", /\bGenericTypeArgumentMissing\b/),
-        requiredPattern("type parameter constructor conflict error", /\bTypeParameterConstructorNameConflict\b/),
+        requiredPattern("invalid type label error", /\bInvalidTypeLabel\b/),
         requiredPattern("unsupported type prefix item error", /\bUnsupportedTypePrefixItem\b/),
         requiredPattern("trailing items error", /\bTrailingItems\b/),
         requiredPattern("out of memory error", /\bOutOfMemory\b/),
@@ -1266,14 +1250,13 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("into build state owner move", /\bselfhost_type_reduce_step_into_build_state\b/),
     ]),
     typeReduceModelRequirement("SelfhostTypeReducePlan", ["purpose", "contract", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary"], [
-        requiredPattern("plan free owner", /\bselfhost_type_reduce_plan_free\b/),
+        requiredPattern("plan free owner", /\bfree\b/),
         requiredPattern("source text authority", /source text|source string/),
         requiredPattern("plan item payload", /\bSelfhostTypeReducePlanItem\b/),
     ]),
     typeReduceModelRequirement("selfhost_type_reduce_error_kind_eq", ["purpose", "contract", "returns", "complexity", "errorVariant"], [
-        requiredPattern("all variants in match", /\bEmptyInput\b[\s\S]*\bUnexpectedEnd\b[\s\S]*\bVoidAsType\b[\s\S]*\bFunctionMissingArgument\b[\s\S]*\bFunctionMissingResult\b[\s\S]*\bGenericTypeArgumentMissing\b[\s\S]*\bTypeParameterConstructorNameConflict\b[\s\S]*\bUnsupportedTypePrefixItem\b[\s\S]*\bTrailingItems\b[\s\S]*\bOutOfMemory\b[\s\S]*\bInternalInvariant\b/),
+        requiredPattern("all variants in match", /\bEmptyInput\b[\s\S]*\bUnexpectedEnd\b[\s\S]*\bVoidAsType\b[\s\S]*\bFunctionMissingArgument\b[\s\S]*\bFunctionMissingResult\b[\s\S]*\bGenericTypeArgumentMissing\b[\s\S]*\bInvalidTypeLabel\b[\s\S]*\bUnsupportedTypePrefixItem\b[\s\S]*\bTrailingItems\b[\s\S]*\bOutOfMemory\b[\s\S]*\bInternalInvariant\b/),
     ]),
-    typeReduceModelRequirement("selfhost_type_reduce_error_new", ["purpose", "contract", "returns", "complexity", "errorVariant"]),
     typeReduceModelRequirement("selfhost_type_reduce_build_state_new", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary"], [
         requiredPattern("type args owner", /\btype_args\b/),
     ]),
@@ -1336,7 +1319,7 @@ const DOC_SECTION_REQUIREMENTS = [
     ]),
     typeReducePlanRequirement("selfhost_type_reduce_plan_from_prefix_list", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "ownerBoundary", "errorVariant", "typeBoundary"], [
         requiredPattern("reduce plan owner", /\bSelfhostTypeReducePlan\b/),
-        requiredPattern("reduce plan free", /\bselfhost_type_reduce_plan_free\b/),
+        requiredPattern("reduce plan free", /\bfree\b/),
     ]),
     typeReducePlanRequirement("selfhost_type_prefix_list_validate_at", ["purpose", "contract", "returns", "complexity", "typeBoundary", "errorVariant"], [
         requiredPattern("void as type error", /\bSelfhostTypeReduceErrorKind::VoidAsType\b/),
@@ -1355,13 +1338,13 @@ const DOC_SECTION_REQUIREMENTS = [
     typeReducePlanRequirement("SelfhostTypeBoundPlanItem", ["purpose", "contract", "complexity", "typeBoundary"], [
         requiredPattern("constructor branch", /\bConstructor\b/),
         requiredPattern("type parameter branch", /\bTypeParameter\b/),
-        requiredPattern("conflict branch", /\bConflict\b/),
+        requiredPattern("inferred label", /\bInference\b/),
         requiredPattern("unresolved branch", /\bUnresolved\b/),
     ]),
     typeReducePlanRequirement("SelfhostTypeBoundPlan", ["purpose", "contract", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary"], [
-        requiredPattern("bound plan free owner", /\bselfhost_type_bound_plan_free\b/),
+        requiredPattern("bound plan free owner", /\bfree\b/),
         requiredPattern("bound item payload", /\bSelfhostTypeBoundPlanItem\b/),
-        requiredPattern("constructor authority", /constructor arity/),
+        requiredPattern("constructor arity and label binding", /型構築子の引数の個数.*ラベルの束縛/),
         requiredPattern("type parameter authority", /type parameter/),
     ]),
     typeReduceRequirement("SelfhostTypeReduceGenericArgBuild", ["purpose", "contract", "complexity", "ownerBoundary"], [
@@ -1401,13 +1384,13 @@ const DOC_SECTION_REQUIREMENTS = [
     typeReduceRequirement("selfhost_type_prefix_list_reduce_prefix_from_bound_plan", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("bound plan borrow boundary", /\bSelfhostTypeBoundPlan\b/),
         requiredPattern("void marker no resolved node", /void.*SelfhostResolvedTypeNode/),
-        requiredPattern("generic and conflict errors", /\bSelfhostTypeReduceErrorKind::(?:GenericTypeArgumentMissing|TypeParameterConstructorNameConflict|VoidAsType)\b/),
+        requiredPattern("generic and label errors", /\bSelfhostTypeReduceErrorKind::(?:GenericTypeArgumentMissing|InvalidTypeLabel|VoidAsType)\b/),
     ]),
     typeReduceRequirement("selfhost_type_prefix_list_validate_at_bound", ["purpose", "contract", "returns", "complexity", "authorityBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("bound plan authority", /\bSelfhostTypeBoundPlan\b/),
         requiredPattern("void marker error", /\bSelfhostTypeReduceErrorKind::VoidAsType\b/),
         requiredPattern("generic missing error", /\bSelfhostTypeReduceErrorKind::GenericTypeArgumentMissing\b/),
-        requiredPattern("conflict error", /\bSelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict\b/),
+        requiredPattern("invalid type label", /\bSelfhostTypeReduceErrorKind::InvalidTypeLabel\b/),
         requiredPattern("void function marker", /\bfn void T\b/),
         requiredPattern("unit argument function", /\bfn unit T\b/),
     ]),
@@ -1434,7 +1417,7 @@ const DOC_SECTION_REQUIREMENTS = [
     ]),
     typeReduceRequirement("selfhost_type_prefix_list_reduce_with_constructors", ["purpose", "contract", "current", "returns", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("constructor table boundary", /\bSelfhostTypeConstructorTable\b/),
-        requiredPattern("bound plan owner free", /\bselfhost_type_bound_plan_free\b/),
+        requiredPattern("bound plan owner free", /\bfree\b/),
         requiredPattern("generic argument missing", /\bSelfhostTypeReduceErrorKind::GenericTypeArgumentMissing\b/),
         requiredPattern("linear constructor lookup", /線形検索/),
     ]),
@@ -1447,7 +1430,7 @@ const DOC_SECTION_REQUIREMENTS = [
     typeReduceRequirement("selfhost_type_prefix_list_reduce_with_constructors_and_type_parameters", ["purpose", "contract", "current", "returns", "complexity", "ownerBoundary", "authorityBoundary", "typeBoundary", "errorVariant"], [
         requiredPattern("constructor table boundary", /\bSelfhostTypeConstructorTable\b/),
         requiredPattern("type parameter env boundary", /\bSelfhostTypeParameterEnv\b/),
-        requiredPattern("conflict error", /\bSelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict\b/),
+        requiredPattern("invalid type label", /\bSelfhostTypeReduceErrorKind::InvalidTypeLabel\b/),
         requiredPattern("trailing items error", /\bSelfhostTypeReduceErrorKind::TrailingItems\b/),
         requiredPattern("resolver local id current", /\bSelfhostTypeParameterId\b/),
     ]),
@@ -1455,7 +1438,7 @@ const DOC_SECTION_REQUIREMENTS = [
         requiredPattern("constructor table boundary", /\bSelfhostTypeConstructorTable\b/),
         requiredPattern("type parameter env boundary", /\bSelfhostTypeParameterEnv\b/),
         requiredPattern("prefix result owner", /\bSelfhostTypePrefixReducePrefixResult\b/),
-        requiredPattern("conflict error", /\bSelfhostTypeReduceErrorKind::TypeParameterConstructorNameConflict\b/),
+        requiredPattern("invalid type label", /\bSelfhostTypeReduceErrorKind::InvalidTypeLabel\b/),
         requiredPattern("linear type parameter lookup", /線形検索/),
     ]),
     typeReduceBuildRequirement("selfhost_type_reduce_build_state_push_node", ["purpose", "contract", "returns", "complexity", "ownerBoundary", "typeBoundary", "errorVariant"], [
@@ -2368,7 +2351,7 @@ function moduleDocLines(lines) {
             }
             doc.push(lines[cursor]);
         }
-        if (doc.length > 0 && doc[0].trimStart().startsWith("//: #")) {
+        if (doc.length > 0 && /^\/\/:\s+#\s+\S/.test(doc[0].trimStart())) {
             return doc;
         }
         return [];
@@ -2377,17 +2360,21 @@ function moduleDocLines(lines) {
 }
 
 function precedingDocLines(lines, index) {
-    let cursor = index - 1;
-    while (cursor >= 0 && lines[cursor].trim() === "") {
-        cursor -= 1;
-    }
     const doc = [];
-    while (cursor >= 0 && lines[cursor].trimStart().startsWith("//:")) {
+    for (let cursor = index - 1; cursor >= 0 && lines[cursor].trimStart().startsWith("//:"); --cursor) {
         doc.push(lines[cursor]);
-        cursor -= 1;
     }
-    return doc.reverse();
+    doc.reverse();
+    if (!doc.some((line) => /^\s*\/\/:\s*\S/.test(line))) return [];
+    if (/^\s*\/\/:\s+#\s/.test(doc[0])) return [];
+    return doc;
 }
+
+// ファイルの見出し、説明のない区切り、空行で分離した別項目は宣言の文書に含めない。
+assert.deepEqual(precedingDocLines(["//: # example", "//: モジュールの説明"], 2), []);
+assert.deepEqual(precedingDocLines(["//:", "//:  "], 2), []);
+assert.deepEqual(precedingDocLines(["//: 別の項目", ""], 2), []);
+assert.deepEqual(precedingDocLines(["//: #intrinsic を読み取る。"], 1), ["//: #intrinsic を読み取る。"]);
 
 function indentOf(line) {
     const match = line.match(/^(\s*)/);
@@ -2590,7 +2577,7 @@ for (const [key, value] of Object.entries(BASELINE)) {
 for (const key of HARD_DOC_BASELINE_KEYS) {
     assert(
         stats[key] <= BASELINE[key],
-        `selfhost documentation gaps increased for ${key}: ${stats[key]} > ${BASELINE[key]}`,
+        `selfhost documentation gaps increased for ${key}: ${stats[key]} > ${BASELINE[key]}\n${samples.join("\n")}`,
     );
 }
 for (const key of REPORT_ONLY_DOCTEST_BASELINE_KEYS) {

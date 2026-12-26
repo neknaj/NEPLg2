@@ -1,14 +1,14 @@
 #indent 4
 
 //: # check/expr/exported_enum_member
-//: qualified pattern parserが渡すsource spanを前提にcurrent import / export closureを辿り、enum member identityとそのowner contextを同時生成します。
+//: パターンに含まれる別名、列挙型名、バリアント名から、その[定義/ていぎ]元と型を[解決/かいけつ]する。
 //:
-//: [authority boundary]: public入口はexport table / entry / origin context / source text / nominal ID / TypeId / qualifier owner / raw visible nameを受けません。alias spanはimport recordへ再結合し、enum nameとmember tailはcurrent importer sourceのfile/range/UTF-8境界を検査します。3 spanが同じpattern ASTに属する証明はactual expression parser接続までcaller preconditionであり、このcheckpoint単独をproduction capabilityとして扱いません。
-//: [owner boundary]: arenaとconstructor seedを消費し、成功時はorigin contextとchecked memberをmove-only ownerに束ねます。失敗時は内部table、query text、origin contextを逆順に閉じます。
-//: [type boundary]: producer-issued TypeIdはdirect Namedのnonproduction checkpointです。actual Match scrutineeのNamed / Applied TypeId、checked tree / HIR / Resource、stable keyは後続sliceで接続します。
+//: [契約/けいやく]:
+//: - 3 個の[範囲/はんい]は同じパターンの構文木に由来するものとする。参照元の VFS でファイル ID と UTF-8 の文字境界を確認し、別名と公開先のモジュールを照合する。
+//: - [対象/たいしょう]式の型が未知の場合は、空の型アリーナから始める。型を[検査/けんさ]済みの場合は、アリーナ内の `SelfhostTypeId` と公開先の定義を照合し、型引数をバリアントの型に適用する。
+//: - 成功時は結果が型アリーナと定義元の情報を[所有/しょゆう]する。失敗時は入力の型アリーナ、型構築子の表、処理中に作成した表を[解放/かいほう]する。
 
-#import "core/str" as string
-#import "alloc/string/slice" as string_slice
+#import "core/traits/eq" as *
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -16,7 +16,6 @@
 #import "core/traits/copy" as *
 #import "neplg2/core/check/expr/enum_member" as *
 #import "neplg2/core/infra/span" as *
-#import "neplg2/core/infra/text" as *
 #import "neplg2/core/module/graph" as *
 #import "neplg2/core/module/vfs" as *
 #import "neplg2/core/resolve/name_resolver" as *
@@ -37,7 +36,6 @@ pub enum SelfhostCheckedExportedEnumMemberErrorKind:
     EnumNameSpanInvalid
     MemberSpanInvalid
     Origin %SelfhostExportedEnumOriginErrorKind
-    QueryTextAllocationFailed
     Checker %SelfhostCheckedEnumMemberErrorKind
     CheckedResultInvariant
     PayloadProjection %SelfhostResolvedEnumPayloadProjectionErrorKind
@@ -59,121 +57,87 @@ impl Clone for SelfhostCheckedExportedEnumMemberError:
 impl Copy for SelfhostCheckedExportedEnumMemberError:
     fn copy_mark %fn SelfhostCheckedExportedEnumMemberError SelfhostCheckedExportedEnumMemberError \self: self
 
+//: [失敗/しっぱい]の種類と原因となった[識別子/しきべつし]の[範囲/はんい]を組にする。修飾子、列挙[型/かた]名、バリアント名の[位置/いち]を区別して[診断/しんだん]に渡す。
 fn selfhost_checked_exported_enum_member_error %fn SelfhostCheckedExportedEnumMemberErrorKind fn SelfhostSourceSpan SelfhostCheckedExportedEnumMemberError \kind\span:
     SelfhostCheckedExportedEnumMemberError kind span
 
+//: 列挙[型/かた]の[定義/ていぎ]元を特定する前に[失敗/しっぱい]した場合、[型/かた]アリーナと[型/かた]構築子の表を[解放/かいほう]して、[指定/してい]の[範囲/はんい]を示すエラーを[返/かえ]す。
 fn selfhost_checked_exported_enum_member_fail_owned %impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn SelfhostCheckedExportedEnumMemberErrorKind impure fn SelfhostSourceSpan Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \arena\constructors\kind\span:
     selfhost_type_arena_free arena
     selfhost_type_constructor_table_free constructors
     Result::Err selfhost_checked_exported_enum_member_error kind span
 
-fn selfhost_checked_exported_enum_member_utf8_boundary %fn str fn i32 bool \source\idx:
-    if:
-        or lt idx 0 gt idx string::len source
-        then: false
-        else if:
-            eq idx string::len source
-            then: true
-            else:
-                match string::byte_at source idx:
-                    Option::Some byte: or lt byte 128 ge byte 192
-                    Option::None: false
-
-fn selfhost_checked_exported_enum_member_span_valid %fn str fn i32 fn SelfhostSourceSpan bool \source\file_id\span:
-    and and and and and source_span_is_valid span eq span.file_id file_id lt span.start span.end le span.end string::len source selfhost_checked_exported_enum_member_utf8_boundary source span.start selfhost_checked_exported_enum_member_utf8_boundary source span.end
-
-fn selfhost_checked_exported_enum_member_finish %impure fn SelfhostQualifiedEnumImportTable impure fn SelfhostExportedEnumOriginContext impure fn str impure fn i32 impure fn str impure fn SelfhostSourceSpan Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \qualified\origin\source_path\source_file_id\source\member_span:
-    match source_text_new source_file_id source_path source:
-        Result::Err _e:
+//: [検査/けんさ]済みの[対象/たいしょう]式の[型/かた]と列挙[型/かた]の[識別子/しきべつし]を[定義/ていぎ]元の[記録/きろく]と[照合/しょうごう]し、バリアントの[序数/じょすう]が非負であれば付随する[値/あたい]の[型/かた]を求める。
+//: [参照/さんしょう]元のファイルを借用し、本文の[範囲/はんい]だけを[照合/しょうごう]する。[成功/せいこう]時は[定義/ていぎ]元の情報を[検査/けんさ][結果/けっか]に移す。
+fn selfhost_checked_exported_enum_member_finish %impure fn SelfhostExportedEnumOriginContext impure fn &SelfhostVirtualFile impure fn SelfhostSourceSpan Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \origin\query_file\member_span:
+    let witness %SelfhostExportedEnumOriginWitness selfhost_exported_enum_origin_context_witness &origin
+    let checked_result %Result SelfhostCheckedEnumMember SelfhostCheckedEnumMemberError selfhost_check_enum_member_resolve_result selfhost_exported_enum_origin_context_arena &origin witness.scrutinee_type_id some witness.nominal_id selfhost_exported_enum_origin_context_session &origin query_file member_span
+    match checked_result:
+        Result::Err e:
             selfhost_exported_enum_origin_context_free origin
-            selfhost_qualified_enum_import_table_free qualified
-            Result::Err selfhost_checked_exported_enum_member_error SelfhostCheckedExportedEnumMemberErrorKind::QueryTextAllocationFailed member_span
-        Result::Ok query_text:
-            let witness %SelfhostExportedEnumOriginWitness selfhost_exported_enum_origin_context_witness &origin
-            let checked_result %Result SelfhostCheckedEnumMember SelfhostCheckedEnumMemberError selfhost_check_enum_member_resolve_result selfhost_exported_enum_origin_context_arena &origin witness.scrutinee_type_id some witness.nominal_id selfhost_exported_enum_origin_context_session &origin &query_text member_span
-            source_text_free query_text
-            selfhost_qualified_enum_import_table_free qualified
-            match checked_result:
-                Result::Err e:
+            Result::Err selfhost_checked_exported_enum_member_error SelfhostCheckedExportedEnumMemberErrorKind::Checker e.kind e.span
+        Result::Ok checked:
+            let valid %bool and and eq checked.scrutinee_type witness.scrutinee_type_id eq checked.member_id.nominal_id witness.nominal_id ge checked.member_id.variant_ordinal 0
+            if:
+                not valid
+                then:
                     selfhost_exported_enum_origin_context_free origin
-                    Result::Err selfhost_checked_exported_enum_member_error SelfhostCheckedExportedEnumMemberErrorKind::Checker e.kind e.span
-                Result::Ok checked:
-                    let valid %bool and and selfhost_type_id_eq checked.scrutinee_type witness.scrutinee_type_id selfhost_named_type_id_eq checked.member_id.nominal_id witness.nominal_id ge checked.member_id.variant_ordinal 0
-                    if:
-                        not valid
-                        then:
-                            selfhost_exported_enum_origin_context_free origin
-                            Result::Err selfhost_checked_exported_enum_member_error SelfhostCheckedExportedEnumMemberErrorKind::CheckedResultInvariant member_span
-                        else match selfhost_exported_enum_origin_context_project_payload_result origin checked.member_id:
-                            Result::Err e: Result::Err selfhost_checked_exported_enum_member_error (SelfhostCheckedExportedEnumMemberErrorKind::PayloadProjection e.kind) e.span
-                            Result::Ok payload_context:
-                                let payload %SelfhostResolvedEnumPayload selfhost_exported_enum_payload_context_payload &payload_context
-                                Result::Ok SelfhostCheckedExportedEnumMemberContext (selfhost_exported_enum_payload_context_into_origin payload_context) checked payload
+                    Result::Err selfhost_checked_exported_enum_member_error SelfhostCheckedExportedEnumMemberErrorKind::CheckedResultInvariant member_span
+                else match selfhost_exported_enum_origin_context_project_payload_result origin checked.member_id:
+                    Result::Err e: Result::Err selfhost_checked_exported_enum_member_error (SelfhostCheckedExportedEnumMemberErrorKind::PayloadProjection e.kind) e.span
+                    Result::Ok payload_context:
+                        let payload %SelfhostResolvedEnumPayload selfhost_exported_enum_payload_context_payload &payload_context
+                        Result::Ok SelfhostCheckedExportedEnumMemberContext (selfhost_exported_enum_payload_context_into_origin payload_context) checked payload
 
-fn selfhost_checked_exported_enum_member_with_import %impure fn SelfhostQualifiedEnumImportTable impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn str impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \qualified\graph\vfs\order\source_path\enum_name_span\member_span\arena\constructors:
+//: 修飾付き import の[参照/さんしょう]元で列挙[型/かた]名とバリアント名の[範囲/はんい]を[検査/けんさ]する。
+//: `actual` がある場合は[検査/けんさ]済みの[型/かた]を保持し、省略時は公開された[定義/ていぎ]から[対象/たいしょう]の[型/かた]を決定する。
+fn selfhost_checked_exported_enum_member_with_import %impure fn SelfhostQualifiedEnumImportTable impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn str impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn Option SelfhostTypeId Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \qualified\graph\vfs\order\source_path\enum_name_span\member_span\arena\constructors\actual:
     let source %str *selfhost_qualified_enum_import_table_source &qualified
     let source_file_id %i32 selfhost_qualified_enum_import_table_source_file_id &qualified
     if:
-        not selfhost_checked_exported_enum_member_span_valid source source_file_id enum_name_span
+        or (ge enum_name_span.start enum_name_span.end) (not source_span_is_valid source source_file_id enum_name_span)
         then:
             selfhost_qualified_enum_import_table_free qualified
             selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::EnumNameSpanInvalid enum_name_span
         else if:
-            not selfhost_checked_exported_enum_member_span_valid source source_file_id member_span
+            or (ge member_span.start member_span.end) (not source_span_is_valid source source_file_id member_span)
             then:
                 selfhost_qualified_enum_import_table_free qualified
                 selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::MemberSpanInvalid member_span
             else:
-                let visible_name %str string_slice::str_slice source enum_name_span.start enum_name_span.end
+                let visible_name SelfhostExportName source enum_name_span.start enum_name_span.end
                 let target_node %i32 selfhost_qualified_enum_import_table_target_node_index &qualified
-                match selfhost_exported_enum_origin_context_result graph vfs order target_node visible_name arena constructors:
+                let resolved selfhost_exported_enum_origin_context_result graph vfs order target_node visible_name arena constructors actual
+                selfhost_qualified_enum_import_table_free qualified
+                match resolved:
                     Result::Err e:
-                        selfhost_qualified_enum_import_table_free qualified
                         Result::Err selfhost_checked_exported_enum_member_error SelfhostCheckedExportedEnumMemberErrorKind::Origin e enum_name_span
-                    Result::Ok origin: selfhost_checked_exported_enum_member_finish qualified origin source_path source_file_id source member_span
+                    Result::Ok origin:
+                        let query_file SelfhostVirtualFile source_file_id source_path source
+                        selfhost_checked_exported_enum_member_finish origin &query_file member_span
 
-//: selfhost_check_exported_enum_member_context_result: qualified pattern spansからcurrent exportとmember identityを同時生成する
+//: モジュールの[依存/いぞん][順序/じゅんじょ]を確認し、別名を[宣言/せんげん]した import と公開先のモジュールを特定する。[失敗/しっぱい]時には受け取った[型/かた]情報を[解放/かいほう]する。
+fn selfhost_checked_exported_enum_member_resolve %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn str impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn Option SelfhostTypeId Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \graph\vfs\order\source_path\alias_span\enum_name_span\member_span\arena\constructors\actual:
+    match selfhost_module_order_validate_against graph vfs order:
+        Option::Some _e: selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::OrderInvariant member_span
+        Option::None:
+            match selfhost_qualified_enum_import_table_build graph vfs source_path alias_span:
+                Result::Err e: selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::QualifiedImport e alias_span
+                Result::Ok qualified: selfhost_checked_exported_enum_member_with_import qualified graph vfs order source_path enum_name_span member_span arena constructors actual
+
+//: [参照/さんしょう]元のパスと 3 個の[識別子/しきべつし]の[範囲/はんい]から、公開された列挙[型/かた]と[指定/してい]のバリアントを[解決/かいけつ]する。[型/かた]アリーナと[型/かた]構築子の表は消費する。
 pub fn selfhost_check_exported_enum_member_context_result %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn str impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \graph\vfs\order\source_path\alias_span\enum_name_span\member_span\arena\constructors:
-    match selfhost_module_order_validate_against graph vfs order:
-        Option::Some _e: selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::OrderInvariant member_span
-        Option::None:
-            match selfhost_qualified_enum_import_table_build graph vfs source_path alias_span:
-                Result::Err e: selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::QualifiedImport e alias_span
-                Result::Ok qualified: selfhost_checked_exported_enum_member_with_import qualified graph vfs order source_path enum_name_span member_span arena constructors
+    selfhost_checked_exported_enum_member_resolve graph vfs order source_path alias_span enum_name_span member_span arena constructors none
 
-//: selfhost_check_exported_enum_member_actual_context_result: actual scrutinee TypeIdを再割当せずqualified member gateへ渡す
-pub fn selfhost_check_exported_enum_member_actual_context_result %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn str impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable impure fn SelfhostTypeId Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \graph\vfs\order\source_path\alias_span\enum_name_span\member_span\arena\constructors\actual_type:
-    match selfhost_module_order_validate_against graph vfs order:
-        Option::Some _e: selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::OrderInvariant member_span
-        Option::None:
-            match selfhost_qualified_enum_import_table_build graph vfs source_path alias_span:
-                Result::Err e: selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::QualifiedImport e alias_span
-                Result::Ok qualified:
-                    let source %str *selfhost_qualified_enum_import_table_source &qualified
-                    let source_file_id %i32 selfhost_qualified_enum_import_table_source_file_id &qualified
-                    if:
-                        not selfhost_checked_exported_enum_member_span_valid source source_file_id enum_name_span
-                        then:
-                            selfhost_qualified_enum_import_table_free qualified
-                            selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::EnumNameSpanInvalid enum_name_span
-                        else if:
-                            not selfhost_checked_exported_enum_member_span_valid source source_file_id member_span
-                            then:
-                                selfhost_qualified_enum_import_table_free qualified
-                                selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::MemberSpanInvalid member_span
-                            else:
-                                let visible_name %str string_slice::str_slice source enum_name_span.start enum_name_span.end
-                                let target_node %i32 selfhost_qualified_enum_import_table_target_node_index &qualified
-                                match selfhost_exported_enum_origin_actual_context_result graph vfs order target_node visible_name arena constructors actual_type:
-                                    Result::Err e:
-                                        selfhost_qualified_enum_import_table_free qualified
-                                        Result::Err selfhost_checked_exported_enum_member_error SelfhostCheckedExportedEnumMemberErrorKind::Origin e enum_name_span
-                                    Result::Ok origin: selfhost_checked_exported_enum_member_finish qualified origin source_path source_file_id source member_span
+//: 既存の `actual_type` を[対象/たいしょう]式の[型/かた]として列挙[型/かた]を[解決/かいけつ]する。公開された[型/かた]の[定義/ていぎ]と実際の[型/かた] ID を[照合/しょうごう]し、適用済みの[型/かた][引数/ひきすう]をバリアントの[型/かた]に反映する。
+pub fn selfhost_check_exported_enum_member_context_result %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn str impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostTypeArena impure fn SelfhostTypeId impure fn SelfhostTypeConstructorTable Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \graph\vfs\order\source_path\alias_span\enum_name_span\member_span\arena\actual_type\constructors:
+    selfhost_checked_exported_enum_member_resolve graph vfs order source_path alias_span enum_name_span member_span arena constructors some actual_type
 
 //: selfhost_checked_exported_enum_member_context_checked: ownerが保持するchecked memberを観測する
 pub fn selfhost_checked_exported_enum_member_context_checked %fn &SelfhostCheckedExportedEnumMemberContext SelfhostCheckedEnumMember \context:
     *field::get_ref context "checked"
 
+//: バリアントが[値/あたい]を伴うかどうかと、その場合の[型/かた] ID を[返/かえ]す。[型/かた] ID は所有元の[型/かた]アリーナで[参照/さんしょう]する。
 pub fn selfhost_checked_exported_enum_member_context_payload %fn &SelfhostCheckedExportedEnumMemberContext SelfhostResolvedEnumPayload \context:
     *field::get_ref context "payload"
 

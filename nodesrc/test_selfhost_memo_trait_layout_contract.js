@@ -65,7 +65,7 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_memo_trait_layout_record_target_eq[\s\S]*Option::Some left:[\s\S]*Option::Some right:[\s\S]*selfhost_type_id_eq left right[\s\S]*Option::None:[\s\S]*true[\s\S]*fn selfhost_memo_trait_layout_table_find_loop[\s\S]*selfhost_memo_trait_layout_record_target_eq record\.target_type target/,
+    /fn selfhost_memo_trait_layout_record_target_eq[\s\S]*Option::Some left:[\s\S]*Option::Some right:[\s\S]*eq left right[\s\S]*Option::None:[\s\S]*true[\s\S]*fn selfhost_memo_trait_layout_table_find_loop[\s\S]*selfhost_memo_trait_layout_record_target_eq record\.target_type target/,
     "layout lookup must compare concrete applied target TypeIds and must not reuse substituted layouts by constructor identity alone",
 );
 assert.match(
@@ -75,7 +75,7 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_memo_trait_layout_validate_fields_loop[\s\S]*not selfhost_named_type_id_eq record\.owner nominal_id[\s\S]*FieldOwnerMismatch[\s\S]*not eq record\.field_index idx[\s\S]*FieldIndexMismatch[\s\S]*selfhost_memo_trait_layout_validate_field_type types record\.field_type/,
+    /fn selfhost_memo_trait_layout_validate_fields_loop[\s\S]*not eq record\.owner nominal_id[\s\S]*FieldOwnerMismatch[\s\S]*not eq record\.field_index idx[\s\S]*FieldIndexMismatch[\s\S]*selfhost_memo_trait_layout_validate_field_type types record\.field_type/,
     "layout field validation must reject owner mismatch and field-index mismatch before accepting field type evidence",
 );
 assert.match(

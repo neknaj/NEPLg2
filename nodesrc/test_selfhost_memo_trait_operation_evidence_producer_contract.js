@@ -217,7 +217,7 @@ assertOrdered(
 assertOrdered(
     functionBlock(source, "selfhost_memo_trait_operation_evidence_producer_trait_operation_match_result"),
     [
-        "selfhost_memo_trait_operation_evidence_kind_eq input.operation input.trait_operation.operation",
+        "eq input.operation input.trait_operation.operation",
         "Result::Ok unit",
         "TraitOperationMismatch",
     ],
@@ -275,18 +275,15 @@ assertOrdered(
     ],
     "producer must validate operation-specific evidence applicability before folding NotRequired to Proven",
 );
-assertOrdered(
-    functionBlock(source, "selfhost_memo_trait_operation_evidence_producer_status_merge"),
-    [
-        "selfhost_memo_trait_operation_evidence_producer_status_rank body_status",
-        "selfhost_memo_trait_operation_evidence_producer_status_rank drop_status",
-        "then:",
-        "body_status",
-        "else:",
-        "drop_status",
-    ],
-    "status merge must conservatively keep the stronger non-proven status",
-);
+const proof = read("stdlib/neplg2/core/ty/ty/memo_trait_producer.nepl");
+const solver = read("stdlib/neplg2/core/ty/ty/memo_trait_operation_solver.nepl");
+const merge = functionBlock(proof, "merge");
+assert.match(merge, /pub fn merge %fn SelfhostMemoTraitAggregateProofStatus fn SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitAggregateProofStatus/);
+assert.doesNotMatch(merge, /_:/, "new proof statuses must be covered explicitly by the common merge");
+for (const operation of ["copy", "drop", "eq", "hash"]) {
+    assert.ok(solver.includes(`merge aggregate.${operation}_proof field_record.${operation}_proof`),
+        `solver must use the common merge for ${operation}`);
+}
 assertOrdered(
     functionBlock(source, "selfhost_memo_trait_operation_evidence_producer_status_result"),
     [
@@ -297,7 +294,7 @@ assertOrdered(
         "selfhost_memo_trait_operation_evidence_producer_evidence_applicability_result input",
         "selfhost_memo_trait_operation_evidence_producer_method_body_status input.method_body",
         "selfhost_memo_trait_operation_evidence_producer_drop_status input.drop_evidence",
-        "selfhost_memo_trait_operation_evidence_producer_status_merge body_status drop_status",
+        "merge body_status drop_status",
     ],
     "status result must validate impl header, target shape, trait operation, and fold method/drop evidence",
 );

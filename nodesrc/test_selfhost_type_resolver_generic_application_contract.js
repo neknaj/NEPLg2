@@ -79,7 +79,7 @@ assert.doesNotMatch(
 );
 assert.match(
     source,
-    /pub enum SelfhostTypeBoundName:[\s\S]*Constructor %SelfhostTypeConstructor[\s\S]*TypeParameter %SelfhostTypeParameter[\s\S]*Conflict[\s\S]*Unresolved/,
+    /pub enum SelfhostTypeBoundName:[\s\S]*Constructor %SelfhostTypeConstructor[\s\S]*TypeParameter %SelfhostTypeParameter[\s\S]*Inference %str[\s\S]*Unresolved/,
     "constructor and type-parameter lookup must be represented as a bound plan item before validation/build",
 );
 assert.doesNotMatch(

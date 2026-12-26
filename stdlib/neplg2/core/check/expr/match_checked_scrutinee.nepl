@@ -41,12 +41,14 @@
 #import "neplg2/core/ty/ty/arena" as *
 #import "neplg2/core/ty/ty/id" as *
 
+//: [対象/たいしょう]式の[検査/けんさ]と[型/かた]アリーナの[複製/ふくせい]時の[失敗/しっぱい]を、[検査/けんさ]済みの木に根がない場合およびアリーナに根の[型/かた]がない場合と区別する。
 pub enum SelfhostMatchCheckedScrutineeError:
     ExpressionCheck %SelfhostExpressionLineCheckError
     ArenaFork %StdErrorKind
     RootMissing
     RootTypeMissing
 
+//: [対象/たいしょう]式の[検査/けんさ][結果/けっか]を表す。[型/かた]アリーナ、[検査/けんさ]済みの[引数/ひきすう]列と式の木を所有する。根の式 ID と[型/かた] ID はそれぞれこの木とアリーナを[参照/さんしょう]する。
 pub struct SelfhostMatchCheckedScrutineeParts:
     arena %SelfhostTypeArena
     result %SelfhostCallReduceResult
@@ -55,23 +57,7 @@ pub struct SelfhostMatchCheckedScrutineeParts:
     root_expr %SelfhostCheckedExprId
     root_type %SelfhostTypeId
 
-pub struct SelfhostMatchCheckedScrutineeOwnedParts:
-    arena %SelfhostTypeArena
-    result %SelfhostCallReduceResult
-    checked_arguments %Vec SelfhostCheckedArgument
-    checked_tree %SelfhostCheckedExprTree
-    root_expr %SelfhostCheckedExprId
-    root_type %SelfhostTypeId
-
-pub fn selfhost_match_checked_scrutinee_parts_into_owned %impure fn SelfhostMatchCheckedScrutineeParts SelfhostMatchCheckedScrutineeOwnedParts \parts:
-    let arena %SelfhostTypeArena field::get parts "arena"
-    let result %SelfhostCallReduceResult field::get parts "result"
-    let checked_arguments %Vec SelfhostCheckedArgument field::get parts "checked_arguments"
-    let checked_tree %SelfhostCheckedExprTree field::get parts "checked_tree"
-    let root_expr %SelfhostCheckedExprId field::get parts "root_expr"
-    let root_type %SelfhostTypeId field::get parts "root_type"
-    SelfhostMatchCheckedScrutineeOwnedParts arena result checked_arguments checked_tree root_expr root_type
-
+//: [検査/けんさ]済みの木から根の節点を[取得/しゅとく]し、その[型/かた] ID が同じアリーナに登録されていることを確認する。[失敗/しっぱい]時は受け取ったアリーナ、[引数/ひきすう]列、式の木を[解放/かいほう]する。
 fn selfhost_match_checked_scrutinee_validate_success %impure fn SelfhostExpressionLineCheckSuccess Result SelfhostMatchCheckedScrutineeParts SelfhostMatchCheckedScrutineeError \success:
     let parts %SelfhostExpressionLineCheckSuccessParts selfhost_expression_line_check_success_into_parts success
     let arena %SelfhostTypeArena field::get parts "arena"
@@ -96,7 +82,7 @@ fn selfhost_match_checked_scrutinee_validate_success %impure fn SelfhostExpressi
                 Option::Some _record:
                     Result::Ok SelfhostMatchCheckedScrutineeParts arena result checked_arguments checked_tree root_expr root_type
 
-//: selfhost_match_checked_scrutinee_result: Match scrutineeをactual expression rootへ検査する
+//: [対象/たいしょう]式の[範囲/はんい]を式 1 行として[検査/けんさ]器に渡し、[期待型/きたいがた]が[指定/してい]されていれば[候補/こうほ]を絞り込む。[成功/せいこう]時は根の式と[型/かた]の対応を[検査/けんさ]して[返/かえ]す。
 fn selfhost_match_checked_scrutinee_result_with_expected %impure fn &SelfhostMatchContext impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostMatchCheckedScrutineeParts SelfhostMatchCheckedScrutineeError \context\constructors\arena\scope\value_types\signatures\candidates\expected:
     let range %SelfhostSyntaxRange selfhost_match_context_scrutinee_range context
     let segment %SelfhostBodySegment selfhost_body_segment_expression_line_from_range range
@@ -106,10 +92,11 @@ fn selfhost_match_checked_scrutinee_result_with_expected %impure fn &SelfhostMat
         Result::Ok success:
             selfhost_match_checked_scrutinee_validate_success success
 
+//: [対象/たいしょう]式を[期待型/きたいがた]の[指定/してい]なしで[検査/けんさ]する。[入力/にゅうりょく]のアリーナは消費し、[名前/なまえ]のスコープと[候補/こうほ]の表は借用する。
 pub fn selfhost_match_checked_scrutinee_result %impure fn &SelfhostMatchContext impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate Result SelfhostMatchCheckedScrutineeParts SelfhostMatchCheckedScrutineeError \context\constructors\arena\scope\value_types\signatures\candidates:
     selfhost_match_checked_scrutinee_result_with_expected context constructors arena scope value_types signatures candidates none
 
-//: selfhost_match_checked_scrutinee_retry_result: expected無し失敗時だけfork前arenaで一度再検査する
+//: [複製/ふくせい]した[型/かた]アリーナで[期待型/きたいがた]を[指定/してい]せずに[検査/けんさ]する。[失敗/しっぱい]した場合に限り、元のアリーナと分岐から得た[期待型/きたいがた]を使って一度だけ再[検査/けんさ]する。
 pub fn selfhost_match_checked_scrutinee_retry_result %impure fn &SelfhostMatchContext impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn SelfhostTypeExpectation Result SelfhostMatchCheckedScrutineeParts SelfhostMatchCheckedScrutineeError \context\constructors\arena\scope\value_types\signatures\candidates\expected:
     match selfhost_type_arena_fork &arena:
         Result::Err e:
@@ -125,17 +112,20 @@ pub fn selfhost_match_checked_scrutinee_retry_result %impure fn &SelfhostMatchCo
                         Result::Err e: Result::Err e
                         Result::Ok checked: Result::Ok checked
 
-//: selfhost_match_checked_scrutinee_parts_free: checked scrutinee ownerを閉じる
+//: [対象/たいしょう]式の[型/かた]アリーナ、[検査/けんさ]済みの[引数/ひきすう]列、式の木を[解放/かいほう]する。[解放/かいほう]後はその式 ID と[型/かた] ID を[参照/さんしょう]できない。
 pub fn selfhost_match_checked_scrutinee_parts_free %impure fn SelfhostMatchCheckedScrutineeParts unit \parts:
     selfhost_type_arena_free field::get parts "arena"
     v::free field::get parts "checked_arguments"
     selfhost_checked_expr_tree_free field::get parts "checked_tree"
 
+//: [対象/たいしょう]式の[検査/けんさ]に使用した式の木を借用する。根から各[引数/ひきすう]への[参照/さんしょう]をたどる際に用いる。
 pub fn selfhost_match_checked_scrutinee_parts_tree %fn &SelfhostMatchCheckedScrutineeParts &SelfhostCheckedExprTree \parts:
     field::get_ref parts "checked_tree"
 
+//: [検査/けんさ]済みの木から[対象/たいしょう]式の根を検索するための式 ID を[返/かえ]す。
 pub fn selfhost_match_checked_scrutinee_parts_root_expr %fn &SelfhostMatchCheckedScrutineeParts SelfhostCheckedExprId \parts:
     *field::get_ref parts "root_expr"
 
+//: [対象/たいしょう]式の根から[取得/しゅとく]し、[型/かた]アリーナで[照合/しょうごう]した[型/かた] ID を[返/かえ]す。
 pub fn selfhost_match_checked_scrutinee_parts_root_type %fn &SelfhostMatchCheckedScrutineeParts SelfhostTypeId \parts:
     *field::get_ref parts "root_type"

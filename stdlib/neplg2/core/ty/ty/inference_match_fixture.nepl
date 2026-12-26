@@ -12,6 +12,7 @@
 //:     if selfhost_inference_match_fixture 0 1
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/math" as *
 #import "core/option" as *
@@ -24,6 +25,7 @@
 #import "neplg2/core/ty/ty/memo_trait" as *
 #import "neplg2/core/ty/ty/substitution" as *
 
+//: [候補/こうほ]を[先頭/せんとう]から[照合/しょうごう]し、[期待型/きたいがた]に適合する最初の[型/かた] ID を[返/かえ]す。束縛の衝突時は次の[候補/こうほ]へ進み、他のエラーでは探索を中止する。[成功/せいこう]時も束縛の表を[解放/かいほう]する。
 fn selfhost_inference_match_fixture_first_candidate %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure fn &Vec SelfhostTypeId impure fn i32 impure fn i32 Option SelfhostTypeId \arena\expected\actuals\idx\count:
     if:
         ge idx count
@@ -99,7 +101,7 @@ pub fn selfhost_inference_match_fixture %impure fn void bool \void:
     let actuals1 %Vec SelfhostTypeId unwrap_ok v::push actuals0 bad
     let actuals %Vec SelfhostTypeId unwrap_ok v::push actuals1 good
     let rollback_selected_good %bool match selfhost_inference_match_fixture_first_candidate &arena expected &actuals 0 2:
-        Option::Some selected: selfhost_type_id_eq selected good
+        Option::Some selected: eq selected good
         Option::None: false
     v::free actuals
     let nested_unresolved_rejected %bool match selfhost_inference_match_expected_result &arena variable_type nested_actual:
@@ -123,7 +125,7 @@ pub fn selfhost_inference_match_fixture %impure fn void bool \void:
             selfhost_type_substitution_result_free result
             false
         Result::Err error: match error:
-            SelfhostTypeSubstitutionErrorKind::InferenceVariableUnresolved rejected: selfhost_type_id_eq rejected variable_type
+            SelfhostTypeSubstitutionErrorKind::InferenceVariableUnresolved rejected: eq rejected variable_type
             _: false
     selfhost_type_substitution_binding_table_free bindings
     let memo_key_rejected %bool match selfhost_memo_key_type_result &arena variable_type:

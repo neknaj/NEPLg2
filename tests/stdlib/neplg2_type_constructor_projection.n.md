@@ -17,6 +17,7 @@ stdout: mlstr:
 #target std
 #indent 4
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/option" as *
 #import "core/result" as *
@@ -94,14 +95,14 @@ fn check_type_kind_option %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTy
 fn check_named_id_option %fn Option SelfhostNamedTypeId fn SelfhostNamedTypeId Result unit str \actual\expected:
     match actual:
         Option::Some actual_id:
-            if selfhost_named_type_id_eq actual_id expected Result::Ok unit Result::Err "constructor id mismatch"
+            if eq actual_id expected Result::Ok unit Result::Err "constructor id mismatch"
         Option::None:
             Result::Err "constructor id missing"
 
 fn check_binding_option %fn Option SelfhostTypeParameterBinding fn SelfhostTypeParameterBinding Result unit str \actual\expected:
     match actual:
         Option::Some binding:
-            if selfhost_type_parameter_binding_eq binding expected Result::Ok unit Result::Err "parameter binding mismatch"
+            if same_binding binding expected Result::Ok unit Result::Err "parameter binding mismatch"
         Option::None:
             Result::Err "parameter binding missing"
 

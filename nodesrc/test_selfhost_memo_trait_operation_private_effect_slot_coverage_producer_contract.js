@@ -271,24 +271,24 @@ assertOrdered(
 assertOrdered(
     functionBlock(source, "selfhost_memo_trait_operation_private_effect_slot_coverage_record_key_eq"),
     [
-        "selfhost_type_id_eq a.type_id b.type_id",
-        "selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation",
+        "eq a.type_id b.type_id",
+        "eq a.operation b.operation",
         "eq a.body_module_fingerprint b.body_module_fingerprint",
         "eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root",
-        "selfhost_effect_kind_eq a.effect b.effect",
-        "selfhost_memo_trait_operation_private_effect_slot_coverage_escape_state_eq a.escape b.escape",
+        "eq a.effect b.effect",
+        "eq a.escape b.escape",
     ],
     "duplicate detection must compare the full typed body slot key",
 );
 assertOrdered(
     functionBlock(source, "selfhost_memo_trait_operation_private_effect_slot_coverage_key_matches"),
     [
-        "selfhost_type_id_eq record.type_id type_id",
-        "selfhost_memo_trait_operation_evidence_kind_eq record.operation operation",
+        "eq record.type_id type_id",
+        "eq record.operation operation",
         "eq record.body_module_fingerprint body_module_fingerprint",
         "eq selfhost_hir_expr_id_index record.body_root selfhost_hir_expr_id_index body_root",
-        "selfhost_effect_kind_eq record.effect effect",
-        "selfhost_memo_trait_operation_private_effect_slot_coverage_escape_state_eq record.escape SelfhostEffectEscapeState::NotApplicable",
+        "eq record.effect effect",
+        "eq record.escape SelfhostEffectEscapeState::NotApplicable",
     ],
     "slot lookup must compare exact type, operation, module fingerprint, body root, effect, and NotApplicable escape",
 );

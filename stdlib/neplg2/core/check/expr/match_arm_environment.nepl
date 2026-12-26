@@ -20,6 +20,7 @@
 //:     selfhost_match_arm_environment_stage0
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -30,6 +31,7 @@
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/ty/ty" as *
 
+//: 同一の `match` 式における分岐の[序数/じょすう]と、その分岐内で割り当てた `DefId` の組である。異なる分岐が同じ `DefId` を割り当てても区別できる。
 struct SelfhostMatchArmLocalId:
     arm_ordinal %i32
     def_id %SelfhostDefId
@@ -40,11 +42,13 @@ impl Clone for SelfhostMatchArmLocalId:
 impl Copy for SelfhostMatchArmLocalId:
     fn copy_mark %fn SelfhostMatchArmLocalId SelfhostMatchArmLocalId \self: self
 
+//: 単一の分岐が所有する[名前/なまえ]のスコープと[値/あたい]の[型/かた]情報を保持する。両方の表を `local_id.def_id` で関連付ける。
 struct SelfhostMatchArmEnvironment:
     scope %SelfhostNameScope
     value_types %SelfhostValueTypeEvidenceTable
     local_id %SelfhostMatchArmLocalId
 
+//: 負の分岐番号と、スコープまたは[型/かた]情報の[複製/ふくせい]・[追加/ついか]時の[失敗/しっぱい]を区別する。表の[操作/そうさ]に[失敗/しっぱい]した場合は原因の `StdErrorKind` を保持する。
 enum SelfhostMatchArmEnvironmentErrorKind:
     InvalidArmOrdinal
     ScopeFork %StdErrorKind
@@ -58,21 +62,26 @@ impl Clone for SelfhostMatchArmEnvironmentErrorKind:
 impl Copy for SelfhostMatchArmEnvironmentErrorKind:
     fn copy_mark %fn SelfhostMatchArmEnvironmentErrorKind SelfhostMatchArmEnvironmentErrorKind \self: self
 
+//: [対象/たいしょう]の分岐のスコープと[型/かた]情報を[解放/かいほう]する。親の表と[識別子/しきべつし]の[文字列/もじれつ]の[所有権/しょゆうけん]は[呼/よ]び[出/だ]し側に残る。
 fn selfhost_match_arm_environment_free %impure fn SelfhostMatchArmEnvironment unit \environment:
     selfhost_name_scope_free field::get environment "scope"
     selfhost_value_type_evidence_table_free field::get environment "value_types"
 
+//: 局所名の[解決/かいけつ]に用いる子スコープを借用する。親の[名前/なまえ]と分岐内の束縛を[参照/さんしょう]できる。
 fn selfhost_match_arm_environment_scope %fn &SelfhostMatchArmEnvironment &SelfhostNameScope \environment:
     field::get_ref environment "scope"
 
+//: 子スコープの `DefId` に対応する[型/かた]情報の表を借用する。
 fn selfhost_match_arm_environment_value_types %fn &SelfhostMatchArmEnvironment &SelfhostValueTypeEvidenceTable \environment:
     field::get_ref environment "value_types"
 
+//: [追加/ついか]した局所名の[識別子/しきべつし]を[複製/ふくせい]する。同じ `match` 式の分岐間で[比較/ひかく]する際は分岐番号も含める。
 fn selfhost_match_arm_environment_local_id %fn &SelfhostMatchArmEnvironment SelfhostMatchArmLocalId \environment:
     *field::get_ref environment "local_id"
 
-fn selfhost_match_arm_local_id_eq %fn SelfhostMatchArmLocalId fn SelfhostMatchArmLocalId bool \a\b:
-    and eq a.arm_ordinal b.arm_ordinal selfhost_def_id_eq a.def_id b.def_id
+impl Eq for SelfhostMatchArmLocalId:
+    fn eq %fn SelfhostMatchArmLocalId fn SelfhostMatchArmLocalId bool \a\b:
+        and eq a.arm_ordinal b.arm_ordinal eq a.def_id b.def_id
 
 //: selfhost_match_arm_environment_owned_mode_fixture_result: Owned mode fixtureを独立arm environmentへ追加する
 fn selfhost_match_arm_environment_owned_mode_fixture_result %impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn i32 impure fn str impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMatchArmEnvironment SelfhostMatchArmEnvironmentErrorKind \parent_scope\parent_values\arm_ordinal\name\bind_type\span:
@@ -102,6 +111,7 @@ fn selfhost_match_arm_environment_owned_mode_fixture_result %impure fn &Selfhost
                                     Result::Ok values:
                                         Result::Ok SelfhostMatchArmEnvironment scope values (SelfhostMatchArmLocalId arm_ordinal def_id)
 
+//: 分岐 2 に局所名 `value` を登録し、[型/かた]と[定義/ていぎ]の対応、親への非公開、異なる分岐および異なる[定義/ていぎ]との非同一性を[検査/けんさ]する。全[条件/じょうけん]を満たすとき 0、[失敗/しっぱい]時は 1 を[返/かえ]す。
 pub fn selfhost_match_arm_environment_stage0 %impure fn void i32 \void:
     match selfhost_name_scope_new:
         Result::Err _e: 1
@@ -123,12 +133,15 @@ pub fn selfhost_match_arm_environment_stage0 %impure fn void i32 \void:
                                 Option::Some binding: selfhost_name_binding_def_id_eq binding local.def_id
                                 Option::None: false
                             let type_ok %bool match selfhost_value_type_evidence_table_find selfhost_match_arm_environment_value_types &environment local.def_id:
-                                Option::Some evidence: selfhost_type_id_eq evidence.value_type selfhost_type_id_new 7
+                                Option::Some evidence: eq evidence.value_type selfhost_type_id_new 7
                                 Option::None: false
                             let parent_ok %bool match selfhost_name_scope_find &parent_scope "value":
                                 Option::None: true
                                 Option::Some _binding: false
-                            let identity_ok %bool and eq local.arm_ordinal 2 selfhost_def_id_eq local.def_id selfhost_def_id_new 0
+                            let same %SelfhostMatchArmLocalId SelfhostMatchArmLocalId 2 SelfhostDefId 0
+                            let sibling %SelfhostMatchArmLocalId SelfhostMatchArmLocalId 3 SelfhostDefId 0
+                            let another %SelfhostMatchArmLocalId SelfhostMatchArmLocalId 2 SelfhostDefId 1
+                            let identity_ok %bool and eq local same and not eq local sibling not eq local another
                             selfhost_match_arm_environment_free environment
                             selfhost_value_type_evidence_table_free parent_values
                             selfhost_name_scope_free parent_scope

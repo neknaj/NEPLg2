@@ -68,6 +68,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -110,6 +111,27 @@ pub enum SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus:
     Refuted
     Missing
     Unknown
+
+//: 証明の判定結果を比較する。証明の欠落と判定不能を区別する。
+impl Eq for SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus:
+    fn eq %fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Proven:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Proven: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Refuted:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Refuted: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Missing:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Missing: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Unknown:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus::Unknown: true
+                    _: false
 
 //: SelfhostMemoTraitOperationPrivateEffectNoEscapeProofRecord: 1 件の private effect proof record
 //:
@@ -244,47 +266,19 @@ pub fn selfhost_memo_trait_operation_private_effect_no_escape_proof_table_push %
                     v::free v::vec_push_error_vec e
                     Result::Err SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed error
 
-//: selfhost_memo_trait_operation_private_effect_no_escape_escape_state_eq: escape state が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_private_effect_no_escape_escape_state_eq %fn SelfhostEffectEscapeState fn SelfhostEffectEscapeState bool \a\b:
-    match a:
-        SelfhostEffectEscapeState::NotApplicable:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    true
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::NoEscapeProven:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    true
-                SelfhostEffectEscapeState::MayEscape:
-                    false
-        SelfhostEffectEscapeState::MayEscape:
-            match b:
-                SelfhostEffectEscapeState::NotApplicable:
-                    false
-                SelfhostEffectEscapeState::NoEscapeProven:
-                    false
-                SelfhostEffectEscapeState::MayEscape:
-                    true
-
 //: selfhost_memo_trait_operation_private_effect_no_escape_proof_key_eq: proof key が同じ method body fact source を指すか[返/かえ]す
 fn selfhost_memo_trait_operation_private_effect_no_escape_proof_key_eq %fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofKey fn SelfhostMemoTraitOperationPrivateEffectNoEscapeProofKey bool \a\b:
     and:
-        selfhost_type_id_eq a.type_id b.type_id
+        eq a.type_id b.type_id
         and:
-            selfhost_memo_trait_operation_evidence_kind_eq a.operation b.operation
+            eq a.operation b.operation
             and:
                 eq a.body_module_fingerprint b.body_module_fingerprint
                 and:
                     eq selfhost_hir_expr_id_index a.body_root selfhost_hir_expr_id_index b.body_root
                     and:
-                        selfhost_effect_kind_eq a.effect b.effect
-                        selfhost_memo_trait_operation_private_effect_no_escape_escape_state_eq a.escape b.escape
+                        eq a.effect b.effect
+                        eq a.escape b.escape
 
 //: selfhost_memo_trait_operation_private_effect_no_escape_proof_lookup_finish: lookup の最終状態を[畳/たた]む
 fn selfhost_memo_trait_operation_private_effect_no_escape_proof_lookup_finish %fn Option SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus Result SelfhostMemoTraitOperationPrivateEffectNoEscapeProofStatus SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind \found:
@@ -473,311 +467,62 @@ pub fn selfhost_memo_trait_operation_private_effect_no_escape_table_from_scan_re
         Result::Err scan_error:
             Result::Err SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected scan_error
 
-//: selfhost_memo_trait_operation_private_effect_no_escape_std_error_kind_code: StdErrorKind を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_private_effect_no_escape_std_error_kind_code %fn StdErrorKind i32 \kind:
-    match kind:
-        StdErrorKind::Failure:
-            0
-        StdErrorKind::OutOfMemory:
-            1
-        StdErrorKind::EmptyCollection:
-            2
-        StdErrorKind::IndexOutOfBounds:
-            3
-        StdErrorKind::KeyNotFound:
-            4
-        StdErrorKind::CapacityExceeded:
-            5
-        StdErrorKind::InvalidOperation:
-            6
-        StdErrorKind::InvalidUtf8:
-            7
-        StdErrorKind::ParseError:
-            8
-        StdErrorKind::IoError:
-            9
-        StdErrorKind::Other:
-            10
-
-//: selfhost_memo_trait_operation_private_effect_no_escape_std_error_kind_eq: StdErrorKind が同じ variant か[返/かえ]す
-fn selfhost_memo_trait_operation_private_effect_no_escape_std_error_kind_eq %fn StdErrorKind fn StdErrorKind bool \a\b:
-    eq selfhost_memo_trait_operation_private_effect_no_escape_std_error_kind_code a selfhost_memo_trait_operation_private_effect_no_escape_std_error_kind_code b
-
-//: selfhost_memo_trait_operation_private_effect_no_escape_error_kind_eq: gate error が同じ分類か[返/かえ]す
-pub fn selfhost_memo_trait_operation_private_effect_no_escape_error_kind_eq %fn SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed a_push:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed b_push:
-                    selfhost_memo_trait_operation_private_effect_no_escape_std_error_kind_eq a_push b_push
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    true
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected a_scan:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected b_scan:
-                    selfhost_memo_trait_operation_method_body_fact_input_scan_error_kind_eq a_scan b_scan
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed a_alloc:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed b_alloc:
-                    selfhost_memo_trait_operation_private_effect_no_escape_std_error_kind_eq a_alloc b_alloc
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed a_read:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed b_read:
-                    eq a_read b_read
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected a_effect:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected b_effect:
-                    selfhost_memo_trait_operation_method_body_effect_checker_error_kind_eq a_effect b_effect
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected a_fact:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected b_fact:
-                    selfhost_memo_trait_operation_method_body_fact_producer_error_kind_eq a_fact b_fact
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed a_read:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed b_read:
-                    eq a_read b_read
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    true
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    true
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected _b_table:
-                    false
-        SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected a_table:
-            match b:
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected b_table:
-                    selfhost_memo_trait_operation_method_body_resolver_error_kind_eq a_table b_table
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed _b_push:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected _b_scan:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed _b_alloc:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed _b_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected _b_effect:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected _b_fact:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed _b_proof_read:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
-                    false
-                SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
-                    false
+//: 同じ種類のエラーに限り、添字や原因を含む付随情報の一致を判定する。入れ子のエラーも各型の比較規則に従う。
+impl Eq for SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordPushFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofBodyModuleFingerprintPlaceholder: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputScanRejected right: selfhost_memo_trait_operation_method_body_fact_input_scan_error_kind_eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableAllocFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::InputReadFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::EffectCheckRejected right: selfhost_memo_trait_operation_method_body_effect_checker_error_kind_eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::FactProducerRejected right: selfhost_memo_trait_operation_method_body_fact_producer_error_kind_eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofRecordReadFailed right: eq left right
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::ProofDuplicate: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::UnexpectedPreProvenNoEscape: true
+                    _: false
+            SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected left:
+                match b:
+                    SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind::OutputTableRejected right: selfhost_memo_trait_operation_method_body_resolver_error_kind_eq left right
+                    _: false
 
 //: selfhost_memo_trait_operation_private_effect_no_escape_gate_check_effect_eq: method body check の effect / escape が期待通りか[返/かえ]す
 pub fn selfhost_memo_trait_operation_private_effect_no_escape_gate_check_effect_eq %fn Result SelfhostMemoTraitOperationMethodBodyCheck SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn SelfhostEffectKind fn SelfhostEffectEscapeState bool \result\expected_effect\expected_escape:
     match result:
         Result::Ok check:
             and:
-                selfhost_effect_kind_eq check.effect expected_effect
-                selfhost_memo_trait_operation_private_effect_no_escape_escape_state_eq check.escape expected_escape
+                eq check.effect expected_effect
+                eq check.escape expected_escape
         Result::Err _error:
             false
 
@@ -787,7 +532,7 @@ pub fn selfhost_memo_trait_operation_private_effect_no_escape_gate_error_result_
         Result::Ok _check:
             false
         Result::Err error:
-            selfhost_memo_trait_operation_private_effect_no_escape_error_kind_eq error expected
+            eq error expected
 
 //: selfhost_memo_trait_operation_private_effect_no_escape_gate_fact_error_result_eq: fact result の error が期待通りか[返/かえ]す
 pub fn selfhost_memo_trait_operation_private_effect_no_escape_gate_fact_error_result_eq %fn Result SelfhostMemoTraitOperationMethodBodyFact SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind bool \result\expected:
@@ -795,7 +540,7 @@ pub fn selfhost_memo_trait_operation_private_effect_no_escape_gate_fact_error_re
         Result::Ok _fact:
             false
         Result::Err error:
-            selfhost_memo_trait_operation_private_effect_no_escape_error_kind_eq error expected
+            eq error expected
 
 //: selfhost_memo_trait_operation_private_effect_no_escape_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_memo_trait_operation_private_effect_no_escape_stage0_summary_new %fn Result SelfhostMemoTraitOperationMethodBodyCheck SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyCheck SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyCheck SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyCheck SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyCheck SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyCheck SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyCheck SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyCheck SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind fn Result SelfhostMemoTraitOperationMethodBodyFact SelfhostMemoTraitOperationPrivateEffectNoEscapeGateErrorKind SelfhostMemoTraitOperationPrivateEffectNoEscapeGateStage0Summary \private_cache_proven_check\private_cache_missing_check\private_state_refuted_check\pure_pass_check\internal_alloc_pass_check\mismatched_root_check\mismatched_module_check\duplicate_rejected\preproven_rejected:
@@ -933,7 +678,7 @@ fn selfhost_memo_trait_operation_private_effect_no_escape_stage0_finish %impure 
 
 //: selfhost_memo_trait_operation_private_effect_no_escape_stage0_alloc: InternalAlloc call までの smoke module を[作/つく]る
 fn selfhost_memo_trait_operation_private_effect_no_escape_stage0_alloc %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostHirExprId impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationPrivateEffectNoEscapeGateStage0Summary StdErrorKind \module\unit_id\cache_id\state_id\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "alloc" selfhost_def_id_new 8303 type_id SelfhostEffectKind::InternalAlloc selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "alloc" SelfhostDefId 8303 type_id SelfhostEffectKind::InternalAlloc selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok alloc_alloc:
             let alloc_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &alloc_alloc
@@ -944,7 +689,7 @@ fn selfhost_memo_trait_operation_private_effect_no_escape_stage0_alloc %impure f
 
 //: selfhost_memo_trait_operation_private_effect_no_escape_stage0_state: PrivateState call までの smoke module を[作/つく]る
 fn selfhost_memo_trait_operation_private_effect_no_escape_stage0_state %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationPrivateEffectNoEscapeGateStage0Summary StdErrorKind \module\unit_id\cache_id\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "private_state" selfhost_def_id_new 8302 type_id SelfhostEffectKind::PrivateState selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "private_state" SelfhostDefId 8302 type_id SelfhostEffectKind::PrivateState selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok state_alloc:
             let state_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &state_alloc
@@ -955,7 +700,7 @@ fn selfhost_memo_trait_operation_private_effect_no_escape_stage0_state %impure f
 
 //: selfhost_memo_trait_operation_private_effect_no_escape_stage0_cache: PrivateCache call までの smoke module を[作/つく]る
 fn selfhost_memo_trait_operation_private_effect_no_escape_stage0_cache %impure fn SelfhostHirModule impure fn SelfhostHirExprId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostMemoTraitOperationPrivateEffectNoEscapeGateStage0Summary StdErrorKind \module\unit_id\type_id\span:
-    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "private_cache" selfhost_def_id_new 8301 type_id SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
+    let call %SelfhostHirExpr selfhost_hir_expr_call type_id span "private_cache" SelfhostDefId 8301 type_id SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
     match selfhost_hir_module_add_expr module call:
         Result::Ok cache_alloc:
             let cache_id %SelfhostHirExprId selfhost_hir_module_expr_alloc_expr_id &cache_alloc

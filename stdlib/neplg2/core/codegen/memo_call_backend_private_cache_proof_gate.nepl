@@ -728,7 +728,7 @@
 //:         Result::Err error:
 //:             match error:
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualTraversalBodyInputMissing key:
-//:                     selfhost_memo_call_backend_private_cache_proof_key_eq key expected_key
+//:                     eq key expected_key
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::RequestCollectionFailed _e:
 //:                     false
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::RequestEntryMissing _idx:
@@ -813,7 +813,7 @@
 //:         Result::Err error:
 //:             match error:
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualTraversalBodyInputUnavailable key:
-//:                     selfhost_memo_call_backend_private_cache_proof_key_eq key expected_key
+//:                     eq key expected_key
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::RequestCollectionFailed _e:
 //:                     false
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::RequestEntryMissing _idx:
@@ -898,7 +898,7 @@
 //:         Result::Err error:
 //:             match error:
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualTraversalBodyInputUnsupported key:
-//:                     selfhost_memo_call_backend_private_cache_proof_key_eq key expected_key
+//:                     eq key expected_key
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::RequestCollectionFailed _e:
 //:                     false
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::RequestEntryMissing _idx:
@@ -983,9 +983,9 @@
 //:         Result::Err error:
 //:             match error:
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualTraversalBodyInputEmpty key:
-//:                     and eq expected_code 10 selfhost_memo_call_backend_private_cache_proof_key_eq key expected_key
+//:                     and eq expected_code 10 eq key expected_key
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualTraversalBodyInputKeyMismatch key:
-//:                     and eq expected_code 11 selfhost_memo_call_backend_private_cache_proof_key_eq key expected_key
+//:                     and eq expected_code 11 eq key expected_key
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualTraversalBodyInputGraphMismatch graph_index:
 //:                     and eq expected_code 12 eq graph_index expected_graph_index
 //:                 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualTraversalBodyResolutionTableAllocFailed _e:
@@ -1100,6 +1100,7 @@
 //:     checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -1112,6 +1113,7 @@
 #import "neplg2/core/ty/effect" as *
 #import "neplg2/core/ty/ty" as *
 #import "./resource_ir_place_projection" as *
+#import "./memo_call_backend_scope_table_part" as @merge
 #import "./memo_call_backend_scope_inventory_part" as @merge
 #import "./memo_call_backend_scope_recursive_operation_topology_part" as @merge
 #import "./memo_call_backend_scope_condition_fact_part" as @merge
@@ -1474,6 +1476,7 @@ enum SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectCoverageOrig
     ResourceIrInventoryTraversalProduced
     ResourceLoweringTraversalProduced
 
+//: [操作/そうさ]の列挙[範囲/はんい]を決定した手段を表す。試験用[入力/にゅうりょく]、HIR からの射影、Resource IR の表の[検査/けんさ]、Resource IR の直接列挙を区別し、走査の完了を評価する際に使用する。
 enum SelfhostMemoCallBackendPrivateCacheTraversalScopeOrigin:
     FixtureUnscoped
     HirProjectionScoped
@@ -4558,7 +4561,7 @@ fn selfhost_memo_call_backend_private_cache_proof_table_push %impure fn Selfhost
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheProofTable next_records
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free v::vec_push_error_vec e
                     Result::Err SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofRecordPushFailed error
 
@@ -4598,7 +4601,7 @@ fn selfhost_memo_call_backend_private_cache_resource_proof_table_contains_key_lo
             match v::get records idx:
                 Option::Some record:
                     if:
-                        selfhost_memo_call_backend_private_cache_proof_key_eq record.key key
+                        eq record.key key
                         then:
                             Result::Ok true
                         else:
@@ -4636,7 +4639,7 @@ fn selfhost_memo_call_backend_private_cache_resource_proof_table_push %impure fn
                                 Result::Ok next_records:
                                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceProofTable next_records
                                 Result::Err e:
-                                    let error %StdErrorKind field::get e "error"
+                                    let error %StdErrorKind v::vec_push_error_kind &e
                                     v::free v::vec_push_error_vec e
                                     Result::Err SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofRecordPushFailed error
                 Result::Err e:
@@ -4687,7 +4690,7 @@ fn selfhost_memo_call_backend_private_cache_observation_ban_table_push %impure f
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheObservationBanTable next_records
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free v::vec_push_error_vec e
                     Result::Err error
 
@@ -4754,31 +4757,33 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_edge_len %fn &Selfhos
     let edges %&Vec SelfhostMemoCallBackendPrivateCacheResourceGraphEdgeRecord field::get_ref input "edges"
     v::len edges
 
-//: selfhost_memo_call_backend_private_cache_resource_graph_id_eq: graph id が同じか[返/かえ]す
-fn selfhost_memo_call_backend_private_cache_resource_graph_id_eq %fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn SelfhostMemoCallBackendPrivateCacheResourceGraphId bool \a\b:
-    eq a.index b.index
+//: 同じ[検査/けんさ][対象/たいしょう]のグラフの[識別子/しきべつし]を[比較/ひかく]する。
+impl Eq for SelfhostMemoCallBackendPrivateCacheResourceGraphId:
+    fn eq %fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn SelfhostMemoCallBackendPrivateCacheResourceGraphId bool \a\b:
+        eq a.index b.index
 
-//: selfhost_memo_call_backend_private_cache_resource_place_id_eq: place id が同じか[返/かえ]す
-fn selfhost_memo_call_backend_private_cache_resource_place_id_eq %fn SelfhostMemoCallBackendPrivateCacheResourcePlaceId fn SelfhostMemoCallBackendPrivateCacheResourcePlaceId bool \a\b:
-    eq a.index b.index
+//: 同一グラフ内の Place の[識別子/しきべつし]を[比較/ひかく]する。所属するグラフと要求の[照合/しょうごう]は[呼/よ]び[出/だ]し元が行う。
+impl Eq for SelfhostMemoCallBackendPrivateCacheResourcePlaceId:
+    fn eq %fn SelfhostMemoCallBackendPrivateCacheResourcePlaceId fn SelfhostMemoCallBackendPrivateCacheResourcePlaceId bool \a\b:
+        eq a.index b.index
 
 //: selfhost_memo_call_backend_private_cache_resource_graph_body_key_eq: graph body key が同じか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_graph_body_key_eq %fn SelfhostMemoCallBackendPrivateCacheResourceGraphBodyRecord fn SelfhostMemoCallBackendPrivateCacheResourceGraphBodyRecord bool \a\b:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq a.key b.key
-        selfhost_memo_call_backend_private_cache_resource_graph_id_eq a.graph_id b.graph_id
+        eq a.key b.key
+        eq a.graph_id b.graph_id
 
 //: selfhost_memo_call_backend_private_cache_resource_graph_place_matches_body: place が body graph に[属/ぞく]するか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_graph_place_matches_body %fn SelfhostMemoCallBackendPrivateCacheResourceGraphPlaceRecord fn SelfhostMemoCallBackendPrivateCacheResourceGraphBodyRecord bool \place\body:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq place.key body.key
-        selfhost_memo_call_backend_private_cache_resource_graph_id_eq place.graph_id body.graph_id
+        eq place.key body.key
+        eq place.graph_id body.graph_id
 
 //: selfhost_memo_call_backend_private_cache_resource_graph_edge_matches_body: edge が body graph に[属/ぞく]するか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_graph_edge_matches_body %fn SelfhostMemoCallBackendPrivateCacheResourceGraphEdgeRecord fn SelfhostMemoCallBackendPrivateCacheResourceGraphBodyRecord bool \edge\body:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq edge.key body.key
-        selfhost_memo_call_backend_private_cache_resource_graph_id_eq edge.graph_id body.graph_id
+        eq edge.key body.key
+        eq edge.graph_id body.graph_id
 
 //: selfhost_memo_call_backend_private_cache_resource_graph_validate_body_result: body record の構造を[検査/けんさ]する
 fn selfhost_memo_call_backend_private_cache_resource_graph_validate_body_result %fn SelfhostMemoCallBackendPrivateCacheResourceGraphBodyRecord Result unit SelfhostMemoCallBackendPrivateCacheResourceGraphProducerErrorKind \body:
@@ -4889,7 +4894,7 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_input_push_body %impu
                                 Result::Ok next_bodies:
                                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceGraphInput next_bodies places edges
                                 Result::Err e:
-                                    let error %StdErrorKind field::get e "error"
+                                    let error %StdErrorKind v::vec_push_error_kind &e
                                     v::free v::vec_push_error_vec e
                                     v::free places
                                     v::free edges
@@ -4912,7 +4917,7 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_input_push_place %imp
                 Result::Ok next_places:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceGraphInput bodies next_places edges
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free bodies
                     v::free v::vec_push_error_vec e
                     v::free edges
@@ -4932,7 +4937,7 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_input_push_edge %impu
                 Result::Ok next_edges:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceGraphInput bodies places next_edges
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free bodies
                     v::free places
                     v::free v::vec_push_error_vec e
@@ -5147,7 +5152,7 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_input_push_body %imp
                 Result::Ok next_bodies:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceWalkerInput next_bodies places edges unsupported
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free v::vec_push_error_vec e
                     v::free places
                     v::free edges
@@ -5169,7 +5174,7 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_input_push_place %im
                 Result::Ok next_places:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceWalkerInput bodies next_places edges unsupported
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free bodies
                     v::free v::vec_push_error_vec e
                     v::free edges
@@ -5191,7 +5196,7 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_input_push_edge %imp
                 Result::Ok next_edges:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceWalkerInput bodies places next_edges unsupported
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free bodies
                     v::free places
                     v::free v::vec_push_error_vec e
@@ -5213,7 +5218,7 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_input_push_unsupport
                 Result::Ok next_unsupported:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheResourceWalkerInput bodies places edges next_unsupported
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free bodies
                     v::free places
                     v::free edges
@@ -5244,14 +5249,17 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_event_table_len %fn &S
     let events %&Vec SelfhostMemoCallBackendPrivateCacheActualWalkerEventPayload field::get_ref table "events"
     v::len events
 
+//: 走査[範囲/はんい]から算出したイベントの予定件数を、表を借用して[取得/しゅとく]する。イベントを[追加/ついか]してもこの件数は変化しない。
 fn selfhost_memo_call_backend_private_cache_actual_walker_event_table_expected_event_count %fn &SelfhostMemoCallBackendPrivateCacheActualWalkerEventTable i32 \table:
     let count %&i32 field::get_ref table "expected_event_count"
     *count
 
+//: 走査で実際に発行したイベントの件数を[返/かえ]す。走査の完了時に予定件数と[照合/しょうごう]し、欠落または重複を検出する。
 fn selfhost_memo_call_backend_private_cache_actual_walker_event_table_emitted_event_count %fn &SelfhostMemoCallBackendPrivateCacheActualWalkerEventTable i32 \table:
     let count %&i32 field::get_ref table "emitted_event_count"
     *count
 
+//: 予定件数を決定した走査[範囲/はんい]の由来を[取得/しゅとく]する。試験用に[生成/せいせい]したイベントと Resource IR の走査で得たイベントを区別する。
 fn selfhost_memo_call_backend_private_cache_actual_walker_event_table_scope_origin %fn &SelfhostMemoCallBackendPrivateCacheActualWalkerEventTable SelfhostMemoCallBackendPrivateCacheTraversalScopeOrigin \table:
     * field::get_ref table "scope_origin"
 
@@ -5299,56 +5307,56 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_event_table_push %impu
         Result::Ok next_events:
             Result::Ok SelfhostMemoCallBackendPrivateCacheActualWalkerEventTable next_events scope_origin expected_event_count add emitted_event_count 1
         Result::Err e:
-            let error %StdErrorKind field::get e "error"
+            let error %StdErrorKind v::vec_push_error_kind &e
             v::free v::vec_push_error_vec e
             Result::Err SelfhostMemoCallBackendPrivateCacheActualWalkerEventNormalizerErrorKind::ActualWalkerEventPushFailed error
 
 //: selfhost_memo_call_backend_private_cache_resource_walker_body_identity_eq: walker body identity が同じか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_walker_body_identity_eq %fn SelfhostMemoCallBackendPrivateCacheResourceWalkerBodyRecord fn SelfhostMemoCallBackendPrivateCacheResourceWalkerBodyRecord bool \a\b:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq a.key b.key
-        selfhost_memo_call_backend_private_cache_resource_graph_id_eq a.graph_id b.graph_id
+        eq a.key b.key
+        eq a.graph_id b.graph_id
 
 //: selfhost_memo_call_backend_private_cache_resource_walker_place_matches_body: place event が body graph に[属/ぞく]するか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_walker_place_matches_body %fn SelfhostMemoCallBackendPrivateCacheResourceWalkerPlaceEventRecord fn SelfhostMemoCallBackendPrivateCacheResourceWalkerBodyRecord bool \place\body:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq place.key body.key
-        selfhost_memo_call_backend_private_cache_resource_graph_id_eq place.graph_id body.graph_id
+        eq place.key body.key
+        eq place.graph_id body.graph_id
 
 //: selfhost_memo_call_backend_private_cache_resource_walker_edge_matches_body: edge event が body graph に[属/ぞく]するか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_walker_edge_matches_body %fn SelfhostMemoCallBackendPrivateCacheResourceWalkerEdgeEventRecord fn SelfhostMemoCallBackendPrivateCacheResourceWalkerBodyRecord bool \edge\body:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq edge.key body.key
-        selfhost_memo_call_backend_private_cache_resource_graph_id_eq edge.graph_id body.graph_id
+        eq edge.key body.key
+        eq edge.graph_id body.graph_id
 
 //: selfhost_memo_call_backend_private_cache_resource_walker_unsupported_matches_body: unsupported event が body graph に[属/ぞく]するか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_walker_unsupported_matches_body %fn SelfhostMemoCallBackendPrivateCacheResourceWalkerUnsupportedEventRecord fn SelfhostMemoCallBackendPrivateCacheResourceWalkerBodyRecord bool \event\body:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq event.key body.key
-        selfhost_memo_call_backend_private_cache_resource_graph_id_eq event.graph_id body.graph_id
+        eq event.key body.key
+        eq event.graph_id body.graph_id
 
 //: selfhost_memo_call_backend_private_cache_resource_walker_place_operation_eq: place event と key / graph / ordinal が同じか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_walker_place_operation_eq %fn SelfhostMemoCallBackendPrivateCacheResourceWalkerPlaceEventRecord fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 bool \place\key\graph_id\ordinal:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq place.key key
+        eq place.key key
         and:
-            selfhost_memo_call_backend_private_cache_resource_graph_id_eq place.graph_id graph_id
+            eq place.graph_id graph_id
             eq place.operation_ordinal ordinal
 
 //: selfhost_memo_call_backend_private_cache_resource_walker_edge_operation_eq: edge event と key / graph / ordinal が同じか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_walker_edge_operation_eq %fn SelfhostMemoCallBackendPrivateCacheResourceWalkerEdgeEventRecord fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 bool \edge\key\graph_id\ordinal:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq edge.key key
+        eq edge.key key
         and:
-            selfhost_memo_call_backend_private_cache_resource_graph_id_eq edge.graph_id graph_id
+            eq edge.graph_id graph_id
             eq edge.operation_ordinal ordinal
 
 //: selfhost_memo_call_backend_private_cache_resource_walker_unsupported_operation_eq: unsupported event と key / graph / ordinal が同じか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_resource_walker_unsupported_operation_eq %fn SelfhostMemoCallBackendPrivateCacheResourceWalkerUnsupportedEventRecord fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 bool \event\key\graph_id\ordinal:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq event.key key
+        eq event.key key
         and:
-            selfhost_memo_call_backend_private_cache_resource_graph_id_eq event.graph_id graph_id
+            eq event.graph_id graph_id
             eq event.operation_ordinal ordinal
 
 //: selfhost_memo_call_backend_private_cache_resource_walker_seen_place_operation_loop: place event table に同じ operation があるか[返/かえ]す
@@ -5438,8 +5446,8 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_event_closed_body_lo
                 Option::Some body:
                     if:
                         and:
-                            selfhost_memo_call_backend_private_cache_proof_key_eq key body.key
-                            selfhost_memo_call_backend_private_cache_resource_graph_id_eq graph_id body.graph_id
+                            eq key body.key
+                            eq graph_id body.graph_id
                         then:
                             if:
                                 selfhost_memo_call_backend_private_cache_resource_graph_completeness_is_closed body.completeness
@@ -5622,8 +5630,8 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_body_has_unsupported
                 Option::Some event:
                     if:
                         and:
-                            selfhost_memo_call_backend_private_cache_proof_key_eq event.key key
-                            selfhost_memo_call_backend_private_cache_resource_graph_id_eq event.graph_id graph_id
+                            eq event.key key
+                            eq event.graph_id graph_id
                         then:
                             Result::Ok true
                         else:
@@ -5770,10 +5778,10 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_input_scanner_output_
 //: - `operation_ordinal` は観測順序であり、place node の identity には使いません。同じ graph 内で同じ place id が再定義された場合は duplicate として拒否します。
 fn selfhost_memo_call_backend_private_cache_resource_graph_place_identity_eq %fn SelfhostMemoCallBackendPrivateCacheResourceGraphPlaceRecord fn SelfhostMemoCallBackendPrivateCacheResourceGraphPlaceRecord bool \a\b:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq a.key b.key
+        eq a.key b.key
         and:
-            selfhost_memo_call_backend_private_cache_resource_graph_id_eq a.graph_id b.graph_id
-            selfhost_memo_call_backend_private_cache_resource_place_id_eq a.place_id b.place_id
+            eq a.graph_id b.graph_id
+            eq a.place_id b.place_id
 
 //: selfhost_memo_call_backend_private_cache_resource_graph_edge_identity_eq: edge identity が同じか[返/かえ]す
 //:
@@ -5781,9 +5789,9 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_place_identity_eq %fn
 //: - operation ordinal は同じ graph 内の Resource event id として扱います。future walker が同じ ordinal を二重発行した場合は fail-closed にします。
 fn selfhost_memo_call_backend_private_cache_resource_graph_edge_identity_eq %fn SelfhostMemoCallBackendPrivateCacheResourceGraphEdgeRecord fn SelfhostMemoCallBackendPrivateCacheResourceGraphEdgeRecord bool \a\b:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq a.key b.key
+        eq a.key b.key
         and:
-            selfhost_memo_call_backend_private_cache_resource_graph_id_eq a.graph_id b.graph_id
+            eq a.graph_id b.graph_id
             eq a.operation_ordinal b.operation_ordinal
 
 //: selfhost_memo_call_backend_private_cache_resource_graph_body_has_place_id_loop: body graph に指定 place があるか[返/かえ]す
@@ -5798,7 +5806,7 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_body_has_place_id_loo
                     if:
                         and:
                             selfhost_memo_call_backend_private_cache_resource_graph_place_matches_body place body
-                            selfhost_memo_call_backend_private_cache_resource_place_id_eq place.place_id place_id
+                            eq place.place_id place_id
                         then:
                             true
                         else:
@@ -5951,10 +5959,10 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_edge_has_place_id_loo
                 Option::Some place:
                     if:
                         and:
-                            selfhost_memo_call_backend_private_cache_proof_key_eq edge.key place.key
+                            eq edge.key place.key
                             and:
-                                selfhost_memo_call_backend_private_cache_resource_graph_id_eq edge.graph_id place.graph_id
-                                selfhost_memo_call_backend_private_cache_resource_place_id_eq place.place_id place_id
+                                eq edge.graph_id place.graph_id
+                                eq place.place_id place_id
                         then:
                             true
                         else:
@@ -6352,59 +6360,49 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_gate_from_hir_root_re
         Result::Err e:
             Result::Err e
 
-//: selfhost_memo_call_backend_private_cache_proof_status_eq: proof status が同じ variant か[返/かえ]す
-fn selfhost_memo_call_backend_private_cache_proof_status_eq %fn SelfhostMemoCallBackendPrivateCacheProofStatus fn SelfhostMemoCallBackendPrivateCacheProofStatus bool \a\b:
-    match a:
-        SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceProven:
-            match b:
-                SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceProven:
-                    true
-                SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceRefuted:
-                    false
-        SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceRefuted:
-            match b:
-                SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceProven:
-                    false
-                SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceRefuted:
-                    true
+//: 要求が成立する場合と反証された場合を区別する。
+impl Eq for SelfhostMemoCallBackendPrivateCacheProofStatus:
+    fn eq %fn SelfhostMemoCallBackendPrivateCacheProofStatus fn SelfhostMemoCallBackendPrivateCacheProofStatus bool \a\b:
+        match a:
+            SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceProven:
+                match b:
+                    SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceProven: true
+                    SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceRefuted: false
+            SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceRefuted:
+                match b:
+                    SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceProven: false
+                    SelfhostMemoCallBackendPrivateCacheProofStatus::RequestEvidenceRefuted: true
 
-//: selfhost_memo_call_backend_private_cache_proof_kind_eq: proof kind が同じ variant か[返/かえ]す
-fn selfhost_memo_call_backend_private_cache_proof_kind_eq %fn SelfhostMemoCallBackendPrivateCacheProofKind fn SelfhostMemoCallBackendPrivateCacheProofKind bool \a\b:
-    match a:
-        SelfhostMemoCallBackendPrivateCacheProofKind::RequestOccurrenceGateEvidence:
-            match b:
-                SelfhostMemoCallBackendPrivateCacheProofKind::RequestOccurrenceGateEvidence:
-                    true
+//: [対象/たいしょう]とする証明の種類を[比較/ひかく]する。
+impl Eq for SelfhostMemoCallBackendPrivateCacheProofKind:
+    fn eq %fn SelfhostMemoCallBackendPrivateCacheProofKind fn SelfhostMemoCallBackendPrivateCacheProofKind bool \a\b:
+        match a:
+            SelfhostMemoCallBackendPrivateCacheProofKind::RequestOccurrenceGateEvidence:
+                match b:
+                    SelfhostMemoCallBackendPrivateCacheProofKind::RequestOccurrenceGateEvidence: true
 
-//: selfhost_memo_call_backend_private_cache_request_kind_eq: request kind が同じ variant か[返/かえ]す
-fn selfhost_memo_call_backend_private_cache_request_kind_eq %fn SelfhostMemoCallBackendRequestKind fn SelfhostMemoCallBackendRequestKind bool \a\b:
-    match a:
-        SelfhostMemoCallBackendRequestKind::MemoCall:
-            match b:
-                SelfhostMemoCallBackendRequestKind::MemoCall:
-                    true
-
-//: selfhost_memo_call_backend_private_cache_proof_key_eq: proof key が同じ request boundary を指すか[返/かえ]す
-pub fn selfhost_memo_call_backend_private_cache_proof_key_eq %fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheProofKey bool \a\b:
-    and:
-        eq selfhost_hir_expr_id_index a.memoized_expr_id selfhost_hir_expr_id_index b.memoized_expr_id
+//: 要求元の式と[関数/かんすう]、[型/かた]、モジュール、effect、[型/かた][引数/ひきすう]の個数、証明の種類と形式を[照合/しょうごう]する。
+impl Eq for SelfhostMemoCallBackendPrivateCacheProofKey:
+    fn eq %fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheProofKey bool \a\b:
         and:
-            selfhost_def_id_eq a.source_function_def_id b.source_function_def_id
+            eq selfhost_hir_expr_id_index a.memoized_expr_id selfhost_hir_expr_id_index b.memoized_expr_id
             and:
-                selfhost_type_id_eq a.function_ty b.function_ty
+                eq a.source_function_def_id b.source_function_def_id
                 and:
-                    eq selfhost_hir_expr_id_index a.root_expr_id selfhost_hir_expr_id_index b.root_expr_id
+                    eq a.function_ty b.function_ty
                     and:
-                        eq a.body_module_fingerprint b.body_module_fingerprint
+                        eq selfhost_hir_expr_id_index a.root_expr_id selfhost_hir_expr_id_index b.root_expr_id
                         and:
-                            selfhost_memo_call_backend_private_cache_request_kind_eq a.request_kind b.request_kind
+                            eq a.body_module_fingerprint b.body_module_fingerprint
                             and:
-                                selfhost_effect_kind_eq a.source_effect b.source_effect
+                                eq a.request_kind b.request_kind
                                 and:
-                                    eq a.type_arg_count b.type_arg_count
+                                    eq a.source_effect b.source_effect
                                     and:
-                                        selfhost_memo_call_backend_private_cache_proof_kind_eq a.proof_kind b.proof_kind
-                                        eq a.proof_schema_version b.proof_schema_version
+                                        eq a.type_arg_count b.type_arg_count
+                                        and:
+                                            eq a.proof_kind b.proof_kind
+                                            eq a.proof_schema_version b.proof_schema_version
 
 //: selfhost_memo_call_backend_private_cache_region_proof_unsupported_result_eq: region proof unsupported error が expected key を持つか[返/かえ]す
 //:
@@ -6417,7 +6415,7 @@ pub fn selfhost_memo_call_backend_private_cache_region_proof_unsupported_result_
         Result::Err actual:
             match actual:
                 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionProofUnsupported actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 _:
                     false
 
@@ -6432,7 +6430,7 @@ pub fn selfhost_memo_call_backend_private_cache_region_proof_observation_result_
         Result::Err actual:
             match actual:
                 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionProofObservationRejected actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 _:
                     false
 
@@ -6467,7 +6465,7 @@ fn selfhost_memo_call_backend_private_cache_proof_lookup_loop %fn &SelfhostMemoC
             match v::get records idx:
                 Option::Some record:
                     if:
-                        selfhost_memo_call_backend_private_cache_proof_key_eq record.key key
+                        eq record.key key
                         then:
                             match found:
                                 Option::Some _existing:
@@ -6495,10 +6493,10 @@ fn selfhost_memo_call_backend_private_cache_proof_gate_request_record_matches %f
     let rebuilt_kind_ok %bool match rebuilt.request_kind:
         SelfhostMemoCallBackendRequestKind::MemoCall:
             true
-    let def_id_ok %bool selfhost_def_id_eq stored.source_function_def_id rebuilt.source_function_def_id
-    let type_ok %bool selfhost_type_id_eq stored.function_ty rebuilt.function_ty
-    let stored_effect_ok %bool selfhost_effect_kind_eq stored.source_effect SelfhostEffectKind::Pure
-    let rebuilt_effect_ok %bool selfhost_effect_kind_eq rebuilt.source_effect SelfhostEffectKind::Pure
+    let def_id_ok %bool eq stored.source_function_def_id rebuilt.source_function_def_id
+    let type_ok %bool eq stored.function_ty rebuilt.function_ty
+    let stored_effect_ok %bool eq stored.source_effect SelfhostEffectKind::Pure
+    let rebuilt_effect_ok %bool eq rebuilt.source_effect SelfhostEffectKind::Pure
     let type_args_ok %bool and eq stored.type_arg_count 0 eq rebuilt.type_arg_count 0
     and stored_kind_ok and rebuilt_kind_ok and and def_id_ok type_ok and and stored_effect_ok rebuilt_effect_ok type_args_ok
 
@@ -6588,7 +6586,7 @@ fn selfhost_memo_call_backend_private_cache_proof_gate_request_table_contains_ke
                     match selfhost_memo_call_backend_private_cache_proof_key_from_entry_result entry root_expr_id body_module_fingerprint:
                         Result::Ok entry_key:
                             if:
-                                selfhost_memo_call_backend_private_cache_proof_key_eq entry_key key
+                                eq entry_key key
                                 then:
                                     Result::Ok true
                                 else:
@@ -6799,13 +6797,13 @@ pub fn selfhost_memo_call_backend_private_cache_proof_gate_error_result_eq %fn R
             let kind_ok %bool selfhost_memo_call_backend_private_cache_proof_gate_error_kind_eq actual expected
             let key_ok %bool match actual:
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofMissing actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofRefuted actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofDuplicate actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofOrphan actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::RequestCollectionFailed _e:
                     true
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::RequestEntryMissing _index:
@@ -6839,7 +6837,7 @@ pub fn selfhost_memo_call_backend_private_cache_proof_gate_missing_result_eq %fn
         Result::Err actual:
             match actual:
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofMissing actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofRefuted _key:
                     false
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofDuplicate _key:
@@ -6878,7 +6876,7 @@ pub fn selfhost_memo_call_backend_private_cache_proof_gate_refuted_result_eq %fn
         Result::Err actual:
             match actual:
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofRefuted actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofMissing _key:
                     false
                 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofDuplicate _key:
@@ -6951,7 +6949,7 @@ pub fn selfhost_memo_call_backend_private_cache_resource_proof_missing_result_eq
         Result::Err actual:
             match actual:
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofMissing actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofTableAllocFailed _e:
                     false
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofRecordPushFailed _e:
@@ -6977,7 +6975,7 @@ pub fn selfhost_memo_call_backend_private_cache_resource_proof_unknown_result_eq
         Result::Err actual:
             match actual:
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofUnknown actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofTableAllocFailed _e:
                     false
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofRecordPushFailed _e:
@@ -7003,7 +7001,7 @@ pub fn selfhost_memo_call_backend_private_cache_resource_proof_duplicate_result_
         Result::Err actual:
             match actual:
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofDuplicate actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofTableAllocFailed _e:
                     false
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::ResourceProofRecordPushFailed _e:
@@ -7031,7 +7029,7 @@ pub fn selfhost_memo_call_backend_private_cache_resource_proof_refuted_result_eq
                 SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind::RequestEvidenceGateRejected gate_error:
                     match gate_error:
                         SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofRefuted actual_key:
-                            selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                            eq actual_key expected_key
                         SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofMissing _key:
                             false
                         SelfhostMemoCallBackendPrivateCacheProofGateErrorKind::ProofDuplicate _key:
@@ -7294,7 +7292,7 @@ pub fn selfhost_memo_call_backend_private_cache_resource_graph_duplicate_result_
         Result::Err actual:
             match actual:
                 SelfhostMemoCallBackendPrivateCacheResourceGraphProducerErrorKind::GraphBodyDuplicate actual_key:
-                    selfhost_memo_call_backend_private_cache_proof_key_eq actual_key expected_key
+                    eq actual_key expected_key
                 SelfhostMemoCallBackendPrivateCacheResourceGraphProducerErrorKind::GraphBodyTableAllocFailed _e:
                     false
                 SelfhostMemoCallBackendPrivateCacheResourceGraphProducerErrorKind::GraphPlaceTableAllocFailed _e:
@@ -8210,7 +8208,7 @@ pub fn selfhost_memo_call_backend_private_cache_actual_walker_event_producer_bri
 pub fn selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key %fn void SelfhostMemoCallBackendPrivateCacheProofKey \void:
     let memoized_expr_id %SelfhostHirExprId selfhost_hir_expr_id_new 0
     let root_expr_id %SelfhostHirExprId selfhost_hir_expr_id_new 0
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     selfhost_memo_call_backend_private_cache_proof_key_new memoized_expr_id def_id function_ty root_expr_id 77 SelfhostMemoCallBackendRequestKind::MemoCall SelfhostEffectKind::Pure 0
 
@@ -8291,12 +8289,12 @@ fn selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_mod
                                                                 Result::Err e:
                                                                     Result::Err e
                                                         Result::Err e:
-                                                            let error %StdErrorKind field::get e "error"
+                                                            let error %StdErrorKind v::vec_push_error_kind &e
                                                             v::free v::vec_push_error_vec e
                                                             selfhost_hir_module_free module3
                                                             Result::Err error
                                                 Result::Err e:
-                                                    let error %StdErrorKind field::get e "error"
+                                                    let error %StdErrorKind v::vec_push_error_kind &e
                                                     v::free v::vec_push_error_vec e
                                                     selfhost_hir_module_free module3
                                                     Result::Err error
@@ -8347,7 +8345,7 @@ fn selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_single_proof
 //: selfhost_memo_call_backend_private_cache_proof_gate_stage0_run_summary_result: stage0 module と proof table を閉じながら gate を[実行/じっこう]する
 fn selfhost_memo_call_backend_private_cache_proof_gate_stage0_run_summary_result %impure fn SelfhostMemoCallBackendPrivateCacheProofStatus Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheProofGateErrorKind \status:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -8367,7 +8365,7 @@ fn selfhost_memo_call_backend_private_cache_proof_gate_stage0_run_summary_result
 //: selfhost_memo_call_backend_private_cache_proof_gate_stage0_run_empty_result: proof なしの gate rejection を[実行/じっこう]する
 fn selfhost_memo_call_backend_private_cache_proof_gate_stage0_run_empty_result %impure fn void Result i32 SelfhostMemoCallBackendPrivateCacheProofGateErrorKind \void:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -8481,23 +8479,13 @@ fn selfhost_memo_call_backend_private_cache_backend_readiness_mask_status_from_u
     let mask_status %SelfhostMemoCallBackendPrivateCacheBackendReadinessMaskStatus selfhost_memo_call_backend_private_cache_backend_readiness_mask_status_from_upstream_private_effect_status evidence.status
     selfhost_memo_call_backend_private_cache_backend_readiness_mask_status_from_mask_result evidence.root_expr_id evidence.body_module_fingerprint mask_status
 
-//: selfhost_memo_call_backend_private_cache_backend_readiness_identity_matches: request evidence と mask evidence が同じ body を[指/さ]すか[返/かえ]す
-fn selfhost_memo_call_backend_private_cache_backend_readiness_identity_matches %fn SelfhostMemoCallBackendPrivateCacheBackendReadinessRequestEvidence fn SelfhostMemoCallBackendPrivateCacheBackendReadinessMaskEvidence bool \request\mask:
-    and:
-        eq selfhost_hir_expr_id_index request.root_expr_id selfhost_hir_expr_id_index mask.root_expr_id
-        eq request.body_module_fingerprint mask.body_module_fingerprint
-
-//: selfhost_memo_call_backend_private_cache_backend_readiness_gate_result: request evidence と private effect mask evidence を[合成/ごうせい]する
-//:
-//: [目的/もくてき]:
-//: - request occurrence evidence と private effect mask evidence が同じ body に対して揃った場合だけ、non-executable readiness summary を返します。
-//:
-//: [契約/けいやく]:
-//: - `PrivateEffectMaskProven` だけを受け入れます。missing / unknown / refuted は wildcard で丸めず、個別 error として返します。
-//: - この gate は backend bytes、effect mask 実体、sealed representation、artifact key、proof table record を生成しません。
+//: 要求と private effect の証明について、式の[識別子/しきべつし]と本体のモジュールの fingerprint を[照合/しょうごう]する。
+//: 両者が一致し、証明が完了したときに限り[検査/けんさ][結果/けっか]を[返/かえ]す。証明の欠落、不明、反証をそれぞれ異なるエラーとして報告する。
 fn selfhost_memo_call_backend_private_cache_backend_readiness_gate_result %fn SelfhostMemoCallBackendPrivateCacheBackendReadinessRequestEvidence fn SelfhostMemoCallBackendPrivateCacheBackendReadinessMaskEvidence Result SelfhostMemoCallBackendPrivateCacheBackendReadinessSummary SelfhostMemoCallBackendPrivateCacheBackendReadinessErrorKind \request\mask:
+    let same_root eq selfhost_hir_expr_id_index request.root_expr_id selfhost_hir_expr_id_index mask.root_expr_id
+    let same_body eq request.body_module_fingerprint mask.body_module_fingerprint
     if:
-        not selfhost_memo_call_backend_private_cache_backend_readiness_identity_matches request mask
+        not and same_root same_body
         then:
             Result::Err SelfhostMemoCallBackendPrivateCacheBackendReadinessErrorKind::PrivateEffectMaskIdentityMismatch
         else:
@@ -9200,7 +9188,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_private_effect_cove
 //: - setup 失敗は producer public surface では payload-less `SourceRejected` に畳みます。internal bridge error taxonomy は公開しません。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_private_effect_coverage_reader_context_pair_code_with_body_expr_result %impure fn i32 impure fn i32 impure fn SelfhostHirExpr Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectCoverageHandoffProducerErrorKind \context_body_module_fingerprint\graph_index\body_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_body_expr function_ty span def_id body_expr:
         Result::Ok module:
@@ -9242,7 +9230,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_private_effect_cove
 fn selfhost_memo_call_backend_private_cache_actual_traversal_private_effect_coverage_reader_context_private_cache_effect_pair_code_result %impure fn void Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectCoverageHandoffProducerErrorKind \void:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
-    let private_cache_callee_def_id %SelfhostDefId selfhost_def_id_new 501
+    let private_cache_callee_def_id %SelfhostDefId SelfhostDefId 501
     let body_expr %SelfhostHirExpr selfhost_hir_expr_call function_ty span "body_call" private_cache_callee_def_id function_ty SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
     selfhost_memo_call_backend_private_cache_actual_traversal_private_effect_coverage_reader_context_pair_code_with_body_expr_result 77 0 body_expr
 
@@ -9647,7 +9635,7 @@ fn selfhost_memo_call_backend_private_cache_resource_proof_stage0_single_table_r
 //: selfhost_memo_call_backend_private_cache_resource_proof_stage0_run_summary_result: Resource observation table 経由で gate summary を[作/つく]る
 fn selfhost_memo_call_backend_private_cache_resource_proof_stage0_run_summary_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceProofStatus Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheResourceProofProducerErrorKind \status:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -9712,7 +9700,7 @@ pub fn selfhost_memo_call_backend_private_cache_resource_proof_producer_stage0 %
 fn selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_fingerprint %fn i32 SelfhostMemoCallBackendPrivateCacheProofKey \body_module_fingerprint:
     let memoized_expr_id %SelfhostHirExprId selfhost_hir_expr_id_new 0
     let root_expr_id %SelfhostHirExprId selfhost_hir_expr_id_new 0
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     selfhost_memo_call_backend_private_cache_proof_key_new memoized_expr_id def_id function_ty root_expr_id body_module_fingerprint SelfhostMemoCallBackendRequestKind::MemoCall SelfhostEffectKind::Pure 0
 
@@ -9720,7 +9708,7 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_fing
 fn selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_effect %fn SelfhostEffectKind SelfhostMemoCallBackendPrivateCacheProofKey \source_effect:
     let memoized_expr_id %SelfhostHirExprId selfhost_hir_expr_id_new 0
     let root_expr_id %SelfhostHirExprId selfhost_hir_expr_id_new 0
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     selfhost_memo_call_backend_private_cache_proof_key_new memoized_expr_id def_id function_ty root_expr_id 77 SelfhostMemoCallBackendRequestKind::MemoCall source_effect 0
 
@@ -9825,7 +9813,7 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_stage0_run_summary_w
     match selfhost_memo_call_backend_private_cache_resource_graph_input_scanner_output_result input:
         Result::Ok graph:
             let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-            let def_id %SelfhostDefId selfhost_def_id_new 41
+            let def_id %SelfhostDefId SelfhostDefId 41
             let function_ty %SelfhostTypeId selfhost_type_id_new 11
             match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
                 Result::Ok module:
@@ -10023,7 +10011,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_event_split_result %im
 
 //: selfhost_memo_call_backend_private_cache_observation_ban_record_matches_key: observation record が request key に[属/ぞく]するか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_observation_ban_record_matches_key %fn SelfhostMemoCallBackendPrivateCacheObservationBanRecord fn SelfhostMemoCallBackendPrivateCacheProofKey bool \record\key:
-    selfhost_memo_call_backend_private_cache_proof_key_eq record.key key
+    eq record.key key
 
 //: selfhost_memo_call_backend_private_cache_observation_ban_fail_with_input: observation gate 失敗時に walker input を[閉/と]じる
 fn selfhost_memo_call_backend_private_cache_observation_ban_fail_with_input %impure fn SelfhostMemoCallBackendPrivateCacheResourceWalkerInput impure fn SelfhostMemoCallBackendPrivateCacheObservationBanProducerErrorKind Result SelfhostMemoCallBackendPrivateCacheResourceWalkerInput SelfhostMemoCallBackendPrivateCacheObservationBanProducerErrorKind \input\error:
@@ -10230,7 +10218,7 @@ fn selfhost_memo_call_backend_private_cache_observation_ban_stage0_single_table_
 //: - 成功 summary は現時点では期待しません。観測禁止操作は unsupported graph を経由して Unknown proof rejection になることを public smoke で確認します。
 fn selfhost_memo_call_backend_private_cache_observation_ban_stage0_run_summary_result %impure fn SelfhostMemoCallBackendPrivateCacheObservationKind Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheObservationBanProducerErrorKind \kind:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -10331,7 +10319,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_event_stage0_mixed_tab
 //: selfhost_memo_call_backend_private_cache_actual_walker_event_stage0_run_summary_result: stage0 module と unified stream を[閉/と]じながら gate を[実行/じっこう]する
 fn selfhost_memo_call_backend_private_cache_actual_walker_event_stage0_run_summary_result %impure fn SelfhostMemoCallBackendPrivateCacheActualWalkerEventTable Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheActualWalkerEventNormalizerErrorKind \events:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -10489,7 +10477,7 @@ fn selfhost_memo_call_backend_private_cache_resource_walker_producer_bridge_from
 //: selfhost_memo_call_backend_private_cache_resource_walker_producer_bridge_stage0_run_i32_result: stage0 module から producer bridge result を[作/つく]る
 fn selfhost_memo_call_backend_private_cache_resource_walker_producer_bridge_stage0_run_i32_result %impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheResourceWalkerProducerBridgeErrorKind \body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -10551,7 +10539,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_operation_table_get %f
     let records %&Vec SelfhostMemoCallBackendPrivateCacheActualWalkerOperationRecord field::get_ref table "records"
     v::get records idx
 
-//: selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_new: 空のoperation span ownerを作る
+//: (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new): 空のoperation span ownerを作る
 //: selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_runtime_stage0: 18 variant payloadのlossless分類を検査する
 //:
 //: neplg2:test
@@ -10586,8 +10574,9 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_error_match
             sub 0 1
     eq observed mode
 
-fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_inventory_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadInventory SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \mode\key\graph_id:
-    match selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_new:
+//: 式の情報を[格納/かくのう]する表を試験番号に応じて構成する。欠落、余分な登録、[識別子/しきべつし]、[出力/しゅつりょく]先、[結果/けっか][型/かた]、レイアウトを[取得/しゅとく]する[型/かた]の誤りを個別に再現する。
+fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_inventory_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \mode\key\graph_id:
+    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
         Result::Ok payloads0:
             if:
                 eq mode 0
@@ -10599,73 +10588,62 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_in
                     let ty %SelfhostTypeId if eq mode 5 selfhost_type_id_new sub 0 1 if eq mode 6 selfhost_type_id_new 2 if eq mode 7 selfhost_type_id_new 0 selfhost_type_id_new 1
                     let kind %SelfhostMemoCallBackendPrivateCacheResourceIrExprKind if or eq mode 8 eq mode 9 SelfhostMemoCallBackendPrivateCacheResourceIrExprKind::LayoutSizeOf if eq mode 8 selfhost_type_id_new sub 0 1 selfhost_type_id_new 2 SelfhostMemoCallBackendPrivateCacheResourceIrExprKind::Literal
                     let record %SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord record_key graph_id ordinal kind output ty
-                    match selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_push payloads0 record:
+                    match push payloads0 record:
                         Result::Ok payloads1:
                             if:
                                 eq mode 1
                                 block:
                                     let extra %SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord key graph_id 1 SelfhostMemoCallBackendPrivateCacheResourceIrExprKind::Literal output selfhost_type_id_new 1
-                                    selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_push payloads1 extra
+                                    push payloads1 extra
                                 Result::Ok payloads1
                         Result::Err e:
                             Result::Err e
         Result::Err e:
             Result::Err e
 
+//: 二つの[操作/そうさ]と一つの `place` を登録し、不正な式を[検査/けんさ]する。[検査/けんさ]が[返/かえ]した[診断/しんだん]を試験番号と[照合/しょうごう]し、表の準備に[失敗/しっぱい]した場合は偽を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case %impure fn i32 bool \mode:
     let key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
     let graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId selfhost_memo_call_backend_private_cache_resource_graph_id_new 0
     match selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_stage0_result key graph_id 2:
         Result::Ok kinds:
-            match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_result 1 true SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Temporary selfhost_type_id_new 1:
+            match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_result 1 true SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Temporary 1 selfhost_type_id_new 1:
                 Result::Ok places:
-                    match selfhost_type_arena_new:
-                        Result::Ok types0:
-                            match selfhost_type_arena_add_type_parameter types0 selfhost_type_parameter_binding_new_unchecked 0 0:
-                                Result::Ok allocated0:
-                                    let types1 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated0
-                                    match selfhost_type_arena_add_primitive types1 SelfhostPrimitiveTypeKind::I32:
-                                        Result::Ok allocated1:
-                                            let types2 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated1
-                                            match selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_inventory_result mode key graph_id:
-                                                Result::Ok payloads:
-                                                    let checked %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_validate_loop &payloads &kinds &places &types2 key graph_id 0 2 0 selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_len &payloads
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_free payloads
-                                                    selfhost_type_arena_free types2
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
-                                                    match checked:
-                                                        Result::Err e:
-                                                            selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_error_matches_mode e mode
-                                                        Result::Ok _:
-                                                            false
-                                                Result::Err _:
-                                                    selfhost_type_arena_free types2
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
-                                                    false
-                                        Result::Err _:
-                                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                    match selfhost_memo_call_backend_private_cache_resource_ir_stage0_types_result:
+                        Result::Ok types2:
+                            match selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_inventory_result mode key graph_id:
+                                Result::Ok payloads:
+                                    let checked %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_validate_loop &payloads &kinds &places &types2 key graph_id 0 2 0 len &payloads
+                                    free payloads
+                                    selfhost_type_arena_free types2
+                                    free places
+                                    free kinds
+                                    match checked:
+                                        Result::Err e:
+                                            selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_error_matches_mode e mode
+                                        Result::Ok _:
                                             false
                                 Result::Err _:
-                                    selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                                    selfhost_type_arena_free types2
+                                    free places
+                                    free kinds
                                     false
                         Result::Err _:
-                            selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_free places
-                            selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                            free places
+                            free kinds
                             false
                 Result::Err _:
-                    selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_free kinds
+                    free kinds
                     false
         Result::Err _:
             false
 
+//: 式の種類と番号の相互[変換/へんかん]を確認し、式の情報の欠落や誤った[参照/さんしょう]を含む 10 例で[診断/しんだん]を[照合/しょうごう]する。
 pub fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_runtime_stage0 %impure fn void bool \void:
     let roundtrip %bool selfhost_memo_call_backend_private_cache_resource_ir_expr_kind_roundtrip_loop 0
-    and roundtrip and selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 0 and selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 1 and selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 2 and selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 3 and selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 4 and selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 5 and selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 6 and selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 7 and selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 8 selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 9
+    and roundtrip selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_stage0_case 0 10
 
+//: 走査[範囲/はんい]で定めた予定件数と由来を保持する空のイベント表を作成する。発行済み件数は零とし、[確保/かくほ]時の[失敗/しっぱい]は[呼/よ]び[出/だ]し元に[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_actual_walker_event_table_new_from_traversal_scope %impure fn SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority Result SelfhostMemoCallBackendPrivateCacheActualWalkerEventTable SelfhostMemoCallBackendPrivateCacheActualWalkerEventNormalizerErrorKind \scope:
     match selfhost_memo_call_backend_private_cache_actual_walker_event_table_new_with_expected_count scope.expected_event_count:
         Result::Ok table:
@@ -10674,6 +10652,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_event_table_new_from_t
         Result::Err e:
             Result::Err e
 
+//: 同じ証明キーとグラフに属する二つの[操作/そうさ]を登録する。二件目の番号を[引数/ひきすう]で[指定/してい]し、番号の重複と欠落を再現できるようにする。
 fn selfhost_memo_call_backend_private_cache_resource_lowering_traversal_scope_stage0_table_result %impure fn i32 Result SelfhostMemoCallBackendPrivateCacheActualWalkerOperationTable SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \second_ordinal:
     let key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
     let graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId selfhost_memo_call_backend_private_cache_resource_graph_id_new 0
@@ -10690,6 +10669,7 @@ fn selfhost_memo_call_backend_private_cache_resource_lowering_traversal_scope_st
         Result::Err e:
             Result::Err e
 
+//: [指定/してい]した二件目の[操作/そうさ]番号で走査[範囲/はんい]を[検査/けんさ]する。受理を期待する場合は[操作/そうさ]数が 2、イベントの予定件数が 3 であることも確認する。
 fn selfhost_memo_call_backend_private_cache_resource_lowering_traversal_scope_stage0_case %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn bool bool \second_ordinal\target_key\target_graph\expect_ok:
     match selfhost_memo_call_backend_private_cache_resource_lowering_traversal_scope_stage0_table_result second_ordinal:
         Result::Ok table:
@@ -10732,7 +10712,7 @@ pub fn selfhost_memo_call_backend_private_cache_resource_lowering_traversal_scop
 //: assert_true selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0;
 //: ```
 pub fn selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0 %impure fn void bool \void:
-    let recursive_operation_topology_checked %bool and and and and and selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_matrix () selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_matrix () selfhost_memo_call_backend_private_cache_resource_ir_branch_central_stage0 () selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_matrix () selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_matrix () selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_stage0_matrix ()
+    let recursive_operation_topology_checked %bool and and and and and selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_branch_central_stage0 selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_stage0_matrix
     let no_payload %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPayload SelfhostMemoCallBackendPrivateCacheResourceIrReturnPayload::None
     let return_place %SelfhostMemoCallBackendPrivateCacheResourcePlaceId selfhost_memo_call_backend_private_cache_resource_place_id_new 1
     let missing_return_place %SelfhostMemoCallBackendPrivateCacheResourcePlaceId selfhost_memo_call_backend_private_cache_resource_place_id_new 3
@@ -10848,7 +10828,7 @@ pub fn selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stag
     let projection_enum_placeholder_rejected %bool selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_error_stage0_case true 1 0 SelfhostResourceIrPlaceProjection::EnumPayload variant_symbol_placeholder 3
     let projection_enum_unknown_schema_rejected %bool selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_error_stage0_case true 1 0 SelfhostResourceIrPlaceProjection::EnumPayload variant_symbol_unknown_schema 3
     let projection_enum_missing_canonical_rejected %bool selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_error_stage0_case true 1 0 SelfhostResourceIrPlaceProjection::EnumPayload SelfhostResourceIrVariantStableSymbol 1 41 7
-    let projection_enum_symbols_distinct %bool and projection_enum_missing_canonical_rejected not selfhost_resource_ir_variant_stable_symbol_eq variant_symbol_a variant_symbol_b
+    let projection_enum_symbols_distinct %bool and projection_enum_missing_canonical_rejected not same_symbol variant_symbol_a variant_symbol_b
     let projection_link_rejected %bool selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_error_stage0_case true 1 0 SelfhostResourceIrPlaceProjection::StorageOffset SelfhostResourceIrResourceOffset::Symbolic 2 4
     let projection_link_accepted %bool selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_error_stage0_case true 1 0 SelfhostResourceIrPlaceProjection::StorageOffset SelfhostResourceIrResourceOffset::Symbolic 0 sub 0 1
     let projection_unknown_offset_rejected %bool selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_error_stage0_case true 1 0 SelfhostResourceIrPlaceProjection::StorageOffset SelfhostResourceIrResourceOffset::Unknown 5
@@ -10862,7 +10842,7 @@ pub fn selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stag
     let raw_body_binary_payload_rejected %bool selfhost_memo_call_backend_private_cache_resource_ir_terminator_error_stage0_case raw_body_binary place_payload 0
     let raw_body_ir_payload_rejected %bool selfhost_memo_call_backend_private_cache_resource_ir_terminator_error_stage0_case raw_body_ir place_payload 0
     let usize_negative_payloads_rejected %bool and selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_call_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_projection_malformed_symbols_non_enum_rejected_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_enum_projection_symbol_scope_stage0 and projection_field_index_negative_rejected and projection_field_offset_negative_rejected and projection_tuple_index_negative_rejected and projection_tuple_offset_negative_rejected and projection_known_negative_rejected and projection_scaled_symbolic_negative_rejected projection_scaled_offset_negative_rejected
-    let empty_rejected %bool and recursive_operation_topology_checked usize_negative_payloads_rejected and selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_declare_local_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_read_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_assign_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_borrow_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_move_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_drop_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_collection_storage_relocate_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_traversal_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transform_range_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_raw_address_alias_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_stage0 selfhost_memo_call_backend_private_cache_resource_ir_inventory_empty_scope_rejected_stage0
+    let empty_rejected %bool and recursive_operation_topology_checked and usize_negative_payloads_rejected and selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_declare_local_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_read_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_assign_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_borrow_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_move_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_drop_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_collection_storage_relocate_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_traversal_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transform_range_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_raw_address_alias_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_stage0 and selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_stage0 selfhost_memo_call_backend_private_cache_resource_ir_inventory_empty_scope_rejected_stage0
     and valid_ok and operation_span_inventory_checked and operation_kind_inventory_checked and function_result_invalid_rejected and function_result_missing_rejected and function_effect_mismatch_rejected and proof_key_effect_rejected and function_type_params_rejected and function_type_param_invalid_rejected and function_type_param_missing_rejected and function_type_param_kind_rejected and function_type_param_binding_rejected and function_parameter_identity_rejected and function_parameter_type_invalid_rejected and function_parameter_type_missing_rejected and function_parameter_place_missing_rejected and function_parameter_place_root_rejected and function_parameter_place_type_rejected and function_parameter_root_kind_rejected and function_parameter_projection_rejected and function_parameter_identity_duplicate_rejected and function_parameter_place_duplicate_rejected and zero_function_parameters_accepted and function_parameter_mutable_preserved and entry_missing_rejected and block_id_duplicate_rejected and block_id_invalid_rejected and block_gap_rejected and operation_gap_rejected and operation_count_rejected and negative_operation_count_rejected and terminator_gap_rejected and unreachable_payload_rejected and return_none_accepted and return_place_accepted and return_place_invalid_rejected and return_place_graph_rejected and return_place_missing_rejected and place_identity_rejected and place_ordinal_rejected and place_root_rejected and place_type_rejected and place_type_missing_rejected and place_unknown_root_rejected and projection_identity_rejected and projection_place_rejected and projection_ordinal_rejected and projection_payload_rejected and projection_enum_payload_accepted and projection_enum_placeholder_rejected and projection_enum_unknown_schema_rejected and projection_enum_symbols_distinct and projection_link_rejected and projection_link_accepted and projection_unknown_offset_rejected and projection_negative_count_rejected and projection_short_count_rejected and projection_excess_count_rejected and raw_body_binary_accepted and raw_body_ir_accepted and raw_body_binary_payload_rejected and raw_body_ir_payload_rejected empty_rejected
 
 //: selfhost_memo_call_backend_private_cache_actual_walker_operation_table_push: operation record を[追加/ついか]する
@@ -10882,7 +10862,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_operation_table_push %
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheActualWalkerOperationTable next_records
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free v::vec_push_error_vec e
                     Result::Err SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualWalkerOperationPushFailed error
 
@@ -10930,7 +10910,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_traversal_source_table
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheActualWalkerTraversalSourceTable next_records
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free v::vec_push_error_vec e
                     Result::Err SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind::ActualWalkerTraversalSourcePushFailed error
 
@@ -11103,7 +11083,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_producer_source_voc
         or not eq selfhost_hir_expr_id_index authority.request_root_expr_id selfhost_hir_expr_id_index context.root_expr_id or not eq selfhost_hir_expr_id_index authority.body_root_expr_id selfhost_hir_expr_id_index body_root not eq authority.body_module_fingerprint context.body_module_fingerprint
         Result::Err SelfhostMemoCallBackendPrivateCacheActualTraversalProductionOutputErrorKind::OutputRejected SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind::CoverageRejected SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectCoverageHandoffProducerErrorKind::SourceBodyIdentityMismatch
         if:
-            not selfhost_memo_call_backend_private_cache_resource_graph_id_eq authority.graph_id context.graph_id
+            not eq authority.graph_id context.graph_id
             Result::Err SelfhostMemoCallBackendPrivateCacheActualTraversalProductionOutputErrorKind::OutputRejected SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind::CoverageRejected SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectCoverageHandoffProducerErrorKind::SourceGraphIdentityMismatch
             match selfhost_memo_call_backend_private_cache_actual_traversal_producer_source_vocabulary_eligibility_result authority.vocabulary:
                 Result::Ok _eligible:
@@ -11281,7 +11261,7 @@ fn selfhost_memo_call_backend_private_cache_region_proof_table_push %impure fn S
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheRegionProofTable next_records
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free v::vec_push_error_vec e
                     Result::Err SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionProofRecordPushFailed error
 
@@ -11676,8 +11656,8 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_traversal_source_to_op
 //: selfhost_memo_call_backend_private_cache_actual_walker_operation_record_matches_request: operation record が request graph に[属/ぞく]するか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_actual_walker_operation_record_matches_request %fn SelfhostMemoCallBackendPrivateCacheActualWalkerOperationRecord fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId bool \record\key\graph_id:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq record.key key
-        selfhost_memo_call_backend_private_cache_resource_graph_id_eq record.graph_id graph_id
+        eq record.key key
+        eq record.graph_id graph_id
 
 //: selfhost_memo_call_backend_private_cache_actual_walker_operation_classifier_push_event_result: classified payload を unified stream へ[追加/ついか]する
 fn selfhost_memo_call_backend_private_cache_actual_walker_operation_classifier_push_event_result %impure fn SelfhostMemoCallBackendPrivateCacheActualWalkerEventTable impure fn SelfhostMemoCallBackendPrivateCacheActualWalkerEventPayload Result SelfhostMemoCallBackendPrivateCacheActualWalkerEventTable SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \events\payload:
@@ -11985,7 +11965,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_resolution_tab
                 Result::Ok next_records:
                     Result::Ok SelfhostMemoCallBackendPrivateCacheActualTraversalBodyResolutionTable next_records
                 Result::Err e:
-                    let error %StdErrorKind field::get e "error"
+                    let error %StdErrorKind v::vec_push_error_kind &e
                     v::free v::vec_push_error_vec e
                     Result::Err SelfhostMemoCallBackendPrivateCacheActualTraversalBodyInputAvailabilityErrorKind::ActualTraversalBodyResolutionPushFailed error
 
@@ -12010,7 +11990,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_resolution_sta
 //: [契約/けいやく]:
 //: - 候補判定は DefId だけで行います。関数名、diagnostic symbol、span を authority にしてはいけません。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_resolution_record_def_matches_context %fn SelfhostMemoCallBackendPrivateCacheActualTraversalBodyReaderRequestContext fn SelfhostMemoCallBackendPrivateCacheActualTraversalBodyResolutionRecord bool \context\record:
-    selfhost_def_id_eq record.source_function_def_id context.entry.request.source_function_def_id
+    eq record.source_function_def_id context.entry.request.source_function_def_id
 
 //: selfhost_memo_call_backend_private_cache_actual_traversal_body_resolution_record_matches_context: resolver record の typed identity が context と一致するか[返/かえ]す
 //:
@@ -12018,16 +11998,16 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_resolution_rec
 //: - DefId だけの一致では不十分です。function type、request kind、effect、type arg count、body module fingerprint をまとめて検査します。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_resolution_record_matches_context %fn SelfhostMemoCallBackendPrivateCacheActualTraversalBodyReaderRequestContext fn SelfhostMemoCallBackendPrivateCacheActualTraversalBodyResolutionRecord bool \context\record:
     if:
-        selfhost_def_id_eq record.source_function_def_id context.entry.request.source_function_def_id
+        eq record.source_function_def_id context.entry.request.source_function_def_id
         then:
             if:
-                selfhost_type_id_eq record.function_ty context.entry.request.function_ty
+                eq record.function_ty context.entry.request.function_ty
                 then:
                     if:
-                        selfhost_memo_call_backend_private_cache_request_kind_eq record.request_kind context.entry.request.request_kind
+                        eq record.request_kind context.entry.request.request_kind
                         then:
                             if:
-                                selfhost_effect_kind_eq record.source_effect context.entry.request.source_effect
+                                eq record.source_effect context.entry.request.source_effect
                                 then:
                                     if:
                                         eq record.type_arg_count context.entry.request.type_arg_count
@@ -12150,10 +12130,10 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_seed_au
     let expected_key %SelfhostMemoCallBackendPrivateCacheProofKey field::get context "key"
     let expected_graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId field::get context "graph_id"
     if:
-        selfhost_memo_call_backend_private_cache_proof_key_eq seed.key expected_key
+        eq seed.key expected_key
         then:
             if:
-                selfhost_memo_call_backend_private_cache_resource_graph_id_eq seed.graph_id expected_graph_id
+                eq seed.graph_id expected_graph_id
                 then:
                     Result::Ok unit
                 else:
@@ -13139,10 +13119,10 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_context_source
     let expected_key %SelfhostMemoCallBackendPrivateCacheProofKey field::get context "key"
     let expected_graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId field::get context "graph_id"
     if:
-        selfhost_memo_call_backend_private_cache_proof_key_eq record.key expected_key
+        eq record.key expected_key
         then:
             if:
-                selfhost_memo_call_backend_private_cache_resource_graph_id_eq record.graph_id expected_graph_id
+                eq record.graph_id expected_graph_id
                 then:
                     Result::Ok unit
                 else:
@@ -13513,7 +13493,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_adapter_unavai
 //: - source table count だけを読み、fresh witness、proof table、effect mask、backend artifact は作りません。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_result %impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -13557,7 +13537,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 //: - source table count だけを読み、fresh witness、proof table、effect mask、backend artifact は作りません。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_explicit_accepted_source_count_result %impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -13600,7 +13580,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_explici
 //: - source table count だけを読み、fresh witness、proof table、effect mask、backend artifact は作りません。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_body_expr_result %impure fn i32 impure fn SelfhostHirExpr Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint\body_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_body_expr function_ty span def_id body_expr:
         Result::Ok module:
@@ -13644,7 +13624,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 //: - source table count だけを読み、fresh witness、proof table、effect mask、backend artifact は作りません。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_two_child_block_body_result %impure fn i32 impure fn SelfhostHirExpr impure fn SelfhostHirExpr Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint\first_child_expr\second_child_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_two_child_block_body function_ty span def_id first_child_expr second_child_expr:
         Result::Ok module:
@@ -13685,7 +13665,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_body_call_effect_result %impure fn i32 impure fn SelfhostEffectKind Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint\effect:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
-    let callee_def_id %SelfhostDefId selfhost_def_id_new 501
+    let callee_def_id %SelfhostDefId SelfhostDefId 501
     let body_expr %SelfhostHirExpr selfhost_hir_expr_call function_ty span "body_call" callee_def_id function_ty effect selfhost_hir_child_range_empty
     selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_body_expr_result body_module_fingerprint body_expr
 
@@ -13701,7 +13681,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_block_private_cache_call_result %impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
-    let callee_def_id %SelfhostDefId selfhost_def_id_new 503
+    let callee_def_id %SelfhostDefId SelfhostDefId 503
     let first_child_expr %SelfhostHirExpr selfhost_hir_expr_unit function_ty span
     let second_child_expr %SelfhostHirExpr selfhost_hir_expr_call function_ty span "body_call" callee_def_id function_ty SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
     selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_two_child_block_body_result body_module_fingerprint first_child_expr second_child_expr
@@ -13709,7 +13689,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 //: selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_body_fn_value_result: function value payload 由来の source 数を[数/かぞ]える
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_body_fn_value_result %impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 502
+    let def_id %SelfhostDefId SelfhostDefId 502
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     let identity %SelfhostHirFunctionValueIdentity selfhost_hir_function_value_identity_monomorphic "body_fn" def_id function_ty SelfhostEffectKind::Pure
     let body_expr %SelfhostHirExpr selfhost_hir_expr_fn_value function_ty span identity
@@ -13718,7 +13698,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 //: selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_body_memoized_function_value_result: memoized function value payload 由来の source 数を[数/かぞ]える
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_body_memoized_function_value_result %impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 504
+    let def_id %SelfhostDefId SelfhostDefId 504
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     let identity %SelfhostHirFunctionValueIdentity selfhost_hir_function_value_identity_monomorphic "body_memo" def_id function_ty SelfhostEffectKind::Pure
     let body_expr %SelfhostHirExpr selfhost_hir_expr_memoized_function_value function_ty span identity
@@ -13731,7 +13711,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 //: - body root は stage0 module 内の memoized request root と別の expr id を渡す想定です。存在しない root を渡した場合は typed root-missing rejection になります。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_source_count_with_resolution_result %impure fn i32 impure fn i32 impure fn SelfhostHirExprId impure fn SelfhostMemoCallBackendPrivateCacheActualTraversalBodyLoweringAvailabilityStatus Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \context_body_module_fingerprint\resolution_body_module_fingerprint\body_root_expr_id\status:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -13774,7 +13754,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 //: - empty resolver table は source table 0 件ではなく typed `ResolutionMissing` rejection になります。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_missing_resolution_result %impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \context_body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -13828,7 +13808,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_stage0_duplica
 //: selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_duplicate_resolution_result: duplicate resolver rejection を[数/かぞ]える
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_duplicate_resolution_result %impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \context_body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -13904,7 +13884,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 //: - graph_index を変えると、reader output fixture の graph id `0` と context graph id が一致せず、typed graph mismatch として fail-closed になります。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_stage0_with_context_result %impure fn i32 impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint\graph_index:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -13942,7 +13922,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context
 //: - 空 table は source が無いという入力欠落であり、available reader output の成功とは扱いません。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_context_empty_source_count_result %impure fn i32 impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint\graph_index:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -14175,7 +14155,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_event_producer_bridge_
 //: selfhost_memo_call_backend_private_cache_actual_walker_event_producer_bridge_stage0_run_summary_result: stage0 module から unified event bridge result を[作/つく]る
 fn selfhost_memo_call_backend_private_cache_actual_walker_event_producer_bridge_stage0_run_summary_result %impure fn i32 Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -14203,7 +14183,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_event_producer_bridge_
 //: selfhost_memo_call_backend_private_cache_actual_walker_event_producer_bridge_stage0_observation_run_summary_result: stage0 observation を混ぜた producer bridge result を[作/つく]る
 fn selfhost_memo_call_backend_private_cache_actual_walker_event_producer_bridge_stage0_observation_run_summary_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheObservationKind Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint\kind:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -14244,7 +14224,7 @@ pub fn selfhost_memo_call_backend_private_cache_actual_walker_event_producer_bri
 //: selfhost_memo_call_backend_private_cache_actual_walker_operation_producer_bridge_stage0_run_summary_result: stage0 module から operation producer bridge result を[作/つく]る
 fn selfhost_memo_call_backend_private_cache_actual_walker_operation_producer_bridge_stage0_run_summary_result %impure fn i32 Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -14276,7 +14256,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_operation_producer_bri
 //: - policy source table は context-bound validation を通してから返します。失敗時は作成済み owner を閉じます。
 fn selfhost_memo_call_backend_private_cache_actual_walker_operation_producer_bridge_stage0_policy_sources_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheActualTraversalBodyReaderOperationPolicyKind Result SelfhostMemoCallBackendPrivateCacheActualWalkerTraversalSourceTable SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint\policy:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -14398,7 +14378,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_traversal_source_proje
 //: - projection は operation classifier の前段に限られます。proof table record、GraphInput、sealed backend bytes は作りません。
 fn selfhost_memo_call_backend_private_cache_actual_walker_traversal_source_projection_stage0_run_summary_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheActualWalkerTraversalSourceTable Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint\sources:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -14712,10 +14692,10 @@ fn selfhost_memo_call_backend_private_cache_region_no_escape_candidate_scan_reco
     match selfhost_memo_call_backend_private_cache_region_no_escape_candidate_record_validate_result record:
         Result::Ok _valid:
             if:
-                selfhost_memo_call_backend_private_cache_proof_key_eq record.key expected_key
+                eq record.key expected_key
                 then:
                     if:
-                        selfhost_memo_call_backend_private_cache_resource_graph_id_eq record.graph_id expected_graph_id
+                        eq record.graph_id expected_graph_id
                         then:
                             match record.status:
                                 SelfhostMemoCallBackendPrivateCacheRegionProofStatus::PrivateCacheRegionRootCandidate:
@@ -14879,9 +14859,9 @@ fn selfhost_memo_call_backend_private_cache_region_fresh_witness_record_validate
 //: selfhost_memo_call_backend_private_cache_region_fresh_witness_record_identity_eq: witness record の identity が同じか[返/かえ]す
 fn selfhost_memo_call_backend_private_cache_region_fresh_witness_record_identity_eq %fn SelfhostMemoCallBackendPrivateCacheRegionFreshWitnessRecord fn SelfhostMemoCallBackendPrivateCacheRegionFreshWitnessRecord bool \a\b:
     and:
-        selfhost_memo_call_backend_private_cache_proof_key_eq a.key b.key
+        eq a.key b.key
         and:
-            selfhost_memo_call_backend_private_cache_resource_graph_id_eq a.graph_id b.graph_id
+            eq a.graph_id b.graph_id
             and:
                 eq a.root_operation_ordinal b.root_operation_ordinal
                 eq a.support_operation_ordinal b.support_operation_ordinal
@@ -14928,7 +14908,7 @@ fn selfhost_memo_call_backend_private_cache_region_fresh_witness_table_push %imp
                                 Result::Ok next_records:
                                     Result::Ok SelfhostMemoCallBackendPrivateCacheRegionFreshWitnessTable next_records
                                 Result::Err e:
-                                    let error %StdErrorKind field::get e "error"
+                                    let error %StdErrorKind v::vec_push_error_kind &e
                                     v::free v::vec_push_error_vec e
                                     Result::Err SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionFreshWitnessRecordPushFailed error
                 Result::Err e:
@@ -14997,10 +14977,10 @@ fn selfhost_memo_call_backend_private_cache_region_fresh_witness_scan_record_res
     match selfhost_memo_call_backend_private_cache_region_fresh_witness_record_validate_result record:
         Result::Ok _valid:
             if:
-                selfhost_memo_call_backend_private_cache_proof_key_eq record.key candidate.key
+                eq record.key candidate.key
                 then:
                     if:
-                        selfhost_memo_call_backend_private_cache_resource_graph_id_eq record.graph_id candidate.graph_id
+                        eq record.graph_id candidate.graph_id
                         then:
                             if:
                                 eq record.root_operation_ordinal candidate.root_operation_ordinal
@@ -15452,7 +15432,7 @@ fn selfhost_memo_call_backend_private_cache_region_fresh_witness_request_evidenc
             match selfhost_memo_call_backend_private_cache_region_fresh_witness_stage0_candidate_result:
                 Result::Ok candidate:
                     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-                    let def_id %SelfhostDefId selfhost_def_id_new 41
+                    let def_id %SelfhostDefId SelfhostDefId 41
                     let function_ty %SelfhostTypeId selfhost_type_id_new 11
                     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
                         Result::Ok module:
@@ -15557,7 +15537,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_fresh_witness_autho
 //: - generic region candidate ではなく、現在サポートする closed wrapper の `PrivateCacheStoragePlace` root source だけを witness authority に使います。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_fresh_witness_authority_bundle_root_source_shape_result %fn SelfhostMemoCallBackendPrivateCacheRegionNoEscapeCandidateRecord fn SelfhostMemoCallBackendPrivateCacheActualWalkerTraversalSourceRecord Result unit SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind \candidate\record:
     if:
-        not selfhost_memo_call_backend_private_cache_proof_key_eq record.key candidate.key
+        not eq record.key candidate.key
         then:
             Result::Err SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionProofKeyMismatch record.key
         else:
@@ -15593,7 +15573,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_fresh_witness_autho
 //: - region proof 上は entry / owns / borrow なども support candidate になり得ます。この producer では `CloneOutOwnedValueEdge` 以外を fresh witness authority にしません。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_fresh_witness_authority_bundle_support_source_shape_result %fn SelfhostMemoCallBackendPrivateCacheRegionNoEscapeCandidateRecord fn SelfhostMemoCallBackendPrivateCacheActualWalkerTraversalSourceRecord Result unit SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind \candidate\record:
     if:
-        not selfhost_memo_call_backend_private_cache_proof_key_eq record.key candidate.key
+        not eq record.key candidate.key
         then:
             Result::Err SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind::RegionProofKeyMismatch record.key
         else:
@@ -16043,7 +16023,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_bundle_stage0_run_s
     match bundle_result:
         Result::Ok bundle:
             let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-            let def_id %SelfhostDefId selfhost_def_id_new 41
+            let def_id %SelfhostDefId SelfhostDefId 41
             let function_ty %SelfhostTypeId selfhost_type_id_new 11
             match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
                 Result::Ok module:
@@ -16301,7 +16281,7 @@ fn selfhost_memo_call_backend_private_cache_context_bound_reader_coverage_witnes
 //: - bundle gate へ進むのは bundle producer が `Ok` を返した場合だけです。source helper の失敗は `Stage0SourceRejected`、source-derived witness 以降の typed rejection はそのまま返します。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_bundle_stage0_run_summary_with_body_expr_result %impure fn i32 impure fn i32 impure fn SelfhostHirExpr Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind \context_body_module_fingerprint\graph_index\body_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_body_expr function_ty span def_id body_expr:
         Result::Ok module:
@@ -16355,7 +16335,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_bundle_
 //: - source validation failure は `Stage0SourceRejected` へ写し、fresh witness owner を作らないまま返します。source-derived witness helper へ進んだ場合は、candidate failure / witness failure でも source owner を閉じます。bundle gate へ進むのは bundle が作られた場合だけです。
 fn selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundle_stage0_run_summary_with_body_expr_result %impure fn i32 impure fn i32 impure fn SelfhostHirExpr Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind \context_body_module_fingerprint\graph_index\body_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_body_expr function_ty span def_id body_expr:
         Result::Ok module:
@@ -16426,7 +16406,7 @@ fn selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundl
 //: - seed availability が `Ok` の場合も、必ず `context_bound_reader_traversal_bundle_from_availability_result` を通してから request-evidence gate へ進みます。direct output helper、input-owner adapter、GraphInput、proof table push、backend bytes、effect mask、artifact key は作りません。
 fn selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundle_stage0_run_i32_with_seed_result %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheResourcePlaceKind impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheResourceEdgeKind impure fn SelfhostMemoCallBackendPrivateCacheObservationBanStatus Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind \context_body_module_fingerprint\graph_index\seed_body_module_fingerprint\seed_graph_index\place_kind\to_place_index\edge_kind\observation_status:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -16472,7 +16452,7 @@ fn selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundl
 //: - `Option::None` を渡すため、この helper は split output fixture、source table、fresh witness owner、bundle owner を作りません。
 fn selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundle_stage0_run_i32_with_missing_seed_result %impure fn i32 impure fn i32 Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind \context_body_module_fingerprint\graph_index:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -16516,7 +16496,7 @@ fn selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundl
 //: - `ProducerNotConnected` は production reader / bundle path では typed rejection として扱い、unavailable source table は explicit unavailable smoke helper だけが作ります。この差は、旧 production fallback と current reader accepted path を混同しないための境界です。
 fn selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundle_stage0_run_i32_with_availability_error_result %impure fn i32 impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheActualTraversalBodyInputAvailabilityErrorKind Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind \context_body_module_fingerprint\graph_index\availability_error:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -16566,14 +16546,14 @@ pub fn selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_b
                 Result::Ok actual_body_reader_bundle_accepted:
                     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
                     let function_ty %SelfhostTypeId selfhost_type_id_new 11
-                    let private_cache_callee_def_id %SelfhostDefId selfhost_def_id_new 501
+                    let private_cache_callee_def_id %SelfhostDefId SelfhostDefId 501
                     let private_cache_body_expr %SelfhostHirExpr selfhost_hir_expr_call function_ty span "body_call" private_cache_callee_def_id function_ty SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
                     let hir_body_private_cache_effect_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundle_stage0_run_i32_with_body_expr_result 77 0 private_cache_body_expr
-                    let fn_value_def_id %SelfhostDefId selfhost_def_id_new 502
+                    let fn_value_def_id %SelfhostDefId SelfhostDefId 502
                     let fn_value_identity %SelfhostHirFunctionValueIdentity selfhost_hir_function_value_identity_monomorphic "body_fn" fn_value_def_id function_ty SelfhostEffectKind::Pure
                     let fn_value_body_expr %SelfhostHirExpr selfhost_hir_expr_fn_value function_ty span fn_value_identity
                     let hir_body_fn_value_observation_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundle_stage0_run_i32_with_body_expr_result 77 0 fn_value_body_expr
-                    let memoized_body_def_id %SelfhostDefId selfhost_def_id_new 504
+                    let memoized_body_def_id %SelfhostDefId SelfhostDefId 504
                     let memoized_body_identity %SelfhostHirFunctionValueIdentity selfhost_hir_function_value_identity_monomorphic "body_memo" memoized_body_def_id function_ty SelfhostEffectKind::Pure
                     let memoized_body_expr %SelfhostHirExpr selfhost_hir_expr_memoized_function_value function_ty span memoized_body_identity
                     let hir_body_memoized_function_value_observation_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind selfhost_memo_call_backend_private_cache_context_bound_reader_traversal_bundle_stage0_run_i32_with_body_expr_result 77 0 memoized_body_expr
@@ -16606,7 +16586,7 @@ fn selfhost_memo_call_backend_private_cache_context_bound_reader_coverage_witnes
 //: - setup 失敗は coverage public producer と同じ payload-less `SourceRejected` に畳み、source / witness owner を作りません。
 fn selfhost_memo_call_backend_private_cache_context_bound_reader_coverage_witness_bundle_stage0_run_summary_with_body_expr_result %impure fn i32 impure fn i32 impure fn SelfhostHirExpr Result SelfhostMemoCallBackendPrivateCacheContextBoundReaderCoverageWitnessBundleGateSummary SelfhostMemoCallBackendPrivateCacheContextBoundReaderCoverageWitnessBundleErrorKind \context_body_module_fingerprint\graph_index\body_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_body_expr function_ty span def_id body_expr:
         Result::Ok module:
@@ -16665,7 +16645,7 @@ pub fn selfhost_memo_call_backend_private_cache_context_bound_reader_coverage_wi
         Result::Ok accepted:
             let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
             let function_ty %SelfhostTypeId selfhost_type_id_new 11
-            let private_cache_callee_def_id %SelfhostDefId selfhost_def_id_new 501
+            let private_cache_callee_def_id %SelfhostDefId SelfhostDefId 501
             let private_cache_body_expr %SelfhostHirExpr selfhost_hir_expr_call function_ty span "body_call" private_cache_callee_def_id function_ty SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
             let private_cache_effect_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheContextBoundReaderCoverageWitnessBundleErrorKind selfhost_memo_call_backend_private_cache_context_bound_reader_coverage_witness_bundle_stage0_run_i32_with_body_expr_result 77 0 private_cache_body_expr
             Result::Ok SelfhostMemoCallBackendPrivateCacheContextBoundReaderCoverageWitnessBundleStage0Summary accepted.request_count accepted.proven_request_count accepted.coverage_pair_code private_cache_effect_rejected
@@ -16751,6 +16731,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_p
         Result::Ok _complete:
             selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_producer_traversal_output_from_completed_split_output context body_root source_vocabulary output
 
+//: 走査[入力/にゅうりょく]を[検査/けんさ]し、本体が一件で未対応のイベントと観測禁止事項がともに零の場合に、走査[範囲/はんい]の由来を引き継いだ[出力/しゅつりょく]を作成する。[失敗/しっぱい]時は走査[入力/にゅうりょく]と観測の表を[解放/かいほう]する。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_producer_traversal_output_from_completed_split_output %impure fn SelfhostMemoCallBackendPrivateCacheActualTraversalBodyReaderRequestContext impure fn SelfhostHirExprId impure fn SelfhostMemoCallBackendPrivateCacheActualTraversalProducerSourceVocabulary impure fn SelfhostMemoCallBackendPrivateCacheActualWalkerEventSplitOutput Result SelfhostMemoCallBackendPrivateCacheActualTraversalResourceLoweringProducerTraversalOutput SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \context\body_root\source_vocabulary\output:
     let output_ref %&SelfhostMemoCallBackendPrivateCacheActualWalkerEventSplitOutput &output
     let walker_input_ref %&SelfhostMemoCallBackendPrivateCacheResourceWalkerInput field::get_ref output_ref "walker_input"
@@ -16793,7 +16774,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_p
 //: selfhost_memo_call_backend_private_cache_actual_traversal_completion_boundary_stage0_case: completion異常をproduction変換へ[渡/わた]す
 fn selfhost_memo_call_backend_private_cache_actual_traversal_completion_boundary_stage0_case %impure fn i32 impure fn i32 Result bool SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \expected_event_count\emitted_event_count:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -17491,7 +17472,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_production_coverage
                             Result::Err SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind::CoverageRejected SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectCoverageHandoffProducerErrorKind::SourceBodyIdentityMismatch
                         else:
                             if:
-                                not selfhost_memo_call_backend_private_cache_resource_graph_id_eq coverage_authority.graph_id context.graph_id
+                                not eq coverage_authority.graph_id context.graph_id
                                 then:
                                     Result::Err SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind::CoverageRejected SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectCoverageHandoffProducerErrorKind::SourceGraphIdentityMismatch
                                 else:
@@ -17712,7 +17693,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_region_proof_result
 //: - output origin は `HirReaderSourceDerived` であり、production gate では拒否されます。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_source_output_stage0_with_body_expr_result %impure fn i32 impure fn SelfhostHirExpr Result SelfhostMemoCallBackendPrivateCacheActualTraversalSourceOutput SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind \context_body_module_fingerprint\body_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_body_expr function_ty span def_id body_expr:
         Result::Ok module:
@@ -17750,7 +17731,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_source_output_stage
 //: - output origin は `ResourceLoweringTraversalProduced` であり、operation projection、unified event split、collector-owned source table を通った source owner だけを保持します。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_source_output_stage0_with_body_expr_result %impure fn i32 impure fn SelfhostHirExpr Result SelfhostMemoCallBackendPrivateCacheActualTraversalSourceOutput SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind \context_body_module_fingerprint\body_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_body_expr function_ty span def_id body_expr:
         Result::Ok module:
@@ -17789,7 +17770,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_s
 //: - no-escape handoff pair、request-evidence gate、GraphInput、effect mask、backend bytes、artifact key は作りません。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_producer_authority_output_stage0_with_body_expr_result %impure fn i32 impure fn SelfhostHirExpr Result SelfhostMemoCallBackendPrivateCacheActualTraversalResourceLoweringProducerAuthorityOutput SelfhostMemoCallBackendPrivateCacheActualTraversalProductionOutputErrorKind \context_body_module_fingerprint\body_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_body_expr function_ty span def_id body_expr:
         Result::Ok module:
@@ -18029,7 +18010,7 @@ pub fn selfhost_memo_call_backend_private_cache_actual_traversal_production_outp
     let source_derived_fresh_witness_input_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalProductionOutputErrorKind selfhost_memo_call_backend_private_cache_actual_traversal_source_output_stage0_fresh_witness_input_source_count_result 77
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
-    let private_cache_callee_def_id %SelfhostDefId selfhost_def_id_new 501
+    let private_cache_callee_def_id %SelfhostDefId SelfhostDefId 501
     let private_cache_body_expr %SelfhostHirExpr selfhost_hir_expr_call function_ty span "body_call" private_cache_callee_def_id function_ty SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
     let hir_body_private_cache_effect_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalProductionOutputErrorKind selfhost_memo_call_backend_private_cache_actual_traversal_source_output_stage0_pair_code_with_body_expr_result 77 private_cache_body_expr
     let resource_lowering_source_count %Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalProductionOutputErrorKind selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_source_output_stage0_source_count_result 77
@@ -18040,6 +18021,7 @@ pub fn selfhost_memo_call_backend_private_cache_actual_traversal_production_outp
     let resource_lowering_private_cache_effect_no_escape_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalProductionOutputErrorKind selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_source_output_stage0_production_gate_with_body_expr_result 77 private_cache_body_expr
     SelfhostMemoCallBackendPrivateCacheActualTraversalProductionOutputStage0Summary source_derived_source_count source_derived_pair_code source_derived_production_rejected source_derived_fresh_witness_input_rejected hir_body_private_cache_effect_rejected resource_lowering_source_count resource_lowering_fresh_witness_input_source_count resource_lowering_authority_bundle_witness_count resource_lowering_no_escape_pair_code resource_lowering_private_cache_effect_source_count resource_lowering_private_cache_effect_no_escape_rejected
 
+//: HIR からの射影が[指定/してい]した証明キーの `ActualTraversalBodyInputUnsupported` として拒否された場合に限り真を[返/かえ]す。別の理由による[失敗/しっぱい]を検出する。
 fn selfhost_memo_call_backend_private_cache_actual_traversal_hir_projection_region_result_rejected %fn Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind fn SelfhostMemoCallBackendPrivateCacheProofKey bool \result\expected_key:
     match result:
         Result::Ok _value:
@@ -18074,7 +18056,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_production_fresh_wi
     let resource_lowering_bundle_witness_count %Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_source_output_stage0_fresh_witness_bundle_witness_count_result 77
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
-    let private_cache_callee_def_id %SelfhostDefId selfhost_def_id_new 501
+    let private_cache_callee_def_id %SelfhostDefId SelfhostDefId 501
     let private_cache_body_expr %SelfhostHirExpr selfhost_hir_expr_call function_ty span "body_call" private_cache_callee_def_id function_ty SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
     let resource_lowering_private_cache_effect_bundle_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind selfhost_memo_call_backend_private_cache_actual_traversal_resource_lowering_source_output_stage0_fresh_witness_bundle_witness_count_with_body_expr_result 77 private_cache_body_expr
     SelfhostMemoCallBackendPrivateCacheActualTraversalProductionFreshWitnessAuthorityBundleStage0Summary resource_lowering_bundle_witness_count resource_lowering_private_cache_effect_bundle_rejected
@@ -18087,7 +18069,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_production_fresh_wi
 //: - request table、resolution table、HIR module は success / failure のどちらでも閉じます。setup 失敗は no-escape coverage の `SourceRejected` に畳みます。
 fn selfhost_memo_call_backend_private_cache_body_reader_no_escape_coverage_stage0_run_i32_with_body_expr_result %impure fn i32 impure fn SelfhostHirExpr Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind \context_body_module_fingerprint\body_expr:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module_with_body_expr function_ty span def_id body_expr:
         Result::Ok module:
@@ -18159,18 +18141,18 @@ pub fn selfhost_memo_call_backend_private_cache_body_reader_no_escape_coverage_s
     let accepted_no_escape_pair_code %Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind selfhost_memo_call_backend_private_cache_body_reader_no_escape_coverage_stage0_run_i32_result 77
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
-    let private_cache_callee_def_id %SelfhostDefId selfhost_def_id_new 501
+    let private_cache_callee_def_id %SelfhostDefId SelfhostDefId 501
     let private_cache_body_expr %SelfhostHirExpr selfhost_hir_expr_call function_ty span "body_call" private_cache_callee_def_id function_ty SelfhostEffectKind::PrivateCache selfhost_hir_child_range_empty
     let hir_body_private_cache_effect_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind selfhost_memo_call_backend_private_cache_body_reader_no_escape_coverage_stage0_run_i32_with_body_expr_result 77 private_cache_body_expr
-    let fn_value_def_id %SelfhostDefId selfhost_def_id_new 502
+    let fn_value_def_id %SelfhostDefId SelfhostDefId 502
     let fn_value_identity %SelfhostHirFunctionValueIdentity selfhost_hir_function_value_identity_monomorphic "body_fn" fn_value_def_id function_ty SelfhostEffectKind::Pure
     let fn_value_body_expr %SelfhostHirExpr selfhost_hir_expr_fn_value function_ty span fn_value_identity
     let hir_body_fn_value_observation_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind selfhost_memo_call_backend_private_cache_body_reader_no_escape_coverage_stage0_run_i32_with_body_expr_result 77 fn_value_body_expr
-    let memoized_body_def_id %SelfhostDefId selfhost_def_id_new 504
+    let memoized_body_def_id %SelfhostDefId SelfhostDefId 504
     let memoized_body_identity %SelfhostHirFunctionValueIdentity selfhost_hir_function_value_identity_monomorphic "body_memo" memoized_body_def_id function_ty SelfhostEffectKind::Pure
     let memoized_body_expr %SelfhostHirExpr selfhost_hir_expr_memoized_function_value function_ty span memoized_body_identity
     let hir_body_memoized_function_value_observation_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind selfhost_memo_call_backend_private_cache_body_reader_no_escape_coverage_stage0_run_i32_with_body_expr_result 77 memoized_body_expr
-    let pure_callee_def_id %SelfhostDefId selfhost_def_id_new 505
+    let pure_callee_def_id %SelfhostDefId SelfhostDefId 505
     let pure_call_body_expr %SelfhostHirExpr selfhost_hir_expr_call function_ty span "body_pure_call" pure_callee_def_id function_ty SelfhostEffectKind::Pure selfhost_hir_child_range_empty
     let hir_body_pure_call_unsupported_rejected %Result i32 SelfhostMemoCallBackendPrivateCacheActualTraversalPrivateEffectNoEscapeCoverageErrorKind selfhost_memo_call_backend_private_cache_body_reader_no_escape_coverage_stage0_run_i32_with_body_expr_result 77 pure_call_body_expr
     SelfhostMemoCallBackendPrivateCacheBodyReaderNoEscapeCoverageStage0Summary accepted_no_escape_pair_code hir_body_private_cache_effect_rejected hir_body_fn_value_observation_rejected hir_body_memoized_function_value_observation_rejected hir_body_pure_call_unsupported_rejected
@@ -18334,7 +18316,7 @@ fn selfhost_memo_call_backend_private_cache_producer_owned_unavailable_traversal
 //: - `body_module_fingerprint` と witness payload が整っていても、producer source は unavailable なので `Result::Err` になることを確認します。
 fn selfhost_memo_call_backend_private_cache_producer_owned_unavailable_traversal_bundle_stage0_run_i32_result %impure fn i32 impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheRegionFreshWitnessStatus Result i32 SelfhostMemoCallBackendPrivateCacheRegionProofProducerErrorKind \body_module_fingerprint\witness_body_module_fingerprint\status:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -18406,7 +18388,7 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_operation_stage0_singl
 //: selfhost_memo_call_backend_private_cache_actual_walker_operation_classifier_stage0_run_summary_result: operation table を閉じながら classifier を[実行/じっこう]する
 fn selfhost_memo_call_backend_private_cache_actual_walker_operation_classifier_stage0_run_summary_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheActualWalkerOperationTable Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \body_module_fingerprint\operations:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:
@@ -18508,7 +18490,7 @@ fn selfhost_memo_call_backend_private_cache_operation_classified_no_escape_cover
     match operations_result:
         Result::Ok operations:
             let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-            let def_id %SelfhostDefId selfhost_def_id_new 41
+            let def_id %SelfhostDefId SelfhostDefId 41
             let function_ty %SelfhostTypeId selfhost_type_id_new 11
             match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
                 Result::Ok module:
@@ -18670,7 +18652,7 @@ fn selfhost_memo_call_backend_private_cache_operation_classified_traversal_bundl
     match operations_result:
         Result::Ok operations:
             let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-            let def_id %SelfhostDefId selfhost_def_id_new 41
+            let def_id %SelfhostDefId SelfhostDefId 41
             let function_ty %SelfhostTypeId selfhost_type_id_new 11
             match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
                 Result::Ok module:
@@ -18800,7 +18782,7 @@ fn selfhost_memo_call_backend_private_cache_resource_graph_stage0_closed_place_e
 //: selfhost_memo_call_backend_private_cache_resource_graph_stage0_run_summary_with_input_result: graph input を閉じながら gate summary を[作/つく]る
 fn selfhost_memo_call_backend_private_cache_resource_graph_stage0_run_summary_with_input_result %impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphInput Result SelfhostMemoCallBackendPrivateCacheProofGateSummary SelfhostMemoCallBackendPrivateCacheResourceGraphProducerErrorKind \graph:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 2 3
-    let def_id %SelfhostDefId selfhost_def_id_new 41
+    let def_id %SelfhostDefId SelfhostDefId 41
     let function_ty %SelfhostTypeId selfhost_type_id_new 11
     match selfhost_memo_call_backend_private_cache_proof_gate_stage0_build_memoized_module function_ty span def_id:
         Result::Ok module:

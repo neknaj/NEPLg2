@@ -48,6 +48,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/traits/eq" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/module/memo_trait_public_impl_header" as *
 //:| #import "neplg2/core/check/module/memo_trait_operation_evidence_producer" as *
@@ -62,11 +63,11 @@
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_operation_evidence_producer_record_result_status_eq summary.missing_status_record SelfhostMemoTraitAggregateProofStatus::Missing
 //:             let checks3 checks_push checks2 check selfhost_memo_trait_operation_evidence_producer_record_result_status_eq summary.impure_status_record SelfhostMemoTraitAggregateProofStatus::Impure
 //:             let checks4 checks_push checks3 check selfhost_memo_trait_operation_evidence_producer_record_result_status_eq summary.unknown_drop_status_record SelfhostMemoTraitAggregateProofStatus::Unknown
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_operation_evidence_producer_error_kind_eq unwrap_err summary.target_mismatch_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMismatch
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_operation_evidence_producer_error_kind_eq unwrap_err summary.classifier_shape_mismatch_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMismatch
-//:             let checks7 checks_push checks6 check selfhost_memo_trait_operation_evidence_producer_error_kind_eq unwrap_err summary.trait_operation_mismatch_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationMismatch
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_operation_evidence_producer_error_kind_eq unwrap_err summary.eq_method_not_required_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::MethodBodyEvidenceRequired
-//:             let checks9 checks_push checks8 check selfhost_memo_trait_operation_evidence_producer_error_kind_eq unwrap_err summary.drop_evidence_not_required_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::DropEvidenceRequired
+//:             let checks5 checks_push checks4 check eq unwrap_err summary.target_mismatch_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMismatch
+//:             let checks6 checks_push checks5 check eq unwrap_err summary.classifier_shape_mismatch_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMismatch
+//:             let checks7 checks_push checks6 check eq unwrap_err summary.trait_operation_mismatch_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationMismatch
+//:             let checks8 checks_push checks7 check eq unwrap_err summary.eq_method_not_required_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::MethodBodyEvidenceRequired
+//:             let checks9 checks_push checks8 check eq unwrap_err summary.drop_evidence_not_required_rejected SelfhostMemoTraitOperationEvidenceProducerErrorKind::DropEvidenceRequired
 //:             let checks10 checks_push checks9 check selfhost_memo_trait_operation_evidence_producer_record_result_header_rejected_eq summary.generic_header_rejected SelfhostMemoTraitPublicImplHeaderErrorKind::GenericBinderEvidenceMissing
 //:             let checks11 checks_push checks10 check selfhost_memo_trait_operation_evidence_producer_proof_record_has_missing_eq_and_impure_hash summary.proof_record
 //:             let shown checks_print_report checks11
@@ -77,6 +78,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -103,6 +105,31 @@ pub enum SelfhostMemoTraitOperationMethodBodyEvidence:
     Unknown
     NotRequired
 
+//: 本体の検査結果を比較する。検査対象外の状態と証明の欠落を区別する。
+impl Eq for SelfhostMemoTraitOperationMethodBodyEvidence:
+    fn eq %fn SelfhostMemoTraitOperationMethodBodyEvidence fn SelfhostMemoTraitOperationMethodBodyEvidence bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationMethodBodyEvidence::Pure:
+                match b:
+                    SelfhostMemoTraitOperationMethodBodyEvidence::Pure: true
+                    _: false
+            SelfhostMemoTraitOperationMethodBodyEvidence::Missing:
+                match b:
+                    SelfhostMemoTraitOperationMethodBodyEvidence::Missing: true
+                    _: false
+            SelfhostMemoTraitOperationMethodBodyEvidence::Impure:
+                match b:
+                    SelfhostMemoTraitOperationMethodBodyEvidence::Impure: true
+                    _: false
+            SelfhostMemoTraitOperationMethodBodyEvidence::Unknown:
+                match b:
+                    SelfhostMemoTraitOperationMethodBodyEvidence::Unknown: true
+                    _: false
+            SelfhostMemoTraitOperationMethodBodyEvidence::NotRequired:
+                match b:
+                    SelfhostMemoTraitOperationMethodBodyEvidence::NotRequired: true
+                    _: false
+
 //: SelfhostMemoTraitOperationDropEvidence: Drop なしまたは pure Drop の evidence
 //:
 //: [目的/もくてき]:
@@ -119,6 +146,35 @@ pub enum SelfhostMemoTraitOperationDropEvidence:
     ImpureDrop
     Unknown
     NotRequired
+
+//: Drop の検査結果を比較する。Drop が不要な型と、Drop の検査を行わない操作を区別する。
+impl Eq for SelfhostMemoTraitOperationDropEvidence:
+    fn eq %fn SelfhostMemoTraitOperationDropEvidence fn SelfhostMemoTraitOperationDropEvidence bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationDropEvidence::NoDropRequired:
+                match b:
+                    SelfhostMemoTraitOperationDropEvidence::NoDropRequired: true
+                    _: false
+            SelfhostMemoTraitOperationDropEvidence::PureDrop:
+                match b:
+                    SelfhostMemoTraitOperationDropEvidence::PureDrop: true
+                    _: false
+            SelfhostMemoTraitOperationDropEvidence::Missing:
+                match b:
+                    SelfhostMemoTraitOperationDropEvidence::Missing: true
+                    _: false
+            SelfhostMemoTraitOperationDropEvidence::ImpureDrop:
+                match b:
+                    SelfhostMemoTraitOperationDropEvidence::ImpureDrop: true
+                    _: false
+            SelfhostMemoTraitOperationDropEvidence::Unknown:
+                match b:
+                    SelfhostMemoTraitOperationDropEvidence::Unknown: true
+                    _: false
+            SelfhostMemoTraitOperationDropEvidence::NotRequired:
+                match b:
+                    SelfhostMemoTraitOperationDropEvidence::NotRequired: true
+                    _: false
 
 //: SelfhostMemoTraitOperationEvidenceProducerInput: operation evidence record producer の typed input
 //:
@@ -159,6 +215,59 @@ pub enum SelfhostMemoTraitOperationEvidenceProducerErrorKind:
     UnexpectedMethodBodyEvidence
     DropEvidenceRequired
     UnexpectedDropEvidence
+
+//: 証明結果を構成できなかった理由を比較する。impl ヘッダーを拒否した場合は原因も照合する。
+impl Eq for SelfhostMemoTraitOperationEvidenceProducerErrorKind:
+    fn eq %fn SelfhostMemoTraitOperationEvidenceProducerErrorKind fn SelfhostMemoTraitOperationEvidenceProducerErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::HeaderRejected left:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::HeaderRejected right: selfhost_memo_trait_public_impl_header_error_kind_eq left right
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMissing:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMissing: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapePlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapePlaceholder: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMismatch:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMismatch: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMissing:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMissing: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapePlaceholder:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapePlaceholder: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMismatch:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMismatch: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationMismatch:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationMismatch: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::MethodBodyEvidenceRequired:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::MethodBodyEvidenceRequired: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedMethodBodyEvidence:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedMethodBodyEvidence: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::DropEvidenceRequired:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::DropEvidenceRequired: true
+                    _: false
+            SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedDropEvidence:
+                match b:
+                    SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedDropEvidence: true
+                    _: false
 
 //: SelfhostMemoTraitOperationEvidenceProducerStage0Summary: operation evidence producer の代表 smoke
 //:
@@ -345,7 +454,7 @@ fn selfhost_memo_trait_operation_evidence_producer_trait_shape_match_result %fn 
 //: - trusted trait identity classifier が作った operation と、caller が作ろうとしている operation record の kind が一致する場合だけ受理します。
 fn selfhost_memo_trait_operation_evidence_producer_trait_operation_match_result %fn SelfhostMemoTraitOperationEvidenceProducerInput Result unit SelfhostMemoTraitOperationEvidenceProducerErrorKind \input:
     if:
-        selfhost_memo_trait_operation_evidence_kind_eq input.operation input.trait_operation.operation
+        eq input.operation input.trait_operation.operation
         then:
             Result::Ok unit
         else:
@@ -490,35 +599,6 @@ fn selfhost_memo_trait_operation_evidence_producer_evidence_applicability_result
                 Result::Err method_error:
                     Result::Err method_error
 
-//: selfhost_memo_trait_operation_evidence_producer_status_rank: proof status の強さを[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - rank は status merge のための局所 helper です。public payload は enum のまま保持します。
-fn selfhost_memo_trait_operation_evidence_producer_status_rank %fn SelfhostMemoTraitAggregateProofStatus i32 \status:
-    match status:
-        SelfhostMemoTraitAggregateProofStatus::Proven:
-            0
-        SelfhostMemoTraitAggregateProofStatus::Missing:
-            1
-        SelfhostMemoTraitAggregateProofStatus::Unknown:
-            2
-        SelfhostMemoTraitAggregateProofStatus::Impure:
-            3
-
-//: selfhost_memo_trait_operation_evidence_producer_status_merge: body / drop status を conservative に[合成/ごうせい]する
-//:
-//: [契約/けいやく]:
-//: - `Impure` が最も強く、次に `Unknown`、`Missing`、`Proven` の順に保守的な status を選びます。
-fn selfhost_memo_trait_operation_evidence_producer_status_merge %fn SelfhostMemoTraitAggregateProofStatus fn SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitAggregateProofStatus \body_status\drop_status:
-    if:
-        gt:
-            selfhost_memo_trait_operation_evidence_producer_status_rank body_status
-            selfhost_memo_trait_operation_evidence_producer_status_rank drop_status
-        then:
-            body_status
-        else:
-            drop_status
-
 //: selfhost_memo_trait_operation_evidence_producer_status_result: producer input から operation proof status を[作/つく]る
 //:
 //: [目的/もくてき]:
@@ -536,7 +616,7 @@ pub fn selfhost_memo_trait_operation_evidence_producer_status_result %fn Selfhos
                                         Result::Ok _applicability_ok:
                                             let body_status %SelfhostMemoTraitAggregateProofStatus selfhost_memo_trait_operation_evidence_producer_method_body_status input.method_body
                                             let drop_status %SelfhostMemoTraitAggregateProofStatus selfhost_memo_trait_operation_evidence_producer_drop_status input.drop_evidence
-                                            Result::Ok selfhost_memo_trait_operation_evidence_producer_status_merge body_status drop_status
+                                            Result::Ok merge body_status drop_status
                                         Result::Err applicability_error:
                                             Result::Err applicability_error
                                 Result::Err trait_error:
@@ -561,89 +641,6 @@ pub fn selfhost_memo_trait_operation_evidence_producer_record_result %fn Selfhos
             Result::Ok selfhost_memo_trait_operation_evidence_record_new input.type_id input.operation status
         Result::Err e:
             Result::Err e
-
-//: selfhost_memo_trait_operation_evidence_producer_error_kind_code: producer error を比較用 code へ[写/うつ]す
-fn selfhost_memo_trait_operation_evidence_producer_error_kind_code %fn SelfhostMemoTraitOperationEvidenceProducerErrorKind i32 \kind:
-    match kind:
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::HeaderRejected _header_error:
-            1
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMissing:
-            2
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapePlaceholder:
-            3
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMismatch:
-            4
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMissing:
-            5
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapePlaceholder:
-            6
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMismatch:
-            7
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationMismatch:
-            8
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::MethodBodyEvidenceRequired:
-            9
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedMethodBodyEvidence:
-            10
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::DropEvidenceRequired:
-            11
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedDropEvidence:
-            12
-
-//: selfhost_memo_trait_operation_evidence_producer_error_kind_eq: producer error が同じ分類か[返/かえ]す
-//:
-//: [契約/けいやく]:
-//: - `HeaderRejected` は public impl header error payload まで比較します。その他の variant は code で比較します。
-pub fn selfhost_memo_trait_operation_evidence_producer_error_kind_eq %fn SelfhostMemoTraitOperationEvidenceProducerErrorKind fn SelfhostMemoTraitOperationEvidenceProducerErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::HeaderRejected header_error:
-            match b:
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::HeaderRejected other_header_error:
-                    selfhost_memo_trait_public_impl_header_error_kind_eq header_error other_header_error
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMissing:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapePlaceholder:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMismatch:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMissing:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapePlaceholder:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMismatch:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationMismatch:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::MethodBodyEvidenceRequired:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedMethodBodyEvidence:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::DropEvidenceRequired:
-                    false
-                SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedDropEvidence:
-                    false
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMissing:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapePlaceholder:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TargetTypeShapeMismatch:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMissing:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapePlaceholder:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationClassifierShapeMismatch:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::TraitOperationMismatch:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::MethodBodyEvidenceRequired:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedMethodBodyEvidence:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::DropEvidenceRequired:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
-        SelfhostMemoTraitOperationEvidenceProducerErrorKind::UnexpectedDropEvidence:
-            eq selfhost_memo_trait_operation_evidence_producer_error_kind_code a selfhost_memo_trait_operation_evidence_producer_error_kind_code b
 
 //: selfhost_memo_trait_operation_evidence_producer_record_result_header_rejected_eq: record result が期待した header rejection か[返/かえ]す
 //:
@@ -687,7 +684,7 @@ pub fn selfhost_memo_trait_operation_evidence_producer_record_result_header_reje
 pub fn selfhost_memo_trait_operation_evidence_producer_record_result_status_eq %fn Result SelfhostMemoTraitOperationEvidenceRecord SelfhostMemoTraitOperationEvidenceProducerErrorKind fn SelfhostMemoTraitAggregateProofStatus bool \result\expected:
     match result:
         Result::Ok record:
-            selfhost_memo_trait_operation_evidence_status_eq record.status expected
+            eq record.status expected
         Result::Err _e:
             false
 
@@ -699,8 +696,8 @@ pub fn selfhost_memo_trait_operation_evidence_producer_proof_record_has_missing_
     match result:
         Result::Ok record:
             and:
-                selfhost_memo_trait_operation_evidence_status_eq record.eq_proof SelfhostMemoTraitAggregateProofStatus::Missing
-                selfhost_memo_trait_operation_evidence_status_eq record.hash_proof SelfhostMemoTraitAggregateProofStatus::Impure
+                eq record.eq_proof SelfhostMemoTraitAggregateProofStatus::Missing
+                eq record.hash_proof SelfhostMemoTraitAggregateProofStatus::Impure
         Result::Err _e:
             false
 

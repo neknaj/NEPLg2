@@ -8,6 +8,7 @@
 //: [変換/へんかん]の処理時間は走査する[型/かた]ノード数と[型/かた][引数/ひきすう]の総数の和に、[比較/ひかく]の処理時間は[照合/しょうごう]するノード数に比例する。
 
 #indent 4
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -157,6 +158,48 @@ impl Clone for SelfhostCanonicalTypeKeyProjectError:
 impl Copy for SelfhostCanonicalTypeKeyProjectError:
     fn copy_mark %fn SelfhostCanonicalTypeKeyProjectError SelfhostCanonicalTypeKeyProjectError \self:
         self
+
+//: 正規化した[型/かた]キーへの[変換/へんかん]で発生したエラーを種類ごとに[比較/ひかく]する。[型/かた]の[記録/きろく]が存在しない場合と、未[解決/かいけつ]の推論変数を検出した場合を区別する。
+impl Eq for SelfhostCanonicalTypeKeyProjectErrorKind:
+    fn eq %fn SelfhostCanonicalTypeKeyProjectErrorKind fn SelfhostCanonicalTypeKeyProjectErrorKind bool \left\right:
+        match left:
+            SelfhostCanonicalTypeKeyProjectErrorKind::MissingTypeRecord:
+                match right:
+                    SelfhostCanonicalTypeKeyProjectErrorKind::MissingTypeRecord: true
+                    _: false
+            SelfhostCanonicalTypeKeyProjectErrorKind::InferenceVariableUnresolved:
+                match right:
+                    SelfhostCanonicalTypeKeyProjectErrorKind::InferenceVariableUnresolved: true
+                    _: false
+            SelfhostCanonicalTypeKeyProjectErrorKind::MissingTypeArgument:
+                match right:
+                    SelfhostCanonicalTypeKeyProjectErrorKind::MissingTypeArgument: true
+                    _: false
+            SelfhostCanonicalTypeKeyProjectErrorKind::MissingFunctionArgument:
+                match right:
+                    SelfhostCanonicalTypeKeyProjectErrorKind::MissingFunctionArgument: true
+                    _: false
+            SelfhostCanonicalTypeKeyProjectErrorKind::InvalidAppliedArgumentRange:
+                match right:
+                    SelfhostCanonicalTypeKeyProjectErrorKind::InvalidAppliedArgumentRange: true
+                    _: false
+            SelfhostCanonicalTypeKeyProjectErrorKind::InvalidFunctionArgumentRange:
+                match right:
+                    SelfhostCanonicalTypeKeyProjectErrorKind::InvalidFunctionArgumentRange: true
+                    _: false
+            SelfhostCanonicalTypeKeyProjectErrorKind::OutOfMemory:
+                match right:
+                    SelfhostCanonicalTypeKeyProjectErrorKind::OutOfMemory: true
+                    _: false
+            SelfhostCanonicalTypeKeyProjectErrorKind::InternalInvariant:
+                match right:
+                    SelfhostCanonicalTypeKeyProjectErrorKind::InternalInvariant: true
+                    _: false
+
+//: 同じ種類のエラーでも原因となった[型/かた] ID が異なる場合は区別する。[型/かた] ID は同じアリーナに属することを前提とする。
+impl Eq for SelfhostCanonicalTypeKeyProjectError:
+    fn eq %fn SelfhostCanonicalTypeKeyProjectError fn SelfhostCanonicalTypeKeyProjectError bool \a\b:
+        and eq a.kind b.kind eq a.type_id b.type_id
 
 //: ノード表の[位置/いち]からキーの ID を構成する。[指定/してい]した[位置/いち]の有効性は表からの[取得/しゅとく]時に[検査/けんさ]する。
 pub fn selfhost_canonical_type_key_id_new %fn i32 SelfhostCanonicalTypeKeyId \index:
@@ -730,20 +773,20 @@ fn selfhost_canonical_type_key_nodes_equal %fn &SelfhostCanonicalTypeKeyArena fn
         SelfhostCanonicalTypeKeyNode::Named a_named:
             match b:
                 SelfhostCanonicalTypeKeyNode::Named b_named:
-                    selfhost_named_type_id_eq a_named b_named
+                    eq a_named b_named
                 _:
                     false
         SelfhostCanonicalTypeKeyNode::Parameter a_parameter:
             match b:
                 SelfhostCanonicalTypeKeyNode::Parameter b_parameter:
-                    selfhost_type_parameter_binding_eq a_parameter b_parameter
+                    same_binding a_parameter b_parameter
                 _:
                     false
         SelfhostCanonicalTypeKeyNode::Applied a_applied:
             match b:
                 SelfhostCanonicalTypeKeyNode::Applied b_applied:
                     and:
-                        selfhost_named_type_id_eq a_applied.nominal_id b_applied.nominal_id
+                        eq a_applied.nominal_id b_applied.nominal_id
                         selfhost_canonical_type_key_arg_ranges_equal arena a_applied.args b_applied.args
                 _:
                     false

@@ -20,29 +20,38 @@ for (const needle of [
   "selfhost_module_order_validate_against graph vfs order",
   "selfhost_qualified_enum_import_table_build graph vfs source_path alias_span",
   "selfhost_qualified_enum_import_table_target_node_index &qualified",
-  "string_slice::str_slice source enum_name_span.start enum_name_span.end",
-  "selfhost_exported_enum_origin_context_result graph vfs order target_node visible_name arena constructors",
-  "source_text_new source_file_id source_path source",
+  "SelfhostExportName source enum_name_span.start enum_name_span.end",
+  "selfhost_exported_enum_origin_context_result graph vfs order target_node visible_name arena constructors actual",
+  "SelfhostVirtualFile source_file_id source_path source",
+  "selfhost_checked_exported_enum_member_finish origin &query_file member_span",
   "selfhost_check_enum_member_resolve_result selfhost_exported_enum_origin_context_arena &origin witness.scrutinee_type_id some witness.nominal_id",
   "selfhost_checked_exported_enum_member_context_free",
 ]) {
   if (!implementation.includes(needle)) throw new Error(`exported enum member consumer contract missing: ${needle}`);
 }
-if (!consumer.includes("actual Match scrutinee")) {
+if (/source_text_new|source_text_free|QueryTextAllocationFailed/.test(implementation)) {
+  throw new Error("enum member lookup must use the importing file without building a line index");
+}
+if (!consumer.includes("アリーナ内の `SelfhostTypeId` と公開先の定義を照合")) {
   throw new Error("nonproduction actual Match boundary documentation missing");
 }
 
-const publicSignature = implementation.match(/pub fn selfhost_check_exported_enum_member_context_result[^\n]*/)?.[0].trimEnd();
+const signatures = [...implementation.matchAll(/pub fn selfhost_check_exported_enum_member_context_result[^\n]*/g)].map((m) => m[0].trimEnd());
 const expectedPublicSignature = "pub fn selfhost_check_exported_enum_member_context_result %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn str impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostTypeArena impure fn SelfhostTypeConstructorTable Result SelfhostCheckedExportedEnumMemberContext SelfhostCheckedExportedEnumMemberError \\graph\\vfs\\order\\source_path\\alias_span\\enum_name_span\\member_span\\arena\\constructors:";
-if (publicSignature !== expectedPublicSignature) {
-  throw new Error(`exported enum member public producer signature drifted: ${publicSignature}`);
+const checkedSignature = expectedPublicSignature
+  .replace("impure fn SelfhostTypeConstructorTable Result", "impure fn SelfhostTypeId impure fn SelfhostTypeConstructorTable Result")
+  .replace("\\arena\\constructors:", "\\arena\\actual_type\\constructors:");
+if (signatures.length !== 2 || !signatures.includes(expectedPublicSignature) || !signatures.includes(checkedSignature)) {
+  throw new Error("exported enum resolution must accept either the untyped source or a type from the checked arena");
 }
+const publicSignature = signatures.find((signature) => signature === expectedPublicSignature);
 for (const forbidden of [
   "SelfhostExportedEnumOriginContext",
   "SelfhostPublicExportTable",
   "SelfhostPublicExportEntry",
   "SelfhostQualifiedEnumImportTable",
   "SelfhostSourceText",
+  "SelfhostVirtualFile ",
   "SelfhostNamedTypeId",
   "SelfhostTypeId",
 ]) {

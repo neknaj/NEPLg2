@@ -26,6 +26,7 @@ stdout: mlstr:
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/parser/module_parser" as *
@@ -37,7 +38,7 @@ fn check_binding %fn &SelfhostNameScope fn str fn SelfhostDefKind fn i32 Result 
             match binding.def_id:
                 Option::Some def_id:
                     if:
-                        and selfhost_def_kind_eq binding.kind kind eq selfhost_def_id_index def_id expected_index
+                        and eq binding.kind kind eq def_id SelfhostDefId expected_index
                         then:
                             Result::Ok unit
                         else:
@@ -72,7 +73,7 @@ fn main %impure fn void i32 \void:
                     let checks9 checks_push checks8 check_binding &scope "Item" SelfhostDefKind::Struct 1
                     let checks10 checks_push checks9 check_binding &scope "Choice" SelfhostDefKind::Enum 2
                     let checks11 checks_push checks10 check_binding &scope "Show" SelfhostDefKind::Trait 3
-                    let checks12 checks_push checks11 check selfhost_def_kind_eq SelfhostDefKind::Impl SelfhostDefKind::Impl
+                    let checks12 checks_push checks11 check eq SelfhostDefKind::Impl SelfhostDefKind::Impl
                     selfhost_name_scope_free scope
                     selfhost_module_ast_free ast
                     let shown checks_print_report checks12

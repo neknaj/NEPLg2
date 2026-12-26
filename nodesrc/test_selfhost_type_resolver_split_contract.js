@@ -40,10 +40,9 @@ for (const relPath of TYPE_RESOLVER_SPLIT_FILES) {
 }
 
 const reservedNames = ["void", "fn", "impure", "unit", "bool", "i32", "i64", "u8", "char", "str", "f32", "f64", "never"];
-for (const [relPath, functionName] of [
-    ["stdlib/neplg2/core/resolve/type_resolver/constructor.nepl", "selfhost_type_constructor_name_is_reserved"],
-    ["stdlib/neplg2/core/resolve/type_resolver/typeparam/env.nepl", "selfhost_type_parameter_name_is_reserved"],
-]) {
+{
+    const relPath = "stdlib/neplg2/core/resolve/type_resolver/constructor.nepl";
+    const functionName = "selfhost_type_constructor_name_is_reserved";
     const source = readRepoFile(repoRoot, relPath);
     const escaped = functionName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const body = source.match(new RegExp(`^fn ${escaped}\\b[\\s\\S]*?(?=\\n(?:pub )?fn |\\n(?:pub )?(?:struct|enum|impl) |(?![\\s\\S]))`, "m"))?.[0] ?? "";
@@ -53,5 +52,9 @@ for (const [relPath, functionName] of [
     assert.equal((body.match(/\bor:/g) ?? []).length, reservedNames.length - 1, `${functionName} must compose the pure comparisons with exactly twelve eager or calls`);
     assert.doesNotMatch(body, /\b(?:if:|match\s)/, `${functionName} must not lower its fixed pure set to Resource control branches`);
 }
+
+const env = readRepoFile(repoRoot, "stdlib/neplg2/core/resolve/type_resolver/typeparam/env.nepl");
+assert.match(env, /not keyword::is_identifier name 0 string::len name/, "parameter names follow the same identifier rules as the lexer");
+assert.doesNotMatch(env, /string::eq name "i32"/, "a primitive's spelling remains valid after the type label dot");
 
 console.log("selfhost type resolver split contract passed");

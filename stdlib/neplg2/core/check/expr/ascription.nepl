@@ -287,7 +287,7 @@ fn selfhost_expr_ascription_push_type_item %impure fn Vec SelfhostTypePrefixItem
             Result::Ok next_items
         Result::Err e:
             v::free v::vec_push_error_vec e
-            Result::Err SelfhostExprAscriptionError::TypePrefixBuildFailed selfhost_type_prefix_build_error_new SelfhostTypePrefixBuildErrorKind::OutOfMemory span
+            Result::Err SelfhostExprAscriptionError::TypePrefixBuildFailed SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::OutOfMemory span
 
 //: selfhost_expr_ascription_type_items_loop: token range から type prefix item を[左/ひだり]から[集/あつ]める
 //:
@@ -373,7 +373,7 @@ fn selfhost_expr_ascription_type_prefix_list_from_range %impure fn &Vec Selfhost
                                             Result::Err e:
                                                 Result::Err e
                                     Result::Err _e:
-                                        Result::Err SelfhostExprAscriptionError::TypePrefixBuildFailed selfhost_type_prefix_build_error_new SelfhostTypePrefixBuildErrorKind::OutOfMemory range.span
+                                        Result::Err SelfhostExprAscriptionError::TypePrefixBuildFailed SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::OutOfMemory range.span
 
 //: selfhost_expr_ascription_type_span_from_range: `%T` 部分の source span を[作/つく]る
 //:
@@ -662,7 +662,7 @@ pub fn selfhost_expr_ascription_project_expectation %impure fn &Vec SelfhostToke
     match selfhost_expr_ascription_type_prefix_list_from_range tokens syntax_range:
         Result::Ok type_prefix:
             let reduced_result %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError selfhost_type_prefix_list_reduce_prefix source &type_prefix
-            selfhost_type_prefix_list_free type_prefix
+            free type_prefix
             match reduced_result:
                 Result::Ok reduced:
                     selfhost_expr_ascription_project_reduced tokens syntax_range arena reduced
@@ -773,7 +773,7 @@ pub fn selfhost_expr_ascription_project_head_expectation %impure fn &Vec Selfhos
     match selfhost_expr_ascription_type_prefix_list_from_range tokens syntax_range:
         Result::Ok type_prefix:
             let reduced_result %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError selfhost_type_prefix_list_reduce_prefix source &type_prefix
-            selfhost_type_prefix_list_free type_prefix
+            free type_prefix
             match reduced_result:
                 Result::Ok reduced:
                     selfhost_expr_ascription_project_head_reduced tokens syntax_range arena reduced
@@ -806,7 +806,7 @@ pub fn selfhost_expr_ascription_project_expectation_with_constructors %impure fn
     match selfhost_expr_ascription_type_prefix_list_from_range tokens syntax_range:
         Result::Ok type_prefix:
             let reduced_result %Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError selfhost_type_prefix_list_reduce_prefix_with_constructors source constructors &type_prefix
-            selfhost_type_prefix_list_free type_prefix
+            free type_prefix
             match reduced_result:
                 Result::Ok reduced:
                     let next_index %i32 selfhost_type_prefix_reduce_prefix_result_next_index &reduced

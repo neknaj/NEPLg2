@@ -77,6 +77,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "core/math" as *
@@ -245,7 +246,7 @@ pub fn selfhost_memo_trait_operation_body_check_resolver_error_kind_eq %fn Selfh
                 SelfhostMemoTraitOperationBodyCheckResolverErrorKind::MethodBodyResolverRejected _b_method:
                     false
                 SelfhostMemoTraitOperationBodyCheckResolverErrorKind::DropImplResolverRejected b_drop:
-                    selfhost_memo_trait_operation_drop_impl_resolver_error_kind_eq a_drop b_drop
+                    eq a_drop b_drop
 
 //: selfhost_memo_trait_operation_body_check_resolver_method_check_kind_code: method check kind を比較用 code へ[写/うつ]す
 fn selfhost_memo_trait_operation_body_check_resolver_method_check_kind_code %fn SelfhostMemoTraitOperationMethodBodyCheckKind i32 \kind:

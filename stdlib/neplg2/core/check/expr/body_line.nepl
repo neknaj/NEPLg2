@@ -26,6 +26,7 @@
 #import "core/field" as field
 #import "core/option" as *
 #import "core/result" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/resolve/type_resolver/constructor" as *
@@ -235,7 +236,7 @@ pub fn selfhost_expression_line_check_error_is_call_reduce %fn SelfhostExpressio
 pub fn selfhost_expression_line_check_error_is_call_reduce_kind %fn SelfhostExpressionLineCheckError fn SelfhostCallReduceErrorKind bool \error\expected:
     match error:
         SelfhostExpressionLineCheckError::CallReduceFailed reduce_error:
-            selfhost_call_reduce_error_kind_eq reduce_error.kind expected
+            eq reduce_error.kind expected
         _:
             false
 

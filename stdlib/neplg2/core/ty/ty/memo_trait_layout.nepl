@@ -62,6 +62,7 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
 #import "core/field" as field
 #import "core/math" as *
@@ -302,7 +303,7 @@ fn selfhost_memo_trait_layout_record_target_eq %fn Option SelfhostTypeId fn Opti
         Option::Some left:
             match b:
                 Option::Some right:
-                    selfhost_type_id_eq left right
+                    eq left right
                 Option::None:
                     false
         Option::None:
@@ -323,7 +324,7 @@ fn selfhost_memo_trait_layout_table_find_loop %fn &SelfhostMemoTraitLayoutEviden
             match v::get layouts idx:
                 Option::Some record:
                     if:
-                        and selfhost_named_type_id_eq record.nominal_id nominal_id selfhost_memo_trait_layout_record_target_eq record.target_type target
+                        and eq record.nominal_id nominal_id selfhost_memo_trait_layout_record_target_eq record.target_type target
                         then:
                             some record
                         else:
@@ -419,7 +420,7 @@ fn selfhost_memo_trait_layout_validate_fields_loop %fn &SelfhostMemoTraitLayoutE
             match v::get fields add range.first_field idx:
                 Option::Some record:
                     if:
-                        not selfhost_named_type_id_eq record.owner nominal_id
+                        not eq record.owner nominal_id
                         then:
                             Result::Err SelfhostMemoTraitLayoutEvidenceErrorKind::FieldOwnerMismatch
                         else:

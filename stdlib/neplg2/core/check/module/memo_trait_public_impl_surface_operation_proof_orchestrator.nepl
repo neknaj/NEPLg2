@@ -50,6 +50,7 @@
 //:             1
 //: ```
 
+#import "core/traits/eq" as *
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -218,7 +219,7 @@ pub fn selfhost_memo_trait_public_impl_surface_operation_proof_orchestrator_erro
 fn selfhost_memo_trait_public_impl_surface_operation_proof_status_result_eq %fn Result SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitOperationEvidenceErrorKind fn SelfhostMemoTraitAggregateProofStatus bool \result\expected:
     match result:
         Result::Ok status:
-            selfhost_memo_trait_operation_evidence_status_eq status expected
+            eq status expected
         Result::Err _e:
             false
 
