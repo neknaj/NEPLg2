@@ -11,7 +11,13 @@ const parsed = parseFile(file);
 
 const expectedCheckCounts = [8, 7, 2];
 
-assert.equal(parsed.doctests.length, expectedCheckCounts.length, "string_char doctest count changed");
+const reports = parsed.doctests.filter((test) => !test.tags.includes("compile_fail"));
+const failures = parsed.doctests.filter((test) => test.tags.includes("compile_fail"));
+assert.equal(reports.length, expectedCheckCounts.length, "string_char report count changed");
+assert.equal(failures.length, 1, "string_char must check the ambiguous overload");
+assert.deepEqual(failures[0].tags, ["compile_fail"]);
+assert.deepEqual(failures[0].diag_codes, ["type.overload.ambiguous"]);
+assert.match(failures[0].code, /\btry_append\s+'A'/);
 
 function expectedStdout(count) {
     const statuses = Array.from({ length: count }, () => "ok").join(",");
@@ -19,7 +25,7 @@ function expectedStdout(count) {
     return [`Checked [${statuses}]`, ...rows, ""].join("\n");
 }
 
-parsed.doctests.forEach((doctest, index) => {
+reports.forEach((doctest, index) => {
     const name = `string_char doctest#${index + 1}`;
 
     assert.equal(doctest.ret, null, `${name} must not use ret: as an exit-code substitute`);

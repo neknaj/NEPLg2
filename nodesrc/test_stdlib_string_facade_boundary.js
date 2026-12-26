@@ -61,15 +61,18 @@ for (const moduleName of hiddenRawModules) {
 assert.doesNotMatch(rootCode, /\bfn\s+/, 'alloc/string facade must not own function bodies');
 assert.doesNotMatch(rootCode, /\b(?:struct|enum)\s+/, 'alloc/string facade must not own data definitions');
 
+const mapCode = stripNeplComments(stdlibMapSrc);
 assert.match(
-    stdlibMapSrc,
-    /#import\s+"alloc\/string\/concat"\s+as\s+string_concat/,
-    'self-host stdlib_map must import concat module directly',
+    mapCode,
+    /#import\s+"alloc\/string\/builder"\s+as\s+\*/,
+    'self-host stdlib_map must import the checked builder directly',
 );
+assert.match(mapCode, /\btry_append_slice\b/, 'path segments must be appended from the source range');
+assert.match(mapCode, /\btry_build\b/, 'assembling a path must propagate builder errors');
 assert.doesNotMatch(
-    stdlibMapSrc,
-    /\bstring::concat(?:_result)?\b/,
-    'self-host stdlib_map must not rely on qualified concat through the broad alloc/string facade',
+    mapCode,
+    /#import\s+"alloc\/string(?:\/concat)?"|\b(?:string::)?concat(?:_result)?\b/,
+    'self-host stdlib_map must not concatenate temporary strings through a facade or a direct import',
 );
 
 for (const relPath of [

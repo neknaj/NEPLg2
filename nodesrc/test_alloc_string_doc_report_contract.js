@@ -245,7 +245,7 @@ const contracts = [
     },
     {
         rel: ['stdlib', 'alloc', 'string', 'builder', 'append.nepl'],
-        name: 'sb_append_char_doc',
+        name: 'try_append_char_doc',
         count: 1,
     },
     {
