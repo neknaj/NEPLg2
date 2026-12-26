@@ -1,162 +1,110 @@
-#indent 4
-
 //: # outcome
-//: NEPLg2.0 self-host compiler の diagnostic [付/つ]き Result [基盤/きばん]
+//: [各/かく][処理/しょり][段階/だんかい]の[結果/けっか]と[診断/しんだん][列/れつ]を[保持/ほじ]する。
 //:
-//: [目的/もくてき]:
-//: - parser / resolver / checker のように、[成否/せいひ]と diagnostic [列/れつ]を[同時/どうじ]に[返/かえ]る stage の[共通/きょうつう] return [型/かた]を[定義/ていぎ]します。
-//: - `Result .T .E` と `SelfhostDiagnostics` を[分離/ぶんり]して[保持/ほじ]し、error 以外の warning / info も[失/うしな]わずに[運/はこ]びます。
+//: [目的/もくてき]
+//: - [処理/しょり]の[成否/せいひ]と[発生/はっせい]した[診断/しんだん]を[独立/どくりつ]に[扱/あつか]う。[警告/けいこく]は[成功/せいこう][時/じ]も[保持/ほじ]する。
 //:
-//: [実装/じっそう]:
-//: - `SelfhostOutcome .T .E` は result を owned field として[保持/ほじ]し、diagnostics と[分離/ぶんり]して[運/はこ]びます。
-//: - empty diagnostics を[作/つく]る API は diagnostics buffer の allocation failure を `Result::Err StdErrorKind::OutOfMemory` で[返/かえ]します。
+//: [実装/じっそう]
+//: - `SelfhostOutcome .T .E` が `Result .T .E` と `SelfhostDiagnostics` を[所有/しょゆう]する。
+//: - `empty_diagnostics` は[格納/かくのう][領域/りょういき]を[確保/かくほ]しない。[最初/さいしょ]の[追加/ついか]まで[確保/かくほ]を[遅延/ちえん]する。
 //:
-//: [NEPLg2.1 [移行/いこう][根拠/こんきょ]]:
-//: - Zenn [方針/ほうしん]に[合/あ]わせ、doccomment の型適用は angle bracket ではなく prefix 型式（`Result .T .E` / `SelfhostOutcome .T .E`）で[書/か]きます。
-//: - 実コードの generic postfix は、引数型・戻り値の期待型・明示 local annotation から型引数が[一意/いちい]に[決/き]まる呼び[出/だ]しだけで[省略/しょうりゃく]します。
+//: [注意/ちゅうい]
+//: - `push_diagnostic` が[失敗/しっぱい]すると[診断/しんだん][列/れつ]を[解放/かいほう]し、[結果/けっか]を[呼/よ]び[出/だ]し[側/がわ]に[返/かえ]す。
+//: - [結果/けっか]の[値/あたい]が[領域/りょういき]を[所有/しょゆう]する[場合/ばあい]は、[成功/せいこう][時/じ]も[失敗/しっぱい][時/じ]も[受/う]け[取/と]った[側/がわ]で[解放/かいほう]する。
 //:
-//: [注意/ちゅうい]:
-//: - `selfhost_outcome_result` は outcome を[消費/しょうひ]し、diagnostics buffer を[解放/かいほう]してから result を[返/かえ]します。
-//: - `selfhost_outcome_free` と diagnostics [追加/ついか][失敗/しっぱい][経路/けいろ]は、payload cleanup callback を[受/う]け[取/と]って storage 解放前に[実行/じっこう]します。
-//: - diagnostics を[読/よ]みたい場合は、result を[取/と]り[出/だ]す[前/まえ]に `selfhost_outcome_diagnostics_len` / `selfhost_outcome_has_errors` を[呼/よ]びます。
-//:
-//: [計算量/けいさんりょう]:
-//: - outcome [構築/こうちく]は O(1) です。empty diagnostics を[作/つく]る場合は Vec [確保/かくほ]に[依存/いそん]します。
+//: [計算量/けいさんりょう]
+//: - [構築/こうちく]と[件数/けんすう]の[参照/さんしょう]は O(1)、エラーの[探索/たんさく]は[診断/しんだん][件数/けんすう]を n として O(n) である。
 //:
 //: neplg2:test
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "core/result" as *
 //:| #import "neplg2/core/infra/outcome" as *
 //:| #import "core/math" as *
 //: fn main %impure fn void i32 \void:
-//:     let ok_result %Result SelfhostOutcome i32 str StdErrorKind selfhost_outcome_ok 7
-//:     match ok_result:
-//:         Result::Ok outcome:
-//:             match selfhost_outcome_result outcome:
-//:                 Result::Ok value:
-//:                     if eq value 7 0 1
-//:                 Result::Err _e:
-//:                     1
-//:         Result::Err _e:
+//:     let state %SelfhostOutcome i32 str outcome Result::Ok 7
+//:     let n diagnostic_count &state
+//:     match into_result state:
+//:         Result::Ok value:
+//:             if and eq n 0 eq value 7 0 1
+//:         Result::Err _:
 //:             1
 //: ```
 
+#indent 4
+
 #import "core/field" as field
 #import "core/result" as *
+#import "core/option" as *
 #import "neplg2/core/infra/diag" as *
-#import "core/field" as *
 #import "core/math" as *
 
-//: SelfhostOutcome: Result と diagnostic collection を[一緒/いっしょ]に[運/はこ]ぶ値
+//: [結果/けっか]と[診断/しんだん][列/れつ]を[個別/こべつ]のフィールドに[保持/ほじ]する。
 pub struct SelfhostOutcome<.T, .E>:
     result %Result .T .E
     diagnostics %SelfhostDiagnostics
 
-//: selfhost_outcome_drop_result_payload: result payload cleanup callback を[実行/じっこう]する
-//:
-//: [目的/もくてき]:
-//: - outcome を result として[取/と]り[出/だ]さずに[捨/す]てる[経路/けいろ]で、Ok / Err payload を caller 指定の cleanup に[渡/わた]します。
-//:
-//: [実装/じっそう]:
-//: - owned field の `Result .T .E` を match し、payload binding として[所有権/しょゆうけん]を[受/う]けます。
-//: - Ok payload には `drop_ok`、Err payload には `drop_err` を[呼/よ]びます。callback は payload を[消費/しょうひ]します。
-//:
-//: [注意/ちゅうい]:
-//: - この関数は result を[消費/しょうひ]します。呼び[出/だ]し[側/がわ]は同じ result を[返/かえ]してはいけません。
-pub fn selfhost_outcome_drop_result_payload <.T, .E> %impure fn Result .T .E impure fn impure fn .T unit impure fn impure fn .E unit unit \result\drop_ok\drop_err:
-    match result:
+//: [診断/しんだん]の[追加/ついか][失敗/しっぱい][時/じ]に[原因/げんいん]と[処理/しょり][結果/けっか]を[返/かえ]す。
+pub struct DiagnosticPushError<.T, .E>:
+    kind %StdErrorKind
+    result %Result .T .E
+
+//: [処理/しょり][結果/けっか]に[空/から]の[診断/しんだん][列/れつ]を[付/つ]ける。[領域/りょういき]の[確保/かくほ]は[不要/ふよう]である。
+pub fn outcome <.T, .E> %fn Result .T .E SelfhostOutcome .T .E \result:
+    SelfhostOutcome result empty_diagnostics
+
+//: [従来/じゅうらい]の[診断/しんだん][列/れつ]を[解放/かいほう]し、[新/あたら]しい[診断/しんだん][列/れつ]の[所有権/しょゆうけん]を[受/う]け[取/と]る。
+pub fn with_diagnostics <.T, .E> %impure fn SelfhostOutcome .T .E impure fn SelfhostDiagnostics SelfhostOutcome .T .E \state\diagnostics:
+    free state.diagnostics
+    SelfhostOutcome state.result diagnostics
+
+//: [診断/しんだん]を[追加/ついか]し、[処理/しょり][結果/けっか]を[保持/ほじ]する。
+//: [確保/かくほ][失敗/しっぱい][時/じ]には `DiagnosticPushError.result` に[元/もと]の[値/あたい]を[移動/いどう]する。
+pub fn push_diagnostic <.T, .E> %impure fn SelfhostOutcome .T .E impure fn SelfhostDiagnostic Result SelfhostOutcome .T .E DiagnosticPushError .T .E \state\diag:
+    let result state.result
+    match push_diagnostic state.diagnostics diag:
+        Result::Ok next:
+            Result::Ok SelfhostOutcome result next
+        Result::Err e:
+            Result::Err DiagnosticPushError e result
+
+//: [処理/しょり][結果/けっか]を[消費/しょうひ]せずに[診断/しんだん][件数/けんすう]を[取得/しゅとく]する。
+pub fn diagnostic_count <.T, .E> %fn &SelfhostOutcome .T .E i32 \state:
+    diagnostic_count field::get_ref state "diagnostics"
+
+//: [処理/しょり][結果/けっか]を[消費/しょうひ]せずに[指定/してい]した[位置/いち]の[診断/しんだん]を[取得/しゅとく]する。
+pub fn diagnostic_at <.T, .E> %fn &SelfhostOutcome .T .E fn i32 Option SelfhostDiagnostic \state\index:
+    diagnostic_at (field::get_ref state "diagnostics") index
+
+//: [診断/しんだん][列/れつ]にエラーがあるかを[調/しら]べる。[結果/けっか]が `Err` かどうかは[判定/はんてい]に[含/ふく]めない。
+pub fn has_errors <.T, .E> %fn &SelfhostOutcome .T .E bool \state:
+    has_errors field::get_ref state "diagnostics"
+
+//: [診断/しんだん][列/れつ]を[解放/かいほう]し、[処理/しょり][結果/けっか]の[所有権/しょゆうけん]を[呼/よ]び[出/だ]し[側/がわ]に[移/うつ]す。
+pub fn into_result <.T, .E> %impure fn SelfhostOutcome .T .E Result .T .E \state:
+    free state.diagnostics
+    state.result
+
+//: [診断/しんだん]の[追加/ついか]に[失敗/しっぱい]した[場合/ばあい]も[元/もと]の[処理/しょり][結果/けっか]を[取得/しゅとく]できる。
+pub fn into_result <.T, .E> %fn DiagnosticPushError .T .E Result .T .E \failure:
+    failure.result
+
+//: [診断/しんだん][列/れつ]を[解放/かいほう]し、[結果/けっか]の[種別/しゅべつ]に[対応/たいおう]する[解放/かいほう][関数/かんすう]を 1 [回/かい]だけ[呼/よ]ぶ。
+pub fn free <.T, .E> %impure fn SelfhostOutcome .T .E impure fn impure fn .T unit impure fn impure fn .E unit unit \state\drop_ok\drop_err:
+    match into_result state:
         Result::Ok value:
             drop_ok value
-        Result::Err err_value:
-            drop_err err_value
-
-//: selfhost_outcome_ignore_i32: i32 payload を no-op で[消費/しょうひ]する cleanup callback
-pub fn selfhost_outcome_ignore_i32 %impure fn i32 unit \value:
-    unit
-
-//: selfhost_outcome_ignore_str: str payload を no-op で[消費/しょうひ]する cleanup callback
-pub fn selfhost_outcome_ignore_str %impure fn str unit \value:
-    unit
-
-//: selfhost_outcome_new: result と diagnostics から outcome を[作/つく]る
-pub fn selfhost_outcome_new <.T, .E> %fn Result .T .E fn SelfhostDiagnostics Result SelfhostOutcome .T .E StdErrorKind \result\diagnostics:
-    let outcome %SelfhostOutcome .T .E SelfhostOutcome result diagnostics
-    Result::Ok outcome
-
-//: selfhost_outcome_from_result: Result に empty diagnostics を[付/つ]けて outcome へ[昇格/しょうかく]する
-pub fn selfhost_outcome_from_result <.T, .E> %fn Result .T .E Result SelfhostOutcome .T .E StdErrorKind \result:
-    match selfhost_diagnostics_new:
-        Result::Ok diagnostics:
-            selfhost_outcome_new result diagnostics
         Result::Err e:
-            Result::Err e
+            drop_err e
 
-//: selfhost_outcome_ok: success result と empty diagnostics を[持/も]つ outcome を[作/つく]る
-pub fn selfhost_outcome_ok <.T, .E> %fn .T Result SelfhostOutcome .T .E StdErrorKind \value:
-    let result %Result .T .E Result::Ok value
-    selfhost_outcome_from_result result
-
-//: selfhost_outcome_err: error result と empty diagnostics を[持/も]つ outcome を[作/つく]る
-pub fn selfhost_outcome_err <.T, .E> %fn .E Result SelfhostOutcome .T .E StdErrorKind \err_value:
-    let result %Result .T .E Result::Err err_value
-    selfhost_outcome_from_result result
-
-//: selfhost_outcome_with_diagnostics: diagnostics を[差/さ]し[替/か]えた outcome を[作/つく]る
-//:
-//: [注意/ちゅうい]:
-//: - 古い diagnostics buffer はこの関数が[解放/かいほう]します。
-pub fn selfhost_outcome_with_diagnostics <.T, .E> %impure fn SelfhostOutcome .T .E impure fn SelfhostDiagnostics SelfhostOutcome .T .E \outcome\diagnostics:
-    let result %Result .T .E field::get outcome "result"
-    let old_diagnostics %SelfhostDiagnostics field::get outcome "diagnostics"
-    selfhost_diagnostics_free old_diagnostics
-    SelfhostOutcome result diagnostics
-
-//: selfhost_outcome_push_diagnostic: outcome の diagnostics に 1 [件/けん][追加/ついか]する
-pub fn selfhost_outcome_push_diagnostic <.T, .E> %impure fn SelfhostOutcome .T .E impure fn SelfhostDiagnostic impure fn impure fn .T unit impure fn impure fn .E unit Result SelfhostOutcome .T .E StdErrorKind \outcome\diag\drop_ok\drop_err:
-    let result %Result .T .E field::get outcome "result"
-    let diagnostics %SelfhostDiagnostics field::get outcome "diagnostics"
-    match selfhost_diagnostics_push diagnostics diag:
-        Result::Ok next_diagnostics:
-            let next_outcome %SelfhostOutcome .T .E SelfhostOutcome result next_diagnostics
-            Result::Ok next_outcome
-        Result::Err e:
-            selfhost_outcome_drop_result_payload result drop_ok drop_err
-            Result::Err e
-
-//: selfhost_outcome_diagnostics_len: outcome が[保持/ほじ]する diagnostic [件数/けんすう]を[返/かえ]す
-pub fn selfhost_outcome_diagnostics_len <.T, .E> %fn &SelfhostOutcome .T .E i32 \outcome:
-    let diagnostics %&SelfhostDiagnostics field::get_ref outcome "diagnostics"
-    selfhost_diagnostics_len diagnostics
-
-//: selfhost_outcome_has_errors: outcome の diagnostics に error が[含/ふく]まれるか[返/かえ]す
-pub fn selfhost_outcome_has_errors <.T, .E> %fn &SelfhostOutcome .T .E bool \outcome:
-    let diagnostics %&SelfhostDiagnostics field::get_ref outcome "diagnostics"
-    selfhost_diagnostics_has_errors diagnostics
-
-//: selfhost_outcome_result: diagnostics を[解放/かいほう]し、Result を[取/と]り[出/だ]す
-pub fn selfhost_outcome_result <.T, .E> %impure fn SelfhostOutcome .T .E Result .T .E \outcome:
-    let result %Result .T .E field::get outcome "result"
-    let diagnostics %SelfhostDiagnostics field::get outcome "diagnostics"
-    selfhost_diagnostics_free diagnostics
-    result
-
-//: selfhost_outcome_free: result payload と diagnostics を[解放/かいほう]する
-pub fn selfhost_outcome_free <.T, .E> %impure fn SelfhostOutcome .T .E impure fn impure fn .T unit impure fn impure fn .E unit unit \outcome\drop_ok\drop_err:
-    let result %Result .T .E selfhost_outcome_result outcome
-    selfhost_outcome_drop_result_payload result drop_ok drop_err
-
-//: selfhost_outcome_stage0: outcome [基盤/きばん]の smoke API
+//: [空/から]の[診断/しんだん][列/れつ]と[成功/せいこう]した[結果/けっか]を[独立/どくりつ]に[確認/かくにん]する。
 pub fn selfhost_outcome_stage0 %impure fn void i32 \void:
-    let ok_result %Result SelfhostOutcome i32 str StdErrorKind selfhost_outcome_ok 1
-    match ok_result:
-        Result::Ok outcome:
-            let n %i32 selfhost_outcome_diagnostics_len &outcome
-            match selfhost_outcome_result outcome:
-                Result::Ok value:
-                    if and eq n 0 eq value 1 0 1
-                Result::Err _e:
-                    1
-        Result::Err _e:
+    let state %SelfhostOutcome i32 str outcome Result::Ok 1
+    let n diagnostic_count &state
+    match into_result state:
+        Result::Ok value:
+            if and eq n 0 eq value 1 0 1
+        Result::Err _:
             1

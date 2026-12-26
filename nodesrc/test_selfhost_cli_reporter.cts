@@ -54,13 +54,13 @@ fn main %impure fn i32 str \n:
         then:
             &diag |> render_${format} |> content
         else:
-            let mut state selfhost_diagnostics_new
+            let mut state %Result SelfhostDiagnostics StdErrorKind Result::Ok empty_diagnostics
             let mut i 0
             while lt i n:
                 do:
                     set state match state:
                         Result::Ok items:
-                            selfhost_diagnostics_push items diag
+                            push_diagnostic items diag
                         Result::Err e:
                             Result::Err e
                     set i add i 1
@@ -69,7 +69,7 @@ fn main %impure fn i32 str \n:
                     std_error_kind_str e
                 Result::Ok items:
                     let output render_${format} &items
-                    selfhost_diagnostics_free items
+                    free items
                     content output
 `, allocatorFiles());
         assert.equal(WebAssembly.Module.imports(module).every(imp => imp.module === "probe"), true);

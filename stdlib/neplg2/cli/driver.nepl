@@ -60,7 +60,7 @@
 //:                                 Result::Ok result:
 //:                                     let exit_code %i32 selfhost_cli_driver_result_exit_code &result
 //:                                     let diagnostics %&SelfhostDiagnostics selfhost_cli_driver_result_diagnostics &result
-//:                                     let diag_len %i32 selfhost_diagnostics_len diagnostics
+//:                                     let diag_len %i32 diagnostic_count diagnostics
 //:                                     selfhost_cli_driver_result_free result
 //:                                     selfhost_vfs_free vfs1
 //:                                     v::free args;
@@ -102,7 +102,7 @@ pub fn selfhost_cli_driver_result_diagnostics %fn &SelfhostCliDriverResult &Self
 
 //: selfhost_cli_driver_result_free: driver result が所有する diagnostics buffer を[解放/かいほう]する
 pub fn selfhost_cli_driver_result_free %impure fn SelfhostCliDriverResult unit \result:
-    selfhost_diagnostics_free field::get result "diagnostics"
+    free field::get result "diagnostics"
 
 //: selfhost_cli_driver_missing_input_diag: 入力 path 不足の diagnostic を[作/つく]る
 //:
@@ -128,19 +128,11 @@ pub fn selfhost_cli_driver_request_from_options %fn SelfhostCliOptions Result Se
 
 //: selfhost_cli_driver_error_result: diagnostic 1 件から失敗 result を[作/つく]る
 pub fn selfhost_cli_driver_error_result %impure fn SelfhostDiagnostic Result SelfhostCliDriverResult StdErrorKind \diag:
-    match selfhost_diagnostics_one diag:
+    match push_diagnostic empty_diagnostics diag:
         Result::Err e:
             Result::Err e
         Result::Ok diagnostics:
             Result::Ok selfhost_cli_driver_result_new 1 diagnostics
-
-//: selfhost_cli_driver_success_result: 成功 result を[作/つく]る
-pub fn selfhost_cli_driver_success_result %impure fn void Result SelfhostCliDriverResult StdErrorKind \void:
-    match selfhost_diagnostics_new:
-        Result::Err e:
-            Result::Err e
-        Result::Ok diagnostics:
-            Result::Ok selfhost_cli_driver_result_new 0 diagnostics
 
 //: selfhost_cli_driver_compile_vfs: VFS と parsed options から compile driver を[実行/じっこう]する
 //:
@@ -160,7 +152,7 @@ pub fn selfhost_cli_driver_compile_vfs %impure fn &SelfhostVirtualFileSystem imp
                     selfhost_cli_driver_error_result diag
                 Result::Ok loaded:
                     selfhost_pipeline_loaded_root_free loaded
-                    selfhost_cli_driver_success_result
+                    Result::Ok selfhost_cli_driver_result_new 0 empty_diagnostics
 
 //: [処理/しょり][結果/けっか]の[診断/しんだん][列/れつ]を[標準/ひょうじゅん]エラー[出力/しゅつりょく]に[書/か]き[込/こ]む。
 pub fn write_human_stderr %impure fn &SelfhostCliDriverResult Result unit StdErrorKind \result:

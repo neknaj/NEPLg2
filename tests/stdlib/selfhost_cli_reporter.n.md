@@ -85,12 +85,12 @@ fn main %impure fn void i32 \void:
     let label %SelfhostDiagnosticLabel selfhost_diag_label_new span "token"
     let diag0 %SelfhostDiagnostic selfhost_diag_warning SelfhostDiagnosticCode::Cli SelfhostCliDiagnosticCode::MissingInput "first"
     let diag1 %SelfhostDiagnostic selfhost_diag_with_note selfhost_diag_with_primary_label selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "second" label "fix it"
-    let diagnostics0 %SelfhostDiagnostics unwrap_ok selfhost_diagnostics_new
-    let diagnostics1 %SelfhostDiagnostics unwrap_ok selfhost_diagnostics_push diagnostics0 diag0
-    let diagnostics2 %SelfhostDiagnostics unwrap_ok selfhost_diagnostics_push diagnostics1 diag1
+    let diagnostics0 %SelfhostDiagnostics empty_diagnostics
+    let diagnostics1 %SelfhostDiagnostics unwrap_ok push_diagnostic diagnostics0 diag0
+    let diagnostics2 %SelfhostDiagnostics unwrap_ok push_diagnostic diagnostics1 diag1
     let human &diagnostics2 |> render_human |> unwrap_ok
     let json render_json &diagnostics2 |> unwrap_ok
-    selfhost_diagnostics_free diagnostics2
+    free diagnostics2
     let checks:
         checks_new
         |> checks_push assert_str_eq "human diagnostics" "warning[cli.input.missing]: first\nerror[parser.token.index_unavailable]: second\n  --> file 1:10..15\n  = label: token\n  = note: fix it\n" human

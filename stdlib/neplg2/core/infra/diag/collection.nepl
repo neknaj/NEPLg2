@@ -4,87 +4,41 @@
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field
-#import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "./value" as *
 
-//: SelfhostDiagnostics: diagnostic [列/れつ]の owning collection
+//: [診断/しんだん]の[格納/かくのう][領域/りょういき]を[所有/しょゆう]する。
 pub struct SelfhostDiagnostics:
     items %Vec SelfhostDiagnostic
 
-//: selfhost_diagnostics_new: [空/から]の diagnostic collection を[作/つく]る
-pub fn selfhost_diagnostics_new %fn void Result SelfhostDiagnostics StdErrorKind \void:
-    let items_result %Result Vec SelfhostDiagnostic StdErrorKind v::new
-    match items_result:
-        Result::Ok items:
-            Result::Ok SelfhostDiagnostics items
-        Result::Err _e:
-            Result::Err StdErrorKind::OutOfMemory
+//: [空/から]の[診断/しんだん][列/れつ]を O(1) で[作成/さくせい]する。[領域/りょういき]は[最初/さいしょ]の[追加/ついか]で[確保/かくほ]する。
+pub fn empty_diagnostics %fn void SelfhostDiagnostics \void:
+    SelfhostDiagnostics v::vec_empty
 
-//: selfhost_diagnostics_one: diagnostic 1 [件/けん]から collection を[作/つく]る
-//:
-//: [契約/けいやく]:
-//: - collection の内部 buffer を[確保/かくほ]し、続けて diagnostic を[追加/ついか]します。
-//: - buffer allocation と `Vec` owner の[更新/こうしん]を行うため、関数全体は impure です。
-pub fn selfhost_diagnostics_one %impure fn SelfhostDiagnostic Result SelfhostDiagnostics StdErrorKind \diag:
-    match selfhost_diagnostics_new:
-        Result::Ok ds:
-            selfhost_diagnostics_push ds diag
-        Result::Err e:
-            Result::Err e
-
-//: selfhost_diagnostics_push: diagnostic を 1 [件/けん][追加/ついか]する
-//:
-//: [契約/けいやく]:
-//: - `diagnostics` が[所有/しょゆう]する `Vec` に diagnostic を[追加/ついか]し、新しい owner を[返/かえ]します。
-//: - `Vec::push` の allocation と owner [移動/いどう]を含むため、この関数は impure です。
-//: - [失敗/しっぱい]した場合は `VecPushError` に[戻/もど]された buffer を[解放/かいほう]し、`OutOfMemory` に[正規化/せいきか]します。
-pub fn selfhost_diagnostics_push %impure fn SelfhostDiagnostics impure fn SelfhostDiagnostic Result SelfhostDiagnostics StdErrorKind \diagnostics\diag:
-    match v::push field::get diagnostics "items" diag:
+//: [診断/しんだん]を 1 [件/けん][追加/ついか]する。[償却/しょうきゃく][時間/じかん]は O(1) である。
+//: [失敗/しっぱい]した[場合/ばあい]は[元/もと]の[格納/かくのう][領域/りょういき]を[解放/かいほう]し、`Vec` が[返/かえ]した[原因/げんいん]を[保持/ほじ]する。
+pub fn push_diagnostic %impure fn SelfhostDiagnostics impure fn SelfhostDiagnostic Result SelfhostDiagnostics StdErrorKind \diagnostics\diag:
+    match v::push diagnostics.items diag:
         Result::Ok items:
             Result::Ok SelfhostDiagnostics items
         Result::Err e:
+            let kind v::vec_push_error_kind &e
             v::free v::vec_push_error_vec e
-            Result::Err StdErrorKind::OutOfMemory
+            Result::Err kind
 
-//: selfhost_diagnostics_len: diagnostic [件数/けんすう]を[返/かえ]す
-pub fn selfhost_diagnostics_len %fn &SelfhostDiagnostics i32 \diagnostics:
-    let items %&Vec SelfhostDiagnostic field::get_ref diagnostics "items"
-    v::len items
+//: [診断/しんだん][列/れつ]を[借用/しゃくよう]し、[全件数/ぜんけんすう]を O(1) で[返/かえ]す。
+pub fn diagnostic_count %fn &SelfhostDiagnostics i32 \diagnostics:
+    v::len field::get_ref diagnostics "items"
 
-//: selfhost_diagnostics_get: index の diagnostic を[返/かえ]す
-pub fn selfhost_diagnostics_get %fn &SelfhostDiagnostics fn i32 Option SelfhostDiagnostic \diagnostics\idx:
-    let items %&Vec SelfhostDiagnostic field::get_ref diagnostics "items"
-    v::get items idx
+//: [先頭/せんとう]を 0 として[指定/してい]した[位置/いち]の[診断/しんだん]を O(1) で[返/かえ]す。[範囲外/はんいがい]では `None` を[返/かえ]す。
+pub fn diagnostic_at %fn &SelfhostDiagnostics fn i32 Option SelfhostDiagnostic \diagnostics\index:
+    v::get (field::get_ref diagnostics "items") index
 
-//: selfhost_diagnostics_has_errors_loop: error diagnostic を[探/さが]す
-pub fn selfhost_diagnostics_has_errors_loop %fn &SelfhostDiagnostics fn i32 fn i32 bool \diagnostics\n\idx:
-    if:
-        ge idx n
-        then:
-            false
-        else:
-            match selfhost_diagnostics_get diagnostics idx:
-                Option::Some diag:
-                    if:
-                        selfhost_diag_is_error diag
-                        then:
-                            true
-                        else:
-                            selfhost_diagnostics_has_errors_loop diagnostics n add idx 1
-                Option::None:
-                    false
+//: [最初/さいしょ]のエラーで[探索/たんさく]を[終了/しゅうりょう]する。[診断/しんだん]の[件数/けんすう]を n とすると[最悪/さいあく][時間/じかん]は O(n) である。
+pub fn has_errors %fn &SelfhostDiagnostics bool \diagnostics:
+    v::any (field::get_ref diagnostics "items") @selfhost_diag_is_error
 
-//: selfhost_diagnostics_has_errors: error severity を[含/ふく]むか[返/かえ]す
-pub fn selfhost_diagnostics_has_errors %fn &SelfhostDiagnostics bool \diagnostics:
-    let n %i32 selfhost_diagnostics_len diagnostics
-    selfhost_diagnostics_has_errors_loop diagnostics n 0
-
-//: selfhost_diagnostics_free: diagnostic collection の[内部/ないぶ] buffer を[解放/かいほう]する
-//:
-//: [契約/けいやく]:
-//: - collection の `Vec` owner を[消費/しょうひ]し、内部 buffer を[解放/かいほう]します。
-//: - heap state を[更新/こうしん]するため、この関数は impure です。
-pub fn selfhost_diagnostics_free %impure fn SelfhostDiagnostics unit \diagnostics:
-    v::free field::get diagnostics "items"
+//: [診断/しんだん][列/れつ]の[所有権/しょゆうけん]を[受/う]け[取/と]り、[格納/かくのう][領域/りょういき]を[解放/かいほう]する。
+pub fn free %impure fn SelfhostDiagnostics unit \diagnostics:
+    v::free diagnostics.items

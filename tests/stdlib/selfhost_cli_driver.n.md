@@ -43,7 +43,7 @@ fn main %impure fn void i32 \void:
                 Result::Ok result:
                     let exit_code %i32 selfhost_cli_driver_result_exit_code &result
                     let diagnostics %&SelfhostDiagnostics selfhost_cli_driver_result_diagnostics &result
-                    let diag_len %i32 selfhost_diagnostics_len diagnostics
+                    let diag_len %i32 diagnostic_count diagnostics
                     selfhost_cli_driver_result_free result
                     selfhost_vfs_free vfs1
                     v::free args;

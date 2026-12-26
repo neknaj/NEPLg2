@@ -15,7 +15,13 @@
 
 Stage 0 では各 pipeline stage の所有境界だけを固定し、各ファイルに実行可能な最小 doctest を置きます。実処理の移植は `selfhost/s0-infra-span-diag` 以降の issue で、依存順を崩さず追加します。
 
-S1 の最初の基盤として、`core/infra/span.nepl` は byte offset ベースの `SelfhostSourceSpan` を持ち、`core/infra/text.nepl` は `SelfhostSourceText`、line start table、byte offset から line / column への変換を提供します。`core/infra/diag.nepl` と `core/infra/outcome.nepl` は、parser / resolver / checker / backend が共有する diagnostic value と diagnostic-carrying Result を提供します。diagnostic code は内部では `SelfhostDiagnosticCode` 階層 enum として保持し、human / JSON 用の stable string は reporter 境界の `selfhost_diag_code_name` でだけ生成します。
+`core/infra/span.nepl` の `SelfhostSourceSpan` は UTF-8 のバイト位置でソース範囲を表す。`core/infra/text.nepl` は行頭位置の表を保持し、バイト位置を行番号と列番号に変換する。
+
+`core/infra/diag.nepl` で定義する診断を、構文解析、名前解決、型検査、コード生成の各段階で共有する。診断コードを列挙型 `SelfhostDiagnosticCode` で保持し、表示と JSON 出力の際に `selfhost_diag_code_name` で文字列に変換する。
+
+`core/infra/outcome.nepl` の `outcome` は `Result .T .E` と空の診断列をまとめる。診断列のバッファは最初の追加時に確保する。`push_diagnostic`、`diagnostic_count`、`diagnostic_at`、`has_errors` は診断列と `SelfhostOutcome .T .E` の両方で使用できる。`has_errors` は診断の重大度を検査するため、処理結果が `Err` でも診断が警告のみの場合は `false` を返す。
+
+診断追加時のメモリ確保に失敗した場合、`push_diagnostic` は古い診断列を解放する。`SelfhostOutcome` を渡した場合は、エラーの原因と元の処理結果を `DiagnosticPushError .T .E` に格納して返す。呼び出し側は追加の成否にかかわらず `into_result` で処理結果を取得できる。結果の値が領域を所有する場合は取得後に解放する。
 
 `core/syntax/lexer.nepl` は UTF-8 ソース上のバイト範囲を各トークンに保存する。識別子と予約語は元の文字列上で比較する。`0b`、`0o`、`0x` などの接頭辞を持つ整数リテラルでは、直後の ASCII 英数字と `_` を一つのトークンに含める。`0b102` には型検査で不正な桁を報告する。
 
@@ -56,6 +62,7 @@ node --test nodesrc/test_selfhost_lexer_scans.cts nodesrc/test_selfhost_literal_
 node nodesrc/tests.js -i tests/stdlib/neplg2_call_reduce.n.md --assert-io --no-tree -o tmp/neplg2-call-reduce.json -j 1
 node nodesrc/tests.js -i stdlib/neplg2 -i tests/stdlib/neplg2_lexer.n.md --no-tree -o tmp/neplg2-lexer-foundation-focused.json -j 1
 node nodesrc/tests.js -i stdlib/neplg2 -i tests/stdlib/neplg2_text.n.md --no-tree -o tmp/neplg2-source-text-focused.json -j 1
+node --test nodesrc/test_selfhost_outcome.cts
 node nodesrc/tests.js -i stdlib/neplg2 -i tests/stdlib/neplg2_diag_outcome.n.md --no-tree -o tmp/neplg2-diag-outcome-focused.json -j 1
 node nodesrc/tests.js -i tests/stdlib/neplg2_module_graph.n.md --no-tree -o tmp/neplg2-module-graph-focused.json -j 1
 node nodesrc/tests.js -i tests/stdlib/neplg2_stdlib_map.n.md --no-tree -o tmp/neplg2-stdlib-map-focused.json -j 1

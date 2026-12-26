@@ -10,10 +10,10 @@
 //: selfhost_diag_stage0: diagnostic [基盤/きばん]の smoke API
 pub fn selfhost_diag_stage0 %impure fn void i32 \void:
     let diag %SelfhostDiagnostic selfhost_diag_warning SelfhostDiagnosticCode::Cli SelfhostCliDiagnosticCode::MissingInput "warning"
-    match selfhost_diagnostics_one diag:
+    match push_diagnostic empty_diagnostics diag:
         Result::Ok ds:
-            let has_errors %bool selfhost_diagnostics_has_errors &ds
-            selfhost_diagnostics_free ds
-            if has_errors 1 0
+            let failed has_errors &ds
+            free ds
+            if failed 1 0
         Result::Err _e:
             1

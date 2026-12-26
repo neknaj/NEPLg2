@@ -50,19 +50,19 @@ fn main %impure fn void i32 \void:
         Option::None:
             set checks checks_push checks Result::Err "expected note"
 
-    match selfhost_diagnostics_one diag2:
+    match push_diagnostic empty_diagnostics diag2:
         Result::Ok ds0:
             let warn %SelfhostDiagnostic selfhost_diag_warning SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::RawBlockExpectedIndent "recovered"
-            match selfhost_diagnostics_push ds0 warn:
+            match push_diagnostic ds0 warn:
                 Result::Ok ds1:
-                    set checks checks_push checks check_eq_i32 2 selfhost_diagnostics_len &ds1
-                    set checks checks_push checks check selfhost_diagnostics_has_errors &ds1
-                    match selfhost_diagnostics_get &ds1 1:
+                    set checks checks_push checks check_eq_i32 2 diagnostic_count &ds1
+                    set checks checks_push checks check has_errors &ds1
+                    match diagnostic_at &ds1 1:
                         Option::Some got:
                             set checks checks_push checks check_str_eq "warning" selfhost_diag_severity_name field::get got "severity"
                         Option::None:
                             set checks checks_push checks Result::Err "expected second diagnostic"
-                    selfhost_diagnostics_free ds1
+                    free ds1
                 Result::Err _e:
                     set checks checks_push checks Result::Err "diagnostics push failed"
         Result::Err _e:
@@ -101,44 +101,36 @@ stdout: mlstr:
 fn main %impure fn void i32 \void:
     let mut checks checks_new
 
-    let ok_result %Result SelfhostOutcome i32 str StdErrorKind selfhost_outcome_ok 42
-    match ok_result:
-        Result::Ok ok0:
-            set checks checks_push checks check_eq_i32 0 selfhost_outcome_diagnostics_len &ok0
-            set checks checks_push checks check not selfhost_outcome_has_errors &ok0
-            let warn %SelfhostDiagnostic selfhost_diag_warning SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::RawBlockExpectedIndent "recovered"
-            match selfhost_outcome_push_diagnostic ok0 warn @selfhost_outcome_ignore_i32 @selfhost_outcome_ignore_str:
-                Result::Ok ok1:
-                    set checks checks_push checks check_eq_i32 1 selfhost_outcome_diagnostics_len &ok1
-                    set checks checks_push checks check not selfhost_outcome_has_errors &ok1
-                    match selfhost_outcome_result ok1:
-                        Result::Ok value:
-                            set checks checks_push checks check_eq_i32 42 value
-                        Result::Err _e:
-                            set checks checks_push checks Result::Err "expected ok result"
-                Result::Err _e:
-                    set checks checks_push checks Result::Err "push warning failed"
-        Result::Err _e:
-            set checks checks_push checks Result::Err "outcome ok failed"
-
-    let err_result %Result SelfhostOutcome i32 str StdErrorKind selfhost_outcome_err "bad"
-    match err_result:
-        Result::Ok err0:
-            let diag %SelfhostDiagnostic selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "type mismatch"
-            match selfhost_outcome_push_diagnostic err0 diag @selfhost_outcome_ignore_i32 @selfhost_outcome_ignore_str:
-                Result::Ok err1:
-                    set checks checks_push checks check_eq_i32 1 selfhost_outcome_diagnostics_len &err1
-                    set checks checks_push checks check selfhost_outcome_has_errors &err1
-                    match selfhost_outcome_result err1:
-                        Result::Ok _value:
-                            set checks checks_push checks Result::Err "expected err result"
-                        Result::Err msg:
-                            set checks checks_push checks check_str_eq "bad" msg
-                Result::Err _e:
-                    set checks checks_push checks Result::Err "push error diagnostic failed"
-        Result::Err _e:
-            set checks checks_push checks Result::Err "outcome err failed"
-
+    let ok0 %SelfhostOutcome i32 str outcome Result::Ok 42
+    set checks checks_push checks check_eq_i32 0 diagnostic_count &ok0
+    set checks checks_push checks check not has_errors &ok0
+    let warn selfhost_diag_warning SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::RawBlockExpectedIndent "recovered"
+    match ok0 |> push_diagnostic warn:
+        Result::Ok ok1:
+            set checks checks_push checks check_eq_i32 1 diagnostic_count &ok1
+            set checks checks_push checks check not has_errors &ok1
+            match into_result ok1:
+                Result::Ok value:
+                    set checks checks_push checks check_eq_i32 42 value
+                Result::Err _:
+                    set checks checks_push checks Result::Err "expected ok result"
+        Result::Err failure:
+            let _ into_result failure
+            set checks checks_push checks Result::Err "push warning failed"
+    let err0 %SelfhostOutcome i32 str outcome Result::Err "bad"
+    let diag selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "type mismatch"
+    match push_diagnostic err0 diag:
+        Result::Ok err1:
+            set checks checks_push checks check_eq_i32 1 diagnostic_count &err1
+            set checks checks_push checks check has_errors &err1
+            match into_result err1:
+                Result::Ok _:
+                    set checks checks_push checks Result::Err "expected err result"
+                Result::Err msg:
+                    set checks checks_push checks check_str_eq "bad" msg
+        Result::Err failure:
+            let _ into_result failure
+            set checks checks_push checks Result::Err "push error diagnostic failed"
     let shown checks_print_report checks
     checks_exit_code shown
 ```
@@ -160,18 +152,13 @@ stdout: "okerr"
 fn print_payload %impure fn str unit \value:
     print value
 
+fn unexpected %impure fn i32 unit \_:
+    print "unexpected branch"
+
 fn main %impure fn void i32 \void:
-    let ok_result %Result SelfhostOutcome str i32 StdErrorKind selfhost_outcome_ok "ok"
-    match ok_result:
-        Result::Ok ok_outcome:
-            selfhost_outcome_free ok_outcome @print_payload @selfhost_outcome_ignore_i32
-            let err_result %Result SelfhostOutcome i32 str StdErrorKind selfhost_outcome_err "err"
-            match err_result:
-                Result::Ok err_outcome:
-                    selfhost_outcome_free err_outcome @selfhost_outcome_ignore_i32 @print_payload
-                    0
-                Result::Err _e:
-                    1
-        Result::Err _e:
-            1
+    let ok_state %SelfhostOutcome str i32 outcome Result::Ok "ok"
+    ok_state |> free @print_payload @unexpected
+    let err_state %SelfhostOutcome i32 str outcome Result::Err "err"
+    free err_state @unexpected @print_payload
+    0
 ```

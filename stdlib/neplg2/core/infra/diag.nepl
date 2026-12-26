@@ -1,24 +1,18 @@
-#indent 4
-
 //: # diag
-//: NEPLg2.0 self-host compiler の[診断/しんだん][値/あたい][基盤/きばん]
+//: [処理系/しょりけい]の[各/かく][段階/だんかい]で[共通/きょうつう]に[扱/あつか]う[診断/しんだん]を[定義/ていぎ]する。
 //:
-//: [目的/もくてき]:
-//: - lexer / parser / module loading / typecheck / backend が[共通/きょうつう]して[返/かえ]す diagnostic の[形/かたち]を[定義/ていぎ]します。
-//: - source span、typed code、message、primary label、note を[値/あたい]として[保持/ほじ]し、表示処理は CLI / reporter [層/そう]へ[分離/ぶんり]します。
+//: [目的/もくてき]
+//: - [重大度/じゅうだいど]、コード、メッセージ、ソースの[位置/いち]と[注記/ちゅうき]を[保持/ほじ]し、[表示/ひょうじ]は CLI の reporter に[委/ゆだ]ねる。
 //:
-//: [実装/じっそう]:
-//: - `SelfhostDiagnostic` は Copy [値/あたい]だけを[保持/ほじ]し、collection から安全に[読/よ]み[出/だ]せるようにします。
-//: - diagnostic code は[内部/ないぶ]では enum として[保持/ほじ]し、stable string は reporter の[表示/ひょうじ]境界でだけ `selfhost_diag_code_name` により[生成/せいせい]します。
-//: - `SelfhostDiagnostics` は `Vec SelfhostDiagnostic` を[所有/しょゆう]し、push の allocation failure を `Result::Err StdErrorKind::OutOfMemory` で[返/かえ]します。
+//: [実装/じっそう]
+//: - `SelfhostDiagnostic` は `Copy` を[満/み]たす。[診断/しんだん]コードは[列挙型/れっきょがた]で[表現/ひょうげん]し、[出力/しゅつりょく][時/じ]に `selfhost_diag_code_name` で[識別子/しきべつし]を[取得/しゅとく]する。
+//: - `SelfhostDiagnostics` は `Vec SelfhostDiagnostic` を[所有/しょゆう]し、[最初/さいしょ]の[追加/ついか]で[格納/かくのう][領域/りょういき]を[確保/かくほ]する。[失敗/しっぱい][時/じ]は `Vec` が[返/かえ]すエラーを[保持/ほじ]する。
 //:
-//: [注意/ちゅうい]:
-//: - 複数 label / 複数 note は後続 parser recovery の要求に合わせて拡張します。初期段階では primary label と note を 1 [件/けん]ずつ[保持/ほじ]します。
-//: - filesystem / stdio には[依存/いぞん]しません。
+//: [注意/ちゅうい]
+//: - [主/しゅ]ラベルと[注記/ちゅうき]はそれぞれ 1 [件/けん]まで[指定/してい]できる。ファイルシステムと[標準入出力/ひょうじゅんにゅうしゅつりょく]には[依存/いぞん]しない。
 //:
-//: [計算量/けいさんりょう]:
-//: - diagnostic [構築/こうちく]は O(1) です。
-//: - diagnostics push は[償却/しょうきゃく] O(1)、[再確保/さいかくほ]時 O(n) です。
+//: [計算量/けいさんりょう]
+//: - [構築/こうちく]は O(1)、[診断/しんだん]の[追加/ついか]は[償却/しょうきゃく] O(1) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -29,15 +23,16 @@
 //:| #import "neplg2/core/infra/diag" as *
 //: fn main %impure fn void i32 \void:
 //:     let d %SelfhostDiagnostic selfhost_diag_error SelfhostDiagnosticCode::Cli SelfhostCliDiagnosticCode::MissingInput "message"
-//:     match selfhost_diagnostics_one d:
+//:     match push_diagnostic empty_diagnostics d:
 //:         Result::Ok ds:
-//:             let n %i32 selfhost_diagnostics_len &ds
-//:             selfhost_diagnostics_free ds
+//:             let n %i32 diagnostic_count &ds
+//:             free ds
 //:             if eq n 1 0 1
 //:         Result::Err _e:
 //:             1
 //: ```
 
+#indent 4
 
 pub #import "./diag/code" as *
 pub #import "./diag/value" as *
