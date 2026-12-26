@@ -46,6 +46,7 @@ pub(super) fn collect_return_transfers_from_value_to_suffix(
     }
     collect_return_transfers_from_storage_relocates(
         out,
+        engine.types,
         params,
         &state_at_value,
         ops,
@@ -64,8 +65,9 @@ pub(super) fn collect_return_transfers_from_value_to_suffix(
     );
 }
 
-fn collect_return_transfers_from_storage_relocates(
+pub(super) fn collect_return_transfers_from_storage_relocates(
     out: &mut Vec<CollectionSlotLifecycleReturnTransfer>,
+    types: &crate::types::TypeCtx,
     params: &[super::model::ResourceLocal],
     state_at_value: &CollectionSlotSummaryBuildState,
     ops: &[ResourceOp],
@@ -87,6 +89,13 @@ fn collect_return_transfers_from_storage_relocates(
         let new_storage = state_at_value
             .raw_aliases
             .canonicalize_owner_cell_address(new_storage);
+        // intrinsic が指定する位置は RegionToken の raw フィールドである。
+        // 要素を所有する型は RegionToken なので、両側の型と射影を確認して移送する。
+        let (old_storage, new_storage) =
+            match relocated_owner(types, params, &old_storage, &new_storage, value) {
+                Some(owner) => (owner, value.clone()),
+                None => (old_storage, new_storage),
+            };
         let Some(storage_suffix) = place_suffix_after_prefix(&new_storage, value) else {
             continue;
         };
@@ -111,6 +120,36 @@ fn collect_return_transfers_from_storage_relocates(
             },
         );
     }
+}
+
+fn relocated_owner(
+    types: &crate::types::TypeCtx,
+    params: &[super::model::ResourceLocal],
+    old_storage: &Place,
+    new_storage: &Place,
+    value: &Place,
+) -> Option<Place> {
+    use super::compiler_memory_place::region_token_raw_field_place;
+    use super::place_utils::projection_result_type;
+    use crate::resource_primitives::type_is_owner_token;
+
+    if !type_is_owner_token(types, value.ty)
+        || region_token_raw_field_place(types, value, types.i32()) != *new_storage
+    {
+        return None;
+    }
+    params.iter().find_map(|param| {
+        let mut suffix = place_suffix_after_prefix(old_storage, &param.place)?;
+        suffix.pop()?;
+        let mut owner = param.place.clone();
+        for projection in suffix {
+            let ty = projection_result_type(types, owner.ty, &projection)?;
+            owner = owner.with_projection(projection, ty);
+        }
+        (type_is_owner_token(types, owner.ty)
+            && region_token_raw_field_place(types, &owner, types.i32()) == *old_storage)
+            .then_some(owner)
+    })
 }
 
 fn collect_return_transfers_from_value_producer(

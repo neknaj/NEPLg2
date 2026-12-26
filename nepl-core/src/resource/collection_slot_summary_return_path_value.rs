@@ -151,15 +151,48 @@ fn collect_direct_return_path(
             );
         }
     }
-    collect_storage_relocate_return_transfers(
+    if !path.transfers.is_empty() {
+        let mut candidates = path.state.raw_aliases.prefix_aliases_for(value);
+        candidates.push(value.clone());
+        for (target, source) in &path.transfers {
+            let Some(suffix) = candidates
+                .iter()
+                .find_map(|v| place_suffix_after_prefix(target, v))
+            else {
+                continue;
+            };
+            let mut nested = target_suffix.to_vec();
+            nested.extend(suffix);
+            let Some(target_suffix) = summary_suffix_for_params(params, &nested) else {
+                continue;
+            };
+            push_return_transfer(
+                &mut return_transfers,
+                CollectionSlotLifecycleReturnTransfer {
+                    source: source.clone(),
+                    target_suffix,
+                    target_ty: target.ty,
+                },
+            );
+        }
+    }
+    super::collection_slot_summary_return_value::collect_return_transfers_from_storage_relocates(
         &mut return_transfers,
+        engine.types,
         params,
-        &path,
+        &path.state,
         ops,
         value,
         target_suffix,
     );
-    collect_return_slots_for_value(&mut return_slots, params, &path.state, value, target_suffix);
+    collect_return_slots_for_value(
+        &mut return_slots,
+        engine.types,
+        params,
+        &path.state,
+        value,
+        target_suffix,
+    );
     collect_return_ranges_for_value(
         &mut return_ranges,
         params,
@@ -193,55 +226,6 @@ fn collect_direct_return_path(
                 return_slots,
                 return_ranges,
                 i32_scalar_facts,
-            },
-        );
-    }
-}
-
-fn collect_storage_relocate_return_transfers(
-    out: &mut Vec<CollectionSlotLifecycleReturnTransfer>,
-    params: &[ResourceLocal],
-    path: &ReturnPathBuildState,
-    ops: &[ResourceOp],
-    value: &Place,
-    target_suffix: &[PlaceProjection],
-) {
-    for op in ops {
-        let ResourceOp::CollectionStorageRelocate {
-            old_storage,
-            new_storage,
-            ..
-        } = op
-        else {
-            continue;
-        };
-        let old_storage = path
-            .state
-            .raw_aliases
-            .canonicalize_owner_cell_address(old_storage);
-        let new_storage = path
-            .state
-            .raw_aliases
-            .canonicalize_owner_cell_address(new_storage);
-        let Some(storage_suffix) = place_suffix_after_prefix(&new_storage, value) else {
-            continue;
-        };
-        let Some(source) =
-            summary_place_for_params_with_aliases(params, &path.state.raw_aliases, &old_storage)
-        else {
-            continue;
-        };
-        let mut composed_target_suffix = target_suffix.to_vec();
-        composed_target_suffix.extend(storage_suffix);
-        let Some(target_suffix) = summary_suffix_for_params(params, &composed_target_suffix) else {
-            continue;
-        };
-        push_return_transfer(
-            out,
-            CollectionSlotLifecycleReturnTransfer {
-                source,
-                target_suffix,
-                target_ty: new_storage.ty,
             },
         );
     }
@@ -380,6 +364,7 @@ fn collect_return_paths_from_value_producer(
                             params,
                             ReturnPathBuildState {
                                 state: arm_state,
+                                transfers: match_start.transfers.clone(),
                                 preconditions: match_start.preconditions.clone(),
                                 ops: match_start.ops.clone(),
                             },

@@ -159,7 +159,7 @@ impl ResourceCheckEngine<'_> {
                     ) {
                         continue;
                     }
-                    if slot_ty.is_none() || slot_ty == Some(expected_ty) {
+                    if slot_ty.is_none_or(|ty| self.types.same_type(ty, expected_ty)) {
                         committed_slots.set_slot_state_with_aliases(
                             &slot,
                             raw_aliases,
@@ -182,6 +182,21 @@ impl ResourceCheckEngine<'_> {
                 | CollectionSlotState::MaybeReleased => {}
             }
         }
+        committed_slots.input_requirements.retain(|entry| {
+            let Some(storage_alias) =
+                storage_alias_covering_slot(&entry.slot, storage, raw_aliases)
+            else {
+                return true;
+            };
+            collection_slot_offset_is_definitely_outside_initialized_count(
+                self.types,
+                raw_aliases,
+                &entry.slot,
+                &storage_alias,
+                initialized_count,
+                expected_ty,
+            )
+        });
         committed_slots.clear_initialized_range_with_aliases(
             self.types,
             storage,

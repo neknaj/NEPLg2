@@ -42,6 +42,9 @@ pub struct CollectionSlotTableRefutation {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CollectionSlotStateTable {
     pub(super) slots: Vec<CollectionSlotStateEntry>,
+    /// 呼び出し元で検査する引数の前提条件。実行経路で当該要素を参照するまで、
+    /// 領域に存在することが確定した要素の一覧に含めない。
+    pub(super) input_requirements: Vec<CollectionSlotStateEntry>,
     pub(super) initialized_ranges: Vec<CollectionSlotInitializedRangeStateEntry>,
     pub(super) maybe_initialized_ranges: Vec<CollectionSlotInitializedRangeStateEntry>,
     pub(super) released_storage: Vec<Place>,
@@ -110,6 +113,41 @@ impl CollectionSlotStateTable {
             .find(|entry| slot_matches_alias_candidates(&entry.slot, &candidates, raw_aliases))
             .map(|entry| entry.state)
             .unwrap_or(CollectionSlotState::Uninitialized)
+    }
+
+    pub(super) fn require_input(&mut self, slot: &Place, state: CollectionSlotState) {
+        let entry = CollectionSlotStateEntry {
+            slot: slot.clone(),
+            state,
+        };
+        if !self.input_requirements.contains(&entry) {
+            self.input_requirements.push(entry);
+        }
+    }
+
+    /// 移動済み・破棄済み・解放済みの記録と範囲の証明を優先する。
+    pub(super) fn event_input_state(
+        &self,
+        current: CollectionSlotState,
+        target: &Place,
+        aliases: Option<&RawCellAddressAliases>,
+    ) -> CollectionSlotState {
+        if !matches!(current, CollectionSlotState::Uninitialized)
+            || self.input_requirements.is_empty()
+        {
+            return current;
+        }
+        let matching = if let Some(aliases) = aliases {
+            let candidates = raw_cell_place_alias_candidates(target, aliases);
+            self.input_requirements
+                .iter()
+                .find(|entry| slot_matches_alias_candidates(&entry.slot, &candidates, aliases))
+        } else {
+            self.input_requirements
+                .iter()
+                .find(|entry| same_collection_slot_identity(&entry.slot, target))
+        };
+        matching.map_or(current, |entry| entry.state)
     }
 
     pub(super) fn state_with_aliases_and_ranges(
@@ -261,7 +299,7 @@ impl CollectionSlotStateTable {
                 },
             });
         }
-        let state = self.state(slot);
+        let state = self.event_input_state(self.state(slot), slot, None);
         let next =
             apply_collection_slot_lifecycle_event(types, state, event).map_err(|reason| {
                 CollectionSlotTableRefutation {
@@ -289,7 +327,11 @@ impl CollectionSlotStateTable {
                 },
             });
         }
-        let state = self.state_with_aliases_and_ranges(types, slot, raw_aliases);
+        let state = self.event_input_state(
+            self.state_with_aliases_and_ranges(types, slot, raw_aliases),
+            slot,
+            Some(raw_aliases),
+        );
         let next =
             apply_collection_slot_lifecycle_event(types, state, event).map_err(|reason| {
                 CollectionSlotTableRefutation {
@@ -302,6 +344,8 @@ impl CollectionSlotStateTable {
     }
 
     pub(super) fn set_slot_state(&mut self, slot: &Place, state: CollectionSlotState) {
+        self.input_requirements
+            .retain(|entry| !same_collection_slot_identity(&entry.slot, slot));
         if matches!(state, CollectionSlotState::Uninitialized) {
             self.slots
                 .retain(|entry| !same_collection_slot_identity(&entry.slot, slot));
@@ -329,6 +373,8 @@ impl CollectionSlotStateTable {
         state: CollectionSlotState,
     ) {
         let candidates = raw_cell_place_alias_candidates(slot, raw_aliases);
+        self.input_requirements
+            .retain(|entry| !slot_matches_alias_candidates(&entry.slot, &candidates, raw_aliases));
         if matches!(state, CollectionSlotState::Uninitialized) {
             self.slots.retain(|entry| {
                 !slot_matches_alias_candidates(&entry.slot, &candidates, raw_aliases)

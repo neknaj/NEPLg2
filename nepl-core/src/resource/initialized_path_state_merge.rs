@@ -44,7 +44,10 @@ pub(super) fn merge_resource_check_states(
             &alias_paths,
             &merged_raw_aliases,
         ),
-        collection_slots: CollectionSlotStateTable::merge_path_refs(&collection_slot_paths),
+        collection_slots: CollectionSlotStateTable::merge_paths_with_offsets(
+            &collection_slot_paths,
+            &alias_paths,
+        ),
         raw_aliases: merged_raw_aliases,
         function_aliases: FunctionAliasTable::merge_path_refs(&function_alias_paths),
         pending_reallocs: PendingRawReallocs::merge_path_refs(&pending_realloc_paths),

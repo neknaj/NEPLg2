@@ -731,7 +731,7 @@ impl ResourceCheckEngine<'_> {
                             && apply_collection_slot_lifecycle_event(self.types, state, *event)
                                 .is_err()
                         {
-                            collection_slots.set_slot_state(&target, initial_state);
+                            collection_slots.require_input(&target, initial_state);
                             simulated_slots.set_slot_state(&target, initial_state);
                         }
                     }
@@ -993,7 +993,17 @@ impl ResourceCheckEngine<'_> {
                             pending_reallocs,
                             variant_initializations,
                         );
-                        self.path_alternatives = ResourcePathAlternatives::from_states(advanced);
+                        self.path_alternatives = match op {
+                            ResourceOp::Call { output, .. }
+                            | ResourceOp::IndirectCall { output, .. }
+                            | ResourceOp::Branch { output, .. }
+                            | ResourceOp::Match { output, .. } => {
+                                ResourcePathAlternatives::from_states_preserving_result_variants(
+                                    advanced, output,
+                                )
+                            }
+                            _ => ResourcePathAlternatives::from_states(advanced),
+                        };
                     }
                 }
             }

@@ -111,7 +111,13 @@ impl ResourceCheckEngine<'_> {
                 &path.return_transfers,
                 span,
             );
-            self.apply_collection_slot_return_slots(&mut slots, args, output, &path.return_slots);
+            self.apply_collection_slot_return_slots(
+                &mut slots,
+                &aliases,
+                args,
+                output,
+                &path.return_slots,
+            );
             apply_i32_scalar_return_facts(
                 &mut aliases,
                 output,

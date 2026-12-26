@@ -597,6 +597,7 @@ mod tests {
             &engine,
             &[],
             ReturnPathBuildState {
+                transfers: Vec::new(),
                 state: CollectionSlotSummaryBuildState::new(
                     &types,
                     &empty_summary_function(owned_ty),

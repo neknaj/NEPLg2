@@ -124,6 +124,7 @@ fn apply_event_precondition(
             collection_slots.state_with_aliases_and_ranges(types, target, raw_aliases)
         })
         .unwrap_or_else(|| collection_slots.state(target));
+    let state = collection_slots.event_input_state(state, target, raw_aliases);
     apply_collection_slot_lifecycle_event(types, state, event)
         .map(|_| ())
         .map_err(|reason| CollectionSlotTableRefutation {

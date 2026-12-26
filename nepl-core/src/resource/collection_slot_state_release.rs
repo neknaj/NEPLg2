@@ -19,6 +19,8 @@ impl CollectionSlotStateTable {
         {
             return Ok(());
         }
+        self.input_requirements
+            .retain(|entry| !place_covers_slot(&entry.slot, storage));
         self.slots
             .retain(|entry| !place_covers_slot(&entry.slot, storage));
         self.initialized_ranges

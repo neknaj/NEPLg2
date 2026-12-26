@@ -33,6 +33,8 @@ impl CollectionSlotStateTable {
         }) {
             return Ok(());
         }
+        self.input_requirements
+            .retain(|entry| !place_covers_slot_with_aliases(&entry.slot, storage, raw_aliases));
         self.slots
             .retain(|entry| !place_covers_slot_with_aliases(&entry.slot, storage, raw_aliases));
         self.initialized_ranges.retain(|entry| {

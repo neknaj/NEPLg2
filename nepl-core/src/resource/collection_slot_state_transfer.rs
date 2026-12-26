@@ -35,13 +35,15 @@ impl CollectionSlotStateTable {
         }
         self.require_transfer_target_vacant(source, target)?;
 
-        let moved_entries = self.entries_under_prefix(source, target)?;
+        let moved_entries = Self::entries_under_prefix(&self.slots, source, target)?;
+        let requirements = Self::entries_under_prefix(&self.input_requirements, source, target)?;
         let moved_ranges = self.initialized_ranges_under_prefix(source, target)?;
         let moved_maybe_ranges = self.maybe_initialized_ranges_under_prefix(source, target)?;
         let released_storage = transfer_storage_markers(&self.released_storage, source, target);
         let maybe_released_storage =
             transfer_storage_markers(&self.maybe_released_storage, source, target);
         self.clear_storage_prefix(source);
+        self.input_requirements.extend(requirements);
         for entry in moved_entries {
             self.set_slot_state(&entry.slot, entry.state);
         }
@@ -72,8 +74,18 @@ impl CollectionSlotStateTable {
         }
         self.require_transfer_target_vacant_with_sources(&source_candidates, target)?;
 
-        let moved_entries =
-            self.entries_under_alias_prefixes(&source_candidates, target, raw_aliases)?;
+        let moved_entries = Self::entries_under_alias_prefixes(
+            &self.slots,
+            &source_candidates,
+            target,
+            raw_aliases,
+        )?;
+        let requirements = Self::entries_under_alias_prefixes(
+            &self.input_requirements,
+            &source_candidates,
+            target,
+            raw_aliases,
+        )?;
         let moved_ranges =
             self.initialized_ranges_under_alias_prefixes(&source_candidates, target, raw_aliases)?;
         let moved_maybe_ranges = self.maybe_initialized_ranges_under_alias_prefixes(
@@ -94,6 +106,7 @@ impl CollectionSlotStateTable {
             raw_aliases,
         );
         self.clear_storage_prefixes(&source_candidates);
+        self.input_requirements.extend(requirements);
         for entry in moved_entries {
             self.set_slot_state(&entry.slot, entry.state);
         }
@@ -106,6 +119,8 @@ impl CollectionSlotStateTable {
     }
 
     pub(super) fn clear_storage_prefix(&mut self, storage: &Place) {
+        self.input_requirements
+            .retain(|entry| !place_covers_slot(&entry.slot, storage));
         self.slots
             .retain(|entry| !place_covers_slot(&entry.slot, storage));
         self.initialized_ranges
@@ -128,6 +143,11 @@ impl CollectionSlotStateTable {
     }
 
     fn clear_storage_prefixes(&mut self, storages: &[Place]) {
+        self.input_requirements.retain(|entry| {
+            !storages
+                .iter()
+                .any(|storage| place_covers_slot(&entry.slot, storage))
+        });
         self.slots.retain(|entry| {
             !storages
                 .iter()
@@ -263,13 +283,12 @@ impl CollectionSlotStateTable {
     }
 
     fn entries_under_prefix(
-        &self,
+        source_entries: &[CollectionSlotStateEntry],
         source: &Place,
         target: &Place,
     ) -> Result<Vec<CollectionSlotStateEntry>, CollectionSlotTableRefutation> {
         let mut entries: Vec<CollectionSlotStateEntry> = Vec::new();
-        for entry in self
-            .slots
+        for entry in source_entries
             .iter()
             .filter(|entry| place_covers_slot(&entry.slot, source))
         {
@@ -288,13 +307,13 @@ impl CollectionSlotStateTable {
     }
 
     fn entries_under_alias_prefixes(
-        &self,
+        source_entries: &[CollectionSlotStateEntry],
         sources: &[Place],
         target: &Place,
         raw_aliases: &RawCellAddressAliases,
     ) -> Result<Vec<CollectionSlotStateEntry>, CollectionSlotTableRefutation> {
         let mut entries: Vec<CollectionSlotStateEntry> = Vec::new();
-        for entry in &self.slots {
+        for entry in source_entries {
             let Some(source) = sources
                 .iter()
                 .find(|source| place_covers_slot(&entry.slot, source))

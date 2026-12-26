@@ -13,10 +13,105 @@ impl CollectionSlotStateTable {
         Self::merge_path_refs(&path_refs)
     }
 
+    /// 分岐前の長さと分岐後の長さの差は、挿入や末尾の削除の成否に依存する。
+    /// 各経路で等価性を確認できた添字だけを同じ表現にそろえてから初期化状態を合流させる。
+    pub(super) fn merge_paths_with_offsets(
+        paths: &[&Self],
+        aliases: &[&RawCellAddressAliases],
+    ) -> Self {
+        use super::model::{PlaceProjection, ResourceOffset};
+        use super::raw_cell_value_flow_alias::place_with_canonical_symbolic_offsets;
+        use alloc::borrow::Cow;
+        debug_assert_eq!(paths.len(), aliases.len());
+        let shifted = |entry: &super::collection_slot_state_table::CollectionSlotStateEntry| {
+            entry.slot.projections.iter().any(|p| {
+                matches!(
+                    p,
+                    PlaceProjection::StorageOffset(
+                        ResourceOffset::ScaledOffset { .. } | ResourceOffset::Offset { .. }
+                    )
+                )
+            })
+        };
+        if paths.len() < 2 || !paths.iter().flat_map(|p| p.entries()).any(shifted) {
+            return Self::merge_path_refs(paths);
+        }
+        let mut candidates = alloc::collections::BTreeSet::new();
+        for entry in paths
+            .iter()
+            .flat_map(|path| path.entries())
+            .filter(|e| !shifted(e))
+        {
+            if entry.slot.projections.iter().any(|p| {
+                matches!(
+                    p,
+                    PlaceProjection::StorageOffset(
+                        ResourceOffset::Symbolic { .. } | ResourceOffset::ScaledSymbolic { .. }
+                    )
+                )
+            }) {
+                candidates.insert(&entry.slot);
+            }
+        }
+        if candidates.is_empty() {
+            return Self::merge_path_refs(paths);
+        }
+        let mut aligned = Vec::with_capacity(paths.len());
+        for (path, aliases) in paths.iter().zip(aliases) {
+            let mut table = Cow::Borrowed(*path);
+            if path.entries().iter().any(shifted) {
+                let mut resolved = alloc::collections::BTreeMap::new();
+                for &candidate in &candidates {
+                    let canonical = place_with_canonical_symbolic_offsets(candidate, aliases);
+                    if canonical != *candidate {
+                        resolved.entry(canonical).or_insert(candidate);
+                    }
+                }
+                for (index, entry) in path
+                    .entries()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, e)| shifted(e))
+                {
+                    let Some(&candidate) = resolved.get(&entry.slot) else {
+                        continue;
+                    };
+                    if table.entries().iter().any(|other| {
+                        super::collection_slot_state_identity::same_collection_slot_identity(
+                            &other.slot,
+                            candidate,
+                        )
+                    }) {
+                        continue;
+                    }
+                    table.to_mut().slots[index].slot = candidate.clone();
+                }
+            }
+            aligned.push(table);
+        }
+        let refs = aligned
+            .iter()
+            .map(|table| table.as_ref())
+            .collect::<Vec<_>>();
+        Self::merge_path_refs(&refs)
+    }
+
     pub(super) fn merge_path_refs(paths: &[&CollectionSlotStateTable]) -> Self {
         let mut out = Self::new();
         merge_released_storage(paths, &mut out);
         merge_initialized_ranges(paths, &mut out);
+        if let Some((first, rest)) = paths.split_first() {
+            out.input_requirements.extend(
+                first
+                    .input_requirements
+                    .iter()
+                    .filter(|entry| {
+                        rest.iter()
+                            .all(|path| path.input_requirements.contains(entry))
+                    })
+                    .cloned(),
+            );
+        }
 
         let mut slots = Vec::new();
         for path in paths {

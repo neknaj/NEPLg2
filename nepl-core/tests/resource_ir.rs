@@ -41,6 +41,8 @@ use std::path::PathBuf;
 
 #[path = "resource_ir/alias_paths.rs"]
 mod alias_paths;
+#[path = "resource_ir/collection_growth.rs"]
+mod collection_growth;
 #[path = "resource_ir/collection_queries.rs"]
 mod collection_queries;
 #[path = "resource_ir/condition_paths.rs"]

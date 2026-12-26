@@ -225,7 +225,7 @@ pub(super) fn summary_suffix_for_params(
     summary_suffix_for_params_with_offset_aliases(params, None, None, suffix)
 }
 
-fn summary_suffix_for_params_with_offset_aliases(
+pub(super) fn summary_suffix_for_params_with_offset_aliases(
     params: &[ResourceLocal],
     types: Option<&TypeCtx>,
     raw_aliases: Option<&RawCellAddressAliases>,
@@ -288,7 +288,7 @@ pub(super) fn translate_summary_place_for_params_with_aliases(
     Some(out)
 }
 
-fn translate_summary_suffix_for_params_with_aliases(
+pub(super) fn translate_summary_suffix_for_params_with_aliases(
     engine: &ResourceCheckEngine<'_>,
     args: &[Place],
     params: &[ResourceLocal],

@@ -107,6 +107,7 @@ fn return_path_states_after_op(
                     ops.extend(summary_ops.clone());
                     ReturnPathBuildState {
                         state,
+                        transfers: path.transfers.clone(),
                         preconditions: path.preconditions.clone(),
                         ops,
                     }
@@ -154,6 +155,7 @@ fn return_path_states_after_op(
                     ops.extend(summary_ops.clone());
                     ReturnPathBuildState {
                         state,
+                        transfers: path.transfers.clone(),
                         preconditions: path.preconditions.clone(),
                         ops,
                     }
@@ -186,12 +188,28 @@ fn direct_call_return_paths(
         return None;
     };
     let summary = engine.collection_slot_summaries.get(name)?;
-    if params.is_empty() || !summary.return_paths.iter().any(|p| !p.ops.is_empty()) {
+    if params.is_empty()
+        || !summary
+            .return_paths
+            .iter()
+            .any(|p| !p.ops.is_empty() || !p.return_transfers.is_empty())
+    {
         return None;
     }
     // ローカルな要素だけを操作する呼び出しには通常の経路数制限を適用する。
     let mut translated = Vec::with_capacity(summary.return_paths.len());
+    let mut forwarded = Vec::with_capacity(summary.return_paths.len());
     for callee_path in &summary.return_paths {
+        forwarded.push(
+            super::collection_slot_summary_return_path_call::forwarded_storage(
+                engine,
+                params,
+                path,
+                args,
+                output,
+                &callee_path.return_transfers,
+            ),
+        );
         let mut ops = Vec::new();
         translate_summary_ops_through_args(
             &mut ops,
@@ -203,7 +221,7 @@ fn direct_call_return_paths(
         );
         translated.push(ops);
     }
-    if translated.iter().all(Vec::is_empty) {
+    if translated.iter().all(Vec::is_empty) && forwarded.iter().all(Vec::is_empty) {
         return None;
     }
     let mut checked = path.state.clone();
@@ -235,7 +253,10 @@ fn direct_call_return_paths(
             &path.state.raw_aliases,
             &callee_path.preconditions,
         );
+        let mut transfers = path.transfers.clone();
+        transfers.append(&mut forwarded[index]);
         out.push(ReturnPathBuildState {
+            transfers,
             state: summary_state_from_check_state(state),
             preconditions,
             ops,

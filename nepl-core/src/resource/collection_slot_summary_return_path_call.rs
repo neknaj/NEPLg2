@@ -128,6 +128,7 @@ fn collect_return_paths_from_summary(
             engine,
             args,
             params,
+            &callsite.state.raw_aliases,
             &callee_path.return_slots,
             target_suffix,
         );
@@ -218,8 +219,14 @@ fn collect_legacy_return_path_from_summary(
         &summary.return_transfers,
         target_suffix,
     );
-    let return_slots =
-        translate_return_slots(engine, args, params, &summary.return_slots, target_suffix);
+    let return_slots = translate_return_slots(
+        engine,
+        args,
+        params,
+        &callsite.state.raw_aliases,
+        &summary.return_slots,
+        target_suffix,
+    );
     let return_ranges = translate_return_ranges(
         engine,
         args,
@@ -262,21 +269,7 @@ fn translate_return_transfers(
     target_suffix: &[PlaceProjection],
 ) {
     for transfer in transfers {
-        let Some(source) = instantiate_summary_target_with_aliases(
-            engine,
-            args,
-            &callsite.state.raw_aliases,
-            &transfer.source,
-        ) else {
-            continue;
-        };
-        let source = callsite
-            .state
-            .raw_aliases
-            .canonicalize_owner_cell_address(&source);
-        let Some(source) =
-            summary_place_for_params_with_aliases(params, &callsite.state.raw_aliases, &source)
-        else {
+        let Some(source) = call_transfer_source(engine, params, callsite, args, transfer) else {
             continue;
         };
         let Some(composed_target_suffix) = compose_translated_summary_suffix_for_params(
@@ -297,4 +290,57 @@ fn translate_return_transfers(
             },
         );
     }
+}
+
+fn call_transfer_source(
+    engine: &ResourceCheckEngine<'_>,
+    params: &[ResourceLocal],
+    callsite: &ReturnPathBuildState,
+    args: &[Place],
+    transfer: &CollectionSlotLifecycleReturnTransfer,
+) -> Option<super::summary_projection::SummaryPlace> {
+    let aliases = &callsite.state.raw_aliases;
+    let actual = instantiate_summary_target_with_aliases(engine, args, aliases, &transfer.source)?;
+    let source = aliases.canonicalize_owner_cell_address(&actual);
+    if let Some(place) = summary_place_for_params_with_aliases(params, aliases, &source) {
+        return Some(place);
+    }
+    if callsite.transfers.is_empty() {
+        return None;
+    }
+    let candidates = aliases.prefix_aliases_for(&actual);
+    callsite.transfers.iter().find_map(|(previous, source)| {
+        (previous == &actual || candidates.contains(previous)).then(|| source.clone())
+    })
+}
+
+/// 同じ復帰経路の移送だけを記録する。成功時の新しい領域と失敗時に戻る元の領域を区別する。
+pub(super) fn forwarded_storage(
+    engine: &ResourceCheckEngine<'_>,
+    params: &[ResourceLocal],
+    callsite: &ReturnPathBuildState,
+    args: &[Place],
+    output: &Place,
+    transfers: &[CollectionSlotLifecycleReturnTransfer],
+) -> Vec<(Place, super::summary_projection::SummaryPlace)> {
+    transfers
+        .iter()
+        .filter_map(|transfer| {
+            if !super::collection_slot_storage_carrier::type_can_carry_collection_slot_storage(
+                engine.types,
+                transfer.source.ty,
+            ) {
+                return None;
+            }
+            let source = call_transfer_source(engine, params, callsite, args, transfer)?;
+            let target = super::summary_projection::instantiate_summary_suffix_on_base(
+                engine,
+                args,
+                output,
+                &transfer.target_suffix,
+                transfer.target_ty,
+            )?;
+            Some((target, source))
+        })
+        .collect()
 }

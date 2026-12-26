@@ -224,3 +224,71 @@ fn merge_keeps_one_path_initialized_range_as_maybe_live() {
         })
     );
 }
+
+#[test]
+fn only_used_input_requirements_produce_live_slots() {
+    let (types, owned, _) = test_types();
+    let source = storage(owned);
+    let target = Place::local(String::from("moved"), owned);
+    let slot0 = slot(owned, 0, owned);
+    let moved = target.clone().with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
+        owned,
+    );
+    let mut table = CollectionSlotStateTable::new();
+    table.require_input(&slot0, CollectionSlotState::Initialized(owned));
+    assert!(table.entries().is_empty());
+    table.transfer_storage_prefix(&source, &target).unwrap();
+    let event = CollectionSlotLifecycleEvent::MoveOut { expected_ty: owned };
+    assert!(table.apply_slot_event(&types, &slot0, event).is_err());
+    let mut taken = table.clone();
+    assert_eq!(
+        taken.apply_slot_event(&types, &moved, event).unwrap(),
+        CollectionSlotState::Moved(owned)
+    );
+    assert!(taken.apply_slot_event(&types, &moved, event).is_err());
+    let mut joined = CollectionSlotStateTable::merge_paths(&[table, taken]);
+    assert!(joined.apply_slot_event(&types, &moved, event).is_err());
+}
+
+#[test]
+fn merge_rebases_shifted_indices_only_on_paths_proving_the_shift() {
+    use alloc::boxed::Box;
+    let (types, owned, _) = test_types();
+    let length = Place::local(String::from("length"), types.i32());
+    let index = Place::local(String::from("index"), types.i32());
+    let last = storage(owned).with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::ScaledOffset {
+            place: Box::new(length.clone()),
+            offset: -1,
+            scale: 4,
+        }),
+        owned,
+    );
+    let inserted = storage(owned).with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::ScaledSymbolic {
+            place: Box::new(index.clone()),
+            scale: 4,
+        }),
+        owned,
+    );
+    let mut left = CollectionSlotStateTable::new();
+    let mut right = CollectionSlotStateTable::new();
+    let initialized = CollectionSlotState::Initialized(owned);
+    left.set_slot_state(&last, initialized);
+    right.set_slot_state(&inserted, initialized);
+    let mut shifted = RawCellAddressAliases::default();
+    shifted.add_i32_offset(&length, &index, -1);
+    let plain = RawCellAddressAliases::default();
+    let joined =
+        CollectionSlotStateTable::merge_paths_with_offsets(&[&left, &right], &[&shifted, &plain]);
+    assert_eq!(joined.entries().len(), 1);
+    assert_eq!(joined.state(&inserted), initialized);
+    let unproved =
+        CollectionSlotStateTable::merge_paths_with_offsets(&[&left, &right], &[&plain, &shifted]);
+    assert_eq!(unproved.entries().len(), 2);
+    assert_eq!(
+        unproved.state(&inserted),
+        CollectionSlotState::MaybeInitialized(Some(owned))
+    );
+}

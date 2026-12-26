@@ -90,6 +90,7 @@ pub(super) fn match_return_path_states(
         };
         let arm_start = ReturnPathBuildState {
             state: arm_state,
+            transfers: path.transfers.clone(),
             preconditions: path.preconditions.clone(),
             ops: path.ops.clone(),
         };
@@ -134,6 +135,7 @@ fn control_arm_return_path_states(
     for arm_path in return_path_states_after_ops(engine, params, path, arm_ops) {
         let ReturnPathBuildState {
             state,
+            transfers,
             preconditions,
             ops,
         } = arm_path;
@@ -154,6 +156,7 @@ fn control_arm_return_path_states(
         for state in states {
             out.push(ReturnPathBuildState {
                 state: summary_state_from_resource_state(state, &certificates),
+                transfers: transfers.clone(),
                 preconditions: preconditions.clone(),
                 ops: ops.clone(),
             });

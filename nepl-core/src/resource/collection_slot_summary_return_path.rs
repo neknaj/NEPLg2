@@ -19,6 +19,7 @@ pub(super) fn collect_return_paths_from_ops(
 ) {
     let start = ReturnPathBuildState {
         state: state_at_start.clone(),
+        transfers: Vec::new(),
         preconditions: Vec::new(),
         ops: Vec::new(),
     };
