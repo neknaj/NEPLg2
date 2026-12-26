@@ -56,6 +56,7 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
 #import "./binding" as *
 #import "./id" as *
 #import "./kind" as *
@@ -71,7 +72,6 @@ pub struct SelfhostNameScope:
 pub struct SelfhostNameScopeAddResult:
     scope %SelfhostNameScope
     def_id %SelfhostDefId
-
 
 //: selfhost_name_scope_new: [空/から]の scope を[作/つく]る
 pub fn selfhost_name_scope_new %impure fn void Result SelfhostNameScope StdErrorKind \void:
@@ -147,52 +147,45 @@ pub fn selfhost_name_scope_fork %impure fn &SelfhostNameScope Result SelfhostNam
         Result::Err e: Result::Err e
         Result::Ok bindings: Result::Ok SelfhostNameScope bindings
 
-//: selfhost_name_scope_find_loop: 指定名の binding を末尾から[探/さが]す
-//:
-//: [実装/じっそう]:
-//: - 同一 scope 内の shadowing は後から追加された binding が優先されるため、末尾から線形探索します。
-pub fn selfhost_name_scope_find_loop %fn &SelfhostNameScope fn str fn i32 Option SelfhostNameBinding \scope\name\idx:
-    if:
-        lt idx 0
-        then:
-            none
-        else:
+//: [宣言/せんげん]順の[末尾/まつび]から[名前/なまえ]と種類が一致する束縛を検索する。種類を省略すると同名の最新の束縛を優先する。
+//: `first` は最初に調べる添字である。[範囲/はんい]外の場合は `None` を[返/かえ]す。
+//: [名前/なまえ]を[複製/ふくせい]せずに[入力/にゅうりょく]の半開[区間/くかん]を[比較/ひかく]する。束縛数を n、[名前/なまえ]のバイト数を m とすると、最悪時間は O(n(m + 1))、[追加/ついか][領域/りょういき]は O(1) である。
+fn find_binding %fn &SelfhostNameScope fn str fn i32 fn i32 fn Option SelfhostDefKind fn i32 Option SelfhostNameBinding \scope\source\start\end\kind\first:
+    let mut idx first
+    let mut found %Option SelfhostNameBinding none
+    while and ge idx 0 is_none found:
+        do:
             match selfhost_name_scope_get scope SelfhostDefId idx:
+                Option::None: set idx 0
                 Option::Some binding:
-                    match string::eq binding.name name:
-                        true:
-                            some binding
-                        false:
-                            selfhost_name_scope_find_loop scope name sub idx 1
-                Option::None:
-                    none
+                    let eligible match kind:
+                        Option::None: true
+                        Option::Some expected: eq binding.kind expected
+                    if and eligible (string::range_eq source start end binding.name):
+                        then: set found some binding
+                        else: unit
+            set idx sub idx 1
+    found
 
-//: selfhost_name_scope_find: 指定名の最新 binding を[返/かえ]す
+//: [指定/してい]した添字から[先頭/せんとう]に向かって[名前/なまえ]を[照合/しょうごう]し、最初に一致する束縛を[返/かえ]す。
+pub fn selfhost_name_scope_find_loop %fn &SelfhostNameScope fn str fn i32 Option SelfhostNameBinding \scope\name\idx:
+    find_binding scope name 0 (string::len name) none idx
+
+//: [名前/なまえ]を[文字列/もじれつ]で[指定/してい]し、最も新しい束縛を[取得/しゅとく]する。同名の変数が[関数/かんすう]の後に[宣言/せんげん]されていれば変数を[返/かえ]す。
 pub fn selfhost_name_scope_find %fn &SelfhostNameScope fn str Option SelfhostNameBinding \scope\name:
     selfhost_name_scope_find_loop scope name sub selfhost_name_scope_len scope 1
 
-//: selfhost_name_scope_find_kind_loop: 指定名かつ指定 kind の binding を末尾から[探/さが]す
-//:
-//: [実装/じっそう]:
-//: - 名前と `SelfhostDefKind` の両方が一致する binding だけを返します。
-//: - value / type / trait のような名前空間を呼び出し側で分けたいときに使います。
-pub fn selfhost_name_scope_find_kind_loop %fn &SelfhostNameScope fn str fn SelfhostDefKind fn i32 Option SelfhostNameBinding \scope\name\kind\idx:
-    if:
-        lt idx 0
-        then:
-            none
-        else:
-            match selfhost_name_scope_get scope SelfhostDefId idx:
-                Option::Some binding:
-                    match and string::eq binding.name name eq binding.kind kind:
-                        true:
-                            some binding
-                        false:
-                            selfhost_name_scope_find_kind_loop scope name kind sub idx 1
-                Option::None:
-                    none
+//: [入力/にゅうりょく]の `span` に対応する[名前/なまえ]を検索する。[区間/くかん]の両端は UTF-8 の文字[境界/きょうかい]とし、不正な[範囲/はんい]には `None` を[返/かえ]す。
+//: [比較/ひかく]には[入力/にゅうりょく]と登録済みの[名前/なまえ]を使用し、[識別子/しきべつし]を[格納/かくのう]するための[領域/りょういき]を[確保/かくほ]しない。
+pub fn selfhost_name_scope_find %fn &SelfhostNameScope fn SelfhostSourceSpan fn str Option SelfhostNameBinding \scope\span\source:
+    if source_span_is_valid source span:
+        then: find_binding scope source span.start span.end none sub selfhost_name_scope_len scope 1
+        else: none
 
-//: selfhost_name_scope_find_kind: 指定名かつ指定 kind の最新 binding を[返/かえ]す
+//: [指定/してい]した添字から[先頭/せんとう]に向かって[名前/なまえ]と[定義/ていぎ]の種類を[照合/しょうごう]し、最初に一致する束縛を[返/かえ]す。
+pub fn selfhost_name_scope_find_kind_loop %fn &SelfhostNameScope fn str fn SelfhostDefKind fn i32 Option SelfhostNameBinding \scope\name\kind\idx:
+    find_binding scope name 0 (string::len name) (some kind) idx
+
+//: [名前/なまえ]と[定義/ていぎ]の種類を[指定/してい]し、その両方に一致する最新の束縛を[取得/しゅとく]する。
 pub fn selfhost_name_scope_find_kind %fn &SelfhostNameScope fn str fn SelfhostDefKind Option SelfhostNameBinding \scope\name\kind:
     selfhost_name_scope_find_kind_loop scope name kind sub selfhost_name_scope_len scope 1
-

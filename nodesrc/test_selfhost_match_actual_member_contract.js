@@ -16,7 +16,7 @@ for (const needle of ["selfhost_match_context_tokens", "selfhost_match_context_s
 for (const needle of [
   "selfhost_expr_prefix_list_from_syntax_range tokens range",
   "not eq selfhost_expr_prefix_list_len &prefix 1",
-  "selfhost_name_scope_find scope name",
+  "selfhost_name_scope_find scope token.span source",
   "selfhost_value_type_evidence_table_find value_types def_id",
   "selfhost_type_arena_get_record arena evidence.value_type",
 ]) {

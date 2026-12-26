@@ -377,6 +377,7 @@
 #import "neplg2/core/check/expr/model" as *
 #import "neplg2/core/hir/hir" as *
 #import "neplg2/core/infra/span" as *
+#import "neplg2/core/ty/ty/id" as *
 #import "./function_value" as *
 
 //: SelfhostDirectCallLowerErrorKind: direct call HIR lowering の失敗分類
@@ -679,69 +680,74 @@ fn selfhost_direct_call_candidate_is_accepted_monomorphic %fn SelfhostCallableCa
 //: - payload variant の分岐は O(1) です。
 //: - HIR expression table への追加は Vec の償却 O(1)、再確保時は table size に比例します。
 pub fn selfhost_hir_lower_checked_argument %impure fn SelfhostHirModule impure fn SelfhostCheckedArgument Result SelfhostHirModuleExprAlloc SelfhostDirectCallLowerError \module\argument:
-    match *field::get_ref &argument "kind":
+    selfhost_hir_lower_checked_argument module argument.value_type argument.span argument.kind
+
+//: [実引数/じつひきすう]とブロック内の[値/あたい]を同じ規則で HIR に[変換/へんかん]する。[型/かた]、使用[位置/いち]、[検査/けんさ]済みの[値/あたい]をそのまま使用する。
+//: [値/あたい]を保持しない式 ID や未確定の式を渡した場合は `UnsupportedArgumentKind` を[返/かえ]す。
+fn selfhost_hir_lower_checked_argument %impure fn SelfhostHirModule impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn SelfhostCheckedArgumentKind Result SelfhostHirModuleExprAlloc SelfhostDirectCallLowerError \module\ty\span\kind:
+    match kind:
         SelfhostCheckedArgumentKind::UnitValue:
-            let expr %SelfhostHirExpr selfhost_hir_expr_unit argument.value_type argument.span
+            let expr %SelfhostHirExpr selfhost_hir_expr_unit ty span
             match selfhost_hir_module_add_expr module expr:
                 Result::Ok alloc:
                     Result::Ok alloc
                 Result::Err _e:
-                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed argument.span
+                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed span
         SelfhostCheckedArgumentKind::BoolLiteral value:
-            let expr %SelfhostHirExpr selfhost_hir_expr_bool_literal argument.value_type argument.span value
+            let expr %SelfhostHirExpr selfhost_hir_expr_bool_literal ty span value
             match selfhost_hir_module_add_expr module expr:
                 Result::Ok alloc:
                     Result::Ok alloc
                 Result::Err _e:
-                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed argument.span
+                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed span
         SelfhostCheckedArgumentKind::I32Literal value:
-            let expr %SelfhostHirExpr selfhost_hir_expr_i32_literal argument.value_type argument.span value
+            let expr %SelfhostHirExpr selfhost_hir_expr_i32_literal ty span value
             match selfhost_hir_module_add_expr module expr:
                 Result::Ok alloc:
                     Result::Ok alloc
                 Result::Err _e:
-                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed argument.span
+                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed span
         SelfhostCheckedArgumentKind::F32Literal value:
-            let expr %SelfhostHirExpr selfhost_hir_expr_f32_literal argument.value_type argument.span value
+            let expr %SelfhostHirExpr selfhost_hir_expr_f32_literal ty span value
             match selfhost_hir_module_add_expr module expr:
                 Result::Ok alloc:
                     Result::Ok alloc
                 Result::Err _e:
-                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed argument.span
+                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed span
         SelfhostCheckedArgumentKind::CharLiteral value:
-            let expr %SelfhostHirExpr selfhost_hir_expr_i32_literal argument.value_type argument.span char_to_i32 value
+            let expr %SelfhostHirExpr selfhost_hir_expr_i32_literal ty span char_to_i32 value
             match selfhost_hir_module_add_expr module expr:
                 Result::Ok alloc:
                     Result::Ok alloc
                 Result::Err _e:
-                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed argument.span
+                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed span
         SelfhostCheckedArgumentKind::StrLiteral value:
-            let expr %SelfhostHirExpr selfhost_hir_expr_str_literal argument.value_type argument.span value
+            let expr %SelfhostHirExpr selfhost_hir_expr_str_literal ty span value
             match selfhost_hir_module_add_expr module expr:
                 Result::Ok alloc:
                     Result::Ok alloc
                 Result::Err _e:
-                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed argument.span
+                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed span
         SelfhostCheckedArgumentKind::NamedValue identity:
-            let hir_identity %SelfhostHirValueIdentity selfhost_hir_value_identity_new identity.name identity.def_id argument.value_type identity.kind
-            let expr %SelfhostHirExpr selfhost_hir_expr_var argument.value_type argument.span hir_identity
+            let hir_identity %SelfhostHirValueIdentity selfhost_hir_value_identity_new identity.name identity.def_id ty identity.kind
+            let expr %SelfhostHirExpr selfhost_hir_expr_var ty span hir_identity
             match selfhost_hir_module_add_expr module expr:
                 Result::Ok alloc:
                     Result::Ok alloc
                 Result::Err _e:
-                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed argument.span
+                    Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed span
         SelfhostCheckedArgumentKind::FunctionValue candidate:
-            match selfhost_hir_expr_fn_value_from_candidate candidate argument.span:
+            match selfhost_hir_expr_fn_value_from_candidate candidate span:
                 Result::Ok expr:
                     match selfhost_hir_module_add_expr module expr:
                         Result::Ok alloc:
                             Result::Ok alloc
                         Result::Err _e:
-                            Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed argument.span
+                            Result::Err selfhost_direct_call_lower_error_new SelfhostDirectCallLowerErrorKind::ChildExprAllocFailed span
                 Result::Err e:
-                    selfhost_direct_call_lower_free_module_error module (SelfhostDirectCallLowerErrorKind::FunctionValueFailed e.kind) argument.span
+                    selfhost_direct_call_lower_free_module_error module (SelfhostDirectCallLowerErrorKind::FunctionValueFailed e.kind) span
         _:
-            selfhost_direct_call_lower_free_module_error module SelfhostDirectCallLowerErrorKind::UnsupportedArgumentKind argument.span
+            selfhost_direct_call_lower_free_module_error module SelfhostDirectCallLowerErrorKind::UnsupportedArgumentKind span
 
 //: selfhost_hir_lower_direct_call_arguments: checked argument list を HIR child list へ[変換/へんかん]する
 //:
@@ -1111,6 +1117,8 @@ fn selfhost_hir_lower_checked_tree_expr_with_fuel %impure fn SelfhostHirModule i
             match selfhost_checked_expr_tree_get_node tree expr_id:
                 Option::Some node:
                     match node.kind:
+                        SelfhostCheckedExprNodeKind::Value value:
+                            selfhost_hir_lower_checked_argument module node.ty node.span value
                         SelfhostCheckedExprNodeKind::DirectCall call_payload:
                             selfhost_hir_lower_checked_tree_direct_call_node module tree node call_payload next_fuel
                         SelfhostCheckedExprNodeKind::BlockResult body_expr:

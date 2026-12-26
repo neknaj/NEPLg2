@@ -153,10 +153,13 @@ impl Copy for SelfhostCheckedDirectCall:
 //: - 後続 HIR lowering が match で網羅的に扱えるよう、複合 expression の種類を enum で保持します。
 //:
 //: [分類/ぶんるい]:
-//: - `DirectCall`: source-backed reducer が完全飽和 direct call として検査した expression です。
-//: - `BlockResult`: trailing block argument の単一 body result を表します。payload は block body の checked expression node id です。
-//: - `BlockSequence`: trailing block argument の複数 body expression を表します。payload は block body の root expression id range です。
+//: - `Value` はリテラル、変数または[関数/かんすう][値/あたい]を表す。[呼/よ]び[出/だ]しの[実引数/じつひきすう]と同じ形式で[検査/けんさ]済みの[値/あたい]を保持する。
+//: - `Value` は単独のリテラル、変数、[関数/かんすう][値/あたい]を保持する。
+//: - `DirectCall` は必要な[引数/ひきすう]をすべて受け取った[呼/よ]び[出/だ]しを表す。
+//: - `BlockResult` は式が一つの[末尾/まつび]ブロックの本体を式 ID で[参照/さんしょう]する。
+//: - `BlockSequence` は複数の式を含むブロックの各式を、評価順に並べた式 ID の[区間/くかん]で[参照/さんしょう]する。
 pub enum SelfhostCheckedExprNodeKind:
+    Value %SelfhostCheckedArgumentKind
     DirectCall %SelfhostCheckedDirectCall
     BlockResult %SelfhostCheckedExprId
     BlockSequence %SelfhostCheckedExprRange
@@ -390,15 +393,26 @@ fn existing_references <.T: Copy> %fn &Vec .T fn i32 fn i32 fn i32 fn fn i32 fn 
 //: - node 追加 API が、未来 node、self-reference、壊れた argument range を持つ checked tree を作らないようにします。
 //:
 //: [契約/けいやく]:
-//: - `DirectCall` node は、argument range が既存 argument table 内に収まり、range 内の `CheckedExpr` が既存 node だけを参照する場合に true です。
-//: - `BlockResult` node は、body expression id が既存 node を指す場合に true です。
-//: - `BlockSequence` node は、expression id range が既存 expression id table 内に収まり、range 内の root id が既存 node だけを指す場合に true です。
+//: - `Value` はリテラル、局所変数などの[名前/なまえ]付きの[値/あたい]、[関数/かんすう][値/あたい]に限定する。式への[参照/さんしょう]、[型/かた]情報のみの[実引数/じつひきすう]は拒否する。
+//: - `DirectCall` は[実引数/じつひきすう]の[区間/くかん]が有効で、各 `CheckedExpr` が既存の節点を[参照/さんしょう]する場合に受理する。
+//: - `BlockResult` は本体が既存の節点を[参照/さんしょう]する場合に受理する。
+//: - `BlockSequence` は式 ID の[区間/くかん]が有効で、その[区間/くかん]の各式 ID が既存の節点を[参照/さんしょう]する場合に受理する。
 //:
-//: [計算量/けいさんりょう]:
-//: - direct call では argument 数 n に対して O(n)、block result では O(1)、block sequence では body expression 数 n に対して O(n) です。
+//: [計算量/けいさんりょう]　`Value` と `BlockResult` は定数時間で[判定/はんてい]する。`DirectCall` と `BlockSequence` は[参照/さんしょう]する[実引数/じつひきすう]または式の個数に比例する時間を要する。
 fn selfhost_checked_expr_node_refs_existing_before_append %fn &SelfhostCheckedExprTree fn SelfhostCheckedExprNode bool \tree\node:
     let node_count %i32 selfhost_checked_expr_tree_node_len tree
     match node.kind:
+        SelfhostCheckedExprNodeKind::Value value:
+            match value:
+                SelfhostCheckedArgumentKind::UnitValue: true
+                SelfhostCheckedArgumentKind::BoolLiteral _: true
+                SelfhostCheckedArgumentKind::I32Literal _: true
+                SelfhostCheckedArgumentKind::F32Literal _: true
+                SelfhostCheckedArgumentKind::CharLiteral _: true
+                SelfhostCheckedArgumentKind::StrLiteral _: true
+                SelfhostCheckedArgumentKind::NamedValue _: true
+                SelfhostCheckedArgumentKind::FunctionValue _: true
+                _: false
         SelfhostCheckedExprNodeKind::DirectCall call_payload:
             match call_payload.arguments:
                 SelfhostCheckedArgumentRange::Empty:

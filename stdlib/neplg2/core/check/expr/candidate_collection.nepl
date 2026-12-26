@@ -175,19 +175,6 @@ pub fn selfhost_callable_signature_table_find %fn &SelfhostCallableSignatureTabl
 pub fn selfhost_callable_candidate_collect_error_new %fn SelfhostCallableCandidateCollectErrorKind fn SelfhostSourceSpan SelfhostCallableCandidateCollectError \kind\span:
     SelfhostCallableCandidateCollectError kind span
 
-//: selfhost_callable_candidates_empty: 空 candidate list を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - name scope に該当 function binding がない場合でも、collection 自体は成功として reducer へ渡します。
-//: - reducer が同じ `UnresolvedName` error model で diagnostic を作れるよう、ここでは名前なしを別 error にしません。
-fn selfhost_callable_candidates_empty %impure fn SelfhostSourceSpan Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \span:
-    let out_result %Result Vec SelfhostCallableCandidate StdErrorKind v::new
-    match out_result:
-        Result::Ok out:
-            Result::Ok out
-        Result::Err _e:
-            Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::OutOfMemory span
-
 //: selfhost_callable_candidates_push_signature: signature record を candidate list へ[追加/ついか]する
 //:
 //: [目的/もくてき]:
@@ -201,35 +188,6 @@ fn selfhost_callable_candidates_push_signature %impure fn Vec SelfhostCallableCa
         Result::Err e:
             v::free v::vec_push_error_vec e
             Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::OutOfMemory head_span
-
-//: selfhost_callable_candidates_one: 1 件だけの candidate list を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - 単一 binding を candidate list へ変換する小さな入口です。
-//: - 複数 overload の収集では `selfhost_callable_candidates_push_binding` が既存 list に追加します。
-fn selfhost_callable_candidates_one %impure fn str impure fn SelfhostCallableSignature impure fn SelfhostSourceSpan Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \name\signature\head_span:
-    let out_result %Result Vec SelfhostCallableCandidate StdErrorKind v::new
-    match out_result:
-        Result::Ok out0:
-            selfhost_callable_candidates_push_signature out0 name signature head_span
-        Result::Err _e:
-            Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::OutOfMemory head_span
-
-//: selfhost_callable_candidates_from_binding: 1 binding から candidate list を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - scope binding の DefId を signature table へ照合し、候補 1 件の list を返します。
-//: - public collection API の単一 binding 経路と複数 binding 経路で同じ invariant check を共有します。
-fn selfhost_callable_candidates_from_binding %impure fn SelfhostNameBinding impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \binding\signatures:
-    match binding.def_id:
-        Option::Some def_id:
-            match selfhost_callable_signature_table_find signatures def_id:
-                Option::Some signature:
-                    selfhost_callable_candidates_one binding.name signature binding.span
-                Option::None:
-                    Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::MissingSignature binding.span
-        Option::None:
-            Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::PendingBinding binding.span
 
 //: selfhost_callable_candidates_push_binding: 1 binding を既存 candidate list へ[追加/ついか]する
 //:
@@ -279,41 +237,19 @@ fn selfhost_callable_candidates_collect_scope_loop %impure fn str impure fn &Sel
                     v::free out
                     Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::PendingBinding source_span_empty_unchecked 0 0
 
-//: selfhost_callable_candidates_collect_from_scope_name: 可視名に対応する function candidate list を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - 最新の可視 binding が function の場合だけ、scope 内の同名 function binding を宣言順に集め、overload 判定へ渡せる candidate list にします。
-//: - 名前が 1 件も見つからない場合、または最新の可視 binding が non-function の場合でも空 list を返し、diagnostic や value fallback の判断は reducer に任せます。
-//:
-//: [契約/けいやく]:
-//: - `selfhost_name_scope_find` の後勝ち shadowing を先に確認します。これをせず `find_kind(Function)` や全 scope scan だけで候補を作ると、後から追加された local / parameter に隠れた古い function が argument expression として復活してしまいます。
-fn selfhost_callable_candidates_collect_from_scope_name %impure fn str impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn SelfhostSourceSpan Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \name\scope\signatures\head_span:
-    match selfhost_name_scope_find scope name:
-        Option::Some latest:
-            if:
-                eq latest.kind SelfhostDefKind::Function
-                then:
-                    let out_result %Result Vec SelfhostCallableCandidate StdErrorKind v::new
-                    match out_result:
-                        Result::Ok out:
-                            selfhost_callable_candidates_collect_scope_loop name scope signatures 0 selfhost_name_scope_len scope out
-                        Result::Err _e:
-                            Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::OutOfMemory head_span
-                else:
-                    selfhost_callable_candidates_empty head_span
-        Option::None:
-            selfhost_callable_candidates_empty head_span
-
-//: selfhost_callable_candidates_collect_named: head token の名前から candidate list を[集/あつ]める
-//:
-//: [目的/もくてき]:
-//: - token index から identifier spelling を復元し、scope / signature table 境界へ渡します。
-//: - token table 範囲外は source と scope の不整合なので、空候補ではなく `HeadTokenOutOfBounds` として返します。
+//: [先頭/せんとう]のトークンが表す[名前/なまえ]を[入力/にゅうりょく]中の[範囲/はんい]で検索する。既存のスコープに[格納/かくのう]された[名前/なまえ]を使用し、一時[文字列/もじれつ]を[生成/せいせい]しない。
+//: 最新の束縛が[関数/かんすう]の場合だけ同名の[関数/かんすう]を[宣言/せんげん]順に収集する。該当する束縛がない場合と、局所変数が同名の[関数/かんすう]を隠す場合は空の[候補/こうほ]一覧を[返/かえ]す。
+//: トークンの添字が[範囲/はんい]外の場合は `HeadTokenOutOfBounds` を[返/かえ]す。
 fn selfhost_callable_candidates_collect_named %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostExprPrefixItem impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \source\tokens\head\scope\signatures:
     match v::get tokens head.token_index:
         Option::Some token:
-            let name %str selfhost_token_lexeme source token
-            selfhost_callable_candidates_collect_from_scope_name name scope signatures head.span
+            match selfhost_name_scope_find scope token.span source:
+                Option::Some latest:
+                    if eq latest.kind SelfhostDefKind::Function:
+                        then:
+                            selfhost_callable_candidates_collect_scope_loop latest.name scope signatures 0 (selfhost_name_scope_len scope) v::vec_empty
+                        else: Result::Ok v::vec_empty
+                Option::None: Result::Ok v::vec_empty
         Option::None:
             Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::HeadTokenOutOfBounds head.span
 
@@ -341,7 +277,7 @@ pub fn selfhost_callable_candidates_collect_for_head_item %impure fn str impure 
 //: - source text は head identifier の spelling を復元するためだけに使い、call boundary や型を文字列から推測しません。
 //:
 //: [場合分/ばあいわ]け:
-//: - `Ok(empty)`: head name に対応する function binding がありません。call reduction が `UnresolvedName` を返すための入力です。
+//: - [先頭/せんとう]が[名前/なまえ]以外の場合と、対応する[関数/かんすう]が存在しない場合は、空の[候補/こうほ]一覧を[返/かえ]す。式の[検査/けんさ]時にリテラル、変数、パイプを区別する。
 //: - `Ok(nonempty)`: function binding と signature table が対応し、candidate list を構築できました。
 //: - `Err(PendingBinding)`: scope に DefId 未割当の binding が残っています。
 //: - `Err(MissingSignature)`: binding に対応する callable signature が table にありません。
@@ -358,6 +294,6 @@ pub fn selfhost_callable_candidates_collect_for_prefix %impure fn str impure fn 
                         SelfhostExprPrefixItemKind::NamedValue:
                             selfhost_callable_candidates_collect_named source tokens head scope signatures
                         _:
-                            Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::UnsupportedHead head.span
+                            Result::Ok v::vec_empty
                 Option::None:
                     Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::EmptyPrefix source_span_empty_unchecked 0 0

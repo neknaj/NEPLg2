@@ -1,21 +1,12 @@
-//: # パイプ式の字句[解析/かいせき]から[型/かた][検査/けんさ]までの[結合/けつごう]試験
-//: [入力/にゅうりょく]を字句[解析/かいせき]し、構文[解析/かいせき]で得た式と[末尾/まつび]ブロックを[型/かた][検査/けんさ]器に渡す。
+//: # パイプ式の[引数/ひきすう]と式木の[検査/けんさ]
+//: `stage1` の式の検査を使用し、パイプの左辺、右辺、末尾ブロックに対応する式木を照合する。
 //: [定義/ていぎ]の集合、[入力/にゅうりょく]、期待する式木または[診断/しんだん]を各試験で[指定/してい]する。
 
 #import "alloc/collections/vec" as v
 #import "core/str" as string
 #import "core/math" as *
 #import "core/option" as *
-#import "core/result" as *
-#import "neplg2/core/infra/span" as *
-#import "neplg2/core/syntax/ast/module_ast" as *
-#import "neplg2/core/syntax/ast/prefix_expr" as *
-#import "neplg2/core/syntax/lexer" as lexer
-#import "neplg2/core/syntax/parser/body_segmenter" as *
-#import "neplg2/core/syntax/token" as *
-#import "neplg2/core/ty/ty" as *
-#import "./call_candidate" as *
-#import "./candidate_collection" as *
+#import "neplg2/core/resolve/name_resolver" as *
 #import "./argument_payload" as *
 #import "./checked_tree" as *
 #import "./checked_tree_id" as *
@@ -52,7 +43,7 @@ fn selfhost_check_expr_stage1_success_has_pipe_trailing_block_argument_order %fn
                 Option::Some first:
                     match v::get checked_arguments 1:
                         Option::Some second:
-                            and selfhost_check_expr_stage1_argument_is_i32_literal_range &first 1 0 1 selfhost_check_expr_stage1_argument_is_block_result_checked_expr_range &second 3 3
+                            and selfhost_check_expr_stage1_argument_is_i32_literal_range &first 1 0 1 selfhost_check_expr_stage1_argument_is_checked_expr_range &second 3 3
                         Option::None:
                             false
                 Option::None:
@@ -88,7 +79,7 @@ fn selfhost_check_expr_stage1_success_has_pipe_chain_trailing_block_argument_ord
                 Option::Some first:
                     match v::get checked_arguments 1:
                         Option::Some second:
-                            and selfhost_check_expr_stage1_argument_is_checked_expr_range &first 0 4 selfhost_check_expr_stage1_argument_is_block_result_checked_expr_range &second 6 6
+                            and selfhost_check_expr_stage1_argument_is_checked_expr_range &first 0 4 selfhost_check_expr_stage1_argument_is_checked_expr_range &second 6 6
                         Option::None:
                             false
                 Option::None:
@@ -152,7 +143,7 @@ fn selfhost_check_expr_stage1_pipe_trailing_block_root_links_block_result %fn &S
                                     match selfhost_checked_expr_tree_get_argument tree arguments 1:
                                         Option::Some second:
                                             if:
-                                                not and selfhost_check_expr_stage1_argument_is_i32_literal_range &first 1 0 1 selfhost_check_expr_stage1_argument_is_block_result_checked_expr_range &second 3 3
+                                                not and selfhost_check_expr_stage1_argument_is_i32_literal_range &first 1 0 1 selfhost_check_expr_stage1_argument_is_checked_expr_range &second 3 3
                                                 then:
                                                     false
                                                 else:
@@ -252,7 +243,7 @@ fn selfhost_check_expr_stage1_pipe_chain_root_links_previous_direct_call_and_blo
                                     match selfhost_checked_expr_tree_get_argument tree arguments 1:
                                         Option::Some second:
                                             if:
-                                                not and selfhost_check_expr_stage1_argument_is_checked_expr_range &first 0 4 selfhost_check_expr_stage1_argument_is_block_result_checked_expr_range &second 6 6
+                                                not and selfhost_check_expr_stage1_argument_is_checked_expr_range &first 0 4 selfhost_check_expr_stage1_argument_is_checked_expr_range &second 6 6
                                                 then:
                                                     false
                                                 else:
@@ -490,104 +481,37 @@ fn selfhost_check_expr_stage1_success_has_pipe_suffix_named_argument_order %fn &
                 Option::None:
                     false
 
-//: 同じ[入力/にゅうりょく]を異なる[定義/ていぎ]の集合で[検査/けんさ]する。`UnaryBinary` と `BinaryUnary` は登録順だけが異なり、
-//: `Duplicate` では同じ[型/かた]の二つの[定義/ていぎ]を区別できないことを[検査/けんさ]する。
-enum PipeScope:
-    Empty
-    Answer
-    Unary
-    Binary
-    UnaryBinary
-    BinaryUnary
-    UnaryNullary
-    Duplicate
-    WithLocal
-    WithSum
-    WithUse
-
-//: [検査/けんさ]後の式木に期待する[引数/ひきすう]の配置と式の種類を表す。`NestedSuffix` は内側の[関数/かんすう]名を保持する。
-//: `Reject` では[診断/しんだん]の種類まで[照合/しょうごう]し、初期化の[失敗/しっぱい]や別の[診断/しんだん]を[検査/けんさ]の[成功/せいこう]と区別する。
-enum PipeExpectation:
-    Prefix
-    Direct
-    AscribedTarget
-    AscribedSuffix
-    NamedSuffix
-    NestedSuffix %str
-    NestedLeft
-    TrailingBlock
-    Chain
-    ChainBlock
-    Reject %SelfhostCallReduceErrorKind
-
-//: [検査/けんさ]用の[名前/なまえ]と最初に一致する[位置/いち]を[取得/しゅとく]する。[検査/けんさ]の各[識別子/しきべつし]は他の[識別子/しきべつし]の部分[文字列/もじれつ]にならない。
-//: [入力/にゅうりょく]中に現れない[定義/ていぎ]には空の[位置/いち]を使用する。固定長の[名前/なまえ]を検索する時間は[入力/にゅうりょく]長に比例する。
-fn pipe_name_span %fn str fn str SelfhostSourceSpan \source\name:
-    match string::find source name:
-        Option::Some start:
-            source_span_new_unchecked 0 start add start string::len name
-        Option::None:
-            source_span_empty_unchecked 0 0
-
-//: すべての[関数/かんすう]の[引数/ひきすう][型/かた]と[戻/もど]り[値/ち]の[型/かた]を `i32` とし、[引数/ひきすう]の個数と[定義/ていぎ]順を[指定/してい]して[候補/こうほ]を登録する。
-//: `WithLocal` では[値/あたい] `x` を、`WithSum` と `WithUse` では別名の[関数/かんすう]を同じスコープに[追加/ついか]する。
-fn pipe_context %impure fn str impure fn PipeScope impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostCheckExprStage1ValueContext StdErrorKind \source\scope\integer\nullary\unary\binary:
-    let span pipe_name_span source "add"
-    match scope:
-        PipeScope::Empty:
-            selfhost_check_expr_stage1_empty_value_context
-        PipeScope::Answer:
-            selfhost_check_expr_stage1_value_context_with_function "answer" nullary pipe_name_span source "answer"
-        PipeScope::Unary:
-            selfhost_check_expr_stage1_value_context_with_function "add" unary span
-        PipeScope::Binary:
-            selfhost_check_expr_stage1_value_context_with_function "add" binary span
-        PipeScope::UnaryBinary:
-            selfhost_check_expr_stage1_value_context_with_two_functions "add" unary binary span
-        PipeScope::BinaryUnary:
-            selfhost_check_expr_stage1_value_context_with_two_functions "add" binary unary span
-        PipeScope::UnaryNullary:
-            selfhost_check_expr_stage1_value_context_with_two_functions "add" unary nullary span
-        PipeScope::Duplicate:
-            selfhost_check_expr_stage1_value_context_with_two_functions "add" binary binary span
-        PipeScope::WithLocal:
-            selfhost_check_expr_stage1_value_context_with_two_functions_and_typed_value "add" unary binary span "x" integer pipe_name_span source "x"
-        PipeScope::WithSum:
-            selfhost_check_expr_stage1_value_context_with_two_functions_and_named_function "add" unary binary span "sum" binary pipe_name_span source "sum"
-        PipeScope::WithUse:
-            selfhost_check_expr_stage1_value_context_with_two_functions_and_named_function "add" unary binary span "use" binary pipe_name_span source "use"
-
-//: 式の[引数/ひきすう]順と[検査/けんさ]済みの式木を[照合/しょうごう]する。入れ子の[呼/よ]び[出/だ]しでは、外側の[引数/ひきすう]に[記録/きろく]された式 ID を
-//: 子ノードまで追跡し、子の[関数/かんすう]名と[引数/ひきすう]を[検査/けんさ]する。式木は借用し、[検査/けんさ]後も保持する。
-fn pipe_arguments_match %fn &SelfhostExpressionLineCheckSuccess fn PipeExpectation bool \success\expected:
+//: [目的/もくてき]　左辺、右辺、内側の[呼/よ]び[出/だ]しの対応関係を[検査/けんさ]する。
+//: [契約/けいやく]　入れ子の式では親の[実引数/じつひきすう]から子の節点までたどり、子の[関数/かんすう]名と[実引数/じつひきすう]を確認する。
+//: [戻/もど]り[値/ち]　式木が[指定/してい]した[引数/ひきすう]の[順序/じゅんじょ]と[構造/こうぞう]を保持する場合に `true` を[返/かえ]す。
+//: [計算量/けいさんりょう]　[検査/けんさ]の[対象/たいしょう]となる節点と[引数/ひきすう]の個数に[依存/いぞん]する。
+fn pipe_arguments_match %fn &SelfhostExpressionLineCheckSuccess fn ExpressionCheck bool \success\expected:
     match expected:
-        PipeExpectation::Prefix:
-            let tree selfhost_expression_line_check_success_checked_tree success
-            let root selfhost_expression_line_check_success_root_expr success
-            selfhost_check_expr_stage1_pipe_trailing_block_body_call_ok tree root
-        PipeExpectation::Direct:
+        ExpressionCheck::Direct:
             selfhost_check_expr_stage1_success_has_pipe_argument_order success
-        PipeExpectation::AscribedTarget:
+        ExpressionCheck::AscribedTarget:
             selfhost_check_expr_stage1_success_has_ascribed_pipe_argument_order success
-        PipeExpectation::AscribedSuffix:
+        ExpressionCheck::AscribedSuffix:
             selfhost_check_expr_stage1_success_has_pipe_suffix_ascribed_argument_order success
-        PipeExpectation::NamedSuffix:
+        ExpressionCheck::NamedSuffix:
             selfhost_check_expr_stage1_success_has_pipe_suffix_named_argument_order success
-        PipeExpectation::NestedSuffix name:
+        ExpressionCheck::NestedSuffix name:
             and selfhost_check_expr_stage1_success_has_pipe_suffix_nested_argument_order success selfhost_check_expr_stage1_pipe_suffix_nested_call_root_links_child_direct_call success name
-        PipeExpectation::NestedLeft:
+        ExpressionCheck::NestedLeft:
             and selfhost_check_expr_stage1_success_has_pipe_left_nested_overload_argument_order success selfhost_check_expr_stage1_pipe_left_nested_root_links_child_direct_call success
-        PipeExpectation::TrailingBlock:
+        ExpressionCheck::TrailingBlock:
             and selfhost_check_expr_stage1_success_has_pipe_trailing_block_argument_order success selfhost_check_expr_stage1_pipe_trailing_block_root_links_block_result success
-        PipeExpectation::Chain:
+        ExpressionCheck::Chain:
             and selfhost_check_expr_stage1_success_has_pipe_chain_argument_order success selfhost_check_expr_stage1_pipe_chain_root_links_previous_direct_call success
-        PipeExpectation::ChainBlock:
+        ExpressionCheck::ChainBlock:
             and selfhost_check_expr_stage1_success_has_pipe_chain_trailing_block_argument_order success selfhost_check_expr_stage1_pipe_chain_root_links_previous_direct_call_and_block_result success
-        PipeExpectation::Reject _:
+        _:
             false
 
-//: 左辺または右辺が欠落した場合は、[診断/しんだん]が[先頭/せんとう]または[末尾/まつび]の `|>` だけを指すことを確認する。
-//: 連鎖の途中から発生した[診断/しんだん]を式全体の[位置/いち]に置換すると、この[検査/けんさ]に[失敗/しっぱい]する。
+//: [目的/もくてき]　[呼/よ]び[出/だ]しの縮約処理が[返/かえ]した[診断/しんだん]を[照合/しょうごう]する。
+//: [契約/けいやく]　パイプの左右が欠落した場合は該当する `|>` だけを指す[範囲/はんい]も[検査/けんさ]する。
+//: [戻/もど]り[値/ち]　[診断/しんだん]の種類と所定の[範囲/はんい]が一致した場合に `true` を[返/かえ]す。
+//: [計算量/けいさんりょう]　[診断/しんだん]の種類と[区間/くかん]の両端を定数時間で[比較/ひかく]する。
 fn pipe_diagnostic_matches %fn SelfhostExpressionLineCheckError fn SelfhostCallReduceErrorKind fn str bool \error\kind\source:
     if:
         not selfhost_expression_line_check_error_is_call_reduce_kind error kind
@@ -605,171 +529,90 @@ fn pipe_diagnostic_matches %fn SelfhostExpressionLineCheckError fn SelfhostCallR
                         _: true
                 _: false
 
-//: 通常の式と[末尾/まつび]ブロックを伴う式を構文[解析/かいせき][結果/けっか]に従って[検査/けんさ]する。パイプの右辺の[候補/こうほ]は
-//: `context` に含まれる[定義/ていぎ]から収集する。正例では[引数/ひきすう]の個数と式木、異常例では[診断/しんだん]の種類を確認する。
-fn check_pipe_segment %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostBodySegment impure fn SelfhostTypeArena impure fn SelfhostCheckExprStage1ValueContext impure fn &Vec SelfhostCallableCandidate impure fn PipeExpectation bool \tokens\source\segment\arena\context\candidates\expected:
-    let reduced %Result SelfhostExpressionLineCheckSuccess SelfhostExpressionLineCheckError match segment.kind:
-        SelfhostBodySegmentKind::ExpressionLine:
-            selfhost_check_expr_stage1_reduce_body_segment_with_value_context tokens source segment arena context candidates none
-        SelfhostBodySegmentKind::BlockIntro:
-            selfhost_check_expr_stage1_reduce_block_intro_with_value_context tokens source segment arena context candidates none
-    match reduced:
-        Result::Ok success:
-            let valid and selfhost_check_expr_stage1_success_is_two_arg_direct_call &success pipe_arguments_match &success expected
-            selfhost_expression_line_check_success_free success
-            valid
-        Result::Err error:
-            match expected:
-                PipeExpectation::Reject kind:
-                    pipe_diagnostic_matches error kind source
-                _:
-                    false
-
-//: 式の[先頭/せんとう]が[関数/かんすう]名なら、スコープから同名の[候補/こうほ]を収集する。[整数/せいすう]やパイプ演算子には[先頭/せんとう]の[候補/こうほ]がないため
-//: 空の[候補/こうほ]一覧を[返/かえ]す。右辺の[候補/こうほ]は[型/かた][検査/けんさ]中に収集する。[名前/なまえ]の[解決/かいけつ]やメモリの[確保/かくほ]に[失敗/しっぱい]した場合は試験を中断する。
-fn initial_candidates %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostBodySegment impure fn &SelfhostCheckExprStage1ValueContext Option Vec SelfhostCallableCandidate \tokens\source\segment\context:
-    match selfhost_expr_prefix_list_from_syntax_range tokens segment.head:
-        Result::Err _: none
-        Result::Ok prefix:
-            let scope selfhost_check_expr_stage1_value_context_scope context
-            let signatures selfhost_check_expr_stage1_value_context_signatures context
-            let found selfhost_callable_candidates_collect_for_prefix source tokens &prefix scope signatures
-            selfhost_expr_prefix_list_free prefix
-            match found:
-                Result::Ok candidates:
-                    some candidates
-                Result::Err error:
-                    match error.kind:
-                        SelfhostCallableCandidateCollectErrorKind::UnsupportedHead:
-                            match %Result Vec SelfhostCallableCandidate StdErrorKind v::new:
-                                Result::Ok empty: some empty
-                                Result::Err _: none
-                        _: none
-
-//: [型/かた]情報を順に構築してからスコープと[候補/こうほ]一覧を[生成/せいせい]する。[型/かた]情報の[生成/せいせい]に[失敗/しっぱい]した場合は、
-//: 各[生成/せいせい][関数/かんすう]が所有する[領域/りょういき]を[解放/かいほう]する。トークン列の[所有権/しょゆうけん]は[呼/よ]び[出/だ]し元が保持する。
-fn check_pipe_input %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostBodySegment impure fn PipeScope impure fn PipeExpectation bool \tokens\source\segment\scope\expected:
-    match selfhost_type_arena_new:
-        Result::Err _: false
-        Result::Ok arena0:
-            match selfhost_type_arena_add_primitive arena0 SelfhostPrimitiveTypeKind::I32:
-                Result::Err _: false
-                Result::Ok integer_alloc:
-                    let integer selfhost_type_arena_alloc_type_id &integer_alloc
-                    let arena1 selfhost_type_arena_alloc_into_arena integer_alloc
-                    match selfhost_check_expr_stage1_add_zero_i32_function arena1 integer:
-                        Result::Err _: false
-                        Result::Ok nullary_alloc:
-                            let nullary selfhost_type_arena_alloc_type_id &nullary_alloc
-                            let arena2 selfhost_type_arena_alloc_into_arena nullary_alloc
-                            match selfhost_check_expr_stage1_add_one_i32_function arena2 integer:
-                                Result::Err _: false
-                                Result::Ok unary_alloc:
-                                    let unary selfhost_type_arena_alloc_type_id &unary_alloc
-                                    let arena3 selfhost_type_arena_alloc_into_arena unary_alloc
-                                    match selfhost_check_expr_stage1_add_two_i32_function arena3 integer:
-                                        Result::Err _: false
-                                        Result::Ok binary_alloc:
-                                            let binary selfhost_type_arena_alloc_type_id &binary_alloc
-                                            let arena selfhost_type_arena_alloc_into_arena binary_alloc
-                                            match pipe_context source scope integer nullary unary binary:
-                                                Result::Err _:
-                                                    selfhost_type_arena_free arena
-                                                    false
-                                                Result::Ok context:
-                                                    match initial_candidates tokens source segment &context:
-                                                        Option::None:
-                                                            selfhost_type_arena_free arena
-                                                            selfhost_check_expr_stage1_value_context_free context
-                                                            false
-                                                        Option::Some candidates:
-                                                            let valid check_pipe_segment tokens source segment arena context &candidates expected
-                                                            v::free candidates
-                                                            valid
-
-//: 実際の[入力/にゅうりょく]から得たトークン列を、終端記号を除いて構文[解析/かいせき]する。式が一つに分割された場合だけ
-//: [型/かた][検査/けんさ]に進む。構文[解析/かいせき][結果/けっか]とトークン列は[成功/せいこう]時と[失敗/しっぱい]時の両方で[解放/かいほう]する。
-//: 一致した場合に `0`、[解析/かいせき]の[失敗/しっぱい]または期待した[結果/けっか]との不一致には `1` を[返/かえ]す。
-fn check_pipe %impure fn str impure fn PipeScope impure fn PipeExpectation i32 \source\scope\expected:
-    match lexer::lex_all_with_file_id source 0:
-        Result::Err _: 1
-        Result::Ok tokens:
-            let span source_span_new_unchecked 0 0 string::len source
-            let range selfhost_syntax_range_new_unchecked 0 sub v::len &tokens 1 span
-            match selfhost_body_segment_list_from_envelope &tokens range:
-                Result::Err _:
-                    v::free tokens
-                    1
-                Result::Ok list:
-                    let only_one eq selfhost_body_segment_list_len &list 1
-                    let first selfhost_body_segment_list_get &list 0
-                    selfhost_body_segment_list_free list
-                    match first:
-                        Option::None:
-                            v::free tokens
-                            1
-                        Option::Some segment:
-                            let valid check_pipe_input &tokens source segment scope expected
-                            v::free tokens
-                            if and only_one valid 0 1
-
-//: [入力/にゅうりょく]の不正箇所に対応する[診断/しんだん]の種類を[指定/してい]する。正例と同じ字句[解析/かいせき]、構文[解析/かいせき]、[型/かた][検査/けんさ]を実行する。
-fn check_pipe %impure fn str impure fn PipeScope impure fn SelfhostCallReduceErrorKind i32 \source\scope\expected:
-    check_pipe source scope PipeExpectation::Reject expected
-
-//: 前段を正常に処理した後に、連鎖の最後の演算子に対する右辺の欠落とリテラルの[指定/してい]を区別する。
+//: [目的/もくてき]　パイプの連鎖の最終段に発生した[診断/しんだん]を確認する。
+//: [契約/けいやく]　前段に正常な式を置き、右辺が欠落した場合と[整数/せいすう]を[指定/してい]した場合で異なる[診断/しんだん]を要求する。
+//: [戻/もど]り[値/ち]　両[診断/しんだん]を区別し、欠落[位置/いち]が最後の演算子を指す場合に `0` を[返/かえ]す。
+//: [計算量/けいさんりょう]　二段の連鎖を 2 通り[検査/けんさ]する。
 pub fn selfhost_check_expr_stage1_pipe_chain_failclosed_body_line %impure fn void i32 \void:
-    let missing check_pipe "1 |> add 2 |>" PipeScope::Binary SelfhostCallReduceErrorKind::PipeMissingRightTarget
-    let literal check_pipe "1 |> add 2 |> 3" PipeScope::Binary SelfhostCallReduceErrorKind::PipeRightTargetUnsupported
+    let missing check_expression "1 |> add 2 |>" ExpressionScope::Binary SelfhostCallReduceErrorKind::PipeMissingRightTarget
+    let literal check_expression "1 |> add 2 |> 3" ExpressionScope::Binary SelfhostCallReduceErrorKind::PipeRightTargetUnsupported
     or missing literal
 
-//: パイプの左右の欠落、不正な右辺、[型/かた]注釈の不一致、[候補/こうほ]の重複、左辺の[値/あたい]の個数を個別に[検査/けんさ]する。
+//: [目的/もくてき]　パイプに関する構文、[候補/こうほ]、[型/かた]の[診断/しんだん]を区別する。
+//: [契約/けいやく]　左右の欠落、不正な右辺、[候補/こうほ]の不一致と重複、左辺の余分な[値/あたい]、[引数/ひきすう]を取らない右辺を[検査/けんさ]する。
+//: [戻/もど]り[値/ち]　すべての[診断/しんだん]と演算子の[位置/いち]が一致する場合に `0` を[返/かえ]す。
+//: [計算量/けいさんりょう]　独立した八つの異常例を[検査/けんさ]する。
 pub fn selfhost_check_expr_stage1_pipe_failclosed_body_line %impure fn void i32 \void:
-    let missing_left check_pipe "|> add 1" PipeScope::Empty SelfhostCallReduceErrorKind::PipeMissingLeftOperand
-    let missing_right check_pipe "1 |>" PipeScope::Empty SelfhostCallReduceErrorKind::PipeMissingRightTarget
-    let literal check_pipe "1 |> 2" PipeScope::Empty SelfhostCallReduceErrorKind::PipeRightTargetUnsupported
-    let mismatched check_pipe "1 |> %i32 add 2" PipeScope::Binary SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch
-    let unmatched check_pipe "1 |> %fn i32 fn i32 i32 add 2" PipeScope::UnaryNullary SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch
-    let duplicate check_pipe "1 |> %fn i32 fn i32 i32 add 2" PipeScope::Duplicate SelfhostCallReduceErrorKind::PipeTargetAmbiguous
-    let multiple check_pipe "1 2 |> add 3" PipeScope::Binary SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue
-    let nullary check_pipe "1 |> answer" PipeScope::Answer SelfhostCallReduceErrorKind::PipeTargetRequiresInput
+    let missing_left check_expression "|> add 1" ExpressionScope::Empty SelfhostCallReduceErrorKind::PipeMissingLeftOperand
+    let missing_right check_expression "1 |>" ExpressionScope::Empty SelfhostCallReduceErrorKind::PipeMissingRightTarget
+    let literal check_expression "1 |> 2" ExpressionScope::Empty SelfhostCallReduceErrorKind::PipeRightTargetUnsupported
+    let mismatched check_expression "1 |> %i32 add 2" ExpressionScope::Binary SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch
+    let unmatched check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::UnaryNullary SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch
+    let duplicate check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::Duplicate SelfhostCallReduceErrorKind::PipeTargetAmbiguous
+    let multiple check_expression "1 2 |> add 3" ExpressionScope::Binary SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue
+    let nullary check_expression "1 |> answer" ExpressionScope::Answer SelfhostCallReduceErrorKind::PipeTargetRequiresInput
     or missing_left or missing_right or literal or mismatched or unmatched or duplicate or multiple nullary
 
-//: 右辺の[候補/こうほ]を[引数/ひきすう]に基づいて[選択/せんたく]する。[候補/こうほ]を逆順に登録した場合、[型/かた]注釈や局所変数を含む場合、
-//: 内側の[呼/よ]び[出/だ]しと同じ[関数/かんすう]名を[指定/してい]した場合も、[対象/たいしょう]の[引数/ひきすう][範囲/はんい]と式木を[照合/しょうごう]する。
+//: [目的/もくてき]　[型/かた]を明示しない右辺の[関数/かんすう]を[実引数/じつひきすう]から[選択/せんたく]する。
+//: [契約/けいやく]　[宣言/せんげん]順、注釈、局所変数、内側の[関数/かんすう]名を変える。[候補/こうほ]が存在しない場合と複数ある場合も[検査/けんさ]する。
+//: [戻/もど]り[値/ち]　消費[範囲/はんい]、式木、[診断/しんだん]がすべて一致する場合に `0` を[返/かえ]す。
+//: [計算量/けいさんりょう]　右辺の[候補/こうほ]を二つまで登録し、八つの[入力/にゅうりょく]を[検査/けんさ]する。
 pub fn selfhost_check_expr_stage1_pipe_unascribed_target_argument_narrowing_body_line %impure fn void i32 \void:
-    let plain check_pipe "1 |> add 2" PipeScope::UnaryBinary PipeExpectation::Direct
-    let reversed check_pipe "1 |> add 2" PipeScope::BinaryUnary PipeExpectation::Direct
-    let missing check_pipe "1 |> add 2" PipeScope::UnaryNullary SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate
-    let duplicate check_pipe "1 |> add 2" PipeScope::Duplicate SelfhostCallReduceErrorKind::PipeTargetAmbiguous
-    let annotated check_pipe "1 |> add %i32 2" PipeScope::UnaryBinary PipeExpectation::AscribedSuffix
-    let named check_pipe "1 |> add x" PipeScope::WithLocal PipeExpectation::NamedSuffix
-    let nested check_pipe "1 |> add sum 2 3" PipeScope::WithSum PipeExpectation::NestedSuffix "sum"
-    let same_name check_pipe "1 |> add add 2 3" PipeScope::UnaryBinary PipeExpectation::NestedSuffix "add"
+    let plain check_expression "1 |> add 2" ExpressionScope::UnaryBinary ExpressionCheck::Direct
+    let reversed check_expression "1 |> add 2" ExpressionScope::BinaryUnary ExpressionCheck::Direct
+    let missing check_expression "1 |> add 2" ExpressionScope::UnaryNullary SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate
+    let duplicate check_expression "1 |> add 2" ExpressionScope::Duplicate SelfhostCallReduceErrorKind::PipeTargetAmbiguous
+    let annotated check_expression "1 |> add %i32 2" ExpressionScope::UnaryBinary ExpressionCheck::AscribedSuffix
+    let named check_expression "1 |> add x" ExpressionScope::WithLocal ExpressionCheck::NamedSuffix
+    let nested check_expression "1 |> add sum 2 3" ExpressionScope::WithSum ExpressionCheck::NestedSuffix "sum"
+    let same_name check_expression "1 |> add add 2 3" ExpressionScope::UnaryBinary ExpressionCheck::NestedSuffix "add"
     or plain or reversed or missing or duplicate or annotated or named or nested same_name
 
-//: パイプ式の登録順、[型/かた]注釈、入れ子、連鎖および[末尾/まつび]ブロックの[検査/けんさ]を実行する。
-//: [末尾/まつび]ブロック内の `add 1 1` は単独でも[検査/けんさ]し、[期待型/きたいがた]の有無による[候補/こうほ][選択/せんたく]の差を検出する。
-//: 各試験は独立した[型/かた]情報と式木を使用し、すべての[結果/けっか]が一致した場合に `0` を[返/かえ]す。
+//: 変数、内側の[呼/よ]び[出/だ]し、[末尾/まつび]ブロック、連鎖を含む式からパイプの右辺の[候補/こうほ]を[選択/せんたく]する。
+//: 同じ個数の[引数/ひきすう]を取る[候補/こうほ]には[整数/せいすう]または真偽[値/あたい]を渡す。先に局所変数を登録して[候補/こうほ]の番号と[定義/ていぎ] ID を区別する。
+//: 各式が[指定/してい]した[定義/ていぎ]と[引数/ひきすう]の個数に一致し、異なる[型/かた]の組み合わせを拒否した場合に `0` を[返/かえ]す。
+fn check_pipe_selection %impure fn void i32 \void:
+    let first PipeSelection 0 (SelfhostDefId 0) 1
+    let second PipeSelection 1 (SelfhostDefId 1) 2
+    let unary check_expression "x |> add" ExpressionScope::WithLocal ExpressionCheck::SelectedTarget first
+    let binary check_expression "x |> add 2" ExpressionScope::WithLocal ExpressionCheck::SelectedTarget second
+    let nested check_expression "add 1 2 |> add 3" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget second
+    let annotated check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget second
+    let chained check_expression "1 |> add 2 |> add 3" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget second
+    let block_case check_expression "1 |> add:\n    42" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget second
+    let arities or unary or binary or nested or annotated or chained block_case
+    let earlier PipeSelection 0 (SelfhostDefId 1) 2
+    let later PipeSelection 1 (SelfhostDefId 2) 2
+    let plain check_expression "x |> add x" ExpressionScope::BooleanInteger ExpressionCheck::SelectedTarget later
+    let reverse check_expression "x |> add x" ExpressionScope::IntegerBoolean ExpressionCheck::SelectedTarget earlier
+    let truth check_expression "true |> add false" ExpressionScope::IntegerBoolean ExpressionCheck::SelectedTarget later
+    let wrong check_expression "x |> add false" ExpressionScope::BooleanInteger SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate
+    or arities or plain or reverse or truth wrong
+
+//: [目的/もくてき]　前置式とパイプの両方で[候補/こうほ]の[選択/せんたく]、[型/かた]注釈、入れ子、連鎖、[末尾/まつび]ブロックの処理を[検査/けんさ]する。
+//: [契約/けいやく]　`add 1 1` はブロック内と単独の両方で[検査/けんさ]する。各試験で独立した[型/かた]の表とスコープを用いる。
+//: [戻/もど]り[値/ち]　すべての式と[診断/しんだん]が一致した場合は `0`、一件でも[失敗/しっぱい]した場合は `1` を[返/かえ]す。
+//: [計算量/けいさんりょう]　各試験における字句[解析/かいせき]、構文[解析/かいせき]、[型/かた][検査/けんさ]の実行時間を合計したものである。
 pub fn selfhost_check_expr_stage1_pipe_body_line %impure fn void i32 \void:
-    let ordinary check_pipe "add 1 1" PipeScope::UnaryBinary PipeExpectation::Prefix
-    let reversed check_pipe "add 1 1" PipeScope::BinaryUnary PipeExpectation::Prefix
-    let no_match check_pipe "add 1 1" PipeScope::UnaryNullary SelfhostCallReduceErrorKind::OverloadNoCandidate
-    let ambiguous check_pipe "add 1 1" PipeScope::Duplicate SelfhostCallReduceErrorKind::OverloadAmbiguous
-    let plain check_pipe "1 |> add 2" PipeScope::Binary PipeExpectation::Direct
-    let ascribed check_pipe "1 |> %fn i32 fn i32 i32 add 2" PipeScope::Binary PipeExpectation::AscribedTarget
-    let narrowed check_pipe "1 |> %fn i32 fn i32 i32 add 2" PipeScope::UnaryBinary PipeExpectation::AscribedTarget
-    let block_result check_pipe "1 |> add:\n    add 1 1" PipeScope::Binary PipeExpectation::TrailingBlock
-    let block_overload check_pipe "1 |> add:\n    add 1 1" PipeScope::UnaryBinary PipeExpectation::TrailingBlock
-    let block_reversed check_pipe "1 |> add:\n    add 1 1" PipeScope::BinaryUnary PipeExpectation::TrailingBlock
-    let block_rejected check_pipe "1 |> add:\n    add 1 1" PipeScope::Unary SelfhostCallReduceErrorKind::UnexpectedTrailingBlockArgument
-    let nested check_pipe "add 1 2 |> use 3" PipeScope::WithUse PipeExpectation::NestedLeft
-    let chain check_pipe "1 |> add 2 |> add 3" PipeScope::Binary PipeExpectation::Chain
-    let terminal check_pipe "1 |> add 2 |> add:\n    add 1 1" PipeScope::Binary PipeExpectation::ChainBlock
+    let ordinary check_expression "add 1 1" ExpressionScope::UnaryBinary ExpressionCheck::Prefix
+    let reversed check_expression "add 1 1" ExpressionScope::BinaryUnary ExpressionCheck::Prefix
+    let no_match check_expression "add 1 1" ExpressionScope::UnaryNullary SelfhostCallReduceErrorKind::OverloadNoCandidate
+    let ambiguous check_expression "add 1 1" ExpressionScope::Duplicate SelfhostCallReduceErrorKind::OverloadAmbiguous
+    let plain check_expression "1 |> add 2" ExpressionScope::Binary ExpressionCheck::Direct
+    let ascribed check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::Binary ExpressionCheck::AscribedTarget
+    let narrowed check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::UnaryBinary ExpressionCheck::AscribedTarget
+    let block_result check_expression "1 |> add:\n    add 1 1" ExpressionScope::Binary ExpressionCheck::TrailingBlock
+    let block_overload check_expression "1 |> add:\n    add 1 1" ExpressionScope::UnaryBinary ExpressionCheck::TrailingBlock
+    let block_reversed check_expression "1 |> add:\n    add 1 1" ExpressionScope::BinaryUnary ExpressionCheck::TrailingBlock
+    let block_rejected check_expression "1 |> add:\n    add 1 1" ExpressionScope::Unary SelfhostCallReduceErrorKind::UnexpectedTrailingBlockArgument
+    let nested check_expression "add 1 2 |> use 3" ExpressionScope::WithUse ExpressionCheck::NestedLeft
+    let chain check_expression "1 |> add 2 |> add 3" ExpressionScope::Binary ExpressionCheck::Chain
+    let terminal check_expression "1 |> add 2 |> add:\n    add 1 1" ExpressionScope::Binary ExpressionCheck::ChainBlock
+    let selection check_pipe_selection
     let arguments selfhost_check_expr_stage1_pipe_unascribed_target_argument_narrowing_body_line
     let chain_errors selfhost_check_expr_stage1_pipe_chain_failclosed_body_line
     let errors selfhost_check_expr_stage1_pipe_failclosed_body_line
     let calls or plain or ascribed or narrowed or nested or chain terminal
     let blocks or block_result or block_overload or block_reversed block_rejected
     let prefixes or ordinary or reversed or no_match ambiguous
-    or prefixes or calls or blocks or arguments or chain_errors errors
+    or selection or prefixes or calls or blocks or arguments or chain_errors errors

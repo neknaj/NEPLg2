@@ -20,11 +20,9 @@
 #import "./checked_tree" as *
 #import "./checked_tree_id" as *
 
-//: SelfhostReducedCall: direct named call として縮約できた payload
-//:
-//: [目的/もくてき]:
-//: - selected candidate index と argument count を保存し、後続 lowering が prefix list のどの範囲を call arguments として使うかを再計算しないようにします。
-//: - result type は expected type 検査後の candidate result です。
+//: 縮約後の[呼/よ]び[出/だ]しについて、[候補/こうほ]番号、[引数/ひきすう]の個数、[結果/けっか][型/かた]、[位置/いち]を保持する。
+//: [候補/こうほ]番号は[対象/たいしょう]の[関数/かんすう]名に対して収集した[候補/こうほ]一覧の添字である。パイプでは右辺の[関数/かんすう]名に対する一覧を基準とする。
+//: [型/かた][検査/けんさ]済みの式木を HIR に[変換/へんかん]する際は、各節点が保持する[定義/ていぎ]を使用する。
 pub struct SelfhostReducedCall:
     candidate_index %i32
     argument_count %i32
@@ -210,45 +208,6 @@ impl Clone for SelfhostCallReduceErrorKind:
 impl Copy for SelfhostCallReduceErrorKind:
     fn copy_mark %fn SelfhostCallReduceErrorKind SelfhostCallReduceErrorKind \self:
         self
-
-//: SelfhostPipeCandidateApplicability: pipe target overload の軽量 probe 結果
-//:
-//: [目的/もくてき]:
-//: - 注釈無し pipe target の候補が複数ある場合に、左辺と右辺 suffix の型・消費幅だけで安全に絞り込めるかを enum として表します。
-//: - bool ではなく `Match` / `NoMatch` / `SourceBackedRequired` / `SelectionBlockedUnsupported` を分けることで、source-backed checker が必要な高度な引数式と、この段階で選んではいけない未対応状態を混同しないようにします。
-//:
-//: [契約/けいやく]:
-//: - `Match` は、借用 probe だけで candidate が pipe の左辺と suffix と外側 expectation に合うと確認できた状態です。
-//: - `NoMatch` は、型不一致、引数過剰、引数不足、result expectation mismatch など、candidate 固有の理由で合わないと確認できた状態です。
-//: - `SourceBackedRequired` は、`%T expr`、named value、nested call、block など、既存 source-backed checker なら判定できる可能性がある状態です。`Match` が 0 件でこの状態が 1 件だけ残る場合だけ、既存 finisher を 1 回実行できます。
-//: - `SelectionBlockedUnsupported` は、generic solver 未実装、内部 invariant、OOM、future proof boundary など、候補選択に使ってはいけない状態です。1 件だけでも一意選択へ進めず fail-closed にします。
-pub enum SelfhostPipeCandidateApplicability:
-    Match
-    NoMatch
-    SourceBackedRequired
-    SelectionBlockedUnsupported
-
-impl Clone for SelfhostPipeCandidateApplicability:
-    fn clone %fn &SelfhostPipeCandidateApplicability SelfhostPipeCandidateApplicability \self:
-        *self
-
-impl Copy for SelfhostPipeCandidateApplicability:
-    fn copy_mark %fn SelfhostPipeCandidateApplicability SelfhostPipeCandidateApplicability \self:
-        self
-
-//: SelfhostPipeCandidateProbeSummary: pipe target 候補列の軽量 probe 集計
-//:
-//: [目的/もくてき]:
-//: - 注釈無し pipe target の overload 候補を、左辺・suffix・外側 expectation による軽量 probe の結果で集計します。
-//: - `source_backed_required_count` と `blocked_unsupported_count` を分けることで、再検査可能な未判定だけを既存 source-backed finisher へ渡し、generic 未解決や内部境界を誤って一意候補にしないようにします。
-//:
-//: [契約/けいやく]:
-//: - この payload は owner を持たず、候補 vector の集計結果だけを保存します。
-//: - `match_count == 1` の場合でも、実際の candidate payload は同じ probe 規則を使う first-match helper で取り出します。summary に candidate を保存しないことで、record field の型式境界を単純に保ちます。
-pub struct SelfhostPipeCandidateProbeSummary:
-    match_count %i32
-    source_backed_required_count %i32
-    blocked_unsupported_count %i32
 
 //: selfhost_call_reduce_owned_result_new: owner 付き call reduction 成功 payload を[作/つく]る
 pub fn selfhost_call_reduce_owned_result_new %impure fn SelfhostTypeArena impure fn SelfhostCallReduceResult impure fn Vec SelfhostCheckedArgument impure fn SelfhostCheckedExprTree impure fn SelfhostCheckedExprId SelfhostCallReduceOwnedResult \arena\result\checked_arguments\checked_tree\root_expr:

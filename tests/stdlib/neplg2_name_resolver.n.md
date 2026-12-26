@@ -88,3 +88,49 @@ fn main %impure fn void i32 \void:
             let shown checks_print_report checks1
             checks_exit_code shown
 ```
+
+## スコープ内の名前を入力の区間で検索する
+
+同名の関数と変数を宣言順に登録する。入力中の `名前` と文字列 `"名前"` のどちらで検索しても、
+新しい定義である変数を取得する。定義の種類を指定した場合は対応する関数を取得する。
+UTF-8 の文字境界に合わない区間、逆順の区間、範囲外の区間は拒否する。
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target core
+#indent 4
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+
+fn defined %fn Option SelfhostNameBinding fn i32 bool \binding\index:
+    match binding:
+        Option::Some found: selfhost_name_binding_def_id_eq found (SelfhostDefId index)
+        Option::None: false
+
+fn main %impure fn void i32 \void:
+    let span source_span_new_unchecked 1 3 9
+    let first selfhost_name_binding_pending "名前" SelfhostDefKind::Function span
+    let second selfhost_name_binding_pending "名前" SelfhostDefKind::Local span
+    let initial selfhost_name_scope_add_result_into_scope unwrap_ok selfhost_name_scope_add_binding (unwrap_ok selfhost_name_scope_new) first
+    let scope selfhost_name_scope_add_result_into_scope unwrap_ok selfhost_name_scope_add_binding initial second
+    let text "前名前後"
+    let direct defined (selfhost_name_scope_find &scope "名前") 1
+    let ranged defined (selfhost_name_scope_find &scope span text) 1
+    let old defined (selfhost_name_scope_find_loop &scope "名前" 0) 0
+    let callable defined (selfhost_name_scope_find_kind &scope "名前" SelfhostDefKind::Function) 0
+    let invalid is_none selfhost_name_scope_find &scope (source_span_new_unchecked 1 9 3) text
+    let split is_none selfhost_name_scope_find &scope (source_span_new_unchecked 1 4 9) text
+    let outside is_none selfhost_name_scope_find &scope (source_span_new_unchecked 1 6 13) text
+    let missing is_none selfhost_name_scope_find &scope span "前名次後"
+    let past is_none selfhost_name_scope_find_kind_loop &scope "名前" SelfhostDefKind::Function 2
+    selfhost_name_scope_free scope
+    let found and direct and ranged and old callable
+    let rejected and invalid and split and outside and missing past
+    if and found rejected 0 1
+```

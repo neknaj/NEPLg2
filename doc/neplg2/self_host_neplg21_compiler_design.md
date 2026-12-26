@@ -353,6 +353,27 @@ type checker は prefix call reduction を担当する。
 
 現行 self-host 実装では、`stdlib/neplg2/core/check/expr/` が expression checker の初期境界を持つ。`SelfhostTypeExpectation` は expected type の `SelfhostTypeId` だけでなく、`ExplicitAscription` / `BlockResult` / `BlockSequenceDiscardedExpression` / `OuterConsumerArgument` の由来と span を保持する。`SelfhostCallableCandidate` は候補名、function type であるべき TypeId、effect、generic inference state、span を保持する。call reduction はこれらと `SelfhostExprPrefixList` を受け取り、HIR をまだ生成せず `SelfhostCallReduceResult::DirectCall` または `SelfhostCallReduceError` を返す。`check/expr/body_line.nepl` は `SelfhostBodySegmentKind::ExpressionLine.head` から prefix list を作ってこの境界へ渡す接続口である。`check/expr/candidate_collection.nepl` は prefix head の identifier spelling を token span から復元し、`SelfhostNameScope` の function namespace と `SelfhostCallableSignatureTable` の DefId-linked signature evidence から reducer 用 candidate vector を作る。通常の expression line 入口に渡された `BlockIntro` は nested body envelope なので `NotExpressionLine` として拒否し、prefix list 生成失敗と call reduction 失敗は別の enum variant に保つ。BlockIntro 専用入口では `head` だけを prefix list 化し、`body` は `SelfhostTrailingBlockArgument` として source-backed reducer へ渡す。`check/expr/block_body.nepl` はこの nested body envelope を body segmenter で再帰分解し、単一 `ExpressionLine` の prefix list と callable candidate list、または複数 top-level segment の segment list を構築する。call reducer 側の segment dispatcher は `ExpressionLine` を通常 prefix expression として検査し、nested `BlockIntro` は再び `head` だけを prefix list 化して `body` を trailing block evidence として渡す。単一 body は不足 parameter の expected type を `BlockResult` expectation として nested expression へ渡し、複数式 body は最後の expression だけを `BlockResult`、非末尾 expression を `BlockSequenceDiscardedExpression` 由来の `unit` expectation として検査する。成功時は末尾 block を `BlockResult` または `BlockSequence` checked tree node として 1 実引数式にする。空 body、prefix build failure、candidate collection failure、非末尾 expression 用の `unit` 型欠落は `TrailingBlockBody*` error として fail-closed にし、余分な block は `UnexpectedTrailingBlockArgument` として拒否する。legacy single-input API では nested `BlockIntro` を引き続き `NestedBlockUnsupported` として拒否し、通常の成功経路は segment dispatcher を通る。
 
+### 前置式とパイプの候補選択
+
+ソースを使用できる式の型検査では、前置式とパイプの右辺に同じ候補選択の規則を適用する。
+型注釈のない呼び出しに複数の候補があるときは、候補ごとに型の表と検査済みの式木を複製する。
+その候補の仮引数に従って式を解析し、実引数の型、消費範囲、末尾ブロック、戻り値の型を照合する。
+候補が一つの場合は複製を省略する。適合する候補が一つならその結果を保持し、複数なら曖昧性を報告する。
+領域の確保に失敗した場合や検査を続行できない場合は、途中の候補を確定せずに診断を返す。
+
+`x |> add x` の左辺は、各候補の第 1 引数の型を期待型として検査する。右辺の `x` は第 2 引数に対応する。
+入力中の変数や内側の呼び出しを解決するため、スコープと型の情報を使用する。
+パイプの連鎖では前段の結果型と式 ID を次の段に渡す。
+右辺の関数型を明示した場合は、候補の一覧を 1 回走査して注釈に一致する定義を一つに絞り、実引数を検査する。
+
+`SelfhostReducedCall.candidate_index` は、呼び出し対象の名前から収集した候補一覧における添字である。
+パイプでは右辺の関数名を基準とする。スコープ全体の定義 ID は式木の `DirectCall` が保持する。
+末尾ブロック内の単独の値は `Value` として、式が複数ある場合は評価順に `BlockSequence` として保存する。
+HIR には各値の型、使用位置、式の順序、呼び出し先の定義を渡す。
+[式の型検査](../../tests/stdlib/neplg2_expr_pipe.n.md)と[ブロックから HIR への変換](../../tests/stdlib/neplg2_expr_block.n.md)で確認する。
+
+### 実装の経緯
+
 2026-06-05 checkpoint では、`%T expr` ascription を `SelfhostTypeExpectation::ExplicitAscription` へ変換する初期接続を追加した。`resolve/type_resolver/reduce.nepl` は flat type prefix list の先頭 1 type expression だけを reduce し、`SelfhostTypePrefixReducePrefixResult.next_index` によって expression tail の開始位置を caller へ返す。`check/expr/ascription.nepl` は `%` の直後から type prefix candidate を集め、type tree を `SelfhostTypeArena` へ projection し、残りの token range を inner expression として返す。`check/expr/body_line.nepl` は先頭 token が `%` の場合だけこの ascription projection を使い、`%` 自体を call head として call reducer へ渡さない。
 
 2026-06-05 candidate collection checkpoint では、line head に対する最初の名前解決境界を追加した。`SelfhostCallableSignatureTable` は現在 `Vec` による insertion-order table で、DefId lookup は O(s) だが、public API は表現を隠している。これにより後続の `.neplmeta` interface artifact や prechecked signature index へ差し替えるとき、call reducer や parser の契約を変えずに lookup 実装だけを置き換えられる。名前が見つからない場合は空 candidate list を返し、`UnresolvedName` diagnostic は call reduction 側に集約する。同名 function overload は最新の可視 binding が function である場合だけ候補列へ集め、後から local / parameter が同名で追加された場合は古い function を復活させない。binding があるのに DefId や signature が欠ける場合は `PendingBinding` / `MissingSignature` として fail-closed にする。

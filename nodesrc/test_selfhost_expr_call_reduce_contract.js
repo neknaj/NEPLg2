@@ -17,6 +17,7 @@ const implementation = source
     .split("\n")
     .filter((line) => !line.startsWith("//:"))
     .join("\n");
+assert.doesNotMatch(implementation, /\bselfhost_token_lexeme\b/, "expression lookup must preserve allocation errors");
 const moduleChecker = readRepoFile(repoRoot, "stdlib/neplg2/core/check/module.nepl")
     + "\n"
     + readRepoFile(repoRoot, "stdlib/neplg2/core/check/module/orchestrate.nepl");
@@ -26,11 +27,11 @@ const parserPrefix = readRepoFile(repoRoot, "stdlib/neplg2/core/syntax/ast/prefi
 const bodyLine = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/body_line.nepl");
 const argumentPayload = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/argument_payload.nepl");
 const literalPayload = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/literal_payload.nepl");
-const pipeCandidatesStart = source.indexOf("fn selfhost_call_reduce_pipe_candidates_with_source ");
+const pipeCandidatesStart = implementation.indexOf("fn selfhost_call_reduce_pipe_candidates_with_source ");
 assert.notEqual(pipeCandidatesStart, -1, "pipe candidate reducer function must exist");
-const pipeCandidatesEnd = source.indexOf("//: selfhost_call_reduce_pipe_ascribed_target_with_source", pipeCandidatesStart);
+const pipeCandidatesEnd = implementation.indexOf("fn selfhost_call_reduce_pipe_ascribed_target_with_source ", pipeCandidatesStart);
 assert.notEqual(pipeCandidatesEnd, -1, "pipe candidate reducer must remain before ascribed target reducer");
-const pipeCandidates = source.slice(pipeCandidatesStart, pipeCandidatesEnd);
+const pipeCandidates = implementation.slice(pipeCandidatesStart, pipeCandidatesEnd);
 
 function assertLiteralPayloadDoc(name, requiredParts) {
     const markerIndex = literalPayload.search(new RegExp(`^//: ${name}(?=:|\\r?$)`, "m"));
@@ -142,8 +143,8 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_token_lexeme source token[\s\S]*selfhost_callable_candidates_collect_from_scope_name name scope signatures head\.span/,
-    "callable candidate collection must route the prefix head through the scope-name collector",
+    /fn selfhost_callable_candidates_collect_named[\s\S]*v::get tokens head\.token_index[\s\S]*selfhost_name_scope_find scope token\.span source/,
+    "the candidate lookup must compare the identifier range without allocating a substring",
 );
 assert.match(
     source,
@@ -152,7 +153,7 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_callable_candidates_collect_from_scope_name[\s\S]*selfhost_name_scope_find scope name[\s\S]*eq latest\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_collect_scope_loop name scope signatures[\s\S]*selfhost_callable_candidates_empty head_span/,
+    /fn selfhost_callable_candidates_collect_named[\s\S]*selfhost_name_scope_find scope token\.span source[\s\S]*eq latest\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_collect_scope_loop latest\.name scope signatures[\s\S]*else: Result::Ok v::vec_empty[\s\S]*Option::None: Result::Ok v::vec_empty/,
     "callable candidate collection must respect latest visible binding before collecting overload functions",
 );
 assert.match(
@@ -582,7 +583,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_name_scope_find scope name[\s\S]*selfhost_expr_argument_named_value_evidence_from_binding value_types binding/,
+    /selfhost_name_scope_find scope token\.span source[\s\S]*selfhost_expr_argument_named_value_evidence_from_binding value_types binding/,
     "source-backed named value arguments must resolve through scope, DefId-linked value evidence, and arena structural equality",
 );
 assert.match(
@@ -742,7 +743,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_check_expr_stage1_success_has_function_value_argument[\s\S]*selfhost_expression_line_check_success_checked_arguments success[\s\S]*selfhost_checked_argument_is_function_value &argument[\s\S]*selfhost_check_expr_stage1_function_value_argument_ok_with_scope[\s\S]*selfhost_check_expr_stage1_success_has_function_value_argument &success/,
+    /fn function_argument_matches [\s\S]*selfhost_expression_line_check_success_checked_arguments success[\s\S]*SelfhostCheckedArgumentKind::FunctionValue candidate:[\s\S]*definition_matches scope "add" SelfhostDefKind::Function candidate\.def_id[\s\S]*ExpressionCheck::FunctionValue:[\s\S]*function_argument_matches success scope/,
     "stage1 must verify that explicit @ident keeps a FunctionValue checked-argument payload through body_line success",
 );
 assert.match(
@@ -807,7 +808,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_name_scope_add_binding scope0 binding[\s\S]*selfhost_callable_signature_table_add table0 signature[\s\S]*selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*selfhost_callable_candidates_collect_for_prefix source tokens &prefix &scope1 &table1/,
+    /selfhost_name_scope_add_binding scope selfhost_name_binding_pending name kind span[\s\S]*selfhost_callable_signature_table_add signatures signature[\s\S]*selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*selfhost_callable_candidates_collect_for_prefix source tokens &prefix names signatures/,
     "stage1 smoke path must collect direct call candidates through scope and signature tables",
 );
 assert.match(
@@ -840,56 +841,65 @@ assert.match(
     /selfhost_type_prefix_list_reduce_prefix source &type_prefix[\s\S]*SelfhostTypeExpectationSource::ExplicitAscription[\s\S]*selfhost_expr_ascription_projection_new allocated expectation tail/,
     "type ascription projection must use prefix-boundary reduction and explicit expectation evidence",
 );
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_ascription_conflict_rejected_with_candidate[\s\S]*SelfhostTypeExpectationSource::OuterConsumerArgument[\s\S]*selfhost_expression_line_check_error_is_ascription_expected_type_conflict/,
-    "stage1 must smoke-test that explicit ascription and outer expected type conflicts stay typed",
+const stage1 = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/stage1.nepl")
+    .split("\n")
+    .filter((line) => !line.startsWith("//:"))
+    .join("\n");
+assert.doesNotMatch(stage1, /selfhost_token_new|selfhost_body_segment_new|make_\w*tokens/);
+assertContainsInOrder(
+    stage1,
+    [
+        "fn bind ",
+        "SelfhostDefKind::Function", "SelfhostDefKind::Local",
+        "selfhost_check_expr_stage1_success_has_binary_octal_i32_arguments",
+        "selfhost_check_expr_stage1_argument_is_i32_literal_range &first 10 1 2",
+        "selfhost_check_expr_stage1_argument_is_i32_literal_range &second 10 2 3",
+        "SelfhostCheckedArgumentKind::NamedValue value:",
+        "definition_matches scope name SelfhostDefKind::Local value.def_id",
+        "ExpressionScope::TypedLocal: bind initial source \"x\" ExpressionBinding::Local integer",
+        "ExpressionScope::UntypedLocal: bind initial source \"x\" ExpressionBinding::Untyped",
+        "ExpressionScope::Shadow:",
+        "let callable bind initial source \"add\" ExpressionBinding::Function binary",
+        "bind callable source \"add\" ExpressionBinding::Local integer",
+        "v::get candidates call.candidate_index",
+        "eq selected.def_id actual.candidate.def_id",
+        "eq selected.callable_type actual.candidate.callable_type",
+        "selfhost_check_expr_stage1_success_has_general_nested_overload_argument_order success",
+        "selfhost_check_expr_stage1_general_nested_root_links_child_direct_call success \"add\"",
+        "SelfhostTypeExpectationSource::OuterConsumerArgument",
+        "selfhost_expression_line_check_error_is_ascription_expected_type_conflict error",
+    ],
+    "source cases must verify the selected identity, argument values, nested calls, and ascription errors",
 );
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_make_ascribed_argument_i32_tokens[\s\S]*"add %i32 1 2"[\s\S]*selfhost_check_expr_stage1_ascribed_argument_ok_with_scope[\s\S]*selfhost_check_expr_stage1_success_is_two_arg_direct_call/,
-    "stage1 must smoke-test that argument-scope i32 ascription succeeds through the source-backed reducer",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_make_binary_octal_i32_tokens[\s\S]*"add 0b1010 0o12"[\s\S]*TokenKind::IntLiteral source_span_new_unchecked 0 4 10[\s\S]*TokenKind::IntLiteral source_span_new_unchecked 0 11 15[\s\S]*selfhost_check_expr_stage1_success_has_binary_octal_i32_arguments[\s\S]*selfhost_check_expr_stage1_argument_is_i32_literal_range &first 10 1 2[\s\S]*selfhost_check_expr_stage1_argument_is_i32_literal_range &second 10 2 3[\s\S]*selfhost_check_expr_stage1_binary_octal_i32_body_line[\s\S]*pub fn selfhost_check_expr_stage1_body_line[\s\S]*selfhost_check_expr_stage1_binary_octal_i32_body_line/,
-    "stage1 must smoke-test that binary and octal integer literal spellings become semantic i32 checked payloads",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_make_ascribed_argument_bool_tokens[\s\S]*"add %bool 1 2"[\s\S]*SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict/,
-    "stage1 must smoke-test that argument-scope ascription conflicts keep a typed call-reduction error",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_make_named_argument_tokens[\s\S]*"add x 2"[\s\S]*selfhost_check_expr_stage1_value_context_with_typed_value "x" i32_type[\s\S]*selfhost_check_expr_stage1_success_is_two_arg_direct_call/,
-    "stage1 must smoke-test that named value arguments succeed only with typed value evidence",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_make_nested_call_argument_tokens[\s\S]*"add add 1 2 3"[\s\S]*selfhost_check_expr_stage1_nested_call_argument_ok_with_scope[\s\S]*selfhost_check_expr_stage1_nested_call_argument_body_line/,
-    "stage1 must smoke-test that nested named call arguments consume only their own inner call",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_make_general_nested_overload_argument_tokens[\s\S]*"outer add 1 2 3"[\s\S]*selfhost_check_expr_stage1_general_nested_overload_argument_ok_with_scope[\s\S]*selfhost_check_expr_stage1_success_has_general_nested_overload_argument_order[\s\S]*selfhost_check_expr_stage1_general_nested_root_links_child_direct_call &success "add"[\s\S]*selfhost_check_expr_stage1_general_nested_overload_duplicate_rejected_with_scope[\s\S]*SelfhostCallReduceErrorKind::OverloadAmbiguous[\s\S]*selfhost_check_expr_stage1_run_general_nested_overload_argument_with_tokens[\s\S]*selfhost_check_expr_stage1_run_general_nested_overload_duplicate_with_tokens[\s\S]*selfhost_check_expr_stage1_nested_call_argument_body_line/,
-    "stage1 must smoke-test general nested overload narrowing where the inner call leaves an outer continuation argument and duplicate matches stay ambiguous",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_trailing_block_argument_segment[\s\S]*SelfhostBodySegmentKind::BlockIntro[\s\S]*selfhost_check_expr_stage1_trailing_block_argument_result_ok[\s\S]*"add 1:\\n    add 1 1"[\s\S]*selfhost_check_expr_stage1_success_is_two_arg_direct_call/,
-    "stage1 must smoke-test that a trailing block argument is checked as a BlockResult expression",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_trailing_block_sequence_body_line[\s\S]*selfhost_check_expr_stage1_make_trailing_block_sequence_tokens[\s\S]*selfhost_check_expr_stage1_run_trailing_block_sequence_with_tokens[\s\S]*selfhost_check_expr_stage1_make_trailing_block_sequence_non_unit_tokens[\s\S]*selfhost_check_expr_stage1_run_trailing_block_sequence_non_unit_with_tokens/,
-    "stage1 must smoke-test that a multi-expression trailing block succeeds only when non-final expressions satisfy the unit expectation",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_trailing_block_nested_segment[\s\S]*SelfhostBodySegmentKind::BlockIntro[\s\S]*selfhost_check_expr_stage1_make_trailing_block_nested_tokens[\s\S]*TokenKind::Colon[\s\S]*selfhost_check_expr_stage1_trailing_block_nested_result_ok[\s\S]*"add 1 add 1: add 1 1"[\s\S]*selfhost_check_expr_stage1_trailing_block_nested_body_line/,
-    "stage1 must smoke-test that a nested BlockIntro in a trailing block is recursively checked",
-);
+for (const line of [
+    '"add 1 2" ExpressionScope::Binary ExpressionCheck::SourceFreeCall',
+    '"add 1:\\n    add 1 1" ExpressionScope::Binary ExpressionCheck::SourceFreeBlock',
+    '"add 0b1010 0o12" ExpressionScope::Binary ExpressionCheck::Radix',
+    '"%i32 add 1 2" ExpressionScope::Ascribed ExpressionCheck::Call',
+    '"%i32 add 1 2" ExpressionScope::Ascribed ExpressionCheck::OuterConflict',
+    '"add %i32 1 2" ExpressionScope::Binary ExpressionCheck::Call',
+    '"add %bool 1 2" ExpressionScope::Binary SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict',
+    '"add x 2" ExpressionScope::TypedLocal ExpressionCheck::Named "x"',
+    '"add x 2" ExpressionScope::UntypedLocal SelfhostCallReduceErrorKind::ArgumentNamedValueEvidenceMissing',
+    '"add %i32 x 2" ExpressionScope::TypedLocal ExpressionCheck::Named "x"',
+    '"add add 1 2 3" ExpressionScope::Binary ExpressionCheck::Call',
+    '"outer add 1 2 3" ExpressionScope::Outer ExpressionCheck::Nested',
+    '"outer add 1 2 3" ExpressionScope::OuterDuplicate SelfhostCallReduceErrorKind::OverloadAmbiguous',
+    '"add add 2" ExpressionScope::Shadow ExpressionCheck::Named "add"',
+    '"takes @add" ExpressionScope::Takes ExpressionCheck::FunctionValue',
+    '"takes add" ExpressionScope::Takes SelfhostCallReduceErrorKind::PartialApplicationRejected',
+    '"add 1:\\n    add 1 1" ExpressionScope::Binary ExpressionCheck::Call',
+    '"add 1:\\n    42" ExpressionScope::Binary ExpressionCheck::LiteralBlock',
+    '"add 1:\\n    x" ExpressionScope::WithLocal ExpressionCheck::NamedBlock',
+    '"add 1:\\n    42 43" ExpressionScope::Binary SelfhostCallReduceErrorKind::UnsupportedArgumentExpression',
+    '"add 1:\\n    unit\\n    add 1 1" ExpressionScope::Binary ExpressionCheck::BlockSequence',
+    '"add 1:\\n    unit; add 1 1" ExpressionScope::Binary ExpressionCheck::BlockSequence',
+    '"add 1:\\n    1\\n    add 1 1" ExpressionScope::Binary SelfhostCallReduceErrorKind::ArgumentTypeMismatch',
+    '"add 1:\\n    add 1:\\n        add 1 1" ExpressionScope::Binary ExpressionCheck::Call',
+    '"add 1:\\n    1 |> add 1" ExpressionScope::Binary ExpressionCheck::Call',
+]) {
+    assert.ok(stage1.includes("check_expression " + line), "missing parsed expression case " + line);
+}
 const pipeStage = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/stage1_pipe.nepl")
     .split("\n")
     .filter((line) => !line.startsWith("//:"))
@@ -904,7 +914,7 @@ assertContainsInOrder(
 );
 assert.doesNotMatch(pipeStage, /selfhost_token_new|selfhost_body_segment_new|make_pipe_\w*tokens/);
 assertContainsInOrder(
-    pipeStage,
+    stage1,
     [
         "lexer::lex_all_with_file_id source 0",
         "selfhost_syntax_range_new_unchecked 0 sub v::len &tokens 1 span",
@@ -912,21 +922,20 @@ assertContainsInOrder(
         "selfhost_body_segment_list_len &list 1",
         "selfhost_body_segment_list_get &list 0",
         "selfhost_body_segment_list_free list",
-        "check_pipe_input &tokens source segment scope expected",
+        "check_input &tokens source segment scope expected",
         "v::free tokens",
     ],
     "pipe cases must run the lexer and parser and preserve the parsed expression through type checking",
 );
 assertContainsInOrder(
-    pipeStage,
+    stage1,
     [
         "match segment.kind:",
         "SelfhostBodySegmentKind::ExpressionLine:",
-        "selfhost_check_expr_stage1_reduce_body_segment_with_value_context",
+        "selfhost_check_expr_reduce_body_segment_with_arena tokens source segment arena scope values signatures candidates outer",
         "SelfhostBodySegmentKind::BlockIntro:",
-        "selfhost_check_expr_stage1_reduce_block_intro_with_value_context",
-        "selfhost_check_expr_stage1_success_is_two_arg_direct_call &success",
-        "pipe_arguments_match &success expected",
+        "selfhost_check_expr_reduce_block_intro_with_arena tokens source segment arena scope values signatures candidates outer",
+        "expression_matches &success candidates scope expected",
         "selfhost_expression_line_check_success_free success",
         "pipe_diagnostic_matches error kind source",
     ],
@@ -935,34 +944,70 @@ assertContainsInOrder(
 assertContainsInOrder(
     implementation,
     [
+        "selfhost_reduced_call_new candidate_index param_count result_type head.span",
         "fn selfhost_call_reduce_expected_candidate_transaction_loop ",
         "impure fn Option SelfhostTypeExpectation",
         "selfhost_type_arena_fork arena",
         "selfhost_checked_expr_tree_fork checked_tree",
-        "head candidate expected trailing_block",
+        "head idx candidate expected trailing_block",
+        "Option::Some input:",
+        "selfhost_call_reduce_pipe_single_candidate_with_source tokens source candidate_arena candidate_tree prefix scope value_types signatures idx candidate expected trailing_block head item_count input",
         "selfhost_call_reduce_owned_result_free previous",
         "selfhost_call_reduce_owned_result_free owned",
-        "SelfhostCallReduceErrorKind::OverloadAmbiguous",
+        "SelfhostCallReduceErrorKind::OverloadAmbiguous SelfhostCallReduceErrorKind::PipeTargetAmbiguous",
         "selfhost_call_reduce_candidate_error_is_retryable e",
         "fn selfhost_call_reduce_expected_candidates_with_source ",
-        "SelfhostCallReduceErrorKind::OverloadNoCandidate",
+        "SelfhostCallReduceErrorKind::OverloadNoCandidate SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate",
         "fn selfhost_call_reduce_named_prefix_with_source_and_trailing_block ",
-        "selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head item_count",
+        "selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head none item_count",
     ],
     "calls must test argument consumption even without an expected result and isolate candidate trees",
 );
 for (const [scope, registration] of [
-    ["UnaryBinary", 'value_context_with_two_functions "add" unary binary span'],
-    ["BinaryUnary", 'value_context_with_two_functions "add" binary unary span'],
-    ["UnaryNullary", 'value_context_with_two_functions "add" unary nullary span'],
-    ["Duplicate", 'value_context_with_two_functions "add" binary binary span'],
-    ["WithLocal", 'value_context_with_two_functions_and_typed_value "add" unary binary span "x" integer'],
-    ["WithSum", 'value_context_with_two_functions_and_named_function "add" unary binary span "sum" binary'],
-    ["WithUse", 'value_context_with_two_functions_and_named_function "add" unary binary span "use" binary'],
+    ["UnaryBinary", "overloads initial source unary binary"],
+    ["BinaryUnary", "overloads initial source binary unary"],
+    ["UnaryNullary", "overloads initial source unary nullary"],
+    ["Duplicate", "overloads initial source binary binary"],
+    ["WithLocal", 'bind (overloads initial source unary binary) source "x" ExpressionBinding::Local integer'],
+    ["WithSum", 'bind (overloads initial source unary binary) source "sum" ExpressionBinding::Function binary'],
+    ["WithUse", 'bind (overloads initial source unary binary) source "use" ExpressionBinding::Function binary'],
 ]) {
-    assert.ok(pipeStage.includes("PipeScope::" + scope + ":\n            selfhost_check_expr_stage1_" + registration));
+    assert.ok(stage1.replace(/\s+/g, " ").includes("ExpressionScope::" + scope + ": " + registration));
 }
+assertContainsInOrder(stage1, [
+    "fn pipe_selection_matches ",
+    "eq call.candidate_index expected.index",
+    "eq call.argument_count expected.arity",
+    "SelfhostCheckedExprNodeKind::DirectCall actual:",
+    "eq arity expected.arity eq actual.candidate.def_id expected.definition",
+], "candidate order, definition identity, and arity must be checked independently");
+assertContainsInOrder(stage1, [
+    "ExpressionScope::BooleanInteger:",
+    'let local bind initial source "x" ExpressionBinding::Local integer',
+    "overloads local source bool_pair binary",
+    "ExpressionScope::IntegerBoolean:",
+    'let local bind initial source "x" ExpressionBinding::Local integer',
+    "overloads local source binary bool_pair",
+], "same-arity overloads must be tested in both orders after an unrelated definition");
+assertContainsInOrder(pipeStage, [
+    "fn check_pipe_selection ",
+    "let first PipeSelection 0 (SelfhostDefId 0) 1",
+    "let second PipeSelection 1 (SelfhostDefId 1) 2",
+    "let earlier PipeSelection 0 (SelfhostDefId 1) 2",
+    "let later PipeSelection 1 (SelfhostDefId 2) 2",
+    "let selection check_pipe_selection",
+    "or selection",
+], "the pipe suite must compare the original candidate number and the selected definition");
 const pipeCases = [
+    ["x |> add", "WithLocal", "SelectedTarget first"],
+    ["x |> add 2", "WithLocal", "SelectedTarget second"],
+    ["add 1 2 |> add 3", "UnaryBinary", "SelectedTarget second"],
+    ["1 |> %fn i32 fn i32 i32 add 2", "UnaryBinary", "SelectedTarget second"],
+    ["1 |> add 2 |> add 3", "UnaryBinary", "SelectedTarget second"],
+    ["1 |> add:\\n    42", "UnaryBinary", "SelectedTarget second"],
+    ["x |> add x", "BooleanInteger", "SelectedTarget later"],
+    ["x |> add x", "IntegerBoolean", "SelectedTarget earlier"],
+    ["true |> add false", "IntegerBoolean", "SelectedTarget later"],
     ["add 1 1", "UnaryBinary", "Prefix"],
     ["add 1 1", "BinaryUnary", "Prefix"],
     ["1 |> add 2", "Binary", "Direct"],
@@ -982,6 +1027,7 @@ const pipeCases = [
     ["1 |> add 2 |> add:\\n    add 1 1", "Binary", "ChainBlock"],
 ];
 const rejectedPipes = [
+    ["x |> add false", "BooleanInteger", "PipeTargetNoApplicableCandidate"],
     ["add 1 1", "UnaryNullary", "OverloadNoCandidate"],
     ["add 1 1", "Duplicate", "OverloadAmbiguous"],
     ["|> add 1", "Empty", "PipeMissingLeftOperand"],
@@ -998,9 +1044,9 @@ const rejectedPipes = [
     ["1 |> add 2 |> 3", "Binary", "PipeRightTargetUnsupported"],
     ["1 |> add:\\n    add 1 1", "Unary", "UnexpectedTrailingBlockArgument"],
 ];
-for (const [cases, expectedType] of [[pipeCases, "PipeExpectation"], [rejectedPipes, "SelfhostCallReduceErrorKind"]]) {
+for (const [cases, expectedType] of [[pipeCases, "ExpressionCheck"], [rejectedPipes, "SelfhostCallReduceErrorKind"]]) {
     for (const [expression, scope, expectation] of cases) {
-        const test = 'check_pipe "' + expression + '" PipeScope::' + scope + " " + expectedType + "::" + expectation;
+        const test = 'check_expression "' + expression + '" ExpressionScope::' + scope + " " + expectedType + "::" + expectation;
         assert.ok(pipeStage.includes(test), "missing executable pipe case " + test);
     }
 }
@@ -1036,33 +1082,22 @@ for (const suite of ["pipe_chain_failclosed", "pipe_failclosed", "pipe_unascribe
     assert.ok(pipeStage.includes("pub fn " + name + " "));
     assert.ok(pipeStage.slice(pipeStage.indexOf("pub fn selfhost_check_expr_stage1_pipe_body_line ")).includes(" " + name + "\n"));
 }
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_value_context_with_shadowed_function_value[\s\S]*SelfhostDefKind::Function[\s\S]*SelfhostDefKind::Local[\s\S]*selfhost_check_expr_stage1_make_shadowed_function_argument_tokens[\s\S]*"add add 2"[\s\S]*selfhost_check_expr_stage1_shadowed_function_argument_uses_value_evidence/,
-    "stage1 must smoke-test that a latest local binding shadows an older same-name function candidate",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_value_context_with_binding_only "x"[\s\S]*SelfhostCallReduceErrorKind::ArgumentNamedValueEvidenceMissing/,
-    "stage1 must smoke-test that a named binding without value type evidence fails closed",
-);
-assert.match(
-    source,
-    /selfhost_check_expr_stage1_make_ascribed_named_argument_tokens[\s\S]*"add %i32 x 2"[\s\S]*selfhost_check_expr_stage1_ascribed_named_argument_ok_with_scope/,
-    "stage1 must smoke-test argument-scope ascription with a named value tail",
-);
 assertContainsInOrder(
-    source,
+    stage1,
     [
-        "fn selfhost_check_expr_stage1_value_context_with_two_functions_and_typed_value",
-        "SelfhostDefKind::Function",
-        "SelfhostDefKind::Function",
-        "SelfhostDefKind::Local",
-        "selfhost_value_type_evidence_new value_def_id value_type value_span",
-        "selfhost_callable_signature_new first_def_id first_type",
-        "selfhost_callable_signature_new second_def_id second_type",
+        "fn bind ",
+        "selfhost_name_scope_add_binding scope selfhost_name_binding_pending name kind span",
+        "let id selfhost_name_scope_add_result_def_id &added",
+        "ExpressionBinding::Function ty:",
+        "selfhost_callable_signature_new id ty",
+        "ExpressionBinding::Local ty:",
+        "selfhost_value_type_evidence_new id ty span",
+        "ExpressionBinding::Untyped:",
+        "fn overloads ",
+        'let one bind initial source "add" ExpressionBinding::Function first',
+        'bind one source "add" ExpressionBinding::Function second',
     ],
-    "stage1 must build one context that contains same-name pipe target overloads and a DefId-linked typed local value",
+    "stage1 must bind signatures and locals by declaration ID while preserving overload order",
 );
 assert.match(
     bodyLine,
@@ -1079,14 +1114,30 @@ assert.match(
     /selfhost_trailing_block_argument_new segment\.body block_span[\s\S]*selfhost_call_reduce_prefix_with_source_and_trailing_block tokens source arena &prefix scope value_types signatures candidates expected some trailing/,
     "BlockIntro reduction must pass the body envelope as trailing-block evidence without flattening it",
 );
+assertContainsInOrder(
+    implementation,
+    [
+        "fn checked_block_value ",
+        "selfhost_call_reduce_argument_match_direct_with_source",
+        "ne value.next_index count",
+        "SelfhostCallReduceErrorKind::UnsupportedArgumentExpression",
+        "SelfhostCheckedExprNodeKind::Value value.kind",
+        "selfhost_checked_expr_tree_add_node checked_tree node",
+        "fn check_block_expression ",
+        "selfhost_call_reduce_pipe_operator_index",
+        "eq 0 v::len candidates",
+        "checked_block_value tokens source arena tree",
+    ],
+    "standalone block values must consume every item and preserve the checked literal or binding in the tree",
+);
 assert.match(
     source,
-    /fn selfhost_call_reduce_trailing_block_segment_result[\s\S]*SelfhostBodySegmentKind::ExpressionLine:[\s\S]*selfhost_block_body_result_input_from_segment tokens source scope signatures segment[\s\S]*selfhost_call_reduce_prefix_with_source_in_tree tokens source arena checked_tree prefix scope value_types signatures candidates expected none[\s\S]*SelfhostBodySegmentKind::BlockIntro:[\s\S]*selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*selfhost_callable_candidates_collect_for_prefix source tokens &prefix scope signatures[\s\S]*selfhost_trailing_block_argument_new segment\.body block_span[\s\S]*selfhost_call_reduce_prefix_with_source_in_tree tokens source arena checked_tree &prefix scope value_types signatures &candidates expected some trailing/,
+    /fn selfhost_call_reduce_trailing_block_segment_result[\s\S]*SelfhostBodySegmentKind::ExpressionLine:[\s\S]*selfhost_block_body_result_input_from_segment tokens source scope signatures segment[\s\S]*check_block_expression tokens source arena checked_tree prefix scope value_types signatures candidates expected[\s\S]*SelfhostBodySegmentKind::BlockIntro:[\s\S]*selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*selfhost_callable_candidates_collect_for_prefix source tokens &prefix scope signatures[\s\S]*selfhost_trailing_block_argument_new segment\.body block_span[\s\S]*selfhost_call_reduce_prefix_with_source_in_tree tokens source arena checked_tree &prefix scope value_types signatures &candidates \(some expected\) some trailing/,
     "call reduction must use one segment dispatcher for expression lines and nested BlockIntro bodies without flattening the body range",
 );
 assert.match(
     source,
-    /fn selfhost_call_reduce_trailing_block_body_single_result[\s\S]*SelfhostTypeExpectationSource::BlockResult[\s\S]*selfhost_call_reduce_trailing_block_segment_result tokens source arena checked_tree scope value_types signatures some block_expected segment[\s\S]*selfhost_checked_expr_tree_add_block_result body_tree expected_type block_span body_expr[\s\S]*selfhost_checked_argument_checked_expr item_index item_index expected_type block_span expr_id[\s\S]*selfhost_call_reduce_trailing_block_body_result[\s\S]*selfhost_block_body_result_segments_from_trailing_block tokens block_arg[\s\S]*selfhost_call_reduce_trailing_block_body_segments_result tokens source arena checked_tree scope value_types signatures expected_type segments block_arg\.span item_index/,
+    /fn selfhost_call_reduce_trailing_block_body_single_result[\s\S]*SelfhostTypeExpectationSource::BlockResult[\s\S]*selfhost_call_reduce_trailing_block_segment_result tokens source arena checked_tree scope value_types signatures block_expected segment[\s\S]*selfhost_checked_expr_tree_add_block_result body_tree expected_type block_span body_expr[\s\S]*selfhost_checked_argument_checked_expr item_index item_index expected_type block_span expr_id[\s\S]*selfhost_call_reduce_trailing_block_body_result[\s\S]*selfhost_block_body_result_segments_from_trailing_block tokens block_arg[\s\S]*selfhost_call_reduce_trailing_block_body_segments_result tokens source arena checked_tree scope value_types signatures expected_type segments block_arg\.span item_index/,
     "call reduction must segment a trailing block body once, then wrap the checked segment root as a CheckedExpr payload pointing at a BlockResult node",
 );
 assert.match(
@@ -1109,142 +1160,52 @@ assert.match(
     /match selfhost_call_reduce_pipe_operator_index prefix add rhs_index 1 item_count:[\s\S]*match selfhost_call_reduce_pipe_operator_index prefix add pipe_index 1 item_count:[\s\S]*match selfhost_call_reduce_pipe_operator_index prefix 0 item_count:/,
     "the first stage and later stages must search disjoint ranges of the same prefix list",
 );
-assert.match(
-    source,
-    /fn selfhost_call_reduce_pipe_finish_candidate_with_checked_left[\s\S]*selfhost_call_reduce_push_checked_argument arena checked_arguments checked_tree left_argument rhs_head\.span[\s\S]*selfhost_call_reduce_argument_type_check_loop_with_source tokens source first_arena first_arguments first_tree prefix scope value_types signatures candidate param_count 1 rhs_suffix_index item_count trailing_block rhs_head[\s\S]*selfhost_checked_expr_tree_add_direct_call checked_tree2 candidate result_type call_span &checked_arguments2[\s\S]*fn selfhost_call_reduce_pipe_single_candidate_with_source[\s\S]*selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree prefix scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange candidate param_count 0 0 pipe_index first_arg_type rhs_head[\s\S]*selfhost_call_reduce_pipe_finish_candidate_with_checked_left tokens source checked_arena left_tree prefix scope value_types signatures pipe_candidates candidate expected trailing_block rhs_head item_count rhs_suffix_index param_count checked_argument/,
-    "pipe reduction must type-check the left side as the first argument and then reuse the shared checked-left finisher for the right-side suffix",
-);
-assert.match(
-    source,
-    /fn selfhost_call_reduce_pipe_checked_left_candidate_with_source[\s\S]*selfhost_type_arena_function_arg &arena candidate\.callable_type 0[\s\S]*selfhost_type_arena_types_equal &arena left_argument\.value_type first_arg_type[\s\S]*selfhost_call_reduce_pipe_finish_candidate_with_checked_left tokens source arena checked_tree prefix scope value_types signatures pipe_candidates candidate expected trailing_block rhs_head item_count rhs_suffix_index param_count left_argument[\s\S]*fn selfhost_call_reduce_pipe_chain_continue_after_step[\s\S]*selfhost_checked_argument_checked_expr 0 next_pipe_index call\.result_type call\.span root_expr[\s\S]*selfhost_call_reduce_pipe_chain_continue_with_left/,
-    "pipe chain reduction must pass the previous checked expression as the next stage's first argument",
-);
-assert.match(
-    source,
-    /fn selfhost_call_reduce_pipe_candidate_matches_target_ascription[\s\S]*selfhost_type_arena_types_equal arena expectation\.expected_type candidate\.callable_type[\s\S]*fn selfhost_call_reduce_pipe_target_ascription_match_count_loop[\s\S]*selfhost_call_reduce_pipe_candidate_matches_target_ascription arena candidate expectation[\s\S]*fn selfhost_call_reduce_pipe_target_ascription_first_match_loop[\s\S]*selfhost_call_reduce_pipe_candidate_matches_target_ascription arena candidate expectation/,
-    "ascribed pipe target narrowing must share one callable-type equality rule across counting and selection",
-);
-assert.match(
-    source,
-    /fn selfhost_call_reduce_pipe_target_ascription_select_candidate[\s\S]*selfhost_call_reduce_pipe_target_ascription_match_count_loop[\s\S]*eq match_count 0[\s\S]*PipeTargetAscriptionTypeMismatch[\s\S]*gt match_count 1[\s\S]*PipeTargetAmbiguous[\s\S]*selfhost_call_reduce_pipe_target_ascription_first_match_loop/,
-    "ascribed pipe target overload narrowing must distinguish zero, one, and multiple callable-type matches",
-);
-assertContainsInOrder(
-    source,
-    [
-        "pub enum SelfhostPipeCandidateApplicability:",
-        "Match",
-        "NoMatch",
-        "SourceBackedRequired",
-        "SelectionBlockedUnsupported",
-        "pub struct SelfhostPipeCandidateProbeSummary:",
-        "match_count %i32",
-        "source_backed_required_count %i32",
-        "blocked_unsupported_count %i32",
-    ],
-    "pipe target argument narrowing must keep match, no-match, source-backed retry, and blocked unsupported states as typed data",
-);
-assertContainsInOrder(
-    source,
-    [
-        "fn selfhost_call_reduce_pipe_candidate_applicability_from_error",
-        "SelfhostCallReduceErrorKind::ArgumentTypeMismatch:",
-        "SelfhostPipeCandidateApplicability::NoMatch",
-        "SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed:",
-        "SelfhostPipeCandidateApplicability::SourceBackedRequired",
-        "SelfhostCallReduceErrorKind::ArgumentNamedValueEvidenceMissing:",
-        "SelfhostPipeCandidateApplicability::SourceBackedRequired",
-        "SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported:",
-        "SelfhostPipeCandidateApplicability::SelectionBlockedUnsupported",
-        "SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate:",
-        "SelfhostPipeCandidateApplicability::NoMatch",
-        "SelfhostCallReduceErrorKind::UnsupportedArgumentExpression:",
-        "SelfhostPipeCandidateApplicability::SourceBackedRequired",
-        "SelfhostCallReduceErrorKind::GenericInferenceUnsupported:",
-        "SelfhostPipeCandidateApplicability::SelectionBlockedUnsupported",
-        "SelfhostCallReduceErrorKind::ExpectedTypeMismatch:",
-        "SelfhostPipeCandidateApplicability::NoMatch",
-        "SelfhostCallReduceErrorKind::InternalInvariant:",
-        "SelfhostPipeCandidateApplicability::SelectionBlockedUnsupported",
-    ],
-    "pipe target argument narrowing must classify ordinary candidate mismatch separately from source-backed retryable evidence and blocked unsupported states",
-);
-assert.match(
-    source,
-    /fn selfhost_call_reduce_pipe_candidate_suffix_applicability[\s\S]*Option SelfhostTrailingBlockArgument[\s\S]*\\arena\\prefix\\candidate\\param_count\\expected\\trailing_block\\rhs_head\\item_count\\rhs_suffix_index:[\s\S]*Result::Ok _unit:[\s\S]*Option::Some _block_arg:[\s\S]*SelfhostPipeCandidateApplicability::NoMatch[\s\S]*Option::None:[\s\S]*selfhost_call_reduce_expected_result arena candidate expected[\s\S]*Result::Err e:[\s\S]*Option::Some _block_arg:[\s\S]*SelfhostCallReduceErrorKind::PartialApplicationRejected:[\s\S]*SelfhostPipeCandidateApplicability::SourceBackedRequired/,
-    "pipe target suffix probing must reject surplus trailing blocks while keeping block-satisfied partial applications for source-backed reduction",
-);
-assert.match(
-    source,
-    /fn selfhost_call_reduce_pipe_candidate_applicability[\s\S]*Option SelfhostTrailingBlockArgument[\s\S]*\\arena\\prefix\\candidate\\expected\\trailing_block\\left_argument[\s\S]*selfhost_call_reduce_generic_state_error candidate[\s\S]*Option::Some checked_left:[\s\S]*selfhost_type_arena_types_equal arena checked_left\.value_type first_arg_type[\s\S]*Option::None:[\s\S]*selfhost_expr_argument_match_at arena prefix 0 pipe_index first_arg_type[\s\S]*selfhost_call_reduce_pipe_candidate_suffix_applicability arena prefix candidate param_count expected trailing_block rhs_head item_count rhs_suffix_index/,
-    "pipe target argument narrowing must probe the checked-left path and the source-less left segment without mutating checked tree state",
-);
-assertContainsInOrder(
-    source,
-    [
-        "fn selfhost_call_reduce_pipe_candidate_probe_summary_loop",
-        "\\arena\\prefix\\pipe_candidates\\expected\\trailing_block\\left_argument",
-        "selfhost_call_reduce_pipe_candidate_applicability arena prefix candidate expected trailing_block left_argument rhs_head item_count pipe_index rhs_suffix_index",
-        "fn selfhost_call_reduce_pipe_candidate_probe_first_match_loop",
-        "\\arena\\prefix\\pipe_candidates\\expected\\trailing_block\\left_argument",
-        "selfhost_call_reduce_pipe_candidate_applicability arena prefix candidate expected trailing_block left_argument rhs_head item_count pipe_index rhs_suffix_index",
-        "fn selfhost_call_reduce_pipe_candidate_probe_first_source_backed_required_loop",
-        "\\arena\\prefix\\pipe_candidates\\expected\\trailing_block\\left_argument",
-        "selfhost_call_reduce_pipe_candidate_applicability arena prefix candidate expected trailing_block left_argument rhs_head item_count pipe_index rhs_suffix_index",
-        "fn selfhost_call_reduce_pipe_target_argument_select_candidate",
-        "\\arena\\prefix\\pipe_candidates\\expected\\trailing_block\\left_argument",
-        "selfhost_call_reduce_pipe_candidate_probe_summary_loop arena prefix pipe_candidates expected trailing_block left_argument rhs_head item_count pipe_index rhs_suffix_index 0 candidate_count initial",
-        "selfhost_call_reduce_pipe_candidate_probe_first_source_backed_required_loop arena prefix pipe_candidates expected trailing_block left_argument rhs_head item_count pipe_index rhs_suffix_index 0 candidate_count",
-        "selfhost_call_reduce_pipe_candidate_probe_first_match_loop arena prefix pipe_candidates expected trailing_block left_argument rhs_head item_count pipe_index rhs_suffix_index 0 candidate_count",
-    ],
-    "non-ascribed pipe target narrowing must pass trailing-block evidence through every probe pass before selecting the single source-backed finisher candidate",
-);
-assertContainsInOrder(
-    source,
-    [
-        "fn selfhost_call_reduce_pipe_candidate_probe_first_match_loop",
-        "SelfhostPipeCandidateApplicability::Match:",
-        "Result::Ok candidate",
-        "SelfhostPipeCandidateApplicability::SourceBackedRequired:",
-        "selfhost_call_reduce_pipe_candidate_probe_first_match_loop",
-        "SelfhostPipeCandidateApplicability::SelectionBlockedUnsupported:",
-        "selfhost_call_reduce_pipe_candidate_probe_first_match_loop",
-        "fn selfhost_call_reduce_pipe_candidate_probe_first_source_backed_required_loop",
-        "SelfhostPipeCandidateApplicability::SourceBackedRequired:",
-        "Result::Ok candidate",
-        "SelfhostPipeCandidateApplicability::SelectionBlockedUnsupported:",
-        "PipeTargetInternalInvariant",
-        "fn selfhost_call_reduce_pipe_target_argument_select_candidate",
-        "selfhost_call_reduce_pipe_candidate_probe_summary_loop",
-        "gt summary.blocked_unsupported_count 0",
-        "PipeTargetAmbiguous",
-        "gt summary.source_backed_required_count 0",
-        "eq summary.match_count 0",
-        "eq summary.source_backed_required_count 1",
-        "selfhost_call_reduce_pipe_candidate_probe_first_source_backed_required_loop",
-        "PipeTargetAmbiguous",
-        "eq summary.match_count 0",
-        "PipeTargetNoApplicableCandidate",
-        "gt summary.match_count 1",
-        "PipeTargetAmbiguous",
-        "selfhost_call_reduce_pipe_candidate_probe_first_match_loop",
-    ],
-    "non-ascribed pipe target narrowing must distinguish blocked unsupported probes, zero applicable candidates, unique matches, and a single source-backed required candidate",
-);
-assertContainsInOrder(
-    pipeCandidates,
-    [
-        "eq candidate_count 0",
-        "PipeTargetUnresolved",
-        "match target_ascription:",
-        "Option::Some expectation:",
-        "selfhost_call_reduce_pipe_target_ascription_select_candidate",
-        "Option::None:",
-        "gt candidate_count 1",
-        "selfhost_call_reduce_pipe_target_argument_select_candidate",
-    ],
-    "pipe target ascription must narrow candidates before non-ascribed argument-based candidate selection",
-);
+assertContainsInOrder(implementation, [
+    "fn ascribed_pipe_candidate ",
+    "while and lt idx count is_none failure:",
+    "selfhost_type_arena_types_equal arena expectation.expected_type candidate.callable_type",
+    "set selected some idx",
+    "SelfhostCallReduceErrorKind::PipeTargetAmbiguous span",
+    "Option::Some index: Result::Ok index",
+    "SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch expectation.span",
+], "ascribed targets must retain their candidate index and distinguish ambiguous and incompatible signatures");
+assertContainsInOrder(implementation, [
+    "fn selfhost_call_reduce_pipe_finish_candidate_with_checked_left ",
+    "selfhost_call_reduce_push_checked_argument arena checked_arguments checked_tree left_argument rhs_head.span",
+    "selfhost_call_reduce_argument_type_check_loop_with_source tokens source first_arena first_arguments first_tree prefix scope value_types signatures candidate param_count 1 rhs_suffix_index item_count trailing_block rhs_head",
+    "selfhost_checked_expr_tree_add_direct_call checked_tree2 candidate result_type call_span &checked_arguments2",
+    "selfhost_reduced_call_new candidate_index param_count result_type call_span",
+    "fn selfhost_call_reduce_pipe_single_candidate_with_source ",
+    "selfhost_call_reduce_generic_state_error candidate",
+    "SelfhostCallReduceErrorKind::PipeTargetRequiresInput",
+    "selfhost_type_arena_function_arg &arena candidate.callable_type 0",
+    "match input.left_argument:",
+    "Option::Some left:",
+    "selfhost_type_arena_types_equal &arena left.value_type first_arg_type",
+    "selfhost_call_reduce_pipe_finish_candidate_with_checked_left tokens source arena checked_tree prefix scope value_types signatures candidate_index candidate expected trailing_block rhs_head item_count input.suffix_index param_count left",
+    "Option::None:",
+    "selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree prefix scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange candidate param_count 0 0 input.pipe_index first_arg_type rhs_head",
+    "eq matched.next_index input.pipe_index",
+    "selfhost_call_reduce_pipe_finish_candidate_with_checked_left tokens source next_arena next_tree prefix scope value_types signatures candidate_index candidate expected trailing_block rhs_head item_count input.suffix_index param_count left",
+    "SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue",
+    "fn selfhost_call_reduce_pipe_chain_continue_after_step ",
+    "selfhost_checked_argument_checked_expr 0 next_pipe_index call.result_type call.span root_expr",
+    "selfhost_call_reduce_pipe_chain_continue_with_left",
+], "pipe arguments and previous stages must be checked against each candidate's first parameter");
+assertContainsInOrder(pipeCandidates, [
+    "let input PipeInput pipe_index rhs_suffix_index left_argument",
+    "eq count 0",
+    "SelfhostCallReduceErrorKind::PipeTargetUnresolved",
+    "if and gt count 1 is_none target_ascription:",
+    "selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures &pipe_candidates expected trailing_block rhs_head (some input) item_count",
+    "match target_ascription:",
+    "ascribed_pipe_candidate &arena &pipe_candidates annotation rhs_head.span",
+    "match v::get &pipe_candidates index:",
+    "selfhost_call_reduce_pipe_single_candidate_with_source tokens source arena checked_tree prefix scope value_types signatures index candidate expected trailing_block rhs_head item_count input",
+    "v::free pipe_candidates",
+    "reduced",
+], "overloaded pipe targets must share the source-backed candidate transaction and release their list exactly once");
+assert.equal(pipeCandidates.match(/v::free pipe_candidates/g)?.length, 1);
 assert.match(
     source,
     /fn selfhost_call_reduce_pipe_ascribed_target_with_source[\s\S]*selfhost_expr_ascription_project_head_expectation tokens source arena syntax_range[\s\S]*selfhost_expr_ascription_head_projection_expression_first_token[\s\S]*selfhost_call_reduce_pipe_find_prefix_item_by_token prefix add rhs_index 1 item_count expression_token[\s\S]*selfhost_call_reduce_pipe_candidates_with_source tokens source projected_arena checked_tree prefix scope value_types signatures pipe_candidates expected some target_expectation trailing_block left_argument target_item item_count pipe_index add target_index 1/,

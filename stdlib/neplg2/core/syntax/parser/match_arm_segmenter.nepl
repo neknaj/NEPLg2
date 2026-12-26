@@ -124,7 +124,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/string" as string
+#import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -252,11 +252,11 @@ fn selfhost_match_arm_range_span %fn SelfhostSyntaxRange SelfhostSourceSpan \ran
 fn selfhost_match_arm_kind_is_block %fn SelfhostBodySegmentKind bool \kind:
     selfhost_body_segment_kind_eq kind SelfhostBodySegmentKind::BlockIntro
 
-//: selfhost_match_arm_is_variant_start: identifierかつwildcardでない開始tokenだけを受理する
+//: 開始トークンの[範囲/はんい]を直接[照合/しょうごう]し、ワイルドカード `_` を除く[識別子/しきべつし]だけを受理する。[入力/にゅうりょく]の[範囲/はんい]は[呼/よ]び[出/だ]し元で[検査/けんさ]する。
 fn selfhost_match_arm_is_variant_start %fn str fn SelfhostToken bool \source\token:
     match token.kind:
         TokenKind::Ident:
-            not string::eq "_" selfhost_token_lexeme source token
+            not string::range_eq source token.span.start token.span.end "_"
         _:
             false
 

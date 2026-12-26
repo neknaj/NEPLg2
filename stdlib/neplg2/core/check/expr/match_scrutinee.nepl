@@ -74,8 +74,7 @@ fn selfhost_match_scrutinee_named_value %fn &Vec SelfhostToken fn str fn &Selfho
     match v::get tokens item.token_index:
         Option::None: Result::Err SelfhostMatchScrutineeRootErrorKind::TokenMissing
         Option::Some token:
-            let name selfhost_token_lexeme source token
-            match selfhost_name_scope_find scope name:
+            match selfhost_name_scope_find scope token.span source:
                 Option::None: Result::Err SelfhostMatchScrutineeRootErrorKind::NameUnresolved
                 Option::Some binding:
                     if:

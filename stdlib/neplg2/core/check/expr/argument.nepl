@@ -541,7 +541,7 @@ fn selfhost_expr_argument_named_value_evidence_from_binding %fn &SelfhostValueTy
 //: selfhost_expr_argument_named_value_evidence: prefix item の名前から value identity と type evidence を[解決/かいけつ]する
 //:
 //: [目的/もくてき]:
-//: - token index と source text から現在の `NamedValue` spelling を復元し、scope の最新 binding を調べます。
+//: - [入力/にゅうりょく]の[識別子/しきべつし]の[範囲/はんい]を[指定/してい]し、最新の束縛を検索する。
 //: - 成功条件は `name -> binding -> DefId -> value type evidence` がすべて揃うことです。binding だけ、または spelling だけでは成功させません。
 //: - scope lookup の結果から `SelfhostCheckedValueIdentity` を構築し、後続 lowering が同じ DefId-linked 値を参照できるようにします。
 //:
@@ -551,8 +551,7 @@ fn selfhost_expr_argument_named_value_evidence_from_binding %fn &SelfhostValueTy
 fn selfhost_expr_argument_named_value_evidence %fn &Vec SelfhostToken fn str fn &SelfhostNameScope fn &SelfhostValueTypeEvidenceTable fn SelfhostExprPrefixItem Result SelfhostExprArgumentNamedValueEvidence SelfhostExprArgumentMatchError \tokens\source\scope\value_types\item:
     match v::get tokens item.token_index:
         Option::Some token:
-            let name %str selfhost_token_lexeme source token
-            match selfhost_name_scope_find scope name:
+            match selfhost_name_scope_find scope token.span source:
                 Option::Some binding:
                     selfhost_expr_argument_named_value_evidence_from_binding value_types binding
                 Option::None:
