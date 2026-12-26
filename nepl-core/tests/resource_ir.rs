@@ -16165,19 +16165,18 @@ fn resource_ir_owner_check_vec_partition_returns_named_vec_owners() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn is_even <(i32)->bool> (x):
+fn is_even %fn i32 bool \x:
     eq rem_s x 2 0
 
-fn main <()*>i32> ():
-    let xs <Vec<i32>>:
-        new<i32>
-        |> uwok
-        |> push<i32> 1 |> uwok
-        |> push<i32> 2 |> uwok
-        |> push<i32> 3 |> uwok
-    let parts <VecPartition<i32>> unwrap_ok<VecPartition<i32>, VecTransformError<i32>> partition<i32> xs @is_even
-    let ok <bool> and eq vec_partition_matched_len<i32> &parts 1 eq vec_partition_rest_len<i32> &parts 2
-    vec_partition_free<i32> parts
+fn main %impure fn void i32 \void:
+    let xs %Vec i32:
+        unwrap_ok new
+        |> push 1 |> unwrap_ok
+        |> push 2 |> unwrap_ok
+        |> push 3 |> unwrap_ok
+    let parts xs |> partition @is_even |> unwrap_ok
+    let ok and eq len matched &parts 1 eq len rest &parts 2
+    free parts
     if ok 0 1
 "#;
 

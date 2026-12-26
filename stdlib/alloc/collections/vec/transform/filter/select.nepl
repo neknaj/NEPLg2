@@ -1,22 +1,7 @@
 //: # vec/transform/filter/select
-//: `Vec.filter` の単一出力 transform
-//:
-//: ### [目的/もくてき]
-//: - `xs |> filter p` の[形/かたち]で、[条件/じょうけん] `p` を[満/み]たす[要素/ようそ]だけを[残/のこ]した[新/あたら]しい `Vec .T` を[返/かえ]します。
-//: - `partition` の 2 出力 owner 操作とは分け、単一出力に必要な raw storage boundary だけをこの module に置きます。
-//:
-//: ### [実装/じっそう]
-//: - 1 [回目/かいめ]の loop で[残/のこ]す[要素数/ようそすう]を[数/かぞ]え、2 [回目/かいめ]の loop で exact capacity の[出力/しゅつりょく]バッファへ[詰/つ]めます。
-//: - [入力/にゅうりょく][順序/じゅんじょ]は[維持/いじ]します。
-//:
-//: ### [注意/ちゅうい]
-//: - [新規/しんき][領域/りょういき]の[確保/かくほ]が[必要/ひつよう]なので `Result (Vec .T) (VecTransformError .T)` を[返/かえ]します。
-//: - [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]も入力 `Vec .T` は `VecTransformError` に[戻/もど]ります。
-//: - `p` は `(.T)->bool` の[純粋/じゅんすい][関数/かんすう]です。
-//: - 入力 owner の cleanup と output storage [構築/こうちく]を行うため、Copy payload の path も `impure fn` です。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(n)
+//: `Vec` の要素を述語で選別し、入力順を維持して新しい `Vec` に格納する。
+//: `Copy` 型では述語に値を渡し、`Drop` 型では参照を渡す。
+//: 領域を確保できない場合は `VecTransformError` に元の `Vec` を格納する。
 //:
 //: ### [使用例/しようれい]
 //:
@@ -60,29 +45,22 @@
 #import "../../storage" as vec_storage
 #import "../../mutation/cleanup" as vec_cleanup
 #import "../../query/get" as vec_get
+#import "../../query/aggregate" as vec_query
 #import "../../access/data" as *
 #import "../../invariant" as *
 
 //: ## vec_filter_borrow_slot_predicate
-//: filter の raw drain loop 内で source slot を predicate にだけ借用する private helper
-//:
-//: ### [目的/もくてき]
-//: - non-Copy payload を値渡し predicate に渡さず、`&T` の scoped borrow として観測します。
-//: - `collection_slot_borrow_ref` を public API に出さず、filter implementation 内の source evidence として閉じます。
+//: `byte_off` が指す要素を借用して述語を評価する。
+//: 参照の有効範囲を呼び出し中に限定し、選別前の要素の所有権を保持する。
 fn vec_filter_borrow_slot_predicate <.T> %fn &RegionToken .T fn i32 fn fn &.T bool bool \storage\byte_off\predicate:
     let slot_ref %&.T:
         #intrinsic "collection_slot_borrow_ref" <.T> (storage, byte_off)
     predicate slot_ref
 
 //: ## vec_filter_drain_to_output
-//: source range を borrowed predicate で[選別/せんべつ]し、selected prefix を output storage へ[構築/こうちく]する
-//:
-//: ### [目的/もくてき]
-//: - public `filter` から raw load / store / discard drop / transform marker / source storage release を[分離/ぶんり]し、この private helper に Resource IR certificate boundary を[閉/と]じます。
-//: - `source` の initialized prefix は selected branch で output へ[移動/いどう]され、discard branch で `Drop::drop` により[閉/と]じられます。
-//:
-//: ### [返/かえ]り[値/ち]
-//: - source storage は release 済みにし、output storage だけを owner とする `Vec` を[返/かえ]します。
+//: 入力の初期化済み要素を先頭から順に調べる。条件を満たす要素は出力へ移し、残りには `Drop::drop` を 1 回ずつ適用する。
+//: `collection_slot_transform_range` により、Resource IR は入力の移動と破棄、出力の初期化範囲を確認する。
+//: 走査後に入力領域を解放し、出力領域を所有する `Vec` を返す。
 fn vec_filter_drain_to_output <.T: Drop> %impure fn RegionToken .T impure fn RegionToken .T impure fn i32 impure fn i32 impure fn fn &.T bool Vec .T \source\output\src_initialized_len\out_cap\predicate:
     let source_data %MemPtr .T region_ptr &source
     let out_data %MemPtr .T region_ptr &output
@@ -91,31 +69,28 @@ fn vec_filter_drain_to_output <.T: Drop> %impure fn RegionToken .T impure fn Reg
     while lt read_i src_initialized_len:
         do:
             let source_byte_off %i32 mul read_i size_of %.T
-            let keep %bool vec_filter_borrow_slot_predicate<.T> &source source_byte_off predicate
-            let source_slot %MemPtr .T mem_ptr_add<.T> source_data source_byte_off
+            let keep %bool vec_filter_borrow_slot_predicate &source source_byte_off predicate
+            let source_slot %MemPtr .T mem_ptr_add source_data source_byte_off
             let source_raw %i32 mem_ptr_addr source_slot
-            let loaded %.T load<.T> source_raw
+            let loaded %.T load source_raw
             if:
                 keep
                 then:
                     let out_byte_off %i32 mul write_i size_of %.T
-                    let out_slot %MemPtr .T mem_ptr_add<.T> out_data out_byte_off
+                    let out_slot %MemPtr .T mem_ptr_add out_data out_byte_off
                     let out_raw %i32 mem_ptr_addr out_slot
-                    store<.T> out_raw loaded
+                    store out_raw loaded
                     set write_i add write_i 1
                 else:
                     Drop::drop &loaded
             set read_i add read_i 1
     #intrinsic "collection_slot_transform_range" <.T> (&source, src_initialized_len, &output, write_i)
-    vec_filter_release_storage<.T> source
-    Vec<.T> (OwnedBuffer<.T> write_i write_i out_cap (VecStorage<.T>::Owned output))
+    vec_filter_release_storage source
+    Vec (OwnedBuffer write_i write_i out_cap (VecStorage::Owned output))
 
 //: ## vec_filter_release_storage
-//: transform 済み input storage の raw release proof を発行する private helper
-//:
-//: ### [目的/もくてき]
-//: - `collection_slot_transform_range` により source initialized range を moved-out / dropped 済みにした後、backing storage owner を閉じます。
-//: - storage release を `free` に見せかけず、transform 専用の source drain 境界として raw dealloc と marker を並べます。
+//: すべての入力要素を移動または破棄した後で入力領域を解放する。
+//: `collection_slot_storage_dealloc` により、Resource IR に解放を記録する。
 fn vec_filter_release_storage <.T> %impure fn RegionToken .T unit \region:
     let raw %i32 field::get region "raw"
     let total_size %i32 field::get region "size"
@@ -123,17 +98,18 @@ fn vec_filter_release_storage <.T> %impure fn RegionToken .T unit \region:
     #intrinsic "collection_slot_storage_dealloc" <.T> (&region)
 
 //: ## filter
-//: Copy payload を値渡し predicate で選別し、単一出力 `Vec` を返す
+//: `Copy` 型の要素を値渡しで選別する。
 //:
 //: ### [契約/けいやく]
-//: - `p item` が `true` を返した要素だけを、入力順を保って新しい `Vec .T` に入れます。
-//: - 出力 storage の確保に失敗した場合は、入力 `Vec` owner を `VecTransformError .T` に戻して `Result::Err` を返します。
-//: - `.T: Copy` overload では predicate は `(.T)->bool` です。payload を copy して観測するため、Drop payload には使いません。
-//: - malformed storage invariant は `StdErrorKind::InvalidOperation` として失敗させ、成功した空 filter と混同しません。
+//: - 述語 `p` の型は `fn .T bool` である。条件を満たす要素だけを入力順に格納する。
+//: - `Drop` 型では参照を受け取るオーバーロードを用いる。
+//: - 失敗時は `VecTransformError .T` に入力 `Vec` の所有権を戻す。
+//: - 長さと格納領域の不整合は `StdErrorKind::InvalidOperation` として報告する。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - 1 回目の traversal で `keep_len` を数え、2 回目の traversal で exact capacity の出力へ copy します。
-//: - 時間計算量は O(n) です。
+//: - 1 回目の走査で `count` により要素数を求め、その要素数に等しい容量を確保する。出力が空のときは 2 回目の走査を省略する。
+//: - 2 回目の走査では書き込み先の範囲を検査し、格納した要素数が事前の集計と一致することを確認する。
+//: - 入力の長さを `n`、出力の長さを `k` とすると、計算量は O(n)、追加領域は O(k) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -176,75 +152,67 @@ pub fn filter <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .T Ve
     let src_len %i32 *field::get_ref v_buffer_ref "len"
     match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
-            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+            Result::Err VecTransformError v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
-            let mut keep_len %i32 0
-            let mut i %i32 0
-            while lt i src_len:
-                do:
-                    match vec_get::get<.T> &v i:
-                        Option::Some item:
-                            if cond p item:
-                                then set keep_len add keep_len 1
-                                else unit
-                        Option::None:
-                            unit
-                    set i add i 1
-            match vec_storage::with_capacity<.T> keep_len:
+            let keep_len %i32 vec_query::count &v p
+            match %Result Vec .T StdErrorKind vec_storage::with_capacity keep_len:
                 Result::Err e:
-                    Result::Err VecTransformError<.T> v e
+                    Result::Err VecTransformError v e
                 Result::Ok out0:
                     let out_buffer_ref %&OwnedBuffer .T field::get_ref &out0 "buffer"
                     let out_cap %i32 *field::get_ref out_buffer_ref "cap"
-                    match data_mem_view<.T> &out0:
+                    match data_mem_view &out0:
                         VecDataView::Empty:
                             if:
                                 eq keep_len 0
                                 then:
-                                    vec_cleanup::free<.T> v
-                                    let out_buffer %OwnedBuffer .T field::get out0 "buffer"
-                                    let out_storage %VecStorage .T field::get out_buffer "storage"
-                                    Result::Ok Vec<.T> (OwnedBuffer<.T> keep_len keep_len out_cap out_storage)
+                                    vec_cleanup::free v
+                                    Result::Ok out0
                                 else:
-                                    vec_cleanup::free<.T> out0
-                                    Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+                                    vec_cleanup::free out0
+                                    Result::Err VecTransformError v StdErrorKind::InvalidOperation
                         VecDataView::Invalid _reason:
-                            vec_cleanup::free<.T> out0
-                            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+                            vec_cleanup::free out0
+                            Result::Err VecTransformError v StdErrorKind::InvalidOperation
                         VecDataView::Data out_data:
+                            let mut valid %bool le keep_len out_cap
                             let mut read_i %i32 0
                             let mut write_i %i32 0
-                            while lt read_i src_len:
+                            while and valid lt read_i src_len:
                                 do:
-                                    match vec_get::get<.T> &v read_i:
+                                    match vec_get::get &v read_i:
                                         Option::Some item:
                                             if:
                                                 cond p item
                                                 then:
-                                                    store<.T> add mem_ptr_addr out_data mul write_i size_of %.T item
-                                                    set write_i add write_i 1
+                                                    if:
+                                                        lt write_i keep_len
+                                                        then:
+                                                            store add mem_ptr_addr out_data mul write_i size_of %.T item
+                                                            set write_i add write_i 1
+                                                        else:
+                                                            set valid false
                                                 else unit
                                         Option::None:
-                                            unit
+                                            set valid false
                                     set read_i add read_i 1
-                            vec_cleanup::free<.T> v
-                            let out_buffer %OwnedBuffer .T field::get out0 "buffer"
-                            let out_storage %VecStorage .T field::get out_buffer "storage"
-                            Result::Ok Vec<.T> (OwnedBuffer<.T> keep_len keep_len out_cap out_storage)
+                            if:
+                                and valid eq write_i keep_len
+                                then:
+                                    vec_cleanup::free v
+                                    let out_buffer %OwnedBuffer .T field::get out0 "buffer"
+                                    let out_storage %VecStorage .T field::get out_buffer "storage"
+                                    Result::Ok Vec (OwnedBuffer keep_len keep_len out_cap out_storage)
+                                else:
+                                    vec_cleanup::free out0
+                                    Result::Err VecTransformError v StdErrorKind::InvalidOperation
 
 //: ## filter
-//: Drop payload を borrowed predicate で選別し、選ばれた owner だけを新しい Vec へ移す
-//:
-//: ### [目的/もくてき]
-//: - `.T: Drop` の要素を shallow copy せず、source slot から raw load した owner を selected branch では output storage へ移し、discard branch では `Drop::drop` で閉じます。
-//: - predicate は `(&T)->bool` とし、観測のために payload owner を消費しません。
-//:
-//: ### [実装/じっそう]
-//: - output capacity は input length と同じにし、`write_i` prefix だけを initialized range として返します。
-//: - loop 直後に `collection_slot_transform_range` marker を置き、source range move-out、output prefix initialization、discard drop proof を Resource IR summary に渡します。
-//:
-//: ### [注意/ちゅうい]
-//: - これは non-Copy transform engine の最初の単一出力接続です。`map` と `partition` は別 issue で扱います。
+//: `Drop` 型の要素を借用して選別する。述語 `p` の型は `fn &.T bool` である。
+//: 入力順に述語を 1 回ずつ評価し、条件を満たす要素の所有権を出力へ移す。残りの要素は破棄する。
+//: 入力の長さを `n` とすると、出力の容量は原則として `n` である。空の入力は元の領域を保持したまま返す。
+//: 出力領域を確保できない場合は `VecTransformError .T` に元の `Vec` を格納する。
+//: 各要素の破棄と述語の評価を除く計算量と追加領域は O(n) である。
 pub fn filter <.T: Drop> %impure fn Vec .T impure fn fn &.T bool Result Vec .T VecTransformError .T \v\p:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let src_len %i32 *field::get_ref v_buffer_ref "len"
@@ -252,17 +220,17 @@ pub fn filter <.T: Drop> %impure fn Vec .T impure fn fn &.T bool Result Vec .T V
     let src_cap %i32 *field::get_ref v_buffer_ref "cap"
     match storage_invariant v_buffer_ref:
         VecStorageInvariant::Invalid _reason:
-            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+            Result::Err VecTransformError v StdErrorKind::InvalidOperation
         VecStorageInvariant::Valid:
             let v_buffer %OwnedBuffer .T field::get v "buffer"
             let v_storage %VecStorage .T field::get v_buffer "storage"
             match v_storage:
                 VecStorage::Empty:
-                    Result::Ok Vec<.T> (OwnedBuffer<.T> 0 0 0 VecStorage<.T>::Empty)
+                    Result::Ok Vec (OwnedBuffer 0 0 0 VecStorage::Empty)
                 VecStorage::Owned v_region:
-                    match vec_storage::with_capacity<.T> src_len:
+                    match %Result Vec .T StdErrorKind vec_storage::with_capacity src_len:
                         Result::Err e:
-                            Result::Err VecTransformError<.T> (Vec<.T> (OwnedBuffer<.T> src_len src_initialized_len src_cap (VecStorage<.T>::Owned v_region))) e
+                            Result::Err VecTransformError (Vec (OwnedBuffer src_len src_initialized_len src_cap (VecStorage::Owned v_region))) e
                         Result::Ok out0:
                             let out_buffer_ref %&OwnedBuffer .T field::get_ref &out0 "buffer"
                             let out_cap %i32 *field::get_ref out_buffer_ref "cap"
@@ -273,9 +241,9 @@ pub fn filter <.T: Drop> %impure fn Vec .T impure fn fn &.T bool Result Vec .T V
                                     if:
                                         eq src_len 0
                                         then:
-                                            Result::Ok Vec<.T> (OwnedBuffer<.T> 0 0 src_cap (VecStorage<.T>::Owned v_region))
+                                            Result::Ok Vec (OwnedBuffer 0 0 src_cap (VecStorage::Owned v_region))
                                         else:
-                                            Result::Err VecTransformError<.T> (Vec<.T> (OwnedBuffer<.T> src_len src_initialized_len src_cap (VecStorage<.T>::Owned v_region))) StdErrorKind::InvalidOperation
+                                            Result::Err VecTransformError (Vec (OwnedBuffer src_len src_initialized_len src_cap (VecStorage::Owned v_region))) StdErrorKind::InvalidOperation
                                 VecStorage::Owned out_region:
-                                    let out_vec %Vec .T vec_filter_drain_to_output<.T> v_region out_region src_initialized_len out_cap p
+                                    let out_vec %Vec .T vec_filter_drain_to_output v_region out_region src_initialized_len out_cap p
                                     Result::Ok out_vec

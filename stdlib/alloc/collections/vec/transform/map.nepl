@@ -1,11 +1,5 @@
 //: # vec/transform/map
-//: `Vec` の map transform
-//:
-//: ### [目的/もくてき]
-//: - `map` を transform facade から[分離/ぶんり]し、element type 変換の owner-consuming 処理をこの module に[閉/と]じます。
-//:
-//: ### [注意/ちゅうい]
-//: - 入力要素は `get`（`.T: Copy`）を[通/とお]して読み、raw load の結果を callback に直接[渡/わた]しません。
+//: `Vec` の各要素に純粋関数を適用し、入力順に変換結果を格納する。
 
 #indent 4
 
@@ -25,26 +19,11 @@
 #import "../invariant" as *
 #import "core/field" as *
 
-//: map: [各要素/かくようそ]を[同/おな]じ[規則/きそく]で[変換/へんかん]する
-//:
-//: ### [目的/もくてき]
-//: - `xs |> map f` の[形/かたち]で、`Vec .T` の[全要素/ぜんようそ]へ[同/おな]じ[純粋/じゅんすい][関数/かんすう]を[適用/てきよう]します。
-//: - [元/もと]の[順序/じゅんじょ]を[保/たも]ったまま、[新/あたら]しい `Vec .U` を[作成/さくせい]します。
-//:
-//: ### [実装/じっそう]
-//: - [入力/にゅうりょく]の `len` と[同/おな]じ[容量/ようりょう]を[先/さき]に[確保/かくほ]し、raw loop で[順番/じゅんばん]に[書/か]き[込/こ]みます。
-//: - [出力/しゅつりょく] `Vec` の `len` は[最後/さいご]に[確定/かくてい]させ、[途中/とちゅう]で[再確保/さいかくほ]を[発生/はっせい]させません。
-//:
-//: ### [注意/ちゅうい]
-//: - [新規/しんき][領域/りょういき]の[確保/かくほ]が[必要/ひつよう]なので `Result (Vec .U) (VecTransformError .T)` を[返/かえ]します。
-//: - [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]も入力 `Vec .T` は `VecTransformError` に[戻/もど]ります。
-//: - `f` は `(.T)->.U` の[純粋/じゅんすい][関数/かんすう]です。
-//: - 入力 owner の cleanup と output storage [構築/こうちく]を行うため、`map` 自体は `impure fn` です。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(n)
-//:
-//: ### [使用例/しようれい]
+//: ## map
+//: `Copy` 型の要素に `fn .T .U` 型の関数 `f` を 1 回ずつ適用し、`Vec .U` を生成する。出力の要素型にも `Copy` が必要である。
+//: 入力の長さに等しい容量の領域を確保し、すべての書き込みが完了した後で初期化済み要素数を確定する。
+//: 成功時は入力を解放する。失敗時は `VecTransformError .T` に入力の所有権を戻す。
+//: 入力の長さを `n` とすると、関数の評価を除く計算量と追加領域は O(n) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -77,41 +56,46 @@ pub fn map <.T: Copy,.U: Copy> %impure fn Vec .T impure fn fn .T .U Result Vec .
     let src_len %i32 *field::get_ref v_buffer_ref "len"
     match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
-            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+            Result::Err VecTransformError v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
-            match vec_storage::with_capacity<.U> src_len:
+            match %Result Vec .U StdErrorKind vec_storage::with_capacity src_len:
                 Result::Err e:
-                    Result::Err VecTransformError<.T> v e
+                    Result::Err VecTransformError v e
                 Result::Ok out0:
                     let out_buffer_ref %&OwnedBuffer .U field::get_ref &out0 "buffer"
                     let out_cap %i32 *field::get_ref out_buffer_ref "cap"
-                    match data_mem_view<.U> &out0:
+                    match data_mem_view &out0:
                         VecDataView::Empty:
                             if:
                                 eq src_len 0
                                 then:
-                                    vec_cleanup::free<.T> v
-                                    let out_buffer %OwnedBuffer .U field::get out0 "buffer"
-                                    let out_storage %VecStorage .U field::get out_buffer "storage"
-                                    Result::Ok Vec<.U> (OwnedBuffer<.U> src_len src_len out_cap out_storage)
+                                    vec_cleanup::free v
+                                    Result::Ok out0
                                 else:
-                                    vec_cleanup::free<.U> out0
-                                    Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+                                    vec_cleanup::free out0
+                                    Result::Err VecTransformError v StdErrorKind::InvalidOperation
                         VecDataView::Invalid _reason:
-                            vec_cleanup::free<.U> out0
-                            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+                            vec_cleanup::free out0
+                            Result::Err VecTransformError v StdErrorKind::InvalidOperation
                         VecDataView::Data out_data:
+                            let mut valid %bool le src_len out_cap
                             let mut i %i32 0
-                            while lt i src_len:
+                            while and valid lt i src_len:
                                 do:
-                                    match vec_get::get<.T> &v i:
+                                    match vec_get::get &v i:
                                         Option::Some item:
                                             let mapped %.U f item
-                                            store<.U> add mem_ptr_addr out_data mul i size_of %.U mapped
+                                            store add mem_ptr_addr out_data mul i size_of %.U mapped
                                         Option::None:
-                                            unit
+                                            set valid false
                                     set i add i 1
-                            vec_cleanup::free<.T> v
-                            let out_buffer %OwnedBuffer .U field::get out0 "buffer"
-                            let out_storage %VecStorage .U field::get out_buffer "storage"
-                            Result::Ok Vec<.U> (OwnedBuffer<.U> src_len src_len out_cap out_storage)
+                            if:
+                                valid
+                                then:
+                                    vec_cleanup::free v
+                                    let out_buffer %OwnedBuffer .U field::get out0 "buffer"
+                                    let out_storage %VecStorage .U field::get out_buffer "storage"
+                                    Result::Ok Vec (OwnedBuffer src_len src_len out_cap out_storage)
+                                else:
+                                    vec_cleanup::free out0
+                                    Result::Err VecTransformError v StdErrorKind::InvalidOperation

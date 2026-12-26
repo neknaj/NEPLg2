@@ -129,12 +129,13 @@ const filterCopyDoc = assertPrecedingReport(
 for (const snippet of [
     "入力順",
     "VecTransformError .T",
-    "入力 `Vec` owner",
-    "(.T)->bool",
-    "Drop payload には使いません",
+    "入力 `Vec` の所有権",
+    "fn .T bool",
+    "`Drop` 型では参照を受け取る",
     "StdErrorKind::InvalidOperation",
-    "1 回目の traversal",
-    "2 回目の traversal",
+    "1 回目の走査",
+    "2 回目の走査",
+    "格納した要素数が事前の集計と一致",
     "O(n)",
 ]) {
     assertIncludes(filterCopyDoc, snippet, `Vec filter Copy docs must keep transform contract: ${snippet}`);

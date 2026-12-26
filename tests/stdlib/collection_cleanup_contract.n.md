@@ -265,7 +265,7 @@ struct CleanupPayload:
     value %i32
 
 fn read_non_copy_partition_len %fn &VecPartition CleanupPayload i32 \parts:
-    vec_partition_matched_len parts
+    len matched parts
 
 fn main %fn void i32 \void:
     0

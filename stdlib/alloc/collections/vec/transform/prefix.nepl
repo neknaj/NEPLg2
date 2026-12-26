@@ -1,11 +1,7 @@
 //: # vec/transform/prefix
-//: `Vec` の prefix based transform
-//:
-//: ### [目的/もくてき]
-//: - `take_while` / `drop_while` を transform facade から[分離/ぶんり]し、prefix 境界を[扱/あつか]う owner-consuming 処理をこの module に[集約/しゅうやく]します。
-//:
-//: ### [注意/ちゅうい]
-//: - 入力要素は `get`（`.T: Copy`）を[通/とお]して読み、raw load の結果を callback や出力 storage に直接[渡/わた]しません。
+//: `Copy` 型の要素を複製し、新しい `Vec` を生成する。
+//: `try_clone` は入力を借用して全要素を複製する。
+//: `take_while` と `drop_while` は入力を消費し、述語で定まる範囲を複製する。
 
 #indent 4
 
@@ -23,21 +19,16 @@
 #import "../query/get" as vec_get
 #import "../access/data" as *
 #import "../invariant" as *
-#import "core/field" as *
 
-//: vec_take_while_len: borrowed Vec から prefix 境界を[求/もと]める[内部/ないぶ] helper
-//:
-//: ### [目的/もくてき]
-//: - `take_while` / `drop_while` が[共有/きょうゆう]する境界探索を、raw pointer ではなく `get`（`.T: Copy`）経由で[行/おこな]います。
-//:
-//: ### [実装/じっそう]
-//: - `p` が true の間だけ index を[進/すす]め、最初の false または `len` に[到達/とうたつ]した位置を[返/かえ]します。
-fn vec_take_while_len <.T: Copy> %fn &Vec .T fn i32 fn fn .T bool i32 \v\len0\p:
+//: ## prefix_len
+//: 先頭から順に要素を取得し、述語 `p` を満たす最長の接頭部の長さを返す。
+//: 述語が初めて偽になる位置で走査を終了する。すべての要素で真の場合は `len0` を返す。
+fn prefix_len <.T: Copy> %fn &Vec .T fn i32 fn fn .T bool i32 \v\len0\p:
     let mut i %i32 0
     let mut active %bool true
     while and active lt i len0:
         do:
-            match vec_get::get<.T> v i:
+            match vec_get::get v i:
                 Option::Some item:
                     if:
                         cond p item
@@ -49,38 +40,135 @@ fn vec_take_while_len <.T: Copy> %fn &Vec .T fn i32 fn fn .T bool i32 \v\len0\p:
                     set active false
     i
 
-//: vec_copy_range_to_raw: borrowed Vec の Copy 要素を出力 raw buffer に[書/か]く[内部/ないぶ] helper
-//:
-//: ### [目的/もくてき]
-//: - prefix / suffix copy を `get`（`.T: Copy`）と private raw write の組み合わせに[限定/げんてい]し、raw load の結果を owner-producing API へ直接[渡/わた]さないようにします。
-fn vec_copy_range_to_raw <.T: Copy> %fn &Vec .T fn MemPtr .T fn i32 fn i32 unit \src\out_data\src_from\item_count:
+//: ## write_range
+//: `src_from` から `item_count` 個の要素を先頭から順に複製する。
+//: 呼び出し元は複製先の領域を事前に確保する。
+//: 入力から取得できない要素がある場合は `false` を返す。
+fn write_range <.T: Copy> %impure fn &Vec .T impure fn MemPtr .T impure fn i32 impure fn i32 bool \src\out_data\src_from\item_count:
     let mut i %i32 0
-    while lt i item_count:
+    let mut valid %bool true
+    while and valid lt i item_count:
         do:
-            match vec_get::get<.T> src add src_from i:
+            match vec_get::get src add src_from i:
                 Option::Some item:
-                    store<.T> add mem_ptr_addr out_data mul i size_of %.T item
+                    store add mem_ptr_addr out_data mul i size_of %.T item
                 Option::None:
-                    unit
+                    set valid false
             set i add i 1
+    valid
 
-//: take_while: [条件/じょうけん]が[成/な]り[立/た]つ[先頭/せんとう][連続部分/れんぞくぶぶん]だけを[取/と]る
+//: ## copy_range
+//: 初期化済みの範囲を借用し、要素数に等しい容量の `Vec` に複製する。
+//: `keep_len` が 0 の場合は領域を確保しない。複製が完了した場合に限り長さと初期化済み要素数を更新する。
+fn copy_range <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn i32 Result Vec .T StdErrorKind \v\src_from\keep_len:
+    match %Result Vec .T StdErrorKind vec_storage::with_capacity keep_len:
+        Result::Err e:
+            Result::Err e
+        Result::Ok out0:
+            match data_mem_view &out0:
+                VecDataView::Empty:
+                    if:
+                        eq keep_len 0
+                        then:
+                            Result::Ok out0
+                        else:
+                            vec_cleanup::free out0
+                            Result::Err StdErrorKind::InvalidOperation
+                VecDataView::Invalid _reason:
+                    vec_cleanup::free out0
+                    Result::Err StdErrorKind::InvalidOperation
+                VecDataView::Data out_data:
+                    if:
+                        write_range v out_data src_from keep_len
+                        then:
+                            let out_buffer %OwnedBuffer .T field::get out0 "buffer"
+                            let out_cap %i32 *field::get_ref &out_buffer "cap"
+                            let out_storage %VecStorage .T field::get out_buffer "storage"
+                            Result::Ok Vec (OwnedBuffer keep_len keep_len out_cap out_storage)
+                        else:
+                            vec_cleanup::free out0
+                            Result::Err StdErrorKind::InvalidOperation
+
+//: ## keep_range
+//: 複製に成功した場合は入力を解放する。失敗した場合は元の `Vec` を `VecTransformError` に格納する。
+fn keep_range <.T: Copy> %impure fn Vec .T impure fn i32 impure fn i32 Result Vec .T VecTransformError .T \v\src_from\keep_len:
+    match copy_range &v src_from keep_len:
+        Result::Ok out:
+            vec_cleanup::free v
+            Result::Ok out
+        Result::Err e:
+            Result::Err VecTransformError v e
+
+//: ## try_clone
+//: `Copy` 型の要素を持つ `Vec` を借用し、全要素を新しい `Vec` に複製する。
+//: 長さ `n` が正の場合は `n` 要素分の領域を 1 回確保する。空の場合は容量 0 の `Vec` を返す。
+//: 失敗時は `StdErrorKind` を返す。元の `Vec` の内容と所有権は成功時も失敗時も維持される。
+//: 計算量と追加領域は O(n) である。各要素は `Copy` の規則に従って複製する。
 //:
-//: ### [目的/もくてき]
-//: - `xs |> take_while p` の[形/かたち]で、[先頭/せんとう]から `p` が[真/しん]である[間/あいだ]だけを[新/あたら]しい `Vec` として[返/かえ]します。
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let src %Vec i32 unwrap_ok with_capacity 8
+//:     let empty unwrap_ok try_clone &src
+//:     assert_eq_i32 0 cap &empty
+//:     free empty
+//:     let data src |> push 21 |> unwrap_ok |> push 42 |> unwrap_ok
+//:     let copied unwrap_ok try_clone &data
+//:     assert_eq_i32 2 cap &copied
+//:     replace &copied 1 0
+//:     assert_eq_i32 0 unwrap get &copied 1
+//:     free copied
+//:     let original unwrap get &data 1
+//:     free data
+//:     original
+//: ```
 //:
-//: ### [実装/じっそう]
-//: - [最初/さいしょ]に[打/う]ち[切/き]り[位置/いち]を[求/もと]め、その prefix [長/ちょう]だけ exact capacity を[確保/かくほ]して[順番/じゅんばん]に[複写/ふくしゃ]します。
+//: neplg2:test[compile_fail]
+//: diag_code: type.trait_bound.unsatisfied
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/result" as *
+//:| #import "core/traits/drop" as *
 //:
-//: ### [注意/ちゅうい]
-//: - `filter` と[違/ちが]い、[途中/とちゅう]で `p` が false になったら[残/のこ]りは[見/み]ません。
-//: - [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]も入力 `Vec .T` は `VecTransformError` に[戻/もど]ります。
-//: - 入力 owner の cleanup と output storage [構築/こうちく]を行うため、`take_while` 自体は `impure fn` です。
+//: struct Item:
+//:     rank %i32
 //:
-//: ### [計算量/けいさんりょう]
-//: - O(k) ただし k は[最初/さいしょ]に false になるまでの[走査/そうさ]と[複写/ふくしゃ]を[含/ふく]む
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \_:
+//:         unit
 //:
-//: ### [使用例/しようれい]
+//: fn main %impure fn void i32 \void:
+//:     let src %Vec Item unwrap_ok new
+//:     let copied unwrap_ok try_clone &src
+//:     free copied
+//:     free src
+//:     0
+//: ```
+pub fn try_clone <.T: Copy> %impure fn &Vec .T Result Vec .T StdErrorKind \v:
+    let v_buffer_ref %&OwnedBuffer .T field::get_ref v "buffer"
+    match copy_invariant v_buffer_ref:
+        VecCopyInvariant::Invalid _reason:
+            Result::Err StdErrorKind::InvalidOperation
+        VecCopyInvariant::Valid:
+            let src_len %i32 *field::get_ref v_buffer_ref "len"
+            copy_range v 0 src_len
+
+//: ## take_while
+//: 先頭から述語 `p` を満たす要素が連続する範囲を新しい `Vec` に複製する。
+//: 初めて `p` が偽になった時点で述語の評価を終了する。先頭要素が条件を満たさない場合は空の `Vec` を返す。
+//: 成功時は入力を解放する。失敗時は `VecTransformError` に元の `Vec` を格納する。
+//: 入力の長さを `n`、出力の長さを `k` とすると、入力の解放を含む計算量は O(n)、追加領域は O(k) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -97,9 +185,8 @@ fn vec_copy_range_to_raw <.T: Copy> %fn &Vec .T fn MemPtr .T fn i32 fn i32 unit 
 //:         |> push 1 |> uwok
 //:         |> push 2 |> uwok
 //:         |> push 4 |> uwok
-//:     let ys %Vec i32 unwrap_ok take_while xs lt_three;
-//:     let observed_len %i32 len &ys
-//:     let ok %bool eq observed_len 2
+//:     let ys %Vec i32 xs |> take_while @lt_three |> unwrap_ok
+//:     let ok %bool and eq len &ys 2 eq cap &ys 2
 //:     free ys;
 //:     if ok 0 1
 //: ```
@@ -108,54 +195,16 @@ pub fn take_while <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .
     let src_len %i32 *field::get_ref v_buffer_ref "len"
     match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
-            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+            Result::Err VecTransformError v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
-            let keep_len %i32 vec_take_while_len<.T> &v src_len p
-            match vec_storage::with_capacity<.T> keep_len:
-                Result::Err e:
-                    Result::Err VecTransformError<.T> v e
-                Result::Ok out0:
-                    let out_buffer_ref %&OwnedBuffer .T field::get_ref &out0 "buffer"
-                    let out_cap %i32 *field::get_ref out_buffer_ref "cap"
-                    match data_mem_view<.T> &out0:
-                        VecDataView::Empty:
-                            if:
-                                eq keep_len 0
-                                then:
-                                    vec_cleanup::free<.T> v
-                                    let out_buffer %OwnedBuffer .T field::get out0 "buffer"
-                                    let out_storage %VecStorage .T field::get out_buffer "storage"
-                                    Result::Ok Vec<.T> (OwnedBuffer<.T> keep_len keep_len out_cap out_storage)
-                                else:
-                                    vec_cleanup::free<.T> out0
-                                    Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                        VecDataView::Invalid _reason:
-                            vec_cleanup::free<.T> out0
-                            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                        VecDataView::Data out_data:
-                            vec_copy_range_to_raw<.T> &v out_data 0 keep_len
-                            vec_cleanup::free<.T> v
-                            let out_buffer %OwnedBuffer .T field::get out0 "buffer"
-                            let out_storage %VecStorage .T field::get out_buffer "storage"
-                            Result::Ok Vec<.T> (OwnedBuffer<.T> keep_len keep_len out_cap out_storage)
+            let keep_len %i32 prefix_len &v src_len p
+            keep_range v 0 keep_len
 
-//: drop_while: [条件/じょうけん]が[成/な]り[立/た]つ[先頭/せんとう][連続部分/れんぞくぶぶん]を[捨/す]てる
-//:
-//: ### [目的/もくてき]
-//: - `xs |> drop_while p` の[形/かたち]で、[先頭/せんとう]から `p` が[真/しん]である[間/あいだ]を[飛/と]ばし、その[残/のこ]りを[新/あたら]しい `Vec` として[返/かえ]します。
-//:
-//: ### [実装/じっそう]
-//: - `take_while` と[同/おな]じ helper で[打/う]ち[切/き]り[位置/いち]を[求/もと]め、そこから[末尾/まつび]までを exact capacity の[新規/しんき] `Vec` に[複写/ふくしゃ]します。
-//:
-//: ### [注意/ちゅうい]
-//: - [全要素/ぜんようそ]が `p` を[満/み]たす[場合/ばあい]は[空/から] `Vec` を[返/かえ]します。
-//: - [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]も入力 `Vec .T` は `VecTransformError` に[戻/もど]ります。
-//: - 入力 owner の cleanup と output storage [構築/こうちく]を行うため、`drop_while` 自体は `impure fn` です。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(n)
-//:
-//: ### [使用例/しようれい]
+//: ## drop_while
+//: 先頭から述語 `p` を満たす要素を読み飛ばし、残りを新しい `Vec` に複製する。
+//: すべての要素が条件を満たす場合は空の `Vec` を返す。
+//: 成功時は入力を解放する。失敗時は `VecTransformError` に元の `Vec` を格納する。
+//: 入力の長さを `n`、出力の長さを `k` とすると、計算量は O(n)、追加領域は O(k) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -165,7 +214,6 @@ pub fn take_while <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
-//:| #import "core/field" as *
 //: fn lt_three %fn i32 bool \x:
 //:     lt x 3
 //: fn main %impure fn void i32 \void:
@@ -174,7 +222,7 @@ pub fn take_while <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .
 //:         |> push 1 |> uwok
 //:         |> push 2 |> uwok
 //:         |> push 4 |> uwok
-//:     let ys %Vec i32 unwrap_ok drop_while xs lt_three;
+//:     let ys %Vec i32 xs |> drop_while @lt_three |> unwrap_ok
 //:     match get &ys 0:
 //:         Option::Some x:
 //:             free ys;
@@ -188,34 +236,8 @@ pub fn drop_while <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .
     let src_len %i32 *field::get_ref v_buffer_ref "len"
     match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
-            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+            Result::Err VecTransformError v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
-            let drop_len %i32 vec_take_while_len<.T> &v src_len p
+            let drop_len %i32 prefix_len &v src_len p
             let keep_len %i32 sub src_len drop_len
-            match vec_storage::with_capacity<.T> keep_len:
-                Result::Err e:
-                    Result::Err VecTransformError<.T> v e
-                Result::Ok out0:
-                    let out_buffer_ref %&OwnedBuffer .T field::get_ref &out0 "buffer"
-                    let out_cap %i32 *field::get_ref out_buffer_ref "cap"
-                    match data_mem_view<.T> &out0:
-                        VecDataView::Empty:
-                            if:
-                                eq keep_len 0
-                                then:
-                                    vec_cleanup::free<.T> v
-                                    let out_buffer %OwnedBuffer .T field::get out0 "buffer"
-                                    let out_storage %VecStorage .T field::get out_buffer "storage"
-                                    Result::Ok Vec<.T> (OwnedBuffer<.T> keep_len keep_len out_cap out_storage)
-                                else:
-                                    vec_cleanup::free<.T> out0
-                                    Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                        VecDataView::Invalid _reason:
-                            vec_cleanup::free<.T> out0
-                            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                        VecDataView::Data out_data:
-                            vec_copy_range_to_raw<.T> &v out_data drop_len keep_len
-                            vec_cleanup::free<.T> v
-                            let out_buffer %OwnedBuffer .T field::get out0 "buffer"
-                            let out_storage %VecStorage .T field::get out_buffer "storage"
-                            Result::Ok Vec<.T> (OwnedBuffer<.T> keep_len keep_len out_cap out_storage)
+            keep_range v drop_len keep_len

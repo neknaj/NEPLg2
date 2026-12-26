@@ -387,11 +387,8 @@ pub fn vec_pop_with <.T,.R> %impure fn VecPop .T impure fn impure fn Vec .T impu
     callback vec item
 
 //: ## VecPartition
-//: `partition` の 2 本の結果 `Vec` を名前付き field で返す構造です。
-//:
-//: ### [目的/もくてき]
-//: - `matched` は predicate が true の[要素/ようそ]、`rest` は false の[要素/ようそ]を[保持/ほじ]します。
-//: - `.Pair` の位置番号ではなく名前付き field にして、owner の[解放/かいほう]漏れを静的検査で[見/み]える形にします。
+//: `partition` が返す 2 本の `Vec` を保持する。`matched` は述語を満たす要素、`rest` は残りの要素の列を借用する。
+//: `free` に `VecPartition` 全体を渡すと両方の領域を解放できる。
 //:
 //: neplg2:test
 //: exit_code: 0
@@ -408,9 +405,9 @@ pub fn vec_pop_with <.T,.R> %impure fn VecPop .T impure fn impure fn Vec .T impu
 //:         unwrap_ok new
 //:         |> push 1 |> uwok
 //:         |> push 2 |> uwok
-//:     let parts %VecPartition i32 unwrap_ok partition xs is_even;
-//:     let ok %bool and (eq vec_partition_matched_len &parts 1) (eq vec_partition_rest_len &parts 1);
-//:     vec_partition_free parts;
+//:     let parts %VecPartition i32 xs |> partition @is_even |> unwrap_ok
+//:     let ok %bool and (eq len matched &parts 1) (eq len rest &parts 1);
+//:     free parts;
 //:     if ok 0 1
 //: ```
 pub struct VecPartition<.T>:

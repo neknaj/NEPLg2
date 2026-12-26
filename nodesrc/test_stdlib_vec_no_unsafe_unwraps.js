@@ -54,7 +54,7 @@ const codeByPath = new Map();
 
 function readImplementation(relPath) {
     const src = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
-    return /\/vec\/(?:(?:sort|query|access|storage|mutation)\/|invariant\.nepl$)/.test(relPath) ? stripNeplComments(src) : legacyTypeSyntaxView(src);
+    return /\/vec\/(?:(?:sort|query|access|storage|mutation|transform)\/|invariant\.nepl$)/.test(relPath) ? stripNeplComments(src) : legacyTypeSyntaxView(src);
 }
 
 function walkNeplFiles(dir, out = []) {
@@ -207,7 +207,7 @@ const popSource = fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/collections/
 const vecAccessDataSource = fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/collections/vec/access/data.nepl'), 'utf8');
 const vecStdlibTestSource = fs.readFileSync(path.join(repoRoot, 'stdlib/tests/vec.n.md'), 'utf8');
 const vecTransformFilterPartitionViewSource = fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/collections/vec/transform/filter/partition/view.nepl'), 'utf8');
-const mapSection = between(vecCode, 'fn map ', 'fn filter ');
+const mapSection = mutationSection(vecTransformMapCode, 'pub fn map <.T: Copy,.U: Copy>');
 const countSection = publicFunctionSection(vecQueryAggregateCode, 'count');
 const foldSection = publicFunctionSection(vecQueryAggregateCode, 'fold');
 const reduceSection = publicFunctionSection(vecQueryAggregateCode, 'reduce');
@@ -330,9 +330,9 @@ for (const name of ['vec_read_at', 'vec_write_at']) {
     assert.doesNotMatch(vecCode, new RegExp(`\\b(?:pub\\s+)?fn\\s+${name}\\b`), `${name} must not reappear as a shared Vec raw helper`);
     assert.doesNotMatch(vecRootCode, new RegExp(`\\b${name}\\b`), `Vec root facade must not expose ${name}`);
 }
-assert.doesNotMatch(vecTransformPrefixCode, /\bpub\s+fn\s+vec_(?:take_while_len|copy_range_to_raw)\b/, 'Vec prefix raw/boundary helpers must remain private implementation details');
+assert.doesNotMatch(vecTransformPrefixCode, /\bpub\s+fn\s+(?:prefix_len|write_range|copy_range|keep_range)\b/, 'Vec prefix raw/boundary helpers must remain private implementation details');
 assert.doesNotMatch(vecCode, /\b(?:pub\s+)?fn\s+vec_(?:get_read_at|push_write_at|replace_write_at|pop_read_at|map_write_at|filter_write_at|prefix_write_at)\b/, 'Vec must not add shared raw element helper declarations just to replace the removed vec/raw facade');
-for (const name of ['map', 'filter', 'partition', 'take_while', 'drop_while']) {
+for (const name of ['map', 'filter', 'partition', 'try_clone', 'take_while', 'drop_while']) {
     assert.match(vecTransformCode, new RegExp(`fn\\s+${name}\\b`), `vec/transform facade closure must expose ${name}`);
 }
 for (const name of ['map', 'filter', 'prefix']) {
@@ -349,13 +349,15 @@ assert.match(vecTransformFilterPartitionRootCode, /pub\s+#import\s+"\.\/partitio
 assert.match(vecTransformFilterPartitionRootCode, /pub\s+#import\s+"\.\/partition\/view"\s+as\s+@merge/, 'vec/transform/filter/partition.nepl must merge re-export partition/view.nepl');
 assert.doesNotMatch(vecTransformFilterPartitionRootCode, /\b(?:fn|struct|enum|trait)\s+\w+\b/, 'vec/transform/filter/partition.nepl must be a pure facade without implementation bodies');
 assert.match(vecTransformFilterPartitionBuildCode, /\bfn\s+partition\b/, 'vec/transform/filter/partition/build.nepl must own partition');
-assert.doesNotMatch(vecTransformFilterPartitionBuildCode, /\bvec_partition_(?:matched|rest|from_parts|with|free)/, 'vec/transform/filter/partition/build.nepl must not own VecPartition observer/free APIs');
-for (const name of ['vec_partition_matched_len', 'vec_partition_rest_len', 'vec_partition_matched_get', 'vec_partition_rest_get', 'vec_partition_from_parts', 'vec_partition_with', 'vec_partition_free']) {
+assert.doesNotMatch(vecTransformFilterPartitionBuildCode, /\bpub\s+fn\s+(?:matched|rest|vec_partition_from_parts|vec_partition_with|free|write_partition|fill_partition)\b/);
+assert.doesNotMatch(vecTransformCode, /\b[A-Za-z_]\w*<\.[TU]>/, 'Vec transform calls must use inferred arguments or a result annotation');
+assert.doesNotMatch(vecTransformCode, /\bvec_partition_(?:matched|rest|free)\w*\b/);
+for (const name of ['matched', 'rest', 'vec_partition_from_parts', 'vec_partition_with', 'free']) {
     assert.match(vecTransformFilterPartitionViewCode, new RegExp(`fn\\s+${name}\\b`), `vec/transform/filter/partition/view.nepl must own ${name}`);
 }
 assert.doesNotMatch(vecTransformFilterPartitionViewCode, /\bfn\s+partition\b/, 'vec/transform/filter/partition/view.nepl must not own partition construction');
 assert.doesNotMatch(vecTransformFilterPartitionCode, /\bfn\s+filter\b/, 'vec/transform/filter/partition family must not own filter');
-for (const name of ['take_while', 'drop_while']) {
+for (const name of ['try_clone', 'take_while', 'drop_while']) {
     assert.match(vecTransformPrefixCode, new RegExp(`fn\\s+${name}\\b`), `vec/transform/prefix.nepl must own ${name}`);
 }
 for (const name of ['get', 'count', 'fold', 'reduce', 'find', 'any', 'all']) {
@@ -449,9 +451,23 @@ assert.doesNotMatch(vecCode, /(?:->|Result<)\.Pair\b|Tuple:/, 'Vec must not retu
 assert.doesNotMatch(vecCode, /\bVec<\.[TU]>\s+(?:[A-Za-z_]\w*|\d+)\s+(?:[A-Za-z_]\w*|\d+)\s+(?:VecStorage|[A-Za-z_]\w*)/, 'Vec constructors must pass a single OwnedBuffer payload instead of direct len/cap/storage fields');
 assert.match(vecCode, /struct\s+VecPop<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*item\s+<Option<\.T>>/, 'Vec.pop result must be a named struct with an owned Vec field');
 assert.match(vecCode, /struct\s+VecPartition<\.T>:[\s\S]*matched\s+<Vec<\.T>>[\s\S]*rest\s+<Vec<\.T>>/, 'Vec.partition result must be a named struct with both owned Vec fields');
-assert.match(vecTransformFilterPartitionViewCode, /fn\s+vec_partition_from_parts\s+<\.T>\s+<\(Vec<\.T>,Vec<\.T>\)->VecPartition<\.T>>[\s\S]*VecPartition<\.T>\s+matched\s+rest/, 'Vec.partition result must provide a safe owner-preserving constructor wrapper instead of exposing direct aggregate construction to user source');
-assert.match(vecTransformFilterPartitionViewCode, /fn\s+vec_partition_with\s+<\.T,\.R>\s+<\(VecPartition<\.T>,\(Vec<\.T>,Vec<\.T>\)\*>\.R\)\*>\.R>[\s\S]*let\s+matched\s+<Vec<\.T>>\s+field::get\s+parts\s+"matched"[\s\S]*let\s+rest\s+<Vec<\.T>>\s+field::get\s+parts\s+"rest"[\s\S]*callback\s+matched\s+rest/, 'Vec.partition result must provide a generic owner-preserving eliminator that returns matched and rest Vec owners together');
-assert.match(vecTransformFilterPartitionViewSource, /neplg2:test\[compile_fail\][\s\S]*diag_code:\s*type\.owner_aggregate\.constructor_restricted[\s\S]*let\s+parts\s+%VecPartition\s+i32\s+VecPartition<i32>/, 'Vec.partition docs must keep user-source direct VecPartition construction as a compile_fail safety fixture');
+for (const field of ['matched', 'rest']) {
+    assert.equal(mutationSection(vecTransformFilterPartitionViewCode, 'pub fn ' + field + ' <.T>'),
+        'pub fn ' + field + ' <.T> %fn &VecPartition .T &Vec .T \\parts: field::get_ref parts "' + field + '"');
+}
+assertMutationOrder(mutationSection(vecTransformFilterPartitionViewCode, 'pub fn vec_partition_from_parts <.T>'),
+    '%fn Vec .T fn Vec .T VecPartition .T', 'VecPartition left right');
+const partitionFields = ['let left %Vec .T field::get parts "matched"', 'let right %Vec .T field::get parts "rest"'];
+assertMutationOrder(mutationSection(vecTransformFilterPartitionViewCode, 'pub fn vec_partition_with <.T,.R>'),
+    '%impure fn VecPartition .T impure fn impure fn Vec .T impure fn Vec .T .R .R', ...partitionFields,
+    'callback left right');
+for (const bound of ['Copy', 'Drop']) {
+    const free = mutationSection(vecTransformFilterPartitionViewCode, 'pub fn free <.T: ' + bound + '>');
+    assertMutationOrder(free, '%impure fn VecPartition .T unit', ...partitionFields,
+        'vec_cleanup::free left', 'vec_cleanup::free right');
+    assert.equal((free.match(/vec_cleanup::free\b/g) ?? []).length, 2);
+}
+assert.match(vecTransformFilterPartitionViewSource, /neplg2:test\[compile_fail\][\s\S]*diag_code:\s*type\.owner_aggregate\.constructor_restricted[\s\S]*let\s+parts\s+%VecPartition\s+i32\s+VecPartition\s+left\s+right/, 'Vec.partition docs must keep user-source direct VecPartition construction as a compile_fail safety fixture');
 for (const relPath of walkNeplFiles(path.join(repoRoot, 'stdlib'))) {
     assert.doesNotMatch(readImplementation(relPath), /\b(?:[a-zA-Z_][\w]*::)?Vec<[^>\n]+>\s+0\s+0\s+mem_ptr_wrap\s+0/, `${relPath} must use Vec.empty typed storage instead of raw null owner sentinel`);
 }
@@ -570,7 +586,9 @@ assert.match(vecCode, /fn\s+vec_pop_vec\s+<\.T:\s*Copy>\s+<\(VecPop<\.T>\)->Vec<
 assert.match(vecCode, /fn\s+vec_pop_with\s+<\.T,\.R>\s+<\(VecPop<\.T>,\(Vec<\.T>,Option<\.T>\)\*>\.R\)\*>\.R>[\s\S]*let\s+vec\s+<Vec<\.T>>\s+field::get\s+p\s+"vec"[\s\S]*let\s+item\s+<Option<\.T>>\s+field::get\s+p\s+"item"[\s\S]*callback\s+vec\s+item/, 'Vec.pop must expose a generic owner-preserving eliminator that returns the Vec and popped Option<T> owners together');
 assert.match(popSource, /struct\s+DropPayload:[\s\S]*impl\s+Drop\s+for\s+DropPayload:[\s\S]*\bpop\s+v1\b[\s\S]*\bvec_pop_with\s+p\s+@finish\b/, 'Vec.pop docs must cover Drop payload move-out through the owner-preserving eliminator');
 assert.match(popSource, /diag_codes:\s*type\.trait_bound\.unsatisfied[\s\S]*struct\s+NonCopyPayload:[\s\S]*%Vec\s+NonCopyPayload\s+vec_empty\b[\s\S]*\bpop\s+v0\b/, 'Vec.pop must reject payloads with neither Copy nor Drop capability');
-assert.match(mapSection, /match\s+data_mem_view<\.U>\s+&out0:[\s\S]*VecDataView::Empty:[\s\S]*VecDataView::Invalid\s+_reason:[\s\S]*VecDataView::Data\s+out_data:[\s\S]*let\s+out_buffer\s+<OwnedBuffer<\.U>>\s+field::get\s+out0\s+"buffer"[\s\S]*let\s+out_storage\s+<VecStorage<\.U>>\s+field::get\s+out_buffer\s+"storage"/, 'Vec.map must match the typed output data view before raw writes and before moving the output owner into the returned Vec');
+assertMutationOrder(mapSection,
+    'match data_mem_view &out0:', 'VecDataView::Empty:', 'VecDataView::Invalid _reason:', 'VecDataView::Data out_data:',
+    'let out_buffer %OwnedBuffer .U field::get out0 "buffer"', 'let out_storage %VecStorage .U field::get out_buffer "storage"');
 assert.match(vecCode, /struct\s+VecPushRejected<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*item\s+<\.T>[\s\S]*struct\s+VecPushError<\.T>:[\s\S]*rejected\s+<VecPushRejected<\.T>>[\s\S]*error\s+<StdErrorKind>/, 'Vec.push failure payload must carry the consumed Vec owner, rejected item owner, and a copyable error kind');
 for (const [code, type, operation] of [
     [vecMutationPushCode, 'VecPush', 'push'],
@@ -610,11 +628,77 @@ assertMutationOrder(replaceDrop, '%impure fn Vec .T impure fn i32 impure fn .T R
     'VecReplaceError (VecReplaceRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation',
     'replace_initialized &v_region byte_off item', 'Result::Ok Vec (OwnedBuffer v_len v_len v_cap (VecStorage::Owned v_region))');
 assert.doesNotMatch(replaceDrop, rawAccess);
-assert.match(vecTransformMapCode, /match\s+copy_invariant\s+v_buffer_ref:[\s\S]*VecCopyInvariant::Invalid\s+_reason:[\s\S]*VecTransformError<\.T>\s+v\s+StdErrorKind::InvalidOperation[\s\S]*VecCopyInvariant::Valid:[\s\S]*store<\.U>/, 'Vec.map must reject malformed input invariant through typed match before constructing a supposedly fully initialized output');
-assert.match(vecTransformFilterCode, /fn\s+filter[\s\S]*match\s+copy_invariant\s+v_buffer_ref:[\s\S]*VecCopyInvariant::Invalid\s+_reason:[\s\S]*VecTransformError<\.T>\s+v\s+StdErrorKind::InvalidOperation[\s\S]*VecCopyInvariant::Valid:[\s\S]*store<\.T>/, 'Vec.filter must reject malformed input invariant through typed match before output raw writes');
-assert.match(vecTransformFilterCode, /fn\s+partition[\s\S]*match\s+copy_invariant\s+v_buffer_ref:[\s\S]*VecCopyInvariant::Invalid\s+_reason:[\s\S]*VecTransformError<\.T>\s+v\s+StdErrorKind::InvalidOperation[\s\S]*VecCopyInvariant::Valid:[\s\S]*store<\.T>/, 'Vec.partition must reject malformed input invariant through typed match before output raw writes');
-assert.match(vecTransformPrefixCode, /fn\s+take_while[\s\S]*match\s+copy_invariant\s+v_buffer_ref:[\s\S]*VecCopyInvariant::Invalid\s+_reason:[\s\S]*VecTransformError<\.T>\s+v\s+StdErrorKind::InvalidOperation[\s\S]*VecCopyInvariant::Valid:[\s\S]*vec_copy_range_to_raw/, 'Vec.take_while must reject malformed input invariant through typed match before raw range copy');
-assert.match(vecTransformPrefixCode, /fn\s+drop_while[\s\S]*match\s+copy_invariant\s+v_buffer_ref:[\s\S]*VecCopyInvariant::Invalid\s+_reason:[\s\S]*VecTransformError<\.T>\s+v\s+StdErrorKind::InvalidOperation[\s\S]*VecCopyInvariant::Valid:[\s\S]*vec_copy_range_to_raw/, 'Vec.drop_while must reject malformed input invariant through typed match before raw range copy');
+const copyFilter = mutationSection(vecTransformFilterSelectCode, 'pub fn filter <.T: Copy>');
+const partition = mutationSection(vecTransformFilterPartitionBuildCode, 'pub fn partition <.T: Copy>');
+const copyProof = [
+    'match copy_invariant v_buffer_ref:',
+    'VecCopyInvariant::Invalid _reason: Result::Err VecTransformError v StdErrorKind::InvalidOperation',
+    'VecCopyInvariant::Valid:',
+];
+const recoverInput = 'Result::Err e: Result::Err VecTransformError v e';
+assertMutationOrder(mapSection, '%impure fn Vec .T impure fn fn .T .U Result Vec .U VecTransformError .T',
+    ...copyProof, 'match %Result Vec .U StdErrorKind vec_storage::with_capacity src_len:', recoverInput,
+    'let mut valid %bool le src_len out_cap', 'while and valid lt i src_len:', 'match vec_get::get &v i:',
+    'let mapped %.U f item', 'store add mem_ptr_addr out_data mul i size_of %.U mapped',
+    'Option::None: set valid false', 'if: valid then: vec_cleanup::free v', 'Result::Ok Vec (OwnedBuffer src_len src_len out_cap out_storage)',
+    'else: vec_cleanup::free out0 Result::Err VecTransformError v StdErrorKind::InvalidOperation');
+assertMutationOrder(copyFilter, '%impure fn Vec .T impure fn fn .T bool Result Vec .T VecTransformError .T',
+    ...copyProof, 'let keep_len %i32 vec_query::count &v p',
+    'match %Result Vec .T StdErrorKind vec_storage::with_capacity keep_len:', recoverInput,
+    'let mut valid %bool le keep_len out_cap', 'while and valid lt read_i src_len:', 'match vec_get::get &v read_i:',
+    'lt write_i keep_len then: store add mem_ptr_addr out_data mul write_i size_of %.T item',
+    'Option::None: set valid false', 'if: and valid eq write_i keep_len then: vec_cleanup::free v',
+    'Result::Ok Vec (OwnedBuffer keep_len keep_len out_cap out_storage)',
+    'else: vec_cleanup::free out0 Result::Err VecTransformError v StdErrorKind::InvalidOperation');
+assertMutationOrder(partition, '%impure fn Vec .T impure fn fn .T bool Result VecPartition .T VecTransformError .T',
+    ...copyProof, 'let left_len %i32 vec_query::count &v p', 'let right_len %i32 sub src_len left_len',
+    'or eq left_len 0 eq right_len 0', 'match vec_prefix::try_clone &v:', recoverInput,
+    'Result::Ok copied: vec_cleanup::free v', 'Result::Ok VecPartition empty copied', 'Result::Ok VecPartition copied empty',
+    'match %Result Vec .T StdErrorKind vec_storage::with_capacity left_len:', recoverInput,
+    'match %Result Vec .T StdErrorKind vec_storage::with_capacity right_len:',
+    'Result::Err e: vec_cleanup::free left0 Result::Err VecTransformError v e',
+    'and le left_len left_cap le right_len right_cap', 'fill_partition &v p &left0 left_len &right0 right_len',
+    'if: valid then: vec_cleanup::free v', 'Result::Ok VecPartition',
+    'else: vec_cleanup::free left0 vec_cleanup::free right0 Result::Err VecTransformError v StdErrorKind::InvalidOperation');
+assert.doesNotMatch(partition, rawAccess);
+assertMutationOrder(mutationSection(vecTransformFilterPartitionBuildCode, 'fn fill_partition <.T: Copy>'),
+    'match data_mem_view left:', 'VecDataView::Data left_data:', 'match data_mem_view right:',
+    'VecDataView::Data right_data:', 'write_partition v p left_data left_len right_data right_len', '_: false', '_: false');
+assertMutationOrder(mutationSection(vecTransformFilterPartitionBuildCode, 'fn write_partition <.T: Copy>'),
+    'match vec_get::get v read_i:', 'lt left_i left_len then: store add mem_ptr_addr left_data', 'else: set valid false',
+    'lt right_i right_len then: store add mem_ptr_addr right_data', 'else: set valid false', 'Option::None: set valid false',
+    'and valid and eq left_i left_len eq right_i right_len');
+const borrowedCopy = mutationSection(vecTransformPrefixCode, 'fn copy_range <.T: Copy>');
+assertMutationOrder(borrowedCopy,
+    'match %Result Vec .T StdErrorKind vec_storage::with_capacity keep_len:',
+    'Result::Err e: Result::Err e', 'Result::Ok out0:', 'match data_mem_view &out0:',
+    'VecDataView::Empty:', 'eq keep_len 0', 'Result::Ok out0',
+    'VecDataView::Invalid _reason: vec_cleanup::free out0 Result::Err StdErrorKind::InvalidOperation',
+    'VecDataView::Data out_data:', 'write_range v out_data src_from keep_len',
+    'Result::Ok Vec (OwnedBuffer keep_len keep_len out_cap out_storage)',
+    'else: vec_cleanup::free out0 Result::Err StdErrorKind::InvalidOperation');
+assert.equal((borrowedCopy.match(/\bwith_capacity\b/g) ?? []).length, 1);
+assert.doesNotMatch(borrowedCopy, /\bfree v\b/);
+const rawCopy = mutationSection(vecTransformPrefixCode, 'fn write_range <.T: Copy>');
+assertMutationOrder(rawCopy, 'while and valid lt i item_count:', 'match vec_get::get src add src_from i:',
+    'Option::Some item: store add mem_ptr_addr out_data mul i size_of %.T item', 'Option::None: set valid false');
+const keepRange = mutationSection(vecTransformPrefixCode, 'fn keep_range <.T: Copy>');
+assertMutationOrder(keepRange, 'match copy_range &v src_from keep_len:',
+    'Result::Ok out: vec_cleanup::free v Result::Ok out',
+    'Result::Err e: Result::Err VecTransformError v e');
+const tryClone = mutationSection(vecTransformPrefixCode, 'pub fn try_clone <.T: Copy>');
+assertMutationOrder(tryClone, '%impure fn &Vec .T Result Vec .T StdErrorKind',
+    'match copy_invariant v_buffer_ref:', 'VecCopyInvariant::Invalid _reason: Result::Err StdErrorKind::InvalidOperation',
+    'VecCopyInvariant::Valid:', 'copy_range v 0 src_len');
+assert.doesNotMatch(tryClone, /\bfree\b|\bpush\b|\bnew\b/);
+for (const [name, sourceStart] of [['take_while', '0'], ['drop_while', 'drop_len']]) {
+    const section = mutationSection(vecTransformPrefixCode, 'pub fn ' + name + ' <.T: Copy>');
+    assertMutationOrder(section, '%impure fn Vec .T impure fn fn .T bool Result Vec .T VecTransformError .T',
+        'match copy_invariant v_buffer_ref:',
+        'VecCopyInvariant::Invalid _reason: Result::Err VecTransformError v StdErrorKind::InvalidOperation',
+        'VecCopyInvariant::Valid:', 'prefix_len &v src_len p', 'keep_range v ' + sourceStart + ' keep_len');
+    assert.doesNotMatch(section, rawAccess);
+}
 for (const [name, section, neutral] of [
     ['count', countSection, /VecCopyInvariant::Invalid\s+_reason:\s+0/],
     ['fold', foldSection, /VecCopyInvariant::Invalid\s+_reason:\s+acc/],
@@ -655,11 +739,7 @@ for (const [name, code] of [
 assert.doesNotMatch(privatePushSection, /\b(?:let\s+grown_cap\s+%i32\s+if\s+eq\s+v_cap\s+0\s+1\s+mul\s+v_cap\s+2|\bmul\s+v_cap\s+2\b)/, 'Vec.push must not compute unchecked cap*2 in the hot path');
 assert.doesNotMatch(vecCode, /fn\s+vec_realloc_region_or_keep\s+<\.T[^>]*>[\s\S]*\brealloc_ptr\b/, 'Vec grow helper must not reimplement raw MemPtr realloc outside core/mem');
 assert.doesNotMatch(privatePushSection, /\bdealloc_region\s+v_region\b|\bvec_realloc_region_or_free\b/, 'Vec.push must not consume and free the input Vec owner on grow failure');
-assert.match(mapSection, /fn\s+map\s+<\.T:\s*Copy,\s*\.U:\s*Copy>\s+<\(Vec<\.T>,\s*\(\.T\)->\.U\)\*>Result<Vec<\.U>,\s*VecTransformError<\.T>>>[\s\S]*(?:Result::Err<Vec<\.U>,\s*VecTransformError<\.T>>|Result::Err)\s+VecTransformError<\.T>\s+v\s+e/, 'Vec.map must be impure and return the consumed input Vec owner on output allocation failure');
-assert.match(vecTransformFilterCode, /fn\s+filter\s+<\.T:\s*Copy>\s+<\(Vec<\.T>,\s*\(\.T\)->bool\)\*>Result<Vec<\.T>,\s*VecTransformError<\.T>>>[\s\S]*(?:Result::Err<Vec<\.T>,\s*VecTransformError<\.T>>|Result::Err)\s+VecTransformError<\.T>\s+v\s+e/, 'Vec.filter must be impure and return the consumed input Vec owner on output allocation failure');
-assert.match(vecTransformFilterCode, /Result::Err\s+e:[\s\S]*vec_cleanup::free<\.T>\s+left0[\s\S]*(?:Result::Err<VecPartition<\.T>,\s*VecTransformError<\.T>>|Result::Err)\s+VecTransformError<\.T>\s+v\s+e/, 'Vec.partition right allocation failure must free partial output and return the consumed input Vec owner');
 assert.doesNotMatch(vecTransformFilterCode, /\bleft0_(?:cap|storage|data|region)\b/, 'Vec.partition must not reintroduce left0 storage field splitting for cleanup');
-assert.match(vecCode, /fn\s+partition\s+<\.T:\s*Copy>\s+<\(Vec<\.T>,\s*\(\.T\)->bool\)\*>Result<VecPartition<\.T>,\s*VecTransformError<\.T>>>/, 'Vec.partition must be impure, return named VecPartition, and return input owner on failure');
 assert.match(countSection, /fn count <\.T: Copy> %fn &Vec \.T fn fn \.T bool i32/);
 assert.match(foldSection, /fn fold <\.T: Copy,\.U> %fn &Vec \.T fn \.U fn fn \.U fn \.T \.U \.U/);
 assert.match(reduceSection, /fn reduce <\.T: Copy> %fn &Vec \.T fn fn \.T fn \.T \.T Option \.T/);
@@ -679,8 +759,6 @@ for (const [name, section, result] of [
 }
 assert.match(mapSection, /fn\s+map\s+<\.T:\s*Copy,\s*\.U:\s*Copy>/, 'Vec.map must require Copy input and output elements until non-Copy element drop traversal exists');
 assert.match(vecTransformFilterCode, /fn\s+filter\s+<\.T:\s*Copy>/, 'Vec.filter must require Copy elements for predicate scans and output copy');
-assert.match(vecTransformPrefixCode, /fn\s+take_while\s+<\.T:\s*Copy>\s+<\(Vec<\.T>,\s*\(\.T\)->bool\)\*>Result<Vec<\.T>,\s*VecTransformError<\.T>>>[\s\S]*(?:Result::Err<Vec<\.T>,\s*VecTransformError<\.T>>|Result::Err)\s+VecTransformError<\.T>\s+v\s+e/, 'Vec.take_while must be impure, require Copy elements, and return input owner on output allocation failure');
-assert.match(vecTransformPrefixCode, /fn\s+drop_while\s+<\.T:\s*Copy>\s+<\(Vec<\.T>,\s*\(\.T\)->bool\)\*>Result<Vec<\.T>,\s*VecTransformError<\.T>>>[\s\S]*(?:Result::Err<Vec<\.T>,\s*VecTransformError<\.T>>|Result::Err)\s+VecTransformError<\.T>\s+v\s+e/, 'Vec.drop_while must be impure, require Copy elements, and return input owner on output allocation failure');
 assert.doesNotMatch(vecQueryAggregateCode + '\n' + vecQueryPredicateCode + '\n' + vecTransformCode, /\b(?:load|vec_\w+_read_at)\b[\s\S]{0,80}\b(?:p|f)\b|\b(?:p|f)\s+(?:load|vec_\w+_read_at)\b/, 'Vec callback-facing query/transform helpers must not pass raw-loaded elements directly to callbacks');
 assert.doesNotMatch(vecTransformCode, /\bvec_\w+_write_at<\.[TU]>[\s\S]{0,80}\bvec_\w+_read_at<\.T>/, 'Vec transform helpers must not pipe raw-loaded elements directly into output storage');
 for (const [name, section] of [

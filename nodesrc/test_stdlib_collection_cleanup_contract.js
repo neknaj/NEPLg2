@@ -504,15 +504,15 @@ assert.deepEqual(
 
 assert.ok(
     borrowedMetadataObserverInspected.length >= 26,
-    `collection borrowed metadata observer policy must inspect scalar metadata observer surfaces, inspected only ${borrowedMetadataObserverInspected.length}`,
+    `collection borrowed metadata observer policy must inspect metadata and borrowed partition observers, inspected only ${borrowedMetadataObserverInspected.length}`,
 );
 
 for (const expected of [
     'stdlib/alloc/collections/vec/access/header.nepl:len',
     'stdlib/alloc/collections/vec/access/header.nepl:cap',
     'stdlib/alloc/collections/vec/access/header.nepl:is_empty',
-    'stdlib/alloc/collections/vec/transform/filter/partition/view.nepl:vec_partition_matched_len',
-    'stdlib/alloc/collections/vec/transform/filter/partition/view.nepl:vec_partition_rest_len',
+    'stdlib/alloc/collections/vec/transform/filter/partition/view.nepl:matched',
+    'stdlib/alloc/collections/vec/transform/filter/partition/view.nepl:rest',
     'stdlib/alloc/collections/stack/api.nepl:len',
     'stdlib/alloc/collections/stack/api.nepl:is_empty',
     'stdlib/alloc/collections/queue/api.nepl:len',
@@ -1244,18 +1244,18 @@ function classifyProofBackedTransformRangeFilterSurface(source, functionName, ty
     if (!hasVecStorageInvariantProof(section, payload)) {
         return null;
     }
-    if (!/\bwith_capacity<\.\w+>\s+src_len\b/.test(section)) {
+    if (!/\bmatch\s+%Result\s+Vec\s+\.\w+\s+StdErrorKind\s+vec_storage::with_capacity\s+src_len\b/.test(section)) {
         return null;
     }
 
-    const drainMatch = section.match(/\b([A-Za-z_][A-Za-z0-9_]*)<\.\w+>\s+v_region\s+out_region\s+src_initialized_len\s+out_cap\s+p\b/);
+    const drainMatch = section.match(/\b([A-Za-z_][A-Za-z0-9_]*)\s+v_region\s+out_region\s+src_initialized_len\s+out_cap\s+p\b/);
     if (!drainMatch) {
         return null;
     }
     if (!classifyPrivateTransformRangeDrainHelper(source, drainMatch[1])) {
         return null;
     }
-    if (!/\bVecTransformError<\.\w+>\s+v\s+StdErrorKind::/.test(section)) {
+    if (!/\bVecTransformError\s+v\s+StdErrorKind::/.test(section)) {
         return null;
     }
 
@@ -1451,13 +1451,13 @@ function classifyPrivateTransformRangeDrainHelper(source, functionName, typeSign
     if (!/\bwhile\s+lt\s+read_i\s+src_initialized_len\b/.test(section)) {
         return null;
     }
-    if (!/\bvec_filter_borrow_slot_predicate<\.\w+>\s+&source\s+source_byte_off\s+predicate\b/.test(section)) {
+    if (!/\bvec_filter_borrow_slot_predicate\s+&source\s+source_byte_off\s+predicate\b/.test(section)) {
         return null;
     }
-    if (!/\bload<\.\w+>\s+source_raw\b/.test(section)) {
+    if (!/\bload\s+source_raw\b/.test(section)) {
         return null;
     }
-    if (!/\bstore<\.\w+>\s+out_raw\s+loaded\b[\s\S]*\bset\s+write_i\s+add\s+write_i\s+1\b/.test(section)) {
+    if (!/\bstore\s+out_raw\s+loaded\b[\s\S]*\bset\s+write_i\s+add\s+write_i\s+1\b/.test(section)) {
         return null;
     }
     if (!/\bDrop::drop\s+&loaded\b/.test(section)) {
@@ -1466,10 +1466,10 @@ function classifyPrivateTransformRangeDrainHelper(source, functionName, typeSign
     if (!/#intrinsic\s+"collection_slot_transform_range"\s+<\.\w+>\s+\(&source,\s*src_initialized_len,\s*&output,\s*write_i\)/.test(section)) {
         return null;
     }
-    if (!/\bvec_filter_release_storage<\.\w+>\s+source\b/.test(section)) {
+    if (!/\bvec_filter_release_storage\s+source\b/.test(section)) {
         return null;
     }
-    if (!/\bVec<\.\w+>\s+\(OwnedBuffer<\.\w+>\s+write_i\s+write_i\s+out_cap\s+\(VecStorage<\.\w+>::Owned\s+output\)\)/.test(section)) {
+    if (!/\bVec\s+\(OwnedBuffer\s+write_i\s+write_i\s+out_cap\s+\(VecStorage::Owned\s+output\)\)/.test(section)) {
         return null;
     }
 
@@ -1516,7 +1516,10 @@ function classifyDropCapableCleanup(source, functionName) {
     const traversal = section.match(/\b(\w+)\s+&region\s+v_initialized_len\b/);
     const delegatesToDropTraversalHelper = traversal
         && classifyPrivateCollectionLifecycleProofHelper(source, traversal[1], 'Drop', 'collection_slot_drop_traversal');
-    if (!hasActualDropTraversal && !delegatesToDropTraversalHelper) {
+    const delegatesBothOwners = functionName === 'free'
+        && /^#import\s+"(?:\.\.\/)+mutation\/cleanup"\s+as\s+vec_cleanup\s*$/m.test(source)
+        && /^\s*pub fn free <\.T: Drop> <\(VecPartition<\.T>\)\*>unit> \(parts\): let left <Vec<\.T>> field::get parts "matched" let right <Vec<\.T>> field::get parts "rest" vec_cleanup::free left vec_cleanup::free right$/.test(section.trim().replace(/\s+/g, ' '));
+    if (!hasActualDropTraversal && !delegatesToDropTraversalHelper && !delegatesBothOwners) {
         return null;
     }
 
@@ -1641,7 +1644,11 @@ function borrowedCollectionOwnerMetadataObserverGenerics(functionName, typeSigna
     }
 
     const functionType = parseFunctionType(typeSignature);
-    if (!functionType || !isMetadataObserverName(functionName) || !isMetadataObserverReturn(functionType.returnType)) {
+    const projectsVec = functionType && ['matched', 'rest'].includes(functionName)
+        && functionType.parameters.length === 1
+        && sameTypeText(functionType.parameters[0], '&VecPartition<.T>')
+        && sameTypeText(functionType.returnType, '&Vec<.T>');
+    if (!projectsVec && (!functionType || !isMetadataObserverName(functionName) || !isMetadataObserverReturn(functionType.returnType))) {
         return null;
     }
 
@@ -1715,8 +1722,6 @@ function isMetadataObserverName(name) {
         'len',
         'cap',
         'is_empty',
-        'vec_partition_matched_len',
-        'vec_partition_rest_len',
     ].includes(name);
 }
 

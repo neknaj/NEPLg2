@@ -287,53 +287,18 @@ fn is_even %fn i32 bool \x:
     eq rem_s x 2 0
 
 fn main %impure fn void i32 \void:
-    let partition_even_len_src %Vec i32:
+    let src %Vec i32:
         unwrap_ok new
-        |> push 1 |> uwok
-        |> push 2 |> uwok
-        |> push 3 |> uwok
-        |> push 4 |> uwok
-    let parts_even_len %VecPartition i32 unwrap_ok partition partition_even_len_src is_even;
-    let evens_len_value %i32 vec_partition_matched_len &parts_even_len;
-    let partition_even_get_src %Vec i32:
-        unwrap_ok new
-        |> push 1 |> uwok
-        |> push 2 |> uwok
-        |> push 3 |> uwok
-        |> push 4 |> uwok
-    let parts_even_get %VecPartition i32 unwrap_ok partition partition_even_get_src is_even;
-    let mut evens_get_value %i32 -1;
-    match vec_partition_matched_get &parts_even_get 1:
-        Option::Some x:
-            set evens_get_value x
-        Option::None:
-            unit
-    let partition_odds_len_src %Vec i32:
-        unwrap_ok new
-        |> push 1 |> uwok
-        |> push 2 |> uwok
-        |> push 3 |> uwok
-        |> push 4 |> uwok
-    let parts_odds_len %VecPartition i32 unwrap_ok partition partition_odds_len_src is_even;
-    let odds_len_value %i32 vec_partition_rest_len &parts_odds_len;
-    let partition_odds_get_src %Vec i32:
-        unwrap_ok new
-        |> push 1 |> uwok
-        |> push 2 |> uwok
-        |> push 3 |> uwok
-        |> push 4 |> uwok
-    let parts_odds_get %VecPartition i32 unwrap_ok partition partition_odds_get_src is_even;
-    let mut odds_get_value %i32 -1;
-    match vec_partition_rest_get &parts_odds_get 0:
-        Option::Some x:
-            set odds_get_value x
-        Option::None:
-            unit
-
-    vec_partition_free parts_even_len;
-    vec_partition_free parts_even_get;
-    vec_partition_free parts_odds_len;
-    vec_partition_free parts_odds_get;
+        |> push 1 |> unwrap_ok
+        |> push 2 |> unwrap_ok
+        |> push 3 |> unwrap_ok
+        |> push 4 |> unwrap_ok
+    let parts src |> partition @is_even |> unwrap_ok
+    let evens_len_value len matched &parts
+    let evens_get_value unwrap get (matched &parts) 1
+    let odds_len_value len rest &parts
+    let odds_get_value unwrap get (rest &parts) 0
+    free parts
     let report:
         test_report_new "vec_partition_helpers"
         |> test_report_push assert_eq_i32 "partition evens len" 2 evens_len_value

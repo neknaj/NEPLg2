@@ -1,18 +1,8 @@
 //: # vec/transform
-//: `Vec` の owner-consuming transform facade
-//:
-//: ### [目的/もくてき]
-//: - root `Vec` module から map/filter/partition/prefix transform を[分離/ぶんり]します。
-//: - この file は public re-export だけを[持/も]ち、transform 実装本体は責務別 submodule が[所有/しょゆう]します。
-//:
-//: ### [実装/じっそう]
-//: - `transform/map` は element type を[変換/へんかん]する `map` を[所有/しょゆう]します。
-//: - `transform/filter` は predicate で[選別/せんべつ]する `filter` / `partition` を[所有/しょゆう]します。
-//: - `transform/prefix` は prefix 境界を[扱/あつか]う `take_while` / `drop_while` を[所有/しょゆう]します。
-//: - `as @merge` により `#import "alloc/collections/vec/transform" as t` の qualified API も[維持/いじ]します。
-//:
-//: ### [注意/ちゅうい]
-//: - raw storage の書き込みは、出力 capacity と index 進行を所有する submodule の private helper に[閉/と]じます。
+//: `Vec` の要素の型変換、選別、分割、複製を提供する。
+//: `map` は要素の型を変換し、`filter` と `partition` は述語で要素を分類する。
+//: `take_while` と `drop_while` は述語を満たす接頭部の長さに基づいて複製範囲を決定する。
+//: `try_clone` は入力を借用し、`Copy` 型の要素をすべて複製する。
 
 #indent 4
 

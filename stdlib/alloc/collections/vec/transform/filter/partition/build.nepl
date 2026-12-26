@@ -1,13 +1,6 @@
 //: # vec/transform/filter/partition/build
-//: `Vec.partition` の 2 出力 owner construction
-//:
-//: ### [目的/もくてき]
-//: - predicate による 2 [群/ぐん]分割と、分割後 owner の構築をこの module に閉じ込めます。
-//: - `filter` の単一出力処理とは別 module にし、2 本の出力 `Vec` を扱う raw storage boundary を狭く保ちます。
-//:
-//: ### [注意/ちゅうい]
-//: - 入力要素は `get`（`.T: Copy`）を[通/とお]して読み、raw load の結果を callback や出力 storage に直接[渡/わた]しません。
-//: - 2 本の出力領域を確保するため、途中失敗では確保済みの owner を必ず回収してから入力 owner を error payload に戻します。
+//: `Copy` 型の要素を述語に従って 2 群に分け、それぞれを入力と同じ順に格納する。
+//: いずれかの出力の生成に失敗した場合は確保済みの出力領域を解放し、入力の所有権を返す。
 
 #indent 4
 
@@ -23,28 +16,66 @@
 #import "../../../storage" as vec_storage
 #import "../../../mutation/cleanup" as vec_cleanup
 #import "../../../query/get" as vec_get
+#import "../../../query/aggregate" as vec_query
 #import "../../../access/data" as *
 #import "../../../invariant" as *
+#import "../../prefix" as vec_prefix
 
-//: partition: [条件/じょうけん]で 2 [群/ぐん]に[分/わ]ける
-//:
-//: ### [目的/もくてき]
-//: - `xs |> partition p` の[形/かたち]で、`p` を[満/み]たす[要素/ようそ]と、[満/み]たさない[要素/ようそ]へ[分割/ぶんかつ]します。
-//: - [返/かえ]り[値/あたい]は `VecPartition` です。`matched` と `rest` は `vec_partition_*` API で[観測/かんそく]し、最後に `vec_partition_free` で[解放/かいほう]してください。
-//:
-//: ### [実装/じっそう]
-//: - 1 [回目/かいめ]の loop で `matched` の[要素数/ようそすう]だけを[数/かぞ]え、2 [回目/かいめ]で exact capacity の 2 [本/ほん]の `Vec` へ[振/ふ]り[分/わ]けます。
-//: - [入力/にゅうりょく][順序/じゅんじょ]は[両方/りょうほう]の[出力/しゅつりょく]で[維持/いじ]します。
-//:
-//: ### [注意/ちゅうい]
-//: - 2 [本/ほん]の[新規/しんき] `Vec` を[確保/かくほ]するので `Result (VecPartition .T) (VecTransformError .T)` を[返/かえ]します。
-//: - [途中/とちゅう]で[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]、入力 `Vec .T` owner は error payload に[戻/もど]ります。
-//: - 入力 owner の cleanup と 2 つの output storage [構築/こうちく]を行うため、`partition` 自体は `impure fn` です。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(n)
-//:
-//: ### [使用例/しようれい]
+//: ## write_partition
+//: 2 群の要素数がいずれも正の場合に、各要素を対応する出力へ書き込む。
+//: 書き込み前に各群の上限を検査し、走査後に実際の要素数が事前の集計と一致することを確認する。
+fn write_partition <.T: Copy> %impure fn &Vec .T impure fn fn .T bool impure fn MemPtr .T impure fn i32 impure fn MemPtr .T impure fn i32 bool \v\p\left_data\left_len\right_data\right_len:
+    let src_len %i32 add left_len right_len
+    let mut read_i %i32 0
+    let mut left_i %i32 0
+    let mut right_i %i32 0
+    let mut valid %bool true
+    while and valid lt read_i src_len:
+        do:
+            match vec_get::get v read_i:
+                Option::Some item:
+                    if:
+                        cond p item
+                        then:
+                            if:
+                                lt left_i left_len
+                                then:
+                                    store add mem_ptr_addr left_data mul left_i size_of %.T item
+                                    set left_i add left_i 1
+                                else:
+                                    set valid false
+                        else:
+                            if:
+                                lt right_i right_len
+                                then:
+                                    store add mem_ptr_addr right_data mul right_i size_of %.T item
+                                    set right_i add right_i 1
+                                else:
+                                    set valid false
+                Option::None:
+                    set valid false
+            set read_i add read_i 1
+    and valid and eq left_i left_len eq right_i right_len
+
+//: ## fill_partition
+//: 両方の出力領域を検査してから要素を格納する。途中で失敗した場合は未初期化の領域として呼び出し元で解放する。
+fn fill_partition <.T: Copy> %impure fn &Vec .T impure fn fn .T bool impure fn &Vec .T impure fn i32 impure fn &Vec .T impure fn i32 bool \v\p\left\left_len\right\right_len:
+    match data_mem_view left:
+        VecDataView::Data left_data:
+            match data_mem_view right:
+                VecDataView::Data right_data:
+                    write_partition v p left_data left_len right_data right_len
+                _:
+                    false
+        _:
+            false
+
+//: ## partition
+//: `p` を満たす要素を `matched`、残りを `rest` に格納する。どちらの群でも入力の順序を維持する。
+//: 最初に `count` で各群の要素数を確定し、その要素数に等しい容量の領域を確保する。
+//: 一方の群が空の場合は `try_clone` で入力を複製し、述語の再評価を省略する。
+//: 成功時は入力を解放する。失敗時は `VecTransformError` に元の `Vec` を格納する。
+//: 入力の長さを `n` とすると、計算量と追加領域は O(n) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -61,9 +92,9 @@
 //:         |> push 1 |> uwok
 //:         |> push 2 |> uwok
 //:         |> push 3 |> uwok
-//:     let parts %VecPartition i32 unwrap_ok partition xs is_even;
-//:     let ok %bool eq vec_partition_matched_len &parts 1
-//:     vec_partition_free parts;
+//:     let parts %VecPartition i32 xs |> partition @is_even |> unwrap_ok
+//:     let ok %bool eq len matched &parts 1
+//:     free parts;
 //:     if ok 0 1
 //: ```
 pub fn partition <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result VecPartition .T VecTransformError .T \v\p:
@@ -71,145 +102,56 @@ pub fn partition <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result VecPar
     let src_len %i32 *field::get_ref v_buffer_ref "len"
     match copy_invariant v_buffer_ref:
         VecCopyInvariant::Invalid _reason:
-            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
+            Result::Err VecTransformError v StdErrorKind::InvalidOperation
         VecCopyInvariant::Valid:
-            let mut left_len %i32 0
-            let mut i %i32 0
-            while lt i src_len:
-                do:
-                    match vec_get::get<.T> &v i:
-                        Option::Some item:
-                            if cond p item:
-                                then set left_len add left_len 1
-                                else unit
-                        Option::None:
-                            unit
-                    set i add i 1
+            let left_len %i32 vec_query::count &v p
             let right_len %i32 sub src_len left_len
-            match vec_storage::with_capacity<.T> left_len:
-                Result::Err e:
-                    Result::Err VecTransformError<.T> v e
-                Result::Ok left0:
-                    match vec_storage::with_capacity<.T> right_len:
+            if:
+                or eq left_len 0 eq right_len 0
+                then:
+                    match vec_prefix::try_clone &v:
                         Result::Err e:
-                            vec_cleanup::free<.T> left0
-                            Result::Err VecTransformError<.T> v e
-                        Result::Ok right0:
-                            let left_buffer_ref %&OwnedBuffer .T field::get_ref &left0 "buffer"
-                            let left_cap %i32 *field::get_ref left_buffer_ref "cap"
-                            let right_buffer_ref %&OwnedBuffer .T field::get_ref &right0 "buffer"
-                            let right_cap %i32 *field::get_ref right_buffer_ref "cap"
-                            match data_mem_view<.T> &left0:
-                                VecDataView::Invalid _reason:
-                                    vec_cleanup::free<.T> left0
-                                    vec_cleanup::free<.T> right0
-                                    Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                                VecDataView::Empty:
+                            Result::Err VecTransformError v e
+                        Result::Ok copied:
+                            vec_cleanup::free v
+                            let empty %Vec .T vec_storage::vec_empty
+                            if:
+                                eq left_len 0
+                                then:
+                                    Result::Ok VecPartition empty copied
+                                else:
+                                    Result::Ok VecPartition copied empty
+                else:
+                    match %Result Vec .T StdErrorKind vec_storage::with_capacity left_len:
+                        Result::Err e:
+                            Result::Err VecTransformError v e
+                        Result::Ok left0:
+                            match %Result Vec .T StdErrorKind vec_storage::with_capacity right_len:
+                                Result::Err e:
+                                    vec_cleanup::free left0
+                                    Result::Err VecTransformError v e
+                                Result::Ok right0:
+                                    let left_buffer_ref %&OwnedBuffer .T field::get_ref &left0 "buffer"
+                                    let left_cap %i32 *field::get_ref left_buffer_ref "cap"
+                                    let right_buffer_ref %&OwnedBuffer .T field::get_ref &right0 "buffer"
+                                    let right_cap %i32 *field::get_ref right_buffer_ref "cap"
+                                    let valid %bool:
+                                        if:
+                                            and le left_len left_cap le right_len right_cap
+                                            then:
+                                                fill_partition &v p &left0 left_len &right0 right_len
+                                            else:
+                                                false
                                     if:
-                                        eq left_len 0
+                                        valid
                                         then:
-                                            match data_mem_view<.T> &right0:
-                                                VecDataView::Invalid _reason:
-                                                    vec_cleanup::free<.T> left0
-                                                    vec_cleanup::free<.T> right0
-                                                    Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                                                VecDataView::Empty:
-                                                    if:
-                                                        eq right_len 0
-                                                        then:
-                                                            vec_cleanup::free<.T> v
-                                                            let left_buffer %OwnedBuffer .T field::get left0 "buffer"
-                                                            let left_storage %VecStorage .T field::get left_buffer "storage"
-                                                            let right_buffer %OwnedBuffer .T field::get right0 "buffer"
-                                                            let right_storage %VecStorage .T field::get right_buffer "storage"
-                                                            Result::Ok VecPartition<.T> (Vec<.T> (OwnedBuffer<.T> left_len left_len left_cap left_storage)) (Vec<.T> (OwnedBuffer<.T> right_len right_len right_cap right_storage))
-                                                        else:
-                                                            vec_cleanup::free<.T> left0
-                                                            vec_cleanup::free<.T> right0
-                                                            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                                                VecDataView::Data right_data:
-                                                    let mut read_i %i32 0
-                                                    let mut right_i %i32 0
-                                                    while lt read_i src_len:
-                                                        do:
-                                                            match vec_get::get<.T> &v read_i:
-                                                                Option::Some item:
-                                                                    if:
-                                                                        cond p item
-                                                                        then unit
-                                                                        else:
-                                                                            store<.T> add mem_ptr_addr right_data mul right_i size_of %.T item
-                                                                            set right_i add right_i 1
-                                                                Option::None:
-                                                                    unit
-                                                            set read_i add read_i 1
-                                                    vec_cleanup::free<.T> v
-                                                    let left_buffer %OwnedBuffer .T field::get left0 "buffer"
-                                                    let left_storage %VecStorage .T field::get left_buffer "storage"
-                                                    let right_buffer %OwnedBuffer .T field::get right0 "buffer"
-                                                    let right_storage %VecStorage .T field::get right_buffer "storage"
-                                                    Result::Ok VecPartition<.T> (Vec<.T> (OwnedBuffer<.T> left_len left_len left_cap left_storage)) (Vec<.T> (OwnedBuffer<.T> right_len right_len right_cap right_storage))
-                                        else:
-                                            vec_cleanup::free<.T> left0
-                                            vec_cleanup::free<.T> right0
-                                            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                                VecDataView::Data left_data:
-                                    match data_mem_view<.T> &right0:
-                                        VecDataView::Invalid _reason:
-                                            vec_cleanup::free<.T> left0
-                                            vec_cleanup::free<.T> right0
-                                            Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                                        VecDataView::Empty:
-                                            if:
-                                                eq right_len 0
-                                                then:
-                                                    let mut read_i %i32 0
-                                                    let mut left_i %i32 0
-                                                    while lt read_i src_len:
-                                                        do:
-                                                            match vec_get::get<.T> &v read_i:
-                                                                Option::Some item:
-                                                                    if:
-                                                                        cond p item
-                                                                        then:
-                                                                            store<.T> add mem_ptr_addr left_data mul left_i size_of %.T item
-                                                                            set left_i add left_i 1
-                                                                        else unit
-                                                                Option::None:
-                                                                    unit
-                                                            set read_i add read_i 1
-                                                    vec_cleanup::free<.T> v
-                                                    let left_buffer %OwnedBuffer .T field::get left0 "buffer"
-                                                    let left_storage %VecStorage .T field::get left_buffer "storage"
-                                                    let right_buffer %OwnedBuffer .T field::get right0 "buffer"
-                                                    let right_storage %VecStorage .T field::get right_buffer "storage"
-                                                    Result::Ok VecPartition<.T> (Vec<.T> (OwnedBuffer<.T> left_len left_len left_cap left_storage)) (Vec<.T> (OwnedBuffer<.T> right_len right_len right_cap right_storage))
-                                                else:
-                                                    vec_cleanup::free<.T> left0
-                                                    vec_cleanup::free<.T> right0
-                                                    Result::Err VecTransformError<.T> v StdErrorKind::InvalidOperation
-                                        VecDataView::Data right_data:
-                                            let mut read_i %i32 0
-                                            let mut left_i %i32 0
-                                            let mut right_i %i32 0
-                                            while lt read_i src_len:
-                                                do:
-                                                    match vec_get::get<.T> &v read_i:
-                                                        Option::Some item:
-                                                            if:
-                                                                cond p item
-                                                                then:
-                                                                    store<.T> add mem_ptr_addr left_data mul left_i size_of %.T item
-                                                                    set left_i add left_i 1
-                                                                else:
-                                                                    store<.T> add mem_ptr_addr right_data mul right_i size_of %.T item
-                                                                    set right_i add right_i 1
-                                                        Option::None:
-                                                            unit
-                                                    set read_i add read_i 1
-                                            vec_cleanup::free<.T> v
+                                            vec_cleanup::free v
                                             let left_buffer %OwnedBuffer .T field::get left0 "buffer"
                                             let left_storage %VecStorage .T field::get left_buffer "storage"
                                             let right_buffer %OwnedBuffer .T field::get right0 "buffer"
                                             let right_storage %VecStorage .T field::get right_buffer "storage"
-                                            Result::Ok VecPartition<.T> (Vec<.T> (OwnedBuffer<.T> left_len left_len left_cap left_storage)) (Vec<.T> (OwnedBuffer<.T> right_len right_len right_cap right_storage))
+                                            Result::Ok VecPartition (Vec (OwnedBuffer left_len left_len left_cap left_storage)) (Vec (OwnedBuffer right_len right_len right_cap right_storage))
+                                        else:
+                                            vec_cleanup::free left0
+                                            vec_cleanup::free right0
+                                            Result::Err VecTransformError v StdErrorKind::InvalidOperation
