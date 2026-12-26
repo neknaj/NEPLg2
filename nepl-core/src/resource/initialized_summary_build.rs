@@ -47,6 +47,7 @@ use super::resource_summary_value_cache::{
 };
 use super::summary_dependency::ResourceSummaryDependencyGraph;
 use super::summary_index::SummaryNameIndex;
+use super::summary_limit::{ResourceSummaryKind, ResourceSummaryLimit};
 use super::summary_worklist::SummaryWorklist;
 use super::timing::ResourceFunctionTimer;
 #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
@@ -94,6 +95,7 @@ pub(super) fn compute_raw_cell_initialization_function_summaries_with_recomputat
         summary_value_cache_context,
         RawCellInitializationSummaryScope::DirectBuilder,
     )
+    .unwrap()
 }
 
 pub(super) fn compute_call_boundary_raw_cell_initialization_function_summaries_with_recomputations(
@@ -104,7 +106,7 @@ pub(super) fn compute_call_boundary_raw_cell_initialization_function_summaries_w
     dependency_graph: &ResourceSummaryDependencyGraph,
     summary_value_cache: Option<&mut ResourceSummaryValueCache>,
     summary_value_cache_context: Option<&ResourceSummaryValueCacheContext>,
-) -> (Vec<RawCellInitializationFunctionSummary>, usize) {
+) -> Result<(Vec<RawCellInitializationFunctionSummary>, usize), ResourceSummaryLimit> {
     compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
         module,
         types,
@@ -133,7 +135,7 @@ fn compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
     mut summary_value_cache: Option<&mut ResourceSummaryValueCache>,
     summary_value_cache_context: Option<&ResourceSummaryValueCacheContext>,
     scope: RawCellInitializationSummaryScope,
-) -> (Vec<RawCellInitializationFunctionSummary>, usize) {
+) -> Result<(Vec<RawCellInitializationFunctionSummary>, usize), ResourceSummaryLimit> {
     let raw_alias_summary_index = RawCellAddressReturnSummaryIndex::new(raw_alias_summaries);
     let relevant = match scope {
         #[cfg(test)]
@@ -203,7 +205,7 @@ fn compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
     let i32_scalar_summary_index = I32ScalarReturnSummaryIndex::new(i32_scalar_summaries);
     let empty_collection_slot_summaries = CollectionSlotLifecycleFunctionSummaryIndex::new(&[]);
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop() {
+    while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::Initialization)? {
         let function = &module.functions[function_index];
         let function_start = ResourceFunctionTimer::start();
         let summary = {
@@ -267,7 +269,7 @@ fn compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
         );
     }
     let recomputations = worklist.recomputations();
-    (summaries, recomputations)
+    Ok((summaries, recomputations))
 }
 
 fn function_raw_cell_initialization_summary(

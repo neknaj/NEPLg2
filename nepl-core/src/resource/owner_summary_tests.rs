@@ -268,7 +268,7 @@ fn zero_or_unknown <(RegionToken<u8>,i32,i32)->Probe> (region, value, unknown):
         .expect("typechecked payload condition fixture");
     let resource = lower_hir_module(&module, &checked.types);
     let (summaries, _) =
-        compute_owner_return_summaries_with_recomputations(&resource, &checked.types, None);
+        compute_owner_return_summaries_with_recomputations(&resource, &checked.types, None).unwrap();
 
     let positive = summaries
         .iter()
@@ -513,7 +513,7 @@ fn budget <(OwnerPair,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool)*>Result
         owner_report.diagnostics
     );
     let (summaries, _) =
-        compute_owner_return_summaries_with_recomputations(&resource, &checked.types, None);
+        compute_owner_return_summaries_with_recomputations(&resource, &checked.types, None).unwrap();
     let budget_index = resource
         .functions
         .iter()

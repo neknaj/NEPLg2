@@ -92,17 +92,14 @@ fn filtered_summary_worklist_notify_changed_skips_irrelevant_dependents() {
     };
     let mut worklist = SummaryWorklist::new_filtered(&module, vec![true, true, false]);
 
-    assert_eq!(worklist.pop(), Some(1));
-    assert_eq!(worklist.pop(), Some(0));
+    assert_eq!(worklist.try_pop().unwrap(), Some(1));
+    assert_eq!(worklist.try_pop().unwrap(), Some(0));
     worklist.notify_changed(1);
 
     assert_eq!(drain_worklist(&mut worklist), vec![0]);
 }
 
 #[test]
-#[should_panic(
-    expected = "resource summary fixed-point convergence limit reached with pending functions"
-)]
 fn summary_worklist_does_not_treat_a_pending_convergence_limit_as_success() {
     let module = ResourceModule {
         functions: vec![
@@ -115,8 +112,11 @@ fn summary_worklist_does_not_treat_a_pending_convergence_limit_as_success() {
     let mut worklist = SummaryWorklist::new_filtered(&module, vec![true, true]);
     worklist.set_max_recomputations_for_test(1);
 
-    assert_eq!(worklist.pop(), Some(1));
-    let _ = worklist.pop();
+    assert_eq!(worklist.try_pop().unwrap(), Some(1));
+    assert_eq!(
+        worklist.try_pop(),
+        Err(SummaryLimit { function_index: 0, recomputations: 1 })
+    );
 }
 
 #[test]
@@ -150,8 +150,8 @@ fn summary_worklist_accepts_an_exact_limit_after_the_queue_drains() {
     let mut worklist = SummaryWorklist::new_filtered(&module, vec![true]);
     worklist.set_max_recomputations_for_test(1);
 
-    assert_eq!(worklist.pop(), Some(0));
-    assert_eq!(worklist.pop(), None);
+    assert_eq!(worklist.try_pop().unwrap(), Some(0));
+    assert_eq!(worklist.try_pop().unwrap(), None);
 }
 
 #[test]
@@ -171,9 +171,9 @@ fn unrecomputed_initial_skips_keep_only_entries_that_never_reentered_worklist() 
         vec![true, false, true],
     );
 
-    assert_eq!(worklist.pop(), Some(1));
+    assert_eq!(worklist.try_pop().unwrap(), Some(1));
     worklist.notify_changed(1);
-    assert_eq!(worklist.pop(), Some(0));
+    assert_eq!(worklist.try_pop().unwrap(), Some(0));
 
     assert_eq!(
         worklist.unrecomputed_initial_skips(&[true, false, true]),
@@ -189,7 +189,7 @@ fn assert_before(order: &[usize], left: usize, right: usize) {
 
 fn drain_worklist(worklist: &mut SummaryWorklist) -> Vec<usize> {
     let mut out = Vec::new();
-    while let Some(index) = worklist.pop() {
+    while let Some(index) = worklist.try_pop().unwrap() {
         out.push(index);
     }
     out

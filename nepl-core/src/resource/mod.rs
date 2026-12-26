@@ -530,6 +530,7 @@ mod summary;
 mod summary_dependency;
 mod summary_index;
 mod summary_projection;
+mod summary_limit;
 mod summary_worklist;
 mod summary_worklist_order;
 mod timing;
@@ -604,6 +605,7 @@ pub use model::{
 pub use owner_entry::{
     check_resource_owner_obligations, check_resource_owner_obligations_with_summary_cache,
 };
+pub use summary_limit::{ResourceSummaryKind, ResourceSummaryLimit};
 pub use report::{
     ResourceBorrowCheckDeferred, ResourceBorrowCheckReport, ResourceBorrowDiagnostic,
     ResourceBorrowFunctionCheck, ResourceBorrowOperation, ResourceCheckDeferred,

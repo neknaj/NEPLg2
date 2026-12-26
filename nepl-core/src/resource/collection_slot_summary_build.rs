@@ -33,6 +33,7 @@ use super::resource_summary_value_cache::{
 };
 use super::summary_dependency::ResourceSummaryDependencyGraph;
 use super::summary_index::SummaryNameIndex;
+use super::summary_limit::{ResourceSummaryKind, ResourceSummaryLimit};
 use super::summary_worklist::SummaryWorklist;
 use super::timing::ResourceFunctionTimer;
 
@@ -57,6 +58,7 @@ pub(super) fn compute_collection_slot_lifecycle_function_summaries(
         summary_value_cache,
         summary_value_cache_context,
     )
+    .unwrap()
     .0
 }
 
@@ -69,7 +71,7 @@ pub(super) fn compute_collection_slot_lifecycle_function_summaries_with_recomput
     dependency_graph: &ResourceSummaryDependencyGraph,
     mut summary_value_cache: Option<&mut ResourceSummaryValueCache>,
     summary_value_cache_context: Option<&ResourceSummaryValueCacheContext>,
-) -> (Vec<CollectionSlotLifecycleFunctionSummary>, usize) {
+) -> Result<(Vec<CollectionSlotLifecycleFunctionSummary>, usize), ResourceSummaryLimit> {
     let mut summaries = Vec::new();
     let relevant_functions = collection_slot_summary_relevant_functions(module, types);
     let mut worklist_relevant_functions = relevant_functions.clone();
@@ -99,7 +101,7 @@ pub(super) fn compute_collection_slot_lifecycle_function_summaries_with_recomput
     let i32_scalar_summary_index = I32ScalarReturnSummaryIndex::new(i32_scalar_summaries);
     let raw_init_summary_index = RawCellInitializationFunctionSummaryIndex::new(raw_init_summaries);
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop() {
+    while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::CollectionSlot)? {
         let function = &module.functions[function_index];
         let function_start = ResourceFunctionTimer::start();
         let summary = {
@@ -138,7 +140,7 @@ pub(super) fn compute_collection_slot_lifecycle_function_summaries_with_recomput
         );
     }
     let recomputations = worklist.recomputations();
-    (summaries, recomputations)
+    Ok((summaries, recomputations))
 }
 
 fn update_collection_slot_lifecycle_summary(

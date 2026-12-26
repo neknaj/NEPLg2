@@ -21,6 +21,7 @@ use super::place_utils::place_suffix_after_prefix;
 use super::private_cache_mask::PrivateCacheMaskProofIndex;
 use super::private_cache_taint::PrivateCacheRegionTaintTable;
 use super::summary_index::SummaryNameIndex;
+use super::summary_limit::{ResourceSummaryKind, ResourceSummaryLimit};
 use super::summary_worklist::SummaryWorklist;
 use crate::span::Span;
 use crate::types::TypeCtx;
@@ -29,13 +30,13 @@ pub(super) fn compute_raw_identity_return_summaries(
     module: &ResourceModule,
     pointer_summaries: &[RawPointerReturnSummary],
     types: Option<&TypeCtx>,
-) -> Vec<RawIdentityReturnSummary> {
+) -> Result<Vec<RawIdentityReturnSummary>, ResourceSummaryLimit> {
     let relevant_functions = raw_identity_return_summary_relevant_functions(module, types);
     let mut worklist = SummaryWorklist::new_filtered(module, relevant_functions.clone());
     let mut summaries = Vec::new();
     let pointer_summary_index = RawPointerReturnSummaryIndex::new(pointer_summaries);
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop() {
+    while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::IdentityReturn)? {
         let summary = {
             let summary_index = summary_name_index.as_summary_index(&summaries);
             function_raw_identity_return_summary(
@@ -64,7 +65,7 @@ pub(super) fn compute_raw_identity_return_summaries(
                 .count()
         );
     }
-    summaries
+    Ok(summaries)
 }
 
 fn raw_identity_return_summary_relevant_functions(

@@ -58,9 +58,19 @@ fn check_resource_effect_boundaries_with_types_and_private_cache_mask_proofs(
 ) -> ResourceEffectBoundaryReport {
     let mut functions = Vec::new();
     let mut diagnostics = Vec::new();
-    let pointer_summaries = compute_raw_pointer_return_summaries(module, types);
+    let incomplete = |limit| ResourceEffectBoundaryReport {
+        functions: Vec::new(),
+        diagnostics: alloc::vec![super::effect_diagnostic::ResourceEffectBoundaryDiagnostic::SummaryLimit(limit)],
+    };
+    let pointer_summaries = match compute_raw_pointer_return_summaries(module, types) {
+        Ok(summaries) => summaries,
+        Err(limit) => return incomplete(limit),
+    };
     let pointer_summary_index = RawPointerReturnSummaryIndex::new(&pointer_summaries);
-    let summaries = compute_raw_identity_return_summaries(module, &pointer_summaries, types);
+    let summaries = match compute_raw_identity_return_summaries(module, &pointer_summaries, types) {
+        Ok(summaries) => summaries,
+        Err(limit) => return incomplete(limit),
+    };
     let summary_index = RawIdentityReturnSummaryIndex::new(&summaries);
 
     for function in &module.functions {

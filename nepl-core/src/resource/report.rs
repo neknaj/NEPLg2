@@ -76,6 +76,7 @@ pub struct ResourceCheckDeferred {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResourceCheckDiagnostic {
+    SummaryLimit(super::summary_limit::ResourceSummaryLimit),
     RawAliasLimit {
         function: String,
         recomputations: usize,
@@ -136,6 +137,9 @@ pub enum ResourceCheckOperation {
 impl ResourceCheckDiagnostic {
     pub fn diagnostic_code(&self) -> DiagnosticCode {
         match self {
+            ResourceCheckDiagnostic::SummaryLimit(_) => {
+                DiagnosticCode::Resource(ResourceDiagnosticCode::SummaryLimit)
+            }
             ResourceCheckDiagnostic::RawAliasLimit { .. } => {
                 DiagnosticCode::Resource(ResourceDiagnosticCode::Raw(ResourceRawDiagnosticCode::AliasLimit))
             }
@@ -189,6 +193,7 @@ pub struct OwnerExtentMismatch {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResourceOwnerDiagnostic {
+    SummaryLimit(super::summary_limit::ResourceSummaryLimit),
     OwnerUnavailable {
         function: String,
         operation: ResourceOwnerOperation,
@@ -235,6 +240,9 @@ pub enum ResourceOwnerOperation {
 impl ResourceOwnerDiagnostic {
     pub fn diagnostic_code(&self) -> DiagnosticCode {
         match self {
+            ResourceOwnerDiagnostic::SummaryLimit(_) => {
+                DiagnosticCode::Resource(ResourceDiagnosticCode::SummaryLimit)
+            }
             ResourceOwnerDiagnostic::OwnerUnavailable { state, .. } => {
                 resource_owner_state_diagnostic_code(state)
             }

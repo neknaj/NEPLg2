@@ -4126,6 +4126,7 @@ fn resource_effect_boundary_diagnostic_span(
     diagnostic: &crate::resource::ResourceEffectBoundaryDiagnostic,
 ) -> Option<Span> {
     match diagnostic {
+        crate::resource::ResourceEffectBoundaryDiagnostic::SummaryLimit(limit) => Some(limit.span),
         crate::resource::ResourceEffectBoundaryDiagnostic::ImpureCallInPureFunction {
             span,
             ..
@@ -4185,6 +4186,7 @@ fn resource_effect_boundary_diagnostic_is_raw_boundary_allowed(
     source_map: Option<&SourceMap>,
 ) -> bool {
     match diagnostic {
+        crate::resource::ResourceEffectBoundaryDiagnostic::SummaryLimit(_) => false,
         crate::resource::ResourceEffectBoundaryDiagnostic::UnsafeMemoryInPureFunction {
             operation,
             ..
@@ -4316,6 +4318,9 @@ fn resource_effect_boundary_diagnostic_to_error(
 ) -> Diagnostic {
     let code = diagnostic.diagnostic_code();
     match diagnostic {
+        crate::resource::ResourceEffectBoundaryDiagnostic::SummaryLimit(limit) => {
+            crate::diagnostic::resource::summary_limit_error(limit)
+        }
         crate::resource::ResourceEffectBoundaryDiagnostic::ImpureCallInPureFunction {
             function,
             call,

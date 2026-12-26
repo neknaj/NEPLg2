@@ -15,6 +15,7 @@ use super::model::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResourceEffectBoundaryDiagnostic {
+    SummaryLimit(super::summary_limit::ResourceSummaryLimit),
     ImpureCallInPureFunction {
         function: String,
         call: ResourceEffectCallKind,
@@ -100,6 +101,9 @@ pub enum ResourceEffectCallKind {
 impl ResourceEffectBoundaryDiagnostic {
     pub fn diagnostic_code(&self) -> DiagnosticCode {
         match self {
+            ResourceEffectBoundaryDiagnostic::SummaryLimit(_) => {
+                DiagnosticCode::Resource(ResourceDiagnosticCode::SummaryLimit)
+            }
             ResourceEffectBoundaryDiagnostic::ImpureCallInPureFunction { .. }
             | ResourceEffectBoundaryDiagnostic::UnsafeMemoryInPureFunction { .. }
             | ResourceEffectBoundaryDiagnostic::PrivateStateInPureFunction { .. }

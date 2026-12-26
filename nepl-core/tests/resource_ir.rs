@@ -212,6 +212,17 @@ fn type_ctx_with_copy_i32() -> TypeCtx {
     types
 }
 
+fn owner_diagnostic_function(diagnostic: &ResourceOwnerDiagnostic) -> &str {
+    match diagnostic {
+        ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
+        | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
+        | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
+        ResourceOwnerDiagnostic::SummaryLimit(limit) => {
+            panic!("owner summary did not converge: {limit:?}")
+        }
+    }
+}
+
 #[test]
 fn resource_ir_lowering_tracks_locals_and_dump() {
     let mut types = TypeCtx::new();
@@ -3214,7 +3225,8 @@ fn main <()->i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
-            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
+            ResourceCheckDiagnostic::SummaryLimit(_)
+            | ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CellUnavailable { function, .. } => {
                 function.starts_with("id")
                     || function.starts_with("get_op")
@@ -8283,11 +8295,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function == "main" || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -8351,11 +8359,7 @@ fn main <()->i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function == "release_arg_vector" || function.starts_with("release_arg_vector__")
         })
         .collect::<Vec<_>>();
@@ -8409,11 +8413,7 @@ fn main <()*>i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function == "main" || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -8463,11 +8463,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function == "main" || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -10125,11 +10121,7 @@ fn main <(i32)*>()> (len):
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function == "main" || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -10267,11 +10259,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("realloc_region_bytes_keep__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -10899,11 +10887,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_token__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12179,11 +12163,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("id_box__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12228,11 +12208,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("replace_box__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12271,11 +12247,7 @@ fn main <()* >i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("test_report_push__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12310,11 +12282,7 @@ fn main <()* >i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("checks_print_machine__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12367,11 +12335,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("push_triple__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12417,11 +12381,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("holder_push__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12470,11 +12430,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("alloc_result__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12524,11 +12480,7 @@ fn main <()->i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("checked_realloc_load__")
                 || function.starts_with("main__")
                 || function == "main"
@@ -12588,11 +12540,7 @@ fn main <()->i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("grow_or_keep__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12650,11 +12598,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("grow_replace_and_free__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12714,11 +12658,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("loop_grow_replace_and_free__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -12779,11 +12719,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_branch_result__")
                 || function.starts_with("io_bytebuf_free__")
                 || function.starts_with("main__")
@@ -12849,11 +12785,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("finish_bytes__")
                 || function.starts_with("make_helper_branch_result__")
                 || function.starts_with("io_bytebuf_free__")
@@ -12920,11 +12852,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("finish_or_error__")
                 || function.starts_with("make_helper_result__")
                 || function.starts_with("io_bytebuf_free__")
@@ -12984,11 +12912,7 @@ fn main <()* >str> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_text_bytes__")
                 || function.starts_with("text_bytebuf_to_utf8_str_result__")
                 || function.starts_with("main__")
@@ -13047,11 +12971,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_box__")
                 || function.starts_with("unwrap_box__")
                 || function.starts_with("main__")
@@ -13099,11 +13019,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("push_or_error__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -13175,11 +13091,7 @@ fn main <()*>i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("main__")
                 || function.starts_with("push_or_recover__")
                 || function.starts_with("recover_failed_push__")
@@ -13262,7 +13174,8 @@ fn main %impure fn void i32 \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
-            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
+            ResourceCheckDiagnostic::SummaryLimit(_)
+            | ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CollectionSlotRefuted { function, .. } => {
                 function.starts_with("main__")
                     || function.starts_with("push_or_recover__")
@@ -13319,11 +13232,7 @@ fn main %impure fn void unit \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("must_map__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -13362,11 +13271,7 @@ fn main %impure fn void i32 \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("hashmap_prepare_insert__")
                 || function.starts_with("hashmap_rehash_to__")
                 || function.starts_with("main__")
@@ -13428,11 +13333,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("step_a__")
                 || function.starts_with("step_b__")
                 || function.starts_with("main__")
@@ -13508,11 +13409,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_result__")
                 || function.starts_with("unwrap_box__")
                 || function.starts_with("main__")
@@ -13562,11 +13459,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("alloc_addr__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -13659,11 +13552,7 @@ fn main <()* >str> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("string_addr__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -14768,11 +14657,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("apply_ptr__")
                 || function.starts_with("borrowed_region_ptr_via_callback__")
                 || function.starts_with("main__")
@@ -14839,11 +14724,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("apply_ptr__")
                 || function.starts_with("borrowed_region_ptr_via_callback_param__")
                 || function.starts_with("main__")
@@ -15028,11 +14909,7 @@ fn main <()* >str> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("concat_result__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -15094,11 +14971,7 @@ fn main <()* >str> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("string_from_mem_unchecked_result__")
                 || function.starts_with("main__")
         })
@@ -15631,11 +15504,7 @@ fn main <()* >()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("free__Vec_T") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -15676,11 +15545,7 @@ fn main <()* >()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("fs_normalize_range_push__")
                 || function.starts_with("free__Vec_T")
                 || function.starts_with("main__")
@@ -15732,11 +15597,7 @@ fn main <()* >()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("fs_normalize_build_ranges_builder__")
                 || function.starts_with("string_builder_free__")
                 || function.starts_with("main__")
@@ -15774,11 +15635,7 @@ fn main <()* >()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("string_builder_free__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -15844,11 +15701,7 @@ fn main <()* >i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("main__")
                 || function.starts_with("sb_append_i32__")
                 || function.starts_with("sb_append_i32_result__")
@@ -16139,11 +15992,7 @@ fn main <()* >()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_nonempty__")
                 || function.starts_with("io_bytebuf_free__")
                 || function.starts_with("main__")
@@ -16189,11 +16038,7 @@ fn main %impure fn void i32 \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("partition__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -16228,11 +16073,7 @@ fn main <()*>i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("main__") || function.starts_with("push__")
         })
         .collect::<Vec<_>>();
@@ -16565,7 +16406,8 @@ fn main %impure fn void i32 \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
-            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
+            ResourceCheckDiagnostic::SummaryLimit(_)
+            | ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CellUnavailable { function, .. } => {
                 function.starts_with("main__")
             }
@@ -16748,11 +16590,7 @@ fn main <()*>i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("main__")
                 || function.starts_with("push__")
                 || function.starts_with("vec_push_storage_checked__")
@@ -17139,11 +16977,7 @@ fn main <()*>i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("main__")
                 || function.starts_with("recover_drop_pop__")
                 || function.starts_with("pop__")
@@ -17995,11 +17829,7 @@ fn main %impure fn void unit \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("cons__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -18075,11 +17905,7 @@ fn main <()*>i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("store__") || function.starts_with("store_payload__")
         })
         .collect::<Vec<_>>();
@@ -18158,11 +17984,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_box__")
                 || function.starts_with("replace_entries__")
                 || function.starts_with("main__")
@@ -18233,11 +18055,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_box__")
                 || function.starts_with("touch_entries__")
                 || function.starts_with("main__")
@@ -18321,11 +18139,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_box__")
                 || function.starts_with("touch_entries_loop__")
                 || function.starts_with("main__")
@@ -18400,11 +18214,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("make_box__")
                 || function.starts_with("wrap_box__")
                 || function.starts_with("main__")
@@ -18454,11 +18264,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("consume_left_return_right__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -24701,11 +24507,7 @@ fn main <()*>i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("cliarg_get_checked__")
                 || function.starts_with("cli_args_sizes_result__")
         })
@@ -26058,7 +25860,8 @@ fn main %fn void i32 \void:
         .diagnostics
         .into_iter()
         .filter(|diagnostic| match diagnostic {
-            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
+            ResourceCheckDiagnostic::SummaryLimit(_)
+            | ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CellUnavailable { function, .. }
             | ResourceCheckDiagnostic::CollectionSlotRefuted { function, .. } => {
                 function.starts_with("read_at__") || function.starts_with("make_scanner__")
@@ -27334,7 +27137,8 @@ fn main <()->i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
-            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
+            ResourceCheckDiagnostic::SummaryLimit(_)
+            | ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CellUnavailable { function, .. } => {
                 function.starts_with("main__")
             }
@@ -27417,7 +27221,8 @@ fn main <()->i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| match diagnostic {
-            ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
+            ResourceCheckDiagnostic::SummaryLimit(_)
+            | ResourceCheckDiagnostic::RawAliasLimit { .. } => true,
             ResourceCheckDiagnostic::CellUnavailable { function, .. } => {
                 function.starts_with("main__")
             }
@@ -36008,11 +35813,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("stdio_write_fd_mem_result__")
                 || function.starts_with("stdio_fd_write_from_result__")
         })
@@ -36087,11 +35888,7 @@ fn main <()*>()> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             prefixes.iter().any(|prefix| function.starts_with(prefix))
         })
         .collect::<Vec<_>>();
@@ -36282,11 +36079,7 @@ fn main %fn void i32 \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("main__") || function.starts_with("make_state__")
         })
         .collect::<Vec<_>>();
@@ -36333,11 +36126,7 @@ fn main %fn void i32 \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("ignore_str__")
                 || function.starts_with("ignore_option_str__")
                 || function.starts_with("ignore_nested_option_i32__")
@@ -36484,11 +36273,7 @@ fn main <()*>i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("label_new__")
                 || function.starts_with("diagnostic_with_primary__")
                 || function.starts_with("fail_with_label__")
@@ -36537,11 +36322,7 @@ fn main %impure fn void i32 \void:
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("selfhost_module_path_") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();
@@ -36586,11 +36367,7 @@ fn main <()*>i32> ():
         .diagnostics
         .iter()
         .filter(|diagnostic| {
-            let function = match diagnostic {
-                ResourceOwnerDiagnostic::OwnerUnavailable { function, .. }
-                | ResourceOwnerDiagnostic::OwnerLeaked { function, .. }
-                | ResourceOwnerDiagnostic::OwnerMaybeLeaked { function, .. } => function,
-            };
+            let function = owner_diagnostic_function(diagnostic);
             function.starts_with("push_err__") || function.starts_with("main__")
         })
         .collect::<Vec<_>>();

@@ -193,6 +193,7 @@ pub enum EffectDiagnosticCode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ResourceDiagnosticCode {
+    SummaryLimit,
     Move(ResourceMoveDiagnosticCode),
     Borrow(ResourceBorrowDiagnosticCode),
     Cell(ResourceCellDiagnosticCode),
@@ -598,6 +599,7 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     DiagnosticCode::Resource(ResourceDiagnosticCode::Owner(
         ResourceOwnerDiagnosticCode::MaybeLeak,
     )),
+    DiagnosticCode::Resource(ResourceDiagnosticCode::SummaryLimit),
     DiagnosticCode::Resource(ResourceDiagnosticCode::Raw(
         ResourceRawDiagnosticCode::AliasLimit,
     )),
@@ -1373,6 +1375,7 @@ impl ResourceDiagnosticCode {
             ResourceDiagnosticCode::Cell(code) => code.as_str(),
             ResourceDiagnosticCode::CollectionSlot(code) => code.as_str(),
             ResourceDiagnosticCode::Owner(code) => code.as_str(),
+            ResourceDiagnosticCode::SummaryLimit => "resource.summary_limit",
             ResourceDiagnosticCode::Raw(code) => code.as_str(),
             ResourceDiagnosticCode::Lower(code) => code.as_str(),
         }
@@ -1385,6 +1388,7 @@ impl ResourceDiagnosticCode {
             ResourceDiagnosticCode::Cell(code) => code.message(),
             ResourceDiagnosticCode::CollectionSlot(code) => code.message(),
             ResourceDiagnosticCode::Owner(code) => code.message(),
+            ResourceDiagnosticCode::SummaryLimit => "resource analysis reached its convergence limit",
             ResourceDiagnosticCode::Raw(code) => code.message(),
             ResourceDiagnosticCode::Lower(code) => code.message(),
         }

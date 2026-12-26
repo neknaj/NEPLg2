@@ -31,9 +31,25 @@ fn subject(place: &Place) -> String {
     }
 }
 
+pub(crate) fn summary_limit_error(limit: &crate::resource::ResourceSummaryLimit) -> Diagnostic {
+    Diagnostic::error_with_code(
+        crate::diagnostic_codes::DiagnosticCode::Resource(
+            crate::diagnostic_codes::ResourceDiagnosticCode::SummaryLimit,
+        ),
+        format!("cannot verify the {} `{}`", limit.kind.description(), limit.function),
+        limit.span,
+    )
+    .with_note(format!(
+        "The analysis did not converge after {} function checks. The compiler stopped before generating code.",
+        limit.recomputations,
+    ))
+    .with_help("Please report this example with the compiler version and the functions that call each other.")
+}
+
 pub(crate) fn cell_error(error: &ResourceCheckDiagnostic, types: &TypeCtx) -> Diagnostic {
     let code = error.diagnostic_code();
     match error {
+        ResourceCheckDiagnostic::SummaryLimit(limit) => summary_limit_error(limit),
         ResourceCheckDiagnostic::RawAliasLimit { function, recomputations, span } => {
             Diagnostic::error_with_code(
                 code,
@@ -194,6 +210,7 @@ fn slot_explanation(reason: SlotFailure, types: &TypeCtx) -> (String, &'static s
 pub(crate) fn owner_error(error: &ResourceOwnerDiagnostic) -> Diagnostic {
     let code = error.diagnostic_code();
     match error {
+        ResourceOwnerDiagnostic::SummaryLimit(limit) => summary_limit_error(limit),
         ResourceOwnerDiagnostic::OwnerUnavailable {
             operation,
             place,

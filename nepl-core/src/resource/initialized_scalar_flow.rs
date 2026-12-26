@@ -45,6 +45,7 @@ use super::resource_summary_value_cache::{
 };
 use super::summary_dependency::ResourceSummaryDependencyGraph;
 use super::summary_index::{FunctionSummary, SummaryIndex, SummaryNameIndex};
+use super::summary_limit::{ResourceSummaryKind, ResourceSummaryLimit};
 use super::summary_worklist::SummaryWorklist;
 use super::timing::ResourceFunctionTimer;
 #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
@@ -99,7 +100,7 @@ pub(super) fn compute_i32_scalar_return_summaries(
     dependency_graph: &ResourceSummaryDependencyGraph,
     mut summary_value_cache: Option<&mut ResourceSummaryValueCache>,
     summary_value_cache_context: Option<&ResourceSummaryValueCacheContext>,
-) -> (Vec<I32ScalarReturnSummary>, usize) {
+) -> Result<(Vec<I32ScalarReturnSummary>, usize), ResourceSummaryLimit> {
     let mut relevance_leaf_cache = I32LeafProjectionCache::default();
     let signature_relevant: Vec<bool> = module
         .functions
@@ -163,7 +164,7 @@ pub(super) fn compute_i32_scalar_return_summaries(
         dependency_graph.direct_call_initial_order(),
     );
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop() {
+    while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::ScalarReturn)? {
         let function = &module.functions[function_index];
         let function_start = ResourceFunctionTimer::start();
         let summary = {
@@ -213,7 +214,7 @@ pub(super) fn compute_i32_scalar_return_summaries(
         );
     }
     let recomputations = worklist.recomputations();
-    (summaries, recomputations)
+    Ok((summaries, recomputations))
 }
 
 fn log_i32_scalar_summary_fact_counts(

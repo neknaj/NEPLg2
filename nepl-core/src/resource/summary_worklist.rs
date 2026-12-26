@@ -153,11 +153,6 @@ impl<'a> SummaryWorklist<'a> {
         self.max_recomputations = self.max_recomputations.max(visits);
     }
 
-    pub(super) fn pop(&mut self) -> Option<usize> {
-        self.try_pop()
-            .expect("resource summary fixed-point convergence limit reached with pending functions")
-    }
-
     pub(super) fn try_pop(&mut self) -> Result<Option<usize>, SummaryLimit> {
         let Some(&index) = self.pending.front() else {
             return Ok(None);

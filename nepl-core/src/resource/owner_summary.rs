@@ -44,6 +44,7 @@ use super::storage_origin::StorageOriginTable;
 use super::summary::{OwnerExtentSummary, OwnerReturnSummary, OwnerReturnSummaryIndex};
 use super::summary_dependency::ResourceSummaryDependencyGraph;
 use super::summary_index::SummaryNameIndex;
+use super::summary_limit::{ResourceSummaryKind, ResourceSummaryLimit};
 use super::summary_worklist::SummaryWorklist;
 use super::timing::{
     ResourceFunctionStageMeasurement, ResourceFunctionStageTimer, ResourceFunctionTimer,
@@ -53,7 +54,7 @@ pub(super) fn compute_owner_return_summaries_with_recomputations(
     module: &ResourceModule,
     types: &TypeCtx,
     dependency_graph: Option<&ResourceSummaryDependencyGraph>,
-) -> (Vec<OwnerReturnSummary>, usize) {
+) -> Result<(Vec<OwnerReturnSummary>, usize), ResourceSummaryLimit> {
     let owned_dependency_graph;
     let dependency_graph = if let Some(dependency_graph) = dependency_graph {
         dependency_graph
@@ -70,7 +71,7 @@ pub(super) fn compute_owner_return_summaries_with_recomputations(
     );
     let mut summaries = Vec::new();
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop() {
+    while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::OwnerReturn)? {
         let function = &module.functions[function_index];
         let function_start = ResourceFunctionTimer::start();
         let (summary, stage_measurements, variant_return_profiles) = {
@@ -109,7 +110,7 @@ pub(super) fn compute_owner_return_summaries_with_recomputations(
         );
     }
     let recomputations = worklist.recomputations();
-    (summaries, recomputations)
+    Ok((summaries, recomputations))
 }
 
 #[cfg(test)]
@@ -145,7 +146,7 @@ pub(super) fn compute_owner_return_summaries_for_root_for_test(
     );
     let mut summaries = Vec::new();
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop() {
+    while let Some(function_index) = worklist.try_pop().unwrap() {
         let (summary, _, _) = {
             let summary_index = summary_name_index.as_summary_index(&summaries);
             function_owner_return_summary(&module.functions[function_index], types, &summary_index)

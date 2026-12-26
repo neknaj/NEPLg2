@@ -20,18 +20,19 @@ use super::private_cache_mask::PrivateCacheMaskProofIndex;
 use super::private_cache_taint::PrivateCacheRegionTaintTable;
 use super::raw_pointer_type::type_can_carry_raw_pointer_alias_summary;
 use super::summary_index::SummaryNameIndex;
+use super::summary_limit::{ResourceSummaryKind, ResourceSummaryLimit};
 use super::summary_worklist::SummaryWorklist;
 use crate::types::TypeCtx;
 
 pub(super) fn compute_raw_pointer_return_summaries(
     module: &ResourceModule,
     types: Option<&TypeCtx>,
-) -> Vec<RawPointerReturnSummary> {
+) -> Result<Vec<RawPointerReturnSummary>, ResourceSummaryLimit> {
     let relevant_functions = raw_pointer_return_summary_relevant_functions(module, types);
     let mut worklist = SummaryWorklist::new_filtered(module, relevant_functions.clone());
     let mut summaries = Vec::new();
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop() {
+    while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::PointerReturn)? {
         let summary = {
             let summary_index = summary_name_index.as_summary_index(&summaries);
             function_raw_pointer_return_summary(
@@ -59,7 +60,7 @@ pub(super) fn compute_raw_pointer_return_summaries(
                 .count()
         );
     }
-    summaries
+    Ok(summaries)
 }
 
 fn raw_pointer_return_summary_relevant_functions(

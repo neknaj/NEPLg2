@@ -25,7 +25,7 @@ fn raw_identity_summary_replay_uses_typectx_for_copy_moves() {
     let pointer_summaries = Vec::<RawPointerReturnSummary>::new();
 
     let summaries =
-        compute_raw_identity_return_summaries(&module, &pointer_summaries, Some(&types));
+        compute_raw_identity_return_summaries(&module, &pointer_summaries, Some(&types)).unwrap();
     let caller_summary = summaries
         .iter()
         .find(|summary| summary.function == "caller")

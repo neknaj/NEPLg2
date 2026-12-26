@@ -136,14 +136,20 @@ fn check_resource_initialized_moves_inner(
     let raw_alias_summary_index = RawCellAddressReturnSummaryIndex::new(&raw_alias_summaries);
     stage_start.log("resource_initialized_raw_alias_summaries");
     let stage_start = ResourceStageTimer::start();
-    let (i32_scalar_summaries, i32_scalar_recomputations) = compute_i32_scalar_return_summaries(
+    let (i32_scalar_summaries, i32_scalar_recomputations) = match compute_i32_scalar_return_summaries(
         module,
         types,
         &raw_alias_summary_index,
         &dependency_graph,
         summary_value_cache.as_deref_mut(),
         summary_value_cache_context,
-    );
+    ) {
+        Ok(result) => result,
+        Err(limit) => {
+            diagnostics.push(ResourceCheckDiagnostic::SummaryLimit(limit));
+            return ResourceCheckReport { functions, diagnostics, deferred };
+        }
+    };
     if let Some(cache) = summary_value_cache.as_deref_mut() {
         cache.record_initialized_summary_stage(
             ResourceSummaryComputationStage::I32Scalar,
@@ -155,7 +161,7 @@ fn check_resource_initialized_moves_inner(
     stage_start.log("resource_initialized_i32_scalar_summaries");
     let stage_start = ResourceStageTimer::start();
     let (raw_init_summaries, raw_init_recomputations) =
-        compute_call_boundary_raw_cell_initialization_function_summaries_with_recomputations(
+        match compute_call_boundary_raw_cell_initialization_function_summaries_with_recomputations(
             module,
             types,
             &raw_alias_summaries,
@@ -163,7 +169,13 @@ fn check_resource_initialized_moves_inner(
             &dependency_graph,
             summary_value_cache.as_deref_mut(),
             summary_value_cache_context,
-        );
+        ) {
+            Ok(result) => result,
+            Err(limit) => {
+                diagnostics.push(ResourceCheckDiagnostic::SummaryLimit(limit));
+                return ResourceCheckReport { functions, diagnostics, deferred };
+            }
+        };
     if let Some(cache) = summary_value_cache.as_deref_mut() {
         cache.record_initialized_summary_stage(
             ResourceSummaryComputationStage::RawInit,
@@ -176,7 +188,7 @@ fn check_resource_initialized_moves_inner(
     stage_start.log("resource_initialized_raw_init_summaries");
     let stage_start = ResourceStageTimer::start();
     let (collection_slot_summaries, collection_slot_recomputations) =
-        compute_collection_slot_lifecycle_function_summaries_with_recomputations(
+        match compute_collection_slot_lifecycle_function_summaries_with_recomputations(
             module,
             types,
             &raw_alias_summaries,
@@ -185,7 +197,13 @@ fn check_resource_initialized_moves_inner(
             &dependency_graph,
             summary_value_cache.as_deref_mut(),
             summary_value_cache_context,
-        );
+        ) {
+            Ok(result) => result,
+            Err(limit) => {
+                diagnostics.push(ResourceCheckDiagnostic::SummaryLimit(limit));
+                return ResourceCheckReport { functions, diagnostics, deferred };
+            }
+        };
     if let Some(cache) = summary_value_cache.as_deref_mut() {
         cache.record_initialized_summary_stage(
             ResourceSummaryComputationStage::CollectionSlot,
