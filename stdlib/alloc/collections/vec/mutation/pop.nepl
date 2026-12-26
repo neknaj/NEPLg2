@@ -20,27 +20,20 @@
 #import "core/field" as *
 
 //: ## vec_pop_move_out_initialized_slot
-//: 末尾 slot を raw load し、Resource IR 上で moved-out にする private helper
-//:
-//: ### [目的/もくてき]
-//: - `pop` は caller に removed payload owner を返すため、removed tail slot を raw load します。
-//: - raw load だけでは backing storage 上の initialized slot state が残るため、同じ source boundary で `collection_slot_move_out` marker を[発行/はっこう]します。
-//: - public `pop` body は raw pointer operation や lifecycle marker を open-code せず、`VecStorageInvariant` で metadata / extent を[検査/けんさ]してからこの helper に委譲します。
+//: 末尾の要素を読み出して所有権を呼び出し元に移す。
+//: `collection_slot_move_out` により、Resource IR は元の位置を未初期化として扱う。
 fn vec_pop_move_out_initialized_slot <.T> %impure fn &RegionToken .T impure fn i32 .T \storage\byte_off:
     let data %MemPtr .T region_ptr storage
-    let slot %MemPtr .T mem_ptr_add<.T> data byte_off
+    let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
-    let loaded %.T load<.T> raw
+    let loaded %.T load raw
     #intrinsic "collection_slot_move_out" <.T> (storage, byte_off)
     loaded
 
 //: ## vec_pop_storage_checked
-//: payload 種別に依存しない `pop` の storage / lifecycle checked implementation
-//:
-//: ### [目的/もくてき]
-//: - `VecStorageInvariant` により `len`、`initialized_len`、`cap`、backing storage extent の相関を確認します。
-//: - 要素があるときだけ `vec_pop_move_out_initialized_slot` へ末尾 slot の move-out proof を委譲し、metadata を `next_len` にそろえた `VecPop` を返します。
-//: - Copy / Drop の public overload はこの helper を共有し、API 型境界だけを外側で表します。
+//: `Copy` 型と `Drop` 型に共通する `pop` の実装である。
+//: `VecStorageInvariant` で長さ、初期化済み要素数、容量、領域の整合性を確認する。
+//: 要素がある場合は末尾の値を取り出し、長さと初期化済み要素数をそれぞれ 1 減らす。
 fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_len %i32 *field::get_ref v_buffer_ref "len"
@@ -51,21 +44,21 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
         VecStorageInvariant::Invalid _reason:
-            VecPop<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)) none
+            VecPop (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) none
         VecStorageInvariant::Valid:
             if:
                 eq v_len 0
                 then:
-                    VecPop<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)) none
+                    VecPop (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) none
                 else:
                     let next_len %i32 sub v_len 1
                     match v_storage:
                         VecStorage::Empty:
-                            VecPop<.T> vec_storage::vec_empty<.T> none
+                            VecPop vec_storage::vec_empty none
                         VecStorage::Owned v_region:
                             let byte_off %i32 mul next_len size_of %.T
-                            let item %.T vec_pop_move_out_initialized_slot<.T> &v_region byte_off
-                            VecPop<.T> (Vec<.T> (OwnedBuffer<.T> next_len next_len v_cap (VecStorage<.T>::Owned v_region))) some item
+                            let item %.T vec_pop_move_out_initialized_slot &v_region byte_off
+                            VecPop (Vec (OwnedBuffer next_len next_len v_cap (VecStorage::Owned v_region))) some item
 
 //: ## pop
 //: [末尾/まつび][要素/ようそ]を[取/と]り[出/だ]す
@@ -153,7 +146,7 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
 //:     0
 //: ```
 pub fn pop <.T: Copy> %impure fn Vec .T VecPop .T \v:
-    vec_pop_storage_checked<.T> v
+    vec_pop_storage_checked v
 
 //: ## pop
 //: Drop payload の[末尾/まつび][要素/ようそ]を owner として[取/と]り[出/だ]す
@@ -165,32 +158,26 @@ pub fn pop <.T: Copy> %impure fn Vec .T VecPop .T \v:
 //: ### [注意/ちゅうい]
 //: - `vec_pop_vec`（`.T: Copy`）は item owner を捨てる accessor なので、Drop payload では使えません。`vec_pop_with`（`.T`, `.R`）を使います。
 pub fn pop <.T: Drop> %impure fn Vec .T VecPop .T \v:
-    vec_pop_storage_checked<.T> v
+    vec_pop_storage_checked v
 
-//: ## vec_drop_last_copy_initialized_slot
-//: Copy payload の末尾 slot を Resource IR 上で cleanup 済みにする private helper
-//:
-//: ### [目的/もくてき]
-//: - `.T: Copy` では destructor 実行は不要ですが、`drop_last` が removed tail slot の initialized state を metadata だけで消したことにしないよう、raw load witness と `collection_slot_drop_initialized` marker を同じ private helper に[閉/と]じます。
-//: - caller は `VecStorageInvariant` で `len == initialized_len` と backing extent を[確認/かくにん]してから、この helper に末尾 byte offset を[渡/わた]します。
-fn vec_drop_last_copy_initialized_slot <.T: Copy> %impure fn &RegionToken .T impure fn i32 unit \storage\byte_off:
+//: ## drop_initialized
+//: `Copy` 型の末尾要素を読み出し、`collection_slot_drop_initialized` で初期化状態を解除する。
+//: 呼び出し元は `VecStorageInvariant` で末尾の位置が有効であることを確認する。
+fn drop_initialized <.T: Copy> %impure fn &RegionToken .T impure fn i32 unit \storage\byte_off:
     let data %MemPtr .T region_ptr storage
-    let slot %MemPtr .T mem_ptr_add<.T> data byte_off
+    let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
-    let _value %.T load<.T> raw
+    let _value %.T load raw
     #intrinsic "collection_slot_drop_initialized" <.T> (storage, byte_off)
 
-//: ## vec_drop_last_drop_initialized_slot
-//: Drop payload の末尾 slot を実際の `Drop::drop` 呼び出しで cleanup する private helper
-//:
-//: ### [目的/もくてき]
-//: - `.T: Drop` の removed tail slot を raw load し、actual `Drop::drop` proof と `collection_slot_drop_initialized` marker を同じ source boundary に[置/お]きます。
-//: - stdlib 関数名の allowlist ではなく、Resource IR の raw value-flow proof と Drop proof で single-slot cleanup を[証明/しょうめい]します。
-fn vec_drop_last_drop_initialized_slot <.T: Drop> %impure fn &RegionToken .T impure fn i32 unit \storage\byte_off:
+//: ## drop_initialized
+//: `Drop` 型の末尾要素を読み出して `Drop::drop` を 1 回呼び出す。
+//: `collection_slot_drop_initialized` により、Resource IR は破棄済みの位置を未初期化として扱う。
+fn drop_initialized <.T: Drop> %impure fn &RegionToken .T impure fn i32 unit \storage\byte_off:
     let data %MemPtr .T region_ptr storage
-    let slot %MemPtr .T mem_ptr_add<.T> data byte_off
+    let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
-    let loaded %.T load<.T> raw
+    let loaded %.T load raw
     Drop::drop &loaded
     #intrinsic "collection_slot_drop_initialized" <.T> (storage, byte_off)
 
@@ -227,7 +214,7 @@ fn vec_drop_last_drop_initialized_slot <.T: Drop> %impure fn &RegionToken .T imp
 //:     test_report_exit_code shown
 //: ```
 pub fn drop_last <.T: Copy> %impure fn Vec .T Vec .T \v:
-    vec_drop_last_storage_checked_copy<.T> v
+    drop_last_checked v
 
 //: ## drop_last
 //: Drop payload の[末尾/まつび][要素/ようそ]を[破棄/はき]する
@@ -258,11 +245,11 @@ pub fn drop_last <.T: Copy> %impure fn Vec .T Vec .T \v:
 //:     if ok 0 1
 //: ```
 pub fn drop_last <.T: Drop> %impure fn Vec .T Vec .T \v:
-    vec_drop_last_storage_checked_drop<.T> v
+    drop_last_checked v
 
-//: ## vec_drop_last_storage_checked_copy
-//: Copy payload の `drop_last` 本体
-fn vec_drop_last_storage_checked_copy <.T: Copy> %impure fn Vec .T Vec .T \v:
+//: ## drop_last_checked
+//: `Copy` 型の末尾要素を削除し、容量を維持する。空の場合は元の `Vec` を返す。計算量は O(1) である。
+fn drop_last_checked <.T: Copy> %impure fn Vec .T Vec .T \v:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_len %i32 *field::get_ref v_buffer_ref "len"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
@@ -272,25 +259,26 @@ fn vec_drop_last_storage_checked_copy <.T: Copy> %impure fn Vec .T Vec .T \v:
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
         VecStorageInvariant::Invalid _reason:
-            Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)
+            Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)
         VecStorageInvariant::Valid:
             if:
                 eq v_len 0
                 then:
-                    Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)
+                    Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)
                 else:
                     let next_len %i32 sub v_len 1
                     match v_storage:
                         VecStorage::Empty:
-                            Vec<.T> (OwnedBuffer<.T> 0 0 v_cap VecStorage<.T>::Empty)
+                            Vec (OwnedBuffer 0 0 v_cap VecStorage::Empty)
                         VecStorage::Owned v_region:
                             let byte_off %i32 mul next_len size_of %.T
-                            vec_drop_last_copy_initialized_slot<.T> &v_region byte_off
-                            Vec<.T> (OwnedBuffer<.T> next_len next_len v_cap (VecStorage<.T>::Owned v_region))
+                            drop_initialized &v_region byte_off
+                            Vec (OwnedBuffer next_len next_len v_cap (VecStorage::Owned v_region))
 
-//: ## vec_drop_last_storage_checked_drop
-//: Drop payload の `drop_last` 本体
-fn vec_drop_last_storage_checked_drop <.T: Drop> %impure fn Vec .T Vec .T \v:
+//: ## drop_last_checked
+//: `Drop` 型の末尾要素を破棄し、容量を維持する。空の場合は元の `Vec` を返す。
+//: 要素の破棄を除く計算量は O(1) である。
+fn drop_last_checked <.T: Drop> %impure fn Vec .T Vec .T \v:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_len %i32 *field::get_ref v_buffer_ref "len"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
@@ -300,18 +288,18 @@ fn vec_drop_last_storage_checked_drop <.T: Drop> %impure fn Vec .T Vec .T \v:
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
         VecStorageInvariant::Invalid _reason:
-            Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)
+            Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)
         VecStorageInvariant::Valid:
             if:
                 eq v_len 0
                 then:
-                    Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)
+                    Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)
                 else:
                     let next_len %i32 sub v_len 1
                     match v_storage:
                         VecStorage::Empty:
-                            Vec<.T> (OwnedBuffer<.T> 0 0 v_cap VecStorage<.T>::Empty)
+                            Vec (OwnedBuffer 0 0 v_cap VecStorage::Empty)
                         VecStorage::Owned v_region:
                             let byte_off %i32 mul next_len size_of %.T
-                            vec_drop_last_drop_initialized_slot<.T> &v_region byte_off
-                            Vec<.T> (OwnedBuffer<.T> next_len next_len v_cap (VecStorage<.T>::Owned v_region))
+                            drop_initialized &v_region byte_off
+                            Vec (OwnedBuffer next_len next_len v_cap (VecStorage::Owned v_region))

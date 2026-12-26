@@ -22,20 +22,13 @@
 #import "core/field" as *
 
 //: ## vec_push_slot_store_initialized
-//: `push` の payload store と slot initialization proof を同じ private 境界で発行する
-//:
-//: ### [目的/もくてき]
-//: - raw `store .T` と `collection_slot_initialize_empty` marker を `push` implementation file 内の private helper に[閉/と]じます。
-//: - public `push` 本体は `RegionToken .T` owner と byte offset を渡すだけにし、raw pointer projection と Resource IR marker の対応をこの helper で一貫して[扱/あつか]います。
-//:
-//: ### [注意/ちゅうい]
-//: - この helper は public にしません。`collection_slot_*` marker authority は direct import 可能な public helper として[公開/こうかい]せず、public collection API の内部実装だけが使います。
-//: - `byte_off` の bounds / alignment と、`len` / `cap` との対応は caller 側の `VecCopyInvariant` と capacity proof が[担/にな]います。
+//: `item` を未初期化の位置に格納し、Resource IR に初期化の完了を記録する。
+//: 呼び出し元は `VecStorageInvariant` と拡張後の容量に基づき、`byte_off` が示す範囲とアラインメントを確認する。
 fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\item:
     let data %MemPtr .T region_ptr storage
-    let slot %MemPtr .T mem_ptr_add<.T> data byte_off
+    let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
-    store<.T> raw item
+    store raw item
     #intrinsic "collection_slot_initialize_empty" <.T> (storage, byte_off)
 
 //: ## push
@@ -188,7 +181,7 @@ pub fn vec_push_rejected_with <.T,.R> %impure fn VecPushRejected .T impure fn im
 //: ### [注意/ちゅうい]
 //: - この accessor は `.T: Copy` 専用です。`item` owner を一緒に[返/かえ]さないため、non-Copy payload では `vec_push_error_rejected`（`.T`）と `vec_push_rejected_with`（`.T`, `.R`）を[使/つか]って `Vec` と `item` を同時に[回収/かいしゅう]します。
 pub fn vec_push_error_vec <.T: Copy> %fn VecPushError .T Vec .T \e:
-    let rejected %VecPushRejected .T vec_push_error_rejected<.T> e
+    let rejected %VecPushRejected .T vec_push_error_rejected e
     field::get rejected "vec"
 
 //: ## VecReallocRegionError
@@ -201,20 +194,19 @@ struct VecReallocRegionError<.T>:
     region %RegionToken .T
     error %StdErrorKind
 
-//: vec_realloc_region_error_kind: grow [失敗/しっぱい]の error kind を[読/よ]む
+//: ## vec_realloc_region_error_kind
+//: 容量拡張に失敗した原因を返す。元の領域の所有権は `e` に残る。
 fn vec_realloc_region_error_kind <.T> %fn &VecReallocRegionError .T StdErrorKind \e:
     *field::get_ref e "error"
 
-//: ## vec_next_capacity
-//: `push` に[必要/ひつよう]な次 capacity を allocator payload 上限内で[計算/けいさん]する
+//: ## next_capacity
+//: `push` に必要な容量を要素数で返す。
+//: 現在の容量が 0 なら 1、それ以外は現在の 2 倍と割り当て可能な最大要素数の小さい方を選ぶ。
+//: 最大要素数は、割り当て可能なバイト数を 1 要素のバイト数で割った商である。
+//: 乗算前に上限の半分と比較し、`i32` のオーバーフローを防ぐ。
 //:
-//: ### [目的/もくてき]
-//: - capacity grow の `cap * 2` が i32 overflow してから allocator に[渡/わた]される経路を[防/ふせ]ぎます。
-//: - `.T` の element size と allocator payload 上限から、`cap + 1` を[収/おさ]められる次 capacity を[選/えら]びます。
-//:
-//: ### [注意/ちゅうい]
-//: - `cap < 0` や element size が不正な場合は `InvalidOperation` を[返/かえ]します。
-//: - 現在 capacity がすでに最大 count 以上なら `CapacityExceeded` を[返/かえ]します。
+//: 容量が負または要素の大きさが 0 以下の場合は `InvalidOperation` を返す。
+//: 現在の容量が上限に達している場合は `CapacityExceeded` を返す。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -234,8 +226,7 @@ fn vec_realloc_region_error_kind <.T> %fn &VecReallocRegionError .T StdErrorKind
 //:     free v2;
 //:     if ok 0 1
 //: ```
-fn vec_next_capacity <.T> %fn i32 Result i32 StdErrorKind \cap0:
-    let elem_size %i32 size_of %.T
+fn next_capacity %fn i32 fn i32 Result i32 StdErrorKind \cap0\elem_size:
     if:
         or lt cap0 0 le elem_size 0
         then:
@@ -261,43 +252,34 @@ fn vec_next_capacity <.T> %fn i32 Result i32 StdErrorKind \cap0:
                                     Result::Ok mul cap0 2
 
 //: ## vec_realloc_region_or_keep
-//: 既存 storage owner token を grow し、失敗時は旧 token を error payload に戻す
-//:
-//: ### [目的/もくてき]
-//: - `Vec` の grow で、old `RegionToken .T` の free obligation を新しい `RegionToken .T` へ移す処理を 1 箇所へ[集約/しゅうやく]します。
-//:
-//: ### [注意/ちゅうい]
-//: - 成功時は返った token が storage owner です。失敗時は旧 token が `VecReallocRegionError.region` に[戻/もど]ります。
-//: - payload の raw load / raw store は行いません。この helper は storage owner の再確保境界だけを扱うため、`.T: Copy` を要求しません。
+//: `new_cap` 個の要素を格納できるバイト数を検査し、領域を再確保する。
+//: 成功時は新しい `RegionToken` に所有権が移る。失敗時は `VecReallocRegionError.region` に元の領域の所有権が残る。
+//: 要素の読み書きを伴わず、`.T` は `Copy` の制約を受けない。
 fn vec_realloc_region_or_keep <.T> %impure fn RegionToken .T impure fn i32 Result RegionToken .T VecReallocRegionError .T \region\new_cap:
     let elem_size %i32 size_of %.T
     if:
         or le new_cap 0 le elem_size 0
         then:
-            Result::Err VecReallocRegionError<.T> region StdErrorKind::InvalidOperation
+            Result::Err VecReallocRegionError region StdErrorKind::InvalidOperation
         else:
             let max_count %i32 div_s max_alloc_payload_bytes elem_size
             if:
                 gt new_cap max_count
                 then:
-                    Result::Err VecReallocRegionError<.T> region StdErrorKind::CapacityExceeded
+                    Result::Err VecReallocRegionError region StdErrorKind::CapacityExceeded
                 else:
                     let new_bytes %i32 mul new_cap elem_size
-                    match realloc_region_bytes_keep<.T> region new_bytes:
+                    match realloc_region_bytes_keep region new_bytes:
                         Result::Ok grown_region:
                             Result::Ok grown_region
                         Result::Err e:
-                            Result::Err VecReallocRegionError<.T> (region_realloc_error_region<.T> e) StdErrorKind::OutOfMemory
+                            Result::Err VecReallocRegionError (region_realloc_error_region e) StdErrorKind::OutOfMemory
 
 //: ## vec_push_storage_checked
-//: payload 非依存 storage proof と slot initialize proof で `push` 本体を実行する private helper
-//:
-//: ### [目的/もくてき]
-//: - `Copy` overload と `Drop` overload が同じ owner recovery / grow / slot initialize path を[共有/きょうゆう]できるようにします。
-//: - `VecStorageInvariant` は payload を raw read しないため、`push` は Copy raw-access proof ではなく storage metadata / extent proof と item store proof に[分離/ぶんり]されます。
-//:
-//: ### [注意/ちゅうい]
-//: - この helper は public にしません。public overload が型境界を[選/えら]び、この helper が private lifecycle proof boundary を[使/つか]います。
+//: `Copy` 型と `Drop` 型に共通する `push` の実装である。
+//: 長さと格納領域の整合性を検査し、要素数を 1 増やした結果が正であることを確認する。
+//: 必要に応じて領域を拡張し、拡張前の長さから求めた位置に `item` を格納する。
+//: 失敗時は元の `Vec` と `item` の所有権を `VecPushRejected` に格納して返す。
 fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \v\item:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_len %i32 *field::get_ref v_buffer_ref "len"
@@ -308,50 +290,51 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
         VecStorageInvariant::Invalid _reason:
-            Result::Err VecPushError<.T> (VecPushRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
+            Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
         VecStorageInvariant::Valid:
+            let next_len %i32 add v_len 1
             if:
-                eq v_len v_cap
+                le next_len 0
                 then:
-                    match vec_next_capacity<.T> v_cap:
-                        Result::Err grow_error:
-                            Result::Err VecPushError<.T> (VecPushRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)) item) grow_error
-                        Result::Ok grown_cap:
+                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::CapacityExceeded
+                else:
+                    let byte_off %i32 mul v_len size_of %.T
+                    if:
+                        eq v_len v_cap
+                        then:
+                            match next_capacity v_cap size_of %.T:
+                                Result::Err grow_error:
+                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) grow_error
+                                Result::Ok grown_cap:
+                                    match v_storage:
+                                        VecStorage::Empty:
+                                            if:
+                                                and eq v_len 0 eq v_cap 0
+                                                then:
+                                                    match %Result RegionToken .T str alloc_region grown_cap:
+                                                        Result::Ok grown_region:
+                                                            vec_push_slot_store_initialized &grown_region byte_off item
+                                                            Result::Ok Vec (OwnedBuffer next_len next_len grown_cap (VecStorage::Owned grown_region))
+                                                        Result::Err _e:
+                                                            Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) item) StdErrorKind::OutOfMemory
+                                                else:
+                                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) item) StdErrorKind::InvalidOperation
+                                        VecStorage::Owned v_region:
+                                            match vec_realloc_region_or_keep v_region grown_cap:
+                                                Result::Ok grown_region:
+                                                    vec_push_slot_store_initialized &grown_region byte_off item
+                                                    Result::Ok Vec (OwnedBuffer next_len next_len grown_cap (VecStorage::Owned grown_region))
+                                                Result::Err e:
+                                                    let error %StdErrorKind vec_realloc_region_error_kind &e
+                                                    let old_region %RegionToken .T field::get e "region"
+                                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap (VecStorage::Owned old_region))) item) error
+                        else:
                             match v_storage:
                                 VecStorage::Empty:
-                                    if:
-                                        and eq v_len 0 eq v_cap 0
-                                        then:
-                                            match alloc_region<.T> grown_cap:
-                                                Result::Ok grown_region:
-                                                    let next_len %i32 add v_len 1
-                                                    let byte_off %i32 mul v_len size_of %.T
-                                                    vec_push_slot_store_initialized<.T> &grown_region byte_off item
-                                                    Result::Ok Vec<.T> (OwnedBuffer<.T> next_len next_len grown_cap (VecStorage<.T>::Owned grown_region))
-                                                Result::Err _e:
-                                                    Result::Err VecPushError<.T> (VecPushRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap VecStorage<.T>::Empty)) item) StdErrorKind::OutOfMemory
-                                        else:
-                                            Result::Err VecPushError<.T> (VecPushRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap VecStorage<.T>::Empty)) item) StdErrorKind::InvalidOperation
+                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) item) StdErrorKind::InvalidOperation
                                 VecStorage::Owned v_region:
-                                    match vec_realloc_region_or_keep<.T> v_region grown_cap:
-                                        Result::Ok grown_region:
-                                            let next_len %i32 add v_len 1
-                                            let byte_off %i32 mul v_len size_of %.T
-                                            vec_push_slot_store_initialized<.T> &grown_region byte_off item
-                                            Result::Ok Vec<.T> (OwnedBuffer<.T> next_len next_len grown_cap (VecStorage<.T>::Owned grown_region))
-                                        Result::Err e:
-                                            let error %StdErrorKind vec_realloc_region_error_kind<.T> &e
-                                            let old_region %RegionToken .T field::get e "region"
-                                            Result::Err VecPushError<.T> (VecPushRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap (VecStorage<.T>::Owned old_region))) item) error
-                else:
-                    match v_storage:
-                        VecStorage::Empty:
-                            Result::Err VecPushError<.T> (VecPushRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap VecStorage<.T>::Empty)) item) StdErrorKind::InvalidOperation
-                        VecStorage::Owned v_region:
-                            let next_len %i32 add v_len 1
-                            let byte_off %i32 mul v_len size_of %.T
-                            vec_push_slot_store_initialized<.T> &v_region byte_off item
-                            Result::Ok Vec<.T> (OwnedBuffer<.T> next_len next_len v_cap (VecStorage<.T>::Owned v_region))
+                                    vec_push_slot_store_initialized &v_region byte_off item
+                                    Result::Ok Vec (OwnedBuffer next_len next_len v_cap (VecStorage::Owned v_region))
 
 //: ## push
 //: Copy payload を `Vec` の末尾へ追加する

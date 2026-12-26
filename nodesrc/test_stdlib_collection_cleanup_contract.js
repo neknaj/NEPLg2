@@ -189,7 +189,7 @@ for (const relPath of walkNeplFiles(collectionsRoot)) {
                     ownerPreservingPartitionConstructorInspected.push(`${relPath}:${signature.name}`);
                 }
                 const privateLifecycleProofHelper = !signature.isPublic
-                    ? classifyPrivateCollectionLifecycleProofHelper(source, signature.name)
+                    ? classifyPrivateCollectionLifecycleProofHelper(source, signature.name, generics[0]?.bound)
                     : null;
                 const proofBackedPopMoveOut = classifyProofBackedPopMoveOutSurface(source, signature.name, typeSignature);
                 if (proofBackedPopMoveOut && !proofBackedPopMoveOutInspected.includes(`${relPath}:${signature.name}`)) {
@@ -269,14 +269,8 @@ for (const relPath of walkNeplFiles(collectionsRoot)) {
             continue;
         }
         inspected.push(`${relPath}:${signature.name}`);
-        if (!signature.isPublic) {
-            const privateLifecycleProofHelper = classifyPrivateCollectionLifecycleProofHelper(source, signature.name);
-            if (privateLifecycleProofHelper) {
-                privateLifecycleProofHelperInspected.push(`${relPath}:${signature.name}`);
-            }
-        }
         const privateLifecycleProofHelper = !signature.isPublic
-            ? classifyPrivateCollectionLifecycleProofHelper(source, signature.name)
+            ? classifyPrivateCollectionLifecycleProofHelper(source, signature.name, generics[0]?.bound)
             : null;
         const storageReleaseOnlyLifecycleHelper = privateLifecycleProofHelper
             ? classifyStorageReleaseOnlyLifecycleHelper(source, signature.name)
@@ -299,9 +293,10 @@ for (const relPath of walkNeplFiles(collectionsRoot)) {
         if (!signature || signature.isPublic) {
             continue;
         }
-        const privateLifecycleProofHelper = classifyPrivateCollectionLifecycleProofHelper(source, signature.name);
+        const bound = parseGenericParameters(signature.afterName)[0]?.bound;
+        const privateLifecycleProofHelper = classifyPrivateCollectionLifecycleProofHelper(source, signature.name, bound);
         if (privateLifecycleProofHelper) {
-            const entry = `${relPath}:${signature.name}`;
+            const entry = `${relPath}:${signature.name}${bound ? `<${bound}>` : ''}`;
             if (!privateLifecycleProofHelperInspected.includes(entry)) {
                 privateLifecycleProofHelperInspected.push(entry);
             }
@@ -394,7 +389,7 @@ assert.ok(
 );
 
 assert.ok(
-    privateProofBackedTailCleanupHelperInspected.includes('stdlib/alloc/collections/vec/mutation/pop.nepl:vec_drop_last_storage_checked_drop'),
+    privateProofBackedTailCleanupHelperInspected.includes('stdlib/alloc/collections/vec/mutation/pop.nepl:drop_last_checked'),
     'collection owner policy must classify Vec.drop_last Drop implementation as a private single-slot cleanup helper instead of a public Copy-only surface',
 );
 
@@ -491,8 +486,8 @@ for (const expected of [
 
 for (const expected of [
     'stdlib/alloc/collections/vec/mutation/push.nepl:vec_push_slot_store_initialized',
-    'stdlib/alloc/collections/vec/mutation/cleanup.nepl:vec_cleanup_copy_initialized_prefix',
-    'stdlib/alloc/collections/vec/mutation/cleanup.nepl:vec_cleanup_drop_initialized_prefix',
+    'stdlib/alloc/collections/vec/mutation/cleanup.nepl:release_prefix<Copy>',
+    'stdlib/alloc/collections/vec/mutation/cleanup.nepl:release_prefix<Drop>',
     'stdlib/alloc/collections/vec/mutation/cleanup.nepl:vec_cleanup_release_storage',
 ]) {
     assert.ok(
@@ -1115,7 +1110,7 @@ function classifyDropCapableOwnerSurface(source, functionName, typeSignature) {
         return null;
     }
 
-    const delegatesEmptyAllocation = /\balloc::vec_alloc_empty\s+(?:8|cap)\s*$/.test(section);
+    const delegatesEmptyAllocation = /\balloc::vec_alloc_empty\s+(?:8|requested_cap)\s*$/.test(section);
     const allocator = section.match(/:\s+(\w+)\s+requested_cap\s*$/);
     const delegatesToPrivateHelper = allocator
         && isEmptyAllocationHelper(implementationFunctionSection(source, allocator[1]));
@@ -1140,7 +1135,7 @@ function classifyProofBackedOwnerUpdateSurface(source, section, functionType) {
     if (!sameTypeText(returnType, `Result<Vec<.${match[1]}>, VecPushError<.${match[1]}>>`)) {
         return null;
     }
-    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store<|load<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
+    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store|load|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
 
@@ -1169,22 +1164,22 @@ function classifyProofBackedReplaceDropOldSurface(source, section, functionType)
     if (!sameTypeText(returnType, `Result<Vec<.${match[1]}>, VecReplaceError<.${match[1]}>>`)) {
         return null;
     }
-    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store<|load<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
+    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store|load|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
     if (!hasVecStorageInvariantProof(section, match[1])) {
         return null;
     }
-    if (!new RegExp(`\\bVecReplaceRejected<\\.${match[1]}>[\\s\\S]*\\bitem\\b`).test(section)) {
+    if (!/\bVecReplaceRejected\s+\(Vec\s+\(OwnedBuffer\b[^\n]*\)\)\s+item\b/.test(section)) {
         return null;
     }
 
-    const helperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)<\.\w+>\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\s+item\b/g)]
+    const helperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\s+item\b/g)]
         .map((helperMatch) => helperMatch[1]);
     if (helperNames.length === 0) {
         return null;
     }
-    if (!helperNames.every((helperName) => classifyPrivateCollectionLifecycleProofHelper(source, helperName))) {
+    if (!helperNames.every((helperName) => classifyPrivateCollectionLifecycleProofHelper(source, helperName, 'Drop', 'collection_slot_replace_drop_old'))) {
         return null;
     }
 
@@ -1243,7 +1238,7 @@ function classifyProofBackedTransformRangeFilterSurface(source, functionName, ty
     if (!section) {
         return null;
     }
-    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store<|load<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
+    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store|load|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
     if (!hasVecStorageInvariantProof(section, payload)) {
@@ -1268,11 +1263,11 @@ function classifyProofBackedTransformRangeFilterSurface(source, functionName, ty
 }
 
 function classifyProofBackedPopMoveOutSection(source, section, genericName, seen) {
-    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store<|load<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
+    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store|load|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
 
-    const delegate = section.match(/\b([A-Za-z_][A-Za-z0-9_]*)<\.\w+>\s+v\b/);
+    const delegate = section.match(/(?:^|\n)\s*([A-Za-z_][A-Za-z0-9_]*)\s+v\s*$/);
     if (delegate) {
         const delegateName = delegate[1];
         if (seen.has(delegateName)) {
@@ -1286,16 +1281,16 @@ function classifyProofBackedPopMoveOutSection(source, section, genericName, seen
     if (!hasVecStorageInvariantProof(section, genericName)) {
         return null;
     }
-    if (!new RegExp(`\\bVecPop<\\.${genericName}>[\\s\\S]*\\bnone\\b[\\s\\S]*\\bVecPop<\\.${genericName}>[\\s\\S]*\\bsome\\s+item`).test(section)) {
+    if (!/\bVecPop\s+\(Vec\b[\s\S]*\bnone\b[\s\S]*\bVecPop\s+\(Vec\b[\s\S]*\bsome\s+item/.test(section)) {
         return null;
     }
 
-    const helperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)<\.\w+>\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\b/g)]
+    const helperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\b/g)]
         .map((helperMatch) => helperMatch[1]);
     if (helperNames.length === 0) {
         return null;
     }
-    if (!helperNames.every((helperName) => classifyPrivateCollectionLifecycleProofHelper(source, helperName))) {
+    if (!helperNames.every((helperName) => classifyPrivateCollectionLifecycleProofHelper(source, helperName, null, 'collection_slot_move_out'))) {
         return null;
     }
 
@@ -1313,11 +1308,11 @@ function classifyProofBackedTailDropSurface(source, section, functionType) {
     if (!match || !sameTypeText(returnType, `Vec<.${match[1]}>`)) {
         return null;
     }
-    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store<|load<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
+    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store|load|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
 
-    const delegateMatch = section.match(/\b([A-Za-z_][A-Za-z0-9_]*)<\.\w+>\s+v\b/);
+    const delegateMatch = section.match(/(?:^|\n)\s*([A-Za-z_][A-Za-z0-9_]*)\s+v\s*$/);
     if (!delegateMatch) {
         return null;
     }
@@ -1359,19 +1354,19 @@ function classifyPrivateProofBackedOwnerUpdateHelper(source, functionName, typeS
     if (/\bVecCopyInvariant\b|\bcopy_invariant\b/.test(section)) {
         return null;
     }
-    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store<|load<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
+    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store|load|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
-    if (!new RegExp(`\\bVecPushRejected<\\.${payload}>[\\s\\S]*\\bitem\\b`).test(section)) {
+    if (!/\bVecPushRejected\s+\(Vec\s+\(OwnedBuffer\b[^\n]*\)\)\s+item\b/.test(section)) {
         return null;
     }
 
-    const slotHelperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)<\.\w+>\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\s+item\b/g)]
+    const slotHelperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\s+item\b/g)]
         .map((match) => match[1]);
     if (slotHelperNames.length === 0) {
         return null;
     }
-    if (!slotHelperNames.every((helperName) => classifyPrivateCollectionLifecycleProofHelper(source, helperName))) {
+    if (!slotHelperNames.every((helperName) => classifyPrivateCollectionLifecycleProofHelper(source, helperName, null, 'collection_slot_initialize_empty'))) {
         return null;
     }
 
@@ -1379,7 +1374,7 @@ function classifyPrivateProofBackedOwnerUpdateHelper(source, functionName, typeS
 }
 
 function classifyPrivateProofBackedTailCleanupHelper(source, functionName, typeSignature = null) {
-    const section = implementationFunctionSection(source, functionName);
+    const section = implementationFunctionSectionForBound(source, functionName, 'Drop');
     if (!section || /^\s*pub\s+fn\b/.test(section)) {
         return null;
     }
@@ -1406,19 +1401,19 @@ function classifyPrivateProofBackedTailCleanupHelper(source, functionName, typeS
     if (/\bVecCopyInvariant\b|\bcopy_invariant\b/.test(section)) {
         return null;
     }
-    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store<|load<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
+    if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store|load|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
-    if (!/\bsub\s+v_len\s+1\b[\s\S]*\bOwnedBuffer<\.\w+>\s+next_len\s+next_len\s+v_cap\b/.test(section)) {
+    if (!/\bsub\s+v_len\s+1\b[\s\S]*\bOwnedBuffer\s+next_len\s+next_len\s+v_cap\b/.test(section)) {
         return null;
     }
 
-    const slotHelperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)<\.\w+>\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\b/g)]
+    const slotHelperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\b/g)]
         .map((match) => match[1]);
     if (slotHelperNames.length === 0) {
         return null;
     }
-    if (!slotHelperNames.every((helperName) => classifyPrivateCollectionLifecycleProofHelper(source, helperName))) {
+    if (!slotHelperNames.every((helperName) => classifyPrivateCollectionLifecycleProofHelper(source, helperName, 'Drop', 'collection_slot_drop_initialized'))) {
         return null;
     }
 
@@ -1500,10 +1495,10 @@ function classifyPrivateStorageReallocHelper(source, functionName, typeSignature
     if (!/^Result<RegionToken<\.\w+>,\s*\w+<\.\w+>>$/.test(returnType)) {
         return null;
     }
-    if (!/\brealloc_region_bytes_keep<\.\w+>/.test(section)) {
+    if (!/\brealloc_region_bytes_keep\s+region\s+new_bytes\b/.test(section)) {
         return null;
     }
-    if (/\b(?:load<|store<|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
+    if (/\b(?:load|store|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
 
@@ -1517,8 +1512,10 @@ function classifyDropCapableCleanup(source, functionName) {
         return null;
     }
 
-    const hasActualDropTraversal = /\bwhile\b[\s\S]*\bload<[^>]+>[\s\S]*\bDrop::drop\b[\s\S]*#intrinsic\s+"collection_slot_drop_traversal"/.test(section);
-    const delegatesToDropTraversalHelper = /\bvec_cleanup_drop_initialized_prefix<\.\w+>/.test(section);
+    const hasActualDropTraversal = /\bwhile\b[\s\S]*\bload\b[\s\S]*\bDrop::drop\b[\s\S]*#intrinsic\s+"collection_slot_drop_traversal"/.test(section);
+    const traversal = section.match(/\b(\w+)\s+&region\s+v_initialized_len\b/);
+    const delegatesToDropTraversalHelper = traversal
+        && classifyPrivateCollectionLifecycleProofHelper(source, traversal[1], 'Drop', 'collection_slot_drop_traversal');
     if (!hasActualDropTraversal && !delegatesToDropTraversalHelper) {
         return null;
     }
@@ -1544,14 +1541,21 @@ function classifyStorageReleaseOnlyLifecycleHelper(source, functionName) {
     return { kind: 'storage-release-only-lifecycle-helper' };
 }
 
-function classifyPrivateCollectionLifecycleProofHelper(source, functionName) {
-    const section = implementationFunctionSection(source, functionName);
+function implementationFunctionSectionForBound(source, functionName, bound) {
+    return implementationFunctionSections(source, functionName).find((section) => {
+        const signature = parseFunctionSignature(section.trimStart().split('\n', 1)[0]);
+        return signature && (parseGenericParameters(signature.afterName)[0]?.bound ?? null) === bound;
+    });
+}
+
+function classifyPrivateCollectionLifecycleProofHelper(source, functionName, bound = null, requiredMarker = null) {
+    const section = implementationFunctionSectionForBound(source, functionName, bound);
     if (!section || /^\s*pub\s+fn\b/.test(section)) {
         return null;
     }
 
     const markers = [...section.matchAll(/#intrinsic\s+"(collection_slot_[^"]+)"/g)].map((match) => match[1]);
-    if (markers.length === 0) {
+    if (markers.length === 0 || (requiredMarker && !markers.includes(requiredMarker))) {
         return null;
     }
 
@@ -1565,23 +1569,24 @@ function classifyPrivateCollectionLifecycleProofHelper(source, functionName) {
 function markerHasLocalRawLifecycleEvidence(section, marker) {
     switch (marker) {
         case 'collection_slot_initialize_empty':
-            return /\bstore<[^>]+>/.test(section);
+            return /\bstore\b/.test(section);
         case 'collection_slot_move_out':
         case 'collection_slot_borrow_read':
-            return /\bload<[^>]+>/.test(section);
+            return /\bload\b/.test(section);
         case 'collection_slot_drop_initialized':
-            return /\bload<[^>]+>[\s\S]*\bDrop::drop\b/.test(section);
+            return /\bload\b/.test(section)
+                && (/\bload\b[\s\S]*\bDrop::drop\b/.test(section) || /<\.\w+:\s*Copy>/.test(section));
         case 'collection_slot_drop_traversal':
-            return /\bwhile\b[\s\S]*\bload<[^>]+>/.test(section)
+            return /\bwhile\b[\s\S]*\bload\b/.test(section)
                 && (/\bDrop::drop\b/.test(section) || /<\.\w+:\s*Copy>/.test(section));
         case 'collection_slot_storage_dealloc':
             return /\b(?:dealloc_region|dealloc_raw|allocator::dealloc_raw|allocator::dealloc_region)\b/.test(section);
         case 'collection_slot_storage_relocate':
             return /\b(?:realloc_region|realloc_raw|allocator::realloc_raw|allocator::realloc_region)\b/.test(section);
         case 'collection_slot_replace_return_old':
-            return /\bload<[^>]+>[\s\S]*\bstore<[^>]+>/.test(section);
+            return /\bload\b[\s\S]*\bstore\b/.test(section);
         case 'collection_slot_replace_drop_old':
-            return /\bload<[^>]+>[\s\S]*\bstore<[^>]+>/.test(section)
+            return /\bload\b[\s\S]*\bstore\b/.test(section)
                 && (/\bDrop::drop\b/.test(section) || /<\.\w+:\s*Copy>/.test(section));
         default:
             return false;

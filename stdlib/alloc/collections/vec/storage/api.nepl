@@ -136,12 +136,12 @@ pub fn new <.T: Drop> %fn void Result Vec .T StdErrorKind \void:
 //: - [事前/じぜん]に[必要/ひつよう]な[容量/ようりょう]が[分/わ]かっている[場面/ばめん]で、[再確保/さいかくほ]を[減/へ]らした `Vec .T` を[作/つく]ります。
 //:
 //: ### [実装/じっそう]
-//: - [指定/してい]した `cap` に[応/おう]じて typed `alloc_region .T` を[呼/よ]び、`len = 0` で[返/かえ]します。
-//: - `cap = 0` は null pointer sentinel ではなく、`VecStorage::Empty` に[正規化/せいきか]します。
+//: - [指定/してい]した `requested_cap` に[応/おう]じて typed `alloc_region .T` を[呼/よ]び、`len = 0` で[返/かえ]します。
+//: - `requested_cap = 0` の[場合/ばあい]は `VecStorage::Empty` を[返/かえ]す。
 //:
 //: ### [注意/ちゅうい]
-//: - `cap = 0` でも[動作/どうさ]し、`cap` observer は 0 を[返/かえ]します。
-//: - `cap < 0` は[不正/ふせい]な[容量/ようりょう]として `StdErrorKind::InvalidOperation` を[返/かえ]します。
+//: - `requested_cap = 0` の[場合/ばあい]、`cap` は 0 を[返/かえ]す。
+//: - `requested_cap < 0` は[不正/ふせい]な[容量/ようりょう]として `StdErrorKind::InvalidOperation` を[返/かえ]します。
 //: - [確保/かくほ][失敗/しっぱい]した[場合/ばあい]は `Result::Err StdErrorKind::OutOfMemory` を[返/かえ]します。
 //: - この overload は `.T: Copy` payload 用です。`.T: Drop` payload は、Drop cleanup proof を持つ別 overload を[使/つか]います。
 //:
@@ -177,13 +177,13 @@ pub fn new <.T: Drop> %fn void Result Vec .T StdErrorKind \void:
 //:     let _ %Vec NonCopyPayload unwrap_ok with_capacity 4;
 //:     0
 //: ```
-pub fn with_capacity <.T: Copy> %fn i32 Result Vec .T StdErrorKind \cap:
+pub fn with_capacity <.T: Copy> %fn i32 Result Vec .T StdErrorKind \requested_cap:
     if:
-        lt cap 0
+        lt requested_cap 0
         then:
             Result::Err StdErrorKind::InvalidOperation
         else:
-            %Result Vec .T StdErrorKind alloc::vec_alloc_empty cap
+            %Result Vec .T StdErrorKind alloc::vec_alloc_empty requested_cap
 
 //: ## with_capacity
 //: Drop payload の[初期/しょき][容量/ようりょう]を[指定/してい]して `Vec .T` を[作/つく]る
@@ -192,8 +192,8 @@ pub fn with_capacity <.T: Copy> %fn i32 Result Vec .T StdErrorKind \cap:
 //: - `.T: Drop` の payload について、要素をまだ[初期化/しょきか]しない storage owner だけを[確保/かくほ]します。
 //:
 //: ### [注意/ちゅうい]
-//: - `cap < 0` は Copy overload と同じく `StdErrorKind::InvalidOperation` です。
-//: - `cap > 0` でも `initialized_len = 0` のため、直後の `free .T` は storage release だけで完了します。
+//: - `requested_cap < 0` は Copy overload と同じく `StdErrorKind::InvalidOperation` です。
+//: - `requested_cap > 0` でも `initialized_len = 0` のため、直後の `free .T` は storage release だけで完了します。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -228,10 +228,10 @@ pub fn with_capacity <.T: Copy> %fn i32 Result Vec .T StdErrorKind \cap:
 //:     let _ %Vec PlainPayload unwrap_ok with_capacity 4;
 //:     0
 //: ```
-pub fn with_capacity <.T: Drop> %fn i32 Result Vec .T StdErrorKind \cap:
+pub fn with_capacity <.T: Drop> %fn i32 Result Vec .T StdErrorKind \requested_cap:
     if:
-        lt cap 0
+        lt requested_cap 0
         then:
             Result::Err StdErrorKind::InvalidOperation
         else:
-            %Result Vec .T StdErrorKind alloc::vec_alloc_empty cap
+            %Result Vec .T StdErrorKind alloc::vec_alloc_empty requested_cap

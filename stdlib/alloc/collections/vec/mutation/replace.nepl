@@ -17,33 +17,27 @@
 #import "../invariant" as *
 #import "core/field" as *
 
-//: ## vec_replace_copy_initialized_slot
-//: Copy payload の initialized slot を[置換/ちかん]し、Resource IR 上の replacement state と[対応/たいおう]させる private helper
-//:
-//: ### [目的/もくてき]
-//: - `replace`（`.T: Copy`）の raw `load` / `store` と `collection_slot_replace_drop_old` marker を同じ source boundary に[閉/と]じます。
-//: - Copy payload では old value の destructor は不要ですが、slot が initialized であり、上書き後も initialized として残ることを Resource IR lifecycle に[渡/わた]します。
-fn vec_replace_copy_initialized_slot <.T: Copy> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\item:
+//: ## replace_initialized
+//: `Copy` 型の初期化済み要素を読み出し、同じ位置に `item` を格納する。
+//: `collection_slot_replace_drop_old` により、Resource IR は置換後も同じ位置を初期化済みとして扱う。
+fn replace_initialized <.T: Copy> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\item:
     let data %MemPtr .T region_ptr storage
-    let slot %MemPtr .T mem_ptr_add<.T> data byte_off
+    let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
-    let _old %.T load<.T> raw
-    store<.T> raw item
+    let _old %.T load raw
+    store raw item
     #intrinsic "collection_slot_replace_drop_old" <.T, .T> (storage, byte_off)
 
-//: ## vec_replace_drop_old_initialized_slot
-//: Drop payload の initialized slot を old drop + new store として[置換/ちかん]する private helper
-//:
-//: ### [目的/もくてき]
-//: - old payload を raw load し、actual `Drop::drop` proof を作ってから new `item` を store します。
-//: - `collection_slot_replace_drop_old` marker は old drop proof と new store proof の後に[発行/はっこう]し、stdlib 関数名の allowlist ではなく汎用 Resource IR proof boundary で replacement を[証明/しょうめい]します。
-fn vec_replace_drop_old_initialized_slot <.T: Drop> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\item:
+//: ## replace_initialized
+//: `Drop` 型の初期化済み要素を読み出し、`Drop::drop` を 1 回呼び出してから `item` を格納する。
+//: `collection_slot_replace_drop_old` により、Resource IR は元の要素の破棄と新しい要素の格納を確認する。
+fn replace_initialized <.T: Drop> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\item:
     let data %MemPtr .T region_ptr storage
-    let slot %MemPtr .T mem_ptr_add<.T> data byte_off
+    let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
-    let old %.T load<.T> raw
+    let old %.T load raw
     Drop::drop &old
-    store<.T> raw item
+    store raw item
     #intrinsic "collection_slot_replace_drop_old" <.T, .T> (storage, byte_off)
 
 //: ## replace
@@ -99,7 +93,7 @@ pub fn replace <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn .T unit \v\
                                     unit
                                 VecStorage::Owned region:
                                     let byte_off %i32 mul idx size_of %.T
-                                    vec_replace_copy_initialized_slot<.T> region byte_off item
+                                    replace_initialized region byte_off item
 
 //: ## replace_drop_old
 //: Drop payload の[要素/ようそ]を[置換/ちかん]し、旧[要素/ようそ]を drop する
@@ -141,25 +135,25 @@ pub fn replace_drop_old <.T: Drop> %impure fn Vec .T impure fn i32 impure fn .T 
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
         VecStorageInvariant::Invalid _reason:
-            Result::Err VecReplaceError<.T> (VecReplaceRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
+            Result::Err VecReplaceError (VecReplaceRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
         VecStorageInvariant::Valid:
             if:
                 lt idx 0
                 then:
-                    Result::Err VecReplaceError<.T> (VecReplaceRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
+                    Result::Err VecReplaceError (VecReplaceRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
                 else:
                     if:
                         le v_len idx
                         then:
-                            Result::Err VecReplaceError<.T> (VecReplaceRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
+                            Result::Err VecReplaceError (VecReplaceRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
                         else:
                             match v_storage:
                                 VecStorage::Empty:
-                                    Result::Err VecReplaceError<.T> (VecReplaceRejected<.T> (Vec<.T> (OwnedBuffer<.T> v_len v_initialized_len v_cap VecStorage<.T>::Empty)) item) StdErrorKind::InvalidOperation
+                                    Result::Err VecReplaceError (VecReplaceRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) item) StdErrorKind::InvalidOperation
                                 VecStorage::Owned v_region:
                                     let byte_off %i32 mul idx size_of %.T
-                                    vec_replace_drop_old_initialized_slot<.T> &v_region byte_off item
-                                    Result::Ok Vec<.T> (OwnedBuffer<.T> v_len v_len v_cap (VecStorage<.T>::Owned v_region))
+                                    replace_initialized &v_region byte_off item
+                                    Result::Ok Vec (OwnedBuffer v_len v_len v_cap (VecStorage::Owned v_region))
 
 //: ## vec_replace_error_kind
 //: `replace_drop_old` [失敗/しっぱい]の error kind を owner を[動/うご]かさず[読/よ]む
@@ -189,5 +183,5 @@ pub fn vec_replace_rejected_with <.T,.R> %impure fn VecReplaceRejected .T impure
 //: ### [注意/ちゅうい]
 //: - この accessor は `item` owner を返さないため `.T: Copy` 専用です。non-Copy payload では `vec_replace_error_rejected`（`.T`）で両 owner を同時に[回収/かいしゅう]します。
 pub fn vec_replace_error_vec <.T: Copy> %fn VecReplaceError .T Vec .T \e:
-    let rejected %VecReplaceRejected .T vec_replace_error_rejected<.T> e
+    let rejected %VecReplaceRejected .T vec_replace_error_rejected e
     field::get rejected "vec"

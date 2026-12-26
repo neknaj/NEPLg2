@@ -420,7 +420,8 @@ Resource IR / typecheck / match check は次を必須にする。
 - `alloc/collections/vec/sort` が公開するのは `Vec` の整列関数と `is_sorted` である。`MemPtr` による要素の読み書きは、長さ、格納領域、作業領域の所有権を検査する各実装ファイルの非公開関数に限定する。
 - root `alloc/collections/vec` facade は unchecked raw element helper を再公開しないだけでなく、`alloc/collections/vec/raw` という直接 import 可能な bypass module 自体を残さない。Copy element の raw load/store は、`get`/`push`/`replace`/`pop`/`map`/`filter`/`prefix` など、len・storage variant・capacity を検査する public 操作と同じ source file 内に置き、検査条件と raw operation を分離しない。
 - `RegionToken<T>` の realloc は `core/mem/pointer/region.nepl` の `realloc_region_bytes_keep<T>` へ集約した。`Vec` / `ByteBuilder` は token の `ptr` / `size` を直接分解して `realloc_ptr` を呼ばず、成功時は新 owner、失敗時は旧 owner を `RegionReallocError<T>` 経由で受け取る。Resource IR owner checker は `region_ptr(&region)` から得た非所有 `MemPtr` の raw-address alias を集約値コピー越しに保持するため、`realloc_region_bytes_keep` の Ok / Err 両 payload が free obligation owner を返すことを compiler 側で証明する。
-- `Vec.push` の grow capacity は `vec_next_capacity<T>` で `.T` の element size と allocator payload 上限から証明してから決定する。unchecked `cap * 2` は push hot path から外し、上限超過は `CapacityExceeded` として `VecPushError` に元 `Vec` owner を戻す。
+- `Vec` の `push` は現在の長さから追記位置を求める。容量が不足する場合、`next_capacity` は割り当て可能な最大バイト数と要素の大きさから容量の上限を求め、乗算前にその半分と現在の容量を比較する。上限に達した場合は `CapacityExceeded` を返し、`VecPushError` 内の `VecPushRejected` が元の `Vec` と追加対象の要素を保持する。
+- `Vec` の初期化済み要素の破棄と置換には、`Copy` と `Drop` の型制約で区別する非公開のオーバーロードを用いる。`release_prefix` は初期化済みの全要素、`drop_initialized` は末尾の 1 要素、`replace_initialized` は置換対象の 1 要素を処理する。`Drop` 型では各要素に `Drop::drop` を 1 回呼び出す。
 - root `std/fs` / `std/stdio` facade は raw ABI submodule を再公開しない。WASI / LLVM syscall helper と raw scratch helper は `std/fs/raw` / `std/stdio/raw` を明示 import した implementation boundary だけに置き、通常の filesystem / standard I/O import は safe public surface に限定する。
 
 2026-05-16 追記:

@@ -53,9 +53,9 @@ fn vec_take_while_len <.T: Copy> %fn &Vec .T fn i32 fn fn .T bool i32 \v\len0\p:
 //:
 //: ### [目的/もくてき]
 //: - prefix / suffix copy を `get`（`.T: Copy`）と private raw write の組み合わせに[限定/げんてい]し、raw load の結果を owner-producing API へ直接[渡/わた]さないようにします。
-fn vec_copy_range_to_raw <.T: Copy> %fn &Vec .T fn MemPtr .T fn i32 fn i32 unit \src\out_data\src_from\count:
+fn vec_copy_range_to_raw <.T: Copy> %fn &Vec .T fn MemPtr .T fn i32 fn i32 unit \src\out_data\src_from\item_count:
     let mut i %i32 0
-    while lt i count:
+    while lt i item_count:
         do:
             match vec_get::get<.T> src add src_from i:
                 Option::Some item:

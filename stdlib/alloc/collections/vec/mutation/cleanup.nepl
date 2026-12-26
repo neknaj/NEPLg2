@@ -17,60 +17,43 @@
 #import "core/traits/copy" as *
 #import "core/traits/drop" as *
 
-//: ## vec_cleanup_copy_initialized_prefix
-//: Copy payload の initialized prefix を Resource IR 上で cleanup 済みにする
-//:
-//: ### [目的/もくてき]
-//: - `clear` / `free` が `OwnedBuffer.initialized_len` で[表/あらわ]す prefix 全体を[走査/そうさ]し、各 slot が cleanup 対象範囲に[含/ふく]まれることを compiler の range proof へ渡します。
-//: - `.T: Copy` では destructor 実行が不要なので、raw load による slot witness と `collection_slot_drop_traversal` marker を同じ private helper に[閉/と]じます。
-//:
-//: ### [注意/ちゅうい]
-//: - この helper は public にしません。lifecycle marker authority は collection implementation file 内だけで[扱/あつか]います。
-//: - non-Copy payload では Drop 実行の証明が必要なので、この helper は `.T: Copy` に[限定/げんてい]します。
-fn vec_cleanup_copy_initialized_prefix <.T: Copy> %impure fn &RegionToken .T impure fn i32 unit \storage\initialized_len:
+//: ## release_prefix
+//: `Copy` 型の初期化済み要素を先頭から順に読み、各位置の初期化状態を解除する。
+//: `clear` と `free` が渡す要素数は `OwnedBuffer.initialized_len` である。
+//: Resource IR は `collection_slot_drop_traversal` で全要素の走査を確認する。
+//: 要素数を `n` とすると、計算量は O(n) である。
+fn release_prefix <.T: Copy> %impure fn &RegionToken .T impure fn i32 unit \storage\initialized_len:
     let data %MemPtr .T region_ptr storage
     let mut i %i32 0
     while lt i initialized_len:
         do:
             let byte_off %i32 mul i size_of %.T
-            let slot %MemPtr .T mem_ptr_add<.T> data byte_off
+            let slot %MemPtr .T mem_ptr_add data byte_off
             let raw %i32 mem_ptr_addr slot
-            let _value %.T load<.T> raw
+            let _value %.T load raw
             set i add i 1
     #intrinsic "collection_slot_drop_traversal" <.T> (storage, initialized_len)
 
-//: ## vec_cleanup_drop_initialized_prefix
-//: Drop payload の initialized prefix を実際の `Drop::drop` 呼び出しで cleanup する
-//:
-//: ### [目的/もくてき]
-//: - `.T: Drop` の `Vec` が保持する initialized prefix 全体を[走査/そうさ]し、各 slot の loaded value に対する actual Drop proof を Resource IR に[渡/わた]します。
-//: - source 上の `load -> Drop::drop -> collection_slot_drop_traversal` を同じ private helper に[閉/と]じ、stdlib module 名の allowlist ではなく compiler の generic full-range certificate で storage release の前提を[証明/しょうめい]します。
-//:
-//: ### [注意/ちゅうい]
-//: - この helper は destructor を[呼/よ]ぶため impure です。
-//: - `i = 0` から `initialized_len` 未満まで 1 ずつ進む単純な全範囲走査にし、Resource IR の range certificate が source の loop 形状を[検査/けんさ]できるようにします。
-fn vec_cleanup_drop_initialized_prefix <.T: Drop> %impure fn &RegionToken .T impure fn i32 unit \storage\initialized_len:
+//: ## release_prefix
+//: `Drop` 型の初期化済み要素を先頭から順に読み、各要素に対して `Drop::drop` を 1 回呼び出す。
+//: 走査範囲は `0` 以上 `initialized_len` 未満である。Resource IR は `collection_slot_drop_traversal` で全要素の破棄を確認する。
+//: 計算量は要素数に比例し、各要素の破棄に要する時間が加わる。
+fn release_prefix <.T: Drop> %impure fn &RegionToken .T impure fn i32 unit \storage\initialized_len:
     let data %MemPtr .T region_ptr storage
     let mut i %i32 0
     while lt i initialized_len:
         do:
             let byte_off %i32 mul i size_of %.T
-            let slot %MemPtr .T mem_ptr_add<.T> data byte_off
+            let slot %MemPtr .T mem_ptr_add data byte_off
             let raw %i32 mem_ptr_addr slot
-            let loaded %.T load<.T> raw
+            let loaded %.T load raw
             Drop::drop &loaded
             set i add i 1
     #intrinsic "collection_slot_drop_traversal" <.T> (storage, initialized_len)
 
 //: ## vec_cleanup_release_storage
-//: `RegionToken` storage の raw release と Resource IR storage dealloc proof を同じ private 境界で発行する
-//:
-//: ### [目的/もくてき]
-//: - token の raw owner identity と size field を[取/と]り[出/だ]し、allocator の raw dealloc を実行した直後に `collection_slot_storage_dealloc` marker を発行します。
-//: - storage release proof を direct-import 可能な `vec/storage` 側ではなく、public cleanup API の implementation file に[閉/と]じます。
-//:
-//: ### [注意/ちゅうい]
-//: - caller は事前に initialized prefix cleanup を完了してからこの helper を[呼/よ]びます。
+//: 初期化済み要素をすべて破棄した後、`RegionToken` が所有する領域を解放する。
+//: `allocator::dealloc_raw` に開始アドレスとバイト数を渡し、Resource IR に領域の解放を記録する。
 fn vec_cleanup_release_storage <.T> %impure fn RegionToken .T unit \region:
     let raw %i32 field::get region "raw"
     let total_size %i32 field::get region "size"
@@ -119,10 +102,10 @@ pub fn clear <.T: Copy> %impure fn Vec .T Vec .T \v:
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_storage:
         VecStorage::Empty:
-            Vec<.T> (OwnedBuffer<.T> 0 0 v_cap VecStorage<.T>::Empty)
+            Vec (OwnedBuffer 0 0 v_cap VecStorage::Empty)
         VecStorage::Owned region:
-            vec_cleanup_copy_initialized_prefix<.T> &region v_initialized_len
-            Vec<.T> (OwnedBuffer<.T> 0 0 v_cap (VecStorage<.T>::Owned region))
+            release_prefix &region v_initialized_len
+            Vec (OwnedBuffer 0 0 v_cap (VecStorage::Owned region))
 
 //: ## clear
 //: Drop payload の[要素/ようそ]をすべて[削除/さくじょ]する
@@ -131,7 +114,7 @@ pub fn clear <.T: Copy> %impure fn Vec .T Vec .T \v:
 //: - `.T: Drop` の initialized prefix にある各 payload へ `Drop::drop` を[実行/じっこう]し、`len` / `initialized_len` を 0 にした `Vec` owner を[返/かえ]します。
 //:
 //: ### [実装/じっそう]
-//: - `Owned` storage では private helper `vec_cleanup_drop_initialized_prefix` を[呼/よ]びます。
+//: - `Owned` storage では private helper `release_prefix` を[呼/よ]びます。
 //: - helper 内の loop と `Drop::drop` 呼び出しが Resource IR の full-range cleanup proof になり、compiler は storage release 前の live slot 残りを generic に[検査/けんさ]します。
 //:
 //: ### [注意/ちゅうい]
@@ -145,10 +128,10 @@ pub fn clear <.T: Drop> %impure fn Vec .T Vec .T \v:
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_storage:
         VecStorage::Empty:
-            Vec<.T> (OwnedBuffer<.T> 0 0 v_cap VecStorage<.T>::Empty)
+            Vec (OwnedBuffer 0 0 v_cap VecStorage::Empty)
         VecStorage::Owned region:
-            vec_cleanup_drop_initialized_prefix<.T> &region v_initialized_len
-            Vec<.T> (OwnedBuffer<.T> 0 0 v_cap (VecStorage<.T>::Owned region))
+            release_prefix &region v_initialized_len
+            Vec (OwnedBuffer 0 0 v_cap (VecStorage::Owned region))
 
 //: ## free
 //: [内部/ないぶ]メモリを[解放/かいほう]する
@@ -202,8 +185,8 @@ pub fn free <.T: Copy> %impure fn Vec .T unit \v:
         VecStorage::Empty:
             unit
         VecStorage::Owned region:
-            vec_cleanup_copy_initialized_prefix<.T> &region v_initialized_len
-            vec_cleanup_release_storage<.T> region
+            release_prefix &region v_initialized_len
+            vec_cleanup_release_storage region
 
 //: ## free
 //: Drop payload の[内部/ないぶ]メモリを[解放/かいほう]する
@@ -212,7 +195,7 @@ pub fn free <.T: Copy> %impure fn Vec .T unit \v:
 //: - `.T: Drop` の initialized prefix を actual Drop proof で[閉/と]じてから、`VecStorage::Owned` の storage owner を[解放/かいほう]します。
 //:
 //: ### [実装/じっそう]
-//: - `VecStorage::Owned(region)` では `vec_cleanup_drop_initialized_prefix` の full-range cleanup proof と `vec_cleanup_release_storage` の raw dealloc proof を[連続/れんぞく]させます。
+//: - `VecStorage::Owned(region)` では `release_prefix` の full-range cleanup proof と `vec_cleanup_release_storage` の raw dealloc proof を[連続/れんぞく]させます。
 //: - `VecStorage::Empty` は owner token も initialized slot も[持/も]たないため何もしません。
 //:
 //: ### [注意/ちゅうい]
@@ -227,5 +210,5 @@ pub fn free <.T: Drop> %impure fn Vec .T unit \v:
         VecStorage::Empty:
             unit
         VecStorage::Owned region:
-            vec_cleanup_drop_initialized_prefix<.T> &region v_initialized_len
-            vec_cleanup_release_storage<.T> region
+            release_prefix &region v_initialized_len
+            vec_cleanup_release_storage region

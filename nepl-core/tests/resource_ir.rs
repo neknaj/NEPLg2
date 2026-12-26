@@ -16270,7 +16270,8 @@ fn main <()*>i32> ():
             ResourceCheckDiagnostic::CollectionSlotRefuted { function, .. } => {
                 function.starts_with("main__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -16297,7 +16298,8 @@ fn main <()*>i32> ():
     );
     assert!(
         resource.functions.iter().any(|function| {
-            function.origin_name == "vec_cleanup_copy_initialized_prefix"
+            function.origin_name == "release_prefix"
+                && !resource_function_ops_any(function, |op| matches!(op, ResourceOp::Drop { .. }))
                 && function.blocks.iter().flat_map(|block| block.ops.iter()).any(|op| {
                     matches!(op, ResourceOp::CollectionSlotDropTraversal { .. })
                 })
@@ -16355,7 +16357,8 @@ fn main <()*>i32> ():
                     || function.starts_with("realloc_region_bytes_keep__")
                     || function.starts_with("realloc_region_bytes_keep_relocating__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -16421,7 +16424,8 @@ fn main <()*>i32> ():
                 function.starts_with("main__")
                     || function.starts_with("clear__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -16482,7 +16486,8 @@ fn main <()*>i32> ():
             ResourceCheckDiagnostic::CollectionSlotRefuted { function, .. } => {
                 function.starts_with("main__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -16495,7 +16500,7 @@ fn main <()*>i32> ():
     );
     assert!(
         resource.functions.iter().any(|function| {
-            function.origin_name == "vec_cleanup_drop_initialized_prefix"
+            function.origin_name == "release_prefix"
                 && resource_function_ops_any(function, |op| matches!(op, ResourceOp::Drop { .. }))
                 && resource_function_ops_any(function, |op| {
                     matches!(op, ResourceOp::CollectionSlotDropTraversal { .. })
@@ -16567,7 +16572,8 @@ fn main %impure fn void i32 \void:
                 function.starts_with("main__")
                     || function.starts_with("storage_invariant__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
         })
         .collect::<Vec<_>>();
@@ -16638,7 +16644,8 @@ fn main <()*>i32> ():
                     || function.starts_with("vec_push_storage_checked__")
                     || function.starts_with("vec_push_slot_store_initialized__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -16683,7 +16690,7 @@ fn main <()*>i32> ():
     );
     assert!(
         resource.functions.iter().any(|function| {
-            function.origin_name == "vec_cleanup_drop_initialized_prefix"
+            function.origin_name == "release_prefix"
                 && resource_function_ops_any(function, |op| matches!(op, ResourceOp::Drop { .. }))
                 && resource_function_ops_any(function, |op| {
                     matches!(op, ResourceOp::CollectionSlotDropTraversal { .. })
@@ -16750,7 +16757,8 @@ fn main <()*>i32> ():
                 || function.starts_with("vec_push_storage_checked__")
                 || function.starts_with("vec_push_slot_store_initialized__")
                 || function.starts_with("free__")
-                || function.starts_with("vec_cleanup_")
+                || function.starts_with("release_prefix__")
+                || function.starts_with("vec_cleanup_release_storage__")
         })
         .collect::<Vec<_>>();
 
@@ -16804,7 +16812,8 @@ fn main <()*>i32> ():
                     || function.starts_with("realloc_region_bytes_keep__")
                     || function.starts_with("realloc_region_bytes_keep_relocating__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -16881,10 +16890,11 @@ fn main <()*>i32> ():
                     || function.starts_with("vec_push_storage_checked__")
                     || function.starts_with("vec_push_slot_store_initialized__")
                     || function.starts_with("drop_last__")
-                    || function.starts_with("vec_drop_last_storage_checked_copy__")
-                    || function.starts_with("vec_drop_last_copy_initialized_slot__")
+                    || function.starts_with("drop_last_checked__")
+                    || function.starts_with("drop_initialized__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -16897,7 +16907,8 @@ fn main <()*>i32> ():
     );
     assert!(
         resource.functions.iter().any(|function| {
-            function.origin_name == "vec_drop_last_copy_initialized_slot"
+            function.origin_name == "drop_initialized"
+                && !resource_function_ops_any(function, |op| matches!(op, ResourceOp::Drop { .. }))
                 && resource_function_ops_any(function, |op| {
                     matches!(
                         op,
@@ -16971,7 +16982,8 @@ fn main <()*>i32> ():
                     || function.starts_with("vec_pop_item__")
                     || function.starts_with("vec_pop_vec__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -17071,7 +17083,8 @@ fn main <()*>i32> ():
                     || function.starts_with("vec_pop_move_out_initialized_slot__")
                     || function.starts_with("vec_pop_with__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -17187,10 +17200,11 @@ fn main <()*>i32> ():
                     || function.starts_with("vec_push_storage_checked__")
                     || function.starts_with("vec_push_slot_store_initialized__")
                     || function.starts_with("drop_last__")
-                    || function.starts_with("vec_drop_last_storage_checked_drop__")
-                    || function.starts_with("vec_drop_last_drop_initialized_slot__")
+                    || function.starts_with("drop_last_checked__")
+                    || function.starts_with("drop_initialized__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -17203,7 +17217,7 @@ fn main <()*>i32> ():
     );
     assert!(
         resource.functions.iter().any(|function| {
-            function.origin_name == "vec_drop_last_drop_initialized_slot"
+            function.origin_name == "drop_initialized"
                 && resource_function_ops_any(function, |op| matches!(op, ResourceOp::Drop { .. }))
                 && resource_function_ops_any(function, |op| {
                     matches!(
@@ -17273,9 +17287,10 @@ fn main <()*>i32> ():
                     || function.starts_with("vec_push_storage_checked__")
                     || function.starts_with("vec_push_slot_store_initialized__")
                     || function.starts_with("replace__")
-                    || function.starts_with("vec_replace_copy_initialized_slot__")
+                    || function.starts_with("replace_initialized__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -17288,7 +17303,8 @@ fn main <()*>i32> ():
     );
     assert!(
         resource.functions.iter().any(|function| {
-            function.origin_name == "vec_replace_copy_initialized_slot"
+            function.origin_name == "replace_initialized"
+                && !resource_function_ops_any(function, |op| matches!(op, ResourceOp::Drop { .. }))
                 && resource_function_ops_any(function, |op| {
                     matches!(
                         op,
@@ -17357,9 +17373,10 @@ fn main <()*>i32> ():
                     || function.starts_with("vec_push_storage_checked__")
                     || function.starts_with("vec_push_slot_store_initialized__")
                     || function.starts_with("replace_drop_old__")
-                    || function.starts_with("vec_replace_drop_old_initialized_slot__")
+                    || function.starts_with("replace_initialized__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -17372,7 +17389,7 @@ fn main <()*>i32> ():
     );
     assert!(
         resource.functions.iter().any(|function| {
-            function.origin_name == "vec_replace_drop_old_initialized_slot"
+            function.origin_name == "replace_initialized"
                 && resource_function_ops_any(function, |op| matches!(op, ResourceOp::Drop { .. }))
                 && resource_function_ops_any(function, |op| {
                     matches!(
@@ -17463,7 +17480,8 @@ fn main <()*>i32> ():
                     || function.starts_with("replace_drop_old__")
                     || function.starts_with("vec_replace_error_rejected__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -17746,7 +17764,8 @@ fn main <()*>i32> ():
                 function.starts_with("main__")
                     || function.starts_with("clear__")
                     || function.starts_with("free__")
-                    || function.starts_with("vec_cleanup_")
+                    || function.starts_with("release_prefix__")
+                    || function.starts_with("vec_cleanup_release_storage__")
             }
             _ => false,
         })
@@ -17760,7 +17779,13 @@ fn main <()*>i32> ():
     let drop_cleanup_calls = resource
         .functions
         .iter()
-        .filter(|function| function.origin_name == "vec_cleanup_drop_initialized_prefix")
+        .filter(|function| {
+            function.origin_name == "release_prefix"
+                && resource_function_ops_any(function, |op| matches!(op, ResourceOp::Drop { .. }))
+                && resource_function_ops_any(function, |op| {
+                    matches!(op, ResourceOp::CollectionSlotDropTraversal { .. })
+                })
+        })
         .count();
     assert!(
         drop_cleanup_calls >= 1,
