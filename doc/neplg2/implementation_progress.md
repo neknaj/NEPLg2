@@ -80,7 +80,7 @@
 | B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 [フィールドの更新](../../tests/compiler/field_update.n.md)では型と選択位置を、[参照の保存](../../tests/compiler/field_escape.n.md)では借用元と保存先を示す。 [外部関数の effect](../../nepl-core/tests/effects.rs)が宣言と矛盾する場合は型の範囲を示し、`%impure fn` の指定を提案する。 [オーバーロードの診断](compiler_diagnostics_redesign_plan.md#オーバーロードの引数と修正箇所)は不一致の引数を指し、根拠となる定義と修正案を示す。CLI と Chrome で確認した。 [型引数と trait 制約](compiler_diagnostics_redesign_plan.md#型引数と-trait-制約)の不一致を区別した。Chrome で 4 種類の診断の該当範囲、定義位置、訂正方法を照合した。 [先頭の分岐が値を返さない場合](../../tests/compiler/overload_match_results.n.md)にも、結果型が異なる 2 式の位置と型を示す。 |
 | B09 | 未判定 | 戻り値から決まらない型だけを指定する方法を定める。 | [plan.md](../../plan.md) の式内推論ではサイズを返すだけの呼び出しの対象型を復元できない。通常の後置型引数の撤去条件を決める。 |
 | B10 | 検証済み | 型引数で配置が変わる構造体でも、`.` と `field::get` が同じ値を読み出す。 | [型検査と単相化の分担](field_access.md#型引数によって変わる配置)を統一した。[共通テスト](../../tests/compiler/dotted_fields.n.md)では入れ子のフィールドと所有者の移動を Wasm と LLVM で照合し、存在しないフィールドと領域の内部表現への直接アクセスを拒否した。 |
-| B11 | 検証済み | `@merge` で結合したファイル間の名前と型引数の個数を、読み込み順によらず解決する。 | [結合範囲の規則](name_resolution.md#merge-によるファイルの結合)に従い、親と兄弟の宣言を孫から参照する例と、外部から非公開名を参照する例を検査した。[ローダー](../../nepl-core/src/loader.rs)は結合した型の引数の個数が変わると、解析結果と依存先の公開宣言の情報を再計算する。 |
+| B11 | 検証済み | `@merge` で結合したファイル間の名前と型引数の個数を、読み込み順によらず解決する。 | [結合範囲の規則](name_resolution.md#merge-によるファイルの結合)に従い、親と兄弟の宣言を孫から参照する例と、外部から非公開名を参照する例を検査した。[ローダー](../../nepl-core/src/loader.rs)は結合した型の引数の個数が変わると、解析結果と依存先の公開宣言の情報を再計算する。 [公開名の検査](../../nepl-core/tests/resolve/export_overloads.rs)では改名、選択的なインポート、複数の再公開経路を通して同一の定義を一度だけ参照する。 |
 
 ### C　標準ライブラリと利用例
 

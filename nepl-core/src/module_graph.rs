@@ -16,6 +16,7 @@ use crate::diagnostic::Severity;
 use crate::error::CoreError;
 use crate::lexer;
 use crate::parser;
+use crate::resolve::{collect_defs, DefId, DefTable};
 use crate::span::FileId;
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -70,22 +71,21 @@ pub struct DepDecl {
     pub test_dependency: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExportKind {
-    Function,
-    Struct,
-    Enum,
-}
+pub use crate::resolve::DefKind as ExportKind;
 
 #[derive(Debug, Clone)]
 pub struct ExportEntry {
     pub kind: ExportKind,
     pub source: ModuleId,
+    pub original_name: String,
+    pub definition: DefId,
 }
+
+pub type ModuleExports = BTreeMap<String, Vec<ExportEntry>>;
 
 #[derive(Debug, Clone)]
 pub struct ExportTable {
-    pub map: BTreeMap<ModuleId, BTreeMap<String, ExportEntry>>,
+    pub map: BTreeMap<ModuleId, ModuleExports>,
 }
 
 #[derive(Debug)]
@@ -146,109 +146,86 @@ impl ModuleGraphBuilder {
         Ok(ModuleGraph { nodes, topo })
     }
 
-    /// Exports を構築する（Phase3）。pub 定義 + pub import の再エクスポートを集計。
+    /// Build public declarations in dependency order. Selective re-exports
+    /// may rename a whole overload set while retaining its original DefIds.
     pub fn build_exports(graph: &ModuleGraph) -> Result<ExportTable, ModuleGraphError> {
-        let mut table: BTreeMap<ModuleId, BTreeMap<String, ExportEntry>> = BTreeMap::new();
-        // topo は子→親の順に積まれているので、その順で処理すれば依存先の export が先に揃う。
-        for id in &graph.topo {
+        let defs = collect_defs(graph);
+        let mut table = BTreeMap::<ModuleId, ModuleExports>::new();
+        for &id in &graph.topo {
             let node = &graph.nodes[id.0 as usize];
-            let mut exports = BTreeMap::new();
-
-            // ローカル pub 定義
-            for stmt in &node.module.root.items {
-                match stmt {
-                    crate::ast::Stmt::FnDef(f) if f.vis == crate::ast::Visibility::Pub => {
-                        Self::insert_export(
-                            &mut exports,
-                            &f.name.name,
-                            ExportKind::Function,
-                            node.id,
-                        )?;
+            let mut exports = ModuleExports::new();
+            if let Some(local) = defs.defs.get(&id) {
+                for (name, group) in local {
+                    for def in group {
+                        let entry = ExportEntry {
+                            kind: def.kind,
+                            source: id,
+                            original_name: name.clone(),
+                            definition: def.id,
+                        };
+                        Self::insert_export(&defs, &mut exports, name, entry)?;
                     }
-                    crate::ast::Stmt::FnAlias(a) if a.vis == crate::ast::Visibility::Pub => {
-                        Self::insert_export(
-                            &mut exports,
-                            &a.name.name,
-                            ExportKind::Function,
-                            node.id,
-                        )?;
-                    }
-                    crate::ast::Stmt::StructDef(s) if s.vis == crate::ast::Visibility::Pub => {
-                        Self::insert_export(
-                            &mut exports,
-                            &s.name.name,
-                            ExportKind::Struct,
-                            node.id,
-                        )?;
-                    }
-                    crate::ast::Stmt::EnumDef(e) if e.vis == crate::ast::Visibility::Pub => {
-                        Self::insert_export(&mut exports, &e.name.name, ExportKind::Enum, node.id)?;
-                    }
-                    _ => {}
                 }
             }
 
-            // pub import の再エクスポート
             for dep in &node.deps {
-                let dep_id = dep.id;
-                let vis = dep.vis;
-                if vis != crate::ast::Visibility::Pub {
+                if dep.vis != Visibility::Pub {
                     continue;
                 }
-                if let Some(child_exports) = table.get(&dep_id) {
-                    match &dep.clause {
-                        ImportClause::Selective(items) => {
-                            let mut export_all = false;
-                            for item in items {
-                                if item.glob {
-                                    export_all = true;
-                                    continue;
-                                }
-                                if let Some(entry) = child_exports.get(&item.name) {
-                                    let out_name = item.alias.as_ref().unwrap_or(&item.name);
-                                    Self::insert_export(
-                                        &mut exports,
-                                        out_name,
-                                        entry.kind,
-                                        entry.source,
-                                    )?;
-                                }
-                            }
-                            if export_all {
-                                for (name, entry) in child_exports {
-                                    Self::insert_export(
-                                        &mut exports,
-                                        name,
-                                        entry.kind,
-                                        entry.source,
-                                    )?;
-                                }
-                            }
-                        }
-                        _ => {
-                            for (name, entry) in child_exports {
-                                Self::insert_export(&mut exports, name, entry.kind, entry.source)?;
-                            }
+                let child = table
+                    .get(&dep.id)
+                    .ok_or_else(|| ModuleGraphError::MissingDependency(dep.spec.module.clone()))?;
+                let mut reexport = |visible: &str, entries: &[ExportEntry]| {
+                    for entry in entries {
+                        Self::insert_export(&defs, &mut exports, visible, entry.clone())?;
+                    }
+                    Ok::<_, ModuleGraphError>(())
+                };
+                if let ImportClause::Selective(items) = &dep.clause {
+                    for item in items.iter().filter(|item| !item.glob) {
+                        if let Some(entries) = child.get(&item.name) {
+                            let visible = item.alias.as_deref().unwrap_or(&item.name);
+                            reexport(visible, entries)?;
                         }
                     }
+                    if !items.iter().any(|item| item.glob) {
+                        continue;
+                    }
+                }
+                for (name, entries) in child {
+                    reexport(name, entries)?;
                 }
             }
 
-            table.insert(node.id, exports);
+            table.insert(id, exports);
         }
         Ok(ExportTable { map: table })
     }
 
     fn insert_export(
-        map: &mut BTreeMap<String, ExportEntry>,
+        defs: &DefTable,
+        map: &mut ModuleExports,
         name: &str,
-        kind: ExportKind,
-        source: ModuleId,
+        entry: ExportEntry,
     ) -> Result<(), ModuleGraphError> {
-        if map.contains_key(name) {
-            return Err(ModuleGraphError::DuplicateExport(name.to_string()));
+        let Some(incoming) = defs.origin(&entry) else {
+            return Err(ModuleGraphError::MissingDependency(entry.original_name));
+        };
+        let group = map.entry(name.to_string()).or_default();
+        for previous in group.iter() {
+            if previous.source == entry.source && previous.definition == entry.definition {
+                return Ok(());
+            }
+            let Some(existing) = defs.origin(previous) else {
+                return Err(ModuleGraphError::MissingDependency(
+                    previous.original_name.clone(),
+                ));
+            };
+            if existing.conflicts_with(incoming) {
+                return Err(ModuleGraphError::DuplicateExport(name.to_string()));
+            }
         }
-        map.insert(name.to_string(), ExportEntry { kind, source });
+        group.push(entry);
         Ok(())
     }
 
@@ -270,9 +247,11 @@ impl ModuleGraphBuilder {
             return Err(ModuleGraphError::Cycle(cycle));
         }
 
+        // An ancestor is already parsed but enters the cache only after its
+        // dependencies. Its FileId must remain reserved throughout the visit.
+        let file_id = FileId((cache.len() + stack.len()) as u32);
         stack.push(path.clone());
         let src = read_file_to_string(path)?;
-        let file_id = FileId(cache.len() as u32);
         let lex = lexer::lex(file_id, &src);
         if lex
             .diagnostics

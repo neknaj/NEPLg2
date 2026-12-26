@@ -15,6 +15,8 @@ use std::fs;
 use std::path::PathBuf;
 use tempfile::tempdir;
 
+#[path = "resolve/export_overloads.rs"]
+mod export_overloads;
 #[path = "resolve/import_boundaries.rs"]
 mod import_boundaries;
 #[path = "resolve/shadow.rs"]
@@ -462,7 +464,9 @@ fn resolve_import_alias_open_selective() {
     let rm = resolved.modules.get(&root_id).unwrap();
     assert_eq!(rm.imports.alias_map.get("util"), Some(&lib_id));
     assert!(rm.imports.open_modules.contains(&lib2_id));
-    let bar = rm.imports.selective.get("bar").unwrap();
+    let [bar] = rm.imports.selective["bar"].as_slice() else {
+        panic!("expected one selected definition")
+    };
     assert_eq!(bar.module, lib3_id);
 }
 
@@ -492,8 +496,8 @@ fn build_visible_map_reports_ambiguous_open() {
     let b_path = canonicalize_path(&b);
     let a_id = g.nodes.iter().find(|n| n.path == a_path).unwrap().id;
     let b_id = g.nodes.iter().find(|n| n.path == b_path).unwrap().id;
-    let a_foo = defs.defs.get(&a_id).unwrap().get("foo").unwrap().id;
-    let b_foo = defs.defs.get(&b_id).unwrap().get("foo").unwrap().id;
+    let a_foo = defs.defs.get(&a_id).unwrap().get("foo").unwrap()[0].id;
+    let b_foo = defs.defs.get(&b_id).unwrap().get("foo").unwrap()[0].id;
     assert_ne!(a_foo, b_foo);
 
     assert!(
@@ -708,9 +712,15 @@ fn build_visible_map_prefers_local_over_imports() {
     let lib_id = g.nodes.iter().find(|n| n.path == lib_path).unwrap().id;
     let lib2_id = g.nodes.iter().find(|n| n.path == lib2_path).unwrap().id;
     let vm = visible.get(&root_id).unwrap();
-    let local = vm.get("foo").unwrap();
-    let sel = vm.get("foo_sel").unwrap();
-    let bar = vm.get("bar").unwrap();
+    let [local] = vm["foo"].as_slice() else {
+        panic!("expected one visible definition")
+    };
+    let [sel] = vm["foo_sel"].as_slice() else {
+        panic!("expected one visible definition")
+    };
+    let [bar] = vm["bar"].as_slice() else {
+        panic!("expected one visible definition")
+    };
     assert_eq!(local.module, root_id);
     assert_eq!(sel.module, lib_id);
     assert_eq!(bar.module, lib2_id);
@@ -743,6 +753,8 @@ fn build_visible_map_prefers_selective_over_open() {
     let root_id = g.nodes.iter().find(|n| n.path == root_path).unwrap().id;
     let lib_id = g.nodes.iter().find(|n| n.path == lib_path).unwrap().id;
     let vm = visible.get(&root_id).unwrap();
-    let foo = vm.get("foo").unwrap();
+    let [foo] = vm["foo"].as_slice() else {
+        panic!("expected one visible definition")
+    };
     assert_eq!(foo.module, lib_id);
 }
