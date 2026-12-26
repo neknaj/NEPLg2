@@ -473,6 +473,12 @@ async function runAllThreadPool(cases, jobs, distHint, options = {}) {
                     worker: slot + 1,
                 };
                 if (acceptResult(idx, result)) return;
+                if (r.compiler_trapped) {
+                    retiringWorkers.add(w);
+                    try { w.terminate(); } catch {}
+                    schedule(spawnWorker(slot));
+                    return;
+                }
                 schedule(w);
             });
 

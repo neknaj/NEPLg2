@@ -79,6 +79,18 @@ function findCompilerDistDir(candidateDirs) {
     return best;
 }
 
+// wasm-bindgen の ESM はインスタンスを保持する。トラップ後は同じモジュールを再利用しない。
+const compilerGenerations = new Map();
+const trappedCompilers = new WeakSet();
+
+function compilerIsInvalid(api) {
+    return trappedCompilers.has(api);
+}
+
+function invalidateCompiler(api) {
+    trappedCompilers.add(api);
+}
+
 async function loadCompilerFromDist(distDir) {
     const pair = pickCompilerPair(distDir);
     if (!pair) {
@@ -88,8 +100,13 @@ async function loadCompilerFromDist(distDir) {
     const wasmBytes = fs.readFileSync(pair.wasmPath);
     const modUrl = pathToFileURL(pair.jsPath).href;
 
-    // ESM を dynamic import
-    const nepl = await import(modUrl);
+    let generation = compilerGenerations.get(modUrl) || 0;
+    let nepl = await import(generation ? `${modUrl}?instance=${generation}` : modUrl);
+    if (trappedCompilers.has(nepl)) {
+        generation++;
+        compilerGenerations.set(modUrl, generation);
+        nepl = await import(`${modUrl}?instance=${generation}`);
+    }
 
     // wasm-bindgen init (object 形式)
     if (typeof nepl.initSync !== 'function') {
@@ -127,4 +144,6 @@ module.exports = {
     pickCompilerPair,
     loadCompilerFromCandidates,
     loadCompilerFromDist,
+    invalidateCompiler,
+    compilerIsInvalid,
 };

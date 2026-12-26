@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 const { parentPort, workerData } = require('node:worker_threads');
-const { createRunner, runSingle } = require('./run_test');
+const { createRunner, isCompilerTrap, runSingle } = require('./run_test');
 
 let loadedPromise = null;
 
@@ -36,6 +36,7 @@ parentPort.on('message', async (msg) => {
             result: {
                 ok: false,
                 status: 'error',
+                compiler_trapped: isCompilerTrap(e),
                 error: String(e?.stack || e?.message || e),
             },
         });

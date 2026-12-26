@@ -48,3 +48,9 @@ Wasmer の標準エラー出力にはプログラムの出力と実行環境の�
 `NEPL_LLVM_CLI_PROFILE` は NEPL コンパイラの Rust ビルドに適用する。既定値は `debug`、最適化したコンパイラを使用する場合は `release` を指定する。生成した LLVM IR に適用する最適化の設定は `NEPL_LLVM_OPT_LEVEL` である。各テストの制限時間は `NEPL_TEST_CASE_TIMEOUT_MS` で指定する。
 
 [遅延通知と重複通知の検査](../../nodesrc/test_tests_worker_results.cts)では、先行するテストが時間切れになった後の正常な結果と、後続のテストが時間切れになる場合を区別する。[コンパイラの並行使用の検査](../../nodesrc/test_llvm_cli.cts)では、一方の検査が失敗しても他方が同じ実行ファイルを使い続けられることを確認する。
+
+## コンパイラのトラップ
+
+`compile_fail` が検査するのは、コンパイラが入力を拒否したときの診断である。コンパイラ自身がトラップした場合は `status` を `error`、`compiler_trapped` を `true` として記録する。生成したプログラムが実行時にトラップする `should_panic` とは区別する。
+
+[実行器](../../nodesrc/run_test.js)はトラップの発生後にコンパイラの統計を取得しない。Wasm の停止時には Rust の借用が残る場合があり、同じインスタンスへの再入は最初のエラーと無関係な例外を発生させる。[並行検査](../../nodesrc/test_tests_worker_results.cts)では該当する Worker を終了し、別の Worker に残りの検査を割り当てる。[同一プロセスでの検査](../../nodesrc/test_run_test_compiler_trap.cts)では、次の入力を処理する前にコンパイラのインスタンスを再生成する。

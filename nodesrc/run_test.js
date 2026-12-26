@@ -15,7 +15,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { WASI } = require('node:wasi');
 const { candidateDistDirs } = require('./util_paths');
-const { loadCompilerFromCandidates } = require('./compiler_loader');
+const { loadCompilerFromCandidates, loadCompilerFromDist, invalidateCompiler, compilerIsInvalid } = require('./compiler_loader');
 const { wasmerRunMountArgs } = require('./wasmer_args');
 const {
     loadStdlibVfsFromFs,
@@ -558,6 +558,10 @@ function loadStdlibVfsForCompile(metrics = null) {
     }
 }
 
+function isCompilerTrap(error) {
+    return error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
+}
+
 function compilerSessionCacheStats(compilerApi) {
     if (!compilerApi || typeof compilerApi.loader_cache_stats_json !== 'function') {
         return null;
@@ -565,6 +569,7 @@ function compilerSessionCacheStats(compilerApi) {
     try {
         return JSON.parse(compilerApi.loader_cache_stats_json());
     } catch (err) {
+        if (isCompilerTrap(err)) throw err;
         return { parse_error: String(err && err.message ? err.message : err) };
     }
 }
@@ -648,12 +653,17 @@ function callCompilerForTiming(fn, metrics = null, compilerApi = null) {
     if (metrics && compilerApi) {
         metrics.compiler_session_cache_before = compilerSessionCacheStats(compilerApi);
     }
+    let trapped = false;
     try {
         return withConsoleSuppressed(fn);
+    } catch (error) {
+        trapped = isCompilerTrap(error);
+        throw error;
     } finally {
         if (metrics) {
             metrics.wasm_call_ms = (metrics.wasm_call_ms || 0) + (Date.now() - start);
-            if (compilerApi) {
+            // トラップ時は Rust の借用が解消されない。統計の取得でも再入しない。
+            if (compilerApi && !trapped) {
                 metrics.compiler_session_cache_after = compilerSessionCacheStats(compilerApi);
                 metrics.compiler_session_stats = compilerSessionStatsDelta(
                     metrics.compiler_session_cache_before,
@@ -813,7 +823,12 @@ function warmCompiler(api, meta) {
     };
     try {
         compileWithFsStdlib(api, source, {}, 'debug', meta, false, metrics);
-    } catch {}
+    } catch (error) {
+        if (isCompilerTrap(error)) {
+            invalidateCompiler(api);
+            throw error;
+        }
+    }
     return metrics;
 }
 
@@ -842,6 +857,7 @@ function prewarmCompilerSession(meta, source, stdlibVfsMode, metrics = null, vfs
     if (metrics) {
         metrics.compiler_session_prewarm_cache_before = compilerSessionCacheStats(session);
     }
+    let trapped = false;
     try {
         const count = session.prewarm_loader_cache_for_source('/virtual/entry.nepl', source);
         if (metrics) {
@@ -849,6 +865,8 @@ function prewarmCompilerSession(meta, source, stdlibVfsMode, metrics = null, vfs
         }
         return count;
     } catch (err) {
+        trapped = isCompilerTrap(err);
+        if (trapped) throw err;
         if (metrics) {
             metrics.compiler_session_prewarm_error = String(err && err.message ? err.message : err);
         }
@@ -857,7 +875,7 @@ function prewarmCompilerSession(meta, source, stdlibVfsMode, metrics = null, vfs
         if (metrics) {
             metrics.compiler_session_prewarm_ms =
                 (metrics.compiler_session_prewarm_ms || 0) + (Date.now() - start);
-            metrics.compiler_session_prewarm_cache_after = compilerSessionCacheStats(session);
+            if (!trapped) metrics.compiler_session_prewarm_cache_after = compilerSessionCacheStats(session);
         }
     }
 }
@@ -884,6 +902,10 @@ function withConsoleSuppressed(fn) {
 async function createRunner(distHint) {
     const candidates = candidateDistDirs(distHint || '');
     const loaded = await withConsoleSuppressed(() => loadCompilerFromCandidates(candidates));
+    return initializeRunner(loaded);
+}
+
+function initializeRunner(loaded) {
     loaded.meta.compilerSession = createCompilerSession(loaded.api);
     loaded.meta.bundledStdlibHash = bundledStdlibHashForCompiler(
         loaded.api,
@@ -970,6 +992,13 @@ async function runSingle(req, preloaded, onProgress = null) {
         const expectedRet = Object.prototype.hasOwnProperty.call(req, 'expected_ret') ? req.expected_ret : null;
         notifyPhaseProgress(onProgress, { id, phase: 'load', event: 'start', elapsed_ms: Date.now() - t0 });
         const loadStart = Date.now();
+        if (preloaded && compilerIsInvalid(preloaded.api)) {
+            const replacement = await loadCompilerFromDist(preloaded.meta.distDir);
+            if (replacement.meta.wasmFile !== preloaded.meta.wasmFile) {
+                throw new Error('compiler artifact changed while recovering from a trap');
+            }
+            Object.assign(preloaded, initializeRunner(replacement));
+        }
         const loaded = preloaded || await createRunner(req.distHint || '');
         timing.load_ms = Date.now() - loadStart;
         timing.warmup_ms = loaded.meta && Number.isFinite(loaded.meta.warmupMs)
@@ -1027,6 +1056,11 @@ async function runSingle(req, preloaded, onProgress = null) {
             );
         } catch (e) {
             compileError = formatError(e);
+            if (isCompilerTrap(e)) {
+                meta.compilerTrapped = true;
+                invalidateCompiler(api);
+                compileMetrics.compiler_session_stats = { available: false, reason: 'compiler_trap' };
+            }
         } finally {
             timing.compile_ms = Date.now() - compileStart;
             timing.stdlib_vfs_mode = compileMetrics.stdlib_vfs_mode;
@@ -1052,6 +1086,18 @@ async function runSingle(req, preloaded, onProgress = null) {
                 elapsed_ms: Date.now() - t0,
                 phase_ms: timing.compile_ms,
                 ok: compileError === null,
+            });
+        }
+
+        if (meta.compilerTrapped) {
+            return finish({
+                ok: false,
+                id,
+                status: 'error',
+                phase: 'compile',
+                compiler_trapped: true,
+                error: compileError,
+                compiler: { distDir: meta.distDir, js: meta.jsFile, wasm: meta.wasmFile },
             });
         }
 
@@ -1179,6 +1225,7 @@ if (require.main === module) {
 
 module.exports = {
     createRunner,
+    isCompilerTrap,
     compilerSessionStatsDelta,
     ensureWasiScratchDir,
     isWasmerExecutableMissing,

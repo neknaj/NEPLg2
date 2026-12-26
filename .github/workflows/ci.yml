@@ -55,7 +55,7 @@ jobs:
 
             - name: Test terminal input and GUI rendering in Chrome
               run: |
-                  node --test nodesrc/test_playground_terminal_io.cts web/test_playground.cts
+                  node --test nodesrc/test_playground_terminal_io.cts web/test_playground.cts web/test_implementation_progress.cts
                   node nodesrc/playground_shell_worker_test_runner.js
 
             - name: Upload playground site artifact
@@ -95,8 +95,11 @@ jobs:
               with:
                   node-version: "24"
 
-            - name: Check Pages report projection
-              run: node --test nodesrc/test_pages_test_reports.cts
+            - name: Check Pages reports and implementation progress links
+              run: node --test nodesrc/test_pages_test_reports.cts nodesrc/test_implementation_progress.cts
+
+            - name: Check compiler session and worker recovery
+              run: node --test nodesrc/test_run_test_compiler_trap.cts nodesrc/test_tests_worker_results.cts
 
             - name: Source policy regressions
               run: node nodesrc/run_source_policy_regressions.js --warn-only

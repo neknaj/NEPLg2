@@ -83,3 +83,27 @@ test("一方が失敗した場合も他方の最終結果を待つ", async () =>
     await assert.rejects(waitForRunners([pending, Promise.reject(new Error("build failed"))]), /build failed/);
     assert.equal(done, true);
 });
+
+test("コンパイラが停止した Worker は再利用しない", async () => {
+    let count = 0;
+    const assignments: number[] = [];
+    class TrappedWorker extends WorkerStub {
+        number = ++count;
+        postMessage({ index }: { index: number }) {
+            assignments.push(this.number);
+            setImmediate(() => {
+                if (index === 0) {
+                    this.emit("message", {
+                        kind: "result", index,
+                        result: { ok: false, status: "error", phase: "compile", compiler_trapped: true },
+                    });
+                    return;
+                }
+                this.report(index);
+            });
+        }
+    }
+    const results: Result[] = await runAllThreadPool(cases, 1, "", { WorkerClass: TrappedWorker });
+    assert.deepEqual(assignments, [1, 2, 2]);
+    assert.deepEqual(results.map(r => r.status), ["error", "pass", "pass"]);
+});
