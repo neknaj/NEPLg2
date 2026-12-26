@@ -24,7 +24,7 @@ use super::control_special::ControlSpecialFunction;
 use super::diagnostics::{effect_error, resolve_error, type_error};
 use super::env::{Binding, BindingKind};
 use super::model::EntryOrigin;
-use super::syntax_helpers::{parse_i32_literal, split_qualified_name};
+use super::syntax_helpers::{checked_integer, split_qualified_name};
 use super::trait_check::TraitSelfTypeInference;
 use super::traits::TraitId;
 use super::type_expectation::TypeExpectation;
@@ -723,17 +723,10 @@ impl<'a> BlockChecker<'a> {
                 PrefixItem::Literal(lit, span) => {
                     let (ty, hir) = match lit {
                         Literal::Int(text) => {
-                            let v = match parse_i32_literal(text) {
-                                Some(v) => v,
-                                None => {
-                                    self.diagnostics.push(type_error(
-                                        TypeDiagnosticCode::LiteralIntInvalid,
-                                        "invalid integer literal",
-                                        *span,
-                                    ));
-                                    0
-                                }
-                            };
+                            let v = checked_integer(text, *span).unwrap_or_else(|diagnostic| {
+                                self.diagnostics.push(diagnostic);
+                                0
+                            });
                             (self.ctx.i32(), HirExprKind::LiteralI32(v))
                         }
                         Literal::Float(text) => {
@@ -874,9 +867,9 @@ impl<'a> BlockChecker<'a> {
                                     .and_then(|binding| {
                                         let should_delay_overload_resolution = binding.kind.is_callable()
                                             && (*forced_value || function_target.is_some()
-                                                || (type_args.is_empty()
-                                                    && (expr.items.get(idx + 1).is_some()
-                                                        || pipe_pending.is_some())));
+                                                || !type_args.is_empty()
+                                                || expr.items.get(idx + 1).is_some()
+                                                || pipe_pending.is_some());
                                         if should_delay_overload_resolution {
                                             let candidates = self.lookup_all_unqualified_callables(id);
                                             if candidates.len() > 1 {
@@ -1025,10 +1018,7 @@ impl<'a> BlockChecker<'a> {
                                         && bindings
                                             .iter()
                                             .all(|b| matches!(b.kind, BindingKind::Func { .. }));
-                                    if overloaded_callable_only
-                                        && !*forced_value
-                                        && type_args.is_empty()
-                                    {
+                                    if overloaded_callable_only && !*forced_value {
                                         let remaining_items =
                                             expr.items.len().saturating_sub(idx + 1);
                                         let mut arities: Vec<usize> = bindings
@@ -1067,7 +1057,9 @@ impl<'a> BlockChecker<'a> {
                                                 kind: HirExprKind::Var(call_name.clone()),
                                                 span: id.span,
                                             },
-                                            type_args: Vec::new(),
+                                            type_args: type_args.iter().map(|arg| {
+                                                type_from_expr(self.ctx, self.labels, arg)
+                                            }).collect(),
                                             assign: None,
                                             origin: EntryOrigin::CallCandidates(
                                                 bindings.into_boxed_slice(),

@@ -253,3 +253,24 @@ fn cache_key_distinguishes_mlstr_content_after_double_slash() {
     );
     assert_eq!(key("1 // one"), key("1 // two"));
 }
+
+#[test]
+fn base_prefixed_integer_preserves_invalid_digits_and_the_next_argument() {
+    for token in [
+        "0b10", "0B01", "0o12", "0O77", "0XAf", "0x10", "0b102", "0o9", "0xG", "0b", "0x1_0",
+    ] {
+        let source = format!("\"前\" -{token} 23");
+        let lexed = lexer::lex(FileId(3), &source);
+        assert!(lexed.diagnostics.is_empty(), "{source}");
+        let int = &lexed.tokens[2];
+        assert_eq!(int.kind, lexer::TokenKind::IntLiteral(token.to_string()));
+        assert_eq!(
+            &source[int.span.start as usize..int.span.end as usize],
+            token
+        );
+        assert_eq!(
+            lexed.tokens[3].kind,
+            lexer::TokenKind::IntLiteral("23".into())
+        );
+    }
+}

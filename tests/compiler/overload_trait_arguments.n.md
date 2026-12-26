@@ -310,3 +310,81 @@ fn main %impure fn void i32 \void:
     let f @read<i32, bool>
     0
 ```
+
+## 外側の制約に適合する借用引数の関数を選ぶ
+
+neplg2:test
+ret: 2
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/traits/copy" as *
+
+struct Item:
+    rank %i32
+
+struct Bucket<.T>:
+    item %.T
+
+fn select <.T: Copy> %fn &Bucket .T fn fn .T bool i32 \_\_: 1
+fn select <.T> %fn &Bucket .T fn fn &.T bool i32 \_\_: 2
+
+fn valid %fn Item bool \_: false
+fn valid %fn &Item bool \_: true
+
+fn main %fn void i32 \void:
+    let bucket %Bucket Item Bucket (Item 0)
+    select &bucket @valid
+```
+
+## 宣言順を逆にしてパイプで引き渡す
+
+neplg2:test
+ret: 2
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/traits/copy" as *
+
+struct Item:
+    rank %i32
+
+struct Bucket<.T>:
+    item %.T
+
+fn select <.T> %fn &Bucket .T fn fn &.T bool i32 \_\_: 2
+fn select <.T: Copy> %fn &Bucket .T fn fn .T bool i32 \_\_: 1
+
+fn valid %fn Item bool \_: false
+fn valid %fn &Item bool \_: true
+
+fn main %fn void i32 \void:
+    let bucket %Bucket Item Bucket (Item 0)
+    &bucket |> select<Item> @valid
+```
+
+## 引数が Copy を満たして両方の候補に一致する場合は曖昧さを報告する
+
+neplg2:test[compile_fail]
+diag_code: type.overload.ambiguous
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/traits/copy" as *
+
+struct Bucket<.T>:
+    item %.T
+
+fn select <.T> %fn &Bucket .T fn fn &.T bool i32 \_\_: 2
+fn select <.T: Copy> %fn &Bucket .T fn fn .T bool i32 \_\_: 1
+
+fn valid %fn i32 bool \_: false
+fn valid %fn &i32 bool \_: true
+
+fn main %fn void i32 \void:
+    let bucket %Bucket i32 Bucket 0
+    select<i32> &bucket @valid
+```

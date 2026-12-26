@@ -343,3 +343,57 @@ fn a_shadowed_struct_value_keeps_its_own_field_projection() {
     );
     assert_eq!(run_main_i32(&src), 7);
 }
+
+#[test]
+fn bad_integer_digits_point_to_the_digit_in_expressions_and_patterns() {
+    for (literal, marker, base) in [
+        ("0b102", "2", "base-2"),
+        ("-0B2111", "2", "base-2"),
+        ("0o89", "8", "base-8"),
+        ("- 0Of", "f", "base-8"),
+        ("0XFa_G", "_", "base-16"),
+        ("0xG", "G", "base-16"),
+    ] {
+        for body in [
+            literal.to_string(),
+            format!("match 3:\n        {literal}:\n            1\n        _:\n            2"),
+        ] {
+            let src = program("// 日本語", &body);
+            let ds = errors(&src);
+            assert_eq!(ds.len(), 1, "{src}\n{ds:#?}");
+            let diag = &ds[0];
+            assert_eq!(
+                diag.code,
+                DiagnosticCode::Type(TypeDiagnosticCode::LiteralIntInvalid)
+            );
+            let span = diag.primary.span;
+            assert_eq!(
+                &src[span.start as usize..span.end as usize],
+                marker,
+                "{src}"
+            );
+            assert!(diag.message.contains(base));
+            assert!(diag.helps[0].contains("`0`"));
+        }
+    }
+}
+
+#[test]
+fn integer_range_and_empty_prefix_diagnostics_cover_the_literal() {
+    for (literal, detail) in [
+        ("-0o", "missing digits"),
+        ("0B", "missing digits"),
+        ("0x", "missing digits"),
+        ("0X80000000", "range"),
+        ("-0o20000000001", "range"),
+        ("2147483648", "range"),
+    ] {
+        let src = program("", literal);
+        let ds = errors(&src);
+        assert_eq!(ds.len(), 1, "{src}\n{ds:#?}");
+        let span = ds[0].primary.span;
+        assert_eq!(&src[span.start as usize..span.end as usize], literal);
+        assert!(ds[0].message.contains(detail), "{ds:#?}");
+        assert!(!ds[0].helps.is_empty());
+    }
+}

@@ -3241,18 +3241,8 @@ fn lower_i32_literal_expr(expr: &PrefixExpr) -> Option<i32> {
         return None;
     }
     match &expr.items[0] {
-        PrefixItem::Literal(Literal::Int(text), _) => parse_i32_literal(text),
+        PrefixItem::Literal(Literal::Int(text), _) => crate::integer_literal::parse_i32_literal(text).ok(),
         _ => None,
-    }
-}
-
-fn parse_i32_literal(text: &str) -> Option<i32> {
-    if let Some(hex) = text.strip_prefix("0x") {
-        i32::from_str_radix(hex, 16).ok()
-    } else if let Some(hex) = text.strip_prefix("-0x") {
-        i32::from_str_radix(hex, 16).ok().map(|v| -v)
-    } else {
-        text.parse::<i32>().ok()
     }
 }
 

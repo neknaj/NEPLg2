@@ -11,8 +11,18 @@ use alloc::vec::Vec;
 use crate::ast::{Literal, PrefixItem, Symbol};
 use crate::types::{TypeId, TypeKind};
 
+use super::env::{Binding, BindingKind};
 use super::model::EntryOrigin;
+use super::overload_candidate::CandidateTraitFailure;
 use super::{BlockChecker, StackEntry};
+
+/// 引数の期待型を求める間も、宣言された制約と呼び出し側の型引数を保持する。
+/// 関数値には評価済みの型だけを使い、同名の宣言を再検索しない。
+#[derive(Clone, Copy)]
+pub(super) enum CallSignature<'a> {
+    Declared(&'a Binding, &'a [TypeId]),
+    Value(TypeId),
+}
 
 impl BlockChecker<'_> {
     /// Return input types in reverse pipe order, ready for the forward sweep.
@@ -50,12 +60,14 @@ impl BlockChecker<'_> {
         }
         let lookup = self.lookup_callable_apply_bindings(&id.name, false, id.span);
         let signatures = if lookup.has_function_value_binding {
-            vec![self.lookup_unqualified_value_for_read(id, true)?.ty]
+            vec![CallSignature::Value(
+                self.lookup_unqualified_value_for_read(id, true)?.ty,
+            )]
         } else {
             lookup
                 .bindings
-                .into_iter()
-                .map(|binding| binding.ty)
+                .iter()
+                .map(|binding| CallSignature::Declared(binding, &[]))
                 .collect()
         };
         // An expression of unknown extent may consume the following items.
@@ -114,9 +126,6 @@ impl BlockChecker<'_> {
                 .find(|&i| self.stack_entry_is_open_call(&stack[i]))
                 .unwrap_or(end);
             let previous = &stack[pos + 1..next];
-            if !entry.type_args.is_empty() {
-                return None;
-            }
             result = self.next_parameter_type(entry, previous, result);
             pos = next;
         }
@@ -144,7 +153,7 @@ impl BlockChecker<'_> {
 
     pub(super) fn project_argument_type(
         &mut self,
-        signatures: &[TypeId],
+        signatures: &[CallSignature<'_>],
         index: usize,
         expected: Option<TypeId>,
         known: &[(usize, TypeId)],
@@ -153,8 +162,20 @@ impl BlockChecker<'_> {
         let mut common = None;
         for &signature in signatures {
             let checkpoint = self.ctx.checkpoint();
-            let signature = self.independent_type(signature);
-            let (ty, _, _) = self.ctx.instantiate(signature);
+            let (original, explicit, bounds) = match signature {
+                CallSignature::Declared(binding, args) => {
+                    let bounds = match &binding.kind {
+                        BindingKind::Func {
+                            type_param_bounds, ..
+                        } => Some(type_param_bounds),
+                        _ => None,
+                    };
+                    (binding.ty, args, bounds)
+                }
+                CallSignature::Value(ty) => (ty, &[][..], None),
+            };
+            let signature = self.independent_type(original);
+            let (ty, fresh, mapping) = self.ctx.instantiate(signature);
             let TypeKind::Function { params, result, .. } = self.ctx.get(ty) else {
                 self.ctx.rollback(checkpoint);
                 continue;
@@ -163,16 +184,32 @@ impl BlockChecker<'_> {
                 self.ctx.rollback(checkpoint);
                 continue;
             }
-            let matches = expected.is_none_or(|expected| {
-                let target = self.independent_type(expected);
-                self.ctx.unify(result, target).is_ok()
-            }) && known.iter().all(|&(pos, actual)| {
-                let ty = self.independent_type(actual);
-                params
-                    .get(pos)
-                    .is_some_and(|&param| self.ctx.unify(param, ty).is_ok())
-            });
-            if !matches {
+            let type_args_match = explicit.is_empty()
+                || (fresh.len() == explicit.len()
+                    && fresh.iter().zip(explicit).all(|(&var, &arg)| {
+                        let arg = self.independent_type(arg);
+                        self.ctx.unify(var, arg).is_ok()
+                    }));
+            let matches = type_args_match
+                && expected.is_none_or(|expected| {
+                    let target = self.independent_type(expected);
+                    self.ctx.unify(result, target).is_ok()
+                })
+                && known.iter().all(|&(pos, actual)| {
+                    let ty = self.independent_type(actual);
+                    params
+                        .get(pos)
+                        .is_some_and(|&param| self.ctx.unify(param, ty).is_ok())
+                });
+            // 残る引数から型が決まる場合がある。制約違反が確定した候補だけを除く。
+            if !matches
+                || bounds.is_some_and(|bounds| {
+                    matches!(
+                        self.check_candidate_trait_bounds(original, ty, bounds, &mapping),
+                        Err(CandidateTraitFailure::Unsatisfied { .. })
+                    )
+                })
+            {
                 self.ctx.rollback(checkpoint);
                 continue;
             }

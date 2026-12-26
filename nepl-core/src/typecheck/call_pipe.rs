@@ -2,6 +2,7 @@ use alloc::vec::Vec;
 
 use crate::types::{TypeId, TypeKind};
 
+use super::call_expectations::CallSignature;
 use super::env::BindingKind;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
@@ -52,7 +53,7 @@ impl<'a> BlockChecker<'a> {
         let (params, result, effect) = self.function_signature_for_entry(entry)?;
         params.first()?;
         let ty = self.ctx.function(Vec::new(), params, result, effect);
-        self.project_argument_type(&[ty], 0, expected_result, &[], None)
+        self.project_argument_type(&[CallSignature::Value(ty)], 0, expected_result, &[], None)
     }
 
     pub(super) fn reduce_pipe_pending_segment_with_target(

@@ -298,3 +298,93 @@ fn callbacks_respect_bounds_inferred_from_the_later_argument() {
         }
     }
 }
+
+fn callback_programs(call: &str) -> [String; 2] {
+    let copy = r"fn select <.T: Copy> %fn &Bucket .T fn fn .T bool i32 \_\_: 1";
+    let borrow = r"fn select <.T> %fn &Bucket .T fn fn &.T bool i32 \_\_: 2";
+    [(copy, borrow), (borrow, copy)].map(|(first, second)| {
+        format!(
+            r#"
+#entry main
+#target core
+#no_prelude
+#import "core/traits/copy" as *
+
+struct Item:
+    rank %i32
+
+struct Bucket<.T>:
+    item %.T
+
+{first}
+{second}
+
+fn valid %fn Item bool \_: false
+fn valid %fn &Item bool \_: true
+
+fn main %fn void i32 \void:
+    let bucket %Bucket Item Bucket (Item 0)
+    {call}
+"#
+        )
+    })
+}
+
+#[test]
+fn outer_trait_bounds_select_borrowed_callbacks() {
+    for call in [
+        "select &bucket @valid",
+        "select &bucket valid",
+        "select<Item> &bucket @valid",
+        "select<Item> &bucket valid",
+        "&bucket |> select @valid",
+        "&bucket |> select<Item> @valid",
+    ] {
+        for src in callback_programs(call) {
+            assert_eq!(run_main_i32(&src), 2, "{src}");
+        }
+    }
+}
+
+#[test]
+fn outer_trait_bound_failure_refers_to_the_outer_call() {
+    for call in ["select &bucket @valid", "select<Item> &bucket @valid"] {
+        for src in callback_programs(call) {
+            let src = src.replace(r"fn valid %fn &Item bool \_: true", "");
+            let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+            let errors = diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .collect::<Vec<_>>();
+            assert_eq!(errors.len(), 1, "{src}\n{diagnostics:#?}");
+            assert_eq!(
+                errors[0].code,
+                DiagnosticCode::Type(TypeDiagnosticCode::TraitBoundUnsatisfied),
+                "{src}\n{errors:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn outer_trait_bounds_keep_both_callbacks_when_the_argument_is_copy() {
+    for call in ["select &bucket @valid", "select<i32> &bucket @valid"] {
+        for src in callback_programs(call) {
+            let src = src
+                .replace("struct Item:\n    rank %i32", "")
+                .replace("(Item 0)", "0")
+                .replace("Item", "i32");
+            let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+            let errors = diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .collect::<Vec<_>>();
+            assert_eq!(errors.len(), 1, "{src}\n{diagnostics:#?}");
+            assert_eq!(
+                errors[0].code,
+                DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous),
+                "{src}\n{errors:#?}"
+            );
+        }
+    }
+}

@@ -818,12 +818,11 @@ impl LexState {
                 }
                 b'0'..=b'9' => {
                     let start = i;
-                    if bytes[i] == b'0'
-                        && i + 1 < bytes.len()
-                        && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X')
-                    {
+                    if crate::integer_literal::prefixed_radix(&bytes[i..]).is_some() {
+                        // 不正な桁も同じ字句に含める。0b102 を 0b10 と 2 の
+                        // 二引数に分けると、誤記した前置式が成立し得る。
                         i += 2;
-                        while i < bytes.len() && hex_val(bytes[i]).is_some() {
+                        while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                             i += 1;
                         }
                         let lexeme = &text[start..i];

@@ -238,7 +238,7 @@ impl<'a> BlockChecker<'a> {
     }
 
     pub(super) fn is_unresolved_overloaded_callable_entry(&self, entry: &StackEntry) -> bool {
-        entry.auto_call && entry.type_args.is_empty() && entry.call_candidates().len() > 1
+        entry.auto_call && entry.call_candidates().len() > 1
     }
 
     pub(super) fn function_signature_for_entry(

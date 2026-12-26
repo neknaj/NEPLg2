@@ -12,7 +12,7 @@ use crate::types::{EnumVariantInfo, TypeId, TypeKind};
 use super::binding_rules::{check_shadow, Declaration};
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
-use super::syntax_helpers::{parse_i32_literal, variant_member_tail};
+use super::syntax_helpers::{checked_integer, variant_member_tail};
 use super::{BlockChecker, ScalarMatchKind};
 
 impl<'a> BlockChecker<'a> {
@@ -439,14 +439,9 @@ impl<'a> BlockChecker<'a> {
                     ));
                     return None;
                 }
-                let Some(value) = parse_i32_literal(text) else {
-                    self.diagnostics.push(type_error(
-                        TypeDiagnosticCode::MatchPatternUnsupported,
-                        "invalid integer literal in match arm",
-                        *span,
-                    ));
-                    return None;
-                };
+                let value = checked_integer(text, *span)
+                    .map_err(|diagnostic| self.diagnostics.push(diagnostic))
+                    .ok()?;
                 if kind == ScalarMatchKind::U8 && !(0..=255).contains(&value) {
                     self.diagnostics.push(type_error(
                         TypeDiagnosticCode::MatchPatternUnsupported,

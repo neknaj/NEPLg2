@@ -10,6 +10,7 @@ use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirExpr, HirExprKind};
 use crate::types::{TypeId, TypeKind};
 
+use super::call_expectations::CallSignature;
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
 use super::model::EntryOrigin;
@@ -30,11 +31,14 @@ impl StackEntry {
         }
     }
 
-    pub(super) fn call_signatures(&self) -> Vec<TypeId> {
-        if self.type_args.is_empty() && !self.call_candidates().is_empty() {
-            self.call_candidates().iter().map(|binding| binding.ty).collect()
+    pub(super) fn call_signatures(&self) -> Vec<CallSignature<'_>> {
+        if self.call_candidates().is_empty() {
+            vec![CallSignature::Value(self.ty)]
         } else {
-            vec![self.ty]
+            self.call_candidates()
+                .iter()
+                .map(|binding| CallSignature::Declared(binding, &self.type_args))
+                .collect()
         }
     }
 

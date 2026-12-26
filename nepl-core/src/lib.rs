@@ -28,6 +28,7 @@ pub mod codegen_llvm;
 pub mod codegen_wasm;
 pub mod compiler;
 pub mod hir;
+mod integer_literal;
 mod intrinsic_kinds;
 pub mod layout;
 pub mod lexer;

@@ -9,25 +9,59 @@ pub(super) fn variant_member_tail(name: &str) -> &str {
     crate::qualified_name::member_tail(name)
 }
 
-pub(super) fn parse_i32_literal(text: &str) -> Option<i32> {
-    let (neg, digits) = if let Some(rest) = text.strip_prefix('-') {
-        (true, rest)
-    } else {
-        (false, text)
+/// 負号の直後に空白がある場合も、字句の末尾から不正な桁の位置を求める。
+pub(super) fn checked_integer(
+    text: &str,
+    span: crate::span::Span,
+) -> Result<i32, crate::diagnostic::Diagnostic> {
+    use super::diagnostics::type_error;
+    use crate::diagnostic_codes::TypeDiagnosticCode;
+    use crate::integer_literal::{parse_i32_literal, IntegerError};
+
+    let code = TypeDiagnosticCode::LiteralIntInvalid;
+    let allowed = |radix| match radix {
+        2 => "`0` and `1`",
+        8 => "`0` through `7`",
+        16 => "`0` through `9` and `a` through `f` (either case)",
+        _ => "`0` through `9`",
     };
-    let (radix, digits) = if let Some(rest) = digits.strip_prefix("0x") {
-        (16, rest)
-    } else if let Some(rest) = digits.strip_prefix("0X") {
-        (16, rest)
-    } else {
-        (10, digits)
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    let unsigned = i128::from_str_radix(digits, radix).ok()?;
-    let signed = if neg { -unsigned } else { unsigned };
-    i32::try_from(signed).ok()
+    parse_i32_literal(text).map_err(|error| match error {
+        IntegerError::MissingDigits { radix } => type_error(
+            code,
+            alloc::format!("missing digits after the base-{radix} prefix"),
+            span,
+        )
+        .with_help(alloc::format!(
+            "add one or more digits using {}",
+            allowed(radix)
+        )),
+        IntegerError::InvalidDigit {
+            radix,
+            digit,
+            offset,
+        } => {
+            let tail = text.len() - offset;
+            let label = if tail <= span.len() as usize {
+                let start = span.end - tail as u32;
+                crate::span::Span::new(span.file_id, start, start + digit.len_utf8() as u32)
+            } else {
+                span
+            };
+            type_error(
+                code,
+                alloc::format!("`{digit}` is not a base-{radix} digit"),
+                label,
+            )
+            .with_help(alloc::format!(
+                "use {} for a base-{radix} integer",
+                allowed(radix)
+            ))
+        }
+        IntegerError::OutOfRange => {
+            type_error(code, "integer literal is outside the range of `i32`", span)
+                .with_help("use an integer from -2147483648 through 2147483647")
+        }
+    })
 }
 
 #[cfg(test)]
