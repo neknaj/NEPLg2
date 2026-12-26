@@ -87,6 +87,7 @@ pub enum ResourceCheckDiagnostic {
         place: Place,
         state: CellState,
         span: Span,
+        moved_at: Vec<(Place, Span)>,
     },
     CollectionSlotRefuted {
         function: String,

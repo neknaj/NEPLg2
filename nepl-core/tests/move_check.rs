@@ -7,6 +7,8 @@ use nepl_core::loader::Loader;
 use nepl_core::{compile_module_with_source_map, CompileOptions, CompileTarget};
 use std::path::PathBuf;
 
+#[path = "move_check/diagnostic_sites.rs"]
+mod diagnostic_sites;
 mod harness;
 
 fn compile_move_test(source: &str) -> Result<Vec<u8>, Vec<Diagnostic>> {

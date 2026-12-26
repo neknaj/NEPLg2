@@ -99,6 +99,11 @@ impl<'a> BlockChecker<'a> {
             ));
             return None;
         }
+        let unary_span = func
+            .expr
+            .span
+            .join(args[0].expr.span)
+            .unwrap_or(func.expr.span);
         if let AssignKind::AddrOf(mutable) = assign {
             if crate::log::is_verbose() {
                 assignment_apply_log!(
@@ -116,7 +121,7 @@ impl<'a> BlockChecker<'a> {
                 expr: HirExpr {
                     ty: res_ty,
                     kind: HirExprKind::AddrOf(Box::new(args[0].expr.clone())),
-                    span: func.expr.span,
+                    span: unary_span,
                 },
                 type_args: Vec::new(),
                 assign: None,
@@ -144,7 +149,7 @@ impl<'a> BlockChecker<'a> {
                 expr: HirExpr {
                     ty: inner_ty,
                     kind: HirExprKind::Deref(Box::new(args[0].expr.clone())),
-                    span: func.expr.span,
+                    span: unary_span,
                 },
                 type_args: Vec::new(),
                 assign: None,

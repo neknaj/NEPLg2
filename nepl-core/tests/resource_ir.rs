@@ -31162,6 +31162,7 @@ fn resource_ir_collection_slot_merges_branch_liveness_before_storage_dealloc() {
                 place: slot.clone(),
                 state: CellState::Initialized(owned_ty),
                 span,
+                moved_at: Vec::new(),
             },
             ResourceCheckDiagnostic::CollectionSlotRefuted {
                 function: "main".to_string(),
@@ -32085,6 +32086,7 @@ fn resource_ir_collection_slot_call_summary_collects_match_bound_lifecycle_event
                 place: stored_cell,
                 state: CellState::Initialized(owned_ty),
                 span,
+                moved_at: Vec::new(),
             },
             ResourceCheckDiagnostic::CollectionSlotRefuted {
                 function: "main".to_string(),

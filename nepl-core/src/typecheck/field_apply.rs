@@ -162,7 +162,10 @@ impl<'a> BlockChecker<'a> {
                 type_args: Vec::new(),
                 args,
             },
-            span,
+            span: span
+                .join(object.span)
+                .and_then(|access| access.join(selector_span))
+                .unwrap_or(span),
         })
     }
 

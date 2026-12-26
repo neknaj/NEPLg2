@@ -49,23 +49,36 @@ pub(crate) fn cell_error(error: &ResourceCheckDiagnostic, types: &TypeCtx) -> Di
             place,
             state,
             span,
+            moved_at,
             ..
         } => {
             let action = cell_action(*operation);
             let value = subject(place);
+            let partial = moved_at
+                .iter()
+                .any(|(source, _)| source.projections.len() > place.projections.len());
             let (why, help) = match state {
                 CellState::Uninit => ("it has not been initialized", "initialize the value on every path that reaches this operation"),
                 CellState::Initialized(_) => ("it already holds an initialized value", "move out or drop the current value before initializing the same location"),
+                CellState::Moved if partial => ("part of it has already been moved", "borrow the field if the earlier use does not need ownership, or replace it before using the whole value"),
                 CellState::Moved => ("it has already been moved", "use the value before moving it, or borrow it if the earlier use does not need ownership"),
                 CellState::Dropped => ("it has already been dropped", "move this use before the drop or initialize a new value"),
+                CellState::MaybeMoved if partial => ("part of it may have been moved on another path", "replace the moved fields on every path before using the whole value"),
                 CellState::MaybeMoved => ("it may have been moved on another path", "check which branches transfer ownership and provide a value on every path"),
             };
-            Diagnostic::error_with_code(
+            let mut diagnostic = Diagnostic::error_with_code(
                 code,
                 format!("cannot {action} {value} because {why}"),
                 *span,
             )
-            .with_help(help)
+            .with_help(help);
+            for (source, origin) in moved_at {
+                diagnostic = diagnostic.with_secondary_label(
+                    *origin,
+                    Some(format!("{} moved here", subject(source))),
+                );
+            }
+            diagnostic
         }
         ResourceCheckDiagnostic::CollectionSlotRefuted { reason, span, .. } => {
             let (message, help) = slot_explanation(*reason, types);

@@ -46,6 +46,13 @@
 候補を絞り込む際は、不一致の引数から得た不完全な型情報を破棄してから、先行する引数の制約を検査する。型が未確定の制約は候補を除外する根拠にしない。
 
 [型付き呼び出しの検査](../../nepl-core/tests/overload/trait_arguments.rs)と[引数の診断](../../nepl-core/tests/overload/diagnostic.rs)で宣言順を入れ替える。[Playground の検査](../../web/test_playground.cts)は画面幅 320 px と 1,140 px で、主診断、該当範囲、各定義への参照、訂正方法を照合する。
+
+### 移動元と利用位置
+
+`consume token` で所有権を移した後に `let _ inspect &token` と書くと、`resource.cell.moved` は `&token` 全体を指し、`consume` に渡した `token` の位置を併記する。構造体の一部を移動した場合は、対象のフィールドを選択した式を示す。再代入で初期化した後は、その代入以前の移動位置を除く。
+
+[初期化検査の診断処理](../../nepl-core/src/resource/initialized_availability_diagnostic.rs)は、読み出しや借用に失敗した式から生じる一時値を追跡する。同じ失敗に由来する引数や初期値については、未初期化の診断を重ねない。[回帰検査](../../nepl-core/tests/move_check/diagnostic_sites.rs)では、同じ呼び出しで二つの移動済みの値を借用した場合や、別の領域から未初期化の値を読み出した場合に、それぞれの診断を保持する。
+
 ### trait のメソッドと戻り値で選択するオーバーロード
 
 `impl Mapper<i32> for bool` で `convert` が欠けている場合は `Mapper` を指す。実装したメソッドの型が異なる場合は、そのシグネチャを指す。どちらの場合も trait 側の `convert` の位置を併記し、`Self` と型引数を置換した `fn convert %fn bool fn i32 i32` を示す。

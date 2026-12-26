@@ -3359,6 +3359,7 @@ mod tests {
                 place,
                 state: CellState::Moved,
                 span: Span::dummy(),
+                moved_at: Vec::new(),
             };
 
             let error = resource_cell_diagnostic_to_error(&diagnostic, &types);

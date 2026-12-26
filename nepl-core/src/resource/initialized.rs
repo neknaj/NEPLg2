@@ -304,7 +304,7 @@ fn check_resource_initialized_moves_inner(
         let (final_cells, final_collection_slots) = engine.check_function(function);
         merge_deferred(&mut deferred, engine.deferred);
         dedup_resource_check_diagnostics(&mut engine.diagnostics);
-        retain_primary_cell_diagnostics(function, &mut engine.diagnostics);
+        retain_primary_cell_diagnostics(function, types, &mut engine.diagnostics);
         let function_has_diagnostics = !engine.diagnostics.is_empty();
         diagnostics.extend(engine.diagnostics);
         let function_check = ResourceFunctionCheck {
