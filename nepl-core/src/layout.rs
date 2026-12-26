@@ -70,6 +70,19 @@ pub fn storage_size_bytes_mapped(
     mapping: &BTreeMap<TypeId, TypeId>,
 ) -> usize {
     let ty = mapped_type_id(types, ty, mapping);
+    let compute = || storage_size_bytes_resolved(types, ty, mapping);
+    if mapping.is_empty() {
+        types.storage_size_for_fixed_type(ty, compute)
+    } else {
+        compute()
+    }
+}
+
+fn storage_size_bytes_resolved(
+    types: &TypeCtx,
+    ty: TypeId,
+    mapping: &BTreeMap<TypeId, TypeId>,
+) -> usize {
     match types.get_ref(ty) {
         TypeKind::Unit | TypeKind::Never => 0,
         TypeKind::U8 => 1,

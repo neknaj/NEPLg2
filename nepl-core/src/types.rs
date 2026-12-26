@@ -193,6 +193,7 @@ pub struct TypeCtx {
     nominal_identities: BTreeMap<TypeId, NominalStableTypeIdentity>,
     copy_impl_targets: Vec<TypeId>,
     copy_cache: Vec<AtomicU8>,
+    storage_size_cache: Vec<AtomicUsize>,
     clone_impl_targets: Vec<TypeId>,
     copy_trait_enabled: bool,
     drop_impl_targets: Vec<TypeId>,
@@ -253,6 +254,7 @@ impl Clone for TypeCtx {
             nominal_identities: self.nominal_identities.clone(),
             copy_impl_targets: self.copy_impl_targets.clone(),
             copy_cache: Vec::new(),
+            storage_size_cache: Vec::new(),
             clone_impl_targets: self.clone_impl_targets.clone(),
             copy_trait_enabled: self.copy_trait_enabled,
             drop_impl_targets: self.drop_impl_targets.clone(),
@@ -307,6 +309,7 @@ impl TypeCtx {
             nominal_identities: BTreeMap::new(),
             copy_impl_targets: Vec::new(),
             copy_cache: Vec::new(),
+            storage_size_cache: Vec::new(),
             clone_impl_targets: Vec::new(),
             copy_trait_enabled: false,
             drop_impl_targets: Vec::new(),
@@ -1260,19 +1263,42 @@ impl TypeCtx {
         self.is_copy_eligible_inner(id, &mut visiting, &mapping, true)
     }
 
-    /// 型と実装の集合が固定されている検査中だけ、型ごとの Copy 判定を再利用する。
+    /// 型と実装の集合が固定されている検査中だけ、型ごとの Copy 判定と格納サイズを再利用する。
     /// 呼び出し先には共有参照を渡し、判定結果の破棄後に型の変更を許す。
-    pub(crate) fn with_copy_cache<R>(&mut self, check: impl FnOnce(&Self) -> R) -> R {
+    pub(crate) fn with_resource_type_cache<R>(&mut self, check: impl FnOnce(&Self) -> R) -> R {
         struct Scope<'a>(&'a mut TypeCtx);
         impl Drop for Scope<'_> {
             fn drop(&mut self) {
                 self.0.copy_cache = Vec::new();
+                self.0.storage_size_cache = Vec::new();
             }
         }
 
         self.copy_cache = (0..self.arena.len()).map(|_| AtomicU8::new(0)).collect();
+        self.storage_size_cache = (0..self.arena.len())
+            .map(|_| AtomicUsize::new(usize::MAX))
+            .collect();
         let scope = Scope(self);
         check(scope.0)
+    }
+
+    /// 型引数の外部置換がない場合だけ、型 ID で格納サイズを一意に指定できる。
+    /// 共有中の型は不変であり、同じ型の並行計算は同じ値を生成する。
+    pub(crate) fn storage_size_for_fixed_type(
+        &self,
+        id: TypeId,
+        compute: impl FnOnce() -> usize,
+    ) -> usize {
+        let Some(slot) = self.storage_size_cache.get(id.0) else {
+            return compute();
+        };
+        let cached = slot.load(Ordering::Relaxed);
+        if cached != usize::MAX {
+            return cached;
+        }
+        let size = compute();
+        slot.store(size, Ordering::Relaxed);
+        size
     }
 
     pub fn is_copy(&self, id: TypeId) -> bool {
@@ -2718,6 +2744,34 @@ mod copy_cache_tests {
     use super::TypeCtx;
 
     #[test]
+    fn storage_sizes_share_only_closed_queries_within_one_check() {
+        use crate::layout::{storage_size_bytes, storage_size_bytes_mapped};
+        use alloc::collections::BTreeMap;
+        use alloc::vec;
+        let mut types = TypeCtx::new();
+        let hole = types.fresh_var(None);
+        let byte = types.u8();
+        let int = types.i32();
+        let pair = types.tuple(vec![byte, hole]);
+        types.with_resource_type_cache(|fixed| {
+            assert_eq!(storage_size_bytes(fixed, pair), 5);
+            assert_eq!(fixed.storage_size_for_fixed_type(pair, || panic!("recomputed")), 5);
+            for (target, size) in [(byte, 2), (int, 5), (byte, 2)] {
+                let substitution = BTreeMap::from([(hole, target)]);
+                assert_eq!(storage_size_bytes_mapped(fixed, pair, &substitution), size);
+            }
+            assert_eq!(storage_size_bytes(fixed, pair), 5);
+            assert!(fixed.clone().storage_size_cache.is_empty());
+        });
+        assert!(types.storage_size_cache.is_empty());
+        types.unify(hole, byte).unwrap();
+        assert_eq!(storage_size_bytes(&types, pair), 2);
+        types.with_resource_type_cache(|fixed| {
+            assert_eq!(storage_size_bytes(fixed, pair), 2);
+        });
+    }
+
+    #[test]
     fn copy_checks_use_the_current_bindings_and_impls_only() {
         let mut types = TypeCtx::new();
         types.set_copy_trait_enabled(true);
@@ -2726,14 +2780,14 @@ mod copy_cache_tests {
         let checkpoint = types.checkpoint();
         types.unify(value, int).unwrap();
         types.register_copy_impl_target(int);
-        types.with_copy_cache(|fixed| {
+        types.with_resource_type_cache(|fixed| {
             assert!(fixed.is_copy(value));
             assert!(fixed.is_copy(value));
             assert!(fixed.clone().copy_cache.is_empty());
         });
         assert!(types.copy_cache.is_empty());
         types.rollback(checkpoint);
-        types.with_copy_cache(|fixed| {
+        types.with_resource_type_cache(|fixed| {
             assert!(!fixed.is_copy(value));
             assert!(!fixed.is_copy(int));
         });
@@ -2747,7 +2801,7 @@ mod copy_cache_tests {
         types.set_var_capabilities(var, true, false, false);
         types.register_copy_impl_target(var);
         let int = types.i32();
-        types.with_copy_cache(|fixed| {
+        types.with_resource_type_cache(|fixed| {
             assert!(!fixed.is_copy(int));
             assert!(!fixed.is_copy(int));
         });

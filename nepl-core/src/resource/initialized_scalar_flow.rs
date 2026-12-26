@@ -439,6 +439,8 @@ fn function_i32_scalar_return_summary(
                 let path_collection = value
                     .as_ref()
                     .map(|value| {
+                        let projection_is_possible =
+                            state.concrete_variants.projection_filter(types, value);
                         if parameter_conditions_known_empty {
                             collect_i32_scalar_return_fact_collection_cached_without_parameter_conditions(
                                 &function.params,
@@ -447,11 +449,7 @@ fn function_i32_scalar_return_summary(
                                 value,
                                 &[],
                                 &mut i32_leaf_cache,
-                                |projection| {
-                                    state
-                                        .concrete_variants
-                                        .projection_is_possible(types, value, projection)
-                                },
+                                projection_is_possible,
                                 Some(&function.name),
                             )
                         } else {
@@ -462,11 +460,7 @@ fn function_i32_scalar_return_summary(
                                 value,
                                 &[],
                                 &mut i32_leaf_cache,
-                                |projection| {
-                                    state
-                                        .concrete_variants
-                                        .projection_is_possible(types, value, projection)
-                                },
+                                projection_is_possible,
                                 Some(&function.name),
                             )
                         }

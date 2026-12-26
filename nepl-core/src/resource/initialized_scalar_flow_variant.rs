@@ -1,5 +1,6 @@
 extern crate alloc;
 
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use super::initialized_scalar_flow::{I32ScalarConcreteVariant, I32ScalarConcreteVariants};
@@ -8,7 +9,7 @@ use super::model::{AggregateKind, Place, PlaceProjection, ResourceOp};
 use super::place_utils::{
     construct_aggregate_field_place, places_overlap, projection_result_type, replace_place_prefix,
 };
-use super::variant_name::normalize_variant_name;
+use super::variant_name::{normalize_variant_name, variant_name_tail};
 use crate::types::TypeCtx;
 
 impl I32ScalarConcreteVariants {
@@ -48,7 +49,8 @@ impl I32ScalarConcreteVariants {
         }
     }
 
-    pub(super) fn variant_for(&self, place: &Place) -> Option<&str> {
+    #[cfg(test)]
+    fn variant_for(&self, place: &Place) -> Option<&str> {
         self.entries
             .iter()
             .find(|entry| entry.place == *place)
@@ -73,27 +75,37 @@ impl I32ScalarConcreteVariants {
         }
     }
 
-    pub(super) fn projection_is_possible(
-        &self,
+    /// 戻り値の部分領域に属する既知のタグを、戻り値からの相対経路で索引する。
+    /// Place の同一性には終点の型も必要なので、索引を作る時点で型を照合する。
+    /// 各葉の検査では既知のタグとの衝突だけを調べ、集成型の配置を再計算しない。
+    pub(super) fn projection_filter<'a>(
+        &'a self,
         types: &TypeCtx,
         value: &Place,
-        projection: &[PlaceProjection],
-    ) -> bool {
-        let mut prefix = Vec::new();
-        let mut current_ty = value.ty;
-        for item in projection {
-            if let PlaceProjection::EnumPayload { variant } = item {
-                let enum_place = super::place_utils::place_with_suffix(value, &prefix, current_ty);
-                if let Some(known) = self.variant_for(&enum_place) {
-                    if known != normalize_variant_name(variant) {
-                        return false;
-                    }
-                }
+    ) -> impl Fn(&[PlaceProjection]) -> bool + 'a {
+        let mut known = BTreeMap::new();
+        for entry in &self.entries {
+            let Some(path) = entry.place.suffix_after(value) else {
+                continue;
+            };
+            let ty = path.iter().fold(value.ty, |ty, step| {
+                projection_result_type(types, ty, step).unwrap_or(ty)
+            });
+            if ty == entry.place.ty {
+                known.entry(path).or_insert(entry.variant.as_str());
             }
-            current_ty = projection_result_type(types, current_ty, item).unwrap_or(current_ty);
-            prefix.push(item.clone());
         }
-        true
+        move |projection| {
+            known.is_empty()
+                || projection.iter().enumerate().all(|(index, step)| {
+                    let PlaceProjection::EnumPayload { variant } = step else {
+                        return true;
+                    };
+                    known
+                        .get(&projection[..index])
+                        .is_none_or(|&tag| tag == variant_name_tail(variant))
+                })
+        }
     }
 
     pub(super) fn push_unique(&mut self, entry: I32ScalarConcreteVariant) {
@@ -221,6 +233,96 @@ mod tests {
 
     fn local(name: &str) -> Place {
         Place::local(String::from(name), TypeId(1))
+    }
+
+    /// 型、起点、途中の射影のいずれかが異なる事実は、戻り値の分岐を制限しない。
+    /// 既知のタグが内側と外側の両方にある場合も、経路を逐次構成した結果と照合する。
+    #[test]
+    fn indexed_variant_filter_matches_typed_place_lookup() {
+        use super::super::place_utils::place_with_suffix;
+        use crate::types::{EnumVariantInfo, TypeKind};
+        let mut types = TypeCtx::new();
+        let int = types.i32();
+        let inner = types.register_named(
+            String::from("Result"),
+            TypeKind::Enum {
+                is_linear: false,
+                name: String::from("Result"),
+                type_params: Vec::new(),
+                variants: vec![
+                    EnumVariantInfo {
+                        name: "Ok".into(),
+                        payload: Some(int),
+                    },
+                    EnumVariantInfo {
+                        name: "Err".into(),
+                        payload: Some(int),
+                    },
+                ],
+            },
+        );
+        let pair = types.tuple(vec![inner, inner]);
+        let outer = types.register_named(
+            String::from("Outer"),
+            TypeKind::Enum {
+                is_linear: false,
+                name: String::from("Outer"),
+                type_params: Vec::new(),
+                variants: vec![
+                    EnumVariantInfo {
+                        name: "Some".into(),
+                        payload: Some(pair),
+                    },
+                    EnumVariantInfo {
+                        name: "None".into(),
+                        payload: None,
+                    },
+                ],
+            },
+        );
+        let payload = |name: &str| PlaceProjection::EnumPayload {
+            variant: name.into(),
+        };
+        let first = PlaceProjection::TupleField {
+            index: 0,
+            offset_bytes: 0,
+        };
+        let second = PlaceProjection::TupleField {
+            index: 1,
+            offset_bytes: 4,
+        };
+        let base = place_with_suffix(&local("value"), &[second.clone()], outer);
+        let nested = vec![payload("Some"), first.clone()];
+        let sibling = vec![payload("Some"), second];
+        let mut variants = I32ScalarConcreteVariants::default();
+        variants.set(&base, "Outer::Some");
+        variants.set(&place_with_suffix(&base, &nested, inner), "Ok");
+        variants.set(&place_with_suffix(&base, &sibling, outer), "Err");
+        variants.set(&local("elsewhere"), "None");
+        let filter = variants.projection_filter(&types, &base);
+        for (path, possible) in [
+            (vec![], true),
+            (vec![payload("Outer::Some")], true),
+            (vec![payload("None")], false),
+            (vec![payload("None"), first], false),
+            ([nested.as_slice(), &[payload("Result::Ok")]].concat(), true),
+            ([nested.as_slice(), &[payload("Err")]].concat(), false),
+            ([sibling.as_slice(), &[payload("Ok")]].concat(), true),
+        ] {
+            let mut ty = base.ty;
+            let by_place = path.iter().enumerate().all(|(i, step)| {
+                let place = place_with_suffix(&base, &path[..i], ty);
+                ty = projection_result_type(&types, ty, step).unwrap_or(ty);
+                match step {
+                    PlaceProjection::EnumPayload { variant } => variants
+                        .variant_for(&place)
+                        .is_none_or(|tag| tag == variant_name_tail(variant)),
+                    _ => true,
+                }
+            });
+            assert_eq!(filter(&path), by_place, "{path:?}");
+            assert_eq!(filter(&path), possible, "{path:?}");
+        }
     }
 
     #[test]

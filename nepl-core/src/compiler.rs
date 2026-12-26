@@ -4817,7 +4817,7 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let resource_drop_elaboration_plan = types.with_copy_cache(|types| {
+    let resource_drop_elaboration_plan = types.with_resource_type_cache(|types| {
         run_resource_static_check(
             &hir_module,
             types,
