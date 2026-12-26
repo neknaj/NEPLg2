@@ -64,3 +64,43 @@ fn main %fn void i32 \void:
         Result::Err e:
             e
 ```
+
+## copy_field_in_enum_payload
+
+`Copy` 構造体に格納した文字位置を列挙型に包む。先に同じ値を格納した後も、元の位置と返却した位置を使用できる。
+
+neplg2:test
+ret: 5
+```neplg2
+#target core
+#entry main
+#indent 4
+#import "core/math" as *
+
+struct Range:
+    start %i32
+    end %i32
+
+impl Clone for Range:
+    fn clone %fn &Range Range \value: *value
+
+impl Copy for Range:
+    fn copy_mark %fn Range Range \value: value
+
+enum Error:
+    Invalid %Range
+
+fn scan %fn i32 Error \index:
+    let pos Range index (add index 1)
+    let _ Error::Invalid pos
+    Error::Invalid pos
+
+fn check %fn Range i32 \input:
+    let index add input.start 1
+    match scan index:
+        Error::Invalid found:
+            add index found.end
+
+fn main %fn void i32 \void:
+    check Range 1 4
+```

@@ -1029,3 +1029,89 @@ fn budget <(OwnerPair,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool)*>Result
         );
     }
 }
+
+#[test]
+fn copy_numeric_fields_nested_in_a_variant_preserve_integer_argument_semantics() {
+    for (wrapper, construct) in [
+        ("Error", "Error::Invalid pair"),
+        ("Error", "Error::Invalid (Pair index (add index 1))"),
+        ("Error", "Error::Invalid (Pair pair.start pair.end)"),
+        (
+            "Error",
+            "if lt index 4 (Error::Invalid pair) (Error::Invalid pair)",
+        ),
+        ("Option Error", "Option::Some (Error::Invalid pair)"),
+        ("Result Error i32", "Result::Ok (Error::Invalid pair)"),
+    ] {
+        let source = alloc::format!(
+            r#"
+#target core
+#entry main
+#no_prelude
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+struct Pair:
+    start %i32
+    end %i32
+
+impl Clone for Pair:
+    fn clone %fn &Pair Pair \p: *p
+
+impl Copy for Pair:
+    fn copy_mark %fn Pair Pair \p: p
+
+enum Error:
+    Invalid %Pair
+
+fn scan %fn i32 {wrapper} \index:
+    let pair Pair index (add index 1)
+    let _ Error::Invalid pair
+    {construct}
+
+fn main %fn void i32 \void:
+    let pair Pair 1 4
+    let index add pair.start 1
+    let _ scan index
+    index
+"#
+        );
+        let loaded = Loader::new(stdlib_root())
+            .load_inline(stdlib_root().join("integer_field.nepl"), source)
+            .unwrap();
+        let checked = crate::typecheck::typecheck(
+            &loaded.module,
+            CompileTarget::Wasm,
+            BuildProfile::Release,
+            Some(&loaded.source_map),
+        );
+        let mut types = checked.types;
+        let mono = crate::monomorphize::monomorphize(&mut types, checked.module.unwrap());
+        let module = lower_hir_module(&mono.module, &types);
+        let scan = module
+            .functions
+            .iter()
+            .find(|f| f.origin_name == "scan")
+            .unwrap();
+        let index =
+            SummaryNameIndex::from_entries::<super::super::summary::OwnerReturnSummary>(&[]);
+        let (summary, _, _) =
+            function_owner_return_summary(scan, &types, &index.as_summary_index(&[]));
+        assert!(
+            summary.consumed_parameter_indices.is_empty(),
+            "{construct}: {summary:#?}"
+        );
+        assert!(
+            summary.projection_returns.is_empty(),
+            "{construct}: {summary:#?}"
+        );
+        let report = check_resource_owner_obligations(&module, &types);
+        assert!(
+            report.diagnostics.is_empty(),
+            "{construct}: {:#?}",
+            report.diagnostics
+        );
+    }
+}

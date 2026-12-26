@@ -90,7 +90,10 @@ fn function_returns_raw_owner_inside_returned_owner_leaf(
         collect_raw_owner_aliases(&block.ops, &mut aliases, summaries);
         raw_i32_owner_leaf_places(types, value)
             .into_iter()
-            .any(|leaf| aliases.iter().any(|alias| alias == &leaf.place))
+            .any(|leaf| {
+                aliases.iter().any(|alias| alias == &leaf.place)
+                    && can_carry_raw_owner(types, value, &leaf.suffix)
+            })
     })
 }
 

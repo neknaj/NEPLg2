@@ -16,18 +16,38 @@ pub(super) fn raw_i32_owner_leaf_places(types: &TypeCtx, base: &Place) -> Vec<Ow
 }
 
 /// 裸の i32 と列挙型のペイロードを直接経由する i32 はアドレスを運び得る。
-/// Copy 構造体内の数値フィールドは、領域を表す型が明示されている場合に限って扱う。
+/// 列挙型で包んでも Copy 構造体内の数値フィールドの意味は変化しない。
+/// フィールドを持つ各階層で、アドレスを表す型と通常の数値を区別する。
 pub(super) fn can_carry_raw_owner(
     types: &TypeCtx,
     base: &Place,
     suffix: &[PlaceProjection],
 ) -> bool {
-    !types.is_copy(base.ty)
-        || suffix
-            .iter()
-            .all(|p| matches!(p, PlaceProjection::EnumPayload { .. }))
-        || crate::resource_primitives::type_is_raw_pointer(types, base.ty)
-        || super::owner_summary_owner_token_type::type_contains_owner_token(types, base.ty)
+    let Some(last_field) = suffix.iter().rposition(|p| {
+        matches!(
+            p,
+            PlaceProjection::Field { .. } | PlaceProjection::TupleField { .. }
+        )
+    }) else {
+        return true;
+    };
+    let mut ty = base.ty;
+    for (depth, projection) in suffix[..=last_field].iter().enumerate() {
+        if types.is_copy(ty)
+            && !crate::resource_primitives::type_is_raw_pointer(types, ty)
+            && !super::owner_summary_owner_token_type::type_contains_owner_token(types, ty)
+        {
+            return false;
+        }
+        if depth == last_field {
+            break;
+        }
+        let Some(next) = super::place_utils::projection_result_type(types, ty, projection) else {
+            break;
+        };
+        ty = next;
+    }
+    true
 }
 
 /// 呼び出し先が移動を記録したアドレスを、戻り値の型と照合する。
