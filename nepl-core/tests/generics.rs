@@ -665,3 +665,86 @@ fn main <()->i32> ():
 
     compile_err(src);
 }
+
+#[test]
+fn dotted_fields_use_the_monomorphized_layout() {
+    let src = r#"
+#entry main
+#target core
+#no_prelude
+
+struct Wide:
+    first %i32
+    second %i32
+
+struct Frame<.T>:
+    data %.T
+    count %i32
+
+struct Wrapper<.T>:
+    frame %Frame .T
+
+fn count <.T> %fn Wrapper .T i32 \wrapper:
+    wrapper.frame.count
+
+fn main %fn void i32 \void:
+    count Wrapper (Frame (Wide 7 13) 42)
+"#;
+    assert_eq!(run_main_i32(src), 42);
+}
+
+#[test]
+fn projected_result_and_vector_move_independently_in_either_field_order() {
+    for concrete in [false, true] {
+        for first in [true, false] {
+            let fields = if first {
+                "    first %Result .T .E\n    second %Vec i32"
+            } else {
+                "    second %Vec i32\n    first %Result .T .E"
+            };
+            let values = if first {
+                "value storage"
+            } else {
+                "storage value"
+            };
+            let mut src = format!(
+                r#"
+#target core
+#entry main
+#no_prelude
+#import "alloc/collections/vec" as v
+#import "core/result" as *
+
+struct Pair<.T, .E>:
+{fields}
+
+fn make <.T, .E> %fn Result .T .E fn Vec i32 Pair .T .E \value\storage:
+    Pair {values}
+
+fn take_first <.T, .E> %impure fn Pair .T .E Result .T .E \pair:
+    v::free pair.second
+    pair.first
+
+fn main %impure fn void i32 \void:
+    let a %Vec i32 unwrap_ok v::new
+    let b %Vec i32 unwrap_ok v::new
+    let pair %Pair Vec i32 Vec i32 make (Result::Ok a) b
+    match take_first pair:
+        Result::Ok x:
+            v::free x
+        Result::Err y:
+            v::free y
+    42
+"#
+            );
+            if concrete {
+                src = src
+                    .replace("<.T, .E>", "")
+                    .replace("Pair .T .E", "Pair")
+                    .replace("Result .T .E", "Result Vec i32 Vec i32")
+                    .replace("%Pair Vec i32 Vec i32", "%Pair");
+            }
+            assert_eq!(run_main_i32(&src), 42, "{src}");
+        }
+    }
+}

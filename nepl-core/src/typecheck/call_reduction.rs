@@ -1,19 +1,17 @@
 use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::{String, ToString};
-use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::ast::{Ident, MatchPattern};
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirExpr, HirExprKind};
-use crate::scalar_primitives::I32ArithmeticPrimitive;
 use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
 use super::diagnostics::type_error;
 use super::type_expectation::TypeExpectation;
-use super::{BlockChecker, CoreIntrinsicKind, FieldAccessorKind, FieldIdx, StackEntry};
+use super::{BlockChecker, FieldAccessorKind, StackEntry};
 
 fn call_reduction_dump_enabled() -> bool {
     #[cfg(target_os = "none")]
@@ -335,52 +333,32 @@ impl<'a> BlockChecker<'a> {
             kind: HirExprKind::Var(base_binding.hir_name().to_string()),
             span: id.span,
         };
-        let mut current_ty = base_binding.ty;
         if !base_binding.defined {
             self.generated_functions.reads_forward_binding = true;
         }
 
+        // 型引数によって先行フィールドのサイズが変わる。単相化まで
+        // フィールド名を保持し、field::get と同じ射影を生成する。
         for field_name in parts {
-            let (field_ty, offset) = self.resolve_field_access(
-                current_ty,
-                FieldIdx::Name(field_name.to_string()),
-                FieldAccessorKind::Get,
-                id.span,
-            )?;
-            let addr_expr = if offset == 0 {
-                current
-            } else {
-                HirExpr {
-                    ty: self.ctx.i32(),
-                    kind: HirExprKind::Intrinsic {
-                        name: I32ArithmeticPrimitive::Add.base_name().to_string(),
-                        type_args: vec![self.ctx.i32()],
-                        args: vec![
-                            current,
-                            HirExpr {
-                                ty: self.ctx.i32(),
-                                kind: HirExprKind::LiteralI32(offset as i32),
-                                span: id.span,
-                            },
-                        ],
-                    },
-                    span: id.span,
-                }
-            };
-            current = HirExpr {
-                ty: field_ty,
-                kind: HirExprKind::Intrinsic {
-                    name: CoreIntrinsicKind::Load.intrinsic_name().to_string(),
-                    type_args: vec![field_ty],
-                    args: vec![addr_expr],
-                },
+            let selector = HirExpr {
+                ty: self.ctx.str(),
+                kind: HirExprKind::LiteralStr(self.string_table.intern(field_name.to_string())),
                 span: id.span,
             };
-            current_ty = field_ty;
+            let Some(field) = self.field_access_expr(
+                FieldAccessorKind::Get,
+                &current,
+                &selector,
+                None,
+                id.span,
+            ) else {
+                return Some(self.failed_call_result(id.span));
+            };
+            current = field;
         }
 
         Some(StackEntry {
-            ty: current_ty,
+            ty: current.ty,
             expr: current,
             type_args: Vec::new(),
             assign: None,

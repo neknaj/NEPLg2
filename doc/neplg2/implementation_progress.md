@@ -5,7 +5,7 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 65 件のうち 38 件を検証済み（58.5%）。残り 27 件。**
+**全 66 件のうち 39 件を検証済み（59.1%）。残り 27 件。**
 
 ### 当初の計画
 
@@ -26,11 +26,12 @@
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 1 | 1 | 0 | 0 | 0 | 100.0% |
+| B　名前解決と型検査 | 1 | 1 | 0 | 0 | 0 | 100.0% |
 | C　標準ライブラリと利用例 | 3 | 2 | 1 | 0 | 0 | 66.7% |
 | D　Resource IR と所有権 | 3 | 3 | 0 | 0 | 0 | 100.0% |
 | E　コンパイルと実行 | 1 | 0 | 1 | 0 | 0 | 0.0% |
 | F　セルフホスト版 | 1 | 1 | 0 | 0 | 0 | 100.0% |
-| 小計 | 9 | 7 | 2 | 0 | 0 | 77.8% |
+| 小計 | 10 | 8 | 2 | 0 | 0 | 80.0% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -78,6 +79,7 @@
 | B07 | 検証済み | 選択した定義、型引数、引数型、結果型、effect を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)では、宣言順を入れ替えても同じ候補を選ぶ。入れ子の呼び出しと[パイプ](../../tests/compiler/function_value_arguments.n.md)を含む 12 例で Wasm 版と LLVM 版の値が一致した。[代入と関数値の呼び出し](../../nepl-core/tests/let_bindings.rs)では、同名の関数が存在しても変数の型を使う。[メモリ操作の判定](operation_effects.md)では定義の検査結果を単相化後も保持し、外部関数は接続先のシンボルから effect を求める。[trait 制約と型引数](../../nepl-core/tests/overload/trait_arguments.rs)では、直接の呼び出し、入れ子、パイプの HIR で定義、型引数、引数型、結果型、effect を照合した。関数値でも制約を調べ、宣言順を入れ替えて検査した。 [LLVM の同名関数](../../nepl-core/src/codegen_llvm/raw_tests.rs)は、引数と戻り値の表現が共通する `bool` と `i32` でも選択済みの関数を呼ぶ。 [引数の個数が異なる前置式](../../tests/compiler/overload_arity.n.md)は、短い候補の末尾までに引数の型で区別できる場合に受理する。 [文字リテラルの型注釈](../../nepl-core/tests/overload/pipe_chain.rs)がある場合は指定の型で候補を選択する。 [括弧内の期待型](type_ascription_expected_check_plan.md#先行引数と括弧内の期待型)を先行引数とパイプから推論し、宣言順を反転して照合した。 [コールバックの候補](../../tests/compiler/overload_trait_arguments.n.md)は外側の関数の制約を考慮する。型引数を指定した場合も、先行引数が `Copy` を満たすときに限って値渡しの候補を残す。 |
 | B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 [フィールドの更新](../../tests/compiler/field_update.n.md)では型と選択位置を、[参照の保存](../../tests/compiler/field_escape.n.md)では借用元と保存先を示す。 [外部関数の effect](../../nepl-core/tests/effects.rs)が宣言と矛盾する場合は型の範囲を示し、`%impure fn` の指定を提案する。 [オーバーロードの診断](compiler_diagnostics_redesign_plan.md#オーバーロードの引数と修正箇所)は不一致の引数を指し、根拠となる定義と修正案を示す。CLI と Chrome で確認した。 [型引数と trait 制約](compiler_diagnostics_redesign_plan.md#型引数と-trait-制約)の不一致を区別した。Chrome で 4 種類の診断の該当範囲、定義位置、訂正方法を照合した。 [先頭の分岐が値を返さない場合](../../tests/compiler/overload_match_results.n.md)にも、結果型が異なる 2 式の位置と型を示す。 |
 | B09 | 未判定 | 戻り値から決まらない型だけを指定する方法を定める。 | [plan.md](../../plan.md) の式内推論ではサイズを返すだけの呼び出しの対象型を復元できない。通常の後置型引数の撤去条件を決める。 |
+| B10 | 検証済み | 型引数で配置が変わる構造体でも、`.` と `field::get` が同じ値を読み出す。 | [型検査と単相化の分担](field_access.md#型引数によって変わる配置)を統一した。[共通テスト](../../tests/compiler/dotted_fields.n.md)では入れ子のフィールドと所有者の移動を Wasm と LLVM で照合し、存在しないフィールドと領域の内部表現への直接アクセスを拒否した。 |
 
 ### C　標準ライブラリと利用例
 

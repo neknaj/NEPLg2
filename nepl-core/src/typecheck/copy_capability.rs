@@ -33,12 +33,38 @@ pub(super) fn local_struct_definition(
     })
 }
 
-/// Vec 全体の移動は内部表現を公開しない。領域の所有権を表すトークンと
-/// 生ポインタには、通常の構造体と同じ操作を許可しない。
-pub(super) fn is_complete_struct_value(ctx: &TypeCtx, ty: TypeId) -> bool {
-    let base = nominal_base(ctx, ty);
-    matches!(ctx.get_ref(base), TypeKind::Struct { .. })
-        && compiler_memory_type_of_type(ctx, ty).is_none()
+/// 構造体を一つの値として移動するとき、内部の領域は公開されない。
+/// 列挙型のペイロードとタプルは分解できるため、直接取り出せる値を検査する。
+pub(super) fn is_complete_aggregate_value(ctx: &TypeCtx, ty: TypeId) -> bool {
+    fn complete(ctx: &TypeCtx, ty: TypeId, seen: &mut Vec<TypeId>) -> bool {
+        let ty = ctx.resolve_named_type_id(ty);
+        if compiler_memory_type_of_type(ctx, ty).is_some() {
+            return false;
+        }
+        if seen.contains(&ty) {
+            return true;
+        }
+        seen.push(ty);
+        let result = match ctx.get_ref(ty) {
+            TypeKind::Apply { base, args } => {
+                complete(ctx, *base, seen)
+                    && (matches!(
+                        ctx.get_ref(ctx.resolve_named_type_id(*base)),
+                        TypeKind::Struct { .. }
+                    ) || args.iter().all(|arg| complete(ctx, *arg, seen)))
+            }
+            TypeKind::Tuple { items } => items.iter().all(|item| complete(ctx, *item, seen)),
+            TypeKind::Enum { variants, .. } => variants.iter().all(|variant| {
+                variant
+                    .payload
+                    .is_none_or(|payload| complete(ctx, payload, seen))
+            }),
+            _ => true,
+        };
+        seen.pop();
+        result
+    }
+    complete(ctx, ty, &mut Vec::new())
 }
 
 fn nominal_base(ctx: &TypeCtx, ty: TypeId) -> TypeId {

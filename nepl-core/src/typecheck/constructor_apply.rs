@@ -9,7 +9,7 @@ use crate::span::Span;
 use crate::types::TypeId;
 
 use super::copy_capability::{
-    is_complete_struct_value, local_struct_definition, target_contains_owner_backed_aggregate,
+    is_complete_aggregate_value, local_struct_definition, target_contains_owner_backed_aggregate,
 };
 use super::diagnostics::type_error;
 use super::model::{RestrictedStructConstructor, StructConstructorPolicy};
@@ -204,7 +204,7 @@ impl<'a> BlockChecker<'a> {
             && !self.owner_aggregate_constructor_boundary_allowed(span, name)
             && !(local_struct_definition(self.ctx, self.structs, struct_ty, span)
                 && c_params.iter().all(|&field| {
-                    is_complete_struct_value(self.ctx, field)
+                    is_complete_aggregate_value(self.ctx, field)
                         || !target_contains_owner_backed_aggregate(self.ctx, self.structs, field)
                 }))
         {

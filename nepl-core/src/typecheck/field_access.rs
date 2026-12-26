@@ -11,7 +11,7 @@ use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
 use super::copy_capability::{
-    is_complete_struct_value, local_struct_definition, target_contains_owner_backed_aggregate,
+    is_complete_aggregate_value, local_struct_definition, target_contains_owner_backed_aggregate,
 };
 use super::diagnostics::type_error;
 use super::model::RestrictedStructConstructor;
@@ -46,7 +46,7 @@ impl<'a> BlockChecker<'a> {
         if !tuple_move && self.owner_backed_aggregate_field_projection_restricted(field_ty, span) {
             if matches!(accessor, FieldAccessorKind::Get | FieldAccessorKind::GetRef)
                 && local_struct_definition(self.ctx, self.structs, base_ty, span)
-                && is_complete_struct_value(self.ctx, field_ty)
+                && is_complete_aggregate_value(self.ctx, field_ty)
             {
                 return None;
             }
