@@ -19,7 +19,7 @@ pub fn transform %fn i32 i32 \value:
         CompileTarget::Llvm,
         BuildProfile::Release,
         LlvmEmitOptions {
-            library: true,
+            entry: LlvmEntry::Library,
             ..Default::default()
         },
         None,
@@ -91,7 +91,7 @@ fn typed_main_uses_the_executable_abi_only_for_executable_output() {
         CompileTarget::Llvm,
         BuildProfile::Release,
         LlvmEmitOptions {
-            library: true,
+            entry: LlvmEntry::Library,
             ..Default::default()
         },
         None,
@@ -115,7 +115,7 @@ fn library_without_an_entry_reports_missing_export() {
         CompileTarget::Llvm,
         BuildProfile::Release,
         LlvmEmitOptions {
-            library: true,
+            entry: LlvmEntry::Library,
             ..Default::default()
         },
         None,
@@ -186,7 +186,7 @@ fn duplicate_library_entries_are_reported_before_pruning() {
         CompileTarget::Llvm,
         BuildProfile::Release,
         LlvmEmitOptions {
-            library: true,
+            entry: LlvmEntry::Library,
             ..Default::default()
         },
         None,
@@ -210,4 +210,70 @@ fn repeated_entry_name_points_to_the_second_declaration() {
     };
     assert_eq!(span_text(src, diagnostic.primary.span), "f");
     assert!(diagnostic.primary.span.start > diagnostic.secondary[0].span.start);
+}
+
+#[test]
+fn command_can_be_called_from_a_separate_result_recorder() {
+    let module = parse_module(
+        r#"#target llvm
+#no_prelude
+#entry main
+fn main %fn void i32 \void: 256
+"#,
+    );
+    let ll = emit_ll_with_options(
+        &module,
+        CompileTarget::Llvm,
+        BuildProfile::Debug,
+        LlvmEmitOptions {
+            entry: LlvmEntry::TestHarness,
+            test_mode: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert!(!llvm_output_has_function(&ll, "main"), "{ll}");
+    assert!(
+        ll.lines()
+            .filter_map(parse_define_signature)
+            .any(|(name, ret, args)| {
+                name == "nepl_test_main" && ret == LlTy::I32 && args.is_empty()
+            }),
+        "{ll}"
+    );
+    assert!(llvm_output_has_function(
+        &emit_ll_from_module(&module).unwrap(),
+        "main"
+    ));
+}
+
+#[test]
+fn harness_preserves_other_symbols_and_checks_the_command_signature() {
+    let ir = r#"; @main()
+@text = private constant [5 x i8] c"@main"
+define i32 @main() {
+  %result = call i32 @main_helper()
+  ret i32 %result
+}
+define i32 @main_helper() {
+  ret i32 256
+}
+"#;
+    let output = entry::test_harness_ir(Span::dummy(), ir).unwrap();
+    assert_eq!(
+        output,
+        ir.replace("define i32 @main()", r#"define i32 @"nepl_test_main"()"#)
+    );
+    for invalid in [
+        "define i32 @main(i32 %arg) {",
+        "define void @main() {",
+        "define i32 @main() {\ndeclare i32 @nepl_test_main()",
+        "define i32 @main() {\n@\"nepl_test_main\" = global i32 2",
+    ] {
+        assert!(
+            entry::test_harness_ir(Span::dummy(), invalid).is_err(),
+            "{invalid}"
+        );
+    }
 }

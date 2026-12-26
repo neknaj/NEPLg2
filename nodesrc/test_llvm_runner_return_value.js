@@ -1,18 +1,22 @@
 #!/usr/bin/env node
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const {
     applyDoctestExpectations,
     buildLlvmRunResult,
+    compareWasmLlvmResults,
     extractDiagSpansFromCompileError,
     llvmProgramTrapped,
-    llvmReturnValueFromProcessResult,
+    llvmExitCodeFromProcessResult,
 } = require('./tests');
 
-assert.equal(llvmReturnValueFromProcessResult({ code: 0, signal: null }), 0);
-assert.equal(llvmReturnValueFromProcessResult({ code: 123, signal: null }), 123);
-assert.equal(llvmReturnValueFromProcessResult({ code: null, signal: 'SIGSEGV' }), null);
-assert.equal(llvmReturnValueFromProcessResult({ code: -1, signal: null }), null);
+assert.equal(llvmExitCodeFromProcessResult({ code: 0, signal: null }), 0);
+assert.equal(llvmExitCodeFromProcessResult({ code: 123, signal: null }), 123);
+assert.equal(llvmExitCodeFromProcessResult({ code: null, signal: 'SIGSEGV' }), null);
+assert.equal(llvmExitCodeFromProcessResult({ code: -1, signal: null }), null);
 
 const testCase = {
     id: 'llvm-return-smoke',
@@ -44,20 +48,44 @@ assert.equal(llvmProgramTrapped({ signal: 'SIGKILL' }), false);
 assert.equal(llvmProgramTrapped({ signal: 'SIGSEGV' }), false);
 assert.equal(llvmProgramTrapped({ signal: 'SIGILL', timeout: {} }), false);
 
-const runResult = buildLlvmRunResult(
-    testCase,
-    1,
-    'out.ll',
-    'out.exe',
-    { code: 123, signal: null, stdout: '', stderr: '' },
-    Date.now(),
-);
-assert.equal(runResult.return_value, 123);
-assert.equal(runResult.status, 'pass');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nepl-return-'));
+const executable = path.join(dir, 'out.exe');
+function result(code, options = testCase) {
+    return buildLlvmRunResult(
+        options, 1, 'out.ll', executable,
+        { code, posixStatus: true, signal: null, stdout: '', stderr: '' },
+        Date.now(),
+    );
+}
 
-const checked = applyDoctestExpectations(runResult, testCase);
-assert.equal(checked.ok, true);
-assert.equal(checked.status, 'pass');
+try {
+    // 同じ終了コードでも、戻り値の記録前に終了した場合は成功として扱わない。
+    assert.match(result(0).error, /before .*returned/);
+    const command = result(123, { tags: [], expected_exit_code: 123 });
+    assert.equal(command.exit_code, 123);
+    assert.equal(command.return_value, null);
+    for (const size of [0, 1, 3, 5]) {
+        fs.writeFileSync(executable + '.ret', Buffer.alloc(size));
+        assert.match(result(0).error, /incomplete/);
+    }
+    for (const value of [0, 123, 256, 65536, -1, -2147483648, 2147483647]) {
+        const bytes = Buffer.alloc(4);
+        bytes.writeInt32LE(value);
+        fs.writeFileSync(executable + '.ret', bytes);
+        const entry = { ...testCase, expected_ret: value };
+        const recorded = result(value & 255, entry);
+        assert.equal(recorded.return_value, value);
+        assert.equal(recorded.exit_code, value & 255);
+        assert.equal(applyDoctestExpectations(recorded, entry).ok, true);
+        assert.equal(result((value + 1) & 255, entry).ok, false);
+
+        const wasm = { id: entry.id, tags: [], status: 'pass', phase: 'run', return_value: value };
+        assert.equal(compareWasmLlvmResults([wasm], [recorded])[0].ok, true);
+        assert.equal(compareWasmLlvmResults([{ ...wasm, return_value: value + 1 }], [recorded])[0].ok, false);
+    }
+} finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+}
 
 const compileOnly = applyDoctestExpectations(
     { ok: true, status: 'pass', phase: 'compile_llvm_cli', tags: [] },
@@ -97,11 +125,11 @@ assert.equal(timedOut.status, 'error');
 assert.equal(timedOut.timeout.after_ms, 10);
 assert.equal(timedOut.timeout.last_phase, 'run_llvm_cli');
 
+const source = '#entry main\nfn main %fn void i32 \\void:\n    missing_name\n';
+const start = source.indexOf('missing_name');
 const diagSpans = extractDiagSpansFromCompileError(
-    'Error: failed to typecheck module for llvm lowering: [resolve.identifier.undefined] undefined identifier (file=0, start=38, end=50)',
-    {
-        source: '#entry main\nfn main <()->i32> ():\n    missing_name\n',
-    },
+    `Error: failed to typecheck module for llvm lowering: [resolve.identifier.undefined] undefined identifier (file=0, start=${start}, end=${start + 'missing_name'.length})`,
+    { source },
 );
 assert.deepEqual(diagSpans, [{ file: '/virtual/entry.nepl', line: 3, col: 5 }]);
 

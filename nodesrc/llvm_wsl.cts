@@ -4,6 +4,7 @@ const path: typeof import("node:path") = require("node:path");
 
 interface Result {
     code: number | null;
+    posixStatus?: boolean;
     signal: string | null;
     stdout: string;
     stderr: string;
@@ -37,14 +38,18 @@ function wslTarget(distro: string, run: Run) {
     const wsl = (cmd: string, args: string[]) => ['--distribution', distro, '--exec', cmd, ...args];
     const env = { ...process.env, WSL_UTF8: '1' };
     return {
-        async link(clang: string, ll: string, exe: string, optimization = "-O0"): Promise<Result> {
+        async link(clang: string, ll: string, exe: string, optimization = "-O0", recordReturn = false): Promise<Result> {
             const cwd = path.dirname(exe);
             const object = path.basename(exe) + '.o';
             const build = await run(clang, [
                 '--target=x86_64-unknown-linux-gnu', '-Wno-override-module', optimization, '-c', ll, '-o', object,
             ], { cwd });
             if (build.code !== 0) return build;
-            const link = await run('wsl.exe', wsl('cc', ['-no-pie', object, '-o', path.basename(exe), '-lm']), { cwd, env });
+            const observer = 'llvm_test_main.c';
+            if (recordReturn) fs.copyFileSync(path.join(__dirname, observer), path.join(cwd, observer));
+            const link = await run('wsl.exe', wsl('cc', [
+                '-no-pie', object, ...(recordReturn ? [observer] : []), '-o', path.basename(exe), '-lm',
+            ]), { cwd, env });
             if (link.code !== 0 && /Wsl\//i.test(link.stdout + link.stderr)) {
                 link.launchError = 'WSL could not start the linker';
             }
@@ -74,7 +79,7 @@ function wslTarget(distro: string, run: Run) {
                     };
                 }
                 if (Number.isInteger(status.code) && status.code >= 0 && status.code <= 255 && status.signal === null) {
-                    return { ...result, code: status.code, signal: null };
+                    return { ...result, code: status.code, signal: null, posixStatus: true };
                 }
                 if (status.code === null && typeof status.signal === 'string' && status.signal.startsWith('SIG')) {
                     return { ...result, code: null, signal: status.signal };

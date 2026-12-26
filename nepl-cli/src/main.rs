@@ -430,6 +430,14 @@ struct Cli {
     #[arg(long, help = "Emit LLVM IR without a generated main wrapper so another program can call the entry function")]
     llvm_library: bool,
 
+    #[arg(
+        long,
+        requires = "test_mode",
+        conflicts_with = "llvm_library",
+        help = "Export the LLVM command as nepl_test_main so a test harness can read the full i32 result"
+    )]
+    llvm_test_entry: bool,
+
     // WAT 出力（wat / wat-min）の先頭に、-i で指定した入力ソースをコメントとして付加する
     #[arg(
         long,
@@ -662,6 +670,8 @@ fn execute_inner(cli: Cli) -> Result<i32> {
         if !emits.contains(&Emit::Llvm) && !emits.contains(&Emit::LlvmMin) {
             emits.insert(Emit::Llvm);
         }
+    } else if cli.llvm_test_entry {
+        return Err(anyhow::anyhow!("--llvm-test-entry requires --target llvm or #target llvm"));
     } else if cli.llvm_library {
         return Err(anyhow::anyhow!("--llvm-library requires --target llvm or #target llvm"));
     }
@@ -811,12 +821,18 @@ fn execute_inner(cli: Cli) -> Result<i32> {
         let base = output_base_from_arg(output);
 
         use nepl_core::codegen_llvm::{
-            emit_ll_with_options, minify_ll_text, LlvmCodegenError, LlvmEmitOptions,
+            emit_ll_with_options, minify_ll_text, LlvmCodegenError, LlvmEmitOptions, LlvmEntry,
         };
         let options = LlvmEmitOptions {
             test_mode: cli.test_mode,
             minify: false,
-            library: cli.llvm_library,
+            entry: if cli.llvm_library {
+                LlvmEntry::Library
+            } else if cli.llvm_test_entry {
+                LlvmEntry::TestHarness
+            } else {
+                LlvmEntry::Command
+            },
         };
         let ir = match emit_ll_with_options(
             &module,

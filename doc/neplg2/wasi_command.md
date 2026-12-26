@@ -23,3 +23,18 @@
 [Node.js の実行処理](../../nodesrc/run_test.js)は [wasi.start](https://nodejs.org/api/wasi.html#wasistartinstance) で終了コードを取得する。[CLI](../../nepl-cli/src/main.rs) と [Web Worker](../../web/src/runtime/worker.ts) は `proc_exit` による終了と Wasm のトラップを区別する。Wasmer のコマンドを起動する場合はプロセスの終了コードを取得する。移植性を要する検査では 0〜255 を用いる。
 
 Wasmer の標準エラー出力にはプログラムの出力と実行環境の診断が混在する。現行の検査器は `RuntimeError` と Wasm の呼び出し位置を組み合わせてトラップを識別する。同じ形式の文字列をプログラムが出力した場合には判別できない。[Wasm の直接検査](../../nodesrc/test_wasi_command.cts)は `proc_exit` の引数、呼び出し回数、明示した外部関数との重複、入口の型を独立に照合する。
+
+## LLVM の戻り値とプロセスの終了状態
+
+[Linux の `wait`](https://man7.org/linux/man-pages/man2/wait.2.html) で取得できる正常終了時の値は下位 8 ビットである。[Windows の `GetExitCodeProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getexitcodeprocess) は終了状態を 32 ビットの `DWORD` として返す。例えば次の 4 件は、Linux の終了状態だけで区別すると 2 組に縮約される。
+
+| NEPL の `i32` | Linux の終了状態 | Windows の終了状態 |
+|---:|---:|---:|
+| 256 | 0 | 256 |
+| −2147483648 | 0 | 2147483648 |
+| 2147483647 | 255 | 2147483647 |
+| −1 | 255 | 4294967295 |
+
+[LLVM の文書テスト](../../nodesrc/tests.js)で `ret` を指定すると、`--test-mode --llvm-test-entry` で起動関数を `nepl_test_main` として出力する。[テスト用の入口](../../nodesrc/llvm_test_main.c)はこの関数を 1 回呼び、戻り値をリトルエンディアンの 4 バイトでテストごとの作業領域に記録してから、同じ値を返す。検査器は記録の長さと終了状態の整合性を確認し、符号付きの値を期待値および Wasm の戻り値と照合する。記録が欠落した場合は検査に失敗する。標準入出力は検査対象のプログラムが使用する。
+
+`exit_code` だけを指定した場合と `should_panic` を指定した場合は、通常のコマンドを実行する。[境界値の検査](../../tests/compiler/llvm_return.n.md)と[記録の欠落・不整合の検査](../../nodesrc/test_llvm_runner_return_value.js)を分け、プロセスの終了と関数からの復帰を区別する。

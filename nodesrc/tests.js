@@ -896,9 +896,28 @@ function llvmProgramTerminatedAbnormally(runResult) {
     return Number(runResult.code) < 0;
 }
 
-function llvmReturnValueFromProcessResult(runResult) {
+function llvmExitCodeFromProcessResult(runResult) {
     if (llvmProgramTerminatedAbnormally(runResult)) return null;
     return Number(runResult.code);
+}
+
+// ret は言語の関数の戻り値、exit_code は OS が通知した終了状態を検査する。
+function needsLlvmReturn(c) {
+    return c.expected_ret != null && !hasTag(c.tags, 'compile_fail') && !hasTag(c.tags, 'should_panic');
+}
+
+function readLlvmReturn(exePath) {
+    try {
+        const bytes = fs.readFileSync(exePath + '.ret');
+        if (bytes.length !== 4) {
+            return { ok: false, error: `incomplete LLVM i32 result: expected 4 bytes, found ${bytes.length}` };
+        }
+        return { ok: true, value: bytes.readInt32LE(0) };
+    } catch (error) {
+        return { ok: false, error: error.code === 'ENOENT'
+            ? 'the LLVM program terminated before its entry function returned'
+            : `cannot read the LLVM return value: ${error.message}` };
+    }
 }
 
 function processTimeoutMetadata(runResult, phase) {
@@ -993,7 +1012,7 @@ function runCommand(cmd, args, options = {}) {
 
 function buildLlvmRunResult(c, workerId, llPath, exePath, runWithArgs, t0) {
     const abnormal = llvmProgramTerminatedAbnormally(runWithArgs);
-    const exitCode = llvmReturnValueFromProcessResult(runWithArgs);
+    const exitCode = llvmExitCodeFromProcessResult(runWithArgs);
     const base = {
         id: `${c.id}::llvm`,
         file: c.file,
@@ -1038,12 +1057,28 @@ function buildLlvmRunResult(c, workerId, llPath, exePath, runWithArgs, t0) {
             error: ok ? null : `expected an LLVM trap, got code=${runWithArgs.code} signal=${runWithArgs.signal}`,
         };
     }
+    if (needsLlvmReturn(c) && !runWithArgs.signal && Number.isInteger(runWithArgs.code)) {
+        const record = readLlvmReturn(exePath);
+        if (!record.ok) {
+            return { ...base, ok: false, status: 'fail', error: record.error, return_value: null, exit_code: exitCode };
+        }
+        // Windows は 32 ビット、POSIX は下位 8 ビットを親プロセスへ渡す。
+        const status = runWithArgs.code;
+        const matches = runWithArgs.posixStatus || process.platform !== 'win32'
+            ? status === (record.value & 255)
+            : (status >>> 0) === (record.value >>> 0);
+        return {
+            ...base, ok: matches, status: matches ? 'pass' : 'fail',
+            return_value: record.value, exit_code: status,
+            error: matches ? null : `LLVM entry returned ${record.value}, but the process exited with ${status}`,
+        };
+    }
     const ok = !abnormal;
     return {
         ...base,
         ok,
         status: ok ? 'pass' : 'fail',
-        return_value: exitCode,
+        return_value: null,
         exit_code: exitCode,
         error: ok ? null : `llvm program terminated by signal=${runWithArgs.signal ?? 'null'}`,
     };
@@ -1162,6 +1197,8 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
     fs.writeFileSync(entryPath, c.source, 'utf8');
     stageLocalImportsForLlvmCase(c, tmpDir);
 
+    const recordReturn = needsLlvmReturn(c) && !options.llvmCompileOnly;
+    const observer = path.join(__dirname, 'llvm_test_main.c');
     const clangBin = preferredLlvmClangBin();
     const child = await runCommand(
         cliPath,
@@ -1171,6 +1208,7 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
             '--profile',
             'debug',
             '--test-mode',
+            ...(recordReturn ? ['--llvm-test-entry'] : []),
             '--input',
             entryPath,
             '--output',
@@ -1251,10 +1289,11 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
             };
         } else {
             const link = wsl
-                ? await wsl.link(clangBin || 'clang', llPath, exePath, options.optimization)
+                ? await wsl.link(clangBin || 'clang', llPath, exePath, options.optimization, recordReturn)
                 : await runCommand(
                     clangBin || 'clang',
-                    [options.optimization, llPath, '-o', exePath, ...(process.platform === 'win32' ? [] : ['-lm'])],
+                    [options.optimization, llPath, ...(recordReturn ? [observer] : []), '-o', exePath,
+                        ...(process.platform === 'win32' ? [] : ['-lm'])],
                     { env: { ...process.env, NO_COLOR: 'true' } },
                 );
             const linkErr = [String(link.stderr || ''), String(link.stdout || '')]
@@ -1446,7 +1485,8 @@ function compareWasmLlvmResults(wasmResults, llvmResults, options = {}) {
         const llOut = normalizeOutputByTags(String(l.stdout || ''), l.tags || []);
         const waErr = normalizeOutputByTags(String(w.stderr || ''), w.tags || []);
         const llErr = normalizeOutputByTags(String(l.stderr || ''), l.tags || []);
-        const ok = waOut === llOut && waErr === llErr;
+        const sameReturn = l.return_value == null || w.return_value === l.return_value;
+        const ok = sameReturn && waOut === llOut && waErr === llErr;
 
         compared.push({
             ok,
@@ -1460,6 +1500,7 @@ function compareWasmLlvmResults(wasmResults, llvmResults, options = {}) {
                 ? null
                 : [
                     'wasm/llvm output mismatch',
+                    ...(!sameReturn ? [`wasm returned ${w.return_value}, llvm returned ${l.return_value}`] : []),
                     `wasm.stdout=${JSON.stringify(waOut)}`,
                     `llvm.stdout=${JSON.stringify(llOut)}`,
                     `wasm.stderr=${JSON.stringify(waErr)}`,
@@ -1934,11 +1975,12 @@ if (require.main === module) {
 module.exports = {
     applyDoctestExpectations,
     buildLlvmRunResult,
+    compareWasmLlvmResults,
     extractDiagSpansFromCompileError,
     hasOnlyTimeoutFailures,
     isTimeoutResult,
     llvmProgramTrapped,
-    llvmReturnValueFromProcessResult,
+    llvmExitCodeFromProcessResult,
     runCommand,
     summarize,
 };

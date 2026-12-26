@@ -187,3 +187,36 @@ pub(super) fn library_ir(entry: &Ident, ir: &str) -> Result<String, LlvmCodegenE
     }
     Ok(output)
 }
+
+/// プロセス終了時に下位 8 ビットしか残らない環境でも、ホストが i32 全体を
+/// 記録できるようにする。通常のコマンドと同じ起動関数を一度だけ呼び出す。
+pub(super) fn test_harness_ir(span: Span, ir: &str) -> Result<String, LlvmCodegenError> {
+    const SYMBOL: &str = "nepl_test_main";
+    let fail = |message: &str, help: &str| LlvmCodegenError::CodegenDiagnostic {
+        diagnostic: Diagnostic::error_with_code(entry_code(), message, span).with_help(help),
+    };
+    if !ir
+        .lines()
+        .filter_map(parse_define_signature)
+        .any(|(name, ret, args)| name == "main" && ret == LlTy::I32 && args.is_empty())
+    {
+        return Err(fail(
+            "the LLVM test harness needs an entry that takes no arguments and returns i32",
+            "select a zero-argument function with #entry",
+        ));
+    }
+    let target = ll_symbol(SYMBOL);
+    let mut output = String::with_capacity(ir.len());
+    for line in ir.split_inclusive('\n') {
+        if crate::llvm_ir::global_symbols(line)
+            .any(|range| line[range.start + 1..range.end].trim_matches('"') == SYMBOL)
+        {
+            return Err(fail(
+                "the LLVM module already uses the test harness symbol `nepl_test_main`",
+                "choose a different name for this global symbol",
+            ));
+        }
+        append_llvm_line_with_symbol(&mut output, line, "@main", "@\"main\"", &target);
+    }
+    Ok(output)
+}

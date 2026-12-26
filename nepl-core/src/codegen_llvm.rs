@@ -151,12 +151,23 @@ pub fn emit_ll_from_module_for_target_with_test_mode_and_source_map(
     )
 }
 
-/// 他の処理系が起動関数を定義する場合、NEPL は明示した関数だけを入口にする。
+/// LLVM の入口と呼び出し規約を選択する。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LlvmEntry {
+    /// プロセスを起動する引数なしの main を生成する。
+    #[default]
+    Command,
+    /// 選択した関数の引数と戻り値を保持する。
+    Library,
+    /// コマンドと同じ規約の関数をテスト用の main から呼び出す。
+    TestHarness,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LlvmEmitOptions {
     pub test_mode: bool,
     pub minify: bool,
-    pub library: bool,
+    pub entry: LlvmEntry,
 }
 
 pub fn emit_ll_with_options(
@@ -169,8 +180,9 @@ pub fn emit_ll_with_options(
     let LlvmEmitOptions {
         test_mode,
         minify,
-        library,
+        entry: entry_mode,
     } = options;
+    let library = entry_mode == LlvmEntry::Library;
     let mut out = String::new();
     let entries = entry::active_entries(module, target, profile, test_mode);
     let library_entry = if library {
@@ -351,6 +363,9 @@ pub fn emit_ll_with_options(
     let mut final_out = deduplicate_overloaded_llvm_symbols(out.as_str());
     if let Some(entry) = library_entry {
         final_out = entry::library_ir(entry, &final_out)?;
+    } else if entry_mode == LlvmEntry::TestHarness {
+        let span = entries.last().map_or(module.root.span, |entry| entry.span);
+        final_out = entry::test_harness_ir(span, &final_out)?;
     }
     if minify {
         Ok(minify_ll_text(&final_out))
@@ -619,23 +634,34 @@ fn rewrite_llvmir_symbol(
     let target = ll_symbol(to);
     let mut lines = Vec::with_capacity(block.lines.len());
     for line in &block.lines {
-        let mut rewritten = String::new();
-        let mut previous = 0;
-        for range in crate::llvm_ir::global_symbols(line) {
-            let symbol = &line[range.clone()];
-            if symbol == plain || symbol == quoted {
-                rewritten.push_str(&line[previous..range.start]);
-                rewritten.push_str(&target);
-                previous = range.end;
-            }
-        }
-        rewritten.push_str(&line[previous..]);
+        let mut rewritten = String::with_capacity(line.len());
+        append_llvm_line_with_symbol(&mut rewritten, line, &plain, &quoted, &target);
         lines.push(rewritten);
     }
     crate::ast::LlvmIrBlock {
         lines,
         span: block.span,
     }
+}
+
+/// LLVM の識別子のみを置換し、コメント、文字列、名前の一部は保持する。
+fn append_llvm_line_with_symbol(
+    out: &mut String,
+    line: &str,
+    plain: &str,
+    quoted: &str,
+    target: &str,
+) {
+    let mut previous = 0;
+    for range in crate::llvm_ir::global_symbols(line) {
+        let symbol = &line[range.clone()];
+        if symbol == plain || symbol == quoted {
+            out.push_str(&line[previous..range.start]);
+            out.push_str(target);
+            previous = range.end;
+        }
+    }
+    out.push_str(&line[previous..]);
 }
 
 fn collect_call_requirements_from_llvmir_block(
