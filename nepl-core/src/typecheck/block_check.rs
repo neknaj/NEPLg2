@@ -181,7 +181,7 @@ impl<'a> BlockChecker<'a> {
                         defined: true,
                         span: f.name.span,
                         kind: BindingKind::Func {
-                            is_enum_variant: false,
+                            constructor: None,
                             def_id: DefId::from_span(f.name.span),
                             symbol,
                             effect,
@@ -358,7 +358,7 @@ impl<'a> BlockChecker<'a> {
                         self.string_table,
                         self.enums,
                         self.structs,
-                        self.instantiations,
+                        self.constructor_functions,
                         bounds,
                         self.traits,
                         self.impls,

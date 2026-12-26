@@ -112,17 +112,6 @@ impl<'a> BlockChecker<'a> {
         source_map.raw_body_memory_operation_boundary_allowed_at(span, operation)
     }
 
-    pub(super) fn owner_aggregate_constructor_boundary_allowed(
-        &self,
-        span: Span,
-        name: &str,
-    ) -> bool {
-        let Some(source_map) = self.source_map else {
-            return false;
-        };
-        source_map.owner_aggregate_constructor_boundary_allowed_at(span, name)
-    }
-
     pub(super) fn owner_aggregate_field_boundary_allowed(&self, span: Span) -> bool {
         let Some(source_map) = self.source_map else {
             return false;

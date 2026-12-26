@@ -1001,6 +1001,7 @@ pub fn compile_wasm(
 }
 
 struct TypedProgram {
+    constructor_checks: typecheck::ConstructorChecks,
     types: crate::types::TypeCtx,
     module: crate::hir::HirModule,
     public_signatures: crate::typecheck::TypedPublicSignatureTable,
@@ -1272,6 +1273,7 @@ fn run_typecheck(
     );
     match tc.module {
         Some(m) => Ok(TypedProgram {
+            constructor_checks: tc.constructor_checks,
             types: tc.types,
             module: m,
             public_signatures: tc.public_signatures,
@@ -4873,6 +4875,12 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     }
     let resource_monomorphize = monomorphize::monomorphize(&mut types, typed_module);
     let mut hir_module = resource_monomorphize.module;
+    let constructor_errors =
+        resource_tc.constructor_checks.check(&mut hir_module, &types, source_map);
+    if !constructor_errors.is_empty() {
+        diagnostics.extend(constructor_errors);
+        return Err(CoreError::from_diagnostics(diagnostics));
+    }
     let resource_unresolved_trait_calls = resource_monomorphize.unresolved_trait_calls;
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_monomorphize", stage_start);

@@ -113,7 +113,7 @@ pub(super) fn target_contains_owner_backed_aggregate(
         ctx,
         structs,
         ty,
-        &BTreeMap::new(),
+        &TypeArguments::default(),
         &mut Vec::new(),
     )
 }
@@ -122,11 +122,11 @@ fn target_contains_owner_backed_aggregate_mapped(
     ctx: &TypeCtx,
     structs: &BTreeMap<String, StructInfo>,
     ty: TypeId,
-    mapping: &BTreeMap<TypeId, TypeId>,
+    mapping: &TypeArguments<'_>,
     seen: &mut Vec<TypeId>,
 ) -> bool {
-    if let Some(mapped) = mapping.get(&ty) {
-        return target_contains_owner_backed_aggregate_mapped(ctx, structs, *mapped, mapping, seen);
+    if let Some((arg, outer)) = mapping.lookup(ty) {
+        return target_contains_owner_backed_aggregate_mapped(ctx, structs, arg, outer, seen);
     }
 
     if type_is_owner_token(ctx, ty) {
@@ -134,8 +134,10 @@ fn target_contains_owner_backed_aggregate_mapped(
     }
 
     let resolved = ctx.resolve_id(ty);
-    if let Some(mapped) = mapping.get(&resolved) {
-        return target_contains_owner_backed_aggregate_mapped(ctx, structs, *mapped, mapping, seen);
+    if resolved != ty {
+        if let Some((arg, outer)) = mapping.lookup(resolved) {
+            return target_contains_owner_backed_aggregate_mapped(ctx, structs, arg, outer, seen);
+        }
     }
     if seen.contains(&resolved) {
         return false;
@@ -192,7 +194,7 @@ fn target_apply_contains_owner_backed_aggregate(
     structs: &BTreeMap<String, StructInfo>,
     base: TypeId,
     args: &[TypeId],
-    mapping: &BTreeMap<TypeId, TypeId>,
+    mapping: &TypeArguments<'_>,
     seen: &mut Vec<TypeId>,
 ) -> bool {
     let resolved_base = ctx.resolve_id(base);
@@ -209,7 +211,11 @@ fn target_apply_contains_owner_backed_aggregate(
             }) {
                 return true;
             }
-            let scoped_mapping = apply_mapping(mapping, type_params, args);
+            let scoped_mapping = TypeArguments {
+                parameters: type_params,
+                arguments: args,
+                outer: Some(mapping),
+            };
             fields.iter().any(|field| {
                 target_contains_owner_backed_aggregate_mapped(
                     ctx,
@@ -225,7 +231,11 @@ fn target_apply_contains_owner_backed_aggregate(
             variants,
             ..
         } => {
-            let scoped_mapping = apply_mapping(mapping, type_params, args);
+            let scoped_mapping = TypeArguments {
+                parameters: type_params,
+                arguments: args,
+                outer: Some(mapping),
+            };
             variants.iter().any(|variant| {
                 variant.payload.is_some_and(|payload| {
                     target_contains_owner_backed_aggregate_mapped(
@@ -247,14 +257,92 @@ fn target_apply_contains_owner_backed_aggregate(
     }
 }
 
-fn apply_mapping(
-    mapping: &BTreeMap<TypeId, TypeId>,
-    type_params: &[TypeId],
-    args: &[TypeId],
-) -> BTreeMap<TypeId, TypeId> {
-    let mut scoped_mapping = mapping.clone();
-    for (param, arg) in type_params.iter().zip(args.iter()) {
-        scoped_mapping.insert(*param, *arg);
+/// 型引数は型適用の外側で解釈する。同じ型変数が仮引数と実引数に現れる場合も、
+/// 参照ごとに一段外側へ進むため、T の T への置換や変数の交換は循環しない。
+#[derive(Default)]
+struct TypeArguments<'a> {
+    parameters: &'a [TypeId],
+    arguments: &'a [TypeId],
+    outer: Option<&'a Self>,
+}
+
+impl TypeArguments<'_> {
+    fn lookup(&self, ty: TypeId) -> Option<(TypeId, &Self)> {
+        let mut scope = self;
+        while let Some(outer) = scope.outer {
+            if let Some(i) = scope.parameters.iter().position(|param| *param == ty) {
+                return scope.arguments.get(i).map(|&arg| (arg, outer));
+            }
+            scope = outer;
+        }
+        None
     }
-    scoped_mapping
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::Visibility;
+    use crate::typecheck::struct_shape::StructConstructorShape;
+    use alloc::vec;
+
+    #[test]
+    fn generic_owner_fields_use_the_enclosing_type_arguments() {
+        let mut ctx = TypeCtx::new();
+        let mut structs = BTreeMap::new();
+        let owner = ctx.register_named(
+            String::from("Owned"),
+            TypeKind::Struct {
+                name: String::from("Owned"),
+                type_params: vec![],
+                fields: vec![],
+                field_names: vec![],
+            },
+        );
+        structs.insert(
+            String::from("Owned"),
+            StructInfo {
+                ty: owner,
+                visibility: Visibility::Pub,
+                span: Span::dummy(),
+                type_params: vec![],
+                fields: vec![],
+                field_names: vec![],
+                declared_in_source: true,
+                constructor_shape: StructConstructorShape::FieldList,
+                constructor_policy: StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly,
+            },
+        );
+        let a = ctx.fresh_var(None);
+        let b = ctx.fresh_var(None);
+        let head = ctx.register_named(
+            String::from("Head"),
+            TypeKind::Struct {
+                name: String::from("Head"),
+                type_params: vec![a, b],
+                fields: vec![a],
+                field_names: vec![String::from("first")],
+            },
+        );
+        let same = ctx.apply(head, vec![a, b]);
+        let swap = ctx.apply(head, vec![b, a]);
+        let stored = ctx.apply(head, vec![owner, ctx.i32()]);
+        let unused = ctx.apply(head, vec![ctx.i32(), owner]);
+        let nested = ctx.apply(head, vec![stored, ctx.i32()]);
+        let phantom = ctx.apply(head, vec![unused, owner]);
+        for (ty, expected) in [
+            (same, false),
+            (swap, false),
+            (stored, true),
+            (unused, false),
+            (nested, true),
+            (phantom, false),
+        ] {
+            assert_eq!(
+                target_contains_owner_backed_aggregate(&ctx, &structs, ty),
+                expected,
+                "type {ty:?}"
+            );
+        }
+    }
 }

@@ -11,7 +11,7 @@ fn function(name: &str, ty: TypeId, file: u32, start: u32) -> Binding {
         defined: true,
         span: Span::new(FileId(file), start, start + 1),
         kind: BindingKind::Func {
-            is_enum_variant: false,
+            constructor: None,
             def_id: None,
             symbol: String::from(name),
             effect: Effect::Pure,

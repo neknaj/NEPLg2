@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use crate::ast::Effect;
 use crate::compiler::{BuildProfile, CompileTarget};
 use crate::diagnostic::Diagnostic;
+use crate::hir::HirFunction;
 use crate::resolve::ImportResolution;
 use crate::source_map::SourceMap;
 use crate::types::{TypeCtx, TypeId};
@@ -27,10 +28,11 @@ pub(super) struct BlockChecker<'a> {
     /// then consume it without trying to resolve another overload on missing input.
     pub(super) failed_call_results: Vec<TypeId>,
     pub(super) pending_trait_bound_checks: Vec<PendingTraitCheck>,
+    pub(super) pending_struct_values: Vec<super::constructor_apply::PendingStructValue>,
     pub(super) current_effect: Effect,
     pub(super) enums: &'a BTreeMap<String, EnumInfo>,
     pub(super) structs: &'a BTreeMap<String, StructInfo>,
-    pub(super) instantiations: &'a mut BTreeMap<String, Vec<Vec<TypeId>>>,
+    pub(super) constructor_functions: &'a mut BTreeMap<String, HirFunction>,
     pub(super) type_param_bounds: BoundEnv,
     pub(super) import_resolution: &'a ImportResolution,
     pub(super) traits: &'a BTreeMap<String, TraitInfo>,

@@ -28,7 +28,7 @@ use super::copy_capability::{
 use super::diagnostics::{resolve_error, resolve_warning, type_error, with_trait_requirement};
 use super::driver_entry::resolve_entry_function;
 use super::driver_span::{span_key, top_level_definition_span};
-use super::env::{Binding, BindingKind, Env};
+use super::env::{Binding, BindingKind, ConstructorKind, Env};
 use super::extern_import::{check_declared_effect, ExternImportModule};
 use super::materializer::materialize_public_surface_with_semantics_mvp;
 use super::model::{EnumInfo, RestrictedStructConstructor, StructConstructorPolicy, StructInfo};
@@ -132,6 +132,7 @@ fn print_diagnostics_summary(diags: &alloc::vec::Vec<crate::diagnostic::Diagnost
 fn print_diagnostics_summary(_diags: &alloc::vec::Vec<crate::diagnostic::Diagnostic>) {}
 #[derive(Debug)]
 pub struct TypeCheckResult {
+    pub(crate) constructor_checks: super::ConstructorChecks,
     pub module: Option<HirModule>,
     pub diagnostics: Vec<Diagnostic>,
     pub types: TypeCtx,
@@ -328,7 +329,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     let mut entry: Option<(String, Span)> = None;
     let mut externs: Vec<HirExtern> = Vec::new();
     let mut seen_directive_spans: BTreeSet<(u32, u32, u32)> = BTreeSet::new();
-    let mut instantiations: BTreeMap<String, Vec<Vec<TypeId>>> = BTreeMap::new();
+    let mut constructor_functions: BTreeMap<String, HirFunction> = BTreeMap::new();
     let mut apply_directive = |d: &Directive, allowed: bool| {
         if !allowed {
             return;
@@ -392,7 +393,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     defined: true,
                     span: *span,
                     kind: BindingKind::Func {
-                        is_enum_variant: false,
+                        constructor: None,
                         def_id: DefId::from_span(func.span),
                         symbol: func.name.clone(),
                         effect,
@@ -587,7 +588,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     },
                 );
 
-                for v in vars.iter() {
+                for (v, declaration) in vars.iter().zip(&e.variants) {
                     let mut params = Vec::new();
                     if let Some(pty) = v.payload {
                         params.push(pty);
@@ -605,8 +606,8 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         func_ty,
                         params.len(),
                         e.vis,
-                        e.name.span,
-                        DefId::from_span(e.name.span),
+                        declaration.name.span,
+                        DefId::from_span(declaration.name.span),
                     ) {
                         env.insert_global(binding);
                     }
@@ -693,7 +694,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     defined: true,
                     span: s.name.span,
                     kind: BindingKind::Func {
-                        is_enum_variant: false,
+                        constructor: Some(ConstructorKind::Struct),
                         def_id: DefId::from_span(s.name.span),
                         symbol: s.name.name.clone(),
                         effect: Effect::Pure,
@@ -822,7 +823,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     defined: true,
                     span: Span::dummy(),
                     kind: BindingKind::Func {
-                        is_enum_variant: false,
+                        constructor: None,
                         def_id: None,
                         symbol: vname.clone(),
                         effect: Effect::Pure,
@@ -1080,7 +1081,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 defined: true,
                 span: Span::dummy(),
                 kind: BindingKind::Func {
-                    is_enum_variant: false,
+                    constructor: None,
                     def_id: None,
                     symbol: name.clone(),
                     effect: Effect::Pure,
@@ -1243,7 +1244,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     defined: true,
                     span: f.name.span,
                     kind: BindingKind::Func {
-                        is_enum_variant: false,
+                        constructor: None,
                         def_id: DefId::from_span(f.name.span),
                         symbol,
                         effect,
@@ -1287,7 +1288,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
         let mut target_infos = Vec::new();
         for target in targets {
-            let (symbol, effect, arity, builtin, field_accessor, bounds, is_enum_variant) =
+            let (symbol, effect, arity, builtin, field_accessor, bounds, constructor) =
                 match &target.kind {
                     BindingKind::Func {
                         symbol,
@@ -1304,7 +1305,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         *builtin,
                         *field_accessor,
                         type_param_bounds.clone(),
-                        target.kind.is_enum_variant(),
+                        target.kind.constructor(),
                     ),
                     _ => continue,
                 };
@@ -1316,10 +1317,10 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 builtin,
                 field_accessor,
                 bounds,
-                is_enum_variant,
+                constructor,
             ));
         }
-        for (ty, symbol, effect, arity, builtin, field_accessor, bounds, is_enum_variant) in
+        for (ty, symbol, effect, arity, builtin, field_accessor, bounds, constructor) in
             target_infos
         {
             if let Some(prev) = find_same_signature_func_in_file(
@@ -1373,7 +1374,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 defined: true,
                 span: alias.name.span,
                 kind: BindingKind::Func {
-                    is_enum_variant,
+                    constructor,
                     def_id: DefId::from_span(alias.name.span),
                     symbol,
                     effect,
@@ -1436,7 +1437,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 &mut strings,
                 &enums,
                 &structs,
-                &mut instantiations,
+                &mut constructor_functions,
                 type_param_bounds,
                 &traits,
                 &impls,
@@ -1671,7 +1672,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     &mut strings,
                     &enums,
                     &structs,
-                    &mut instantiations,
+                    &mut constructor_functions,
                     impl_bounds_map.clone(),
                     &traits,
                     &impls,
@@ -1735,6 +1736,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
     }
 
+    functions.extend(constructor_functions.into_values());
     let resolved_entry = resolve_entry_function(
         module,
         target,
@@ -1785,6 +1787,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     };
 
     TypeCheckResult {
+        constructor_checks: super::ConstructorChecks::new(&ctx, &functions, structs),
         module: if has_error {
             None
         } else {
@@ -1846,6 +1849,53 @@ mod tests {
             parsed.diagnostics
         );
         parsed.module.expect("parser should produce a module")
+    }
+
+    #[test]
+    fn only_referenced_constructors_receive_a_shared_function_body() {
+        let source = r#"
+#no_prelude
+enum Parcel<.T>:
+    Item %.T
+    Empty
+
+fn make Item;
+
+fn main %fn void i32 \void:
+    let a %fn i32 Parcel i32 @Item
+    let b %fn bool Parcel bool @Parcel::Item
+    let c %fn i32 Parcel i32 @make
+    let unused %Parcel i32 Parcel::Empty
+    0
+"#;
+        let mut map = SourceMap::new();
+        let file = map.add("constructors.nepl", String::from(source));
+        let checked = typecheck(
+            &parse_source(file, source),
+            CompileTarget::Wasm,
+            BuildProfile::Debug,
+            Some(&map),
+        );
+        assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+        let module = checked.module.unwrap();
+        let constructors: alloc::vec::Vec<_> = module
+            .functions
+            .iter()
+            .filter(|f| f.name.starts_with("Parcel::"))
+            .collect();
+        assert_eq!(constructors.len(), 1);
+        let constructor = constructors[0];
+        assert_eq!(constructor.name, "Parcel::Item");
+        assert_eq!(constructor.params.len(), 1);
+        let crate::hir::HirBody::Block(body) = &constructor.body else {
+            panic!("expected constructor body");
+        };
+        assert!(matches!(
+            &body.lines[0].expr.kind,
+            crate::hir::HirExprKind::EnumConstruct {
+                name, variant, payload: Some(_), ..
+            } if name == "Parcel" && variant == "Item"
+        ));
     }
 
     /// materialized dependency surface だけで imported callable を解決できる境界を固定する。

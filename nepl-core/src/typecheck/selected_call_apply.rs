@@ -20,7 +20,6 @@ use super::generic_call_constraints::{
     resolve_generic_type_args_from_constraints, GenericCallConstraint,
 };
 use super::memo_call::compiler_known_primitive_for_callable;
-use super::signature::type_contains_unbound_var;
 use super::trait_call_apply::TraitMethodResolution;
 use super::traits::{insert_substitution_mapping, BoundEnv};
 use super::type_expectation::TypeExpectation;
@@ -64,7 +63,12 @@ impl<'a> BlockChecker<'a> {
             (ty, args)
         };
         match resolved_function_value_identity(binding, ty, args) {
-            Ok(identity) => Some(identity),
+            Ok(mut identity) => {
+                if !auto_call && binding.kind.constructor().is_some() {
+                    self.register_constructor_value(binding, &mut identity, span)?;
+                }
+                Some(identity)
+            }
             Err(reason) => {
                 let (code, message) = match reason {
                     FunctionValueIdentityReject::NotCallable => (
@@ -308,7 +312,7 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
-        let constructor_name = if binding.kind.is_enum_variant() {
+        let constructor_name = if binding.kind.constructor().is_some() {
             &selected_symbol
         } else {
             name
@@ -357,16 +361,6 @@ impl<'a> BlockChecker<'a> {
                 | TraitMethodResolution::PureCallsImpure => {
                     if let BindingKind::Func { inherited_type_args, .. } = &binding.kind {
                         resolved_args.extend_from_slice(inherited_type_args);
-                    }
-                    if !resolved_args.is_empty()
-                        && resolved_args
-                            .iter()
-                            .all(|t| !type_contains_unbound_var(self.ctx, *t))
-                    {
-                        self.instantiations
-                            .entry(selected_symbol.clone())
-                            .or_insert_with(Vec::new)
-                            .push(resolved_args.clone());
                     }
                     FuncRef::User(
                         selected_symbol.clone(),

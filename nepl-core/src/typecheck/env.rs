@@ -28,13 +28,19 @@ pub(super) struct Binding {
     pub(super) kind: BindingKind,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConstructorKind {
+    Struct,
+    EnumVariant,
+}
+
 #[derive(Debug, Clone)]
 pub(super) enum BindingKind {
     /// Shadowed variables need distinct names after nested functions are lifted.
     Var(Option<String>),
     Func {
-        /// 列挙型の構築子は修飾名を保持し、短い名前を型宣言の競合判定から除く。
-        is_enum_variant: bool,
+        /// 構築子の直接適用と、関数値を介した適用を同じ定義に結び付ける。
+        constructor: Option<ConstructorKind>,
         def_id: Option<DefId>,
         symbol: String,
         effect: Effect,
@@ -49,8 +55,7 @@ pub(super) enum BindingKind {
 }
 
 impl Binding {
-    /// 修飾名と短い名前で同じバリアントを選択する。関数の実体を持たないため、
-    /// 両方の呼び出しを HIR の EnumConstruct へ変換する。
+    /// 修飾名と短い名前で同じバリアントを選択する。直接適用では EnumConstruct を生成する。
     pub(super) fn enum_constructors(
         owner: &str,
         variant: &str,
@@ -70,7 +75,7 @@ impl Binding {
             defined: true,
             span,
             kind: BindingKind::Func {
-                is_enum_variant: true,
+                constructor: Some(ConstructorKind::EnumVariant),
                 def_id,
                 symbol: symbol.clone(),
                 effect: Effect::Pure,
@@ -93,8 +98,15 @@ impl Binding {
 }
 
 impl BindingKind {
+    pub(super) fn constructor(&self) -> Option<ConstructorKind> {
+        match self {
+            BindingKind::Func { constructor, .. } => *constructor,
+            BindingKind::Var(_) => None,
+        }
+    }
+
     pub(super) fn is_enum_variant(&self) -> bool {
-        matches!(self, BindingKind::Func { is_enum_variant: true, .. })
+        self.constructor() == Some(ConstructorKind::EnumVariant)
     }
 
     pub(super) fn is_var(&self) -> bool {
@@ -284,7 +296,7 @@ impl Env {
         let mut found = false;
         for &i in scope.callable_indices.get(name).into_iter().flatten() {
             let binding = &mut scope.callables[i];
-            if binding.kind.is_enum_variant()
+            if binding.kind.constructor().is_some()
                 || !binding.kind.is_callable()
                 || !same_function_signature(ctx, binding.ty, ty)
             {

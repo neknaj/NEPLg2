@@ -13,7 +13,7 @@ use crate::types::{
 };
 
 use super::copy_capability::target_contains_owner_backed_aggregate;
-use super::env::{same_callable_signature_and_bounds, Binding, BindingKind, Env};
+use super::env::{same_callable_signature_and_bounds, Binding, BindingKind, ConstructorKind, Env};
 use super::model::{EnumInfo, RestrictedStructConstructor, StructConstructorPolicy, StructInfo};
 use super::public_signature::TypedPublicSignatureKind;
 use super::public_surface::{
@@ -1550,7 +1550,7 @@ fn constructor_binding(name: String, ty: TypeId, arity: usize, origin_span: Span
         defined: true,
         span: origin_span,
         kind: BindingKind::Func {
-            is_enum_variant: false,
+            constructor: Some(ConstructorKind::Struct),
             def_id: None,
             symbol: name,
             effect: Effect::Pure,
@@ -1748,7 +1748,7 @@ fn stage_callable_surface(
         defined: true,
         span: origin_span,
         kind: BindingKind::Func {
-            is_enum_variant: false,
+            constructor: None,
             def_id: None,
             symbol,
             effect: effect_from_public(surface.effect),
@@ -2001,7 +2001,8 @@ mod tests {
     use crate::types::{TypeCtx, TypeKind};
 
     use super::super::env::{
-        resolved_function_value_identity, Binding, BindingKind, Env, FunctionValueIdentityReject,
+        resolved_function_value_identity, Binding, BindingKind, ConstructorKind, Env,
+        FunctionValueIdentityReject,
     };
     use super::{
         public_enum_definition_hash, public_struct_definition_hash, public_trait_definition_hash,
@@ -2457,7 +2458,7 @@ mod tests {
             let bindings = env.lookup_all_callables(name);
             assert_eq!(bindings.len(), 1);
             let BindingKind::Func {
-                is_enum_variant: true,
+                constructor: Some(ConstructorKind::EnumVariant),
                 symbol,
                 arity: actual_arity,
                 def_id: None,

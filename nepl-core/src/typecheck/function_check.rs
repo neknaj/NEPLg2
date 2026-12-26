@@ -69,7 +69,7 @@ pub(super) fn check_function(
     strings: &mut StringTable,
     enums: &BTreeMap<String, EnumInfo>,
     structs: &BTreeMap<String, StructInfo>,
-    instantiations: &mut BTreeMap<String, Vec<Vec<TypeId>>>,
+    constructor_functions: &mut BTreeMap<String, HirFunction>,
     type_param_bounds: BoundEnv,
     traits: &BTreeMap<String, TraitInfo>,
     impls: &Vec<ImplInfo>,
@@ -150,10 +150,11 @@ pub(super) fn check_function(
             diagnostics: diags,
             failed_call_results: Vec::new(),
             pending_trait_bound_checks: Vec::new(),
+            pending_struct_values: Vec::new(),
             current_effect: effect,
             enums,
             structs,
-            instantiations,
+            constructor_functions,
             type_param_bounds: type_param_bounds.clone(),
             import_resolution,
             traits,
@@ -245,6 +246,7 @@ pub(super) fn check_function(
                 raw
             }
         };
+        checker.check_pending_struct_values();
         Ok((
             body_res,
             checker.diagnostics,
