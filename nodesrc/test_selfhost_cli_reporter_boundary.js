@@ -54,26 +54,14 @@ assert.doesNotMatch(
 
 assert.match(
     writeSrc,
-    /\bstdio_write_stderr_str_result\b/,
-    'human diagnostics must be written through the Result-returning stderr API',
-);
-
-assert.match(
-    writeSrc,
-    /\bstdio_write_str_result\b/,
-    'machine diagnostic JSON must be written through the Result-returning stdout API',
+    /\bstdio_write_fd_bytebuilder_prefix_result\b/,
+    'diagnostics must write the borrowed byte range through the Result-returning stdio API',
 );
 
 assert.doesNotMatch(
     writeSrc,
-    /\bstdio_write_stderr_str(?!_result)\b/,
-    'reporter must not use the lossy stderr write facade',
-);
-
-assert.doesNotMatch(
-    writeSrc,
-    /\bstdio_write_str(?!_result)\b/,
-    'reporter must not use the lossy stdout write facade',
+    /\b(?:sb_build|try_build|render_json|render_human|stdio_write_(?:stderr_)?str(?:_result)?)\b/,
+    'the stdio boundary must not materialize an immutable diagnostic string',
 );
 
 assert.doesNotMatch(

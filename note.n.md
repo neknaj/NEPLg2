@@ -169993,3 +169993,9 @@ Rust の単体テスト 1,003 件、Resource IR 統合テスト 537 件が通過
 - 欠落していたイベント駆動の[試験用プログラム](stdlib/platforms/gui/web/font_registered_budgeted_run_loop_test.nepl)を追加した。フォント登録の成否、処理回数の上限、イベントの待機、タイマーの登録と再開を区別し、途中で終了する経路でも所有する値を処理する。
 - [ホスト側の検査](nodesrc/test_gui_font_web_registered_budgeted_run_loop_runtime.js)で 12 例の戻り値とタイマーの設定を確認した。Rust 版 CLI と Web 版で生成した Wasm で照合した。親プロセスの検査は 3 件、エディタの検査は 13 件通過した。
 - `plan.md` の所有権と effect の規則を維持した。ホスト間でのフォント描画結果の一致は別途検証する。
+
+## 2026-12-26　セルフホスト版 CLI の診断出力
+
+- 単件、診断の集合、`DriverResult` の各引数を借用し、`write_human_stderr` と `write_json_stdout` のオーバーロードで処理する。`render_human` と `render_json` は `Result str StdErrorKind` で失敗を通知する。各項目は同一のバッファに追記する。
+- Wasm と LLVM の検査が 8 件、出力、エスケープ、モジュール依存の検査が 10 件通過した。メモリ確保とファイル記述子への出力を失敗させ、元の値を再利用できることと一時領域の解放を検査した。
+- `plan.md` の所有権の規則を維持した。ホストへの書き込みは CLI に限定する。型名による関数の区別が残る他のモジュールは引き続き調査する。

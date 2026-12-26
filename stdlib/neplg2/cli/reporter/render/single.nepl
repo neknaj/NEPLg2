@@ -1,14 +1,9 @@
 #indent 4
 
 //: # reporter/render/single
-//: NEPLg2.0 self-host CLI の single diagnostic renderer です。
-//:
-//: [目的/もくてき]:
-//: - 1 件の `SelfhostDiagnostic` を human text または compact JSON object に変換します。
-//: - collection traversal や stdio write とは分け、diagnostic 値の表示形式だけをこの module に閉じます。
-//:
-//: [計算量/けいさんりょう]:
-//: - message / label / note の byte 数を n として O(n) です。
+//: [診断/しんだん] 1 [件/けん]を[表示/ひょうじ][用/よう]の[文字列/もじれつ]または JSON オブジェクトに[変換/へんかん]する。
+//: [処理/しょり][時間/じかん]は[出力/しゅつりょく]のバイト[数/すう]に[比例/ひれい]する。
+//: [途中/とちゅう]で[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]はビルダーを[解放/かいほう]し、[最初/さいしょ]のエラーを[返/かえ]す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: stdout: mlstr:
@@ -22,6 +17,7 @@
 //:| #import "neplg2/cli/reporter/render/single" as *
 //:| #import "neplg2/core/infra/diag" as *
 //:| #import "neplg2/core/infra/span" as *
+//:| #import "core/result" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let span %SelfhostSourceSpan source_span_new_unchecked 2 4 8
@@ -29,8 +25,8 @@
 //:     let diag0 %SelfhostDiagnostic selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "bad input"
 //:     let diag1 %SelfhostDiagnostic selfhost_diag_with_primary_label diag0 label
 //:     let diag2 %SelfhostDiagnostic selfhost_diag_with_note diag1 "try another expression"
-//:     let human %str selfhost_cli_render_diagnostic_human &diag2
-//:     let json %str selfhost_cli_render_diagnostic_json &diag2
+//:     let human &diag2 |> render_human |> unwrap_ok
+//:     let json render_json &diag2 |> unwrap_ok
 //:     let checks:
 //:         checks_new
 //:         |> checks_push assert_str_eq "human diagnostic" "error[parser.token.index_unavailable]: bad input\n  --> file 2:4..8\n  = label: near `let`\n  = note: try another expression\n" human
@@ -40,121 +36,115 @@
 //: ```
 
 #import "alloc/encoding/json/escape" as json
-#import "alloc/string" as *
+#import "alloc/string/builder" as sb
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
+#import "core/result" as *
+#import "core/str" as *
 #import "neplg2/core/infra/diag" as *
 #import "neplg2/core/infra/span" as *
 
-//: selfhost_cli_append_human_label: human diagnostic に primary label 行を追加する
-//:
-//: [目的/もくてき]:
-//: - span の byte range と label message を、stderr で読みやすい安定形式へ変換します。
-//:
-//: [注意/ちゅうい]:
-//: - line/column 変換が未接続の間は byte offset をそのまま出します。
-pub fn selfhost_cli_append_human_label %fn StringBuilder fn &SelfhostDiagnosticLabel StringBuilder \sb\label:
-    let span %SelfhostSourceSpan *field::get_ref label "span"
-    let mut out %StringBuilder sb
-    set out sb_append out "  --> file "
-    set out sb_append_i32 out *field::get_ref &span "file_id"
-    set out sb_append out ":"
-    set out sb_append_i32 out *field::get_ref &span "start"
-    set out sb_append out ".."
-    set out sb_append_i32 out *field::get_ref &span "end"
-    set out sb_append out "\n"
-    set out sb_append out "  = label: "
-    set out sb_append out *field::get_ref label "message"
-    set out sb_append out "\n"
-    out
+//: [直前/ちょくぜん]の[操作/そうさ]が[成功/せいこう]した[場合/ばあい]だけ UTF-8 の[文字列/もじれつ]を[追記/ついき]する。
+fn append %fn Result StringBuilder StdErrorKind fn str Result StringBuilder StdErrorKind \out\text:
+    match out:
+        Result::Ok buffer:
+            sb::try_append buffer text
+        Result::Err e:
+            Result::Err e
 
-//: selfhost_cli_append_human_note: human diagnostic に note 行を追加する
-pub fn selfhost_cli_append_human_note %fn StringBuilder fn str StringBuilder \sb\note:
-    let mut out %StringBuilder sb
-    set out sb_append out "  = note: "
-    set out sb_append out note
-    set out sb_append out "\n"
-    out
+//: [位置/いち]やファイル ID を 10 [進数/しんすう]で[直接/ちょくせつ][追記/ついき]する。
+fn append %fn Result StringBuilder StdErrorKind fn i32 Result StringBuilder StdErrorKind \out\number:
+    match out:
+        Result::Ok buffer:
+            sb::try_append buffer number
+        Result::Err e:
+            Result::Err e
 
-//: selfhost_cli_render_diagnostic_human: diagnostic 1 件を stderr 用 text にする
-//:
-//: [目的/もくてき]:
-//: - CLI が人間向けに表示する diagnostic の最小安定形式を作ります。
-//: - stdout artifact / JSON と混ざらないよう、戻り値は `selfhost_cli_write_human_diagnostics_stderr` から stderr へ流します。
-pub fn selfhost_cli_render_diagnostic_human %fn &SelfhostDiagnostic str \diag:
-    let mut sb %StringBuilder string_builder_new
-    set sb sb_append sb selfhost_diag_severity_name *field::get_ref diag "severity"
-    set sb sb_append sb "["
-    set sb sb_append sb selfhost_diag_code_name *field::get_ref diag "code"
-    set sb sb_append sb "]: "
-    set sb sb_append sb *field::get_ref diag "message"
-    set sb sb_append sb "\n"
-    match *field::get_ref diag "primary_label":
+//: JSON の[文字列/もじれつ]を[引用符/いんようふ]で[囲/かこ]み、[制御/せいぎょ][文字/もじ]をエスケープする。
+fn quote %fn Result StringBuilder StdErrorKind fn str Result StringBuilder StdErrorKind \out\text:
+    match out:
+        Result::Ok buffer:
+            json::try_quote buffer text
+        Result::Err e:
+            Result::Err e
+
+//: [診断/しんだん]の[本文/ほんぶん]、[位置/いち]、[補足/ほそく]を[順/じゅん]に[追記/ついき]する。[範囲/はんい]はバイト[単位/たんい]の[半開区間/はんかいくかん]で[示/しめ]す。
+pub fn append_human %fn StringBuilder fn &SelfhostDiagnostic Result StringBuilder StdErrorKind \buffer\diag:
+    let header:
+        sb::try_append buffer selfhost_diag_severity_name *field::get_ref diag "severity"
+        |> append "["
+        |> append selfhost_diag_code_name *field::get_ref diag "code"
+        |> append "]: "
+        |> append *field::get_ref diag "message"
+        |> append "\n"
+    let body match *field::get_ref diag "primary_label":
         Option::Some label:
-            set sb selfhost_cli_append_human_label sb &label
+            let span *field::get_ref &label "span"
+            header
+            |> append "  --> file "
+            |> append *field::get_ref &span "file_id"
+            |> append ":"
+            |> append *field::get_ref &span "start"
+            |> append ".."
+            |> append *field::get_ref &span "end"
+            |> append "\n  = label: "
+            |> append *field::get_ref &label "message"
+            |> append "\n"
         Option::None:
-            unit
+            header
     match *field::get_ref diag "note":
         Option::Some note:
-            set sb selfhost_cli_append_human_note sb note
+            body |> append "  = note: " |> append note |> append "\n"
         Option::None:
-            unit
-    sb_build sb
+            body
 
-//: selfhost_cli_append_json_label: JSON diagnostic object に primary label field を追加する
-pub fn selfhost_cli_append_json_label %fn StringBuilder fn &Option SelfhostDiagnosticLabel StringBuilder \sb\maybe_label:
-    let mut out %StringBuilder sb
-    set out sb_append out "\"primary_label\":"
-    match *maybe_label:
+//: [診断/しんだん]を JSON オブジェクトとして[追記/ついき]する。ラベルと[補足/ほそく]が[存在/そんざい]しない[場合/ばあい]は[対応/たいおう]する[値/あたい]を `null` とする。
+pub fn append_json %fn StringBuilder fn &SelfhostDiagnostic Result StringBuilder StdErrorKind \buffer\diag:
+    let header:
+        sb::try_append buffer "{\"severity\":"
+        |> quote selfhost_diag_severity_name *field::get_ref diag "severity"
+        |> append ",\"code\":"
+        |> quote selfhost_diag_code_name *field::get_ref diag "code"
+        |> append ",\"message\":"
+        |> quote *field::get_ref diag "message"
+        |> append ",\"primary_label\":"
+    let body match *field::get_ref diag "primary_label":
         Option::Some label:
-            let span %SelfhostSourceSpan *field::get_ref &label "span"
-            set out sb_append out "{\"file_id\":"
-            set out sb_append_i32 out *field::get_ref &span "file_id"
-            set out sb_append out ",\"start\":"
-            set out sb_append_i32 out *field::get_ref &span "start"
-            set out sb_append out ",\"end\":"
-            set out sb_append_i32 out *field::get_ref &span "end"
-            set out sb_append out ",\"message\":"
-            set out out |> json::quote *field::get_ref &label "message"
-            set out sb_append out "}"
+            let span *field::get_ref &label "span"
+            header
+            |> append "{\"file_id\":"
+            |> append *field::get_ref &span "file_id"
+            |> append ",\"start\":"
+            |> append *field::get_ref &span "start"
+            |> append ",\"end\":"
+            |> append *field::get_ref &span "end"
+            |> append ",\"message\":"
+            |> quote *field::get_ref &label "message"
+            |> append "}"
         Option::None:
-            set out sb_append out "null"
-    out
-
-//: selfhost_cli_append_json_note: JSON diagnostic object に note field を追加する
-pub fn selfhost_cli_append_json_note %fn StringBuilder fn &Option str StringBuilder \sb\maybe_note:
-    let mut out %StringBuilder sb
-    set out sb_append out "\"note\":"
-    match *maybe_note:
+            header |> append "null"
+    let prefix body |> append ",\"note\":"
+    let result match *field::get_ref diag "note":
         Option::Some note:
-            set out out |> json::quote note
+            prefix |> quote note
         Option::None:
-            set out sb_append out "null"
-    out
+            prefix |> append "null"
+    result |> append "}"
 
-//: selfhost_cli_render_diagnostic_json: diagnostic 1 件を compact JSON object にする
-//:
-//: [目的/もくてき]:
-//: - bootstrap comparison や CLI JSON mode が使う、順序の安定した machine readable diagnostic を作ります。
-//: - field 順は `severity`, `code`, `message`, `primary_label`, `note` で固定します。
-pub fn selfhost_cli_render_diagnostic_json %fn &SelfhostDiagnostic str \diag:
-    let mut sb %StringBuilder string_builder_new
-    set sb sb_append sb "{\"severity\":"
-    set sb sb |> json::quote selfhost_diag_severity_name *field::get_ref diag "severity"
-    set sb sb_append sb ",\"code\":"
-    set sb sb |> json::quote selfhost_diag_code_name *field::get_ref diag "code"
-    set sb sb_append sb ",\"message\":"
-    set sb sb |> json::quote *field::get_ref diag "message"
-    set sb sb_append sb ","
-    set sb selfhost_cli_append_json_label sb field::get_ref diag "primary_label"
-    set sb sb_append sb ","
-    set sb selfhost_cli_append_json_note sb field::get_ref diag "note"
-    set sb sb_append sb "}"
-    sb_build sb
+//: [診断/しんだん]を[末尾/まつび]に[改行/かいぎょう]を[含/ふく]む[表示/ひょうじ][用/よう]の[文字列/もじれつ]に[変換/へんかん]する。
+pub fn render_human %fn &SelfhostDiagnostic Result str StdErrorKind \diag:
+    sb::string_builder_empty |> append_human diag |> and_then @sb::try_build
 
-//: selfhost_cli_reporter_stage0: reporter 境界の smoke API
+//: [診断/しんだん]を JSON オブジェクトの[文字列/もじれつ]に[変換/へんかん]する。
+pub fn render_json %fn &SelfhostDiagnostic Result str StdErrorKind \diag:
+    sb::string_builder_empty |> append_json diag |> and_then @sb::try_build
+
+//: [位置/いち]と[補足/ほそく]を[持/も]たない[警告/けいこく]の JSON [表現/ひょうげん]を[検査/けんさ]する。
 pub fn selfhost_cli_reporter_stage0 %impure fn void i32 \void:
-    let diag %SelfhostDiagnostic selfhost_diag_warning SelfhostDiagnosticCode::Cli SelfhostCliDiagnosticCode::MissingInput "reporter"
-    let rendered %str selfhost_cli_render_diagnostic_json &diag
-    if eq rendered "{\"severity\":\"warning\",\"code\":\"cli.input.missing\",\"message\":\"reporter\",\"primary_label\":null,\"note\":null}" 0 1
+    let diag selfhost_diag_warning SelfhostDiagnosticCode::Cli SelfhostCliDiagnosticCode::MissingInput "reporter"
+    match render_json &diag:
+        Result::Ok rendered:
+            if eq rendered "{\"severity\":\"warning\",\"code\":\"cli.input.missing\",\"message\":\"reporter\",\"primary_label\":null,\"note\":null}" 0 1
+        Result::Err _:
+            2

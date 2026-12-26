@@ -1,20 +1,10 @@
 #indent 4
 
 //: # reporter
-//: NEPLg2.0 self-host CLI の diagnostic reporter public facade です。
-//:
-//: [目的/もくてき]:
-//: - compiler core が返す `SelfhostDiagnostic` / `SelfhostDiagnostics` を、CLI の出力形式へ変換する API を公開します。
-//: - single diagnostic rendering、diagnostic collection rendering、stdio write 境界を submodule に分け、必要なテストや利用箇所が不要な stdio / collection 依存を読み込まないようにします。
-//:
-//: [構成/こうせい]:
-//: - `reporter/render/single`: `SelfhostDiagnostic` 1 件の human / JSON renderer。
-//: - `reporter/render/collection`: `SelfhostDiagnostics` collection の human / JSON renderer。
-//: - `reporter/write`: renderer 結果を stdout / stderr へ書き出す CLI effect 境界。
-//:
-//: [注意/ちゅうい]:
-//: - core/infra は filesystem や stdio に依存しません。stdio への書き出しは `reporter/write` に閉じます。
-//: - source file path と line/column 変換は `SourceText` / source map が CLI driver に接続された後で追加します。
+//: [引数/ひきすう]に `&SelfhostDiagnostic` または `&SelfhostDiagnostics` を[指定/してい]する。
+//: `render_human` と `render_json` は[変換/へんかん][結果/けっか]を `Result str StdErrorKind` で[返/かえ]す。
+//: `write_human_stderr` と `write_json_stdout` は[変換/へんかん]に[成功/せいこう]した[場合/ばあい]だけ[出力/しゅつりょく]する。
+//: [文字列/もじれつ]の[生成/せいせい]に[入出力/にゅうしゅつりょく]は[不要/ふよう]である。
 
 pub #import "./reporter/render/single" as *
 pub #import "./reporter/render/collection" as *

@@ -31,7 +31,15 @@ S1 の最初の基盤として、`core/infra/span.nepl` は byte offset ベー�
 
 ## S6 CLI Boundary
 
-`cli/args/types.nepl` は CLI driver / reporter / parser が共有する `SelfhostCliTarget`、`SelfhostCliEmitSet`、`SelfhostCliOptions` などの public option 型を提供します。`cli/args/classify.nepl` は argv token / option value の有限集合を hash dispatch と enum `match` で分類します。`cli/args/emit.nepl` は `--emit` の artifact set 合成、comma 区切り parser、emit 判定 helper を提供します。`cli/args/options.nepl` は parser state から `SelfhostCliOptions` を構築し、CLI option model を core compile option へ変換します。`cli/args/parse.nepl` は argv index 走査と usage error state machine を担当し、`cli/args/predicates.nepl` は target/error enum predicate を担当します。`cli/args.nepl` は既存 import path の compatibility facade として `args/types`、`args/emit`、`args/options`、`args/parse`、`args/predicates` を `pub #import` で再 export します。`cli/reporter.nepl` は core diagnostic を human stderr text と compact JSON に変換し、Result 付き stdio API で stdout/stderr を分離します。`cli/driver.nepl` は VFS と parsed options を受け取り、core pipeline の root load result を exit code と diagnostics に正規化します。`cli/file_io.nepl` は `std/fs` 依存を閉じ込め、root source の checked read から VFS への登録と text / binary artifact write を担当します。driver の artifact slice では、この file_io boundary を呼び出すだけにします。
+`cli/args/types.nepl` は CLI driver / reporter / parser が共有する `SelfhostCliTarget`、`SelfhostCliEmitSet`、`SelfhostCliOptions` などの public option 型を提供します。`cli/args/classify.nepl` は argv token / option value の有限集合を hash dispatch と enum `match` で分類します。`cli/args/emit.nepl` は `--emit` の artifact set 合成、comma 区切り parser、emit 判定 helper を提供します。`cli/args/options.nepl` は parser state から `SelfhostCliOptions` を構築し、CLI option model を core compile option へ変換します。`cli/args/parse.nepl` は argv index 走査と usage error state machine を担当し、`cli/args/predicates.nepl` は target/error enum predicate を担当します。`cli/args.nepl` は既存 import path の compatibility facade として `args/types`、`args/emit`、`args/options`、`args/parse`、`args/predicates` を `pub #import` で再 export します。`cli/reporter.nepl` は診断の表示と JSON 出力を担当します。`cli/driver.nepl` は VFS と parsed options を受け取り、core pipeline の root load result を exit code と diagnostics に正規化します。`cli/file_io.nepl` は `std/fs` 依存を閉じ込め、root source の checked read から VFS への登録と text / binary artifact write を担当します。driver の artifact slice では、この file_io boundary を呼び出すだけにします。
+
+### 診断の変換と出力
+
+`render_human` と `render_json` は `&SelfhostDiagnostic` と `&SelfhostDiagnostics` の両方を受け取り、`Result str StdErrorKind` を返す。JSON の場合、診断 1 件はオブジェクト、診断列は配列で表す。空の診断列は表示用には空文字列、JSON では `[]` となる。
+
+既存の `StringBuilder` に追記する場合は `append_human` または `append_json` を使う。全件を同じビルダーに追記し、途中で確保に失敗した場合はビルダーを解放して最初のエラーを返す。診断列の所有権は呼び出し側が保持する。
+
+`write_human_stderr` と `write_json_stdout` は診断、診断列、`&SelfhostCliDriverResult` を借用できる。変換に成功した後にビルダーの使用範囲を直接出力し、書き込みの成否にかかわらずビルダーを解放する。診断と診断列の処理は `neplg2/cli/reporter`、ドライバーの処理結果に対する操作は `neplg2/cli/driver` から取り込む。
 
 ## 検証
 
@@ -45,4 +53,6 @@ node nodesrc/tests.js -i tests/stdlib/neplg2_stdlib_map.n.md --no-tree -o tmp/ne
 node nodesrc/tests.js -i tests/stdlib/neplg2_type_arena.n.md --no-tree -o tmp/neplg2-type-arena-focused.json -j 1
 node nodesrc/tests.js -i tests/stdlib/neplg2_mono.n.md --no-tree -o tmp/neplg2-mono-focused.json -j 1
 node nodesrc/tests.js -i tests/stdlib/selfhost_cli_file_io.n.md --no-tree -o tmp/selfhost-cli-file-io-focused.json -j 1
+node nodesrc/tests.js -i tests/stdlib/selfhost_cli_reporter.n.md -i tests/stdlib/selfhost_cli_driver.n.md --assert-io --no-tree -o tmp/selfhost-reporter.json -j 1
+node --test nodesrc/test_selfhost_cli_reporter.cts nodesrc/test_text_escape.cts
 ```

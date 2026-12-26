@@ -10,7 +10,6 @@ const driverSrc = fs.readFileSync(path.join(repoRoot, driverRel), 'utf8');
 
 for (const importPath of [
     'neplg2/cli/args',
-    'neplg2/cli/reporter',
     'neplg2/core/module/loader',
     'neplg2/core/pipeline',
 ]) {
@@ -41,7 +40,13 @@ assert.match(
 
 assert.match(
     driverSrc,
-    /\bselfhost_cli_write_json_diagnostics_stdout\b/,
+    /#import\s+"neplg2\/cli\/reporter"\s+as\s+reporter\b/,
+    'driver must use the qualified reporter boundary',
+);
+
+assert.match(
+    driverSrc,
+    /\breporter::write_json_stdout\b/,
     'driver JSON output must go through cli/reporter',
 );
 

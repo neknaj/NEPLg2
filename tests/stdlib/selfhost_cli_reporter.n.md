@@ -23,8 +23,8 @@ fn main %impure fn void i32 \void:
     let span %SelfhostSourceSpan source_span_new_unchecked 1 10 15
     let label %SelfhostDiagnosticLabel selfhost_diag_label_new span "token"
     let diag %SelfhostDiagnostic selfhost_diag_with_note selfhost_diag_with_primary_label selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "second" label "fix it"
-    let human %str selfhost_cli_render_diagnostic_human &diag
-    let json %str selfhost_cli_render_diagnostic_json &diag
+    let human &diag |> render_human |> unwrap_ok
+    let json render_json &diag |> unwrap_ok
     let checks:
         checks_new
         |> checks_push assert_str_eq "human diagnostic" "error[parser.token.index_unavailable]: second\n  --> file 1:10..15\n  = label: token\n  = note: fix it\n" human
@@ -50,11 +50,11 @@ exit_code: 0
 
 fn main %impure fn void i32 \void:
     let diag %SelfhostDiagnostic selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "bad input"
-    match selfhost_cli_write_json_diagnostic_stdout diag:
+    match &diag |> write_json_stdout:
         Result::Err _e:
             1
         Result::Ok _:
-            match selfhost_cli_write_human_diagnostic_stderr diag:
+            match write_human_stderr &diag:
                 Result::Err _e:
                     2
                 Result::Ok _:
@@ -88,8 +88,8 @@ fn main %impure fn void i32 \void:
     let diagnostics0 %SelfhostDiagnostics unwrap_ok selfhost_diagnostics_new
     let diagnostics1 %SelfhostDiagnostics unwrap_ok selfhost_diagnostics_push diagnostics0 diag0
     let diagnostics2 %SelfhostDiagnostics unwrap_ok selfhost_diagnostics_push diagnostics1 diag1
-    let human %str selfhost_cli_render_diagnostics_human &diagnostics2
-    let json %str selfhost_cli_render_diagnostics_json &diagnostics2
+    let human &diagnostics2 |> render_human |> unwrap_ok
+    let json render_json &diagnostics2 |> unwrap_ok
     selfhost_diagnostics_free diagnostics2
     let checks:
         checks_new

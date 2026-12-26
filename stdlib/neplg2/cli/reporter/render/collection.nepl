@@ -1,55 +1,65 @@
 #indent 4
 
 //: # reporter/render/collection
-//: `SelfhostDiagnostics` collection の renderer です。
-//:
-//: [目的/もくてき]:
-//: - diagnostic collection traversal と single diagnostic rendering を分け、collection owner / borrow 境界を読みやすくします。
-//: - stdio write は `reporter/write` に分け、この module は文字列生成だけを担当します。
-//:
-//: [計算量/けいさんりょう]:
-//: - 件数 k、総出力 byte 数 n として O(k + n) です。
+//: [診断/しんだん][列/れつ]を 1 [個/こ]のビルダーで[処理/しょり]し、[文字列/もじれつ]が[必要/ひつよう]な[場合/ばあい]だけ[末尾/まつび]で[確定/かくてい]する。
+//: [件数/けんすう] k、[出力/しゅつりょく]のバイト[数/すう] n に[対/たい]する[償却/しょうきゃく][時間/じかん]は O(k + n) である。
 
-#import "alloc/string" as *
+#import "alloc/string/builder" as sb
 #import "core/math" as *
 #import "core/option" as *
+#import "core/result" as *
 #import "neplg2/core/infra/diag" as *
 #import "./single" as *
 
-//: selfhost_cli_render_diagnostics_human: diagnostic collection を stderr 用 text にする
-pub fn selfhost_cli_render_diagnostics_human %fn &SelfhostDiagnostics str \diagnostics:
-    let n %i32 selfhost_diagnostics_len diagnostics
-    let mut sb %StringBuilder string_builder_new
-    let mut i %i32 0
+//: [先頭/せんとう]、[区切/くぎ]り、[末尾/まつび]の[記号/きごう]と[各/かく][診断/しんだん]の[変換/へんかん][関数/かんすう]を[指定/してい]する。
+//: [診断/しんだん]は[借用/しゃくよう]し、[失敗/しっぱい][時/じ]はビルダーだけを[解放/かいほう]する。
+fn append_all %fn StringBuilder fn &SelfhostDiagnostics fn str fn str fn str fn (fn StringBuilder fn &SelfhostDiagnostic Result StringBuilder StdErrorKind) Result StringBuilder StdErrorKind \out\diagnostics\opening\separator\closing\emit:
+    let n selfhost_diagnostics_len diagnostics
+    let mut current sb::try_append out opening
+    let mut i 0
     while lt i n:
         do:
-            match selfhost_diagnostics_get diagnostics i:
-                Option::Some diag:
-                    set sb sb_append sb selfhost_cli_render_diagnostic_human &diag
-                Option::None:
-                    unit
-            set i add i 1
-    sb_build sb
+            set current match current:
+                Result::Err e:
+                    set i n
+                    Result::Err e
+                Result::Ok buffer:
+                    let item selfhost_diagnostics_get diagnostics i
+                    let first eq i 0
+                    set i add i 1
+                    match item:
+                        Option::Some diag:
+                            if:
+                                first
+                                then:
+                                    emit buffer &diag
+                                else:
+                                    match sb::try_append buffer separator:
+                                        Result::Ok next:
+                                            emit next &diag
+                                        Result::Err e:
+                                            Result::Err e
+                        Option::None:
+                            sb::string_builder_free buffer
+                            Result::Err StdErrorKind::IndexOutOfBounds
+    match current:
+        Result::Ok buffer:
+            sb::try_append buffer closing
+        Result::Err e:
+            Result::Err e
 
-//: selfhost_cli_render_diagnostics_json: diagnostic collection を compact JSON array にする
-pub fn selfhost_cli_render_diagnostics_json %fn &SelfhostDiagnostics str \diagnostics:
-    let n %i32 selfhost_diagnostics_len diagnostics
-    let mut sb %StringBuilder string_builder_new
-    set sb sb_append sb "["
-    let mut i %i32 0
-    while lt i n:
-        do:
-            if:
-                lt 0 i
-                then:
-                    set sb sb_append sb ","
-                else:
-                    unit
-            match selfhost_diagnostics_get diagnostics i:
-                Option::Some diag:
-                    set sb sb_append sb selfhost_cli_render_diagnostic_json &diag
-                Option::None:
-                    set sb sb_append sb "null"
-            set i add i 1
-    set sb sb_append sb "]"
-    sb_build sb
+//: [各/かく][診断/しんだん]を[登録/とうろく][順/じゅん]に[追記/ついき]する。[各/かく][診断/しんだん]の[末尾/まつび]に[改行/かいぎょう]がある。
+pub fn append_human %fn StringBuilder fn &SelfhostDiagnostics Result StringBuilder StdErrorKind \buffer\diagnostics:
+    buffer |> append_all diagnostics "" "" "" @append_human
+
+//: [各/かく][診断/しんだん]を[登録/とうろく][順/じゅん]に[格納/かくのう]した JSON [配列/はいれつ]を[追記/ついき]する。
+pub fn append_json %fn StringBuilder fn &SelfhostDiagnostics Result StringBuilder StdErrorKind \buffer\diagnostics:
+    buffer |> append_all diagnostics "[" "," "]" @append_json
+
+//: [診断/しんだん][列/れつ]を[表示/ひょうじ][用/よう]に[変換/へんかん]する。0 [件/けん]のときは[空/から][文字列/もじれつ]を[返/かえ]す。
+pub fn render_human %fn &SelfhostDiagnostics Result str StdErrorKind \diagnostics:
+    sb::string_builder_empty |> append_human diagnostics |> and_then @sb::try_build
+
+//: [診断/しんだん][列/れつ]を JSON [配列/はいれつ]に[変換/へんかん]する。0 [件/けん]のときは `[]` を[返/かえ]す。
+pub fn render_json %fn &SelfhostDiagnostics Result str StdErrorKind \diagnostics:
+    sb::string_builder_empty |> append_json diagnostics |> and_then @sb::try_build

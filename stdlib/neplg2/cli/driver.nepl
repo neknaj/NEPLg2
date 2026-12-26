@@ -71,7 +71,7 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/cli/args" as *
-#import "neplg2/cli/reporter" as *
+#import "neplg2/cli/reporter" as reporter
 #import "neplg2/core/infra/diag" as *
 #import "neplg2/core/module/loader" as *
 #import "neplg2/core/options" as *
@@ -162,13 +162,13 @@ pub fn selfhost_cli_driver_compile_vfs %impure fn &SelfhostVirtualFileSystem imp
                     selfhost_pipeline_loaded_root_free loaded
                     selfhost_cli_driver_success_result
 
-//: selfhost_cli_driver_write_human_stderr: driver diagnostics を human stderr へ[書/か]く
-pub fn selfhost_cli_driver_write_human_stderr %impure fn &SelfhostCliDriverResult Result unit StdErrorKind \result:
-    selfhost_cli_write_human_diagnostics_stderr selfhost_cli_driver_result_diagnostics result
+//: [処理/しょり][結果/けっか]の[診断/しんだん][列/れつ]を[標準/ひょうじゅん]エラー[出力/しゅつりょく]に[書/か]き[込/こ]む。
+pub fn write_human_stderr %impure fn &SelfhostCliDriverResult Result unit StdErrorKind \result:
+    result |> selfhost_cli_driver_result_diagnostics |> reporter::write_human_stderr
 
-//: selfhost_cli_driver_write_json_stdout: driver diagnostics を JSON stdout へ[書/か]く
-pub fn selfhost_cli_driver_write_json_stdout %impure fn &SelfhostCliDriverResult Result unit StdErrorKind \result:
-    selfhost_cli_write_json_diagnostics_stdout selfhost_cli_driver_result_diagnostics result
+//: [処理/しょり][結果/けっか]の[診断/しんだん][列/れつ]を JSON [配列/はいれつ]として[標準/ひょうじゅん][出力/しゅつりょく]に[書/か]き[込/こ]む。
+pub fn write_json_stdout %impure fn &SelfhostCliDriverResult Result unit StdErrorKind \result:
+    result |> selfhost_cli_driver_result_diagnostics |> reporter::write_json_stdout
 
 //: selfhost_cli_driver_stage0: driver 境界の smoke API
 pub fn selfhost_cli_driver_stage0 %fn void i32 \void:

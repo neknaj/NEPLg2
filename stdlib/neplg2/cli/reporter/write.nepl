@@ -1,38 +1,41 @@
 #indent 4
 
 //: # reporter/write
-//: diagnostic renderer の stdout / stderr 書き出し境界です。
-//:
-//: [目的/もくてき]:
-//: - renderer の文字列生成と stdio effect を分け、core diagnostic model が stdio に依存しない状態を保ちます。
-//: - write failure は `StdErrorKind` として caller に返します。
+//: [診断/しんだん]を[借用/しゃくよう]し、[変換/へんかん]が[完了/かんりょう]した[場合/ばあい]だけ[出力/しゅつりょく]する。
+//: [変換/へんかん]と[書/か]き[込/こ]みの[失敗/しっぱい]はいずれも `StdErrorKind` で[通知/つうち]する。
 
+#import "alloc/io/bytebuilder" as bytes
+#import "alloc/string/builder" as sb
 #import "core/result" as *
 #import "neplg2/core/infra/diag" as *
-#import "std/stdio" as *
+#import "std/stdio/write/fd" as *
 #import "./render/collection" as *
 #import "./render/single" as *
 
-//: selfhost_cli_write_human_diagnostic_stderr: diagnostic 1 件の human text を stderr へ書く
-//:
-//: [目的/もくてき]:
-//: - artifact / JSON 用の stdout と diagnostic 用 stderr を API レベルで分けます。
-//: - write failure は `StdErrorKind` として caller に返します。
-pub fn selfhost_cli_write_human_diagnostic_stderr %impure fn SelfhostDiagnostic Result unit StdErrorKind \diag:
-    stdio_write_stderr_str_result selfhost_cli_render_diagnostic_human &diag
+//: ビルダーの[使用/しよう][範囲/はんい]を[借用/しゃくよう]して[出力/しゅつりょく]し、[成否/せいひ]にかかわらず[領域/りょういき]を[解放/かいほう]する。
+//: [出力/しゅつりょく]のための[不変/ふへん][文字列/もじれつ]を[生成/せいせい]せず、[余分/よぶん]な[複製/ふくせい]を[省/はぶ]く。
+fn write %impure fn Result StringBuilder StdErrorKind impure fn i32 Result unit StdErrorKind \out\fd:
+    match out:
+        Result::Ok buffer:
+            let builder sb::string_builder_into_byte_builder buffer
+            let status stdio_write_fd_bytebuilder_prefix_result fd &builder (bytes::len &builder)
+            bytes::byte_builder_free builder
+            status
+        Result::Err e:
+            Result::Err e
 
-//: selfhost_cli_write_human_diagnostics_stderr: diagnostic collection の human text を stderr へ書く
-pub fn selfhost_cli_write_human_diagnostics_stderr %impure fn &SelfhostDiagnostics Result unit StdErrorKind \diagnostics:
-    stdio_write_stderr_str_result selfhost_cli_render_diagnostics_human diagnostics
+//: [診断/しんだん] 1 [件/けん]を[表示/ひょうじ][用/よう]に[整形/せいけい]し、[標準/ひょうじゅん]エラー[出力/しゅつりょく]に[書/か]き[込/こ]む。
+pub fn write_human_stderr %impure fn &SelfhostDiagnostic Result unit StdErrorKind \diag:
+    sb::string_builder_empty |> append_human diag |> write 2
 
-//: selfhost_cli_write_json_diagnostic_stdout: diagnostic 1 件の JSON を stdout へ書く
-//:
-//: [目的/もくてき]:
-//: - machine readable diagnostic を stdout へ流し、human stderr と分離します。
-//: - driver が file output を持つようになったら、同じ render 結果を file writer へ渡します。
-pub fn selfhost_cli_write_json_diagnostic_stdout %impure fn SelfhostDiagnostic Result unit StdErrorKind \diag:
-    stdio_write_str_result selfhost_cli_render_diagnostic_json &diag
+//: [診断/しんだん][列/れつ]を[表示/ひょうじ][用/よう]に[整形/せいけい]し、[標準/ひょうじゅん]エラー[出力/しゅつりょく]に[書/か]き[込/こ]む。
+pub fn write_human_stderr %impure fn &SelfhostDiagnostics Result unit StdErrorKind \diagnostics:
+    sb::string_builder_empty |> append_human diagnostics |> write 2
 
-//: selfhost_cli_write_json_diagnostics_stdout: diagnostic collection の JSON array を stdout へ書く
-pub fn selfhost_cli_write_json_diagnostics_stdout %impure fn &SelfhostDiagnostics Result unit StdErrorKind \diagnostics:
-    stdio_write_str_result selfhost_cli_render_diagnostics_json diagnostics
+//: [診断/しんだん] 1 [件/けん]を JSON オブジェクトとして[標準/ひょうじゅん][出力/しゅつりょく]に[書/か]き[込/こ]む。
+pub fn write_json_stdout %impure fn &SelfhostDiagnostic Result unit StdErrorKind \diag:
+    sb::string_builder_empty |> append_json diag |> write 1
+
+//: [診断/しんだん][列/れつ]を JSON [配列/はいれつ]として[標準/ひょうじゅん][出力/しゅつりょく]に[書/か]き[込/こ]む。
+pub fn write_json_stdout %impure fn &SelfhostDiagnostics Result unit StdErrorKind \diagnostics:
+    sb::string_builder_empty |> append_json diagnostics |> write 1

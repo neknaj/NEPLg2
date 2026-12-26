@@ -80,7 +80,7 @@ fn main %impure fn void i32 \void:
             1
         Result::Ok result:
             let exit_code %i32 selfhost_cli_driver_result_exit_code &result
-            match selfhost_cli_driver_write_json_stdout &result:
+            match &result |> write_json_stdout:
                 Result::Err _e:
                     selfhost_cli_driver_result_free result
                     selfhost_vfs_free vfs
@@ -133,7 +133,7 @@ fn main %impure fn void i32 \void:
                 Result::Ok result:
                     let exit_code %i32 selfhost_cli_driver_result_exit_code &result
                     let diagnostics %&SelfhostDiagnostics selfhost_cli_driver_result_diagnostics &result
-                    let json %str selfhost_cli_render_diagnostics_json diagnostics
+                    let json diagnostics |> render_json |> unwrap_ok
                     selfhost_cli_driver_result_free result
                     selfhost_vfs_free vfs
                     v::free args;

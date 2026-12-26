@@ -80,6 +80,7 @@ test("診断の本文、ラベル、補足とテスト結果の引用符を独�
     const output = lines(String.raw`#entry main
 #target std
 #import "neplg2/cli/reporter/render/single" as *
+#import "core/result" as *
 #import "neplg2/core/infra/diag" as *
 #import "neplg2/core/infra/span" as *
 #import "std/stdio" as *
@@ -92,7 +93,7 @@ fn main %impure fn void i32 \void:
         selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex text
         |> selfhost_diag_with_primary_label label
         |> selfhost_diag_with_note text
-    &diag |> selfhost_cli_render_diagnostic_json |> println
+    &diag |> render_json |> unwrap_ok |> println
     test_report_new text
     |> test_report_push assert_str_eq text text text
     |> test_report_print_stdout
