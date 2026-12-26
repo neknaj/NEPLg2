@@ -9,8 +9,11 @@
 //: - この段階では method name、type annotation、lambda header、default body の意味を正規化しません。返すのは後続 checker が stable signature normalization に使う token range evidence だけです。
 //:
 //: [契約/けいやく]:
-//: - method segment は `KwFn ... : body` の形で始まる top-level body item だけを受理します。
-//: - `header` は `KwFn` から colon の直前までの range です。`default_body` は colon 後の single-line body または indented nested body の envelope です。
+//: - trait と impl の[直下/ちょっか]で `fn` または `pub fn` から[始/はじ]まるメソッドを[受理/じゅり]する。
+//: - `documentation` は[最初/さいしょ]の `DocComment` から[宣言/せんげん]の[直前/ちょくぜん]までの[範囲/はんい]で、[改行/かいぎょう]を[含/ふく]む。[文書/ぶんしょ]がなければ `Empty` とする。
+//: - [型/かた]パラメータの[制約/せいやく]に[付/つ]くコロンと[本体/ほんたい]の[開始/かいし]を[示/しめ]すコロンを[区別/くべつ]する。
+//: - `header` は `pub` があれば `pub`、[省略/しょうりゃく]した[場合/ばあい]は `fn` から[本体/ほんたい]の[直前/ちょくぜん]のコロンまでの[範囲/はんい]とし、コロンを[除/のぞ]く。
+//: - `default_body` はコロンに[続/つづ]く[単一行/たんいつぎょう]または[字下/じさ]げしたブロックの[範囲/はんい]である。
 //: - default body が空の method は、現 NEPLg2.1 stdlib trait surface では accepted signature evidence に進めません。signature-only trait method を導入する場合は、この module の contract と後段 normalizer を同時に更新します。
 //: - source text、lexeme、path suffix、diagnostic text は読みません。token kind と parser-provided range/span だけを検査します。
 //:
@@ -52,6 +55,77 @@
 //:     let shown checks_print_report checks4
 //:     checks_exit_code shown
 //: ```
+//:
+//: [文書/ぶんしょ]、[宣言/せんげん]、[本体/ほんたい]の[範囲/はんい]を[字句/じく][解析/かいせき]とモジュールの[構文/こうぶん][解析/かいせき]から[検証/けんしょう]する。
+//: [型/かた]パラメータを[持/も]つメソッドは[区切/くぎ]りの[位置/いち]だけを[検査/けんさ]し、[型/かた][検査/けんさ]の[対象/たいしょう]に[含/ふく]めない。
+//: neplg2:test
+//: ret: 19
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/collections/vec" as v
+//:| #import "core/field" as *
+//:| #import "core/math" as *
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/str" as text
+//:| #import "neplg2/core/syntax/ast/module_ast" as *
+//:| #import "neplg2/core/syntax/lexer" as *
+//:| #import "neplg2/core/syntax/parser/module_parser" as *
+//:| #import "neplg2/core/syntax/parser/trait_body_segmenter" as *
+//:| #import "neplg2/core/syntax/token" as *
+//:
+//: fn parse %impure fn str Result SelfhostTraitBodyMethodSegmentList SelfhostTraitBodyMethodSegmentError \source:
+//:     let tokens unwrap_ok lex_all source
+//:     let ast unwrap_ok selfhost_parse_module_tokens source &tokens
+//:     let item unwrap selfhost_module_ast_get &ast 0
+//:     let body unwrap item.declaration_body
+//:     let methods selfhost_trait_body_method_segment_list_from_envelope &tokens body.envelope
+//:     selfhost_module_ast_free ast
+//:     v::free tokens
+//:     methods
+//:
+//: fn check %impure fn str impure fn str unit \source\prefix:
+//:     let methods unwrap_ok parse source
+//:     assert_eq_i32 2 selfhost_trait_body_method_segment_list_len &methods
+//:     let first unwrap selfhost_trait_body_method_segment_list_get &methods 0
+//:     let second unwrap selfhost_trait_body_method_segment_list_get &methods 1
+//:     match first.documentation:
+//:         SelfhostSyntaxRange::Range doc:
+//:             assert_eq_i32 4 doc.token_count
+//:             assert text::starts_with_at source doc.span.start "//: 比較"
+//:             match first.header:
+//:                 SelfhostSyntaxRange::Range header:
+//:                     assert_eq_i32 add doc.first_token doc.token_count header.first_token
+//:                     assert text::starts_with_at source header.span.start prefix
+//:                 SelfhostSyntaxRange::Empty: assert false
+//:         SelfhostSyntaxRange::Empty: assert false
+//:     match first.default_body:
+//:         SelfhostSyntaxRange::Range body: assert text::starts_with_at source body.span.start "a\n"
+//:         SelfhostSyntaxRange::Empty: assert false
+//:     assert not selfhost_syntax_range_is_nonempty second.documentation
+//:     selfhost_trait_body_method_segment_list_free methods
+//:
+//: fn invalid %impure fn str unit \source:
+//:     match parse source:
+//:         Result::Ok methods:
+//:             selfhost_trait_body_method_segment_list_free methods
+//:             assert false
+//:         Result::Err e:
+//:             assert selfhost_trait_body_method_segment_error_kind_eq e.kind SelfhostTraitBodyMethodSegmentErrorKind::UnexpectedTraitBodyItem
+//:
+//: fn main %impure fn void i32 \void:
+//:     check "trait Read:\n    //: 比較\n    //: 同順位\n    fn read <.T: Copy> %fn .T .T \\a:\n        a\n    fn value %fn void i32 \\void: 42\n" "fn read"
+//:     check "impl Read for i32:\n    //: 比較\n    //: 同順位\n    fn read <.T: Copy> %fn .T .T \\a:\n        a\n    fn value %fn void i32 \\void: 42\n" "fn read"
+//:     check "trait Read:\n    //: 比較\n    //: 同順位\n    pub fn read %fn Self Self \\a:\n        a\n    fn value %fn void i32 \\void: 42\n" "pub fn read"
+//:     check "impl Read for i32:\n    //: 比較\n    //: 同順位\n    pub fn read %fn i32 i32 \\a:\n        a\n    fn value %fn void i32 \\void: 42\n" "pub fn read"
+//:     invalid "trait Show:\n    //: 未定義\n    pub\n"
+//:     invalid "trait Show:\n    //: 未定義\n"
+//:     invalid "impl Show for i32:\n    //: 未定義\n    let x 1\n"
+//:     19
+//: ```
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field
@@ -63,15 +137,17 @@
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/token" as *
 #import "./range" as *
+#import "./module_parser/delimiter" as delimiter
 
 //: SelfhostTraitBodyMethodSegment: trait body 内の 1 method declaration segment
 //:
 //: [目的/もくてき]:
-//: - method header と default body を別 range として保持し、後段 normalizer が default body を header の一部として誤読しないようにします。
-//: - どちらも token range evidence であり、まだ method signature AST でも HIR でもありません。
+//: - [文書/ぶんしょ]、メソッドの[宣言/せんげん]、[本体/ほんたい]を[個別/こべつ]の[範囲/はんい]で[保持/ほじ]する。
+//: - [文書/ぶんしょ]の[変更/へんこう]は[宣言/せんげん]や[本体/ほんたい]のトークン[列/れつ]に[影響/えいきょう]しない。
 pub struct SelfhostTraitBodyMethodSegment:
     header %SelfhostSyntaxRange
     default_body %SelfhostSyntaxRange
+    documentation %SelfhostSyntaxRange
 
 //: SelfhostTraitBodyMethodSegmentBuild: 1 method scan の segment と continuation index
 //:
@@ -182,9 +258,9 @@ fn selfhost_trait_body_method_segment_error_kind_code %fn SelfhostTraitBodyMetho
 pub fn selfhost_trait_body_method_segment_error_kind_eq %fn SelfhostTraitBodyMethodSegmentErrorKind fn SelfhostTraitBodyMethodSegmentErrorKind bool \a\b:
     eq selfhost_trait_body_method_segment_error_kind_code a selfhost_trait_body_method_segment_error_kind_code b
 
-//: selfhost_trait_body_method_segment_new: method segment payload を[作/つく]る
-pub fn selfhost_trait_body_method_segment_new %fn SelfhostSyntaxRange fn SelfhostSyntaxRange SelfhostTraitBodyMethodSegment \header\default_body:
-    SelfhostTraitBodyMethodSegment header default_body
+//: [宣言/せんげん]、[本体/ほんたい]、[文書/ぶんしょ]のトークン[範囲/はんい]を 1 [件/けん]のメソッドにまとめる。
+pub fn selfhost_trait_body_method_segment_new %fn SelfhostSyntaxRange fn SelfhostSyntaxRange fn SelfhostSyntaxRange SelfhostTraitBodyMethodSegment \header\default_body\documentation:
+    SelfhostTraitBodyMethodSegment header default_body documentation
 
 //: selfhost_trait_body_method_segment_build_new: method segment と次の scan index をまとめる
 fn selfhost_trait_body_method_segment_build_new %fn SelfhostTraitBodyMethodSegment fn i32 SelfhostTraitBodyMethodSegmentBuild \segment\next_index:
@@ -230,6 +306,22 @@ fn selfhost_trait_body_method_segment_skip_separators %fn &Vec SelfhostToken fn 
                             idx
                 Option::None:
                     idx
+
+//: [連続/れんぞく]する[文書/ぶんしょ]コメントと[改行/かいぎょう]の[直後/ちょくご]を[返/かえ]す。
+//: [入力/にゅうりょく][範囲/はんい]の[末尾/まつび]を[越/こ]えず、[文書/ぶんしょ]に[対応/たいおう]するメソッドの[有無/うむ]は[呼/よ]び[出/だ]し[元/もと]で[判定/はんてい]する。
+fn after_documentation %fn &Vec SelfhostToken fn i32 fn i32 i32 \tokens\first\end:
+    let mut i first
+    let mut scanning true
+    while and scanning lt i end:
+        do:
+            match v::get tokens i:
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::DocComment: set i add i 1
+                        TokenKind::Newline: set i add i 1
+                        _: set scanning false
+                Option::None: set scanning false
+    i
 
 //: selfhost_trait_body_method_segment_line_end_loop: method header line の終端を[探/さが]す
 fn selfhost_trait_body_method_segment_line_end_loop %fn &Vec SelfhostToken fn i32 fn i32 fn i32 i32 \tokens\n\idx\end:
@@ -408,8 +500,9 @@ fn selfhost_trait_body_method_segment_push %impure fn Vec SelfhostTraitBodyMetho
             Result::Err selfhost_trait_body_method_segment_error_new SelfhostTraitBodyMethodSegmentErrorKind::OutOfMemory source_span_empty_unchecked 0 0
 
 //: selfhost_trait_body_method_segment_from_method_line_result: method header line から segment と次 index を[作/つく]る
-fn selfhost_trait_body_method_segment_from_method_line_result %fn &Vec SelfhostToken fn i32 fn i32 fn i32 fn i32 Result SelfhostTraitBodyMethodSegmentBuild SelfhostTraitBodyMethodSegmentError \tokens\n\start\line_end\end:
-    let colon_idx %i32 selfhost_trait_body_method_segment_find_colon_loop tokens n start line_end
+fn selfhost_trait_body_method_segment_from_method_line_result %fn &Vec SelfhostToken fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result SelfhostTraitBodyMethodSegmentBuild SelfhostTraitBodyMethodSegmentError \tokens\n\first\header_start\start\line_end\end:
+    let after_params delimiter::selfhost_parser_after_parameters tokens start
+    let colon_idx %i32 selfhost_trait_body_method_segment_find_colon_loop tokens n after_params line_end
     if:
         lt colon_idx 0
         then:
@@ -430,9 +523,10 @@ fn selfhost_trait_body_method_segment_from_method_line_result %fn &Vec SelfhostT
                 then:
                     Result::Err selfhost_trait_body_method_segment_error_for_token tokens colon_idx SelfhostTraitBodyMethodSegmentErrorKind::MethodDefaultBodyMissing
                 else:
-                    let header %SelfhostSyntaxRange selfhost_trait_body_method_segment_range_or_empty tokens n start colon_idx
+                    let header %SelfhostSyntaxRange selfhost_trait_body_method_segment_range_or_empty tokens n header_start colon_idx
                     let default_body %SelfhostSyntaxRange selfhost_trait_body_method_segment_range_or_empty tokens n body_start body_end
-                    let segment %SelfhostTraitBodyMethodSegment selfhost_trait_body_method_segment_new header default_body
+                    let documentation selfhost_trait_body_method_segment_range_or_empty tokens n first header_start
+                    let segment selfhost_trait_body_method_segment_new header default_body documentation
                     let next_idx %i32:
                         if:
                             indented
@@ -449,11 +543,29 @@ fn selfhost_trait_body_method_segment_from_method_line_result %fn &Vec SelfhostT
 
 //: selfhost_trait_body_method_segment_loop: trait body envelope から method segment を[列挙/れっきょ]する
 fn selfhost_trait_body_method_segment_loop %impure fn &Vec SelfhostToken impure fn i32 impure fn i32 impure fn i32 impure fn Vec SelfhostTraitBodyMethodSegment Result Vec SelfhostTraitBodyMethodSegment SelfhostTraitBodyMethodSegmentError \tokens\n\idx\end\out:
-    let start %i32 selfhost_trait_body_method_segment_skip_separators tokens n idx end
+    let first selfhost_trait_body_method_segment_skip_separators tokens n idx end
+    let header_start after_documentation tokens first end
+    let start %i32:
+        if:
+            ge header_start end
+            then: header_start
+            else:
+                match v::get tokens header_start:
+                    Option::Some first_token:
+                        match first_token.kind:
+                            TokenKind::KwPub: add header_start 1
+                            _: header_start
+                    Option::None: header_start
     if:
         ge start end
         then:
-            Result::Ok out
+            if:
+                lt first start
+                then:
+                    v::free out
+                    Result::Err selfhost_trait_body_method_segment_error_for_token tokens first SelfhostTraitBodyMethodSegmentErrorKind::UnexpectedTraitBodyItem
+                else:
+                    Result::Ok out
         else:
             match v::get tokens start:
                 Option::Some token:
@@ -466,7 +578,7 @@ fn selfhost_trait_body_method_segment_loop %impure fn &Vec SelfhostToken impure 
                             Result::Err selfhost_trait_body_method_segment_error_new SelfhostTraitBodyMethodSegmentErrorKind::InvalidLayout token.span
                         TokenKind::KwFn:
                             let line_end %i32 selfhost_trait_body_method_segment_line_end_loop tokens n start end
-                            match selfhost_trait_body_method_segment_from_method_line_result tokens n start line_end end:
+                            match selfhost_trait_body_method_segment_from_method_line_result tokens n first header_start start line_end end:
                                 Result::Ok built:
                                     let segment %SelfhostTraitBodyMethodSegment *field::get_ref &built "segment"
                                     match selfhost_trait_body_method_segment_push out segment:

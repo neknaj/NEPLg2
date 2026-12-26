@@ -758,25 +758,27 @@ impl Parser {
         }
     }
 
+    fn parse_declaration_doc(&mut self) -> Option<String> {
+        let mut doc = None;
+        while let Some(TokenKind::DocComment(line)) = self.peek_kind_at(0) {
+            let buf = doc.get_or_insert_with(String::new);
+            if !buf.is_empty() {
+                buf.push('\n');
+            }
+            buf.push_str(line);
+            self.next();
+            self.consume_if(&TokenKind::Newline);
+        }
+        doc
+    }
+
     fn parse_stmt(&mut self) -> Option<Stmt> {
         let ctx_span = self.peek_span().unwrap_or_else(Span::dummy);
         if !self.enter_parse_context("statement", ctx_span) {
             return None;
         }
 
-        let mut doc = None;
-        if let Some(TokenKind::DocComment(_)) = self.peek_kind() {
-            let mut buf = String::new();
-            while let Some(TokenKind::DocComment(t)) = self.peek_kind() {
-                if !buf.is_empty() {
-                    buf.push('\n');
-                }
-                buf.push_str(&t);
-                self.next();
-                self.consume_if(&TokenKind::Newline);
-            }
-            doc = Some(buf);
-        }
+        let doc = self.parse_declaration_doc();
 
         let out = (|| match self.peek_kind()? {
             TokenKind::DirEntry(_) => {
@@ -1506,6 +1508,74 @@ impl Parser {
         }
     }
 
+    fn parse_method(&mut self) -> Option<FnDef> {
+        let start = self.peek_span()?;
+        let doc = self.parse_declaration_doc();
+        if self.is_end(&TokenEnd::Dedent) {
+            self.diagnostics.push(
+                parser_error(
+                    ParserDiagnosticCode::TokenExpected,
+                    "this documentation comment has no method to describe",
+                    start,
+                )
+                .with_help(
+                    "place the comment before a `fn` definition or use `//` for an ordinary comment",
+                ),
+            );
+            return None;
+        }
+        let keyword = usize::from(self.check(&TokenKind::KwPub));
+        if !matches!(self.peek_kind_at(keyword), Some(TokenKind::KwFn)) {
+            self.diagnostics.push(
+                parser_error(
+                    ParserDiagnosticCode::TokenExpected,
+                    "expected a method definition here",
+                    self.peek_span().unwrap_or(start),
+                )
+                .with_help("start a method with `fn` followed by its name and parameters"),
+            );
+            self.skip_invalid_method_item();
+            return None;
+        }
+
+        match self.parse_fn()? {
+            Stmt::FnDef(mut method) => {
+                method.doc = doc;
+                Some(method)
+            }
+            Stmt::FnAlias(alias) => {
+                self.diagnostics.push(
+                    parser_error(
+                        ParserDiagnosticCode::TokenExpected,
+                        "a function alias cannot define a method",
+                        alias.name.span,
+                    )
+                    .with_help("define the method with `fn` and call the target in its body"),
+                );
+                None
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Skip the invalid declaration and its indented body, keeping the outer dedent.
+    fn skip_invalid_method_item(&mut self) {
+        while !self.is_end(&TokenEnd::Line) {
+            self.next();
+        }
+        if !self.consume_if(&TokenKind::Newline) || !self.consume_if(&TokenKind::Indent) {
+            return;
+        }
+        let mut depth = 1;
+        while depth > 0 && !self.is_eof() {
+            match self.next().map(|token| token.kind) {
+                Some(TokenKind::Indent) => depth += 1,
+                Some(TokenKind::Dedent) => depth -= 1,
+                _ => {}
+            }
+        }
+    }
+
     fn parse_trait(&mut self) -> Option<Stmt> {
         let vis = self.parse_visibility();
         let kw_span = self.expect_with_span(&TokenKind::KwTrait)?;
@@ -1530,12 +1600,8 @@ impl Parser {
                 self.consume_if(&TokenKind::Newline);
                 continue;
             }
-            match self.parse_fn() {
-                Some(Stmt::FnDef(f)) => methods.push(f),
-                Some(_) => {}
-                None => {
-                    self.next();
-                }
+            if let Some(method) = self.parse_method() {
+                methods.push(method);
             }
         }
         self.expect(&TokenKind::Dedent)?;
@@ -1596,12 +1662,8 @@ impl Parser {
             if self.consume_if(&TokenKind::Newline) {
                 continue;
             }
-            match self.parse_fn() {
-                Some(Stmt::FnDef(f)) => methods.push(f),
-                Some(_) => {}
-                None => {
-                    self.next();
-                }
+            if let Some(method) = self.parse_method() {
+                methods.push(method);
             }
         }
         self.expect(&TokenKind::Dedent)?;
