@@ -13,7 +13,7 @@ ret: 1234
 #import "core/math" as *
 #import "core/result" as *
 
-fn make_vec4 %fn void Vec i32 \void:
+fn make_vec4 %impure fn void Vec i32 \void:
     let mut v %Vec i32 unwrap_ok new;
     set v unwrap_ok push v 4;
     set v unwrap_ok push v 1;
@@ -64,7 +64,7 @@ ret: 1234
 #import "core/math" as *
 #import "core/result" as *
 
-fn make_vec4 %fn void Vec i32 \void:
+fn make_vec4 %impure fn void Vec i32 \void:
     let mut v %Vec i32 unwrap_ok new;
     set v unwrap_ok push v 4;
     set v unwrap_ok push v 1;
@@ -99,7 +99,7 @@ ret: 1334
 #import "core/option" as *
 #import "core/result" as *
 
-fn make_vec4 %fn void Vec i32 \void:
+fn make_vec4 %impure fn void Vec i32 \void:
     let mut v %Vec i32 unwrap_ok new;
     set v unwrap_ok push v 4;
     set v unwrap_ok push v 1;
@@ -216,7 +216,7 @@ ret: 1234
 #import "core/math" as *
 #import "core/result" as *
 
-fn make_vec4 %fn void Vec i32 \void:
+fn make_vec4 %impure fn void Vec i32 \void:
     let mut v %Vec i32 unwrap_ok new;
     set v unwrap_ok push v 4;
     set v unwrap_ok push v 1;
@@ -251,7 +251,7 @@ ret: 1434
 #import "core/option" as *
 #import "core/result" as *
 
-fn make_vec4 %fn void Vec i32 \void:
+fn make_vec4 %impure fn void Vec i32 \void:
     let mut v %Vec i32 unwrap_ok new;
     set v unwrap_ok push v 4;
     set v unwrap_ok push v 1;
@@ -371,7 +371,7 @@ ret: 1534
 #import "core/option" as *
 #import "core/result" as *
 
-fn make_vec4 %fn void Vec i32 \void:
+fn make_vec4 %impure fn void Vec i32 \void:
     let mut v %Vec i32 unwrap_ok new;
     set v unwrap_ok push v 4;
     set v unwrap_ok push v 1;
@@ -510,7 +510,7 @@ ret: 1234
 #import "core/math" as *
 #import "core/result" as *
 
-fn make_vec4 %fn void Vec i32 \void:
+fn make_vec4 %impure fn void Vec i32 \void:
     let mut v %Vec i32 unwrap_ok new;
     set v unwrap_ok push v 4;
     set v unwrap_ok push v 1;
@@ -542,7 +542,7 @@ ret: 10
 #import "core/math" as *
 #import "core/result" as *
 
-fn make_vec4 %fn void Vec i32 \void:
+fn make_vec4 %impure fn void Vec i32 \void:
     let mut v %Vec i32 unwrap_ok new;
     set v unwrap_ok push v 4;
     set v unwrap_ok push v 1;
@@ -550,7 +550,7 @@ fn make_vec4 %fn void Vec i32 \void:
     set v unwrap_ok push v 2;
     v
 
-fn main %fn void i32 \void:
+fn main %impure fn void i32 \void:
     let before_v %Vec i32 make_vec4;
     let before %bool sort_is_sorted &before_v;
     free before_v;

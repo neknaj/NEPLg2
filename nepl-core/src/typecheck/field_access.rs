@@ -10,7 +10,9 @@ use crate::source_map::{CompilerMemoryField, CompilerMemoryType};
 use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
-use super::copy_capability::target_contains_owner_backed_aggregate;
+use super::copy_capability::{
+    is_complete_struct_value, local_struct_definition, target_contains_owner_backed_aggregate,
+};
 use super::diagnostics::type_error;
 use super::model::RestrictedStructConstructor;
 use super::{BlockChecker, FieldAccessorKind, FieldIdx};
@@ -37,16 +39,20 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
-        // A numeric tuple move transfers an entire element. Resource IR
-        // tracks its TupleField independently. A struct field can expose an
-        // implementation detail, including the storage of a collection.
+        // Resource IR はタプルの各要素と構造体の各フィールドの移動を個別に追跡する。
         let tuple_move = accessor == FieldAccessorKind::Get
             && matches!(idx, FieldIdx::Index(_))
             && matches!(self.ctx.get(self.ctx.resolve_id(base_ty)), TypeKind::Tuple { .. });
         if !tuple_move && self.owner_backed_aggregate_field_projection_restricted(field_ty, span) {
+            if matches!(accessor, FieldAccessorKind::Get | FieldAccessorKind::GetRef)
+                && local_struct_definition(self.ctx, self.structs, base_ty, span)
+                && is_complete_struct_value(self.ctx, field_ty)
+            {
+                return None;
+            }
             return Some((
                 TypeDiagnosticCode::OwnerAggregateFieldAccessRestricted,
-                "owner-backed aggregate fields are restricted to compiler memory boundary",
+                "this field owns storage and is private to the defining module",
             ));
         }
 

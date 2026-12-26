@@ -2465,6 +2465,77 @@ mod tests {
             )));
     }
 
+    #[test]
+    fn materialized_copy_respects_storage_ownership_and_rolls_back_on_rejection() {
+        use super::super::env::Env;
+        use super::super::materializer::{
+            materialize_public_surface_with_semantics_mvp, PublicSurfaceMaterializeRejectReason,
+        };
+        use super::PublicStructConstructorPolicy;
+        use crate::span::Span;
+        use alloc::collections::BTreeMap;
+
+        let checked = typecheck_source_with_path(
+            "project/holder.nepl",
+            r#"pub struct Holder:
+    id %i32
+trait Clone:
+    #capability clone
+    fn clone %fn &Self Self \x:
+        *x
+trait Copy:
+    #capability copy
+    fn copy_mark %fn Self Self \x:
+        x
+impl Clone for Holder:
+    fn clone %fn &Holder Holder \x:
+        *x
+impl Copy for Holder:
+    fn copy_mark %fn Holder Holder \x:
+        x
+"#,
+        );
+        let mut ctx = TypeCtx::new();
+        let mut env = Env::new();
+        let mut structs = BTreeMap::new();
+        let mut enums = BTreeMap::new();
+        let mut traits = BTreeMap::new();
+        let mut impls = Vec::new();
+        for policy in [
+            PublicStructConstructorPolicy::OwnerBackedAggregate,
+            PublicStructConstructorPolicy::RawMemoryOwnerToken,
+            PublicStructConstructorPolicy::Public,
+        ] {
+            let mut entries = checked.public_surface.entries.clone();
+            for entry in &mut entries {
+                if let PublicSurfaceShape::Struct(surface) = &mut entry.surface {
+                    surface.constructor_policy = policy;
+                }
+            }
+            let result = materialize_public_surface_with_semantics_mvp(
+                &mut ctx,
+                &mut env,
+                &mut structs,
+                &mut enums,
+                &mut traits,
+                &mut impls,
+                &TypedPublicSurfaceTable::new(entries),
+                Span::dummy(),
+            );
+            if policy == PublicStructConstructorPolicy::Public {
+                result.expect("ordinary struct can be copied");
+                assert!(ctx.is_copy(ctx.lookup_named("Holder").unwrap()));
+            } else {
+                assert_eq!(
+                    result.unwrap_err().reason,
+                    PublicSurfaceMaterializeRejectReason::CopyImplTargetNotCopy
+                );
+                assert!(ctx.lookup_named("Holder").is_none());
+                assert!(structs.is_empty() && traits.is_empty() && impls.is_empty());
+            }
+        }
+    }
+
     /// private capability trait の impl は、public API ではなくても型検査 semantics に影響する。
     /// impl surface の trait application は semantic trait surface の identity を参照するため、
     /// `Copy` / `Clone` のような capability impl を artifact 境界で名前だけに落とさない。

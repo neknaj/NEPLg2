@@ -12,7 +12,9 @@
 #import "core/math" as *
 #import "core/option" as *
 #import "core/traits/ord" as *
-#import "alloc/collections/vec" as *
+#import "alloc/collections/vec/types" as *
+#import "alloc/collections/vec/access/header" as *
+#import "alloc/collections/vec/query/get" as *
 //: sort_lt: sort 内部の strict less-than predicate
 //:
 //: [目的/もくてき]:

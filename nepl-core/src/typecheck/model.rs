@@ -57,6 +57,7 @@ pub(super) struct StructInfo {
     pub(super) type_params: Vec<TypeId>,
     pub(super) fields: Vec<TypeId>,
     pub(super) field_names: Vec<String>,
+    pub(super) declared_in_source: bool,
     pub(super) constructor_shape: StructConstructorShape,
     pub(super) constructor_policy: StructConstructorPolicy,
 }

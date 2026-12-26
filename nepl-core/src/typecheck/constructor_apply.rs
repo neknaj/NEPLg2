@@ -8,7 +8,9 @@ use crate::hir::{HirExpr, HirExprKind};
 use crate::span::Span;
 use crate::types::TypeId;
 
-use super::copy_capability::target_contains_owner_backed_aggregate;
+use super::copy_capability::{
+    is_complete_struct_value, local_struct_definition, target_contains_owner_backed_aggregate,
+};
 use super::diagnostics::type_error;
 use super::model::{RestrictedStructConstructor, StructConstructorPolicy};
 use super::struct_shape::StructConstructorShape;
@@ -187,16 +189,7 @@ impl<'a> BlockChecker<'a> {
                     return Some(None);
                 }
             }
-            StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly => {
-                if !self.owner_aggregate_constructor_boundary_allowed(span, name) {
-                    self.diagnostics.push(type_error(
-                        TypeDiagnosticCode::OwnerAggregateConstructorRestricted,
-                        "owner-backed aggregate constructor is restricted to compiler memory boundary",
-                        span,
-                    ));
-                    return Some(None);
-                }
-            }
+            StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly => {}
         }
         let type_args = resolved_args.to_vec();
         let applied_ty = if type_args.is_empty() {
@@ -204,15 +197,26 @@ impl<'a> BlockChecker<'a> {
         } else {
             self.ctx.apply(struct_ty, type_args.clone())
         };
-        if constructor_policy == StructConstructorPolicy::Public
-            && target_contains_owner_backed_aggregate(self.ctx, self.structs, applied_ty)
+        let holds_owner = constructor_policy == StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly
+            || (constructor_policy == StructConstructorPolicy::Public
+                && target_contains_owner_backed_aggregate(self.ctx, self.structs, applied_ty));
+        if holds_owner
             && !self.owner_aggregate_constructor_boundary_allowed(span, name)
+            && !(local_struct_definition(self.ctx, self.structs, struct_ty, span)
+                && c_params.iter().all(|&field| {
+                    is_complete_struct_value(self.ctx, field)
+                        || !target_contains_owner_backed_aggregate(self.ctx, self.structs, field)
+                }))
         {
-            self.diagnostics.push(type_error(
-                TypeDiagnosticCode::OwnerAggregateConstructorRestricted,
-                "owner-backed aggregate constructor is restricted to compiler memory boundary",
-                span,
-            ));
+            self.diagnostics.push(
+                type_error(
+                    TypeDiagnosticCode::OwnerAggregateConstructorRestricted,
+                    alloc::format!("cannot construct `{name}` from its storage fields here"),
+                    span,
+                )
+                .with_secondary_label(info.span, Some(alloc::format!("`{name}` is declared here")))
+                .with_help("use the defining module's constructor to preserve the storage invariants"),
+            );
             return Some(None);
         }
         if args.len() != c_params.len() {

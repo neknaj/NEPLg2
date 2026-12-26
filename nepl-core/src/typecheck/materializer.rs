@@ -13,6 +13,7 @@ use crate::types::{
     EnumVariantInfo, NominalStableTypeIdentity, NominalStableTypeKind, TypeCtx, TypeId, TypeKind,
 };
 
+use super::copy_capability::target_contains_owner_backed_aggregate;
 use super::env::{same_callable_signature_and_bounds, Binding, BindingKind, Env};
 use super::model::{EnumInfo, RestrictedStructConstructor, StructConstructorPolicy, StructInfo};
 use super::public_signature::TypedPublicSignatureKind;
@@ -180,6 +181,7 @@ pub enum PublicSurfaceMaterializeRejectReason {
         param_name: String,
     },
     DuplicateImplConflict,
+    CopyImplTargetNotCopy,
     CopyImplRequiresClone,
     DropImplTargetCopy,
 }
@@ -259,6 +261,7 @@ impl PublicSurfaceMaterializeRejectReason {
             }
             Self::UnsupportedImplKind
             | Self::DuplicateImplConflict
+            | Self::CopyImplTargetNotCopy
             | Self::CopyImplRequiresClone
             | Self::DropImplTargetCopy => TypeDiagnosticCode::PublicSurfaceMaterializerImplRejected,
         }
@@ -505,6 +508,8 @@ fn stage_public_surface_with_semantics(
     {
         validate_impl_capability_contracts(
             ctx,
+            structs,
+            &staged_structs,
             traits,
             &staged_traits,
             impls,
@@ -843,6 +848,7 @@ fn stage_struct_surface(
             type_params,
             fields,
             field_names,
+            declared_in_source: false,
             constructor_shape,
             constructor_policy,
         },
@@ -1299,6 +1305,8 @@ fn register_impl_capability_target(
 
 fn validate_impl_capability_contracts(
     ctx: &TypeCtx,
+    structs: &BTreeMap<String, StructInfo>,
+    staged_structs: &BTreeMap<String, StructInfo>,
     traits: &BTreeMap<String, TraitInfo>,
     staged_traits: &BTreeMap<String, TraitInfo>,
     impls: &[ImplInfo],
@@ -1307,6 +1315,15 @@ fn validate_impl_capability_contracts(
 ) -> Result<(), PublicSurfaceMaterializeReject> {
     for imp in staged_impls {
         if impl_has_capability(ctx, traits, staged_traits, imp, TraitCapability::Copy) {
+            if !ctx.is_copy_impl_eligible(imp.target_ty)
+                || target_contains_owner_backed_aggregate(ctx, structs, imp.target_ty)
+                || target_contains_owner_backed_aggregate(ctx, staged_structs, imp.target_ty)
+            {
+                return Err(reject(
+                    entry,
+                    PublicSurfaceMaterializeRejectReason::CopyImplTargetNotCopy,
+                ));
+            }
             let has_clone_impl = impls.iter().chain(staged_impls.iter()).any(|candidate| {
                 impl_has_capability(
                     ctx,

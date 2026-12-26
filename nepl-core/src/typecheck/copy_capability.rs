@@ -2,13 +2,51 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::resource_primitives::type_is_owner_token;
+use crate::resource_primitives::{compiler_memory_type_of_type, type_is_owner_token};
+use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
-use super::model::{StructConstructorPolicy, StructInfo};
+use super::model::{RestrictedStructConstructor, StructConstructorPolicy, StructInfo};
 
-pub(super) fn target_is_compiler_owner_token(ctx: &TypeCtx, ty: TypeId) -> bool {
-    type_is_owner_token(ctx, ty)
+fn owns_storage(policy: StructConstructorPolicy) -> bool {
+    matches!(
+        policy,
+        StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly
+            | StructConstructorPolicy::RawMemoryBoundaryOnly(RestrictedStructConstructor::OwnerToken)
+    )
+}
+
+/// 構造体の宣言元でのみ、別の構造体を一つの値として格納し、取り出せる。
+/// 外部の型情報を取り込んだ位置は、その構造体を宣言した位置として扱わない。
+pub(super) fn local_struct_definition(
+    ctx: &TypeCtx,
+    structs: &BTreeMap<String, StructInfo>,
+    ty: TypeId,
+    span: Span,
+) -> bool {
+    let base = nominal_base(ctx, ty);
+    let TypeKind::Struct { name, .. } = ctx.get_ref(base) else {
+        return false;
+    };
+    structs.get(name).is_some_and(|info| {
+        info.declared_in_source && info.span.file_id == span.file_id && info.ty == base
+    })
+}
+
+/// Vec 全体の移動は内部表現を公開しない。領域の所有権を表すトークンと
+/// 生ポインタには、通常の構造体と同じ操作を許可しない。
+pub(super) fn is_complete_struct_value(ctx: &TypeCtx, ty: TypeId) -> bool {
+    let base = nominal_base(ctx, ty);
+    matches!(ctx.get_ref(base), TypeKind::Struct { .. })
+        && compiler_memory_type_of_type(ctx, ty).is_none()
+}
+
+fn nominal_base(ctx: &TypeCtx, ty: TypeId) -> TypeId {
+    let ty = ctx.resolve_named_type_id(ty);
+    match ctx.get_ref(ty) {
+        TypeKind::Apply { base, .. } => ctx.resolve_named_type_id(*base),
+        _ => ty,
+    }
 }
 
 pub(super) fn mark_owner_backed_aggregate_constructor_policies(
@@ -65,7 +103,7 @@ fn target_contains_owner_backed_aggregate_mapped(
         return target_contains_owner_backed_aggregate_mapped(ctx, structs, *mapped, mapping, seen);
     }
 
-    if target_is_compiler_owner_token(ctx, ty) {
+    if type_is_owner_token(ctx, ty) {
         return true;
     }
 
@@ -90,8 +128,7 @@ fn target_contains_owner_backed_aggregate_mapped(
         TypeKind::Struct { name, fields, .. } => {
             structs.get(name).is_some_and(|info| {
                 ctx.same_type(info.ty, resolved)
-                    && info.constructor_policy
-                        == StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly
+                    && owns_storage(info.constructor_policy)
             }) || fields.iter().any(|field| {
                 target_contains_owner_backed_aggregate_mapped(ctx, structs, *field, mapping, seen)
             })
@@ -142,8 +179,7 @@ fn target_apply_contains_owner_backed_aggregate(
         } => {
             if structs.get(name).is_some_and(|info| {
                 ctx.same_type(info.ty, resolved_base)
-                    && info.constructor_policy
-                        == StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly
+                    && owns_storage(info.constructor_policy)
             }) {
                 return true;
             }

@@ -14218,7 +14218,7 @@ fn main <()->i32> ():
 }
 
 #[test]
-fn typecheck_rejects_nested_owner_backed_aggregate_constructor_outside_boundary() {
+fn typecheck_allows_local_struct_to_take_a_complete_owned_value() {
     let source = r#"
 #entry main
 #indent 4
@@ -14235,11 +14235,8 @@ fn main <()->i32> ():
     0
 "#;
 
-    assert_compile_resource_source_reports_code(
-        source,
-        CompileTarget::Wasm,
-        "type.owner_aggregate.constructor_restricted",
-    );
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("the defining file may transfer the field as a whole");
 }
 
 #[test]
@@ -14265,7 +14262,7 @@ fn main <()->i32> ():
 }
 
 #[test]
-fn typecheck_rejects_generic_owner_backed_aggregate_constructor_after_application() {
+fn typecheck_allows_local_generic_struct_to_take_a_complete_owned_value() {
     let source = r#"
 #entry main
 #indent 4
@@ -14282,11 +14279,8 @@ fn main <()->i32> ():
     0
 "#;
 
-    assert_compile_resource_source_reports_code(
-        source,
-        CompileTarget::Wasm,
-        "type.owner_aggregate.constructor_restricted",
-    );
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("the defining file may transfer the field as a whole");
 }
 
 #[test]
@@ -14337,7 +14331,7 @@ fn main <()->i32> ():
 }
 
 #[test]
-fn typecheck_rejects_nested_owner_backed_aggregate_field_projection_outside_boundary() {
+fn typecheck_allows_moving_a_complete_owned_field_in_its_defining_file() {
     let source = r#"
 #entry main
 #indent 4
@@ -14355,11 +14349,62 @@ fn main <()->i32> ():
     0
 "#;
 
-    assert_compile_resource_source_reports_code(
-        source,
-        CompileTarget::Wasm,
-        "type.owner_aggregate.field_access_restricted",
-    );
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("the defining file may transfer the field as a whole");
+}
+
+#[test]
+fn owner_backed_fields_remain_private_to_the_defining_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("holder.nepl"),
+        r#"#import "alloc/collections/vec" as *
+pub struct Holder:
+    items %Vec i32
+pub fn pack %fn Vec i32 Holder \v:
+    Holder v
+"#,
+    )
+    .unwrap();
+    for (body, expected) in [
+        (
+            r#"fn make %fn Vec i32 Holder \v:
+    Holder v"#,
+            "type.owner_aggregate.constructor_restricted",
+        ),
+        (
+            r#"fn take %fn Holder Vec i32 \h:
+    field::get h "items""#,
+            "type.owner_aggregate.field_access_restricted",
+        ),
+        (
+            r#"fn read %fn &Holder &Vec i32 \h:
+    field::get_ref h "items""#,
+            "type.owner_aggregate.field_access_restricted",
+        ),
+    ] {
+        let source = format!(
+            r#"#entry main
+#target std
+#import "alloc/collections/vec" as *
+#import "core/field" as field
+#import "./holder" as *
+{body}
+fn main %fn void i32 \void:
+    0
+"#
+        );
+        let err = compile_resource_source_with_path(
+            &source,
+            CompileTarget::Wasm,
+            dir.path().join("entry.nepl"),
+        )
+        .expect_err("only the defining file can transfer this field");
+        let nepl_core::CoreError::Diagnostics(ds) = err else {
+            panic!("expected a field or constructor diagnostic");
+        };
+        assert!(ds.iter().any(|d| d.code.as_str() == expected), "{ds:?}");
+    }
 }
 
 #[test]

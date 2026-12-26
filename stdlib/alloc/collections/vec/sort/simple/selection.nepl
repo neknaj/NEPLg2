@@ -12,7 +12,9 @@
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/ord" as *
-#import "alloc/collections/vec" as *
+#import "alloc/collections/vec/types" as *
+#import "alloc/collections/vec/access/header" as *
+#import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
 #import "alloc/collections/vec/sort/common" as *
 

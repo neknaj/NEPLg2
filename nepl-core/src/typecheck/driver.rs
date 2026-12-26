@@ -22,7 +22,7 @@ use super::binding_rules::{
 use super::check_function;
 use super::compiler_memory_type::compiler_memory_type_definition_allowed;
 use super::copy_capability::{
-    mark_owner_backed_aggregate_constructor_policies, target_is_compiler_owner_token,
+    mark_owner_backed_aggregate_constructor_policies, target_contains_owner_backed_aggregate,
 };
 use super::diagnostics::{resolve_error, resolve_warning, type_error};
 use super::driver_entry::resolve_entry_function;
@@ -742,6 +742,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         type_params: tps,
                         fields: fs,
                         field_names: f_names,
+                        declared_in_source: true,
                         constructor_shape,
                         constructor_policy: struct_constructor_policy(compiler_memory_type),
                     },
@@ -991,7 +992,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 continue;
             }
             if trait_semantics.has_copy_capability(Some(trait_self_ty)) {
-                if target_is_compiler_owner_token(&ctx, target_ty)
+                if target_contains_owner_backed_aggregate(&ctx, &structs, target_ty)
                     || !ctx.is_copy_impl_eligible(target_ty)
                 {
                     diagnostics.push(type_error(

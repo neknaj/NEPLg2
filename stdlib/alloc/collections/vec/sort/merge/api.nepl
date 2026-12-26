@@ -15,8 +15,11 @@
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/ord" as *
-#import "alloc/collections/vec" as *
+#import "alloc/collections/vec/types" as *
+#import "alloc/collections/vec/access/header" as *
+#import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
+#import "alloc/collections/vec/sort/common" as *
 //: sort_merge_buffer_get: merge sort private buffer から 1 要素を読む
 //:
 //: `buf` は `sort_merge` / `sort_merge_ret` が確保した scratch buffer の non-owning view です。

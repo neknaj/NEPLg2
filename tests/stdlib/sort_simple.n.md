@@ -9,13 +9,12 @@ ret: 1734
 #indent 4
 #target core
 #import "alloc/collections/vec" as *
-#import "alloc/collections/vec/sort" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/field" as *
 
-fn make_vec4 %fn void Vec i32 \void:
+fn make_vec4 %impure fn void Vec i32 \void:
     let mut v %Vec i32 unwrap_ok new;
     set v unwrap_ok push v 4;
     set v unwrap_ok push v 1;
