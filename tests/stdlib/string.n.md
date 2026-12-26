@@ -215,9 +215,8 @@ fn main %impure fn void unit \void:
 
 ## test_mlstr_trailing_whitespace
 
-以前は `compile_ok` で「受理されるか」だけを見ていました。
-仕様では `mlstr:` は行末の trim を行わないため、行末スペースが保持されることが重要です。
-ここでは視認性のために `[` と `]` で囲って出力し、`line1` の後ろに 3 つのスペースが残ることを `stdout:` で確認します。
+`mlstr:` は行末の空白を保持する。次の `line1` の直後にある半角空白 3 個も入力の一部である。
+[同じ入力の Rust テスト](../../nepl-core/tests/string.rs)では改行をエスケープし、行末空白をソースの途中に置いている。
 
 neplg2:test[normalize_newlines]
 stdout: "[line1   \nline2]END"
@@ -229,7 +228,7 @@ stdout: "[line1   \nline2]END"
 
 fn main %impure fn void unit \void:
     let text %str mlstr:
-        ##: line1
+        ##: line1   
         ##: line2
     print "["
     print text
@@ -299,8 +298,11 @@ fn main %fn void i32 \void:
 
 ## test_str_to_string_explicit_conversion
 
+`%String` は型注釈であり、リテラルの `str` を別の型へ変換しない。型注釈の不一致を検査する。
+呼び出しに一致する定義がない場合の診断は `test_str_to_string_implicit_conversion` で検査する。
+
 neplg2:test[compile_fail]
-diag_codes: type.annotation.mismatch, type.overload.no_match
+diag_code: type.annotation.mismatch
 ```neplg2
 #entry main
 #indent 4
