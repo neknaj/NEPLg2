@@ -23,7 +23,7 @@ use super::binding_rules::{check_shadow, Declaration};
 use super::control_special::ControlSpecialFunction;
 use super::diagnostics::{effect_error, resolve_error, type_error};
 use super::env::{Binding, BindingKind};
-use super::function_ref::FunctionReference;
+use super::model::EntryOrigin;
 use super::syntax_helpers::{parse_i32_literal, split_qualified_name};
 use super::trait_check::TraitSelfTypeInference;
 use super::traits::TraitId;
@@ -743,7 +743,10 @@ impl<'a> BlockChecker<'a> {
                         },
                         type_args: Vec::new(),
                         assign: None,
-                        function_ref: Default::default(),
+                        origin: match lit {
+                            Literal::Char(_) => EntryOrigin::CharLiteral,
+                            _ => Default::default(),
+                        },
                         auto_call: true,
                     });
                     last_expr = Some(stack.last().unwrap().expr.clone());
@@ -769,7 +772,7 @@ impl<'a> BlockChecker<'a> {
                         if let Some(mut entry) = self.resolve_dotted_field_symbol(id, *forced_value) {
                             entry.auto_call = !*forced_value
                                 && !self.expects_function_value(core::iter::once(entry.ty), function_target);
-                            entry.function_ref = (*forced_value).into();
+                            entry.origin = (*forced_value).into();
                             stack.push(entry);
                             last_expr = Some(stack.last().unwrap().expr.clone());
                         } else {
@@ -907,7 +910,7 @@ impl<'a> BlockChecker<'a> {
                                     },
                                     type_args: explicit_args,
                                     assign: None,
-                                    function_ref: (*forced_value).into(),
+                                    origin: (*forced_value).into(),
                                     auto_call,
                                 });
                                 last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1013,7 +1016,7 @@ impl<'a> BlockChecker<'a> {
                                         },
                                         type_args: explicit_args,
                                         assign: None,
-                                        function_ref: (*forced_value).into(),
+                                        origin: (*forced_value).into(),
                                         auto_call,
                                     });
                                     last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1075,7 +1078,7 @@ impl<'a> BlockChecker<'a> {
                                             },
                                             type_args: Vec::new(),
                                             assign: None,
-                                            function_ref: FunctionReference::CallCandidates(
+                                            origin: EntryOrigin::CallCandidates(
                                                 bindings.into_boxed_slice(),
                                             ),
                                             auto_call: true,
@@ -1105,7 +1108,7 @@ impl<'a> BlockChecker<'a> {
                                             },
                                             type_args: Vec::new(),
                                             assign: None,
-                                            function_ref: (*forced_value).into(),
+                                            origin: (*forced_value).into(),
                                             auto_call,
                                         });
                                         if crate::log::is_verbose() {
@@ -1169,7 +1172,7 @@ impl<'a> BlockChecker<'a> {
                                             },
                                             type_args: explicit_args,
                                             assign: None,
-                                            function_ref: FunctionReference::CallCandidates(
+                                            origin: EntryOrigin::CallCandidates(
                                                 bindings.into_boxed_slice(),
                                             ),
                                             auto_call: true,
@@ -1255,7 +1258,7 @@ impl<'a> BlockChecker<'a> {
                                                 },
                                                 type_args: vec![method_self],
                                                 assign: None,
-                                                function_ref: (*forced_value).into(),
+                                                origin: (*forced_value).into(),
                                                 auto_call: !*forced_value,
                                             });
                                             last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1341,7 +1344,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: Some(AssignKind::Let),
-                            function_ref: Default::default(),
+                            origin: Default::default(),
                             auto_call: false,
                         });
                         // defer applying ascription until the expression is complete
@@ -1378,7 +1381,7 @@ impl<'a> BlockChecker<'a> {
                                 },
                                 type_args: Vec::new(),
                                 assign: Some(AssignKind::Set),
-                                function_ref: Default::default(),
+                                origin: Default::default(),
                                 auto_call: true,
                             });
                             // defer applying ascription until the expression is complete
@@ -1407,7 +1410,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: Some(AssignKind::AddrOf(*mutable)),
-                            function_ref: Default::default(),
+                            origin: Default::default(),
                             auto_call: true,
                         });
                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1425,7 +1428,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: Some(AssignKind::Deref),
-                            function_ref: Default::default(),
+                            origin: Default::default(),
                             auto_call: true,
                         });
                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1450,7 +1453,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: None,
-                            function_ref: Default::default(),
+                            origin: Default::default(),
                             auto_call: true,
                         });
                         // defer applying ascription until the expression is complete
@@ -1475,7 +1478,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: None,
-                            function_ref: Default::default(),
+                            origin: Default::default(),
                             auto_call: true,
                         });
                         // defer applying ascription until the expression is complete
@@ -1573,7 +1576,7 @@ impl<'a> BlockChecker<'a> {
                                 expr,
                                 type_args: Vec::new(),
                                 assign: None,
-                                function_ref: Default::default(),
+                                origin: Default::default(),
                                 auto_call: true,
                             });
                             continue;
@@ -1615,7 +1618,7 @@ impl<'a> BlockChecker<'a> {
                         },
                         type_args: Vec::new(),
                         assign: None,
-                        function_ref: Default::default(),
+                        origin: Default::default(),
                         auto_call: true,
                     });
                     last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1638,7 +1641,7 @@ impl<'a> BlockChecker<'a> {
                             expr: hexpr,
                             type_args: Vec::new(),
                             assign: None,
-                            function_ref: Default::default(),
+                            origin: Default::default(),
                             auto_call: true,
                         });
                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1667,7 +1670,7 @@ impl<'a> BlockChecker<'a> {
                         },
                         type_args: Vec::new(),
                         assign: None,
-                        function_ref: Default::default(),
+                        origin: Default::default(),
                         auto_call: true,
                     });
                     last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1680,7 +1683,7 @@ impl<'a> BlockChecker<'a> {
                             expr: hexpr,
                             type_args: Vec::new(),
                             assign: None,
-                            function_ref: Default::default(),
+                            origin: Default::default(),
                             auto_call: true,
                         });
                         last_expr = Some(stack.last().unwrap().expr.clone());
@@ -1709,7 +1712,7 @@ impl<'a> BlockChecker<'a> {
                             },
                             type_args: Vec::new(),
                             assign: None,
-                            function_ref: Default::default(),
+                            origin: Default::default(),
                             auto_call: false,
                         });
                         // defer applying ascription until the expression is complete
@@ -1842,15 +1845,7 @@ impl<'a> BlockChecker<'a> {
             }
 
             let has_more_items = idx + 1 < expr.items.len();
-            let defer_unresolved_overload = pipe_pending.is_none()
-                && has_more_items
-                && (0..stack.len()).rev().any(|i| {
-                    let entry = &stack[i];
-                    let rty = self.ctx.resolve_id(entry.ty);
-                    entry.auto_call
-                        && matches!(self.ctx.get(rty), TypeKind::Function { .. })
-                        && self.unresolved_overloaded_entry_has_larger_arity(stack, i)
-                });
+            let more_arguments = has_more_items && !next_is_pipe;
             let delay_overloaded_nullary = pipe_pending.is_none()
                 && stack.len() == base_depth + 1
                 && stack
@@ -1878,7 +1873,7 @@ impl<'a> BlockChecker<'a> {
                         stack,
                         pipe_base_depth(stack, base_depth),
                     ));
-            if !delay_overloaded_nullary && !defer_unresolved_overload && !defer_for_pipe_expected {
+            if !delay_overloaded_nullary && !defer_for_pipe_expected {
                 let mut pending_base =
                     pending_ascription.map(|expectation| expectation.base_depth());
                 let mut pipe_guard = false;
@@ -1897,11 +1892,13 @@ impl<'a> BlockChecker<'a> {
                         pipe_guard = true;
                     }
                 }
-                if let Some(base_len) = pending_base {
-                    self.reduce_calls_guarded(stack, &mut open_calls, base_len, reduction_expected);
-                } else {
-                    self.reduce_calls(stack, &mut open_calls, reduction_expected);
-                }
+                self.reduce_calls_from(
+                    stack,
+                    &mut open_calls,
+                    pending_base.unwrap_or(0),
+                    reduction_expected,
+                    more_arguments,
+                );
                 // std::eprintln!("  Stack after reduce: {:?}", stack.iter().map(|e| self.ctx.type_to_string(e.ty)).collect::<Vec<_>>());
 
                 // Try applying pending ascription after call reduction.
@@ -1912,7 +1909,13 @@ impl<'a> BlockChecker<'a> {
                 }
 
                 if pending_base.is_some() && pending_ascription.is_none() && !pipe_guard {
-                    self.reduce_calls(stack, &mut open_calls, reduction_expected);
+                    self.reduce_calls_from(
+                        stack,
+                        &mut open_calls,
+                        0,
+                        reduction_expected,
+                        more_arguments,
+                    );
                 }
             }
         }
@@ -2066,7 +2069,7 @@ impl<'a> BlockChecker<'a> {
                     expr: let_expr.clone(),
                     type_args: Vec::new(),
                     assign: None,
-                    function_ref: Default::default(),
+                    origin: Default::default(),
                     auto_call: true,
                 });
                 return Some((let_expr, dropped));

@@ -2812,11 +2812,11 @@ subagent review:
 
 ## 2026-06-21 selfhost private effect boundary model checkpoint
 
-`SelfhostEffectKind` に `PrivateState` と `PrivateCache` を追加し、selfhost proof solver / method body effect summary / operation purity gate が private effect を `InternalAlloc` と同じ「no-escape proof が必要な内部効果」として扱う boundary を固定した。
+`SelfhostEffectKind` に `PrivateState` と `PrivateCache` を追加し、selfhost proof solver / method body effect summary / operation purity gate が private effect を `InternalAlloc` と同じ「no-escape proof が必要な内部の effect」として扱う boundary を固定した。
 
 この checkpoint は actual mask proof ではない。`PrivateState` / `PrivateCache` は Resource IR 側の `NoEscapeProven` evidence がある場合だけ public operation evidence では Pure 相当へ畳める。`NotApplicable` や `MayEscape` は `PrivateEffectEscapeNotProven` で fail-closed にし、pure / impure context の solver でも missing proof を `ImpureEffectInPureContext` に混ぜない。`UnsafeBoundary` だけは effect kind を問わず accepted にし、通常の Pure / Impure 判定と unsafe 境界を分離する。
 
-method body effect checker は `InternalAlloc`、`PrivateState`、`PrivateCache` だけについて escape state を保持する。`UnsafeMemory`、`ExternalIo`、`Nondet` は観測可能効果として summary rank では優先するが、no-escape fact へ渡す escape state は `NotApplicable` に戻す。Drop no-escape gate は `PrivateState` / `PrivateCache` を `InternalAlloc` proof として合成せず、private effect fact をそのまま purity gate へ戻す。
+method body effect checker は `InternalAlloc`、`PrivateState`、`PrivateCache` だけについて escape state を保持する。`UnsafeMemory`、`ExternalIo`、`Nondet` は観測可能な effect として summary rank では優先するが、no-escape fact へ渡す escape state は `NotApplicable` に戻す。Drop no-escape gate は `PrivateState` / `PrivateCache` を `InternalAlloc` proof として合成せず、private effect fact をそのまま purity gate へ戻す。
 
 Resource graph input scanner、Resource traversal collector、Resource no-escape producer/materializer は enum coverage と typed error payload だけを private effect 対応にした。`InternalAlloc + NotApplicable` だけを actual no-escape proof production の対象にする既存制約は維持し、`PrivateCacheMask` / `PrivateStateMask`、`SelfhostPrivateCache` / `SelfhostPrivateState`、proof artifact synthesis は作らない。
 

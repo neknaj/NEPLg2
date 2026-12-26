@@ -38,7 +38,7 @@ impl ExternImportModule {
     }
 }
 
-/// 外部シンボルが要求する効果を宣言時に確認する。
+/// 外部シンボルが要求する effect を宣言時に確認する。
 /// 関数値の型にも同じ制約を適用し、局所名による別名の影響を受けない。
 pub(super) fn check_declared_effect(
     module: &str,

@@ -8,6 +8,7 @@ use crate::resolve::ImportResolution;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
+use super::ascription::char_literal_limit;
 use super::diagnostics::{resolve_error, resolve_warning};
 use super::env::{same_callable_signature_and_bounds, Binding, BindingKind, Env};
 use super::{BoundEnv, FieldAccessorKind};
@@ -135,24 +136,72 @@ pub(super) fn find_invalid_same_file_overload<'a>(
     env: &'a Env,
     name: &str,
     arity: usize,
+    ty: TypeId,
     span: Span,
-) -> Option<&'a Binding> {
-    if span.file_id.0 != 0 {
-        return None;
-    }
-    env.lookup_all_callables(name).into_iter().find(|b| {
+    ctx: &mut TypeCtx,
+) -> Option<(&'a Binding, usize)> {
+    env.lookup_all_callables(name).into_iter().find_map(|b| {
         if b.span.file_id != span.file_id {
-            return false;
+            return None;
         }
         let BindingKind::Func {
             arity: existing_arity,
             ..
         } = b.kind
         else {
-            return false;
+            return None;
         };
-        existing_arity != arity
+        (existing_arity != arity && argument_prefixes_overlap(ctx, ty, b.ty))
+            .then_some((b, existing_arity))
     })
+}
+
+/// 前置記法では、短い候補の全引数を長い候補も受理すると、外側の呼び出しに渡す引数の位置が定まらない。
+/// 両方の型変数を独立に具体化し、仮の単一化の結果を次の候補に引き継がない。
+fn argument_prefixes_overlap(ctx: &mut TypeCtx, left: TypeId, right: TypeId) -> bool {
+    let checkpoint = ctx.checkpoint();
+    let (left, ..) = ctx.instantiate(left);
+    let (right, ..) = ctx.instantiate(right);
+    let overlap = match (ctx.get(left), ctx.get(right)) {
+        (TypeKind::Function { params: a, .. }, TypeKind::Function { params: b, .. }) => {
+            prefixes_accept_common_arguments(ctx, a, b)
+        }
+        _ => false,
+    };
+    ctx.rollback(checkpoint);
+    overlap
+}
+
+/// 文字リテラルの型は引数ごとに決まる。例えば `.T` と `Vec .T` を
+/// `char` と `Vec i32` に照合するときは、先に `Vec` の要素型を確定する。
+/// この場合、共通の引数列として文字リテラルと `Vec i32` を渡せる。
+fn prefixes_accept_common_arguments(
+    ctx: &mut TypeCtx,
+    left: Vec<TypeId>,
+    right: Vec<TypeId>,
+) -> bool {
+    let mut pairs: Vec<_> = left.into_iter().zip(right).collect();
+    loop {
+        let mut remaining = 0;
+        for i in 0..pairs.len() {
+            let (x, y) = pairs[i];
+            let accepts_literal = |ty| {
+                matches!(ctx.get_ref(ctx.resolve_id(ty)), TypeKind::Var(_))
+                    || char_literal_limit(ctx, ty).is_some()
+            };
+            if accepts_literal(x) && accepts_literal(y) {
+                pairs[remaining] = (x, y);
+                remaining += 1;
+            } else if ctx.unify(x, y).is_err() {
+                return false;
+            }
+        }
+        // 残った型変数に char を代入すれば、どの組にも U+0000 を渡せる。
+        if remaining == pairs.len() {
+            return true;
+        }
+        pairs.truncate(remaining);
+    }
 }
 
 pub(super) fn type_shape_specificity(ctx: &TypeCtx, ty: TypeId) -> usize {

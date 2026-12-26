@@ -139,3 +139,127 @@ fn main %impure fn void i32 \void:
 "#;
     typecheck_src_with_target(src, CompileTarget::Wasi);
 }
+
+const MIXED: [&str; 2] = [
+    r"fn select %fn bool fn i32 i32 \flag\x: if flag x 0",
+    r"fn select %fn i32 fn i32 fn i32 fn i32 i32 \x\y\start\end: end",
+];
+
+fn mixed_source(declarations: &str, expression: &str) -> String {
+    format!(
+        r#"#entry main
+#target core
+#no_prelude
+{declarations}
+fn step %fn i32 fn i32 i32 \a\b: a
+fn step %fn bool fn bool bool \a\b: a
+fn third %fn i32 fn i32 fn i32 i32 \a\b\c: c
+fn main %fn void i32 \void:
+    {expression}
+"#
+    )
+}
+
+#[test]
+fn argument_count_is_rechecked_after_nested_prefix_calls() {
+    for order in [[0, 1], [1, 0]] {
+        let decls = order.map(|i| MIXED[i]).join("\n");
+        for (expr, expected) in [
+            ("select 1 2 step 3 4 5", 5),
+            ("1 |> select 2 step 3 4 5", 5),
+            ("1 |> select 2 step 3 4 5 |> step 6", 5),
+            ("1 |> select 2 step step 3 4 4 5", 5),
+            ("select 1 2 step 3 4 step 5 6", 5),
+            ("select true 8", 8),
+            ("true |> select 8 |> step 0", 8),
+            ("third select true 8 9 10", 10),
+            ("third select true step 8 7 9 10", 10),
+            ("let mut v 1\n    set v v |> select 2 step 3 4 5\n    v", 5),
+        ] {
+            let source = mixed_source(&decls, expr);
+            assert_eq!(run_main_i32(&source), expected, "{source}");
+        }
+    }
+}
+
+#[test]
+fn matching_argument_prefixes_conflict_in_either_declaration_order() {
+    let generic = r"fn select <.T> %fn .T fn i32 i32 \a\b: b";
+    for pair in [[generic, MIXED[1]], [MIXED[1], generic]] {
+        let source = mixed_source(&pair.join("\n"), "0");
+        let diagnostics = diagnostics_for_src_with_target(&source, CompileTarget::Wasm);
+        let errors: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.code.as_str())
+            .collect();
+        assert_eq!(errors, ["type.overload.ambiguous"], "{diagnostics:?}");
+    }
+}
+
+#[test]
+fn character_literals_can_make_distinct_parameter_types_overlap() {
+    for (a, b) in [("char", "i32"), ("u8", "char"), ("i32", "u8")] {
+        let short = format!(r"fn select %fn {a} i32 \a: 1");
+        let long = format!(r"fn select %fn {b} fn i32 i32 \a\b: b");
+        for pair in [[&short, &long], [&long, &short]] {
+            let declarations = format!("{}\n{}", pair[0], pair[1]);
+            let source = mixed_source(&declarations, "0");
+            let diagnostics = diagnostics_for_src_with_target(&source, CompileTarget::Wasm);
+            let errors: Vec<_> = diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .map(|d| d.code.as_str())
+                .collect();
+            assert_eq!(errors, ["type.overload.ambiguous"], "{diagnostics:?}");
+        }
+    }
+}
+
+#[test]
+fn a_later_argument_can_exclude_a_longer_prefix() {
+    for short in [
+        r"fn select %fn i32 fn bool i32 \a\b: 1",
+        r"fn select <.T> %fn .T fn .T i32 \a\b: 1",
+    ] {
+        let generic = short.contains(".T");
+        let long = if generic {
+            r"fn select %fn i32 fn bool fn i32 i32 \a\b\c: c"
+        } else {
+            r"fn select %fn i32 fn i32 fn i32 i32 \a\b\c: c"
+        };
+        for pair in [[short, long], [long, short]] {
+            let short_arg = if generic { "2" } else { "true" };
+            let long_arg = if generic { "true" } else { "2" };
+            let declarations = pair.join("\n");
+            for (expr, expected) in [
+                (format!("third select 1 {short_arg} 3 4"), 4),
+                (format!("1 |> select {long_arg} 5"), 5),
+            ] {
+                let source = mixed_source(&declarations, &expr);
+                assert_eq!(run_main_i32(&source), expected, "{source}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_explicit_character_type_ends_literal_inference() {
+    let character = r"fn select %fn char i32 \c: 1";
+    let integer = r"fn select %fn i32 i32 \c: 2";
+    let byte = r"fn select %fn u8 i32 \c: 3";
+    for decls in [[character, integer, byte], [byte, integer, character]] {
+        let declarations = decls.join("\n");
+        for (expr, expected) in [
+            ("select %char 'x'", 1),
+            ("select %i32 'x'", 2),
+            ("select %u8 'x'", 3),
+            ("let c %char 'x'\n    select c", 1),
+        ] {
+            let source = mixed_source(&declarations, expr);
+            assert_eq!(run_main_i32(&source), expected, "{source}");
+        }
+    }
+    let source = mixed_source(&[integer, byte].join("\n"), "select 'あ'");
+    assert_eq!(run_main_i32(&source), 2);
+}

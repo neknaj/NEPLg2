@@ -147,8 +147,13 @@ impl<'a> BlockChecker<'a> {
         open_calls: &mut Vec<usize>,
         min_func_pos: usize,
         expected: Option<TypeExpectation>,
-        label: &str,
+        more_arguments: bool,
     ) {
+        let label = if min_func_pos == 0 {
+            "reduce_calls"
+        } else {
+            "reduce_calls_guarded"
+        };
         let mut no_progress_states = BTreeSet::new();
         loop {
             call_reduction_dump!(
@@ -172,10 +177,13 @@ impl<'a> BlockChecker<'a> {
                 func_pos = outer;
             }
 
-            let available_args = stack.len().saturating_sub(func_pos + 1);
+            // 内側の呼び出しを一つの値に簡約するたびに、外側の引数の個数を数え直す。
+            if more_arguments && self.unresolved_overloaded_entry_has_larger_arity(stack, func_pos) {
+                break;
+            }
             let chosen_callable = self.choose_callable_type_by_available_arity(
                 stack[func_pos].call_candidates(),
-                available_args,
+                &stack[func_pos + 1..],
             );
             let ty_for_infer = chosen_callable
                 .map(|(_, ty)| ty)
@@ -302,7 +310,7 @@ impl<'a> BlockChecker<'a> {
         open_calls: &mut Vec<usize>,
         expected: Option<TypeExpectation>,
     ) {
-        self.reduce_calls_from(stack, open_calls, 0, expected, "reduce_calls");
+        self.reduce_calls_from(stack, open_calls, 0, expected, false);
     }
 
     pub(super) fn resolve_dotted_field_symbol(
@@ -376,7 +384,7 @@ impl<'a> BlockChecker<'a> {
             expr: current,
             type_args: Vec::new(),
             assign: None,
-            function_ref: Default::default(),
+            origin: Default::default(),
             auto_call: !forced_value,
         })
     }
@@ -393,7 +401,7 @@ impl<'a> BlockChecker<'a> {
             open_calls,
             min_func_pos,
             expected,
-            "reduce_calls_guarded",
+            false,
         );
     }
 

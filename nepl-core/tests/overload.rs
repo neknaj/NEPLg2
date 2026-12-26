@@ -56,11 +56,8 @@ fn diagnostics_for_src_with_target(
     .diagnostics
 }
 
-// Note: In NEPL, overloaded functions must have the same number of arguments (arity).
-// Overloading is resolved based on the combination of:
-// - Function Name
-// - Argument Types
-// - Return Type
+// 引数の個数が異なる場合は、短い候補の末尾までに引数型で区別できる必要がある。
+// 同じ個数の候補は引数型と期待される戻り値型を照合する。
 
 fn nested_overload_source(consumer: &str, expression: &str, result: &str) -> String {
     format!(

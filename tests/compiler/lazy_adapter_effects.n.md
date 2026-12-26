@@ -1,6 +1,6 @@
-# 遅延して呼び出す関数の効果
+# 遅延して呼び出す関数の effect
 
-`Pending` は入力と純粋な関数を保持する。外側の `main` は `impure` である。関数本体を同じに保ち、宣言した効果だけを変えて受理条件を比較する。
+`Pending` は入力と純粋な関数を保持する。外側の `main` は `impure` である。関数本体を同じに保ち、宣言した effect だけを変えて受理条件を比較する。
 
 ## 純粋な関数と入力を保持し、消費時に関数を呼ぶ
 
@@ -122,7 +122,7 @@ fn main %impure fn void i32 \void:
     0
 ```
 
-## 変数に束縛した関数の効果を保存する
+## 変数に束縛した関数の effect を保存する
 
 neplg2:test[compile_fail]
 diag_code: type.overload.no_match
@@ -149,7 +149,7 @@ fn main %impure fn void i32 \void:
     0
 ```
 
-## 構造体を直接生成する場合も関数の効果を検査する
+## 構造体を直接生成する場合も関数の effect を検査する
 
 neplg2:test[compile_fail]
 diag_code: type.overload.no_match

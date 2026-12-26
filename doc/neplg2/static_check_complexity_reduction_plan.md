@@ -306,16 +306,16 @@ NEPLg2 の Rust compiler は、型検査、effect 判定、move/borrow/lifetime�
 
 ### 3. effect が surface 表現しか持たない
 
-現行の effect は主に `Pure` / `Impure` であり、raw allocation や internal buffer mutation を「外部から観測できない内部効果」として扱う層がない。そのため raw primitive を単純に impure 化すると stdlib が広範囲に壊れ、逆に pure のままにすると safe source から raw memory discipline を構成できる。
+現行の effect は主に `Pure` / `Impure` であり、raw allocation や internal buffer mutation を「外部から観測できない内部の effect」として扱う層がない。そのため raw primitive を単純に impure 化すると stdlib が広範囲に壊れ、逆に pure のままにすると safe source から raw memory discipline を構成できる。
 
-必要なのは、内部効果と surface effect の分離である。
+必要なのは、内部の effect と surface effect の分離である。
 
 | 内部 effect | surface fold | 条件 |
 |---|---|---|
 | `InternalAlloc` | `Pure` | raw identity / owner token が public surface へ漏れない。 |
 | `PrivateState` / `PrivateCache` | mask 後だけ `Pure` | fresh private region が戻り値、public field、global、raw pointer、function identity へ escape しない。 |
 | `UnsafeMemory` | fold 不可 | 明示 unsafe / compiler-owned boundary 内だけで許可する。 |
-| `ExternalIO` | `Impure` | I/O など外部観測可能な効果。 |
+| `ExternalIO` | `Impure` | I/O など外部から観測できる effect。 |
 | `Nondet` | `Impure` | 時刻、乱数、環境依存など。 |
 
 ### 4. drop 挿入と move check が別々に状態を推測している
@@ -1195,7 +1195,7 @@ variant payload の scalar condition は、variant を選択した後に必ず�
 2. Resource IR が typed HIR 後の正式な検査入力になっている。
 3. move / borrow / lifetime / initialized / drop obligation / raw provenance が Resource IR 上で共有状態として検査される。
 4. `MemPtr` は non-owning pointer に限定され、owner token と initialized cell state が別表現になっている。
-5. raw memory primitive は public pure surface から閉じられ、必要な内部効果だけが surface pure へ fold される。
+5. raw memory primitive は public pure surface から閉じられ、必要な内部の effect だけが surface pure へ fold される。
 6. stdlib collection / string / self-host buffer が safe public discipline と compiler Resource IR の責務分割に従う。
 7. 旧 HIR 個別 summary を削除しても、既存 memory safety / type safety / effect safety regression が通る。
 ## Resource enum variant family normalization

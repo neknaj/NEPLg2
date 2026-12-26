@@ -120,7 +120,7 @@ impl<'a> BlockChecker<'a> {
                 },
                 type_args: Vec::new(),
                 assign: None,
-                function_ref: Default::default(),
+                origin: Default::default(),
                 auto_call: true,
             });
         } else if matches!(assign, AssignKind::Deref) {
@@ -148,7 +148,7 @@ impl<'a> BlockChecker<'a> {
                 },
                 type_args: Vec::new(),
                 assign: None,
-                function_ref: Default::default(),
+                origin: Default::default(),
                 auto_call: true,
             });
         }
@@ -175,7 +175,7 @@ impl<'a> BlockChecker<'a> {
                 },
                 type_args: Vec::new(),
                 assign: None,
-                function_ref: Default::default(),
+                origin: Default::default(),
                 auto_call: true,
             });
         }
@@ -208,7 +208,7 @@ impl<'a> BlockChecker<'a> {
                         },
                         type_args: Vec::new(),
                         assign: None,
-                        function_ref: Default::default(),
+                        origin: Default::default(),
                         auto_call: true,
                     })
                 }
@@ -239,7 +239,7 @@ impl<'a> BlockChecker<'a> {
                         },
                         type_args: Vec::new(),
                         assign: None,
-                        function_ref: Default::default(),
+                        origin: Default::default(),
                         auto_call: true,
                     })
                 }

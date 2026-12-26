@@ -400,6 +400,8 @@ fn main %impure fn void i32 \void:
 
 ## overload_different_arity_is_error
 
+`calc` の両方の定義が先頭の `i32` を受け取るため、`calc 5` で呼び出しが完結するか判定できない。引数型で区別できる例は [引数の個数が異なる前置式](./overload_arity.n.md)に示す。
+
 neplg2:test[compile_fail]
 diag_code: type.overload.ambiguous
 ```neplg2

@@ -5,9 +5,10 @@ use crate::diagnostic::{Label, Severity};
 use crate::diagnostic_codes::{DiagnosticCode, TypeDiagnosticCode};
 use crate::hir::HirExprKind;
 use crate::span::Span;
-use crate::types::TypeId;
+use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::diagnostics::type_error;
+use super::model::EntryOrigin;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
 
@@ -54,7 +55,11 @@ impl<'a> BlockChecker<'a> {
         if let Some(top) = stack.last_mut() {
             let target = expectation.target();
             let span = expectation.diagnostic_span(top.expr.span);
-            match self.char_literal_context_type(top, target) {
+            let contextual_type = self.char_literal_context_type(top, target);
+            if matches!(top.origin, EntryOrigin::CharLiteral) {
+                top.origin = EntryOrigin::Implicit;
+            }
+            match contextual_type {
                 Some(Ok(resolved)) => {
                     top.ty = resolved;
                     top.expr.ty = resolved;
@@ -104,33 +109,31 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
-    pub(super) fn char_literal_value(&self, entry: &StackEntry) -> Option<i32> {
-        if !self.ctx.same_type(entry.ty, self.ctx.char()) {
-            return None;
-        }
-        match &entry.expr.kind {
-            HirExprKind::LiteralI32(value) => Some(*value),
-            _ => None,
-        }
-    }
-
     pub(super) fn char_literal_context_type(
         &self,
         entry: &StackEntry,
         target: TypeId,
     ) -> Option<Result<TypeId, ()>> {
-        let value = self.char_literal_value(entry)?;
-        if self.ctx.same_type(target, self.ctx.i32()) {
-            return Some(Ok(self.ctx.resolve_id(target)));
-        }
-        if self.ctx.same_type(target, self.ctx.u8()) {
-            return Some(
-                (0..=255)
-                    .contains(&value)
-                    .then(|| self.ctx.resolve_id(target))
-                    .ok_or(()),
-            );
-        }
-        None
+        let (EntryOrigin::CharLiteral, HirExprKind::LiteralI32(value)) =
+            (&entry.origin, &entry.expr.kind)
+        else {
+            return None;
+        };
+        let limit = char_literal_limit(self.ctx, target)?;
+        Some(
+            (0..=limit)
+                .contains(value)
+                .then(|| self.ctx.resolve_id(target))
+                .ok_or(()),
+        )
+    }
+}
+
+/// すべての対象型が U+0000 を表現できる。宣言の検査ではこの共通部分を用いる。
+pub(super) fn char_literal_limit(ctx: &TypeCtx, target: TypeId) -> Option<i32> {
+    match ctx.get_ref(ctx.resolve_id(target)) {
+        TypeKind::Char | TypeKind::I32 => Some(char::MAX as i32),
+        TypeKind::U8 => Some(u8::MAX.into()),
+        _ => None,
     }
 }

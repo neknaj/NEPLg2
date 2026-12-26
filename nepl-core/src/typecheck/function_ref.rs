@@ -1,6 +1,5 @@
 //! 関数値のオーバーロードを、同じ式の引数と期待型で解決する。
 
-use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -13,40 +12,17 @@ use crate::types::{TypeId, TypeKind};
 
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
+use super::model::EntryOrigin;
 use super::overload_candidate::OverloadCandidate;
 use super::overload_narrowing::narrow_overload_candidates;
 use super::signature::type_contains_unbound_var;
 use super::{BlockChecker, StackEntry};
 
-#[derive(Debug, Clone, Default)]
-pub(super) enum FunctionReference {
-    #[default]
-    Implicit,
-    Explicit,
-    /// 名前解決で可視性と型引数の個数を確認した、直接呼び出しの候補を保持する。
-    CallCandidates(Box<[Binding]>),
-    /// 後続の引数が型を決める場合は、呼び出しの引数がそろうまで候補を保持する。
-    Overloaded {
-        explicit: bool,
-        candidates: Box<[Binding]>,
-    },
-}
-
-impl From<bool> for FunctionReference {
-    fn from(explicit: bool) -> Self {
-        if explicit {
-            Self::Explicit
-        } else {
-            Self::Implicit
-        }
-    }
-}
-
 impl StackEntry {
     /// 代入や関数値は、同名の関数が存在しても宣言済みの型に従う。
     pub(super) fn call_candidates(&self) -> &[Binding] {
-        match &self.function_ref {
-            FunctionReference::CallCandidates(candidates) => candidates,
+        match &self.origin {
+            EntryOrigin::CallCandidates(candidates) => candidates,
             _ => &[],
         }
     }
@@ -60,7 +36,7 @@ impl StackEntry {
     }
 
     fn is_overloaded_reference(&self) -> bool {
-        matches!(self.function_ref, FunctionReference::Overloaded { .. })
+        matches!(self.origin, EntryOrigin::Overloaded { .. })
     }
 }
 
@@ -99,7 +75,7 @@ impl BlockChecker<'_> {
     }
 
     pub(super) fn validate_explicit_reference(&mut self, id: &Ident, entry: &mut StackEntry) {
-        if !matches!(entry.function_ref, FunctionReference::Explicit) {
+        if !matches!(entry.origin, EntryOrigin::Explicit) {
             return;
         }
         let ty = self.ctx.resolve_id(entry.ty);
@@ -140,7 +116,7 @@ impl BlockChecker<'_> {
             },
             type_args,
             assign: None,
-            function_ref: FunctionReference::Overloaded {
+            origin: EntryOrigin::Overloaded {
                 explicit,
                 candidates: candidates.into_boxed_slice(),
             },
@@ -151,7 +127,7 @@ impl BlockChecker<'_> {
             if !self.resolve_function_reference(&mut entry, &expected, true) {
                 // 後続の式では候補に共通する関数型だけを用いる。同じ引数の
                 // 個数を維持すると、呼び出し側で余分な引数の誤診断を防げる。
-                let FunctionReference::Overloaded { candidates, .. } = &entry.function_ref else {
+                let EntryOrigin::Overloaded { candidates, .. } = &entry.origin else {
                     return self.failed_call_result(id.span);
                 };
                 let mut common = expected.first().copied();
@@ -173,7 +149,7 @@ impl BlockChecker<'_> {
                 entry.ty = ty;
                 entry.expr.ty = ty;
                 entry.expr.kind = HirExprKind::Unit;
-                entry.function_ref = FunctionReference::Implicit;
+                entry.origin = EntryOrigin::Implicit;
             }
         }
         entry
@@ -238,10 +214,10 @@ impl BlockChecker<'_> {
         expected: &[TypeId],
         report: bool,
     ) -> bool {
-        let FunctionReference::Overloaded {
+        let EntryOrigin::Overloaded {
             explicit,
             candidates,
-        } = &entry.function_ref
+        } = &entry.origin
         else {
             return true;
         };
@@ -282,7 +258,7 @@ impl BlockChecker<'_> {
                 }
             }
         }
-        // 関数値の取得自体に副作用はない。期待型の効果は単一化で照合済みである。
+        // 関数値の取得自体に副作用はない。期待型の effect は単一化で照合済みである。
         // すべての呼び出し候補が同じ具体型を要求するときに限り、通常の
         // 呼び出しと同じ優先規則で総称関数と同名の特殊化を区別する。
         if viable.len() > 1
@@ -310,7 +286,7 @@ impl BlockChecker<'_> {
             entry.ty = identity.function_ty;
             entry.expr.ty = entry.ty;
             entry.expr.kind = HirExprKind::FnValue(identity);
-            entry.function_ref = (*explicit).into();
+            entry.origin = (*explicit).into();
             return true;
         }
         if !report {

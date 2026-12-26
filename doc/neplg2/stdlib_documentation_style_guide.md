@@ -157,7 +157,7 @@ collection documentation では、次を必須観点にする。
 ### documentation は仕様である
 
 - documentation comment は装飾ではなく、API 仕様の一部として扱う。
-- 実装変更で目的、戻り値、所有権、効果、計算量、失敗条件が変わる場合、同じ commit で documentation を更新する。
+- 実装変更で目的、戻り値、所有権、effect、計算量、失敗条件が変わる場合、同じ commit で documentation を更新する。
 - 古いコメントは無いコメントより悪い。迷った場合は、実装の現在の contract を短く正確に書き直す。
 
 ### 手書きで固有情報を書く

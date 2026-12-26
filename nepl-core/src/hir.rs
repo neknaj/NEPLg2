@@ -42,7 +42,7 @@ pub struct HirFunction {
     pub doc: Option<String>,
     pub name: String,
     pub origin_name: String,
-    /// 定義位置で検証したメモリ操作。単相化後も呼び出しの効果を識別する。
+    /// 定義位置で検証したメモリ操作。単相化後も呼び出しの effect を識別する。
     pub raw_memory_op: Option<crate::effects::RawMemoryOp>,
     pub func_ty: TypeId, // new
     pub params: Vec<HirParam>,

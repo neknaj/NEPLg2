@@ -13,7 +13,7 @@ use crate::types::TypeCtx;
 use super::model::RawMemoryOp;
 
 /// 定義で確定した操作を、単相化後の関数名と外部関数の局所名から参照する。
-/// 通常の関数は宣言した効果を用いるため、この表には登録しない。
+/// 通常の関数は宣言した effect を用いるため、この表には登録しない。
 pub(super) struct CalleeEffects<'a>(BTreeMap<&'a str, InternalEffect>);
 
 impl<'a> CalleeEffects<'a> {

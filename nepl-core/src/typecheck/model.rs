@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -7,6 +8,7 @@ use crate::hir::{HirExpr, HirFunction};
 use crate::span::Span;
 use crate::types::{EnumVariantInfo, TypeId};
 
+use super::env::Binding;
 use super::struct_shape::StructConstructorShape;
 
 pub(super) use crate::hir::local_name;
@@ -73,12 +75,38 @@ pub(super) enum AssignKind {
     Deref,
 }
 
+#[derive(Debug, Clone, Default)]
+pub(super) enum EntryOrigin {
+    #[default]
+    Implicit,
+    Explicit,
+    /// 型注釈のない文字リテラルだけが、引数や代入先の型に応じて整数になる。
+    CharLiteral,
+    /// 名前解決で可視性と型引数の個数を確認した、直接呼び出しの候補を保持する。
+    CallCandidates(Box<[Binding]>),
+    /// 後続の引数が型を決める場合は、呼び出しの引数がそろうまで候補を保持する。
+    Overloaded {
+        explicit: bool,
+        candidates: Box<[Binding]>,
+    },
+}
+
+impl From<bool> for EntryOrigin {
+    fn from(explicit: bool) -> Self {
+        if explicit {
+            Self::Explicit
+        } else {
+            Self::Implicit
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct StackEntry {
     pub(super) ty: TypeId,
     pub(super) expr: HirExpr,
     pub(super) type_args: Vec<TypeId>,
     pub(super) assign: Option<AssignKind>,
-    pub(super) function_ref: super::function_ref::FunctionReference,
+    pub(super) origin: EntryOrigin,
     pub(super) auto_call: bool,
 }

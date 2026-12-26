@@ -41,7 +41,7 @@ use super::public_surface::{
 };
 use super::signature::{
     contains_same_type, function_signature_string, mangle_function_symbol,
-    mangle_function_symbol_for_def, mangle_impl_method, push_unique_type, same_function_signature,
+    mangle_function_symbol_for_def, mangle_impl_method, push_unique_type,
     type_contains_unbound_var,
 };
 use super::struct_shape::StructConstructorShape;
@@ -1207,18 +1207,29 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                         ),
                     );
                 }
-                if let Some(prev) =
-                    find_invalid_same_file_overload(&env, &f.name.name, f.params.len(), f.name.span)
-                {
+                if let Some((prev, arity)) = find_invalid_same_file_overload(
+                    &env,
+                    &f.name.name,
+                    f.params.len(),
+                    ty,
+                    f.name.span,
+                    &mut ctx,
+                ) {
                     diagnostics.push(
                         type_error(
                             TypeDiagnosticCode::OverloadAmbiguous,
-                            "ambiguous overload",
+                            format!(
+                                "cannot tell where a call to `{}` ends because its {}-argument and {}-argument forms accept the same leading arguments",
+                                f.name.name, arity, f.params.len()
+                            ),
                             f.name.span,
                         )
                         .with_secondary_label(
                             prev.span,
-                            Some("conflicting overload is defined here".into()),
+                            Some(format!("the {arity}-argument form is declared here")),
+                        )
+                        .with_help(
+                            "use distinct argument types before the shorter call ends, or give the operations different names",
                         ),
                     );
                     continue;
@@ -1419,62 +1430,11 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             }
         }
         if let Stmt::FnDef(f) = item {
-            let f_ty = {
-                if let Some(binding) = env.lookup_callable_defined_at(&f.name.name, f.name.span) {
-                    binding.ty
-                } else {
-                    let mut funcs: Vec<&Binding> = env.lookup_all_callables(&f.name.name);
-                    if funcs.is_empty() {
-                        // The function was not hoisted (due to a prior error such as
-                        // duplicate name). Skip type-checking its body to avoid panics.
-                        continue;
-                    }
-                    if funcs.len() == 1 {
-                        funcs[0].ty
-                    } else {
-                        let mut tmp_labels = LabelEnv::new();
-                        let mut sig_type_params = Vec::new();
-                        for tp in &f.type_params {
-                            let tv = ctx.fresh_var(Some(tp.name.name.clone()));
-                            tmp_labels.insert(tp.name.name.clone(), tv);
-                            sig_type_params.push(tv);
-                        }
-                        let sig_ty = match f.signature.as_unspanned() {
-                            TypeExpr::Function {
-                                params,
-                                result,
-                                effect,
-                            } => {
-                                let mut sig_params = Vec::new();
-                                for p in params {
-                                    sig_params.push(type_from_expr(&mut ctx, &mut tmp_labels, p));
-                                }
-                                let sig_result = type_from_expr(&mut ctx, &mut tmp_labels, result);
-                                ctx.function(sig_type_params, sig_params, sig_result, *effect)
-                            }
-                            _ => type_from_expr(&mut ctx, &mut tmp_labels, &f.signature),
-                        };
-                        let mut matched: Option<TypeId> = None;
-                        for binding in funcs.drain(..) {
-                            if same_function_signature(&ctx, binding.ty, sig_ty) {
-                                matched = Some(binding.ty);
-                                break;
-                            }
-                        }
-                        match matched {
-                            Some(ty) => ty,
-                            None => {
-                                diagnostics.push(type_error(
-                                    TypeDiagnosticCode::FunctionSignatureOverloadNotFound,
-                                    "function signature does not match any overload",
-                                    f.name.span,
-                                ));
-                                continue;
-                            }
-                        }
-                    }
-                }
+            // 宣言に失敗した関数の本体に、同名の別の関数の型を適用しない。
+            let Some(binding) = env.lookup_callable_defined_at(&f.name.name, f.name.span) else {
+                continue;
             };
+            let f_ty = binding.ty;
             let (mut body_labels, type_param_bounds) = signature_scopes
                 .remove(&span_key(f.name.span))
                 .unwrap_or_default();

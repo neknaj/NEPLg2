@@ -136,7 +136,7 @@ impl CallSite<'_> {
     }
 
     /// 引数の個数と明示した型引数の個数が合う全候補が、同じ位置で
-    /// 同じ効果を要求する場合だけ、引数の効果を不一致の根拠として示す。
+    /// 同じ effect を要求するときに限り、引数の effect が異なることを報告する。
     fn callback_effect_mismatch(
         &self,
         bindings: &[Binding],

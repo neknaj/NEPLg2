@@ -1,4 +1,4 @@
-# 関数の定義と効果の対応
+# 関数の定義と effect の対応
 
 ## 利用者の同名関数を直接呼び出しても関数値にしても結果が一致する
 
@@ -83,7 +83,7 @@ fn main %fn void i32 \void:
     f 1 0 0 0
 ```
 
-## 乱数を取得する関数の効果は局所名によらず外部名から決まる
+## 乱数を取得する関数の effect は局所名によらず外部名から決まる
 
 neplg2:test[compile_fail]
 diag_code: effect.extern.requires_impure

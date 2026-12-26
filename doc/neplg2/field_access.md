@@ -29,4 +29,4 @@ if:
 
 [borrow_return_paths](../../nepl-core/src/resource/borrow_summary.rs) は、戻り値に含まれる参照と、可変参照を介して実引数に保存する参照を区別する。`unit` を返す関数でも後者が生じる。[呼び出し側の検査](../../nepl-core/src/resource/borrow_call.rs) は入力の対応をすべて取得してから、全経路で上書きする位置の古い対応を消す。この順序によって、二つのフィールドを交換した場合にも双方の借用元を保持する。
 
-[更新のテスト](../../tests/compiler/field_update.n.md) は可変性、移動後の使用、呼び出し元の値に対する pure 関数からの更新を検査する。[寿命のテスト](../../tests/compiler/field_escape.n.md) は、呼び出し先を特定できる関数値、再借用、再代入、フィールドの交換を含む。呼び出し先を特定できない関数値の効果は別途検証が必要である。
+[更新のテスト](../../tests/compiler/field_update.n.md) は可変性、移動後の使用、呼び出し元の値に対する pure 関数からの更新を検査する。[寿命のテスト](../../tests/compiler/field_escape.n.md) は、呼び出し先を特定できる関数値、再借用、再代入、フィールドの交換を含む。呼び出し先を特定できない関数値の effect は別途検証が必要である。

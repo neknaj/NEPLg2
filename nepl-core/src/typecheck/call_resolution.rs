@@ -324,6 +324,31 @@ impl<'a> BlockChecker<'a> {
         Some((substituted_params, substituted_result, effect))
     }
 
+    /// 引数の型が確定した時点で、個数の異なる候補のうち先頭の型が一致しないものを除く。
+    /// 関数値として渡す候補と、まだ簡約していない呼び出しは、ここで確定しない。
+    fn accepts_argument_prefix(&mut self, signature: TypeId, args: &[StackEntry]) -> bool {
+        let checkpoint = self.ctx.checkpoint();
+        let (inst, ..) = self.ctx.instantiate(signature);
+        let viable = match self.ctx.get(inst) {
+            TypeKind::Function { params, .. } => {
+                params.into_iter().zip(args).all(|(param, arg)| {
+                    if self.stack_entry_is_open_call(arg) {
+                        return true;
+                    }
+                    let actual = match self.char_literal_context_type(arg, param) {
+                        Some(Ok(ty)) => ty,
+                        Some(Err(())) => return false,
+                        None => arg.ty,
+                    };
+                    self.ctx.unify(actual, param).is_ok()
+                })
+            }
+            _ => false,
+        };
+        self.ctx.rollback(checkpoint);
+        viable
+    }
+
     pub(super) fn unresolved_overloaded_entry_has_larger_arity(
         &mut self,
         stack: &[StackEntry],
@@ -336,9 +361,13 @@ impl<'a> BlockChecker<'a> {
         if !self.is_unresolved_overloaded_callable_entry(entry) {
             return false;
         }
-        let available_args = stack.len().saturating_sub(pos + 1);
+        let args = &stack[pos + 1..];
+        let has_shorter = entry.call_candidates().iter().any(|binding| {
+            matches!(binding.kind, BindingKind::Func { arity, .. } if arity <= args.len())
+        });
         entry.call_candidates().iter().any(|binding| {
-            matches!(binding.kind, BindingKind::Func { arity, .. } if arity > available_args)
+            matches!(binding.kind, BindingKind::Func { arity, .. } if arity > args.len())
+                && (!has_shorter || self.accepts_argument_prefix(binding.ty, args))
         })
     }
 
@@ -367,10 +396,11 @@ impl<'a> BlockChecker<'a> {
     }
 
     pub(super) fn choose_callable_type_by_available_arity(
-        &self,
+        &mut self,
         callables: &[Binding],
-        available_args: usize,
+        args: &[StackEntry],
     ) -> Option<(usize, TypeId)> {
+        let available_args = args.len();
         if callables.len() <= 1 {
             return None;
         }
@@ -424,7 +454,9 @@ impl<'a> BlockChecker<'a> {
         let mut best: Option<(usize, TypeId, bool)> = None; // (arity, ty, is_pure)
         for b in callables {
             if let BindingKind::Func { arity, .. } = b.kind {
-                if arity > available_args {
+                if arity > available_args
+                    || (has_mixed_arity && !self.accepts_argument_prefix(b.ty, args))
+                {
                     continue;
                 }
                 let is_pure = matches!(
