@@ -10,6 +10,9 @@ use super::effect_place_prefix::{
 };
 use super::model::{Place, PlaceProjection};
 
+#[path = "effect_pointer_alias_merge.rs"]
+mod merge;
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct RawPointerAliasTable {
     groups: Vec<Vec<Place>>,
@@ -21,6 +24,19 @@ impl RawPointerAliasTable {
     }
 
     pub(super) fn merge_paths(paths: &[RawPointerAliasTable]) -> Self {
+        let (groups, places) = paths
+            .iter()
+            .flat_map(|path| &path.groups)
+            .filter(|group| !group.is_empty())
+            .fold((0, 0), |(groups, places), group| (groups + 1, places + group.len()));
+        // 少数の位置や小さい二集合の統合では、索引を構築する方が比較と確保を要する。
+        if groups < 2 || places <= 8 || (groups == 2 && places <= 32) {
+            return Self::merge_paths_direct(paths);
+        }
+        merge::indexed(paths, groups, places)
+    }
+
+    fn merge_paths_direct(paths: &[RawPointerAliasTable]) -> Self {
         let mut out = RawPointerAliasTable::default();
         for path in paths {
             for group in &path.groups {
