@@ -3,6 +3,7 @@ const fs: typeof import("node:fs") = require("node:fs");
 const path: typeof import("node:path") = require("node:path");
 const { parseArgs }: typeof import("node:util") = require("node:util");
 const { buildIndex, checkIssues } = require("./issues.js");
+const { linkedDocuments } = require("./implementation_links.cts");
 const { progressHistory } = require("./implementation_history.cts");
 const root = path.resolve(__dirname, "..");
 const documentPath = path.join(root, "doc/neplg2/implementation_progress.md");
@@ -10,7 +11,19 @@ const start = "<!-- progress:start -->";
 const end = "<!-- progress:end -->";
 const states = ["検証済み", "一部対応", "未着手", "未判定"] as const;
 type State = typeof states[number];
-type Item = { id: string; area: string; state: State; goal: string; evidence: string };
+// 進捗表の初版 8c32a8ea6 に含まれる ID を固定し、履歴のない配布物でも同じ区分を用いる。
+const initialIds = new Set([
+    "A01 A02 A03 A04 A05",
+    "B01 B02 B03 B04 B05 B06 B07 B08 B09",
+    "C01 C02 C03 C04 C05 C06 C07 C08 C09 C10 C11 C12",
+    "D01 D02 D03 D04 D05 D06",
+    "E01 E02 E03 E04 E05 E06 E07 E08",
+    "F01 F02 F03 F04 F05",
+    "G01 G02 G03 G04 G05 G06",
+    "H01 H02 H03 H04 H05",
+].flatMap(line => line.split(" ")));
+const plans = ["当初の計画", "追加項目"] as const;
+type Item = { id: string; area: string; plan: typeof plans[number]; state: State; goal: string; evidence: string };
 type Issue = { id: string; title: string; priority: string; resolved: boolean; status: string; area: string; updated: string };
 
 function parseDocument(source: string) {
@@ -44,7 +57,8 @@ function parseDocument(source: string) {
         }
         if (ids.has(id)) throw Error("ID が重複している。 " + id);
         ids.add(id);
-        items.push({ id, area, state: state as State, goal, evidence });
+        const plan = initialIds.has(id) ? plans[0] : plans[1];
+        items.push({ id, area, plan, state: state as State, goal, evidence });
     }
     if (!items.length || [...areas.values()].some(area => !items.some(x => x.area === area))) {
         throw Error("判定項目のない分野がある。");
@@ -76,15 +90,19 @@ function issueStats(issues: Issue[]) {
 
 function reportFor(source: string, issues: Issue[]) {
     const { date, items } = parseDocument(source);
-    const areas = [...new Set(items.map(item => item.area))].map(area =>
-        ({ area, ...countItems(items.filter(item => item.area === area)) }));
-    return { date, states, total: countItems(items), areas, items, legacy: issueStats(issues) };
+    const byArea = (rows: Item[]) => [...new Set(rows.map(item => item.area))].map(area =>
+        ({ area, ...countItems(rows.filter(item => item.area === area)) }));
+    const groups = plans.flatMap(plan => {
+        const rows = items.filter(item => item.plan === plan);
+        return rows.length ? [{ plan, areas: byArea(rows), total: countItems(rows) }] : [];
+    });
+    return { date, states, total: countItems(items), areas: byArea(items), groups, items, legacy: issueStats(issues) };
 }
 
 type Report = ReturnType<typeof reportFor>;
 
 function summary(report: Report) {
-    const { total: t, areas, legacy } = report;
+    const { total: t, groups, legacy } = report;
     const { byStatus: s, byPriority: p } = legacy;
     const row = (name: string, counts: ReturnType<typeof countItems>) =>
         "| " + [name, counts.total, ...states.map(state => counts[state]), counts.percent + "%"].join(" | ") + " |";
@@ -92,11 +110,15 @@ function summary(report: Report) {
         start,
         "**全 " + t.total + " 件のうち " + t.検証済み + " 件を検証済み（" + t.percent + "%）。残り " + t.remaining + " 件。**",
         "",
-        "| 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |",
-        "|---|---:|---:|---:|---:|---:|---:|",
-        ...areas.map(c => row(c.area, c)),
-        row("全体", t),
-        "",
+        ...groups.flatMap(({ plan, areas, total }) => [
+            "### " + plan,
+            "",
+            "| 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+            ...areas.map(c => row(c.area, c)),
+            row("小計", total),
+            "",
+        ]),
         "[従来の Issue 台帳](../../issues/index.md)は全 " + legacy.total + " 件。検証済み（verified）" + s.verified +
         " 件、修正済み（fixed）" + s.fixed + " 件、対応見送り（wontfix）" + s.wontfix +
         " 件、調査中 " + s.investigating + " 件、未対応 " + s.open + " 件である。未解決 " + legacy.unresolved.length +
@@ -153,13 +175,7 @@ function renderHtml(template: string, report: Report, target?: string, history =
         }
     };
     const items = rankUpdates(report.items.map(item => {
-        const files: Record<string, string> = {};
-        if (target) {
-            for (const [, file] of item.evidence.matchAll(/\]\((\.\.?\/[\w./-]+)\)/g)) {
-                const url = href(path.resolve(path.dirname(documentPath), file));
-                if (url) files[file] = url;
-            }
-        }
+        const files = target ? linkedDocuments(item.goal+"\n"+item.evidence, documentPath, target) : {};
         const record = history.records[item.id];
         const updated = record.entries.find((entry: { kind: string }) => entry.kind !== "登録")?.at;
         return { ...item, files, ...record, updated };
@@ -190,9 +206,7 @@ function main() {
         if (updated !== source) fs.writeFileSync(documentPath, raw.includes("\r\n") ? updated.replaceAll("\n", "\r\n") : updated);
     } else if (values.check) {
         if (updated !== source) throw Error("集計が古い。--write で更新する。");
-        for (const [, link] of source.matchAll(/\]\((\.\.?\/[^)]+)\)/g)) {
-            if (!fs.existsSync(path.resolve(path.dirname(documentPath), link))) throw Error("参照先がない。 " + link);
-        }
+        linkedDocuments(source, documentPath);
     } else if (values.json) {
         console.log(JSON.stringify(report, null, 2));
         return;

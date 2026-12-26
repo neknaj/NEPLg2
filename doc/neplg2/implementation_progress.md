@@ -7,17 +7,28 @@
 <!-- progress:start -->
 **全 59 件のうち 32 件を検証済み（54.2%）。残り 27 件。**
 
+### 当初の計画
+
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 5 | 5 | 0 | 0 | 0 | 100.0% |
 | B　名前解決と型検査 | 9 | 7 | 1 | 0 | 1 | 77.8% |
-| C　標準ライブラリと利用例 | 13 | 10 | 2 | 1 | 0 | 76.9% |
-| D　Resource IR と所有権 | 7 | 6 | 1 | 0 | 0 | 85.7% |
-| E　コンパイルと実行 | 9 | 1 | 5 | 1 | 2 | 11.1% |
+| C　標準ライブラリと利用例 | 12 | 10 | 1 | 1 | 0 | 83.3% |
+| D　Resource IR と所有権 | 6 | 5 | 1 | 0 | 0 | 83.3% |
+| E　コンパイルと実行 | 8 | 1 | 4 | 1 | 2 | 12.5% |
 | F　セルフホスト版 | 5 | 0 | 3 | 2 | 0 | 0.0% |
 | G　エディタと検査基盤 | 6 | 2 | 1 | 2 | 1 | 33.3% |
 | H　形式証明 | 5 | 1 | 0 | 4 | 0 | 20.0% |
-| 全体 | 59 | 32 | 13 | 10 | 4 | 54.2% |
+| 小計 | 56 | 31 | 11 | 10 | 4 | 55.4% |
+
+### 追加項目
+
+| 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
+|---|---:|---:|---:|---:|---:|---:|
+| C　標準ライブラリと利用例 | 1 | 0 | 1 | 0 | 0 | 0.0% |
+| D　Resource IR と所有権 | 1 | 1 | 0 | 0 | 0 | 100.0% |
+| E　コンパイルと実行 | 1 | 0 | 1 | 0 | 0 | 0.0% |
+| 小計 | 3 | 1 | 2 | 0 | 0 | 33.3% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -55,7 +66,7 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| B01 | 検証済み | 式内で `%Vec .` の要素型を決定し、手掛かりのない new を拒否する。 | `6b6ae6ec2`。[tests/compiler/type_wildcards.n.md](../../tests/compiler/type_wildcards.n.md) で受理と拒否を確認した。vec/storage/fill.nepl の重複した指定を除いた。 |
+| B01 | 検証済み | 式内で `%Vec .` の要素型を決定し、手掛かりのない new を拒否する。 | `6b6ae6ec2`。[tests/compiler/type_wildcards.n.md](../../tests/compiler/type_wildcards.n.md) で受理と拒否を確認した。[vec/storage/fill.nepl](../../stdlib/alloc/collections/vec/storage/fill.nepl) の重複した指定を除いた。 |
 | B02 | 検証済み | 名前付き型パラメータの宣言範囲を守り、同名の型を独立に具体化する。 | `6b6ae6ec2`、`b21fcbf09`。[nepl-core/tests/type_labels.rs](../../nepl-core/tests/type_labels.rs) と [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) で未宣言の型と矛盾も検査した。 |
 | B03 | 検証済み | 仮引数、let、match の `_` に名前を与えず、右辺の評価と所有権の移動を保つ。 | [型と値のワイルドカード](../../tests/compiler/type_wildcards.n.md)で右辺の評価回数と移動後の再利用を検査した。[領域の所有権](../../nepl-core/tests/resource_ir/owner_discard.rs)では `let _` と `Result::Ok _` による未解放を `_` の位置で検出し、同じ式の診断を一件にまとめた。 |
 | B04 | 検証済み | 入れ子の関数が定義位置の変数を取り込み、同名の局所変数と区別する。 | `b21fcbf09`。[nepl-core/tests/type_labels/nested_functions.rs](../../nepl-core/tests/type_labels/nested_functions.rs) で兄弟関数、孫関数、再帰と関数値の呼び出しを確認した。 |
@@ -127,7 +138,7 @@
 | G02 | 未判定 | エディタの文書の版と型検査・所有権検査の診断を対応させる。 | analyze_semantics_from_loaded より後の検査を別途実行する費用と古い診断の破棄を調べる。 |
 | G03 | 検証済み | GUI 再開テストが照合前の終了を検出する。 | [Web フォントの描画再開](../../nodesrc/test_gui_font_web_registered_budgeted_run_polling_loop_runtime.js)を 3 個の Wasm インスタンスで検査した。タイマー登録失敗で `13`、イベント取得失敗で `14`、再開成功で `12` を返し、各ホスト関数の呼び出し回数が一致した。[親プロセス](../../nodesrc/test_gui_runtime_child.js)は終了コード 0 でも結果の欠落、不完全な JSON、回数の相違を拒否する。 [イベント駆動の再開](../../nodesrc/test_gui_font_web_registered_budgeted_run_loop_runtime.js)では、待機、即時実行、タイマーによる再開、異常時の終了を含む 12 例の戻り値とタイマーの設定を照合した。 |
 | G04 | 検証済み | Resource IR のモジュール検査で存在しない宣言を拒否し、同じファイルの再読を省く。 | `526880ea5`。[nodesrc/test_resource_checker_responsibility.js](../../nodesrc/test_resource_checker_responsibility.js) の宣言 5 例で検査した。497 ファイルの読み出しは 243,153 回から 497 回になった。 |
-| G05 | 未着手 | チュートリアルの本文を総ルビに統一し、表示を確認する。 | [tutorials/getting_started](../../tutorials/getting_started) の 30 ファイルを対象に、コードとリンクを維持して読みとレンダリングを確認する。 |
+| G05 | 未着手 | チュートリアルの本文を総ルビに統一し、表示を確認する。 | [チュートリアルの目次](../../tutorials/getting_started/00_index.n.md) の 30 ファイルを対象に、コードとリンクを維持して読みとレンダリングを確認する。 |
 | G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。[StreamWriter](../../stdlib/std/streamio/writer/state.nepl) と追記処理の文書テスト 15 件で標準出力を照合した。[JSON の組み立て](../../stdlib/tests/json.n.md)は 13 件の値、標準出力と終了コードを検査する。 [core/field](../../stdlib/core/field.nepl) の 4 例を Wasm と LLVM で検査した。 [WASI コマンド](wasi_command.md)の非ゼロ終了とトラップを区別し、Wasmer の有無を変えて TUI を含む 10 件の終了と出力を照合した。 [LLVM の戻り値](wasi_command.md#llvm-の戻り値とプロセスの終了状態)は 32 ビットで記録し、Windows と WSL で `256`、`-1`、`i32` の両端を Wasm と照合した。 [並行検査](wasi_command.md#並行検査の完了条件)では、完了通知の重複と検査結果の欠落を検出する。Wasm と LLVM の各 175 件で予定したテスト ID と結果が一致した。 |
 
 ### H　形式証明
@@ -153,7 +164,7 @@ node nodesrc/implementation_progress.cts --html tmp/implementation_progress.html
 node nodesrc/implementation_progress.cts --json
 ```
 
-HTML は一つのファイルで閲覧できる。左欄の行は分野、列は項目番号を示す。マスを選択すると該当する行と判定の根拠を表示する。状態や分野で絞り込んでも全体の分母は一定に保つ。再生成時に [Issue 台帳](../../issues/README.md)の各ファイルから従来の集計も更新する。根拠のファイルへのリンクには、HTML の出力先からの相対パスを用いる。
+HTML は一つのファイルで閲覧できる。左欄では、[進捗表の初版](https://github.com/neknaj/NEPLg2/commit/8c32a8ea6997e0ca444801fcfd226c0cef18a67b)に掲載した 56 件を「当初の計画」、以後に登録した項目を「追加項目」として別々に集計する。初版の ID は固定し、根拠の追記や判定の変更後も区分を維持する。各表の行は分野、列は項目番号を示す。右欄には両区分をまとめて表示し、追加項目に「追加」と記す。マスを選択すると該当する行と判定の根拠を表示する。状態や分野で絞り込んでも全体の分母は一定に保つ。再生成時に [Issue 台帳](../../issues/README.md)の各ファイルから従来の集計も更新する。根拠のファイルへのリンクには、HTML の出力先からの相対パスを用いる。
 
 `node nodesrc/implementation_progress.cts --serve` は HTML を生成し、[この PC の進捗ページ](http://127.0.0.1:4173/)を配信する。配信対象は進捗ページと、生成時に根拠として指定したリポジトリ内のファイルに限る。配信中に `--html tmp/implementation_progress.html` で再生成すると、ページの再読み込みで更新内容を確認できる。
 

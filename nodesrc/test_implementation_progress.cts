@@ -33,6 +33,40 @@ test("検証済みだけを数え、Issue の状態と分離する", () => {
     assert.equal(reportFor(source.replace("一部対応", "検証済み"), issues).total.percent, "50.0");
 });
 
+test("初版と追加項目を分け、分野ごとの件数には両区分を含める", () => {
+    const text = source.replace("### B", "| A06 | 検証済み | 追加条件 | 確認した。 |\n### B");
+    const report = reportFor(text, issues);
+    assert.deepEqual(report.groups.map((g: typeof report.groups[number]) => [g.plan, g.total.total, g.total.検証済み]),
+        [["当初の計画", 4, 1], ["追加項目", 1, 1]]);
+    assert.equal(report.areas[0].total, 3);
+    assert.equal(report.areas[0].検証済み, 2);
+    assert.equal(report.total.total, 5);
+    const updated = refresh(text, report);
+    assert.match(updated, /### 当初の計画[\s\S]*\| 小計 \| 4 [\s\S]*### 追加項目[\s\S]*\| 小計 \| 1 /);
+    assert.equal(refresh(updated, reportFor(updated, issues)), updated);
+    assert.equal(reportFor(text.replace("確認した。", "再検査した。"), issues).items[2].plan, "追加項目");
+    assert.equal(reportFor(source, issues).groups.length, 1);
+});
+
+test("根拠のリンクは同じディレクトリ、見出し、コードを含むラベルに対応する", () => {
+    const { linkedDocuments, documentView } = require("./implementation_links.cts");
+    const path: typeof import("node:path") = require("node:path");
+    const source = path.resolve(__dirname, "../doc/neplg2/implementation_progress.md");
+    const target = path.resolve(__dirname, "../tmp/implementation_progress.html");
+    const local = "numeric_semantics.md", anchored = local+"#整数の幅は引数型から決定する";
+    const files = linkedDocuments("[`u8` の演算]("+anchored+") [仕様]("+local+") `[例](missing.md)`", source, target);
+    assert.equal(files[local], "../doc/neplg2/"+local);
+    assert.equal(decodeURIComponent(files[anchored]), "../doc/neplg2/"+anchored);
+    assert.equal(Object.keys(files).length, 2);
+    assert.throws(() => linkedDocuments("[仕様](numeric_semantics.md#存在しない見出し)", source), /見出し/);
+    assert.throws(() => linkedDocuments("[目次](../../tutorials/getting_started)", source), /ファイル/);
+    const view = documentView("## `JSON` の処理\n<main>&\n```\n## 例\n```\n## JSON の処理", "例.md");
+    assert.match(view, /id="json-の処理"/);
+    assert.match(view, /id="json-の処理-1"/);
+    assert.doesNotMatch(view, /id="例"/);
+    assert.match(view, /&lt;main&gt;&amp;/);
+});
+
 test("根拠の欠落、誤記、重複、分野の不一致を黙って除外しない", () => {
     for (const [key, value] of [
         ["型の比較例", ""], ["未判定", "完了"], ["A02", "A01"], ["B01", "A03"], ["2026-12-24", "2026-02-30"],
@@ -150,7 +184,8 @@ test("コミット件名に含まれる HTML をデータとして保持する",
 test("HTTP は進捗表と参照先だけを配信し、再生成した内容を返す", async () => {
     const { createProgressServer } = require("./implementation_progress_server.cts");
     const render = (label: string) => '<script type="application/json" id="data">' + JSON.stringify({
-        label, items: [{ files: { test: "../nepl-core/tests/lexer.rs" } }],
+        label, items: [{ files: { test: "../nepl-core/tests/lexer.rs",
+            section: "../doc/neplg2/numeric_semantics.md#"+encodeURIComponent("整数の幅は引数型から決定する") } }],
         legacy: { unresolved: [] },
     }) + '</script>';
     let html = render("1");
@@ -172,6 +207,9 @@ test("HTTP は進捗表と参照先だけを配信し、再生成した内容を
         const code = await fetch(url + "/nepl-core/tests/lexer.rs");
         assert.equal(code.status, 200);
         assert.match(code.headers.get("content-type") || "", /^text\/plain/);
+        const doc = await fetch(url + "/doc/neplg2/numeric_semantics.md");
+        assert.equal(doc.status, 200);
+        assert.match(await doc.text(), /id="整数の幅は引数型から決定する"/);
         assert.equal((await fetch(url + "/Cargo.toml")).status, 404);
         assert.equal((await fetch(url + "/", { method: "POST" })).status, 405);
     } finally {

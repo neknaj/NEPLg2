@@ -3,6 +3,7 @@ const fs: typeof import("node:fs") = require("node:fs");
 const http: typeof import("node:http") = require("node:http");
 const path: typeof import("node:path") = require("node:path");
 const root = path.resolve(__dirname, "..");
+const { documentView } = require("./implementation_links.cts");
 const page = "/tmp/implementation_progress.html";
 const address = "127.0.0.1";
 
@@ -20,7 +21,7 @@ function linkedFile(html: string, location: URL) {
     const base = new URL(page, location.origin);
     const href = files.find(ref => ref && new URL(ref, base).pathname === location.pathname);
     if (!href) return;
-    const file = fs.realpathSync(path.resolve(root, "tmp", href));
+    const file = fs.realpathSync(path.resolve(root, "."+decodeURIComponent(location.pathname)));
     if (file.startsWith(root + path.sep)) return file;
 }
 
@@ -45,8 +46,13 @@ function createProgressServer(readHtml = () => fs.readFileSync(path.join(root, p
             const file = linkedFile(html, location);
             if (!file) return fail(404);
             const body = fs.readFileSync(file);
-            res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-            res.end(body);
+            if (file.endsWith(".md")) {
+                res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+                res.end(documentView(body.toString("utf8"), path.basename(file)));
+            } else {
+                res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+                res.end(body);
+            }
         } catch {
             fail(404);
         }

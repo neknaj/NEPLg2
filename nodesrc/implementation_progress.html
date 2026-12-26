@@ -53,13 +53,19 @@ code,.num,output,time {font:15px/1.5 Consolas,monospace;font-variant-numeric:tab
 #keys button {display:flex;gap:6px;align-items:center;font-size:14px}
 #keys output {margin-left:auto}
 .mark {color:var(--fg);font:600 15px monospace}
-#map {display:grid;grid-template-columns:1.3fr repeat(var(--width),1fr);margin-top:3px}
-#map>* {text-align:center;line-height:21px;height:21px;padding:0;border-radius:0;font:14px/20px Consolas,monospace}
-#map .axis {background:transparent;border:0;color:var(--blue)}
-#map button.axis:hover,#map .axis[aria-pressed=true] {background:#113345;color:#fff}
-#map .cell {background:var(--bg);border:1px solid #333;color:var(--fg)}
-#map button.cell:hover,#map button.cell[aria-current=true] {outline:1px solid white;outline-offset:-1px}
-#map button.dim {opacity:.3}
+#plans h2 {margin:5px 0 2px;padding-top:2px;font-size:16px}
+#plans h2 button {background:none;border:0;font-size:inherit;padding:0}
+#plans h2 button[aria-pressed=true] {color:#9cdbff;text-decoration:underline;text-underline-offset:3px}
+#plans .matrix {margin-top:2px}
+#plans :is(th,td) {position:static;border:0;width:auto;text-align:center;vertical-align:middle;background:transparent;padding:0;font:14px/21px Consolas,monospace}
+#plans th:first-child {width:25px}
+.matrix button {display:block;width:100%;height:21px;padding:0;border-radius:0;font:14px/19px Consolas,monospace}
+.matrix .axis {background:transparent;border:0;color:var(--blue)}
+.matrix button.axis:hover,.matrix .axis[aria-pressed=true] {background:#113345;color:#fff}
+.matrix .cell {background:var(--bg);border:1px solid #333;color:var(--fg)}
+.matrix button.cell:hover,.matrix button.cell[aria-current=true] {outline:1px solid white;outline-offset:-1px}
+.matrix button.dim {opacity:.3}
+.addition {display:inline-block;margin-right:.45em;border:1px solid #33697a;border-radius:3px;padding:0 .25em;font:13px/1.3 sans-serif;color:#a6e5f7;background:#0b2631}
 #areas {display:grid;gap:3px;margin-top:4px}
 #areas button {display:grid;grid-template-columns:21px 1fr 54px;align-items:center;text-align:left;font-size:14px;padding:1px 5px}
 #areas code {color:#91d6ff}
@@ -113,6 +119,7 @@ tr[data-id][aria-current=true] {background:#123345}
 td button {font:15px/1.45 Consolas,monospace;padding:0 4px;background:transparent;border:0;color:#9cdbff}
 tr[aria-current=true] td button {color:white;outline:1px solid #fff;border-radius:0}
 tr[aria-current=true] td:nth-child(3) {color:#fff}
+#items a:not(.revision),#goal a {color:#9cdbff;text-underline-offset:2px}
 td small {display:block;padding:2px 0}
 footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-height:35dvh;overflow:auto;overflow-wrap:anywhere;font-size:15px}
 #selection {color:#9cdbff}
@@ -128,7 +135,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
   #keys {grid-template-columns:repeat(4,1fr)}
   #keys button {padding:0 3px;gap:3px;font-size:13px}
   #keys .mark {display:none}
-  #map {max-width:530px}
+  #plans {max-width:530px}
   #workspace {height:78dvh;min-height:440px;grid-template-rows:auto minmax(0,1fr) auto}
   #areaGroup,#legacy,#note {display:none}
   #filters label {font-size:0;gap:0}
@@ -138,7 +145,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
   td,th {padding:3px}
   th:first-child {width:42px} th:nth-child(2) {width:64px}
   td:nth-child(2) {font-size:13px}
-  #map>* {line-height:22px;height:22px}
+  .matrix button {line-height:20px;height:22px}
 }
 @media(max-width:640px){
   #updates {margin:4px}
@@ -181,7 +188,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 }
 @media print {
   main,aside,#workspace,#list {display:block!important;height:auto;overflow:visible;color:#111;background:white}
-  #filters,nav,footer,#map,#keys,#tabs button,#areas,#updates {display:none}
+  #filters,nav,footer,#plans,#keys,#tabs button,#areas,#updates {display:none}
   td,th,td button,td:nth-child(2),tr[aria-current=true] td:last-child {color:#111;background:white;border-color:#aaa}
   td small {display:block!important;color:#444}
   tr {break-inside:avoid}
@@ -200,8 +207,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 </div>
 <div id="progress">検証済み <output id="fraction"></output><output id="percent"></output></div>
 <div id="keys"></div>
-<h2 class="line">修正項目 <small>↓ 分野　→ 番号</small></h2>
-<div id="map"></div>
+<div id="plans"></div>
 <div id="areaGroup"><h2 class="line">分野 <small>検証済み / 対象</small></h2><div id="areas"></div></div>
 <div id="legacy"><h2>Issue 台帳</h2><p id="counts"></p><p id="priority"></p></div>
 <p id="note" class="hint">修正項目と Issue は一部重複するため別に集計する。進捗は検証済みの項目数で表す。工数や未発見の不具合は含まない。</p>
@@ -213,6 +219,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 <div id="sort" role="group" aria-label="並べ替え"><button id="order">新しい順 ↓</button><button id="byId">ID 順</button></div>
 <output id="counter" role="status"></output></div>
 <div id="filters" class="controls">
+<label id="planFilter">区分<select id="plan" aria-label="区分"></select></label>
 <label>分野<select id="area" aria-label="分野"></select></label>
 <label>状態<select id="state" aria-label="状態"></select></label>
 <label id="search">検索<input id="query" type="search" autocomplete="off" aria-label="検索" placeholder="ID・関数名・日時・ハッシュ"></label>
@@ -254,7 +261,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const {date, states, total, areas, items, legacy, generated, head, dirty, benchmarks} = JSON.parse($("data").textContent);
+const {date, states, total, areas, groups, items, legacy, generated, head, dirty, benchmarks} = JSON.parse($("data").textContent);
 function add(parent, tag, text = "", cls = "") {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -353,21 +360,32 @@ function records(x) {
 }
 function press(node, active) { node.setAttribute("aria-pressed", String(active)); }
 function plain(text) { return text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", ""); }
-function evidence(node, entry) {
-    node.replaceChildren();
+function inlineCode(node, text, entry) {
     let pos = 0;
-    for (const m of entry.evidence.matchAll(/\[([^\]]+)\]\((\.\.?\/[\w./-]+)\)|`([^`]+)`/g)) {
-        node.append(entry.evidence.slice(pos, m.index));
-        if (m[3]) {
-            const commit = entry.entries?.find(c => c.hash.startsWith(m[3]));
-            if (commit) linkRevision(node,commit);
-            else add(node,"code",m[3]);
-        }
-        else if (entry.files?.[m[2]]) add(node, "a", m[1]).href = entry.files[m[2]];
-        else node.append(m[1]);
+    for (const m of text.matchAll(/`([^`\n]+)`/g)) {
+        node.append(text.slice(pos, m.index));
+        const commit = /^[a-f0-9]{7,40}$/.test(m[1]) && entry?.entries?.find(c => c.hash.startsWith(m[1]));
+        if (commit) linkRevision(node,commit);
+        else add(node, "code", m[1]);
         pos = m.index + m[0].length;
     }
-    node.append(entry.evidence.slice(pos));
+    node.append(text.slice(pos));
+}
+function richText(node, text, entry) {
+    let pos = 0;
+    for (const m of text.matchAll(/`[^`\n]+`|\[([^\]\n]+)\]\(([^)\n]+)\)/g)) {
+        if (!m[2]) continue;
+        inlineCode(node, text.slice(pos, m.index), entry);
+        const href = entry.files?.[m[2]] || (/^https?:\/\//i.test(m[2]) ? m[2] : "");
+        const label = href ? add(node,"a") : node;
+        if (href) {
+            label.href = href;
+            label.onclick = e => e.stopPropagation();
+        }
+        inlineCode(label,m[1]);
+        pos = m.index + m[0].length;
+    }
+    inlineCode(node,text.slice(pos),entry);
 }
 const issues = legacy.unresolved.map((x,i) => ({
     ...x, label:String(i+1), state:x.priority, goal:x.title, evidence:x.id
@@ -413,32 +431,51 @@ states.forEach((s,i) => {
     btn.append(s);
     add(btn, "output", total[s]);
 });
-const width = Math.max(...items.map(x => Number(x.id.slice(1))));
-$("map").style.setProperty("--width", width);
-add($("map"), "span");
-for (let i=1;i<=width;i++) add($("map"), "span", String(i).padStart(2,"0"), "axis");
+for (const {plan, areas, total} of groups) {
+    const heading = add($("plans"), "h2", "", "line");
+    const filter = linkControl(heading, "plan", plan, plan);
+    filter.title = plan+"だけを表示・解除";
+    add(heading, "small", "検証済み "+total.検証済み+" / "+total.total+" 件");
+    const rows = items.filter(x => x.plan === plan);
+    const columns = [...new Set(rows.map(x => x.id.slice(1)))].sort((a,b)=>Number(a)-Number(b));
+    const grid = add($("plans"), "table", "", "matrix");
+    grid.id = plan === "当初の計画" ? "map" : "addedMap";
+    grid.setAttribute("aria-label", plan+"（行は分野、列は項目番号）");
+    const head = grid.createTHead().insertRow();
+    add(head, "th", "↓", "axis").title = "↓ 分野　→ 番号";
+    for (const col of columns) add(head, "th", col, "axis").scope = "col";
+    const body = grid.createTBody();
+    for (const {area} of areas) {
+        const prefix = area[0];
+        const row = body.insertRow();
+        const axis = add(row, "th");
+        axis.scope = "row";
+        const button = linkControl(axis, "area", area, prefix, "axis");
+        button.title = area;
+        button.setAttribute("aria-label",area);
+        for (const col of columns) {
+            const td = row.insertCell();
+            const id = prefix+col;
+            const item = rows.find(x => x.id === id);
+            if (!item) continue;
+            const n = states.indexOf(item.state);
+            const cell = add(td, "button", symbols[n], "cell s"+n);
+            map.set(id,cell);
+            cell.title = id + "　" + item.state + "　" + plain(item.goal);
+            cell.setAttribute("aria-label", cell.title);
+            cell.onclick = () => {
+                if (old || !matches.includes(item)) setMode(false);
+                select(item);
+                reveal();
+            };
+        }
+    }
+}
 for (const area of areas) {
-    const prefix = area.area[0];
     const btn = linkControl($("areas"), "area", area.area);
-    add(btn, "code", prefix);
+    add(btn, "code", area.area[0]);
     add(btn, "span", area.area.slice(2));
     add(btn, "output", area.検証済み + "/" + area.total);
-    linkControl($("map"), "area", area.area, prefix, "axis").title = area.area;
-    for (let i=1;i<=width;i++) {
-        const id = prefix + String(i).padStart(2,"0");
-        const item = items.find(x => x.id === id);
-        if (!item) { add($("map"), "span"); continue; }
-        const n = states.indexOf(item.state);
-        const cell = add($("map"), "button", symbols[n], "cell s"+n);
-        map.set(id,cell);
-        cell.title = id + "　" + item.state + "　" + plain(item.goal);
-        cell.setAttribute("aria-label", cell.title);
-        cell.onclick = () => {
-            if (old || !matches.includes(item)) setMode(false);
-            select(item);
-            reveal();
-        };
-    }
 }
 const s = legacy.byStatus;
 $("counts").textContent = "全 " + legacy.total.toLocaleString("ja-JP") + " 件　検証済み " + s.verified + "　修正済み " +
@@ -451,6 +488,8 @@ function setMode(legacyMode) {
     old = legacyMode;
     press($("current"), !old);
     press($("older"), old);
+    $("planFilter").hidden = old || groups.length === 1;
+    options("plan","全区分",groups.map(g=>g.plan));
     options("area","全分野",old?[...new Set(issues.map(x=>x.area))].sort():areas.map(x=>x.area));
     options("state",old?"全優先度":"全状態",old?Object.keys(legacy.byPriority):["残る項目", ...states]);
     $("state").setAttribute("aria-label",old?"優先度":"状態");
@@ -472,15 +511,17 @@ function select(x, scroll = true, focus = false) {
     $("prev").disabled = i <= 0;
     $("next").disabled = i < 0 || i >= matches.length-1;
     $("selectedId").textContent = x?.label || selected;
-    $("selection").textContent = x ? (old ? x.area : x.area.slice(2)) : "";
+    $("selection").textContent = x ? (old ? x.area : x.area.slice(2)+"　"+x.plan) : "";
     $("detailState").textContent = x?.state || "";
     $("detailState").className = x ? "s"+states.indexOf(x.state) : "";
     $("detailState").style.color = "var(--fg,#eee)";
-    $("goal").textContent = x ? plain(x.goal) : "";
+    $("goal").replaceChildren();
+    if (old && x) $("goal").textContent = x.goal;
+    else if (x) richText($("goal"),x.goal,x);
     records(x);
     $("evidence").replaceChildren();
     if (old && x?.href) add($("evidence"),"a",x.id).href = x.href;
-    else if (x) evidence($("evidence"),x);
+    else if (x) richText($("evidence"),x.evidence,x);
     for (const [id,cell] of map) cell.setAttribute("aria-current",String(id===selected));
     const list = $("list");
     for (const tr of $("items").rows) {
@@ -503,10 +544,10 @@ function step(d, focus = false) {
 }
 function update() {
     const query = $("query").value.trim().toLowerCase().split(/\s+/);
-    const area = $("area").value, state = $("state").value;
+    const plan = $("plan").value, area = $("area").value, state = $("state").value;
     for (const {btn, field, value} of controls) press(btn,!old && $(field).value===value);
     const source = old ? issues : items;
-    matches = source.filter(x => (!area || area===x.area) &&
+    matches = source.filter(x => (!plan || plan===x.plan) && (!area || area===x.area) &&
         (!state || (state==="残る項目" ? x.state!=="検証済み" : state===x.state)) &&
         query.every(q=>plain([x.id,x.goal,x.area,x.state,x.evidence,x.updated,
             ...(x.entries || []).flatMap(c => [c.hash,clockText(c.at)])].join(" ")).toLowerCase().includes(q)));
@@ -528,9 +569,12 @@ function update() {
         const btn = add(add(tr,"td"),"button",x.label||x.id);
         btn.setAttribute("aria-label", x.id + " の詳細");
         add(tr,"td",x.state);
-        const goal = add(tr,"td",plain(x.goal));
+        const goal = add(tr,"td");
+        if (x.plan === "追加項目") add(goal,"span","追加","addition");
+        if (old) goal.append(x.goal);
+        else richText(goal,x.goal,x);
         recent(goal,x,"inline");
-        add(goal,"small",plain(x.evidence)).hidden = !expanded || old;
+        if (expanded && !old) richText(add(goal,"small"),x.evidence,x);
         recent(add(tr,"td","","recent"),x);
         tr.onclick = () => {select(x);reveal();};
     }
@@ -560,7 +604,7 @@ $("expand").onclick = () => {
     press($("expand"), expanded);
     update();
 };
-for (const id of ["area","state","query"]) $(id).oninput = update;
+for (const id of ["plan","area","state","query"]) $(id).oninput = update;
 $("reset").onclick = () => setMode(old);
 setMode(false);
 for (const item of items) for (const entry of item.entries) commits.set(entry.hash,entry);
