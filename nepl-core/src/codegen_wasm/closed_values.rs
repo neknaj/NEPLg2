@@ -10,7 +10,7 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::{FuncBodyLower, FuncLower};
 
-fn scalar(ctx: &TypeCtx, ty: TypeId) -> bool {
+pub(super) fn scalar(ctx: &TypeCtx, ty: TypeId) -> bool {
     let kind = ctx.get_ref(ctx.resolve_named_type_id(ty));
     matches!(
         kind,
@@ -36,66 +36,12 @@ fn numeric_instruction(op: &Instruction<'_>) -> bool {
             | I64Const(_)
             | F32Const(_)
             | F64Const(_)
-            | I32Add
-            | I32Sub
-            | I32Mul
-            | I32DivS
-            | I32DivU
-            | I32RemS
-            | I32RemU
-            | I64Add
-            | I64Sub
-            | I64Mul
-            | I64DivS
-            | I64DivU
-            | I64RemS
-            | I64RemU
-            | I32Eq
             | I32Eqz
-            | I32Ne
-            | I32LtS
-            | I32LtU
-            | I32LeS
-            | I32LeU
-            | I32GtS
-            | I32GtU
-            | I32GeS
-            | I32GeU
-            | I64Eq
             | I64Eqz
-            | I64Ne
-            | I64LtS
-            | I64LtU
-            | I64LeS
-            | I64LeU
-            | I64GtS
-            | I64GtU
-            | I64GeS
-            | I64GeU
-            | I32And
-            | I32Or
-            | I32Xor
-            | I32Shl
-            | I32ShrU
-            | I32ShrS
-            | I64And
-            | I64Or
-            | I64Xor
-            | I64Shl
-            | I64ShrU
-            | I64ShrS
             | I64ExtendI32S
             | I64ExtendI32U
             | I32WrapI64
-            | F32Add
-            | F32Sub
-            | F32Mul
-            | F32Div
-            | F64Add
-            | F64Sub
-            | F64Mul
-            | F64Div
-    )
+    ) || super::arithmetic::binary_signature(op).is_some()
 }
 
 fn closed_block(block: &HirBlock, allocates: &mut bool) -> bool {

@@ -38,6 +38,7 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 
 mod aggregate;
 mod aggregate_frame;
+mod arithmetic;
 mod closed_values;
 mod command;
 mod enum_helpers;
@@ -793,6 +794,7 @@ pub(crate) fn generate_wasm_for_target(
 
     let mut code_section = CodeSection::new();
     let allocator = allocator_symbol(ctx, module).and_then(|name| name_to_index.get(name).copied());
+    let operations = arithmetic::direct_operations(ctx, &functions, next_index);
     let scoped = allocator.is_none()
         && imports.is_empty()
         && neplobj_direct_call_fragments.is_empty()
@@ -805,9 +807,17 @@ pub(crate) fn generate_wasm_for_target(
         } else {
             Allocation::Heap(allocator.filter(|index| name_to_index.get(&f.name) != Some(index)))
         };
-        let body = lower_body(ctx, f, &name_to_index, &sig_map, &strings, allocation)
-            .map_err(|d| vec![d])?;
-        code_section.function(&body);
+        let FuncBodyLower::User(function) = f.body;
+        let stream = lower_user_instruction_stream(
+            ctx,
+            function,
+            &name_to_index,
+            &sig_map,
+            &strings,
+            allocation,
+        )
+        .map_err(|d| vec![d])?;
+        code_section.function(&encode_wasm_function_body(stream, &operations));
     }
     for (fragment, token) in neplobj_direct_call_fragments
         .iter()
@@ -1452,19 +1462,6 @@ fn find_function_value_index(name_map: &BTreeMap<String, u32>, base: &str) -> Op
     found
 }
 
-fn lower_body<'a>(
-    ctx: &TypeCtx,
-    func: &FuncLower<'a>,
-    name_map: &BTreeMap<String, u32>,
-    sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
-    strings: &StringDataLayout,
-    allocation: Allocation,
-) -> LowerResult<Function> {
-    match func.body {
-        FuncBodyLower::User(f) => lower_user(ctx, f, name_map, sig_map, strings, allocation),
-    }
-}
-
 // ---------------------------------------------------------------------
 // User function lowering
 // ---------------------------------------------------------------------
@@ -1473,18 +1470,6 @@ struct LoweredUserWasmInstructionStream {
     used_inline_allocator: bool,
     local_decls: Vec<(u32, ValType)>,
     instructions: Vec<Instruction<'static>>,
-}
-
-fn lower_user(
-    ctx: &TypeCtx,
-    func: &HirFunction,
-    name_map: &BTreeMap<String, u32>,
-    sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
-    strings: &StringDataLayout,
-    allocation: Allocation,
-) -> LowerResult<Function> {
-    let stream = lower_user_instruction_stream(ctx, func, name_map, sig_map, strings, allocation)?;
-    Ok(encode_wasm_function_body(stream))
 }
 
 fn lower_user_instruction_stream(
@@ -1572,10 +1557,17 @@ fn lower_user_instruction_stream(
     })
 }
 
-fn encode_wasm_function_body(stream: LoweredUserWasmInstructionStream) -> Function {
+fn encode_wasm_function_body(
+    stream: LoweredUserWasmInstructionStream,
+    operations: &BTreeMap<u32, Instruction<'static>>,
+) -> Function {
     let mut wasm_func = Function::new(stream.local_decls);
-    for inst in stream.instructions {
-        wasm_func.instruction(&inst);
+    for inst in &stream.instructions {
+        let operation = match inst {
+            Instruction::Call(index) => operations.get(index).unwrap_or(inst),
+            _ => inst,
+        };
+        wasm_func.instruction(operation);
     }
     wasm_func.instruction(&Instruction::End);
     wasm_func
