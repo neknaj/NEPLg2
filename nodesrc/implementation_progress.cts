@@ -119,6 +119,29 @@ function rankUpdates<T extends { updated?: string; pending?: boolean }>(rows: T[
     return rows.map(row => ({ ...row, rank: positions.get(row) }));
 }
 
+// Markdown の比較表を進捗ページと共有する。本文と測定条件はリンク先で参照できる。
+function performanceTables(markdown: string) {
+    const blocks = markdown.replaceAll("\r\n", "\n").split(/^## /m).slice(1);
+    const tables = [];
+    for (const block of blocks) {
+        const [title, ...lines] = block.split("\n");
+        const start = lines.findIndex(line => line.startsWith("| "));
+        if (start < 0) continue;
+        const rows = [];
+        for (const line of lines.slice(start)) {
+            if (!line.startsWith("| ")) break;
+            rows.push(line.slice(1, -1).split("|").map(s => s.trim()));
+        }
+        const [columns, rule, ...values] = rows;
+        if (!values.length || !rule.every(v => /^:?-{3,}:?$/.test(v))
+            || rows.some(row => row.length !== columns.length || row.some(cell => !cell))) {
+            throw Error("性能比較表の列を確認する必要がある。 " + title);
+        }
+        tables.push({ title, columns, values, note: lines.slice(start + rows.length).find(line => line.trim()) });
+    }
+    return tables;
+}
+
 function renderHtml(template: string, report: Report, target?: string, history = progressHistory(report.items)) {
     const marker = "<!-- REPORT -->";
     if (template.split(marker).length !== 2) throw Error("HTML の挿入位置が不明である。");
@@ -145,8 +168,9 @@ function renderHtml(template: string, report: Report, target?: string, history =
         ({ ...item, href: href("issues/items/" + item.id + ".md") })));
     const legacy = { ...report.legacy, unresolved };
     const { generated, head, dirty } = history;
+    const benchmarks = performanceTables(fs.readFileSync(path.join(root, "doc/neplg2/performance_comparison.md"), "utf8"));
     return template.replace(marker, () =>
-        JSON.stringify({ ...report, items, legacy, generated, head, dirty }).replaceAll("<", "\\u003c"));
+        JSON.stringify({ ...report, items, legacy, generated, head, dirty, benchmarks }).replaceAll("<", "\\u003c"));
 }
 
 function main() {
@@ -188,7 +212,7 @@ function main() {
     console.log(summary(report));
 }
 
-module.exports = { reportFor, refresh, renderHtml };
+module.exports = { reportFor, refresh, renderHtml, performanceTables };
 if (require.main === module) {
     try {
         main();

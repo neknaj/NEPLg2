@@ -1,28 +1,30 @@
 # NEPLg2.1 の修正進捗
 
-基準日 2026-12-25
+基準日 2026-12-26
 
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、その後の反例と追加要望を含めた。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。修正が必要な挙動と検証目標を一項目ずつ数える。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 59 件のうち 22 件を検証済み（37.3%）。残り 37 件。**
+**全 59 件のうち 25 件を検証済み（42.4%）。残り 34 件。**
 
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 5 | 5 | 0 | 0 | 0 | 100.0% |
 | B　名前解決と型検査 | 9 | 6 | 2 | 0 | 1 | 66.7% |
-| C　標準ライブラリと利用例 | 13 | 2 | 4 | 7 | 0 | 15.4% |
+| C　標準ライブラリと利用例 | 13 | 5 | 2 | 6 | 0 | 38.5% |
 | D　Resource IR と所有権 | 7 | 6 | 1 | 0 | 0 | 85.7% |
 | E　コンパイルと実行 | 9 | 1 | 5 | 1 | 2 | 11.1% |
 | F　セルフホスト版 | 5 | 0 | 3 | 2 | 0 | 0.0% |
 | G　エディタと検査基盤 | 6 | 1 | 1 | 3 | 1 | 16.7% |
 | H　形式証明 | 5 | 1 | 0 | 4 | 0 | 20.0% |
-| 全体 | 59 | 22 | 16 | 17 | 4 | 37.3% |
+| 全体 | 59 | 25 | 14 | 16 | 4 | 42.4% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
 
 検証済みの項目だけを分子に含める。実装と対象のテストを照合し、その不具合に依存していた迂回策も利用側から除いた時点で検証済みとする。後続の別の処理系や未調査の利用例は別項目で追跡する。一部対応は実装または検証が途中の項目、未着手は対処すべき条件が判明している項目、未判定は変更の要否や仕様の判断が残る項目を指す。
+
+[性能比較](./performance_comparison.md)に初回コンパイル、生成した Wasm の初回と反復時の実行、メモリ使用量、描画時間を記す。
 
 ## 実装方針の六段階
 
@@ -31,7 +33,7 @@
 | 段階 | 判定条件と検証の状況 | 関連項目 |
 |---|---|---|
 | 1 仕様と共通テスト | 整数演算と数値変換の境界値について、Wasm と LLVM の値とトラップを検証した。 | A01〜A05 |
-| 2 型検査 | 等価な式で選択した定義、具体型、効果を照合する。 | B07、B09 |
+| 2 型検査 | 等価な式で選択した定義、具体型、effect を照合する。 | B07、B09 |
 | 3 標準ライブラリ | 循環を解き、必要な層だけで基本演算と描画を実行する。失敗時の所有者を検査する。 | C01〜C13 |
 | 4 Resource IR | 別名を含む経路でも正当な回収を受理し、不正な再利用を拒否する。 | D03〜D07 |
 | 5 再利用と性能 | キャッシュの有無で意味を比較し、同一入力で時間とメモリ使用量を測る。 | E01〜E05 |
@@ -59,22 +61,22 @@
 | B04 | 検証済み | 入れ子の関数が定義位置の変数を取り込み、同名の局所変数と区別する。 | `b21fcbf09`。[nepl-core/tests/type_labels/nested_functions.rs](../../nepl-core/tests/type_labels/nested_functions.rs) で兄弟関数、孫関数、再帰と関数値の呼び出しを確認した。 |
 | B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[Vec と Stack の識別](../../nepl-core/tests/overload/pipe_chain.rs)を検証し、両者の用例から冗長な型引数を削除した。[分岐内で借用を渡す例](../../nepl-core/tests/if.rs)では、型注釈のない `let` でも最も内側の関数の仮引数を使う。 |
 | B06 | 検証済み | 同じブロックの再宣言と最初の使用を区別し、非 mut の初期化を一度だけ行う。 | `2e235d55f`。[tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例で出力順、循環、可変変数への依存を照合した。分岐内の参照はその文の直前に初期化する。 |
-| B07 | 一部対応 | 選択した定義、型引数、引数型、結果型、効果を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)では、宣言順を入れ替えても同じ候補を選ぶ。入れ子の呼び出しと[パイプ](../../tests/compiler/function_value_arguments.n.md)を含む 12 例で Wasm 版と LLVM 版の値が一致した。[代入と関数値の呼び出し](../../nepl-core/tests/let_bindings.rs)では、同名の関数が存在しても変数の型を使う。[メモリ操作の判定](operation_effects.md)では定義の検査結果を単相化後も保持し、外部関数は接続先のシンボルから効果を求める。trait と明示的な型引数を併用した場合の照合が残る。 [LLVM の同名関数](../../nepl-core/src/codegen_llvm/raw_tests.rs)は、引数と戻り値の表現が共通する `bool` と `i32` でも選択済みの関数を呼ぶ。 |
-| B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 [フィールドの更新](../../tests/compiler/field_update.n.md)では型と選択位置を、[参照の保存](../../tests/compiler/field_escape.n.md)では借用元と保存先を示す。 [外部関数の効果](../../nepl-core/tests/effects.rs)が宣言と矛盾する場合は型の範囲を示し、`%impure fn` の指定を提案する。 |
+| B07 | 一部対応 | 選択した定義、型引数、引数型、結果型、effect を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)では、宣言順を入れ替えても同じ候補を選ぶ。入れ子の呼び出しと[パイプ](../../tests/compiler/function_value_arguments.n.md)を含む 12 例で Wasm 版と LLVM 版の値が一致した。[代入と関数値の呼び出し](../../nepl-core/tests/let_bindings.rs)では、同名の関数が存在しても変数の型を使う。[メモリ操作の判定](operation_effects.md)では定義の検査結果を単相化後も保持し、外部関数は接続先のシンボルから effect を求める。trait と明示的な型引数を併用した場合の照合が残る。 [LLVM の同名関数](../../nepl-core/src/codegen_llvm/raw_tests.rs)は、引数と戻り値の表現が共通する `bool` と `i32` でも選択済みの関数を呼ぶ。 [引数の個数が異なる前置式](../../tests/compiler/overload_arity.n.md)は、短い候補の末尾までに引数の型で区別できる場合に受理する。 [文字リテラルの型注釈](../../nepl-core/tests/overload/pipe_chain.rs)がある場合は指定の型で候補を選択する。 |
+| B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 [フィールドの更新](../../tests/compiler/field_update.n.md)では型と選択位置を、[参照の保存](../../tests/compiler/field_escape.n.md)では借用元と保存先を示す。 [外部関数の effect](../../nepl-core/tests/effects.rs)が宣言と矛盾する場合は型の範囲を示し、`%impure fn` の指定を提案する。 |
 | B09 | 未判定 | 戻り値から決まらない型だけを指定する方法を定める。 | [plan.md](../../plan.md) の式内推論ではサイズを返すだけの呼び出しの対象型を復元できない。通常の後置型引数の撤去条件を決める。 |
 
 ### C　標準ライブラリと利用例
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| C01 | 未着手 | 整数の比較だけで alloc/string を読み込む依存を解消する。 | 実装方針の調査では core/traits から 7 ファイル 14 件。移行後に str と整数の実装選択を比較する。 |
+| C01 | 検証済み | 整数の比較だけで alloc/string を読み込む依存を解消する。 | [core/traits/eq の依存先](stdlib_string_operations.md)に含まれる alloc のモジュールは 42 から 0 になった。[整数と文字列の実行検査](../../nodesrc/test_core_str.cts)はホスト関数を渡さずに比較し、49,999 バイトの入力と UTF-8 の文字境界を検査する。 |
 | C02 | 検証済み | 配置の計算とヒープ確保を分離し、core の循環を解く。 | [単独 import の検査](../../nepl-core/tests/neplg2.rs)で、配置計算と値の操作を含む 6 モジュールが `core/mem/allocator` と `core/mem/raw` を読み込まないことを確認した。`core/field`、`core/option` からの逆向きの依存を除き、10 モジュールの循環を解消した。 |
 | C03 | 未着手 | Vec の内部から公開モジュールを読み戻す循環を解く。 | vec/sort/common が vec を参照する。12 モジュールの相互依存と単独 import 後の動作を再検査する。 |
 | C04 | 未着手 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | 実装方針の調査では alloc/gui の通常モジュールから std への参照が 125 件。フレームの要求を std/gui に分離する。[Web プレビューの固定字形](gui_bitmap_text.md)は旧版との全画素の一致を確認した。フォントファイルから得た画像のホスト間比較は残る。 |
 | C05 | 未着手 | 診断文の生成を alloc で完結させ、出力先を std が選ぶ。 | 実装方針の調査で見つかった条件付き import を確認し、ホストのない構成で診断文を比較する。 |
-| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 整数と文字列を [print と println](../../stdlib/std/stdio/print.nepl) に統一した。[同じ入力の比較](compiler_performance_cache_design.md#整数の十進出力でホストを呼び出す回数)で、整数 1 万行を出力するホスト呼び出しは 12 万回から 1 万回に減った。 [セルフホストの利用例](../../tests/stdlib/selfhost_req.n.md)では `Vec u8` とハッシュ表の構築にパイプを使い、同じハッシュ値を持つキーを区別する。 |
-| C07 | 一部対応 | JSON と HTML で日本語、結合文字、補助平面の文字を保持する。 | `stdlib/alloc/string/escape.nepl` の試作で AあB の 5 バイトを確認した。ライブラリの回帰テストへ組み込む。 |
-| C08 | 一部対応 | JSON の全出力経路で U+0000〜U+001F をエスケープする。 | 引用後に JSON.parse で 32 文字を復元した。[stdlib/nm/json_escape.nepl](../../stdlib/nm/json_escape.nepl) と通常の JSON 出力の統一が残る。 |
+| C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 整数と文字列を [print と println](../../stdlib/std/stdio/print.nepl) に統一した。[同じ入力の比較](compiler_performance_cache_design.md#整数の十進出力でホストを呼び出す回数)で、整数 1 万行を出力するホスト呼び出しは 12 万回から 1 万回に減った。 [セルフホストの利用例](../../tests/stdlib/selfhost_req.n.md)では `Vec u8` とハッシュ表の構築にパイプを使い、同じハッシュ値を持つキーを区別する。 [文字列操作](stdlib_string_operations.md)は比較を eq、長さを len に統一し、JSON の quote は追記先の有無を引数型から判定する。 |
+| C07 | 検証済み | JSON と HTML で日本語、結合文字、補助平面の文字を保持する。 | [JSON と HTML の出力](../../nodesrc/test_text_escape.cts)で日本語、結合文字、補助平面の文字を照合した。両形式が使う [append_escaped](../../stdlib/alloc/string/escape.nepl) は、置換する ASCII 文字の前後で入力を分割する。 |
+| C08 | 検証済み | JSON の全出力経路で U+0000〜U+001F をエスケープする。 | [JSON の引用処理](../../stdlib/alloc/encoding/json/escape.nepl)を通常の出力、nm、セルフホスト版の診断、テスト報告で共有する。[復号検査](../../nodesrc/test_text_escape.cts)で 32 種類の制御文字、引用符、逆斜線を照合した。 |
 | C09 | 未着手 | JsonValue::Bool の値を bool に限定する。 | [stdlib/alloc/encoding/json/types.nepl](../../stdlib/alloc/encoding/json/types.nepl) の Bool 2 を拒否し、真偽両方の構築、コピー、読み出し、直列化を検査する。 |
 | C10 | 未着手 | JSON 配列とオブジェクトの連続追加で既存の本文を毎回コピーする処理を除く。 | builders.nepl で構築中の所有者と確定値を分ける。レビューの 512 要素では出力 1,025 バイト、線形メモリ 896 KiB。 |
 | C11 | 未着手 | JSON の確保失敗を呼び出し側へ返し、構築中の領域を回収する。 | builders.nepl の concat は空文字列に変換する。失敗時の返り値と解放回数を照合する。 |
@@ -102,7 +104,7 @@
 | E03 | 未判定 | 公開オーバーロードの追加時に .neplmeta の候補を再計算する。 | [doc/neplg2/compiler_performance_cache_design.md](../../doc/neplg2/compiler_performance_cache_design.md) に沿い、非公開関数の編集と区別して、キャッシュなしの選択と比較する。 |
 | E04 | 未判定 | 本体、依存する要約、検査規則の変更で .neplproof を無効化する。 | ResourceSummaryProofArtifactHeader とキャッシュを使わない診断の一致を調べる。 |
 | E05 | 一部対応 | 型引数、ターゲット、機能が異なる .neplobj の誤用を防ぐ。 | [Wasm の断片生成](../../nepl-core/src/codegen_wasm.rs)は確保関数を再配置できない本体を除外する。型引数、ターゲット、機能を変更した場合の再利用と再生成の照合が残る。 |
-| E06 | 一部対応 | Wasm の算術呼び出しを減らし、実行時間と生成サイズを比較する。 | 10 万回の加算で初回と反復時の差を測定した。型と効果が一致する演算に限って適用する条件を調べる。 |
+| E06 | 一部対応 | Wasm の算術呼び出しを減らし、実行時間と生成サイズを比較する。 | 10 万回の加算で初回と反復時の差を測定した。型と effect が一致する演算に限って適用する条件を調べる。 |
 | E07 | 検証済み | LLVM の演算が A04、A05 と同じ値またはトラップを返す。 | [数値演算の規則](./numeric_semantics.md)に従い、47 例を Wasm と Linux x86-64 向け LLVM で照合した。Clang 21.1.0 の `-O0` と `-O2` で各 12 例の戻り値と 35 例のトラップが一致した。[オーバーロード、丸め、参照渡しの 5 例](../../tests/compiler/llvm_overload.n.md)は Windows 上でも一致した。 |
 | E08 | 未着手 | Cranelift で同じプログラムの値とトラップを再現する。 | 追加要望。既存の型付き呼び出しを共有し、コンパイルと実行の時間を個別に比較する。 |
 | E09 | 一部対応 | RP2350 の Arm Cortex-M33 で NEPL の関数を実行し、USB シリアルから与えた入力に対する戻り値を実機で照合する。 | [Pico 2 / Pico 2 W 向けの実行例](../../examples/embedded/rp2350/README.md)で ELF と UF2 の転送内容が一致した。UF2 内の `transform` を Cortex-M33 エミュレータで実行し、256 通りの戻り値を照合した。実機での起動と USB の応答は未確認である。 |
@@ -126,7 +128,7 @@
 | G03 | 未着手 | GUI 再開テストが照合前の終了を検出する。 | レビューの Web フォント描画で戻り値 13、14、12 と呼び出し回数を親が結果の JSON と終了コードで判定する。 |
 | G04 | 検証済み | Resource IR のモジュール検査で存在しない宣言を拒否し、同じファイルの再読を省く。 | `526880ea5`。[nodesrc/test_resource_checker_responsibility.js](../../nodesrc/test_resource_checker_responsibility.js) の宣言 5 例で検査した。497 ファイルの読み出しは 243,153 回から 497 回になった。 |
 | G05 | 未着手 | チュートリアルの本文を総ルビに統一し、表示を確認する。 | [tutorials/getting_started](../../tutorials/getting_started) の 30 ファイルを対象に、コードとリンクを維持して読みとレンダリングを確認する。 |
-| G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。[StreamWriter](../../stdlib/std/streamio/writer/state.nepl) と追記処理の文書テスト 15 件で標準出力を照合した。JSON の assert true と異常終了の判定条件を調べる。 [core/field](../../stdlib/core/field.nepl) の 4 例を Wasm と LLVM で検査した。 |
+| G06 | 一部対応 | 文書テストが実際の返り値、エラー、出力を検査する。 | [tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の停止中の例を復帰した。[StreamWriter](../../stdlib/std/streamio/writer/state.nepl) と追記処理の文書テスト 15 件で標準出力を照合した。JSON の assert true と異常終了の判定条件を調べる。 [core/field](../../stdlib/core/field.nepl) の 4 例を Wasm と LLVM で検査した。 [WASI コマンド](wasi_command.md)の非ゼロ終了とトラップを区別し、Wasmer の有無を変えて TUI を含む 10 件の終了と出力を照合した。 |
 
 ### H　形式証明
 

@@ -159,6 +159,26 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
   #tabs button {font-size:13px;padding:0 3px}
   #counter {font-size:13px}
 }
+#performance {color:#eee;background:#090909;border:4px double #777;padding:0 10px 9px;width:min(784px,97vw);max-height:92dvh}
+#performance::backdrop {background:#000b}
+#performance .line {position:sticky;top:0;z-index:1;background:#090909;padding:6px 0;border-bottom:1px solid #777}
+#performance h2 {font-size:17px}
+#performance a {color:#9cdbff;font-size:14px}
+#performance table {table-layout:auto;line-height:1.45;font-variant-numeric:tabular-nums}
+#performance caption {font-weight:600;text-align:left;margin:10px 0 3px;color:#9cdbff}
+#performance :is(td,th) {position:static;text-align:right;width:auto;white-space:nowrap;font-size:15px}
+#performance th[scope=row] {text-align:left;width:44%;white-space:normal;color:#eee;border-bottom-color:#292929}
+#performance tbody tr:hover>* {background:#123345}
+#performance p {color:#bbb;margin:4px 0;font-size:14px}
+#performance td:last-child {font-weight:600}
+#performance td[data-change=faster] {color:#83e778}
+#performance td[data-change=slower] {color:#ffbd52}
+@media(max-width:580px){
+  #performance {padding:0 4px 6px;max-width:99vw}
+  #performance :is(td,th) {font-size:13px;padding:3px}
+  #performance th[scope=row] {width:auto;overflow-wrap:anywhere}
+  #performance p,#performance a {font-size:13px}
+}
 @media print {
   main,aside,#workspace,#list {display:block!important;height:auto;overflow:visible;color:#111;background:white}
   #filters,nav,footer,#map,#keys,#tabs button,#areas,#updates {display:none}
@@ -189,6 +209,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 <div id="workspace">
 <header>
 <div id="tabs"><button id="current">修正項目</button><button id="older">未解決 Issue</button>
+<button id="compare" aria-haspopup="dialog" aria-controls="performance">性能比較</button>
 <div id="sort" role="group" aria-label="並べ替え"><button id="order">新しい順 ↓</button><button id="byId">ID 順</button></div>
 <output id="counter" role="status"></output></div>
 <div id="filters" class="controls">
@@ -219,6 +240,10 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 </footer>
 </div>
 </main>
+<dialog id="performance" aria-labelledby="performanceHeading">
+<div class="line"><h2 id="performanceHeading">NEPLg2.1 性能比較</h2><a href="https://github.com/neknaj/NEPLg2/blob/main/doc/neplg2/performance_comparison.md" target="_blank" rel="noopener">測定条件</a><form method="dialog"><button>閉じる</button></form></div>
+<p>速度比は変更前の時間を変更後の時間で割った値である。1 倍を超えると処理時間が短くなる。</p>
+</dialog>
 <dialog id="revisionDialog" aria-labelledby="revisionHeading">
 <div class="line"><b id="revisionHeading">コミット</b><form method="dialog"><button>閉じる</button></form></div>
 <p><time id="committed"></time> JST</p>
@@ -229,7 +254,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const {date, states, total, areas, items, legacy, generated, head, dirty} = JSON.parse($("data").textContent);
+const {date, states, total, areas, items, legacy, generated, head, dirty, benchmarks} = JSON.parse($("data").textContent);
 function add(parent, tag, text = "", cls = "") {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -539,6 +564,40 @@ for (const id of ["area","state","query"]) $(id).oninput = update;
 $("reset").onclick = () => setMode(old);
 setMode(false);
 for (const item of items) for (const entry of item.entries) commits.set(entry.hash,entry);
+const performanceDialog = $("performance");
+for (const {title, columns, values, note} of benchmarks) {
+    const table = add(performanceDialog, "table");
+    add(table, "caption", title);
+    const header = table.createTHead().insertRow();
+    for (const col of columns) add(header, "th", col).scope = "col";
+    const body = table.createTBody();
+    for (const [label, ...cells] of values) {
+        const row = body.insertRow();
+        add(row, "th", label).scope = "row";
+        for (const value of cells) {
+            const td = add(row, "td", value);
+            if (/^\d+\.\d+ 倍$/.test(value)) {
+                const ratio = parseFloat(value);
+                if (ratio !== 1) td.dataset.change = ratio > 1 ? "faster" : "slower";
+            }
+        }
+    }
+    if (note) add(performanceDialog, "p", note);
+}
+function showPerformance() {
+    if (location.hash === "#performance" && !performanceDialog.open) {
+        performanceDialog.showModal();
+        performanceDialog.scrollTop = 0;
+    } else if (location.hash !== "#performance" && performanceDialog.open) {
+        performanceDialog.close();
+    }
+}
+$("compare").onclick = () => { location.hash = "performance"; };
+performanceDialog.onclose = () => {
+    if (location.hash === "#performance") history.replaceState(null, "", location.href.split("#")[0]);
+};
+window.addEventListener("hashchange", showPerformance);
+showPerformance();
 const linked = commits.get(location.hash.slice("#commit-".length));
 if (linked && location.hash.startsWith("#commit-")) showRevision(linked);
 </script>

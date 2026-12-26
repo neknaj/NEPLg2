@@ -7,6 +7,9 @@
 | ドキュメント | 内容 |
 |---|---|
 | [修正進捗](./implementation_progress.md) | 分野別の修正件数、完了条件、検証の根拠 |
+| [性能比較](./performance_comparison.md) | コンパイル、Wasm の初回実行と反復実行、画面描画の測定条件と比較表 |
+| [文字列の操作](./stdlib_string_operations.md) | core と alloc の境界、比較・検索・エスケープと利用例 |
+| [WASI コマンドの終了](./wasi_command.md) | `main` の返り値、`_start` の終了コードとトラップの区別 |
 | [線型値の所有権](./linear_types.md) | `linear enum` の宣言、フィールドごとの移動、分岐とループにおける消費の条件 |
 | [neplg21_syntax_migration_plan.md](./neplg21_syntax_migration_plan.md) | NEPLg2.1 表層構文移行計画。`%` 型注釈、prefix 型式、`\` 関数リテラル、generic postfix 撤廃の境界 |
 | [zero_arg_void_marker_spec.md](./zero_arg_void_marker_spec.md) | NEPLg2.1 の 0 引数関数 marker を `void` に分離し、`unit` 型・値との多義性を解消する仕様と実装計画 |
@@ -16,7 +19,7 @@
 | [pre_selfhost_audit_20260426.md](./pre_selfhost_audit_20260426.md) | self-host 開始前の Rust compiler / stdlib 監査と追加 Issue |
 | [pre_selfhost_performance_audit_20260426.md](./pre_selfhost_performance_audit_20260426.md) | self-host 開始前の計算量・メモリ監査と追加 Issue |
 | [compiler_performance_cache_design.md](./compiler_performance_cache_design.md) | NEPLg2.1 compile-time performance、Resource IR pruning、stdlib prechecked artifact、CompilerSession / incremental cache 設計 |
-| [lazy_iterator_design.md](./lazy_iterator_design.md) | 遅延変換における効果、借用、停止条件と標準ライブラリの構成案 |
+| [lazy_iterator_design.md](./lazy_iterator_design.md) | 遅延変換における effect、借用、停止条件と標準ライブラリの構成案 |
 | [整数演算と数値変換](./numeric_semantics.md) | Wasm と LLVM に共通する境界値、丸め方、トラップの発生条件 |
 | [コード生成時のメモリ確保](./implicit_allocation.md) | 暗黙の確保を必要とする式、確保関数の選択、失敗時の動作 |
 | [gui_standard_library_spec.md](./gui_standard_library_spec.md) | GUI / TUI を共通 UI substrate として扱う標準ライブラリ仕様 |

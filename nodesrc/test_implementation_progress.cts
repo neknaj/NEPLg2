@@ -1,6 +1,6 @@
 const { test }: typeof import("node:test") = require("node:test");
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
-const { reportFor, refresh, renderHtml } = require("./implementation_progress.cts");
+const { reportFor, refresh, renderHtml, performanceTables } = require("./implementation_progress.cts");
 
 const source = `基準日 2026-12-24
 <!-- progress:start -->
@@ -177,4 +177,17 @@ test("HTTP は進捗表と参照先だけを配信し、再生成した内容を
     } finally {
         server.close();
     }
+});
+
+test("性能比較は単位と測定条件を保ち、欠けた列を検出する", () => {
+    const md = [
+        "# 性能比較", "", "## 出力", "",
+        "| 入力 | 変更前 | 変更後 |", "| --- | ---: | ---: |", "| あ | 0.3 ms | 0.2 ms |",
+        "", "各 6 回の中央値。", "", "## 測定方法", "", "Web 版を用いる。",
+    ].join("\r\n");
+    assert.deepEqual(performanceTables(md), [{
+        title: "出力", columns: ["入力", "変更前", "変更後"],
+        values: [["あ", "0.3 ms", "0.2 ms"]], note: "各 6 回の中央値。",
+    }]);
+    assert.throws(() => performanceTables(md.replace("0.3 ms |", "")), /列/);
 });
