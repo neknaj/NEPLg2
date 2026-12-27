@@ -16,15 +16,16 @@ const commonImports = String.raw`#entry main
 #import "core/math/i32" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/test" as { test_fail }
 `;
 
-const input = "(IrOp::Input 0)";
+const input = "IrOp::Input 0";
 const constant = "IrOp::Const literal";
 const binary = (name: string, a: number, b: number) =>
-    `IrOp::Binary (IrBinary IrBinaryOp::${name} (IrValueId ${a}) (IrValueId ${b}))`;
+    `IrOp::Binary IrBinary IrBinaryOp::${name} IrValueId ${a} IrValueId ${b}`;
 const select = (condition: number, yes: number, no: number) =>
-    `IrOp::Select (IrChoice (IrValueId ${condition}) (IrValueId ${yes}) (IrValueId ${no}))`;
-const returned = (index: number) => `IrOp::Return (IrValueId ${index})`;
+    `IrOp::Select IrChoice IrValueId ${condition} IrValueId ${yes} IrValueId ${no}`;
+const returned = (index: number) => `IrOp::Return IrValueId ${index}`;
 const arithmetic = (name: string) => [input, constant, binary(name, 0, 1), returned(2)];
 const compare = (name: string) => [input, constant, binary(name, 0, 1), select(2, 0, 1), returned(3)];
 
@@ -48,7 +49,7 @@ const names: Program[] = [...Object.keys(programs) as (keyof typeof programs)[],
 function buildCases() {
     return Object.values(programs).map((ops, n) => {
         const lines = ops.map((op, i) =>
-            `    let code unwrap_ok v::push code (IrInstruction (${op}) (IrSpan 3 ${i} ${i + 1}))`);
+            `    let code unwrap_ok v::push code IrInstruction ${op} IrSpan 3 ${i} ${i + 1}`);
         return String.raw`fn sample_${n} %impure fn i32 IrFunction \literal:
     let code %Vec IrInstruction unwrap_ok v::with_capacity ${ops.length}
 ${lines.join("\n")}
@@ -64,40 +65,40 @@ const support = String.raw`#extern "test" "capture" fn capture %impure fn i32 un
 
 ${buildCases()}
 fn large %impure fn i32 impure fn i32 impure fn bool IrFunction \literal\count\wide:
-    let mut code %Vec IrInstruction unwrap_ok v::with_capacity (add count 4)
+    let mut code %Vec IrInstruction unwrap_ok v::with_capacity add count 4
     let mut i 0
     while lt i count:
         do:
-            let at IrSpan 13 i (add i 1)
-            let value if wide literal (if eq i 0 literal (add literal 1))
-            set code unwrap_ok v::push code (IrInstruction (IrOp::Const value) at)
+            let at IrSpan 13 i add i 1
+            let value if wide literal if eq i 0 literal add literal 1
+            set code unwrap_ok v::push code IrInstruction IrOp::Const value at
             set i add i 1
     let at IrSpan 13 count count
-    let last IrValueId (sub count 1)
+    let last IrValueId sub count 1
     if wide:
         then:
             let arg IrValueId count
-            let pair IrBinary IrBinaryOp::LtS arg (IrValueId 0)
-            let choice IrChoice (IrValueId (add count 1)) arg last
-            set code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
-            set code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) at)
-            set code unwrap_ok v::push code (IrInstruction (IrOp::Select choice) at)
-            set code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId (add count 2))) at)
+            let pair IrBinary IrBinaryOp::LtS arg IrValueId 0
+            let choice IrChoice IrValueId add count 1 arg last
+            set code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
+            set code unwrap_ok v::push code IrInstruction IrOp::Binary pair at
+            set code unwrap_ok v::push code IrInstruction IrOp::Select choice at
+            set code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId add count 2 at
         else:
-            set code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
+            set code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 at
     unwrap_ok ir::verify code
 
 fn chain %impure fn i32 impure fn i32 IrFunction \literal\count:
-    let mut code %Vec IrInstruction unwrap_ok v::with_capacity (add count 1)
-    set code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) (IrSpan 2 0 1))
-    set code unwrap_ok v::push code (IrInstruction (IrOp::Const literal) (IrSpan 2 1 2))
+    let mut code %Vec IrInstruction unwrap_ok v::with_capacity add count 1
+    set code unwrap_ok v::push code IrInstruction IrOp::Input 0 IrSpan 2 0 1
+    set code unwrap_ok v::push code IrInstruction IrOp::Const literal IrSpan 2 1 2
     let mut i 2
     while lt i count:
         do:
-            let pair IrBinary IrBinaryOp::Add (IrValueId (sub i 1)) (IrValueId (sub i 2))
-            set code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) (IrSpan 2 i (add i 1)))
+            let pair IrBinary IrBinaryOp::Add IrValueId sub i 1 IrValueId sub i 2
+            set code unwrap_ok v::push code IrInstruction IrOp::Binary pair IrSpan 2 i add i 1
             set i add i 1
-    set code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId (sub i 1))) (IrSpan 2 i i))
+    set code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId sub i 1 IrSpan 2 i i
     unwrap_ok ir::verify code
 
 fn build %impure fn i32 impure fn i32 impure fn i32 IrFunction \which\literal\count:
@@ -109,9 +110,9 @@ ${Object.keys(programs).map((_, i) => `        ${i}: sample_${i} literal`).join(
 
 fn reference %impure fn &IrFunction impure fn i32 impure fn ByteBuf i32 \function\argument\code:
     let mut i 0
-    while lt i (io_bytebuf_len &code):
+    while lt i io_bytebuf_len &code:
         do:
-            capture (unwrap io_bytebuf_byte_at &code i)
+            capture unwrap io_bytebuf_byte_at &code i
             set i add i 1
     io_bytebuf_free code
     match interpreter::evaluate function argument:
@@ -121,9 +122,11 @@ fn reference %impure fn &IrFunction impure fn i32 impure fn ByteBuf i32 \functio
                 IrRuntimeErrorKind::DivisionByZero: stopped_zero failure.index
                 IrRuntimeErrorKind::Overflow: stopped_overflow failure.index
                 IrRuntimeErrorKind::ArgumentCount _:
-                    #intrinsic "unreachable" <> ()
+                    test_fail "unexpected IR evaluation failure"
+                    0
                 IrRuntimeErrorKind::Storage:
-                    #intrinsic "unreachable" <> ()
+                    test_fail "unexpected IR evaluation failure"
+                    0
 `;
 
 export type Trap = "zero" | "overflow";

@@ -7,7 +7,7 @@
 公開する実装の基準は [6cd7878b8](https://github.com/neknaj/NEPLg2/commit/6cd7878b85d51ced47a60f9c052e84be69e5b5da) である。各項目で「手元」と記した検証中の変更はこのコミットに含まれない。[分野 L の実装の配置](compiler_language_coverage.md#実装の配置)に公開済みの範囲と検証中の範囲を示す。
 
 <!-- progress:start -->
-**全 115 件のうち 77 件を検証済み（67.0%）。残り 38 件。**
+**全 119 件のうち 80 件を検証済み（67.2%）。残り 39 件。**
 
 ### 修正進捗
 
@@ -30,11 +30,11 @@
 | E　コンパイルと実行 | 4 | 2 | 2 | 0 | 0 | 50.0% |
 | F　セルフホスト版 | 6 | 1 | 5 | 0 | 0 | 16.7% |
 | H　形式証明 | 5 | 1 | 2 | 2 | 0 | 20.0% |
-| I　コンパイラ基盤 | 8 | 7 | 0 | 1 | 0 | 87.5% |
+| I　コンパイラ基盤 | 12 | 10 | 1 | 1 | 0 | 83.3% |
 | J　差分検査・JIT・ホットリロード | 6 | 4 | 2 | 0 | 0 | 66.7% |
 | K　出力先別の AOT・JIT | 6 | 0 | 6 | 0 | 0 | 0.0% |
 | L　NEPL の言語機能と共通 IR | 12 | 0 | 5 | 7 | 0 | 0.0% |
-| 小計 | 51 | 19 | 22 | 10 | 0 | 37.3% |
+| 小計 | 55 | 22 | 23 | 10 | 0 | 40.0% |
 
 ### 当初の計画
 
@@ -60,11 +60,11 @@
 | D　Resource IR と所有権 | 7 | 7 | 0 | 0 | 0 | 100.0% |
 | E　コンパイルと実行 | 3 | 1 | 2 | 0 | 0 | 33.3% |
 | F　セルフホスト版 | 3 | 2 | 1 | 0 | 0 | 66.7% |
-| I　コンパイラ基盤 | 8 | 7 | 0 | 1 | 0 | 87.5% |
+| I　コンパイラ基盤 | 12 | 10 | 1 | 1 | 0 | 83.3% |
 | J　差分検査・JIT・ホットリロード | 6 | 4 | 2 | 0 | 0 | 66.7% |
 | K　出力先別の AOT・JIT | 6 | 0 | 6 | 0 | 0 | 0.0% |
 | L　NEPL の言語機能と共通 IR | 12 | 0 | 5 | 7 | 0 | 0.0% |
-| 小計 | 59 | 34 | 17 | 8 | 0 | 57.6% |
+| 小計 | 63 | 37 | 18 | 8 | 0 | 58.7% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -98,7 +98,7 @@
 | A04 | 検証済み | シフト幅、ゼロ除算、符号付き最小値の商と剰余を共通テストで規定する。 | [整数演算の 19 例](../../tests/compiler/numeric_integer.n.md)で、加減算と乗算の下位 32 ビット、シフト幅、剰余の符号、ゼロ除算、符号付き除算の上限を Wasm と LLVM で照合した。[Resource IR の比較と値域](numeric_semantics.md)では上限が未知の積を非負と判定しない。 |
 | A05 | 検証済み | NaN と表現範囲の境界で通常変換と飽和変換を区別する。 | [変換とトラップの 28 例](../../tests/compiler/numeric_conversion.n.md)に NaN、無限大、下限をまたぐ負の小数、符号なし整数の境界を含めた。[入力範囲](./numeric_semantics.md)は小数部を除いた値から定めた。 |
 | A06 | 検証済み | 基数を指定した整数の不正な桁を別の引数として受理せず、式とパターンの双方で位置を示す。 | [基数と引数の境界](numeric_semantics.md#整数リテラルの基数と引数の境界)を定め、[Wasm と LLVM](../../tests/compiler/integer_radix.n.md)で 11 例を検査した。負号と数値の間に空白を挿入しても、[不正な桁の位置](../../nepl-core/tests/type_labels.rs)を保持する。 |
-| A07 | 一部対応 | 式、型、宣言とコンパイル指令で丸括弧を拒否し、前置式、パイプ、字下げで呼び出しの範囲を決める。 | [実装範囲](compiler_language_coverage.md#実装の配置)のうち、丸括弧を拒否する変更は手元で検証中である。Rust 版は最初の丸括弧に `parser.parentheses_not_allowed` を報告する。セルフホスト版では公開関数の型を比較する際も仮引数の個数を使う。テストに埋め込んだソースと GUI の利用例に未移行箇所が残る。 |
+| A07 | 一部対応 | 式、型、宣言とコンパイル指令で丸括弧を拒否し、前置式、パイプ、字下げで呼び出しの範囲を決める。 | [実装範囲](compiler_language_coverage.md#実装の配置)のうち、丸括弧を拒否する変更は手元で検証中である。Rust 版は最初の丸括弧に `parser.parentheses_not_allowed` を報告する。セルフホスト版では公開関数の型を比較する際も仮引数の個数を使う。テストに埋め込んだソースと GUI の利用例の照合を継続している。 |
 
 ### B　名前解決と型検査
 
@@ -249,6 +249,10 @@
 | I06 | 検証済み | 共通 IR を版付きバイナリで保存し、読み込み時に整合性を検査する。 | [NIR 形式](../../stdlib/compiler/ir/binary.nepl)の第 1 版は命令数、長さと検査値を保持し、復元時に参照順と型を再検査する。[保存と復元の検査](../../nodesrc/test_multilang_cache.cts)は途中で切れた入力、不正な型や参照、確保失敗と書き込み失敗を含む 8 件が通過した。 0 引数と 2〜4 引数を保存する第 2 版はヘッダに引数の個数を加えた。1 引数には第 1 版を使用する。 |
 | I07 | 検証済み | Arm Cortex-M33 用の Thumb 命令を生成し、参照実行器と照合する。 | [Thumb 生成器](../../stdlib/compiler/backend/arm/thumb.nepl)が生成した単一関数を [Cortex-M33 のエミュレータ](../../nodesrc/test_multilang_thumb.cts)で実行した。2 か所のコード配置、結果と停止理由、保存レジスタとスタックを照合した。`3x + 1` の一時領域は [値の参照範囲](../../stdlib/compiler/backend/common/frame.nepl)から 8 バイトと求めた。実機は I08 で扱う。 |
 | I08 | 未着手 | RP2350 単体でソースを読み、AOT コンパイルしたプログラムを Flash から XIP で実行する。 | SD カードまたは UART を入力とする。SRAM と Flash の使用範囲、既存のプログラムの保護、実行結果を実機で検査する。PC でコンパイルする E09 と分けて判定する。 |
+| I09 | 検証済み | 括弧なしの前置式で、引数ごとに言語や文脈を切り替える。 | 手元の[前置式の構築](../../stdlib/compiler/syntax/prefix.nepl)は各引数の文脈と親のソース位置を保持する。[境界の検査](../../tests/compiler/prefix_context.n.md)で 64 引数、深さ 4,096、内側から外側への復帰、未完の式と余分な入力を確認した。 |
+| I10 | 検証済み | 異なる言語で検証した純粋な整数関数をメモリ上で合成する。 | 手元の[関数合成](../../stdlib/compiler/ir/compose.nepl)は型番号と引数の個数を検査し、元の評価順とソース位置を保持する。[NEPL と逆ポーランド記法の両方向](../../nodesrc/test_ir_composition.cts)で参照実行器と Wasm の値、停止理由、停止位置を照合した。対象は 0〜4 引数の直線的な命令列である。 |
+| I11 | 検証済み | 一つの前置式で同じ語に異なる引数の個数と演算規則を与え、複数の出力先で結果を照合する。 | 手元の[二つの言語を混ぜる例](language_composition.md)では、`minus` が位置に応じて単項の符号反転と二項の減算になる。[26 式と 14 入力](../../nodesrc/test_mixed_language.cts)で期待値、参照実行器、Wasm が一致した。混在式 6 例を含む 17 入力を[機械語 7 種、各 2 配置](../../nodesrc/test_multilang_targets.cts)で照合した。 |
+| I12 | 一部対応 | 共通 IR の式全体をテキストとバイナリの両方で括弧なしの前置順に保存する。 | [設計方針](https://github.com/neknaj/NEPLg2/wiki/compiler_ir_design_neplg2_1)に従い、手元で 321 関数を前置順に変換して復元した。全 13,399 命令で演算、整数値、引数番号、参照先とソース位置が一致した。テキストとバイナリを介した照合を継続している。 |
 
 ### J　差分検査・JIT・ホットリロード
 
@@ -271,7 +275,7 @@
 |---|---|---|---|
 | K01 | 一部対応 | WebAssembly（Wasm）の AOT 出力と JIT 実行を提供する。 | [Wasm 生成器](../../stdlib/compiler/backend/wasm.nepl)は wasm32 の関数を直接出力する。生成したモジュールを保存して実行する経路と、[メモリ上で実行する経路](../../web/src/runtime/live-program.ts)を確認した。WASI と WASIX の入出力を個別に検査する。 [0〜4 引数の出力](../../nodesrc/test_multilang_arguments.cts)では、未使用の引数を含めて宣言の順序を保持する。 |
 | K02 | 一部対応 | x86（IA-32）の AOT と JIT に対応する。 | [x86 生成器](../../stdlib/compiler/backend/x86.nepl)の i386 System V ABI を[エミュレータ](../../nodesrc/test_multilang_x86.cts)で検査した。681 入力を 2 か所で実行し、1,362 回で参照実行器と一致した。[ELF32](../../tests/compiler/backend_elf.n.md) を WSL の GNU ld で C とリンクし、65,538 入力を実行した。ネイティブの JIT と差し替えが残る。 |
-| K03 | 一部対応 | AMD64（x86-64）の AOT と JIT に対応する。 | [AMD64 の機械語](../../tests/compiler/backend_x86.n.md)は System V ABI の 1,362 回と Windows x64 の 1,306 回で結果、停止理由と保存レジスタを照合した。[ELF64 と COFF](../../tests/compiler/backend_object.n.md) を C とリンクし、Linux の GNU ld、Windows の LLD と link.exe の各構成で 65,538 入力の結果が一致した。実機での JIT と差し替えが残る。 [引数と ABI の検査](../../nodesrc/test_multilang_arguments.cts)で 0〜4 引数の関数を実行した。全 9 対象の ELF と COFF は計 179 個で、各 2 か所に配置した。 |
+| K03 | 一部対応 | AMD64（x86-64）の AOT と JIT に対応する。 | [AMD64 の機械語](../../tests/compiler/backend_x86.n.md)は System V ABI の 1,362 回と Windows x64 の 1,354 回で結果、停止理由と保存レジスタを照合した。[ELF64 と COFF](../../tests/compiler/backend_object.n.md) を C とリンクし、Linux の GNU ld、Windows の LLD と link.exe の各構成で 65,538 入力の結果が一致した。実機での JIT と差し替えが残る。 [引数と ABI の検査](../../nodesrc/test_multilang_arguments.cts)で 0〜4 引数の関数を実行した。全 9 対象の ELF と COFF は計 179 個で、各 2 か所に配置した。 手元の[Windows x64 の配置](../../stdlib/compiler/backend/x86/home.nepl)は直線的な命令列で同時に使う値を数え、8 個までを受理する。9 個目が必要な位置も検査した。 |
 | K04 | 一部対応 | Arm Cortex-M33 の Thumb 命令で AOT と JIT を実行する。 | [エミュレータ](../../tests/compiler/backend_thumb.n.md)で 659 入力を 2 か所に配置し、1,318 回実行した。正常終了 1,284 回、ゼロ除算 30 回、商の範囲外 4 回である。[ELF32 のリンク検査](../../tests/compiler/backend_elf.n.md)で Thumb の属性と C からの呼び出しを確認した。実機の SRAM 上の JIT と外部 Flash からの XIP は未検証である。 |
 | K05 | 一部対応 | Arm AArch64 の AOT と JIT に対応する。 | [AArch64 の生成器](../../stdlib/compiler/backend/arm/aarch64.nepl)を [AAPCS64 の検査](../../nodesrc/test_multilang_aarch64.cts)で照合した。エミュレータで 679 入力を 2 か所に配置し、正常復帰 1,324 回、ゼロ除算 30 回、商の範囲外 4 回が一致した。[ELF64](../../tests/compiler/backend_elf.n.md) を LLD で C とリンクし、2 か所に配置して実行した。実機の命令キャッシュの同期と差し替えが残る。 |
 | K06 | 一部対応 | RISC-V の RV32 と RV64 で AOT と JIT を実行する。 | [RISC-V 生成器](../../stdlib/compiler/backend/riscv.nepl)は RV32I、RV32IM、RV64I、RV64IM を区別する。[実行検査](../../tests/compiler/backend_riscv.n.md)では各幅 688 入力を 2 か所で実行し、各 1,376 回の結果と停止理由が一致した。[ELF32 と ELF64](../../tests/compiler/backend_elf.n.md) の属性、C からの呼び出しと RV64 の符号拡張を確認した。実機での実行と差し替えは未検証である。 |

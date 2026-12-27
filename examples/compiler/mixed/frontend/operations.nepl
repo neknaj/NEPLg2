@@ -1,0 +1,125 @@
+#indent 4
+
+//: # Wide と Byte の演算の宣言と実装
+//:
+//: 宣言から各引数の言語と結果の型を決める。演算の実装には未評価の IR を使う。
+//: 計算は生成した関数の実行時に行い、演算を指定した語の位置を各命令に記録する。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/compose" as { IrContract }
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/traits/copy" as *
+#import "core/math/i32/arith" as *
+#import "core/result" as *
+
+//: 同じ綴りでも言語により引数の個数、型、計算規則が異なる。
+enum Operation:
+    Add
+    Negate
+    Color
+    Extend
+    AddByte
+    SubtractByte
+    Low
+
+impl Clone for Operation:
+    fn clone %fn &Operation Operation \self: *self
+
+impl Copy for Operation:
+    fn copy_mark %fn Operation Operation \self: self
+
+//: 型番号 0 は Wide、1 は Byte を表す。引数型は入力順に指定する。
+//: 使用しない引数の欄には 0 を記録する。
+fn declaration %fn Operation IrContract \op:
+    match op:
+        Operation::Add: IrContract 2 0 0 0 0 0
+        Operation::Negate: IrContract 1 0 0 0 0 0
+        Operation::Color: IrContract 3 1 1 1 0 0
+        Operation::Extend: IrContract 1 1 0 0 0 0
+        Operation::AddByte: IrContract 2 1 1 0 0 1
+        Operation::SubtractByte: IrContract 2 1 1 0 0 1
+        Operation::Low: IrContract 1 0 0 0 0 1
+
+//: 二つの定義を命令列の先頭からの添字で参照する。
+fn binary %fn IrBinaryOp fn i32 fn i32 IrOp \op\left\right:
+    IrOp::Binary IrBinary op IrValueId left IrValueId right
+
+//: 呼び出し位置を付けて命令を追加する。確保に失敗した場合は命令列を解放する。
+//: 後続の追加も同じエラーを返すため、最初の失敗を保持できる。
+fn emit %impure fn Result Vec IrInstruction MixedError impure fn IrSpan impure fn IrOp Result Vec IrInstruction MixedError \out\span\op:
+    match out:
+        Result::Err error: Result::Err error
+        Result::Ok code:
+            match v::push code IrInstruction op span:
+                Result::Ok next: Result::Ok next
+                Result::Err failure:
+                    let cause v::error_kind &failure
+                    v::free v::into_owner failure
+                    Result::Err MixedError MixedErrorKind::Storage cause span
+
+//: 赤、緑、青を上位から 8 ビットずつ配置する。各成分は Byte であり、
+//: 赤と緑を結合した値を 256 倍して青を加えても、結果は 24 ビットに収まる。
+fn color %impure fn Result Vec IrInstruction MixedError impure fn IrSpan Result Vec IrInstruction MixedError \out\span:
+    out
+    |> emit span IrOp::Input 1
+    |> emit span IrOp::Input 2
+    |> emit span IrOp::Const 256
+    |> emit span binary IrBinaryOp::Mul 0 3
+    |> emit span binary IrBinaryOp::Add 4 1
+    |> emit span binary IrBinaryOp::Mul 5 3
+    |> emit span binary IrBinaryOp::Add 6 2
+
+//: 最初の命令が第 1 引数を定義する。Byte の加算結果は最大 510 である。
+//: 減算の差は −255 以上なので、256 を加えてから剰余を求める。
+//: low の入力は i32 全域を取り得る。先に剰余を求めると 256 の加算時に桁あふれしない。
+fn body %impure fn Operation impure fn IrSpan Result Vec IrInstruction MixedError \op\span:
+    let start %Result Vec IrInstruction MixedError Result::Ok v::vec_empty
+    let first emit start span IrOp::Input 0
+    match op:
+        Operation::Add:
+            first
+            |> emit span IrOp::Input 1
+            |> emit span binary IrBinaryOp::Add 0 1
+        Operation::Negate:
+            first
+            |> emit span IrOp::Const 0
+            |> emit span binary IrBinaryOp::Sub 1 0
+        Operation::Color: color first span
+        Operation::Extend: first
+        Operation::AddByte:
+            first
+            |> emit span IrOp::Input 1
+            |> emit span binary IrBinaryOp::Add 0 1
+            |> emit span IrOp::Const 256
+            |> emit span binary IrBinaryOp::RemS 2 3
+        Operation::SubtractByte:
+            first
+            |> emit span IrOp::Input 1
+            |> emit span binary IrBinaryOp::Sub 0 1
+            |> emit span IrOp::Const 256
+            |> emit span binary IrBinaryOp::Add 2 3
+            |> emit span binary IrBinaryOp::RemS 4 3
+        Operation::Low:
+            first
+            |> emit span IrOp::Const 256
+            |> emit span binary IrBinaryOp::RemS 0 1
+            |> emit span binary IrBinaryOp::Add 2 1
+            |> emit span binary IrBinaryOp::RemS 3 1
+
+//: 最後の定義を返す命令を追加し、引数の範囲と命令間の参照を検査する。
+//: byte は Byte の値をそのまま返し、型番号のみを Wide に変更する。
+fn implementation %impure fn Operation impure fn IrSpan Result IrFunction MixedError \op\span:
+    match body op span:
+        Result::Err error: Result::Err error
+        Result::Ok code:
+            let last IrValueId sub v::len &code 1
+            match emit Result::Ok code span IrOp::Return last:
+                Result::Err error: Result::Err error
+                Result::Ok done:
+                    let signature declaration op
+                    match ir::verify IrSignature signature.arity done:
+                        Result::Err error: Result::Err MixedError MixedErrorKind::InvalidIr error error.span
+                        Result::Ok f: Result::Ok f

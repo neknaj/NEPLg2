@@ -11,7 +11,7 @@
 //: ### [現在/げんざい]の[実装/じっそう]
 //: [各値/かくち]を 4 バイトずつ[保存/ほぞん]し、[最後/さいご]の[参照/さんしょう]が[終/お]わったスロットを[再利用/さいりよう]する。
 //: [外部関数/がいぶかんすう]、[再配置/さいはいち]、[定数表/ていすうひょう]、ヒープを[使/つか]わない。
-//: Windows x64 では RSP と[保存/ほぞん]レジスタを[変/か]えず、8 スロットまでの[関数/かんすう]を[扱/あつか]う。
+//: Windows x64 では RSP と保存レジスタを維持する。直線的な命令列では最大 8 個の値を同時に保持できる。
 //:
 //: AMD64 System V で[引数/ひきすう]をそのまま[返/かえ]す[命令列/めいれいれつ]は MOV EAX, EDI と RET である。
 //: neplg2:test
@@ -31,8 +31,8 @@
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 1
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 span
 //:     let function unwrap_ok ir::verify code
 //:     let result x::emit &function X86Target::AMD64SysV
 //:     ir::free function

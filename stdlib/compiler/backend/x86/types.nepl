@@ -22,7 +22,7 @@ impl Clone for X86Target:
 impl Copy for X86Target:
     fn copy_mark %fn X86Target X86Target \self: self
 
-//: [必要/ひつよう]なスロット[数/すう]、[利用可能/りようかのう]なスロット[数/すう]、[最大/さいだい]の[参照距離/さんしょうきょり]を[最初/さいしょ]に[使/つか]う[位置/いち]。
+//: 末尾から走査して初めて上限を超えたときの必要数、利用可能なスロット数、該当命令の位置。
 pub struct X86StackLimit:
     required %i32
     capacity %i32
@@ -45,7 +45,7 @@ impl Copy for X86StackLimit:
 //:| #import "compiler/ir/model" as *
 //:| #import "compiler/backend/x86" as *
 //: fn main %fn void i32 \void:
-//:     let info X86StackLimit 9 8 (IrSpan 2 14 16)
+//:     let info X86StackLimit 9 8 IrSpan 2 14 16
 //:     match X86Error::StackLimit info:
 //:         X86Error::StackLimit reason: reason.required
 //:         _: -1

@@ -8,8 +8,8 @@ const { compile }: import("./wasm_fixture.cts").WasmFixture = require("./wasm_fi
 const { pack }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
 type Trap = import("./ir_fixture.cts").Trap;
 
-const { compilerSources, rpnSources }: import("./compiler_sources.cts").CompilerSources = require("./compiler_sources.cts");
-const files = { ...compilerSources("neplg2/core/lower/"), ...rpnSources() };
+const { compilerSources, rpnSources, mixedSources }: import("./compiler_sources.cts").CompilerSources = require("./compiler_sources.cts");
+const files = { ...compilerSources("neplg2/core/lower/"), ...rpnSources(), ...mixedSources() };
 
 const inputs = [
     ["nepl", '#entry transform\n#target core\n#import "core/math/i32" as *\nfn transform %fn i32 i32 \\x: add mul x 3 1\n', 7, 22],
@@ -23,6 +23,12 @@ const inputs = [
     ["rpn", "x 0 /", 7, "zero"],
     ["rpn", "x 0 %", -2147483648, "zero"],
     ["rpn", "x -1 /", -2147483648, "overflow"],
+    ["mixed", "add 色 0 0 add 250 10 x", 1, 5],
+    ["mixed", "add byte minus 10 3 minus x", 2, 5],
+    ["mixed", "add byte add 250 low add x 3 1", 7, 5],
+    ["mixed", "色 low x low minus x minus 0 1", -1, 0xff01ff],
+    ["mixed", "add x byte low x", -2147483648, -2147483648],
+    ["mixed", "byte low x", 2147483647, 255],
 ] as const;
 
 // NEPL の仮引数の位置は宣言から決まり、RPN では入力添字を式中に直接記述する。
@@ -49,6 +55,7 @@ const harness = String.raw`#entry main
 #target core
 #no_prelude
 #import "../examples/compiler/rpn/frontend" as rpn
+#import "../examples/compiler/mixed/frontend" as mixed
 #import "neplg2/core/lower/ir" as nepl
 #import "compiler/ir/model" as { IrSignature }
 #import "alloc/collections/vec" as v
@@ -76,17 +83,16 @@ const harness = String.raw`#entry main
 #extern "test" "capture" fn capture %impure fn i32 unit
 #extern "test" "stopped" fn stopped %impure fn i32 impure fn i32 i32
 
-fn load %impure fn i32 IrFunction \which:
+fn load %impure fn i32 Option IrFunction \which:
     match which:
-${inputs.map(([language, source], i) => `        ${i}: unwrap_ok ${language}::compile 0 ${JSON.stringify(source)}`).join("\n")}
+${inputs.map(([language, source], i) => `        ${i}: some unwrap_ok ${language}::compile 0 ${JSON.stringify(source)}`).join("\n")}
 ${equivalent.flatMap(([declaration, expression, args], i) => {
     const j = inputs.length + i * 2;
     const source = `#entry f\n#target core\n#import "core/math/i32" as *\nfn f ${declaration}\n`;
-    return [`        ${j}: unwrap_ok nepl::compile 0 ${JSON.stringify(source)}`,
-            `        ${j + 1}: unwrap_ok rpn::compile (IrSignature ${args.length}) 0 ${JSON.stringify(expression)}`];
+    return [`        ${j}: some unwrap_ok nepl::compile 0 ${JSON.stringify(source)}`,
+            `        ${j + 1}: some unwrap_ok rpn::compile IrSignature ${args.length} 0 ${JSON.stringify(expression)}`];
 }).join("\n")}
-        _:
-            #intrinsic "unreachable" <> ()
+        _: none
 
 fn send %impure fn ByteBuf impure fn i32 unit \code\frame:
     let n io_bytebuf_len &code
@@ -99,15 +105,15 @@ fn send %impure fn ByteBuf impure fn i32 unit \code\frame:
     io_bytebuf_free code
 
 fn main %impure fn i32 impure fn i32 i32 \which\argument:
-    let f load which
+    let f unwrap load which
 ${native.map(([, emit, stack, cpu, option]) => {
     const abi = cpu === "x86" ? " X86Target::" + option : "";
     const target = cpu === "riscv" ? ` RiscvTarget::RV${option}IM` : abi;
-    return `    send (unwrap_ok ${emit} &f${target}) (unwrap_ok ${stack} &f${abi})`;
+    return `    send unwrap_ok ${emit} &f${target} unwrap_ok ${stack} &f${abi}`;
 }).join("\n")}
-    send (unwrap_ok object::emit &f ObjectTarget::AMD64Elf "transform") 0
-    send (unwrap_ok object::emit &f ObjectTarget::AMD64Coff "transform") 0
-    send (unwrap_ok wasm::emit &f) 0
+    send unwrap_ok object::emit &f ObjectTarget::AMD64Elf "transform" 0
+    send unwrap_ok object::emit &f ObjectTarget::AMD64Coff "transform" 0
+    send unwrap_ok wasm::emit &f 0
     let count ir::arity &f
     let result if eq count 1:
         then: interpreter::evaluate &f argument
@@ -116,7 +122,7 @@ ${native.map(([, emit, stack, cpu, option]) => {
             let mut i 0
             while lt i count:
                 do:
-                    set args unwrap_ok v::push args (read_argument i)
+                    set args unwrap_ok v::push args read_argument i
                     set i add i 1
             let value interpreter::evaluate &f &args
             v::free args
@@ -128,10 +134,8 @@ ${native.map(([, emit, stack, cpu, option]) => {
             match error.kind:
                 IrRuntimeErrorKind::DivisionByZero: stopped 1 error.index
                 IrRuntimeErrorKind::Overflow: stopped 2 error.index
-                IrRuntimeErrorKind::ArgumentCount _:
-                    #intrinsic "unreachable" <> ()
-                IrRuntimeErrorKind::Storage:
-                    #intrinsic "unreachable" <> ()
+                IrRuntimeErrorKind::ArgumentCount _: stopped 3 error.index
+                IrRuntimeErrorKind::Storage: stopped 4 error.index
 `;
 
 type Block = { code: Buffer; frame: number };
@@ -180,6 +184,7 @@ function sample(module: WebAssembly.Module, which: number): Run {
 
 let compiled: WebAssembly.Module | undefined;
 function generator() {
+    assert.doesNotMatch(harness, /[\u0028\u0029\uFE59\uFE5A\uFF08\uFF09]/u);
     return compiled ??= compile(harness, files);
 }
 

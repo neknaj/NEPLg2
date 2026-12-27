@@ -1,6 +1,6 @@
 # IA-32 と AMD64 の機械語を生成する
 
-`compiler/backend/x86` の `emit` は検証済みの共通 IR と実行先の呼び出し規約を受け取り、i32 の引数を一つ取り i32 を返す関数の命令列を `ByteBuf` として返す。生成器は外部関数、アセンブラ、ファイル、IR のシリアライズを使わない。コードの配置、実行権限、例外の処理は実行環境が担当する。
+`compiler/backend/x86` の `emit` は検証済みの共通 IR と実行先の呼び出し規約を受け取り、i32 の引数を 0～4 個受け取って i32 を返す関数の命令列を `ByteBuf` として返す。生成器は外部関数、アセンブラ、ファイル、IR のシリアライズを使わない。コードの配置、実行権限、例外の処理は実行環境が担当する。
 
 ## 呼び出し規約
 
@@ -8,9 +8,9 @@
 
 | 対象 | i32 の引数 | 入口での整列 | 保存するレジスタ |
 | --- | --- | --- | --- |
-| [I386SysV](https://raw.githubusercontent.com/wiki/hjl-tools/x86-psabi/intel386-psABI-draft.pdf#page=13) | ESP + 4 の 4 バイト | ESP + 4 | EBX、EBP、EDI、ESI |
-| [AMD64SysV](https://www.ucw.cz/~hubicka/papers/abi/node10.html) | EDI | RSP + 8 | RBX、RBP、R12～R15 |
-| [WindowsX64](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170) | ECX | RSP + 8 | RBX、RBP、RDI、RSI、R12～R15、XMM6～XMM15 |
+| [I386SysV](https://raw.githubusercontent.com/wiki/hjl-tools/x86-psabi/intel386-psABI-draft.pdf#page=13) | ESP + 4 から 4 バイトずつ | ESP + 4 | EBX、EBP、EDI、ESI |
+| [AMD64SysV](https://www.ucw.cz/~hubicka/papers/abi/node10.html) | EDI、ESI、EDX、ECX | RSP + 8 | RBX、RBP、R12～R15 |
+| [WindowsX64](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170) | ECX、EDX、R8D、R9D | RSP + 8 | RBX、RBP、RDI、RSI、R12～R15、XMM6～XMM15 |
 
 ### スタック領域と上限
 
@@ -20,7 +20,11 @@ System V では引数か定数を直接返す 2 命令の関数は作業領域�
 
 Windows x64 では [呼び出し元が確保する 32 バイトの領域](https://learn.microsoft.com/en-us/cpp/build/stack-usage?view=msvc-170) を使う。関数の入口で RSP + 8 から RSP + 39 までがこの領域である。RSP と保存レジスタを変えずに動作するリーフ関数なので、スタックを巻き戻すときは復帰を模擬できる。追加のスタックは常に 0 バイトである。
 
-この方式は、最大参照距離が 8 以下の関数を扱える。距離が上限を超えると `stack_size` と `emit` は `X86Error::StackLimit` を返す。診断には必要なスロット数、利用可能なスロット数と、最大距離の参照を最初に使う命令のソース位置が含まれる。長い式でも短い参照だけを繰り返す場合は処理できる。
+条件分岐を含まない命令列では、後続の命令が参照する値を同時に 8 個まで保持できる。最大参照距離が 8 以下ならスロットを順に繰り返し使う。この距離が 8 を超える場合は生成時に命令あたり 1 バイトの表を確保し、生存区間を調べる。
+
+生存区間の解析では、命令列を末尾から先頭へ走査する。各命令の結果に割り当てたスロットを解放してから、引数順に参照先のスロットを確保する。同じ値を複数回参照する場合は一つのスロットを共有する。結果を使わない除算と剰余も、0 除算などの実行時エラーを検出するために両辺の値を必要とする。表は成功時と失敗時のいずれも解放する。
+
+9 個目のスロットが必要になると、`stack_size` と `emit` は `X86Error::StackLimit` を返す。`required` は 9、`capacity` は 8 である。`span` は逆順の走査で上限を超えたときの命令のソース位置を示す。
 
 Windows x64 で RSP を下げる関数には [プロローグとエピローグ、アンワインド情報](https://learn.microsoft.com/en-us/cpp/build/prolog-and-epilog?view=msvc-170) が必要となる。固定フレームが 1 ページ以上の場合は `__chkstk` による確認も必要となる。ここで返す命令列には関数テーブルやアンワインド情報を含めない。
 
@@ -32,7 +36,7 @@ Windows x64 で RSP を下げる関数には [プロローグとエピローグ�
 
 ## 長い参照を含む同じ関数を二つの規約で検査する
 
-9 個の値を順に定義して先頭の値を返す。Windows x64 の診断で必要なスロット数を確認し、同じ関数で AMD64 System V の作業領域を調べる。
+9 個の値を順に定義して先頭の値を返す。参照距離は 9 だが、保持する値は一つである。Windows x64 の追加スタックは 0 バイトであり、AMD64 System V は 36 バイトを 16 バイト境界に切り上げた 48 バイトを確保する。
 
 neplg2:test
 ret: 48
@@ -44,7 +48,7 @@ ret: 48
 #import "compiler/ir/model" as *
 #import "compiler/ir/verify" as ir
 #import "compiler/backend/x86" as x
-#import "compiler/backend/x86" as { X86Target, X86Error }
+#import "compiler/backend/x86" as { X86Target }
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
 #import "alloc/io/bytebuf" as *
@@ -57,13 +61,47 @@ fn main %impure fn void i32 \void:
     let mut i 0
     while lt i 9:
         do:
-            let at IrSpan 3 i (add i 1)
-            set code unwrap_ok v::push code (IrInstruction (IrOp::Const i) at)
+            let at IrSpan 3 i add i 1
+            set code unwrap_ok v::push code IrInstruction IrOp::Const i at
             set i add i 1
-    set code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) (IrSpan 3 12 15))
+    set code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 IrSpan 3 12 15
     let function unwrap_ok ir::verify code
+    let windows x::stack_size &function X86Target::WindowsX64
+    let sysv unwrap_ok x::stack_size &function X86Target::AMD64SysV
+    let emitted x::emit &function X86Target::WindowsX64
+    ir::free function
+    match emitted:
+        Result::Err _: -1
+        Result::Ok bytes:
+            let length io_bytebuf_len &bytes
+            io_bytebuf_free bytes
+            match windows:
+                Result::Err _: -2
+                Result::Ok size: if and eq size 0 gt length 0 sysv -3
+```
+
+## 9 個の値を同時に保持する加算を拒否する
+
+逆ポーランド記法で 9 個の値を積み、末尾の二つから順に加算する。末尾から命令列を走査すると、最初の `+` で初めて 9 個の入力がすべて必要になる。この記号は、ファイル 37 の先頭から 18 バイト目に始まる 1 バイトである。
+
+neplg2:test
+ret: 9
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "../../examples/compiler/rpn/frontend" as rpn
+#import "compiler/ir/verify" as ir
+#import "compiler/backend/x86" as x
+#import "compiler/backend/x86" as { X86Target, X86Error }
+#import "alloc/io/bytebuf" as *
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/result" as *
+
+fn main %impure fn void i32 \void:
+    let function unwrap_ok rpn::compile 37 "x 1 2 3 4 5 6 7 8 + + + + + + + +"
     let denied x::emit &function X86Target::WindowsX64
-    let size unwrap_ok x::stack_size &function X86Target::AMD64SysV
     ir::free function
     match denied:
         Result::Ok bytes:
@@ -72,8 +110,9 @@ fn main %impure fn void i32 \void:
         Result::Err error:
             match error:
                 X86Error::StackLimit reason:
-                    let slots and (eq reason.required 9) (eq reason.capacity 8)
-                    if and slots (eq reason.span.start 12) size -2
+                    let context and eq reason.capacity 8 eq reason.span.file_id 37
+                    let position and eq reason.span.start 18 eq reason.span.end 19
+                    if and context position reason.required -2
                 _: -3
 ```
 
@@ -130,8 +169,8 @@ diag_code: resource.owner.maybe_leak
 fn main %impure fn void i32 \void:
     let span IrSpan 0 0 1
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+    let code unwrap_ok v::push code IrInstruction IrOp::Input 0 span
+    let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 span
     let function unwrap_ok ir::verify code
     let result x::emit &function X86Target::AMD64SysV
     ir::free function

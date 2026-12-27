@@ -1,0 +1,264 @@
+#indent 4
+
+//: # 文脈を指定して前置式を構築する
+//:
+//: 呼び出し側は次の文脈を context で取得し、その文脈で先頭語を解釈する。
+//: 操作の識別子、各引数の文脈を左から並べた列、先頭語の位置を push に渡す。
+//: 引数のない語には leaf も使える。字句、言語、型、評価規則の選択は呼び出し側が担う。
+//: 文脈と操作の識別子には任意の i32 を使用できる。
+//:
+//: finish は入力が一つの式を構成することを検査する。結果は各子を左から順に
+//: 記録し、最後に親を置いた後置順の列である。構築に必要な時間と領域は節数に比例する。
+//: 入れ子の深さにかかわらず再帰呼び出しは行わない。
+//:
+//: neplg2:test
+//: ret: 73
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/syntax/prefix" as p
+//:| #import "compiler/ir/model" as { IrSpan }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let state unwrap_ok p::new 10
+//:     let state unwrap_ok p::leaf state 73 IrSpan 0 0 1
+//:     let tree unwrap_ok p::finish state IrSpan 0 1 1
+//:     let node unwrap p::get &tree 0
+//:     p::free tree
+//:     node.operation
+//: ```
+
+#import "compiler/ir/model" as { IrSpan }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/traits/copy" as *
+#import "core/field" as field
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 先頭語の文脈、操作、引数の個数、先頭語のソース位置を保持する。
+//: 同じ操作番号を異なる文脈で使用する場合は文脈と操作の組で識別する。
+pub struct PrefixNode:
+    context %i32
+    operation %i32
+    arity %i32
+    span %IrSpan
+
+impl Clone for PrefixNode:
+    fn clone %fn &PrefixNode PrefixNode \self: *self
+
+impl Copy for PrefixNode:
+    fn copy_mark %fn PrefixNode PrefixNode \self: self
+
+//: 親の先頭語、0 から始まる引数番号、その引数を解釈する文脈を示す。
+pub struct PrefixSlot:
+    parent %PrefixNode
+    index %i32
+    context %i32
+
+impl Clone for PrefixSlot:
+    fn clone %fn &PrefixSlot PrefixSlot \self: *self
+
+impl Copy for PrefixSlot:
+    fn copy_mark %fn PrefixSlot PrefixSlot \self: self
+
+//: EmptyExpression は根の文脈、MissingChild は次に必要な引数を示す。
+//: ExtraInput は一式の完成後に別の語を受け取ったことを表す。
+pub enum PrefixErrorKind:
+    EmptyExpression %i32
+    MissingChild %PrefixSlot
+    ExtraInput
+    InvalidSpan
+    Storage %StdErrorKind
+
+impl Clone for PrefixErrorKind:
+    fn clone %fn &PrefixErrorKind PrefixErrorKind \self: *self
+
+impl Copy for PrefixErrorKind:
+    fn copy_mark %fn PrefixErrorKind PrefixErrorKind \self: self
+
+//: 入力不足は入力の末尾、余分な入力は当該の先頭語を指す。
+//: 初期領域の確保に失敗した場合の位置は IrSpan 0 0 0 とする。
+pub struct PrefixError:
+    kind %PrefixErrorKind
+    span %IrSpan
+
+impl Clone for PrefixError:
+    fn clone %fn &PrefixError PrefixError \self: *self
+
+impl Copy for PrefixError:
+    fn copy_mark %fn PrefixError PrefixError \self: self
+
+//: 未完成の引数をスタックに、完成した節を後置順の列に保持する。
+pub struct PrefixState:
+    root %i32
+    pending %Vec PrefixSlot
+    nodes %Vec PrefixNode
+
+//: 一つの根を持つ式。各節は自分の子の後に一度だけ現れる。
+pub struct PrefixExpression:
+    nodes %Vec PrefixNode
+
+//: 根の文脈を指定して空の状態を作る。入力処理を中断する場合は cancel に渡す。
+pub fn new %impure fn i32 Result PrefixState PrefixError \root:
+    let empty IrSpan 0 0 0
+    let stack %Result Vec PrefixSlot StdErrorKind v::new
+    match stack:
+        Result::Err cause: Result::Err PrefixError PrefixErrorKind::Storage cause empty
+        Result::Ok pending:
+            let output %Result Vec PrefixNode StdErrorKind v::new
+            match output:
+                Result::Err cause:
+                    v::free pending
+                    Result::Err PrefixError PrefixErrorKind::Storage cause empty
+                Result::Ok nodes: Result::Ok PrefixState root pending nodes
+
+//: 構築を中断し、未完成の引数と後置順の列をともに解放する。
+pub fn cancel %impure fn PrefixState unit \state:
+    v::free field::get state "pending"
+    v::free field::get state "nodes"
+
+//: 次に処理する引数を定数時間で取得する。根の入力前と完成後は空である。
+fn top %fn &Vec PrefixSlot Option PrefixSlot \pending:
+    v::get pending sub v::len pending 1
+
+//: 次の語を解釈する文脈を返す。初回は根の文脈、式の完成後は None となる。
+pub fn context %fn &PrefixState Option i32 \state:
+    match top field::get_ref state "pending":
+        Option::Some slot: some slot.context
+        Option::None:
+            let nodes %&Vec PrefixNode field::get_ref state "nodes"
+            if eq v::len nodes 0 some *field::get_ref state "root" none
+
+//: ソース位置の符号と半開区間の順序を検査する。
+fn invalid %fn IrSpan bool \span:
+    or lt span.file_id 0 or lt span.start 0 lt span.end span.start
+
+//: 先頭語の位置と入力の継続可否を確認し、現在の文脈を確定する。
+fn head %fn &PrefixState fn i32 fn i32 fn IrSpan Result PrefixNode PrefixError \state\operation\arity\span:
+    if invalid span:
+        then: Result::Err PrefixError PrefixErrorKind::InvalidSpan span
+        else:
+            match context state:
+                Option::None: Result::Err PrefixError PrefixErrorKind::ExtraInput span
+                Option::Some id: Result::Ok PrefixNode id operation arity span
+
+//: 完成した節を記録し、最後の引数がそろった親を順に記録する。
+//: 続く引数がある場合はその位置で停止する。各引数は一度だけ取り除く。
+fn complete %impure fn PrefixState impure fn PrefixNode Result PrefixState PrefixError \state\first:
+    let root state.root
+    let mut pending %Vec PrefixSlot field::get state "pending"
+    let mut nodes %Vec PrefixNode field::get state "nodes"
+    let mut node first
+    let mut more true
+    let mut error %Option PrefixError none
+    while more:
+        do:
+            set more false
+            set nodes match v::push nodes node:
+                Result::Err failure:
+                    let cause v::error_kind &failure
+                    set error some PrefixError PrefixErrorKind::Storage cause node.span
+                    v::into_owner failure
+                Result::Ok next: next
+            if is_none error:
+                then:
+                    match top &pending:
+                        Option::None: unit
+                        Option::Some slot:
+                            set pending v::drop_last pending
+                            if eq add slot.index 1 slot.parent.arity:
+                                then:
+                                    set node slot.parent
+                                    set more true
+                                else: unit
+                else: unit
+    let next PrefixState root pending nodes
+    match error:
+        Option::Some failure:
+            cancel next
+            Result::Err failure
+        Option::None: Result::Ok next
+
+//: 引数のない先頭語を一つ受理する。子の文脈列の確保は不要である。
+//: 失敗した場合も状態を消費し、確保した領域を解放する。
+pub fn leaf %impure fn PrefixState impure fn i32 impure fn IrSpan Result PrefixState PrefixError \state\operation\span:
+    match head &state operation 0 span:
+        Result::Err error:
+            cancel state
+            Result::Err error
+        Result::Ok node: complete state node
+
+//: 子の文脈を右から積み、最初の引数をスタックの末尾に置く。
+//: 引数の個数は入力列の長さに従う。列の借用はこの呼び出しで終了する。
+//: 失敗した場合も状態を消費し、確保した領域を解放する。
+pub fn push %impure fn PrefixState impure fn i32 impure fn &Vec i32 impure fn IrSpan Result PrefixState PrefixError \state\operation\children\span:
+    let count v::len children
+    match head &state operation count span:
+        Result::Err error:
+            cancel state
+            Result::Err error
+        Result::Ok node:
+            if eq count 0:
+                then: complete state node
+                else:
+                    let root state.root
+                    let mut pending %Vec PrefixSlot field::get state "pending"
+                    let nodes %Vec PrefixNode field::get state "nodes"
+                    let mut error %Option PrefixError none
+                    let mut index count
+                    while and gt index 0 is_none error:
+                        do:
+                            set index sub index 1
+                            let slot PrefixSlot node index unwrap v::get children index
+                            set pending match v::push pending slot:
+                                Result::Ok next: next
+                                Result::Err failure:
+                                    let cause v::error_kind &failure
+                                    set error some PrefixError PrefixErrorKind::Storage cause span
+                                    v::into_owner failure
+                    let next PrefixState root pending nodes
+                    match error:
+                        Option::Some failure:
+                            cancel next
+                            Result::Err failure
+                        Option::None: Result::Ok next
+
+//: 入力が一式を構成することを検査する。eof には末尾の挿入位置を指定する。
+//: 成功時は後置順の列を複製せずに移し、失敗時は状態を解放する。
+pub fn finish %impure fn PrefixState impure fn IrSpan Result PrefixExpression PrefixError \state\eof:
+    let root state.root
+    let pending %Vec PrefixSlot field::get state "pending"
+    let nodes %Vec PrefixNode field::get state "nodes"
+    let error %Option PrefixErrorKind if invalid eof:
+        then: some PrefixErrorKind::InvalidSpan
+        else:
+            match top &pending:
+                Option::Some slot: some PrefixErrorKind::MissingChild slot
+                Option::None:
+                    if eq v::len &nodes 0 some PrefixErrorKind::EmptyExpression root none
+    v::free pending
+    match error:
+        Option::Some kind:
+            v::free nodes
+            Result::Err PrefixError kind eof
+        Option::None: Result::Ok PrefixExpression nodes
+
+//: 完成した式の節数を定数時間で返す。
+pub fn len %fn &PrefixExpression i32 \expression:
+    v::len field::get_ref expression "nodes"
+
+//: 添字 0 から後置順に節を参照する。範囲外では None を返す。
+//: 各節の直前までに、その節が要求する arity 個の子が左から順に完成している。
+pub fn get %fn &PrefixExpression fn i32 Option PrefixNode \expression\index:
+    let nodes %&Vec PrefixNode field::get_ref expression "nodes"
+    v::get nodes index
+
+//: 完成した式を消費し、後置順の列を解放する。
+pub fn free %impure fn PrefixExpression unit \expression:
+    v::free field::get expression "nodes"

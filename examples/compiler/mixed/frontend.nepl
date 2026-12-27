@@ -1,0 +1,349 @@
+#indent 4
+
+//: # Wide と Byte の前置式を一つの関数に変換する
+//:
+//: 式全体は Wide であり、実行時に i32 の引数 `x` を一つ受け取る。
+//: 各演算の宣言が個々の引数の言語を決める。空白、タブ、改行、復帰で語を区切る。
+//:
+//: - 整数は十進表記とし、先頭に符号を一つ指定できる。入力引数 `x` は Wide で参照できる。
+//: - Wide では `add` は二項加算、`minus` は単項の符号反転である。結果の下位 32 ビットを使う。
+//: - Byte の `add` と `minus` は二項の加算と減算であり、256 を法とする。整数リテラルは 0〜255 に限る。
+//: - Wide の `色` は赤、緑、青の順に三つの Byte 式を受け取り、上位から 8 ビットずつ配置する。
+//: - Wide の `byte` は一つの Byte 式の値を i32 に拡張する。Byte の `low` は一つの Wide 式の下位 8 ビットを返す。
+//:   Byte で範囲外の整数を直接指定するとエラーになる。`wide` はいずれの言語でも未定義である。
+//:
+//: `add 色 0 0 add 250 10 1` では、青の成分を求める `add` が 4 を返し、外側の `add` が 1 を加える。
+//: `add byte minus 10 3 minus 2` では、一つ目の `minus` が 10 から 3 を引き、二つ目が 2 の符号を反転する。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "./frontend" as mixed
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/ir/interpreter" as run
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let f unwrap_ok mixed::compile 2 "add 色 0 0 add 250 10 1"
+//:     let answer run::evaluate &f 0
+//:     ir::free f
+//:     unwrap_ok answer
+//: ```
+
+#import "compiler/syntax/prefix" as p
+#import "compiler/syntax/prefix" as { PrefixState, PrefixExpression, PrefixError, PrefixErrorKind }
+#import "compiler/ir/compose" as join
+#import "compiler/ir/compose" as { IrContract, ComposeError }
+#import "compiler/ir/model" as { IrSpan, IrError }
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/field" as field
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "core/str" as text
+#import "core/str/number" as { NumberText }
+#import "core/str/integer/parse" as { parse, IntegerParseError }
+#import "./frontend/operations" as @merge
+
+//: UnknownToken は語を解釈しようとした言語の番号を保持する。Wide は 0、Byte は 1 である。
+//: ByteOutOfRange は十進整数の解析に成功した値が 0〜255 を外れた場合に、その値を示す。
+//: 構文、IR の検証、関数の合成に関するエラーには、各処理が返した診断を保持する。
+pub enum MixedErrorKind:
+    UnknownToken %i32
+    InvalidInteger %IntegerParseError
+    ByteOutOfRange %i32
+    Prefix %PrefixError
+    Storage %StdErrorKind
+    InvalidIr %IrError
+    Compose %ComposeError
+
+impl Clone for MixedErrorKind:
+    fn clone %fn &MixedErrorKind MixedErrorKind \self: *self
+
+impl Copy for MixedErrorKind:
+    fn copy_mark %fn MixedErrorKind MixedErrorKind \self: self
+
+//: 問題のある語のファイル番号と UTF-8 バイト位置を返す。終了位置は当該範囲に含めない。
+//: 引数が不足した場合は入力末尾の挿入位置を示す。
+//:
+//: `色 0 0 256` の青の成分は 256 である。`色` は UTF-8 で 3 バイトを占めるため、
+//: 問題の数値の開始位置は 8、終了位置は 11 である。先頭の位置を 0 とする。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "./frontend" as mixed
+//:| #import "./frontend" as { MixedErrorKind }
+//:| #import "compiler/ir/verify" as ir
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     match mixed::compile 9 "色 0 0 256":
+//:         Result::Ok f:
+//:             ir::free f
+//:             1
+//:         Result::Err error:
+//:             assert_eq 9 error.span.file_id
+//:             assert_eq 8 error.span.start
+//:             assert_eq 11 error.span.end
+//:             match error.kind:
+//:                 MixedErrorKind::ByteOutOfRange value:
+//:                     assert_eq 256 value
+//:                     0
+//:                 _: 2
+//: ```
+pub struct MixedError:
+    kind %MixedErrorKind
+    span %IrSpan
+
+impl Clone for MixedError:
+    fn clone %fn &MixedError MixedError \self: *self
+
+impl Copy for MixedError:
+    fn copy_mark %fn MixedError MixedError \self: self
+
+//: 入力引数、整数、演算を区別する。整数値と操作番号は別の欄に保持するため、
+//: Wide のリテラルには i32 の全範囲を使用できる。
+enum Token:
+    Input
+    Integer %i32
+    Call %Operation
+
+impl Clone for Token:
+    fn clone %fn &Token Token \self: *self
+
+impl Copy for Token:
+    fn copy_mark %fn Token Token \self: self
+
+//: 解析済みの語を入力順に保持し、前置式の各節からその添字を参照する。
+struct Reader:
+    state %PrefixState
+    tokens %Vec Token
+
+//: 整数中の不正な文字にはその文字だけを、桁あふれには符号を含む全体を対応付ける。
+fn digit_span %fn IntegerParseError fn IrSpan IrSpan \error\span:
+    match error:
+        IntegerParseError::InvalidDigit digit: IrSpan span.file_id digit.start digit.end
+        IntegerParseError::UnexpectedPrefix digit: IrSpan span.file_id digit.start digit.end
+        _: span
+
+//: 符号を切り分けた後、元の文字列の区間を十進整数として一度だけ解析する。
+//: 数字と符号のどちらからも始まらない語には、その位置で必要な言語の番号を付ける。
+fn number %fn i32 fn str fn IrSpan Result Token MixedError \domain\source\span:
+    let first text::byte_at_or source span.start -1
+    let negative eq first '-'
+    let signed or negative eq first '+'
+    let digit and ge first '0' le first '9'
+    if or signed digit:
+        then:
+            let start if signed add span.start 1 span.start
+            if eq start span.end:
+                then: Result::Err MixedError MixedErrorKind::InvalidInteger IntegerParseError::SignWithoutDigits span
+                else:
+                    let digits NumberText source start span.end negative
+                    match %Result i32 IntegerParseError parse digits:
+                        Result::Err error:
+                            Result::Err MixedError MixedErrorKind::InvalidInteger error digit_span error span
+                        Result::Ok value:
+                            if and eq domain 1 or lt value 0 gt value 255:
+                                then: Result::Err MixedError MixedErrorKind::ByteOutOfRange value span
+                                else: Result::Ok Token::Integer value
+        else: Result::Err MixedError MixedErrorKind::UnknownToken domain span
+
+//: 先頭語を現在の言語の名前と照合する。同じ綴りの minus は Wide で一つ、Byte で二つの引数を取る。
+fn resolve %fn i32 fn str fn IrSpan Result Token MixedError \domain\source\span:
+    if eq domain 0:
+        then:
+            if text::range_eq source span.start span.end "x":
+                then: Result::Ok Token::Input
+                else if text::range_eq source span.start span.end "add":
+                    then: Result::Ok Token::Call Operation::Add
+                    else if text::range_eq source span.start span.end "minus":
+                        then: Result::Ok Token::Call Operation::Negate
+                        else if text::range_eq source span.start span.end "色":
+                            then: Result::Ok Token::Call Operation::Color
+                            else if text::range_eq source span.start span.end "byte":
+                                then: Result::Ok Token::Call Operation::Extend
+                                else: number domain source span
+        else:
+            if text::range_eq source span.start span.end "add":
+                then: Result::Ok Token::Call Operation::AddByte
+                else if text::range_eq source span.start span.end "minus":
+                    then: Result::Ok Token::Call Operation::SubtractByte
+                    else if text::range_eq source span.start span.end "low":
+                        then: Result::Ok Token::Call Operation::Low
+                        else: number domain source span
+
+//: 演算の宣言から引数の言語を左から順に転記する。各演算の引数は最大三つである。
+//: push に渡す列の借用は呼び出しで終了する。成功時と失敗時に同じ箇所で列を解放する。
+fn open_call %impure fn PrefixState impure fn i32 impure fn Operation impure fn IrSpan Result PrefixState MixedError \state\id\op\span:
+    let signature declaration op
+    match v::filled signature.arity signature.first:
+        Result::Err cause:
+            p::cancel state
+            Result::Err MixedError MixedErrorKind::Storage cause span
+        Result::Ok children:
+            if ge signature.arity 2:
+                then: v::replace &children 1 signature.second
+                else: unit
+            if ge signature.arity 3:
+                then: v::replace &children 2 signature.third
+                else: unit
+            let result p::push state id &children span
+            v::free children
+            map_err result @syntax_error
+
+//: 共通の構文エラーが示す位置を保持する。
+fn syntax_error %fn PrefixError MixedError \error:
+    MixedError MixedErrorKind::Prefix error error.span
+
+//: 語の添字を構文の節に関連付ける。入力引数とリテラルには子の列を確保しない。
+fn accept %impure fn PrefixState impure fn Vec Token impure fn Token impure fn IrSpan Result Reader MixedError \state\tokens\token\span:
+    let id v::len &tokens
+    let advanced match token:
+        Token::Call op: open_call state id op span
+        _: map_err p::leaf state id span @syntax_error
+    match advanced:
+        Result::Err error:
+            v::free tokens
+            Result::Err error
+        Result::Ok next:
+            match v::push tokens token:
+                Result::Ok saved: Result::Ok Reader next saved
+                Result::Err failure:
+                    let cause v::error_kind &failure
+                    v::free v::into_owner failure
+                    p::cancel next
+                    Result::Err MixedError MixedErrorKind::Storage cause span
+
+//: 先行する語から次の文脈を取得する。一式が完成した後の入力は先頭の余分な語で報告する。
+fn advance %impure fn Reader impure fn str impure fn IrSpan Result Reader MixedError \reader\source\span:
+    let state field::get reader "state"
+    let tokens field::get reader "tokens"
+    let resolved %Result Token MixedError match p::context &state:
+        Option::None:
+            Result::Err syntax_error PrefixError PrefixErrorKind::ExtraInput span
+        Option::Some domain: resolve domain source span
+    match resolved:
+        Result::Err error:
+            p::cancel state
+            v::free tokens
+            Result::Err error
+        Result::Ok token: accept state tokens token span
+
+//: 最初の失敗で解析を終了する。所有する状態を検査中も呼び出し側で保持する。
+fn active %fn &Result Reader MixedError bool \result:
+    match result:
+        Result::Ok _: true
+        Result::Err _: false
+
+//: ASCII の空白は UTF-8 の多バイト文字の途中に現れない。
+//: 入力をバイト単位で順に調べ、語の境界を元の文字列のまま保存する。
+fn scan %impure fn PrefixState impure fn i32 impure fn str Result Reader MixedError \state\file_id\source:
+    let tokens %Vec Token v::vec_empty
+    let mut result %Result Reader MixedError Result::Ok Reader state tokens
+    let size text::len source
+    let mut cursor 0
+    while and lt cursor size active &result:
+        do:
+            if text::is_ascii_space_at source cursor:
+                then: set cursor add cursor 1
+                else:
+                    let start cursor
+                    while and lt cursor size not text::is_ascii_space_at source cursor:
+                        do: set cursor add cursor 1
+                    let span IrSpan file_id start cursor
+                    set result advance unwrap_ok result source span
+    result
+
+//: 構築を終えた式の末尾には必ず根がある。語の添字は accept で登録したものに限る。
+//: 引数と定数は直接追加し、演算は検証済みの関数を借用して一度ずつ適用する。
+//: 演算の構築に失敗したら合成中の命令列を破棄する。合成に失敗したら後続の構築を止め、最初の診断を返す。
+fn lower %impure fn &PrefixExpression impure fn &Vec Token Result IrFunction MixedError \tree\tokens:
+    let count p::len tree
+    let root unwrap p::get tree sub count 1
+    let mut code join::start IrContract 1 0 0 0 0 0 root.span
+    let mut error %Option MixedError none
+    let mut index 0
+    while and lt index count and is_none error not join::failed &code:
+        do:
+            let node unwrap p::get tree index
+            let token unwrap v::get tokens node.operation
+            set code match token:
+                Token::Input: join::input code 0 node.span
+                Token::Integer value: join::literal code node.context value node.span
+                Token::Call op:
+                    match implementation op node.span:
+                        Result::Err failure:
+                            set error some failure
+                            code
+                        Result::Ok f:
+                            let next join::apply code &f declaration op node.span
+                            ir::free f
+                            next
+            set index add index 1
+    match error:
+        Option::Some failure:
+            join::cancel code
+            Result::Err failure
+        Option::None:
+            match join::finish code:
+                Result::Err failure: Result::Err MixedError MixedErrorKind::Compose failure failure.span
+                Result::Ok function: Result::Ok function
+
+//: 入力全体が一つの式をなすことを検査する。後置順の列と語の表は変換後に解放する。
+fn finish %impure fn Reader impure fn IrSpan Result IrFunction MixedError \reader\eof:
+    let tokens field::get reader "tokens"
+    let result match p::finish field::get reader "state" eof:
+        Result::Err error: Result::Err syntax_error error
+        Result::Ok tree:
+            let compiled lower &tree &tokens
+            p::free tree
+            compiled
+    v::free tokens
+    result
+
+//: ファイル番号と前置式から、i32 を一つ受け取り i32 を一つ返す関数を生成する。
+//: 語の解析と命令列の構成には入力長に比例する時間と領域を用いる。
+//: 成功時に返した関数は呼び出し側が `compiler/ir/verify` の `free` で解放する。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "./frontend" as mixed
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/ir/interpreter" as run
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let f unwrap_ok mixed::compile 0 "add byte add 250 low add x 3 1"
+//:     let answer run::evaluate &f 7
+//:     ir::free f
+//:     unwrap_ok answer
+//: ```
+pub fn compile %impure fn i32 impure fn str Result IrFunction MixedError \file_id\source:
+    let start IrSpan file_id 0 0
+    if lt file_id 0:
+        then: Result::Err syntax_error PrefixError PrefixErrorKind::InvalidSpan start
+        else:
+            match p::new 0:
+                Result::Err error: Result::Err syntax_error PrefixError error.kind start
+                Result::Ok state:
+                    match scan state file_id source:
+                        Result::Err error: Result::Err error
+                        Result::Ok reader:
+                            let end text::len source
+                            finish reader IrSpan file_id end end

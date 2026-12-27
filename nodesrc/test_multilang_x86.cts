@@ -21,6 +21,43 @@ const imports = commonImports + String.raw`#import "compiler/backend/x86" as x
 const targets = ["I386SysV", "AMD64SysV", "WindowsX64"] as const;
 type Target = typeof targets[number];
 
+const liveValues = String.raw`
+// 除算の後では全値の和を求める。剰余の後では両辺の値を捨てて 3 番目の値を返す。
+fn live_values %impure fn i32 impure fn i32 impure fn bool IrFunction \divisor\count\remainder:
+    let mut code %Vec IrInstruction unwrap_ok v::with_capacity add mul count 2 1
+    set code unwrap_ok v::push code IrInstruction IrOp::Input 0 IrSpan 41 0 2
+    set code unwrap_ok v::push code IrInstruction IrOp::Const divisor IrSpan 41 3 5
+    let mut i 2
+    while lt i count:
+        do:
+            let start mul i 3
+            let at IrSpan 41 start add start 2
+            set code unwrap_ok v::push code IrInstruction IrOp::Const add i 1 at
+            set i add i 1
+    let op if remainder IrBinaryOp::RemS IrBinaryOp::DivS
+    let division IrBinary op IrValueId 0 IrValueId 1
+    let start mul count 3
+    set code unwrap_ok v::push code IrInstruction IrOp::Binary division IrSpan 41 start add start 2
+    if remainder:
+        then:
+            let end add start 3
+            set code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 2 IrSpan 41 end add end 2
+        else:
+            let mut sum IrValueId 0
+            set i 1
+            while lt i count:
+                do:
+                    let index add count i
+                    let pos mul index 3
+                    let pair IrBinary IrBinaryOp::Add sum IrValueId i
+                    set code unwrap_ok v::push code IrInstruction IrOp::Binary pair IrSpan 41 pos add pos 2
+                    set sum IrValueId index
+                    set i add i 1
+            let end mul count 6
+            set code unwrap_ok v::push code IrInstruction IrOp::Return sum IrSpan 41 end add end 2
+    unwrap_ok ir::verify code
+`;
+
 const harness = imports + String.raw`#extern "test" "limit" fn limit %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
 ${support}
@@ -28,8 +65,14 @@ fn report %impure fn X86Error i32 \error:
     match error:
         X86Error::StackLimit info:
             limit info.required info.capacity info.span.file_id info.span.start info.span.end
-        _:
-            #intrinsic "unreachable" <> ()
+        X86Error::Planning _: -1
+        X86Error::MissingInstruction _: -2
+        X86Error::Unsupported _: -3
+        X86Error::TooLarge: -4
+        X86Error::Buffer _: -5
+        X86Error::LengthMismatch: -6
+
+${liveValues}
 
 fn inspect %impure fn &IrFunction impure fn i32 impure fn X86Target i32 \function\argument\target:
     match x::stack_size function target:
@@ -41,13 +84,12 @@ fn inspect %impure fn &IrFunction impure fn i32 impure fn X86Target i32 \functio
         Result::Err error: report error
         Result::Ok code: reference function argument code
 
-fn main %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \which\literal\argument\count\mode:
-    let target match mode:
-${targets.map((name, i) => `        ${i}: X86Target::${name}`).join("\n")}
-        _:
-            #intrinsic "unreachable" <> ()
-    let function build which literal count
-    let value inspect &function argument target
+fn main %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \which\literal\argument\count\mode\scenario:
+    let target %Option X86Target match mode:
+${targets.map((name, i) => `        ${i}: Option::Some X86Target::${name}`).join("\n")}
+        _: Option::None
+    let function if eq scenario 0 build which literal count live_values literal count eq scenario 2
+    let value inspect &function argument unwrap target
     ir::free function
     value
 `;
@@ -56,7 +98,7 @@ const execute = makeRunner(harness, sources);
 
 function forTarget(target: Target) {
     return function sample(name: Program, literal: number, argument: number, expected: number | Trap, count = 0) {
-        const run = execute(name, literal, argument, count, targets.indexOf(target));
+        const run = execute(name, literal, argument, count, targets.indexOf(target), 0);
         const frames = {
             identity: 0, constant: 0, add: 16, sub: 16, mul: 16, div: 16, rem: 16, eq: 16, min: 16,
             repeat: 16, eager: 16, transform: 16, chain: 16,
@@ -134,22 +176,126 @@ test("System V の即値、スロットの変位、4096 バイトごとの書き
     assert.ok(i386("wide", 2, -1, -1, 31).code.includes(hex("8b 84 24 84 00 00 00")));
 });
 
-function checkLimit(count: number, name: "slots" | "wide" = "slots") {
-    const run = execute(name, 42, 1, count, targets.indexOf("WindowsX64"));
-    const fields = [name === "wide" ? count + 1 : count, 8, 13, count, count];
-    assert.deepEqual(run.limits, [fields, fields]);
-    assert.deepEqual(run.stacks, []);
-    assert.equal(run.code.length, 0);
+function sumAll(count: number, argument: number, divisor: number) {
+    const run = execute("slots", divisor, argument, count, targets.indexOf("WindowsX64"), 1);
+    return { ...run, frame: 0, argument };
 }
 
-test("Windows x64 は 8 スロットまでホーム領域を使い、上限超過時は正確な位置を返す", () => {
+function unusedRemainder(argument: number, divisor: number) {
+    const run = execute("slots", divisor, argument, 10, targets.indexOf("WindowsX64"), 2);
+    return { ...run, frame: 0, argument };
+}
+
+function fullHomeArea() {
+    const cases = [
+        sumAll(8, 1, 2),
+        sumAll(8, 1, 0),
+        sumAll(8, -2147483648, -1),
+        unusedRemainder(17, 0),
+        unusedRemainder(-2147483648, -1),
+    ];
+    for (const run of cases) {
+        assert.deepEqual(run.limits, []);
+        assert.deepEqual(run.stacks, [0]);
+        assert.equal(run.code.at(-1), 0xc3);
+        assert.ok(run.code.includes(hex("99 f7 f9")));
+    }
+    assert.deepEqual(cases[0].traps, []);
+    assert.equal(cases[0].result, 36);
+    assert.deepEqual(cases[1].traps, [["zero", 8]]);
+    assert.deepEqual(cases[2].traps, [["overflow", 8]]);
+    assert.deepEqual(cases[3].traps, [["zero", 10]]);
+    assert.deepEqual(cases[4].traps, []);
+    assert.equal(cases[4].result, 3);
+    return cases;
+}
+
+test("Windows x64 は未使用の除算と剰余でも停止条件を保ち、9 個目のスロットを要求した位置を報告する", () => {
+    fullHomeArea();
+    // 末尾から走査すると、9 個の値では最初の加算、10 個では次の加算の右辺で上限を超える。
+    for (const [count, start, end] of [[9, 30, 32], [10, 36, 38]]) {
+        const run = sumAll(count, 1, 2);
+        const fields = [9, 8, 41, start, end];
+        assert.deepEqual(run.limits, [fields, fields]);
+        assert.deepEqual(run.stacks, []);
+        assert.deepEqual(run.traps, []);
+        assert.equal(run.code.length, 0);
+    }
+});
+
+test("Windows x64 は参照距離が 8 を超えてもホーム領域内の値を保持する", () => {
     const sample = forTarget("WindowsX64");
     const code = sample("repeat", 8, -6, -42).code;
-    assert.deepEqual(code.subarray(0, 8), hex("41 89 c8 44 89 44 24 08"));
-    assert.ok(sample("slots", 42, 1, 42, 8).code.includes(hex("89 44 24 24 8b 44 24 08 c3")));
-    checkLimit(9);
-    checkLimit(1025);
+    assert.deepEqual(code.subarray(0, 7), hex("41 89 c8 44 89 44 24"));
+    for (const count of [8, 9, 1025]) {
+        sample("slots", 42, 1, 42, count);
+        sample("wide", -1, -2, -2, count);
+        sample("wide", -1, 0, -1, count);
+    }
     for (const target of targets) sequence(forTarget(target), 2048);
+});
+
+const retryHome = imports + liveValues + String.raw`
+fn status %fn X86Error i32 \error:
+    match error:
+        X86Error::Buffer kind:
+            match kind:
+                StdErrorKind::OutOfMemory: -1
+                _: -3
+        X86Error::StackLimit _: -2
+        _: -4
+
+fn attempt %fn &IrFunction fn bool i32 \function\measure:
+    if measure:
+        then:
+            match x::stack_size function X86Target::WindowsX64:
+                Result::Ok size: size
+                Result::Err error: status error
+        else:
+            match x::emit function X86Target::WindowsX64:
+                Result::Ok code:
+                    let length io_bytebuf_len &code
+                    io_bytebuf_free code
+                    length
+                Result::Err error: status error
+
+fn main %impure fn i32 i32 \mode:
+    let count if lt mode 2 8 9
+    let function live_values 2 count false
+    let measure eq mode 0
+    let first attempt &function measure
+    let second attempt &function measure
+    ir::free function
+    let repeated match mode:
+        0: eq second 0
+        1: gt second 0
+        _: eq second -2
+    if repeated first -5
+`;
+
+test("ホーム領域の割り当て表と出力先を解放し、確保失敗後も同じ関数を再検査できる", () => {
+    const module = compile(retryHome, { ...sources, ...allocatorFiles() });
+    const length = sumAll(8, 1, 2).code.length;
+    // 8 個の値、除算、7 回の加算、返却の 17 命令に 1 バイトずつを割り当てる。
+    const measured = observe(module, 0);
+    assert.equal(measured.result, 0);
+    assert.equal(measured.live.size, 0);
+    const ok = observe(module, 1);
+    const requests = [17, length];
+    assert.equal(ok.result, length);
+    assert.deepEqual(ok.requests, [...measured.requests, ...requests, ...requests]);
+    assert.equal(ok.live.size, 0);
+    for (let i = 0; i < requests.length; i++) {
+        const ordinal = measured.requests.length + i + 1;
+        const failed = observe(module, 1, ordinal);
+        assert.equal(failed.result, -1);
+        assert.deepEqual(failed.requests, [...ok.requests.slice(0, ordinal), ...requests]);
+        assert.equal(failed.live.size, 0);
+    }
+    const denied = observe(module, 2);
+    assert.equal(denied.result, -2);
+    assert.deepEqual(denied.requests.slice(-2), [19, 19]);
+    assert.equal(denied.live.size, 0);
 });
 
 test("3 通りの ABI で戻り値、例外の原因、復帰先、スタックと保存レジスタを照合する", t => {
@@ -168,14 +314,9 @@ test("3 通りの ABI で戻り値、例外の原因、復帰先、スタック�
     const file = path.resolve(__dirname, "../tests/compiler/x86_emulator.py");
     for (const target of targets) {
         const sample = forTarget(target);
-        const cases = vectors((name, literal, argument, expected, count = 0) => {
-            if (target === "WindowsX64" && (name === "slots" || name === "wide")) {
-                checkLimit(count, name);
-                return null;
-            }
-            return sample(name, literal, argument, expected, count);
-        }).filter(one => one !== null);
-        const counts = target === "WindowsX64" ? [4, 7] : [28, 31, 32, 33, 1024, 1025, 2048];
+        const cases = vectors(sample);
+        if (target === "WindowsX64") cases.push(...fullHomeArea());
+        const counts = target === "WindowsX64" ? [4, 7, 9, 1025] : [28, 31, 32, 33, 1024, 1025, 2048];
         for (const count of counts) {
             cases.push(sample("slots", 42, -1, 42, count));
             cases.push(sample("wide", -1, -2, -2, count), sample("wide", -1, 0, -1, count));
@@ -216,11 +357,11 @@ fn attempt %fn &IrFunction i32 \function:
 fn main %impure fn i32 i32 \literal:
     let at IrSpan 1 2 3
     let code %Vec IrInstruction unwrap_ok v::with_capacity 4
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Const literal) at)
-    let pair IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) at)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) at)
+    let code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
+    let code unwrap_ok v::push code IrInstruction IrOp::Const literal at
+    let pair IrBinary IrBinaryOp::Add IrValueId 0 IrValueId 1
+    let code unwrap_ok v::push code IrInstruction IrOp::Binary pair at
+    let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 2 at
     let function unwrap_ok ir::verify code
     let first attempt &function
     let second attempt &function

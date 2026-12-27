@@ -30,17 +30,16 @@ const imports = String.raw`#entry main
 `;
 
 const names = ["a", "_f12", "identity", "long_name", "nepl_transform", "fn_" + "x".repeat(260),
-               "", "0x", "x.x", "x-y", "xあ", "空", "x y"];
+               "", "0x", "x.x", "x-y", "xあ", "空", "x y", "sum8", "sum9"];
 const harness = imports + String.raw`#extern "test" "image" fn image %impure fn i32 unit
 #extern "test" "machine" fn machine %impure fn i32 unit
 #extern "test" "invalid" fn invalid %impure fn i32 i32
-#extern "test" "limit" fn limit %impure fn i32 impure fn i32 impure fn i32 i32
+#extern "test" "limit" fn limit %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
-fn symbol %fn i32 str \index:
+fn symbol %fn i32 Option str \index:
     match index:
-${names.map((s, i) => `        ${i}: "${s}"`).join("\n")}
-        _:
-            #intrinsic "unreachable" <> ()
+${names.map((s, i) => `        ${i}: Option::Some "${s}"`).join("\n")}
+        _: Option::None
 
 fn report %impure fn ObjectError i32 \reason:
     match reason:
@@ -48,11 +47,13 @@ fn report %impure fn ObjectError i32 \reason:
         ObjectError::InvalidName i: invalid i
         ObjectError::Code error:
             match error:
-                X86Error::StackLimit info: limit info.required info.capacity info.span.file_id
-                _:
-                    #intrinsic "unreachable" <> ()
-        _:
-            #intrinsic "unreachable" <> ()
+                X86Error::StackLimit info:
+                    limit info.required info.capacity info.span.file_id info.span.start info.span.end
+                _: -1
+        ObjectError::TooLarge: -2
+        ObjectError::Buffer _: -3
+        ObjectError::LengthMismatch: -4
+        _: -5
 
 fn inspect %impure fn &IrFunction impure fn i32 impure fn str i32 \function\mode\name:
     let target if eq mode 0 ObjectTarget::AMD64Elf ObjectTarget::AMD64Coff
@@ -62,14 +63,14 @@ fn inspect %impure fn &IrFunction impure fn i32 impure fn str i32 \function\mode
             let abi if eq mode 0 X86Target::AMD64SysV X86Target::WindowsX64
             let code unwrap_ok x::emit function abi
             let mut i 0
-            while lt i (io_bytebuf_len &bytes):
+            while lt i io_bytebuf_len &bytes:
                 do:
-                    image (unwrap io_bytebuf_byte_at &bytes i)
+                    image unwrap io_bytebuf_byte_at &bytes i
                     set i add i 1
             set i 0
-            while lt i (io_bytebuf_len &code):
+            while lt i io_bytebuf_len &code:
                 do:
-                    machine (unwrap io_bytebuf_byte_at &code i)
+                    machine unwrap io_bytebuf_byte_at &code i
                     set i add i 1
             io_bytebuf_free code
             io_bytebuf_free bytes
@@ -79,9 +80,10 @@ fn main %impure fn i32 impure fn i32 impure fn i32 i32 \mode\index\program:
     let source match program:
         0: "x"
         1: "x 3 * 1 +"
-        _: "x x x x x x x x x + + + + + + + +"
+        2: "x 1 2 3 4 5 6 7 + + + + + + +"
+        _: "x 1 2 3 4 5 6 7 8 + + + + + + + +"
     let function unwrap_ok rpn::compile 37 source
-    let result inspect &function mode (symbol index)
+    let result inspect &function mode unwrap symbol index
     ir::free function
     result
 `;
@@ -193,14 +195,20 @@ for (const format of ["elf", "coff"] as const) {
     });
 }
 
-test("COFF のホーム領域に収まらない関数では生成時の診断を保持する", () => {
-    const denied = generate("coff", "identity", 2);
+test("COFF では 8 個の値を同時に保持でき、9 個目を要求した加算の位置を診断に保持する", () => {
+    const accepted = generate("coff", "sum8", 2);
+    assert.equal(accepted.status, 0);
+    assert.deepEqual(accepted.errors, []);
+    checkCoff(accepted.bytes, accepted.code, "sum8");
+    const denied = generate("coff", "sum9", 3);
     assert.equal(denied.status, 3);
-    assert.deepEqual(denied.errors, [[16, 8, 37]]);
+    assert.deepEqual(denied.errors, [[9, 8, 37, 18, 19]]);
     assert.equal(denied.bytes.length, 0);
-    const elf = generate("elf", "identity", 2);
+    assert.equal(denied.code.length, 0);
+    const elf = generate("elf", "sum9", 3);
     assert.equal(elf.status, 0);
-    checkElf(elf.bytes, elf.code, "identity");
+    assert.deepEqual(elf.errors, []);
+    checkElf(elf.bytes, elf.code, "sum9");
 });
 
 const twice = imports + String.raw`
@@ -230,7 +238,8 @@ fn main %impure fn i32 i32 \mode:
     let first attempt &function target
     let second attempt &function target
     ir::free function
-    if eq second (if eq mode 0 564 104) first -8
+    let expected if eq mode 0 564 104
+    if eq second expected first -8
 `;
 
 test("機械語とオブジェクトの確保失敗を区別し、再試行後に両方の領域を解放する", () => {
@@ -266,7 +275,7 @@ test("機械語をまとめて追加する時点で失敗した場合も、両�
     assert.equal(original.split(signature).length, 2);
     const injected = original.replace(signature, `#extern "test" "inject" fn inject %fn i32 i32
 ${signature}
-    match inject (len &builder):
+    match inject len &builder:
         1: Result::Err ByteBuilderByteBufError builder bytes StdErrorKind::InvalidOperation
         2:
             io_bytebuf_free bytes

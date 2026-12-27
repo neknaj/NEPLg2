@@ -1,0 +1,187 @@
+#indent 4
+
+//: # 異なるフロントエンドが検証した関数を合成する
+//:
+//: 各言語で意味を確定した式を、評価する順に `input`、`literal`、`apply` で接続する。
+//: 呼び出しのたびに直前の実引数を消費し、結果を一つ残す。同じ値は何度参照しても一度だけ計算する。
+//: 引数を先に評価する純粋な単一関数が対象である。短絡評価を通常の引数渡しに変換してはならない。
+//:
+//: 論理的な型番号の対応は合成中に検査する。完成した IrFunction は型番号を保持しない。
+//: 再利用時の型番号、値域と実装の対応は、関数を登録するフロントエンドが保証する。
+//:
+//: 構築中に失敗したら最初の診断を保存し、以降の追加を停止する。
+//: 構築を終えるときは finish、中止するときは cancel を一度だけ呼び出す。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/compose" as join
+//:| #import "compiler/ir/compose" as { IrContract }
+//:| #import "compiler/ir/model" as { IrSpan }
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/ir/interpreter" as run
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let span IrSpan 0 0 1
+//:     let signature IrContract 1 0 0 0 0 0
+//:     let first join::start signature span
+//:     let identity unwrap_ok join::finish join::input first 0 span
+//:     let body join::input join::start signature span 0 span
+//:     let code join::apply body &identity signature span
+//:     ir::free identity
+//:     let f unwrap_ok join::finish code
+//:     let result run::evaluate &f 42
+//:     ir::free f
+//:     unwrap_ok result
+//: ```
+
+pub #import "./compose/types" as *
+#import "./compose/check" as check
+#import "./compose/check" as { Slot }
+#import "./compose/inline" as body
+#import "./compose/inline" as { Buffers }
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "compiler/ir/model" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 呼び出し元の型と位置は合成中に変化しない。失敗時には領域を保持しない。
+pub struct Composition:
+    signature %IrContract
+    span %IrSpan
+    buffers %Result Buffers ComposeError
+
+//: 二つの配列を空の状態で作る。二番目の確保に失敗しても最初の領域を回収する。
+fn allocate %impure fn IrSpan Result Buffers ComposeError \span:
+    match %Result Vec IrInstruction StdErrorKind v::new:
+        Result::Err kind: Result::Err ComposeError ComposeErrorKind::Storage kind span
+        Result::Ok code:
+            match %Result Vec Slot StdErrorKind v::new:
+                Result::Err kind:
+                    v::free code
+                    Result::Err ComposeError ComposeErrorKind::Storage kind span
+                Result::Ok stack: Result::Ok Buffers code stack
+
+//: 宣言した引数の個数、型番号と位置を確認する。構築開始に必要な時間と初期領域は一定である。
+pub fn start %impure fn IrContract impure fn IrSpan Composition \signature\span:
+    match check::contract signature span:
+        Option::Some kind: Composition signature span Result::Err ComposeError kind span
+        Option::None: Composition signature span allocate span
+
+//: 失敗が確定していれば、後続の関数を構築せずに finish から最初の診断を取得できる。
+pub fn failed %fn &Composition bool \state:
+    let result %&Result Buffers ComposeError field::get_ref state "buffers"
+    match result:
+        Result::Err _: true
+        Result::Ok _: false
+
+//: 途中の命令と実引数を全て破棄する。所有する元の関数は呼び出し元で解放する。
+pub fn cancel %impure fn Composition unit \state:
+    match field::get state "buffers":
+        Result::Err _: unit
+        Result::Ok buffers: body::free buffers
+
+//: 外側の入力または定数に一つの値を割り当てる。入力の添字を先に検査する。
+fn leaf %impure fn Composition impure fn IrOp impure fn i32 impure fn IrSpan Composition \state\op\domain\span:
+    let signature state.signature
+    let outer state.span
+    let next match field::get state "buffers":
+        Result::Err error: Result::Err error
+        Result::Ok buffers:
+            let failure if check::invalid span:
+                then: some ComposeErrorKind::InvalidSpan
+                else:
+                    match op:
+                        IrOp::Input index:
+                            if or lt index 0 ge index signature.arity:
+                                then: some ComposeErrorKind::InvalidInput index
+                                else: none
+                        _:
+                            if lt domain 0:
+                                then: some ComposeErrorKind::InvalidDomain domain
+                                else: none
+            match failure:
+                Option::Some kind:
+                    body::free buffers
+                    Result::Err ComposeError kind span
+                Option::None: body::emit buffers IrInstruction op span domain
+    Composition signature outer next
+
+//: 外側の関数の入力を参照する。index は 0 から始まり、同じ引数を複数回指定できる。
+pub fn input %impure fn Composition impure fn i32 impure fn IrSpan Composition \state\index\span:
+    let domain check::parameter state.signature index
+    leaf state IrOp::Input index domain span
+
+//: 言語側で型と値域を検査した定数を一つ追加する。暗黙の型変換は行わない。
+pub fn literal %impure fn Composition impure fn i32 impure fn i32 impure fn IrSpan Composition \state\domain\value\span:
+    leaf state IrOp::Const value domain span
+
+//: 検証済みの関数を借用する。末尾の arity 個を左から順に引数へ対応付ける。
+//: 各実引数の型を照合してから本体を一度だけ展開し、未使用の実引数の計算も残す。
+//: 追加の時間と領域は呼び出し先の命令数に比例する。
+pub fn apply %impure fn Composition impure fn &IrFunction impure fn IrContract impure fn IrSpan Composition \state\function\signature\span:
+    let outer state.signature
+    let origin state.span
+    let next match field::get state "buffers":
+        Result::Err error: Result::Err error
+        Result::Ok buffers:
+            let stack %&Vec Slot field::get_ref &buffers "stack"
+            match check::arguments stack ir::arity function signature span:
+                Option::Some kind:
+                    body::free buffers
+                    Result::Err ComposeError kind span
+                Option::None: body::append buffers function signature span
+    Composition outer origin next
+
+//: 最後の値だけが残っていることを確認する。型の不一致には生成元も含める。
+fn output %fn &Vec Slot fn i32 Result IrValueId ComposeErrorKind \stack\expected:
+    let count v::len stack
+    if ne count 1:
+        then: Result::Err ComposeErrorKind::ResultCount count
+        else:
+            let slot unwrap v::get stack 0
+            if ne expected slot.domain:
+                then:
+                    let detail ComposeMismatch 0 expected slot.domain slot.span
+                    Result::Err ComposeErrorKind::ResultType detail
+                else: Result::Ok slot.value
+
+//: 合成後の唯一の返却命令を置き、命令列をそのまま検証器へ渡す。
+//: 検証器は失敗時に受け取った命令列を解放する。
+fn verify %impure fn Vec IrInstruction impure fn i32 impure fn IrValueId impure fn IrSpan Result IrFunction ComposeError \code\arity\id\span:
+    match v::push code IrInstruction IrOp::Return id span:
+        Result::Err failure:
+            let cause v::error_kind &failure
+            v::free v::into_owner failure
+            Result::Err ComposeError ComposeErrorKind::Storage cause span
+        Result::Ok complete:
+            match ir::verify IrSignature arity complete:
+                Result::Err error: Result::Err ComposeError ComposeErrorKind::Verification error error.span
+                Result::Ok function: Result::Ok function
+
+//: 結果の型と合成後の命令列を検査する。成功時の関数は元の関数から独立する。
+//: 失敗時には最初の診断だけを返す。どちらの場合も構築状態を消費する。
+pub fn finish %impure fn Composition Result IrFunction ComposeError \state:
+    let signature state.signature
+    let span state.span
+    match field::get state "buffers":
+        Result::Err error: Result::Err error
+        Result::Ok buffers:
+            let stack %Vec Slot field::get buffers "stack"
+            let code %Vec IrInstruction field::get buffers "code"
+            let result output &stack signature.result
+            v::free stack
+            match result:
+                Result::Err kind:
+                    v::free code
+                    Result::Err ComposeError kind span
+                Result::Ok id: verify code signature.arity id span

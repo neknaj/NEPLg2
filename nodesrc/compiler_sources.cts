@@ -27,6 +27,17 @@ function rpnSources(): Record<string, string> {
     return { ["/" + file]: fs.readFileSync(path.resolve(__dirname, "..", file), "utf8") };
 }
 
-const sources = { compilerSources, rpnSources };
+// 言語ごとの演算と字句規則は、前置式の共通処理や IR から独立に読み込む。
+function mixedSources(): Record<string, string> {
+    const root = "examples/compiler/mixed";
+    const files: Record<string, string> = {};
+    for (const name of ["frontend.nepl", "frontend/operations.nepl"]) {
+        const file = root + "/" + name;
+        files["/" + file] = fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");
+    }
+    return files;
+}
+
+const sources = { compilerSources, rpnSources, mixedSources };
 module.exports = sources;
 export type CompilerSources = typeof sources;

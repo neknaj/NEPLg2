@@ -1,16 +1,20 @@
 # NEPLg2.1 製のコンパイラ基盤
 
-複数の入力言語で型検査後の処理を共有する。現在の検査対象は、0〜4 個の `i32` を受け取り `i32` を返す純粋関数である。NEPL の前置式 `add mul x 3 1` と逆ポーランド記法の `x 3 * 1 +` はどちらも `3x + 1` を表す。入力 8 に対する期待値は 25 である。
+**コンパイラ自身を、OS の有無にかかわらず実行できるようにする。** 構文の処理、共通 IR の検証、最適化とコード生成を NEPLg2.1 で記述し、ファイル、端末、実行メモリの管理は利用環境に委ねる。PC とブラウザに加えて、RP2350 単体でソースを読み、機械語を生成して実行することも目標とする。
 
-[作業進捗](implementation_progress.md)の I01〜I08 は共通処理、J01〜J06 は[差分検査と実行準備](live_execution.md)、K01〜K06 は出力先別の AOT と JIT、L01〜L12 は[高階関数を含む NEPL の言語機能](compiler_language_coverage.md)、E08 は言語間の照合を扱う。設計は[実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[ソフトウェアの設計指針](https://zenn.dev/bem130/articles/1b352797de94e7)に従う。
+複数の入力言語で型検査後の処理を共有する。[一つの式に複数の言語が含まれる例](language_composition.md)では、親が引数ごとの文脈を指定する。共通 IR への変換後は同じ検証器とコード生成器を使う。単一関数の合成で現在扱うのは、0〜4 個の `i32` を受け取り `i32` を返す純粋関数である。NEPL の前置式 `add mul x 3 1` と逆ポーランド記法の `x 3 * 1 +` はどちらも `3x + 1` を表す。入力 8 に対する期待値は 25 である。
+
+[作業進捗](implementation_progress.md)の I01〜I12 は共通処理、J01〜J06 は[差分検査と実行準備](live_execution.md)、K01〜K06 は出力先別の AOT と JIT、L01〜L12 は[高階関数を含む NEPL の言語機能](compiler_language_coverage.md)、E08 は言語間の照合を扱う。設計は[実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[ソフトウェアの設計指針](https://zenn.dev/bem130/articles/1b352797de94e7)に従う。
 
 ## ディレクトリ構成
 
-`stdlib/compiler/` には入力言語に共通の `ir/` と `backend/` を置く。各言語の構文解析と型検査はその言語のコンパイラが担当し、共通 IR を構築する。共通 IR は入力言語と出力先のどちらにも依存しない。
+`stdlib/compiler/` には入力言語に共通の `syntax/`、`ir/`、`backend/` を置く。各言語の構文解析と型検査はその言語のコンパイラが担当し、共通 IR を構築する。共通 IR は入力言語と出力先のどちらにも依存しない。
 
 | ディレクトリ・モジュール | 実装 |
 |---|---|
+| `syntax/` | [引数ごとの文脈と前置式の境界](../../stdlib/compiler/syntax/prefix.nepl) |
 | `ir/` | [命令とソース位置](../../stdlib/compiler/ir/model.nepl)、[検証済み関数](../../stdlib/compiler/ir/verify.nepl)、[参照実行器](../../stdlib/compiler/ir/interpreter.nepl) |
+| `ir/compose/` | [検証済みの関数の合成](../../stdlib/compiler/ir/compose.nepl)と[引数の照合](../../stdlib/compiler/ir/compose/check.nepl) |
 | `ir/binary/` | [NIR の符号化と復号](../../stdlib/compiler/ir/binary.nepl) |
 | `backend/common/` | [スタックの配置](../../stdlib/compiler/backend/common/frame.nepl)と[出力バッファ](../../stdlib/compiler/backend/common/output.nepl) |
 | `backend/wasm/` | [WebAssembly のモジュール](../../stdlib/compiler/backend/wasm.nepl) |
@@ -24,6 +28,12 @@
 各出力先の公開モジュールは、例えば `#import "compiler/backend/arm/thumb" as thumb` と指定する。対象固有の型と診断は `types.nepl`、命令生成は `generate.nepl` に置く。[オブジェクト生成器](../../stdlib/compiler/backend/object.nepl)は対象と形式を選択して両者を接続する。
 
 [NEPL の変換処理](../../stdlib/neplg2/core/lower/ir.nepl)は NEPL の構文と型の規則を参照するため、`stdlib/neplg2/core/lower/` に置く。ファイル監視とプロセス間通信は `nodesrc/live/` が担当する。[モジュールの依存検査](../../nodesrc/test_compiler_layers.cts)で、共通 IR と生成器にホストや入力言語への依存が混入した場合に報告する。
+
+## 言語ごとに選択する機能
+
+各言語は、必要な検査を[共通基盤の設計方針](https://github.com/neknaj/NEPLg2/wiki/compiler_ir_design_neplg2_1)に従って選択する。値の表現、参照の有効性、制御フローと呼び出し規約は言語をまたぐ境界でも一致させる。線型型、アフィン型、借用、effect、FBIP による領域の再利用は個別に扱う。これらの機能の利用を全ての入力言語に要求しない。
+
+例えば、整数の演算だけを扱う言語は所有権の情報を用意せずに共通 IR を利用できる。値の一意性を確認できた場合には、言語が要求する観測可能な振る舞いと失敗時の回収方法を保った上で、入力の領域を再利用できる。一意性の情報が欠けている場合は、その情報に依存する最適化を行わない。消費回数や追加確保の禁止を保証すると宣言した関数については、その保証の検証も必要になる。これらの保証を言語間で照合する機能は設計段階である。
 
 ## 処理段階と所有権
 
@@ -68,7 +78,7 @@ NIR は、検証済みの共通 IR を保存するために定義した[バイ�
 
 [NEPL](../../stdlib/neplg2/core/lower/ir.nepl)は `#target core` で、0〜4 個の `i32` を受け取り `i32` を返す関数を対象とする。前置式とパイプの算術演算について呼び出し先を検査する。[逆ポーランド記法](../../examples/compiler/rpn/frontend.nepl)は `x0` から `x3` の引数、十進整数、算術、比較と `select` を扱う。`x` は `x0` を表す。NEPL 側で対象とする演算は `add`、`sub`、`mul`、`div_s`、`rem_s` である。
 
-[複数引数の検査](../../nodesrc/test_multilang_arguments.cts)では、引数の順序、未使用の仮引数、境界値と実行時エラーを照合する。例えば 4 引数の式 `add sub d b sub c a` と `x3 x1 - x2 x0 - +` は、入力 `(1, 2, 3, 42)` に対して 42 を返す。`IrSignature 4` で引数の個数を指定し、参照実行には `&Vec i32` を渡す。開発用 JIT では引き続き `i32` 1 個を状態として受け渡す。
+[複数引数の検査](../../nodesrc/test_multilang_arguments.cts)では、引数の順序、未使用の仮引数、境界値と実行時エラーを照合する。例えば 4 引数の式 `add sub d b sub c a` と `x3 x1 - x2 x0 - +` は、引数に順に 1、2、3、42 を渡すと 42 を返す。`IrSignature 4` で引数の個数を指定し、参照実行には `&Vec i32` を渡す。開発用 JIT では引き続き `i32` 1 個を状態として受け渡す。
 
 [言語間の検査](../../nodesrc/test_selfhost_wasm_pipeline.cts)は入力を標準入力から読み込み、標準出力から生成物を取得する。前置式、パイプと逆ポーランド記法で同じ計算を記述した例では、Wasm の全バイトと 0〜255 の入力に対する結果を照合する。整数の両端、除算の範囲外、ゼロ除算を別の例で検査する。
 
@@ -83,7 +93,7 @@ NIR は、検証済みの共通 IR を保存するために定義した[バイ�
 | [Arm AArch64](../../stdlib/compiler/backend/arm/aarch64.nepl) | AAPCS64 のリトルエンディアン | [保存レジスタとスタック](../../nodesrc/test_multilang_aarch64.cts) |
 | [RISC-V](../../stdlib/compiler/backend/riscv.nepl) | RV32I、RV32IM、RV64I、RV64IM | [2 種類のレジスタ幅と M 拡張](../../nodesrc/test_multilang_riscv.cts) |
 
-ネイティブの生成器は[一時領域の計算](../../stdlib/compiler/backend/common/frame.nepl)を共有する。定義と最後の参照の距離から、過去の値を保持するために必要な領域を決める。コード生成、オブジェクトファイルの出力、リンク後の実行と JIT の検査は個別に行う。エミュレータの検査では配置を 2 か所に変え、正常値、ゼロ除算、商の範囲外と呼び出し規約を照合する。
+ネイティブの生成器は[一時領域の計算](../../stdlib/compiler/backend/common/frame.nepl)を共有する。定義と最後の参照の距離から、過去の値を保持するために必要な領域の上限を求める。Windows x64 の直線的な関数で距離が 8 を超えるときは、[命令ごとの生存区間](../../stdlib/compiler/backend/x86/home.nepl)を調べる。スタック使用量の検査には固定数のスロットを使い、機械語生成時にだけ割り当て表を確保する。コード生成、オブジェクトファイルの出力、リンク後の実行と JIT の検査は個別に行う。エミュレータの検査では配置を 2 か所に変え、正常値、ゼロ除算、商の範囲外と呼び出し規約を照合する。
 
 ### オブジェクトファイル
 

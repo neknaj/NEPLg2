@@ -1,0 +1,167 @@
+#indent 4
+
+//: # Windows x64 のホーム領域への配置
+//:
+//: 呼び出し元が確保する 32 バイトを 8 個の i32 として使用する。
+//: 参照距離による配置で上限を超えた直線的な関数を対象に、命令列を逆向きに走査する。
+//: 命令の直後に必要な値の集合からその命令の結果を除き、命令が読む値を追加すると、
+//: 直前に必要な値の集合になる。演算は全てのオペランドを読んでから結果を書き込む。
+//: よって最後の参照と同じ命令で、読み終えたスロットに結果を格納できる。
+
+#import "./types" as *
+#import "compiler/ir/model" as *
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "compiler/backend/common/output" as out
+#import "compiler/backend/common/output" as { Output }
+#import "alloc/io/bytebuf" as *
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/traits/copy" as *
+#import "core/result" as *
+#import "core/option" as *
+
+//: 各スロットを占有する定義の命令番号。空きは -1 とする。
+struct Live:
+    a %i32
+    b %i32
+    c %i32
+    d %i32
+    e %i32
+    f %i32
+    g %i32
+    h %i32
+
+impl Clone for Live:
+    fn clone %fn &Live Live \self: *self
+
+impl Copy for Live:
+    fn copy_mark %fn Live Live \self: self
+
+//: 定義の位置または最初の空きを返す。8 個だけを調べ、見つからなければ -1 を返す。
+fn find %fn Live fn i32 i32 \live\id:
+    let mut position -1
+    if eq live.h id:
+        then: set position 7
+        else: unit
+    if eq live.g id:
+        then: set position 6
+        else: unit
+    if eq live.f id:
+        then: set position 5
+        else: unit
+    if eq live.e id:
+        then: set position 4
+        else: unit
+    if eq live.d id:
+        then: set position 3
+        else: unit
+    if eq live.c id:
+        then: set position 2
+        else: unit
+    if eq live.b id:
+        then: set position 1
+        else: unit
+    if eq live.a id:
+        then: set position 0
+        else: unit
+    position
+
+//: 一つのスロットの占有状態を更新する。
+fn bind %fn Live fn i32 fn i32 Live \v\index\id:
+    match index:
+        0: Live id v.b v.c v.d v.e v.f v.g v.h
+        1: Live v.a id v.c v.d v.e v.f v.g v.h
+        2: Live v.a v.b id v.d v.e v.f v.g v.h
+        3: Live v.a v.b v.c id v.e v.f v.g v.h
+        4: Live v.a v.b v.c v.d id v.f v.g v.h
+        5: Live v.a v.b v.c v.d v.e id v.g v.h
+        6: Live v.a v.b v.c v.d v.e v.f id v.h
+        _: Live v.a v.b v.c v.d v.e v.f v.g id
+
+//: 同じ値を複数回参照しても割り当ては一つである。空きがなければその位置を返す。
+fn require %fn Result Live X86Error fn IrValueId fn IrSpan Result Live X86Error \current\id\span:
+    match current:
+        Result::Err reason: Result::Err reason
+        Result::Ok live:
+            if ge find live id.index 0:
+                then: Result::Ok live
+                else:
+                    let available find live -1
+                    if lt available 0:
+                        then: Result::Err X86Error::StackLimit X86StackLimit 9 8 span
+                        else: Result::Ok bind live available id.index
+
+//: 未使用の式も実行時の停止を保存する。整数の除算と剰余では両辺が必要になる。
+pub fn required %fn IrBinaryOp bool \kind:
+    match kind:
+        IrBinaryOp::DivS: true
+        IrBinaryOp::RemS: true
+        _: false
+
+//: 命令が読む値だけを登録する。未使用の式は停止し得る演算だけが入力を必要とする。
+fn uses %fn Live fn IrInstruction fn bool Result Live X86Error \live\item\used:
+    let initial %Result Live X86Error Result::Ok live
+    let span item.span
+    match item.op:
+        IrOp::Input _: initial
+        IrOp::Const _: initial
+        IrOp::Binary pair:
+            if or used required pair.kind:
+                then: initial |> require pair.left span |> require pair.right span
+                else: initial
+        IrOp::Select choice:
+            if used:
+                then: initial |> require choice.condition span |> require choice.when_true span |> require choice.when_false span
+                else: initial
+        IrOp::Return id: require initial id span
+        _: Result::Err X86Error::Unsupported item
+
+//: スタック使用量の検査時は定数領域で計数し、コード生成時は 1 命令につき
+//: 1 バイトを末尾の命令から順に追加する。未使用の結果は 255 とする。
+//: 各命令の入力数とスロット数は有界であり、時間は命令数に比例する。
+pub fn assign %fn &IrFunction fn Output Result Output X86Error \function\initial:
+    let mut live Live -1 -1 -1 -1 -1 -1 -1 -1
+    let mut current initial
+    let mut i ir::len function
+    let mut error %Option X86Error none
+    while and gt i 0 and is_none error out::active &current:
+        do:
+            set i sub i 1
+            match ir::get function i:
+                Option::None: set error some X86Error::MissingInstruction i
+                Option::Some item:
+                    let slot find live i
+                    let used ge slot 0
+                    let rest if used bind live slot -1 live
+                    match uses rest item used:
+                        Result::Err reason: set error some reason
+                        Result::Ok next:
+                            set live next
+                            set current out::byte current if used slot 255
+    match error:
+        Option::None: Result::Ok current
+        Option::Some reason:
+            let _ out::measured current
+            Result::Err reason
+
+//: 逆順で記録した割り当て表を、元の命令番号で参照する。
+pub fn at %fn &ByteBuf fn i32 i32 \table\index:
+    let pos sub sub io_bytebuf_len table 1 index
+    unwrap io_bytebuf_byte_at table pos
+
+//: 割り当て済みの入力を、生成器が読み出すスロット番号へ写す。
+pub fn source %fn &ByteBuf fn IrValueId IrValueId \table\id:
+    IrValueId at table id.index
+
+//: 結果を格納する命令の参照先をすべて変換する。入力の IR は変更しない。
+pub fn remap %fn &ByteBuf fn IrOp IrOp \table\op:
+    match op:
+        IrOp::Binary pair:
+            IrOp::Binary IrBinary pair.kind source table pair.left source table pair.right
+        IrOp::Select choice:
+            let condition source table choice.condition
+            let yes source table choice.when_true
+            let no source table choice.when_false
+            IrOp::Select IrChoice condition yes no
+        _: op

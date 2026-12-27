@@ -1,0 +1,94 @@
+#indent 4
+
+//: # 合成前の入出力検査
+//:
+//: 各値の生成元を引き継ぐ。入力の個数は関数の宣言から取得するため、
+//: 本体が一度も参照しない引数についても型と個数を検査できる。
+
+#import "./types" as *
+#import "compiler/ir/model" as *
+#import "compiler/ir/verify" as ir
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/traits/copy" as *
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+
+//: 合成後の値の参照先、論理的な型、元の式の位置をまとめる。
+pub struct Slot:
+    value %IrValueId
+    domain %i32
+    span %IrSpan
+
+impl Clone for Slot:
+    fn clone %fn &Slot Slot \self: *self
+
+impl Copy for Slot:
+    fn copy_mark %fn Slot Slot \self: self
+
+//: 命令として残らない呼び出しと型変換についても、半開区間を検査する。
+pub fn invalid %fn IrSpan bool \span:
+    or lt span.file_id 0 or lt span.start 0 lt span.end span.start
+
+//: 引数の型番号を取得する。呼び出し側が添字を宣言の範囲内に限定する。
+pub fn parameter %fn IrContract fn i32 i32 \signature\index:
+    match index:
+        0: signature.first
+        1: signature.second
+        2: signature.third
+        _: signature.fourth
+
+//: 共通 IR の引数上限、全ての型番号、未使用欄の 0 を照合する。
+pub fn contract %fn IrContract fn IrSpan Option ComposeErrorKind \signature\span:
+    if invalid span:
+        then: some ComposeErrorKind::InvalidSpan
+        else:
+            if not ir::valid IrSignature signature.arity:
+                then: some ComposeErrorKind::InvalidArity signature.arity
+                else:
+                    let mut error %Option ComposeErrorKind none
+                    let mut i 0
+                    while and lt i 4 is_none error:
+                        do:
+                            let domain parameter signature i
+                            if lt i signature.arity:
+                                then:
+                                    if lt domain 0:
+                                        then: set error some ComposeErrorKind::InvalidDomain domain
+                                        else: unit
+                                else:
+                                    if ne domain 0:
+                                        then: set error some ComposeErrorKind::UnexpectedParameter i
+                                        else: unit
+                            set i add i 1
+                    if and is_none error lt signature.result 0:
+                        then: some ComposeErrorKind::InvalidDomain signature.result
+                        else: error
+
+//: 末尾の実引数を左から順に調べる。全ての型が一致するまで命令列を更新しない。
+pub fn arguments %fn &Vec Slot fn i32 fn IrContract fn IrSpan Option ComposeErrorKind \stack\arity\signature\span:
+    match contract signature span:
+        Option::Some error: some error
+        Option::None:
+            let depth v::len stack
+            if ne arity signature.arity:
+                then: some ComposeErrorKind::ArityMismatch ComposeCount arity signature.arity
+                else:
+                    if lt depth arity:
+                        then: some ComposeErrorKind::MissingArguments ComposeCount arity depth
+                        else:
+                            let start sub depth arity
+                            let mut error %Option ComposeErrorKind none
+                            let mut i 0
+                            while and lt i arity is_none error:
+                                do:
+                                    let actual unwrap v::get stack add start i
+                                    let expected parameter signature i
+                                    if ne expected actual.domain:
+                                        then:
+                                            let detail ComposeMismatch i expected actual.domain actual.span
+                                            set error some ComposeErrorKind::ArgumentType detail
+                                        else: unit
+                                    set i add i 1
+                            error

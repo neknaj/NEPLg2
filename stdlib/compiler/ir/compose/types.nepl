@@ -1,0 +1,86 @@
+#indent 4
+
+//: # 関数間で受け渡す値の型と合成時の診断
+//:
+//: 型番号は一つの合成に参加するフロントエンド間で合意した非負の識別子である。
+//: 物理的な表現が同じ i32 でも、単位や意味が異なる値には別の番号を割り当てる。
+//: 値の範囲と演算規則の検査は、その番号を割り当てるフロントエンドが担当する。
+
+#import "compiler/ir/model" as { IrSpan, IrError }
+#import "core/traits/copy" as *
+#import "core/result" as { StdErrorKind }
+
+//: 先頭から arity 個の引数型と結果型を宣言する。使用しない引数欄には 0 を指定する。
+//: 現行の単一関数 IR では 0〜4 個の i32 を受け取り、一つの i32 を返す。
+pub struct IrContract:
+    arity %i32
+    first %i32
+    second %i32
+    third %i32
+    fourth %i32
+    result %i32
+
+impl Clone for IrContract:
+    fn clone %fn &IrContract IrContract \self: *self
+
+impl Copy for IrContract:
+    fn copy_mark %fn IrContract IrContract \self: self
+
+//: 宣言または呼び出しで要求された個数と、実際に利用できる個数。
+pub struct ComposeCount:
+    expected %i32
+    actual %i32
+
+impl Clone for ComposeCount:
+    fn clone %fn &ComposeCount ComposeCount \self: *self
+
+impl Copy for ComposeCount:
+    fn copy_mark %fn ComposeCount ComposeCount \self: self
+
+//: 呼び出し位置に加えて、型が一致しなかった値の生成位置を保持する。
+//: index は 0 から始まる引数の番号である。戻り値の検査では 0 とする。
+pub struct ComposeMismatch:
+    index %i32
+    expected %i32
+    actual %i32
+    origin %IrSpan
+
+impl Clone for ComposeMismatch:
+    fn clone %fn &ComposeMismatch ComposeMismatch \self: *self
+
+impl Copy for ComposeMismatch:
+    fn copy_mark %fn ComposeMismatch ComposeMismatch \self: self
+
+//: 宣言の誤り、実引数の不足、型の不一致、命令変換、領域確保の失敗を区別する。
+//: UnexpectedParameter は余分な引数欄の添字を、Unsupported は未対応の命令番号を保持する。
+pub enum ComposeErrorKind:
+    InvalidSpan
+    InvalidArity %i32
+    InvalidDomain %i32
+    UnexpectedParameter %i32
+    InvalidInput %i32
+    ArityMismatch %ComposeCount
+    MissingArguments %ComposeCount
+    ArgumentType %ComposeMismatch
+    ResultType %ComposeMismatch
+    ResultCount %i32
+    Unsupported %i32
+    Storage %StdErrorKind
+    Verification %IrError
+
+impl Clone for ComposeErrorKind:
+    fn clone %fn &ComposeErrorKind ComposeErrorKind \self: *self
+
+impl Copy for ComposeErrorKind:
+    fn copy_mark %fn ComposeErrorKind ComposeErrorKind \self: self
+
+//: 最初の失敗の理由と位置を返す。構築領域を解放した後も参照できる。
+pub struct ComposeError:
+    kind %ComposeErrorKind
+    span %IrSpan
+
+impl Clone for ComposeError:
+    fn clone %fn &ComposeError ComposeError \self: *self
+
+impl Copy for ComposeError:
+    fn copy_mark %fn ComposeError ComposeError \self: self
