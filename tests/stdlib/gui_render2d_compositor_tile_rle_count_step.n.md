@@ -391,8 +391,8 @@ fn main %impure fn void i32 \void:
     let error_actual %i32 run_case 1
     let report:
         test::test_report_new "gui_render2d_compositor_tile_rle_count_step_contract"
-        |> test::test_report_push test::assert_eq_i32 "zero budget then completed" 0 success_actual
-        |> test::test_report_push test::assert_eq_i32 "negative budget payload recovery" 0 error_actual
+        |> test::test_report_push test::assert_eq "zero budget then completed" 0 success_actual
+        |> test::test_report_push test::assert_eq "negative budget payload recovery" 0 error_actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

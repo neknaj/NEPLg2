@@ -30,7 +30,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if eq n 1 1 0
     let report:
         test_report_new "nested_generic_push_direct"
-        |> test_report_push assert_eq_i32 "direct nested generic push length" 1 actual
+        |> test_report_push assert_eq "direct nested generic push length" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -63,7 +63,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if eq n 2 1 0
     let report:
         test_report_new "nested_generic_push_pipe"
-        |> test_report_push assert_eq_i32 "pipe nested generic push length" 1 actual
+        |> test_report_push assert_eq "pipe nested generic push length" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

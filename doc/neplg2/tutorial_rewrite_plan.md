@@ -27,34 +27,40 @@
 
 すべてのコード例は実行可能な `neplg2:test` にする。説明だけの疑似コードは使わない。
 
-標準の test 形:
+検査結果を標準出力に表示する例を示す。
 
-```neplg2
-| #entry main
-| #indent 4
-| #target std
-|
-#import "std/test" as *
-
-fn main <()->i32> ():
-    let checks <Vec<Result<(),str>>>:
-        checks_new
-        |> checks_push check_eq_i32 "label" 1 1
-    let shown <Vec<Result<(),str>>> checks_print_report checks
-    checks_exit_code shown
-```
-
-標準の I/O 形:
-
+neplg2:test[stdio, normalize_newlines]
+exit_code: 0
+stdout: "test_report name=\"addition\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"sum\" expected=\"3\" actual=\"3\" message=\"\"\n"
 ```neplg2
 #entry main
 #indent 4
 #target std
+#import "core/math" as *
+#import "std/test" as *
 
+fn main %impure fn void i32 \void:
+    let report:
+        test_report_new "addition"
+        |> test_report_push assert_eq "sum" 3 add 1 2
+    let shown test_report_print_stdout report
+    test_report_exit_code shown
+```
+
+標準出力を直接検査する例を示す。
+
+neplg2:test[stdio, normalize_newlines]
+exit_code: 0
+stdout: "Hello, NEPL!\n"
+```neplg2
+#entry main
+#indent 4
+#target std
 #import "std/stdio" as *
 
-fn main <()->()> ():
-    println "Hello, NEPL!";
+fn main %impure fn void i32 \void:
+    println "Hello, NEPL!"
+    0
 ```
 
 古い signature 表記、不要な raw memory、内部 layout 依存、panic 前提の `unwrap` は tutorial から除外する。

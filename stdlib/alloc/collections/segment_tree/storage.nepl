@@ -52,7 +52,7 @@
 //:     vec::free data
 //:     let report:
 //:         test_report_new "segment_tree_load_owned_doc"
-//:         |> test_report_push assert_eq_i32 "reads cell" 11 value
+//:         |> test_report_push assert_eq "reads cell" 11 value
 //:         |> test_report_push assert "missing cell is none" missing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -99,7 +99,7 @@ pub fn seg_load_owned %fn &Vec i32 fn i32 Option i32 \data\idx:
 //:     vec::free data
 //:     let report:
 //:         test_report_new "segment_tree_store_owned_doc"
-//:         |> test_report_push assert_eq_i32 "stores cell" 7 value
+//:         |> test_report_push assert_eq "stores cell" 7 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -147,7 +147,7 @@ pub fn seg_store_owned %impure fn &Vec i32 impure fn i32 impure fn i32 unit \dat
 //:     vec::free data
 //:     let report:
 //:         test_report_new "segment_tree_pair_sum_doc"
-//:         |> test_report_push assert_eq_i32 "pair sum" 9 total
+//:         |> test_report_push assert_eq "pair sum" 9 total
 //:         |> test_report_push assert "missing pair is none" missing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

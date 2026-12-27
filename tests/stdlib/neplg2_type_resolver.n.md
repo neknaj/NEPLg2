@@ -45,7 +45,7 @@ fn main %impure fn void i32 \void:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    let checks1 checks_push checks0 check_eq_i32 5 len &list
+                    let checks1 checks_push checks0 check_eq 5 len &list
                     let checks2 checks_push checks1 check_item &list 0 SelfhostTypePrefixItemKind::FunctionMarker
                     let checks3 checks_push checks2 check_item &list 1 SelfhostTypePrefixItemKind::NamedType
                     let checks4 checks_push checks3 check_item &list 2 SelfhostTypePrefixItemKind::FunctionMarker
@@ -165,7 +165,7 @@ fn main %impure fn void i32 \void:
             let tree %&SelfhostResolvedTypeTree selfhost_resolved_type_tree_root_tree &root
             let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id &root
             let checks1 checks_push checks0 check_node_kind tree root_id SelfhostResolvedTypeNodeKind::Function
-            let checks2 checks_push checks1 check_eq_i32 2 unwrap selfhost_resolved_type_tree_function_arg_count tree root_id
+            let checks2 checks_push checks1 check_eq 2 unwrap selfhost_resolved_type_tree_function_arg_count tree root_id
             let checks3 checks_push checks2 check_function_arg_primitive tree root_id 0 SelfhostPrimitiveTypeKind::I32
             let checks4 checks_push checks3 check_function_arg_primitive tree root_id 1 SelfhostPrimitiveTypeKind::I32
             let checks5 checks_push checks4 check_function_result_primitive tree root_id SelfhostPrimitiveTypeKind::I32
@@ -266,9 +266,9 @@ fn main %impure fn void i32 \void:
             let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id &root
             match selfhost_resolved_type_tree_function_result tree root_id:
                 Option::Some inner_id:
-                    let checks1 checks_push checks0 check_eq_i32 0 unwrap selfhost_resolved_type_tree_function_arg_count tree root_id
+                    let checks1 checks_push checks0 check_eq 0 unwrap selfhost_resolved_type_tree_function_arg_count tree root_id
                     let checks2 checks_push checks1 check_node_kind tree inner_id SelfhostResolvedTypeNodeKind::Function
-                    let checks3 checks_push checks2 check_eq_i32 1 unwrap selfhost_resolved_type_tree_function_arg_count tree inner_id
+                    let checks3 checks_push checks2 check_eq 1 unwrap selfhost_resolved_type_tree_function_arg_count tree inner_id
                     let checks4 checks_push checks3 check_function_arg_primitive tree inner_id 0 SelfhostPrimitiveTypeKind::Unit
                     let checks5 checks_push checks4 check_node_primitive tree unwrap selfhost_resolved_type_tree_function_result tree inner_id SelfhostPrimitiveTypeKind::Unit
                     let checks6 checks_push checks5 check_node_kind tree root_id SelfhostResolvedTypeNodeKind::Function
@@ -428,11 +428,11 @@ fn main %impure fn void i32 \void:
                             let fn_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &alloc
                             let arena1 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena alloc
                             let checks1 checks_push checks0 check_type_kind_option &arena1 fn_id SelfhostTypeKind::Function
-                            let checks2 checks_push checks1 check_eq_i32 2 unwrap selfhost_type_arena_function_arg_count &arena1 fn_id
+                            let checks2 checks_push checks1 check_eq 2 unwrap selfhost_type_arena_function_arg_count &arena1 fn_id
                             let checks3 checks_push checks2 check_function_arg_kind &arena1 fn_id 0 SelfhostTypeKind::I32
                             let checks4 checks_push checks3 check_function_arg_kind &arena1 fn_id 1 SelfhostTypeKind::I32
                             let checks5 checks_push checks4 check_function_result_kind &arena1 fn_id SelfhostTypeKind::I32
-                            let checks6 checks_push checks5 check_eq_i32 4 selfhost_type_arena_len &arena1
+                            let checks6 checks_push checks5 check_eq 4 selfhost_type_arena_len &arena1
                             selfhost_type_arena_free arena1
                             selfhost_resolved_type_tree_root_free root
                             let shown checks_print_report checks6
@@ -610,7 +610,7 @@ fn main %impure fn void i32 \void:
                                             let arena1 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena alloc
                                             let checks1 checks_push checks0 check_type_kind_option &arena1 type_id SelfhostTypeKind::Named
                                             let checks2 checks_push checks1 check_named_id &arena1 type_id foo_id
-                                            let checks3 checks_push checks2 check_eq_i32 1 selfhost_type_arena_len &arena1
+                                            let checks3 checks_push checks2 check_eq 1 selfhost_type_arena_len &arena1
                                             selfhost_type_arena_free arena1
                                             selfhost_type_constructor_table_free constructors
                                             selfhost_resolved_type_tree_root_free root
@@ -787,8 +787,8 @@ fn main %impure fn void i32 \void:
                                             let checks6 checks_push checks5 check_named_id_option (selfhost_type_arena_applied_constructor_id &arena1 type_id) box_id
                                             let checks7 checks_push checks6 check_i32_option (selfhost_type_arena_applied_arg_count &arena1 type_id) 1
                                             let checks8 checks_push checks7 check_arena_applied_arg_kind &arena1 type_id 0 SelfhostTypeKind::I32
-                                            let checks9 checks_push checks8 check_eq_i32 2 selfhost_type_arena_len &arena1
-                                            let checks10 checks_push checks9 check_eq_i32 1 selfhost_type_arena_type_arg_len &arena1
+                                            let checks9 checks_push checks8 check_eq 2 selfhost_type_arena_len &arena1
+                                            let checks10 checks_push checks9 check_eq 1 selfhost_type_arena_type_arg_len &arena1
                                             selfhost_type_arena_free arena1
                                             selfhost_type_constructor_table_free constructors
                                             selfhost_resolved_type_tree_root_free root
@@ -1127,7 +1127,7 @@ fn main %impure fn void i32 \void:
             let range %SelfhostSyntaxRange selfhost_parser_header_type_annotation_range &tokens v::len &tokens 0
             match selfhost_type_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    let checks1 checks_push checks0 check_eq_i32 3 len &list
+                    let checks1 checks_push checks0 check_eq 3 len &list
                     let checks2 checks_push checks1 check_item &list 0 SelfhostTypePrefixItemKind::FunctionMarker
                     let checks3 checks_push checks2 check_item &list 1 SelfhostTypePrefixItemKind::VoidMarker
                     let checks4 checks_push checks3 check_item &list 2 SelfhostTypePrefixItemKind::NamedType

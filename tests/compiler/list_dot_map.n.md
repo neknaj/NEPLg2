@@ -22,7 +22,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 result::unwrap_ok mapped
     let report:
         test_report_new "namespace_pathsep_map_with_result"
-        |> test_report_push assert_eq_i32 "result namespace map" 2 actual
+        |> test_report_push assert_eq "result namespace map" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -55,7 +55,7 @@ fn main %impure fn void i32 \void:
     list::free ys;
     let report:
         test_report_new "list_namespace_map_with_list"
-        |> test_report_push assert_eq_i32 "list namespace map first value" 31 actual
+        |> test_report_push assert_eq "list namespace map first value" 31 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -82,7 +82,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 unwrap_ok mapped
     let report:
         test_report_new "result_map_with_star_alias_works"
-        |> test_report_push assert_eq_i32 "result star alias map" 2 actual
+        |> test_report_push assert_eq "result star alias map" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -115,7 +115,7 @@ fn main %impure fn void i32 \void:
     free ys;
     let report:
         test_report_new "vec_map_with_star_alias_works"
-        |> test_report_push assert_eq_i32 "vec star alias map second value" 3 out
+        |> test_report_push assert_eq "vec star alias map second value" 3 out
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

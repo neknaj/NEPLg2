@@ -55,7 +55,7 @@ trait Deserialize:
 //:     let assertion %TestAssertion:
 //:         match parsed:
 //:             Result::Ok v:
-//:                 assert_eq_i32 "deserialize i32" 42 v
+//:                 assert_eq "deserialize i32" 42 v
 //:             Result::Err _e:
 //:                 test_assertion_failed AssertionKind::EqI32 "deserialize i32" "42" "Err" "deserialize i32 failed unexpectedly"
 //:     let report:

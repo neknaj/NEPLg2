@@ -240,7 +240,7 @@ const MODULE_DOC_SECTION_REQUIREMENTS = [
                 label: /最小例|simple/i,
                 requiredPatterns: [
                     requiredPattern("public stage0 smoke API", /\bselfhost_type_resolver_stage0\b/),
-                    requiredPattern("successful status check", /\bcheck_eq_i32\b[\s\S]*\b0\b[\s\S]*\bselfhost_type_resolver_stage0\b/),
+                    requiredPattern("successful status check", /\bcheck_eq\b[\s\S]*\b0\b[\s\S]*\bselfhost_type_resolver_stage0\b/),
                 ],
             },
         ],

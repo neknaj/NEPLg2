@@ -17,19 +17,19 @@ ret: 41
 fn main %impure fn void i32 \void:
     let empty %Vec i32 unwrap_ok with_capacity 0
     let data empty |> push 3 |> unwrap_ok |> push 7 |> unwrap_ok
-    assert_eq_i32 2 len &data
-    assert_eq_i32 2 cap &data
-    assert_eq_i32 3 unwrap get &data 0
+    assert_eq 2 len &data
+    assert_eq 2 cap &data
+    assert_eq 3 unwrap get &data 0
     replace &data 1 41
     let last pop data
-    assert_eq_i32 41 unwrap vec_pop_item &last
+    assert_eq 41 unwrap vec_pop_item &last
     let kept vec_pop_vec last
-    assert_eq_i32 3 unwrap get &kept 0
+    assert_eq 3 unwrap get &kept 0
     let removed drop_last kept
-    assert_eq_i32 0 len &removed
+    assert_eq 0 len &removed
     let cleared removed |> push 4 |> unwrap_ok |> clear
-    assert_eq_i32 0 len &cleared
-    assert_eq_i32 2 cap &cleared
+    assert_eq 0 len &cleared
+    assert_eq 2 cap &cleared
     free cleared
     41
 ```
@@ -61,7 +61,7 @@ fn is_first %fn &Item bool \item:
     eq (*field::get_ref item "rank") 3
 
 fn verify %impure fn Vec Item impure fn Option Item i32 \v\last:
-    assert_eq_i32 1 len &v
+    assert_eq 1 len &v
     assert all &v @is_first
     let removed drop_last v
     assert is_empty &removed

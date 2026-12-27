@@ -59,7 +59,7 @@
 //:     vec::free data
 //:     let report:
 //:         test_report_new "segment_tree_sum_range_storage_doc"
-//:         |> test_report_push assert_eq_i32 "range total" 9 total
+//:         |> test_report_push assert_eq "range total" 9 total
 //:         |> test_report_push assert "missing cell is none" missing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

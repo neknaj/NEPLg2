@@ -362,8 +362,8 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
 //:     free v1
 //:     let report:
 //:         test_report_new "vec_push_copy_doc"
-//:         |> test_report_push assert_eq_i32 "copy push len" 1 observed_len
-//:         |> test_report_push assert_eq_i32 "copy push value" 7 observed_value
+//:         |> test_report_push assert_eq "copy push len" 1 observed_len
+//:         |> test_report_push assert_eq "copy push value" 7 observed_value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -405,7 +405,7 @@ pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError
 //:     free v1
 //:     let report:
 //:         test_report_new "vec_push_drop_doc"
-//:         |> test_report_push assert_eq_i32 "drop push len" 1 observed_len
+//:         |> test_report_push assert_eq "drop push len" 1 observed_len
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

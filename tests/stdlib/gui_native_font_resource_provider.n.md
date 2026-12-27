@@ -22,10 +22,10 @@ exit_code: 0
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_native_font_resource_provider_abi"
-        |> test::test_report_push test::assert_eq_i32 "open" -1 font_resource_open 0 0 0
-        |> test::test_report_push test::assert_eq_i32 "byte len" -1 font_resource_byte_len 1
-        |> test::test_report_push test::assert_eq_i32 "read bytes" -1 font_resource_read_bytes 1 0 0
-        |> test::test_report_push test::assert_eq_i32 "close" -1 font_resource_close 1
+        |> test::test_report_push test::assert_eq "open" -1 font_resource_open 0 0 0
+        |> test::test_report_push test::assert_eq "byte len" -1 font_resource_byte_len 1
+        |> test::test_report_push test::assert_eq "read bytes" -1 font_resource_read_bytes 1 0 0
+        |> test::test_report_push test::assert_eq "close" -1 font_resource_close 1
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

@@ -26,7 +26,7 @@ fn main %impure fn void i32 \void:
         Result::Ok ast:
             match selfhost_check_module_ast &ast:
                 Result::Err diag:
-                    let checks1 checks_push checks0 check_str_eq "checker.module.declaration_header_invalid" selfhost_diag_code_name diag.code
+                    let checks1 checks_push checks0 check_eq "checker.module.declaration_header_invalid" selfhost_diag_code_name diag.code
                     selfhost_module_ast_free ast
                     let shown checks_print_report checks1
                     checks_exit_code shown

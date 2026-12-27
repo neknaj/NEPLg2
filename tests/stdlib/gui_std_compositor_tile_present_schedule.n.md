@@ -68,8 +68,8 @@ fn invalid_command_budget_ok %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_schedule"
-        |> test::test_report_push test::assert_eq_i32 "compositor schedule policy accepts positive budgets" 0 policy_ok
-        |> test::test_report_push test::assert_eq_i32 "compositor schedule policy rejects zero command budget" 0 invalid_command_budget_ok
+        |> test::test_report_push test::assert_eq "compositor schedule policy accepts positive budgets" 0 policy_ok
+        |> test::test_report_push test::assert_eq "compositor schedule policy rejects zero command budget" 0 invalid_command_budget_ok
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

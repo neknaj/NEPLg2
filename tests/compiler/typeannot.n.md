@@ -23,7 +23,7 @@ fn main %impure fn void i32 \void:
     // 式の結果をそのまま検査する
     let report:
         test::test_report_new "test_type_annot_basic"
-        |> test::test_report_push test::assert_eq_i32 "basic literal annotation" 123 a
+        |> test::test_report_push test::assert_eq "basic literal annotation" 123 a
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -53,7 +53,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add a b
     let report:
         test::test_report_new "test_type_annot_nested_expr"
-        |> test::test_report_push test::assert_eq_i32 "nested expression annotation" 60 actual
+        |> test::test_report_push test::assert_eq "nested expression annotation" 60 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -86,7 +86,7 @@ fn main %impure fn void i32 \void:
         else 0
     let report:
         test::test_report_new "test_type_annot_on_let"
-        |> test::test_report_push test::assert_eq_i32 "let expression annotation" 0 actual
+        |> test::test_report_push test::assert_eq "let expression annotation" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -115,7 +115,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test::test_report_new "test_type_annot_block"
-        |> test::test_report_push test::assert_eq_i32 "block expression annotation" 3 v
+        |> test::test_report_push test::assert_eq "block expression annotation" 3 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -140,7 +140,7 @@ fn main %impure fn void i32 \void:
     let v %i32 %i32 100
     let report:
         test::test_report_new "test_type_annot_nested_annot"
-        |> test::test_report_push test::assert_eq_i32 "nested redundant annotation" 100 v
+        |> test::test_report_push test::assert_eq "nested redundant annotation" 100 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -168,7 +168,7 @@ fn main %impure fn void i32 \void:
     let v %i32 id 123
     let report:
         test::test_report_new "test_type_annot_function_call"
-        |> test::test_report_push test::assert_eq_i32 "function call result annotation" 123 v
+        |> test::test_report_push test::assert_eq "function call result annotation" 123 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -194,7 +194,7 @@ fn main %impure fn void i32 \void:
     let v %i32 add left %i32 4
     let report:
         test::test_report_new "test_type_annot_complex_expr"
-        |> test::test_report_push test::assert_eq_i32 "complex expression annotation" 10 v
+        |> test::test_report_push test::assert_eq "complex expression annotation" 10 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -221,7 +221,7 @@ fn main %impure fn void i32 \void:
         else %i32 20
     let report:
         test::test_report_new "test_type_annot_if_expr"
-        |> test::test_report_push test::assert_eq_i32 "if expression annotation" 10 v
+        |> test::test_report_push test::assert_eq "if expression annotation" 10 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -251,7 +251,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test::test_report_new "test_type_annot_while_condition"
-        |> test::test_report_push test::assert_eq_i32 "while condition annotation" 3 sum
+        |> test::test_report_push test::assert_eq "while condition annotation" 3 sum
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -283,7 +283,7 @@ fn main %impure fn void i32 \void:
             0
     let report:
         test::test_report_new "test_type_annot_generic_like"
-        |> test::test_report_push test::assert_eq_i32 "generic type annotation" 42 actual
+        |> test::test_report_push test::assert_eq "generic type annotation" 42 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -309,7 +309,7 @@ fn main %impure fn void i32 \void:
     let v %i32 add ab %i32 3
     let report:
         test::test_report_new "test_type_annot_deeply_nested"
-        |> test::test_report_push test::assert_eq_i32 "deeply nested annotation" 6 v
+        |> test::test_report_push test::assert_eq "deeply nested annotation" 6 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -337,7 +337,7 @@ fn main %impure fn void i32 \void:
         %i32 20
     let report:
         test::test_report_new "test_type_annot_mixed_with_blocks"
-        |> test::test_report_push test::assert_eq_i32 "mixed block annotation" 30 v
+        |> test::test_report_push test::assert_eq "mixed block annotation" 30 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -361,7 +361,7 @@ fn main %impure fn void i32 \void:
         base |> %i32 add %i32 4
     let report:
         test::test_report_new "test_type_annot_mixed_block_call_pipe"
-        |> test::test_report_push test::assert_eq_i32 "mixed block call pipe annotation" 7 v
+        |> test::test_report_push test::assert_eq "mixed block call pipe annotation" 7 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -390,7 +390,7 @@ fn main %impure fn void i32 \void:
     let v %i32 %i32 apply %i32 7 f
     let report:
         test::test_report_new "test_type_annot_mixed_function_literal_call"
-        |> test::test_report_push test::assert_eq_i32 "function literal annotation call" 9 v
+        |> test::test_report_push test::assert_eq "function literal annotation call" 9 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -417,7 +417,7 @@ fn main %impure fn void i32 \void:
     let v %i32 src |> %i32 plus3 |> %i32 add 1
     let report:
         test::test_report_new "test_type_annot_mixed_pipe_with_annotated_function_literal"
-        |> test::test_report_push test::assert_eq_i32 "pipe annotated function literal" 8 v
+        |> test::test_report_push test::assert_eq "pipe annotated function literal" 8 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

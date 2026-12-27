@@ -65,7 +65,7 @@
 //:     free storage
 //:     let report:
 //:         test_report_new "btreeset_key_at_doc"
-//:         |> test_report_push assert_eq_i32 "reads stored key" 12 present
+//:         |> test_report_push assert_eq "reads stored key" 12 present
 //:         |> test_report_push assert "empty key slot is none" empty
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -98,7 +98,7 @@
 //:     free storage
 //:     let report:
 //:         test_report_new "btreeset_store_key_doc"
-//:         |> test_report_push assert_eq_i32 "stores key" 14 value
+//:         |> test_report_push assert_eq "stores key" 14 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -130,7 +130,7 @@ pub fn key_slots <.T: Copy> %fn &BTreeSetStorage .T &Vec Option .T \storage:
 //:     free storage
 //:     let report:
 //:         test_report_new "btreeset_key_slot_doc"
-//:         |> test_report_push assert_eq_i32 "reads key slot" 21 value
+//:         |> test_report_push assert_eq "reads key slot" 21 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -162,7 +162,7 @@ pub fn key_at <.T: Copy> %fn &BTreeSetStorage .T fn i32 Option .T \storage\idx:
 //:     free storage
 //:     let report:
 //:         test_report_new "btreeset_store_key_slot_doc"
-//:         |> test_report_push assert_eq_i32 "stores key slot" 31 value
+//:         |> test_report_push assert_eq "stores key slot" 31 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -262,7 +262,7 @@ pub fn allocate <.T: Copy> %impure fn i32 Result BTreeSetStorage .T Diag \cap:
 //:     free dst
 //:     let report:
 //:         test_report_new "btreeset_copy_live_slots_doc"
-//:         |> test_report_push assert_eq_i32 "copied key" 4 key
+//:         |> test_report_push assert_eq "copied key" 4 key
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -339,7 +339,7 @@ pub fn clear_slots <.T: Copy> %impure fn &BTreeSetStorage .T impure fn i32 impur
 //:     free storage
 //:     let report:
 //:         test_report_new "btreeset_shift_right_doc"
-//:         |> test_report_push assert_eq_i32 "shifted key" 5 key
+//:         |> test_report_push assert_eq "shifted key" 5 key
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -380,7 +380,7 @@ pub fn shift_right <.T: Copy> %impure fn &BTreeSetStorage .T impure fn i32 impur
 //:     free storage
 //:     let report:
 //:         test_report_new "btreeset_shift_left_after_remove_doc"
-//:         |> test_report_push assert_eq_i32 "left shifted key" 9 key
+//:         |> test_report_push assert_eq "left shifted key" 9 key
 //:         |> test_report_push assert "last slot cleared" last_empty
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -444,8 +444,8 @@ pub fn shift_left_after_remove <.T: Copy> %impure fn &BTreeSetStorage .T impure 
 //:             false
 //:     let report:
 //:         test_report_new "btreeset_grow_doc"
-//:         |> test_report_push assert_eq_i32 "grow keeps len" 1 len_after
-//:         |> test_report_push assert_eq_i32 "grow doubles initial cap" 16 cap_after
+//:         |> test_report_push assert_eq "grow keeps len" 1 len_after
+//:         |> test_report_push assert_eq "grow doubles initial cap" 16 cap_after
 //:         |> test_report_push assert "grow keeps key" key_after
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

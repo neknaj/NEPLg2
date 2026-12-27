@@ -31,7 +31,7 @@ fn main %impure fn void i32 \void:
     let g %Guard Guard 0;
     let report:
         test_report_new "drop_simple_let"
-        |> test_report_push assert_eq_i32 "drop simple exit marker" 0 0
+        |> test_report_push assert_eq "drop simple exit marker" 0 0
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -75,8 +75,8 @@ fn main %impure fn void i32 \void:
             0
     let report:
         test_report_new "drop_nested_scopes"
-        |> test_report_push assert_eq_i32 "nested branch result" 1 branch
-        |> test_report_push assert_eq_i32 "nested drop exit marker" 0 0
+        |> test_report_push assert_eq "nested branch result" 1 branch
+        |> test_report_push assert_eq "nested drop exit marker" 0 0
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -122,8 +122,8 @@ fn main %impure fn void i32 \void:
             2
     let report:
         test_report_new "drop_if_branch"
-        |> test_report_push assert_eq_i32 "selected branch result" 1 branch
-        |> test_report_push assert_eq_i32 "branch drop exit marker" 0 0
+        |> test_report_push assert_eq "selected branch result" 1 branch
+        |> test_report_push assert_eq "branch drop exit marker" 0 0
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -163,7 +163,7 @@ fn main %impure fn void i32 \void:
     let b %GuardB GuardB 0;
     let report:
         test_report_new "drop_multiple_bindings_reverse_order"
-        |> test_report_push assert_eq_i32 "multiple drop exit marker" 0 0
+        |> test_report_push assert_eq "multiple drop exit marker" 0 0
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

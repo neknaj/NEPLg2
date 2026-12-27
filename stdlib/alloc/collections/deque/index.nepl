@@ -22,8 +22,8 @@
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "deque_normalize_capacity_doc"
-//:         |> test_report_push assert_eq_i32 "zero capacity becomes one" 1 deque_normalize_capacity 0
-//:         |> test_report_push assert_eq_i32 "positive capacity is kept" 5 deque_normalize_capacity 5
+//:         |> test_report_push assert_eq "zero capacity becomes one" 1 deque_normalize_capacity 0
+//:         |> test_report_push assert_eq "positive capacity is kept" 5 deque_normalize_capacity 5
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -43,8 +43,8 @@ pub fn deque_normalize_capacity %fn i32 i32 \cap:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "deque_prev_index_doc"
-//:         |> test_report_push assert_eq_i32 "middle previous" 1 deque_prev_index 2 4
-//:         |> test_report_push assert_eq_i32 "front wraps to cap minus one" 3 deque_prev_index 0 4
+//:         |> test_report_push assert_eq "middle previous" 1 deque_prev_index 2 4
+//:         |> test_report_push assert_eq "front wraps to cap minus one" 3 deque_prev_index 0 4
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -64,8 +64,8 @@ pub fn deque_prev_index %fn i32 fn i32 i32 \idx\cap:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "deque_next_index_doc"
-//:         |> test_report_push assert_eq_i32 "middle next" 3 deque_next_index 2 4
-//:         |> test_report_push assert_eq_i32 "tail wraps to zero" 0 deque_next_index 3 4
+//:         |> test_report_push assert_eq "middle next" 3 deque_next_index 2 4
+//:         |> test_report_push assert_eq "tail wraps to zero" 0 deque_next_index 3 4
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -85,8 +85,8 @@ pub fn deque_next_index %fn i32 fn i32 i32 \idx\cap:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "deque_tail_index_doc"
-//:         |> test_report_push assert_eq_i32 "tail without wrap" 4 deque_tail_index 1 3 5
-//:         |> test_report_push assert_eq_i32 "tail wraps" 0 deque_tail_index 3 2 5
+//:         |> test_report_push assert_eq "tail without wrap" 4 deque_tail_index 1 3 5
+//:         |> test_report_push assert_eq "tail wraps" 0 deque_tail_index 3 2 5
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -106,8 +106,8 @@ pub fn deque_tail_index %fn i32 fn i32 fn i32 i32 \head\len\cap:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "deque_back_index_doc"
-//:         |> test_report_push assert_eq_i32 "back without wrap" 4 deque_back_index 2 3 5
-//:         |> test_report_push assert_eq_i32 "back wraps" 0 deque_back_index 4 2 5
+//:         |> test_report_push assert_eq "back without wrap" 4 deque_back_index 2 3 5
+//:         |> test_report_push assert_eq "back wraps" 0 deque_back_index 4 2 5
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

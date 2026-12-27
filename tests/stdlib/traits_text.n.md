@@ -39,7 +39,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 clone_add a b @add_i32
     let report:
         test_report_new "traits_clone_generic_bound"
-        |> test_report_push assert_eq_i32 "clone generic add" 14 actual
+        |> test_report_push assert_eq "clone generic add" 14 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -61,9 +61,9 @@ fn main %impure fn void i32 \void:
     let n %u8 cast 9;
     let report:
         test_report_new "traits_stringify_basic_values"
-        |> test_report_push assert_str_eq "stringify i32" "42" stringify 42
-        |> test_report_push assert_str_eq "stringify bool" "true" stringify true
-        |> test_report_push assert_str_eq "stringify u8" "9" stringify n
+        |> test_report_push assert_eq "stringify i32" "42" stringify 42
+        |> test_report_push assert_eq "stringify bool" "true" stringify true
+        |> test_report_push assert_eq "stringify u8" "9" stringify n
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -85,9 +85,9 @@ fn main %impure fn void i32 \void:
     let n %u8 cast 9;
     let report:
         test_report_new "traits_debug_basic_values"
-        |> test_report_push assert_str_eq "debug str quotes" "\"abc\"" debug_string "abc"
-        |> test_report_push assert_str_eq "debug i32" "5" debug_string 5
-        |> test_report_push assert_str_eq "debug u8" "9" debug_string n
+        |> test_report_push assert_eq "debug str quotes" "\"abc\"" debug_string "abc"
+        |> test_report_push assert_eq "debug i32" "5" debug_string 5
+        |> test_report_push assert_eq "debug u8" "9" debug_string n
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

@@ -63,7 +63,7 @@
 //:     let parameter %SelfhostTypeParameter SelfhostTypeParameter "T" parameter_id 0 span
 //:     let error %SelfhostTypeParameterEnvError SelfhostTypeParameterEnvError SelfhostTypeParameterEnvErrorKind::ReservedTypeParameterName span
 //:     let checks0 checks_new
-//:     let checks1 checks_push checks0 check_eq_i32 4 selfhost_type_parameter_id_index parameter.parameter_id
+//:     let checks1 checks_push checks0 check_eq 4 selfhost_type_parameter_id_index parameter.parameter_id
 //:     let checks2 checks_push checks1:
 //:         if selfhost_type_parameter_env_error_kind_eq SelfhostTypeParameterEnvErrorKind::NegativeKindArity SelfhostTypeParameterEnvErrorKind::NegativeKindArity Result::Ok unit Result::Err "negative arity kind mismatch"
 //:     let checks3 checks_push checks2:

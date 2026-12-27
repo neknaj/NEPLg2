@@ -29,7 +29,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "btreeset_insert_and_len"
-        |> test_report_push assert_eq_i32 "len after inserts" 3 s0_len
+        |> test_report_push assert_eq "len after inserts" 3 s0_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -130,7 +130,7 @@ fn main %impure fn void i32 \void:
         test_report_new "btreeset_contains_and_remove"
         |> test_report_push assert "contains inserted value" s0_contains_1
         |> test_report_push assert "removed value absent" s1_missing_1
-        |> test_report_push assert_eq_i32 "len after remove" 1 s2_len
+        |> test_report_push assert_eq "len after remove" 1 s2_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -162,7 +162,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "btreeset_duplicate_insert"
-        |> test_report_push assert_eq_i32 "len after duplicate insert" 1 s0_len
+        |> test_report_push assert_eq "len after duplicate insert" 1 s0_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -195,7 +195,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "btreeset_borrowed_reads_keep_owner"
-        |> test_report_push assert_eq_i32 "borrowed len keeps owner" 2 s_len
+        |> test_report_push assert_eq "borrowed len keeps owner" 2 s_len
         |> test_report_push assert "contains borrowed key" s_contains_1
     let shown test_report_print_stdout report
     test_report_exit_code shown

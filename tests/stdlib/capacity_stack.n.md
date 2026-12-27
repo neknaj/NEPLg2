@@ -24,7 +24,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 depth 64 0
     let report:
         test_report_new "stage1_recursive_depth_64"
-        |> test_report_push assert_eq_i32 "recursive depth" 64 actual
+        |> test_report_push assert_eq "recursive depth" 64 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -51,7 +51,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 depth 512 0
     let report:
         test_report_new "stage2_recursive_depth_512"
-        |> test_report_push assert_eq_i32 "recursive depth" 512 actual
+        |> test_report_push assert_eq "recursive depth" 512 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -82,7 +82,7 @@ fn main %impure fn void i32 \void:
     free v
     let report:
         test_report_new "stage3_vec_growth_4096"
-        |> test_report_push assert_eq_i32 "vec length after growth" 4096 actual
+        |> test_report_push assert_eq "vec length after growth" 4096 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -160,10 +160,10 @@ fn main %impure fn void i32 \void:
     let total %i32 add add a b c
     let report:
         test_report_new "stage4_mem_block_store_load"
-        |> test_report_push assert_eq_i32 "first loaded value" 0 a
-        |> test_report_push assert_eq_i32 "middle loaded value" 512 b
-        |> test_report_push assert_eq_i32 "last loaded value" 1023 c
-        |> test_report_push assert_eq_i32 "loaded value sum" 1535 total
+        |> test_report_push assert_eq "first loaded value" 0 a
+        |> test_report_push assert_eq "middle loaded value" 512 b
+        |> test_report_push assert_eq "last loaded value" 1023 c
+        |> test_report_push assert_eq "loaded value sum" 1535 total
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -192,7 +192,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 len out
     let report:
         test_report_new "stage5_string_builder_len_3000"
-        |> test_report_push assert_eq_i32 "string builder length" 3000 actual
+        |> test_report_push assert_eq "string builder length" 3000 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -243,8 +243,8 @@ fn main %impure fn void i32 \void:
     let total %i32 add n depth 10
     let report:
         test_report_new "stage6_enum_vec_recursive_mix"
-        |> test_report_push assert_eq_i32 "enum vec length" 5 n
-        |> test_report_push assert_eq_i32 "recursive mix total" 15 total
+        |> test_report_push assert_eq "enum vec length" 5 n
+        |> test_report_push assert_eq "recursive mix total" 15 total
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

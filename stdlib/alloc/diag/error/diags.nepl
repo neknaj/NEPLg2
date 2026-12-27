@@ -120,7 +120,7 @@ pub fn diags_len %fn &Diags i32 \ds:
 //:     let n %i32 diags_len ds
 //:     let report:
 //:         test_report_new "diags_len_by_value_doc"
-//:         |> test_report_push assert_eq_i32 "consuming len" 1 n
+//:         |> test_report_push assert_eq "consuming len" 1 n
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

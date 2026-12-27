@@ -99,14 +99,14 @@ fn main %impure fn void i32 \void:
                     match second_result:
                         Result::Ok added1:
                             let table2 %SelfhostTypeConstructorTable selfhost_type_constructor_add_result_into_table added1
-                            let checks1 checks_push checks0 check_eq_i32 2 selfhost_type_constructor_table_len &table2
+                            let checks1 checks_push checks0 check_eq 2 selfhost_type_constructor_table_len &table2
                             let checks2 checks_push checks1 check_constructor_kind &table2 "Foo" SelfhostTypeConstructorKind::Type
                             let checks3 checks_push checks2 check_constructor_kind &table2 "Box" SelfhostTypeConstructorKind::TypeConstructor 1
                             let checks4 checks_push checks3 check_negative_arity
                             let checks5 checks_push checks4 check_reserved_name
                             let checks6 checks_push checks5 check_duplicate_name
                             let box_kind_arity %i32 selfhost_type_constructor_kind_arg_count SelfhostTypeConstructorKind::TypeConstructor 1
-                            let checks7 checks_push checks6 check_eq_i32 1 box_kind_arity
+                            let checks7 checks_push checks6 check_eq 1 box_kind_arity
                             selfhost_type_constructor_table_free table2
                             let shown checks_print_report checks7
                             checks_exit_code shown
@@ -368,7 +368,7 @@ fn check_named_id_option %fn Option SelfhostNamedTypeId fn SelfhostNamedTypeId R
 fn check_i32_option %fn Option i32 fn i32 Result unit str \actual\expected:
     match actual:
         Option::Some value:
-            check_eq_i32 expected value
+            check_eq expected value
         Option::None:
             Result::Err "i32 option missing"
 

@@ -28,7 +28,7 @@ stdout: mlstr:
 fn expect_byte %fn Option i32 fn i32 TestAssertion \got\expected:
     match got:
         Option::Some byte:
-            assert_eq_i32 expected byte
+            assert_eq expected byte
         Option::None:
             assert false
 

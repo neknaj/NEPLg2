@@ -37,8 +37,8 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "counting_bloom_filter_insert_remove_contains"
         |> test_report_push assert "contains inserted item" ok0
-        |> test_report_push assert_eq_i32 "counter len" 64 size0
-        |> test_report_push assert_eq_i32 "counter len after remove" 64 size1
+        |> test_report_push assert_eq "counter len" 64 size0
+        |> test_report_push assert_eq "counter len after remove" 64 size1
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

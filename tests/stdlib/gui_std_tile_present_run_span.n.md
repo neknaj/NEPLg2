@@ -176,11 +176,11 @@ fn run_end_error_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_tile_present_run_span"
-        |> test::test_report_push test::assert_eq_i32 "first span code" 222 first_span_code
-        |> test::test_report_push test::assert_eq_i32 "second span code" 33 second_span_code
-        |> test::test_report_push test::assert_eq_i32 "completed code" 1 completed_code
-        |> test::test_report_push test::assert_eq_i32 "row span height" 1 height_code
-        |> test::test_report_push test::assert_eq_i32 "run end error" 77 run_end_error_code
+        |> test::test_report_push test::assert_eq "first span code" 222 first_span_code
+        |> test::test_report_push test::assert_eq "second span code" 33 second_span_code
+        |> test::test_report_push test::assert_eq "completed code" 1 completed_code
+        |> test::test_report_push test::assert_eq "row span height" 1 height_code
+        |> test::test_report_push test::assert_eq "run end error" 77 run_end_error_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

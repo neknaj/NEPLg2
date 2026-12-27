@@ -119,10 +119,10 @@ fn outcome_roundtrip_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_tile_present_host_execution_report"
-        |> test::test_report_push test::assert_eq_i32 "success report" 1 success_report_code
-        |> test::test_report_push test::assert_eq_i32 "failure report" 2 failure_report_code
-        |> test::test_report_push test::assert_eq_i32 "request action report" 703 request_action_report_code
-        |> test::test_report_push test::assert_eq_i32 "outcome roundtrip" 4 outcome_roundtrip_code
+        |> test::test_report_push test::assert_eq "success report" 1 success_report_code
+        |> test::test_report_push test::assert_eq "failure report" 2 failure_report_code
+        |> test::test_report_push test::assert_eq "request action report" 703 request_action_report_code
+        |> test::test_report_push test::assert_eq "outcome roundtrip" 4 outcome_roundtrip_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

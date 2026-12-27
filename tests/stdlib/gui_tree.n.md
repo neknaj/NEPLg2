@@ -9,7 +9,7 @@
 - focus target は callback ではなく `WidgetId` として返ることを固定します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"view_tree_tracks_focusable_widget_order\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"1\" actual=\"1\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"7\" actual=\"7\" message=\"\"\n"
+stdout: "test_report name=\"view_tree_tracks_focusable_widget_order\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"1\" actual=\"1\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"7\" actual=\"7\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -32,10 +32,10 @@ fn main %impure fn void i32 \void:
     let button_node %WidgetDescriptor widget_button button_config0 button_hint
     let tree0 %ViewTree view_tree_single root
     let tree %ViewTree unwrap_ok view_tree_add_child tree0 button_node
-    let count_check assert_eq_i32 1 view_tree_focusable_count &tree
+    let count_check assert_eq 1 view_tree_focusable_count &tree
     let first_check match view_tree_first_focusable_id &tree:
         Option::Some id:
-            assert_eq_i32 7 widget_id_value id
+            assert_eq 7 widget_id_value id
         Option::None:
             assert false
     let checks0 test_report_push test_report_new "view_tree_tracks_focusable_widget_order" count_check
@@ -97,7 +97,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "view_tree_capacity_overflow_is_result_error"
-        |> test_report_push assert_eq_i32 "return value" 0 actual
+        |> test_report_push assert_eq "return value" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -137,7 +137,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "layout_tree_tracks_layout_node_children"
-        |> test_report_push assert_eq_i32 "return value" 1 actual
+        |> test_report_push assert_eq "return value" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -205,7 +205,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "view_tree_arena_allows_nested_focus_order"
-        |> test_report_push assert_eq_i32 "return value" 2 actual
+        |> test_report_push assert_eq "return value" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -264,7 +264,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "view_tree_arena_invalid_parent_is_result_error"
-        |> test_report_push assert_eq_i32 "return value" 0 actual
+        |> test_report_push assert_eq "return value" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -320,7 +320,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "layout_tree_arena_tracks_nested_layout_depth"
-        |> test_report_push assert_eq_i32 "return value" 3 actual
+        |> test_report_push assert_eq "return value" 3 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -377,7 +377,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "layout_tree_arena_invalid_parent_returns_owner"
-        |> test_report_push assert_eq_i32 "return value" 0 actual
+        |> test_report_push assert_eq "return value" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

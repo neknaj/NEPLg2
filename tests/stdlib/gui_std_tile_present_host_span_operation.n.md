@@ -86,7 +86,7 @@ fn window_begin_single_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_tile_present_host_span_operation_begin"
-        |> test::test_report_push test::assert_eq_i32 "window begin single code" 721 window_begin_single_code
+        |> test::test_report_push test::assert_eq "window begin single code" 721 window_begin_single_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -228,9 +228,9 @@ fn window_run_completed_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_tile_present_host_span_operation_run"
-        |> test::test_report_push test::assert_eq_i32 "window run first span" 7222 window_run_first_span_code
-        |> test::test_report_push test::assert_eq_i32 "window run second span" 7033 window_run_second_span_code
-        |> test::test_report_push test::assert_eq_i32 "window run completed" 1 window_run_completed_code
+        |> test::test_report_push test::assert_eq "window run first span" 7222 window_run_first_span_code
+        |> test::test_report_push test::assert_eq "window run second span" 7033 window_run_second_span_code
+        |> test::test_report_push test::assert_eq "window run completed" 1 window_run_completed_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -295,7 +295,7 @@ fn run_start_wrapped_error_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_tile_present_host_span_operation_error"
-        |> test::test_report_push test::assert_eq_i32 "run start wrapped error" 77 run_start_wrapped_error_code
+        |> test::test_report_push test::assert_eq "run start wrapped error" 77 run_start_wrapped_error_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

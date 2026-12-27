@@ -37,7 +37,7 @@
 //:     free hp2
 //:     let report:
 //:         test_report_new "binary_heap_len_doc"
-//:         |> test_report_push assert_eq_i32 "len counts pushed items" 2 size
+//:         |> test_report_push assert_eq "len counts pushed items" 2 size
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -63,7 +63,7 @@ pub fn len <.T> %fn &BinaryHeap .T i32 \hp:
 //:     free hp
 //:     let report:
 //:         test_report_new "binary_heap_cap_doc"
-//:         |> test_report_push assert_eq_i32 "with_capacity keeps positive cap" 4 capacity
+//:         |> test_report_push assert_eq "with_capacity keeps positive cap" 4 capacity
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

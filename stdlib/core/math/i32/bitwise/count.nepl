@@ -14,9 +14,9 @@
 //:| #import "core/test" as *
 //:| #import "core/math/i32/bitwise/count" as *
 //: fn main %impure fn void unit \void:
-//:     assert_eq_i32 31 clz 1;
-//:     assert_eq_i32 3 ctz 8;
-//:     assert_eq_i32 4 popcnt 15;
+//:     assert_eq 31 clz 1;
+//:     assert_eq 3 ctz 8;
+//:     assert_eq 4 popcnt 15;
 //: ```
 
 #indent 4

@@ -71,7 +71,7 @@ fn main %impure fn void i32 \void:
     free rb4;
     let report:
         test_report_new "ringbuffer_push_pop"
-        |> test_report_push assert_eq_i32 "len after push" 2 size0
+        |> test_report_push assert_eq "len after push" 2 size0
         |> test_report_push assert "peek sees first item" ok1
         |> test_report_push assert "pop returns pushed item" ok2
         |> test_report_push assert "pop_front item" ok3

@@ -33,8 +33,8 @@ fn main %impure fn void i32 \void:
     let missing %Option i32 none
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 42 point_or_zero a
-        |> checks_push assert_eq_i32 0 point_or_zero b
+        |> checks_push assert_eq 42 point_or_zero a
+        |> checks_push assert_eq 0 point_or_zero b
         |> checks_push assert is_some one
         |> checks_push assert is_none missing
     let shown checks_print_report checks

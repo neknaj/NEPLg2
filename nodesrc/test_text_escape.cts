@@ -95,7 +95,7 @@ fn main %impure fn void i32 \void:
         |> selfhost_diag_with_note text
     &diag |> render_json |> unwrap_ok |> println
     test_report_new text
-    |> test_report_push assert_str_eq text text text
+    |> test_report_push assert_eq text text text
     |> test_report_print_stdout
     |> test_report_exit_code
 `);

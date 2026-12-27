@@ -26,7 +26,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 classify 92
     let report:
         test_report_new "i32_literal_arm_selects_matching_case"
-        |> test_report_push assert_eq_i32 "i32 literal matching arm" 2 actual
+        |> test_report_push assert_eq "i32 literal matching arm" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -55,7 +55,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 classify 7
     let report:
         test_report_new "i32_literal_arm_uses_wildcard_default"
-        |> test_report_push assert_eq_i32 "i32 literal wildcard default" 3 actual
+        |> test_report_push assert_eq "i32 literal wildcard default" 3 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -82,7 +82,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 classify false
     let report:
         test_report_new "bool_literal_arms_are_exhaustive"
-        |> test_report_push assert_eq_i32 "bool false arm" 2 actual
+        |> test_report_push assert_eq "bool false arm" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -167,7 +167,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 classify '\n'
     let report:
         test_report_new "char_literal_arm_selects_matching_case"
-        |> test_report_push assert_eq_i32 "char newline arm" 2 actual
+        |> test_report_push assert_eq "char newline arm" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -192,7 +192,7 @@ fn main %impure fn void i32 \void:
             0
     let report:
         test_report_new "char_literal_accepts_unicode_scalar"
-        |> test_report_push assert_eq_i32 "unicode scalar char arm" 1 actual
+        |> test_report_push assert_eq "unicode scalar char arm" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -235,7 +235,7 @@ fn main %impure fn void i32 \void:
             0
     let report:
         test_report_new "char_literal_arm_matches_i32_code_point"
-        |> test_report_push assert_eq_i32 "char literal matches i32 code point" 1 actual
+        |> test_report_push assert_eq "char literal matches i32 code point" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -262,7 +262,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 classify '\n'
     let report:
         test_report_new "char_literal_arm_matches_u8_code_point"
-        |> test_report_push assert_eq_i32 "char literal matches u8 code point" 1 actual
+        |> test_report_push assert_eq "char literal matches u8 code point" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -285,7 +285,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 takes_i32 'A'
     let report:
         test_report_new "char_literal_function_argument_uses_integer_context"
-        |> test_report_push assert_eq_i32 "char literal function argument i32" 65 actual
+        |> test_report_push assert_eq "char literal function argument i32" 65 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -308,7 +308,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add b f
     let report:
         test_report_new "char_literal_backspace_and_formfeed_escapes_compile"
-        |> test_report_push assert_eq_i32 "backspace plus formfeed" 20 actual
+        |> test_report_push assert_eq "backspace plus formfeed" 20 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

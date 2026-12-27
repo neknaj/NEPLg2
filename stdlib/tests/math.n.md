@@ -18,29 +18,29 @@ stdout: "test_report name=\"math_main\" count=27 failed=0\nassertion index=0 sta
 fn main %impure fn void i32 \void:
     let report:
         test_report_new "math_main"
-        |> test_report_push assert_eq_i32 "add 1 2" 3 add 1 2
-        |> test_report_push assert_eq_i32 "sub 1 2" -1 sub 1 2
-        |> test_report_push assert_eq_i32 "mul 2 3" 6 mul 2 3
-        |> test_report_push assert_eq_i32 "div_s 6 2" 3 div_s 6 2
-        |> test_report_push assert_eq_i32 "rem_s 7 3" 1 rem_s 7 3
-        |> test_report_push assert_eq_i32 "and 7 3" 3 and 7 3
-        |> test_report_push assert_eq_i32 "or 5 3" 7 or 5 3
-        |> test_report_push assert_eq_i32 "xor 5 3" 6 xor 5 3
-        |> test_report_push assert_eq_i32 "shl 2 2" 8 shl 2 2
-        |> test_report_push assert_eq_i32 "shr_s 4 2" 1 shr_s 4 2
-        |> test_report_push assert_eq_i32 "clz min_i32" 0 clz -2147483648
-        |> test_report_push assert_eq_i32 "ctz 1" 0 ctz 1
+        |> test_report_push assert_eq "add 1 2" 3 add 1 2
+        |> test_report_push assert_eq "sub 1 2" -1 sub 1 2
+        |> test_report_push assert_eq "mul 2 3" 6 mul 2 3
+        |> test_report_push assert_eq "div_s 6 2" 3 div_s 6 2
+        |> test_report_push assert_eq "rem_s 7 3" 1 rem_s 7 3
+        |> test_report_push assert_eq "and 7 3" 3 and 7 3
+        |> test_report_push assert_eq "or 5 3" 7 or 5 3
+        |> test_report_push assert_eq "xor 5 3" 6 xor 5 3
+        |> test_report_push assert_eq "shl 2 2" 8 shl 2 2
+        |> test_report_push assert_eq "shr_s 4 2" 1 shr_s 4 2
+        |> test_report_push assert_eq "clz min_i32" 0 clz -2147483648
+        |> test_report_push assert_eq "ctz 1" 0 ctz 1
         |> test_report_push assert "lt 1 2" lt 1 2
         |> test_report_push assert "le 2 2" le 2 2
         |> test_report_push assert "gt 2 1" gt 2 1
         |> test_report_push assert "ge 2 2" ge 2 2
         |> test_report_push assert "eq 5 5" eq 5 5
         |> test_report_push assert "ne 5 6" ne 5 6
-        |> test_report_push assert_eq_i32 "add 2 3" 5 add 2 3
-        |> test_report_push assert_eq_i32 "sub duplicate" -1 sub 1 2
-        |> test_report_push assert_eq_i32 "mul 3 4" 12 mul 3 4
-        |> test_report_push assert_eq_i32 "div_s 6 3" 2 div_s 6 3
-        |> test_report_push assert_eq_i32 "mod_s 7 3" 1 mod_s 7 3
+        |> test_report_push assert_eq "add 2 3" 5 add 2 3
+        |> test_report_push assert_eq "sub duplicate" -1 sub 1 2
+        |> test_report_push assert_eq "mul 3 4" 12 mul 3 4
+        |> test_report_push assert_eq "div_s 6 3" 2 div_s 6 3
+        |> test_report_push assert_eq "mod_s 7 3" 1 mod_s 7 3
         |> test_report_push assert "lt duplicate" lt 1 2
         |> test_report_push assert "le duplicate" le 2 2
         |> test_report_push assert "eq duplicate" eq 5 5

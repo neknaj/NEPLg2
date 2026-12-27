@@ -23,7 +23,7 @@ fn main %impure fn void i32 \void:
     let mut checks checks_new;
     match fs_read_to_string "__definitely_missing_file__.txt":
         Result::Ok s:
-            set checks checks_push checks check_str_eq "__expected_missing_file_error__" s
+            set checks checks_push checks check_eq "__expected_missing_file_error__" s
         Result::Err _e:
             set checks checks_push checks Result::Ok unit;
     let shown checks_print_report checks;
@@ -54,7 +54,7 @@ fn main %impure fn void i32 \void:
     let mut checks checks_new;
     let bytes %ByteBuf unwrap_ok from_str "fs helper";
     let text %str fs_bytes_to_string bytes;
-    set checks checks_push checks check_str_eq "fs helper" text;
+    set checks checks_push checks check_eq "fs helper" text;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -93,7 +93,7 @@ fn main %impure fn void i32 \void:
                         Result::Err _e:
                             set checks checks_push checks Result::Err "read after write failed"
                         Result::Ok text:
-                            set checks checks_push checks check_str_eq "second" text;
+                            set checks checks_push checks check_eq "second" text;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -138,20 +138,20 @@ fn main %impure fn void i32 \void:
                         Result::Err _e:
                             set checks checks_push checks Result::Err "binary read failed"
                         Result::Ok read_buf:
-                            set checks checks_push checks check_eq_i32 3 io_bytebuf_len_ref &read_buf;
+                            set checks checks_push checks check_eq 3 io_bytebuf_len_ref &read_buf;
                             match io_bytebuf_byte_at &read_buf 0:
                                 Option::Some b0:
-                                    set checks checks_push checks check_eq_i32 65 b0;
+                                    set checks checks_push checks check_eq 65 b0;
                                 Option::None:
                                     set checks checks_push checks Result::Err "missing byte 0";
                             match io_bytebuf_byte_at &read_buf 1:
                                 Option::Some b1:
-                                    set checks checks_push checks check_eq_i32 0 b1;
+                                    set checks checks_push checks check_eq 0 b1;
                                 Option::None:
                                     set checks checks_push checks Result::Err "missing byte 1";
                             match io_bytebuf_byte_at &read_buf 2:
                                 Option::Some b2:
-                                    set checks checks_push checks check_eq_i32 66 b2;
+                                    set checks checks_push checks check_eq 66 b2;
                                 Option::None:
                                     set checks checks_push checks Result::Err "missing byte 2";
                             io_bytebuf_free read_buf;
@@ -222,19 +222,19 @@ fn main %impure fn void i32 \void:
     let mut checks checks_new;
     match fs_normalize_relative "tests/fixtures/fs/dirlist/../read_sample.txt":
         Result::Ok path:
-            set checks checks_push checks check_str_eq "tests/fixtures/fs/read_sample.txt" path
+            set checks checks_push checks check_eq "tests/fixtures/fs/read_sample.txt" path
         Result::Err _e:
             set checks checks_push checks Result::Err "normalizing internal parent failed";
     match fs_normalize_relative "a/./b//c":
         Result::Ok path:
-            set checks checks_push checks check_str_eq "a/b/c" path
+            set checks checks_push checks check_eq "a/b/c" path
         Result::Err _e:
             set checks checks_push checks Result::Err "normalizing dot and empty components failed";
     match fs_normalize_relative "../outside":
         Result::Ok path:
-            set checks checks_push checks check_str_eq "__expected_parent_escape_error__" path
+            set checks checks_push checks check_eq "__expected_parent_escape_error__" path
         Result::Err e:
-            set checks checks_push checks check_str_eq "NotCapable" fs_error_kind_name fs_error_kind &e;
+            set checks checks_push checks check_eq "NotCapable" fs_error_kind_name fs_error_kind &e;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -271,20 +271,20 @@ fn main %impure fn void i32 \void:
         Result::Err e:
             set checks checks_push checks Result::Err concat "fs_read_dir failed kind=" fs_error_kind_name fs_error_kind &e
         Result::Ok entries:
-            set checks checks_push checks check_eq_i32 3 v::len &entries;
+            set checks checks_push checks check_eq 3 v::len &entries;
             match v::get &entries 0:
                 Option::Some entry0:
-                    set checks checks_push checks check_str_eq "alpha.nepl" entry0
+                    set checks checks_push checks check_eq "alpha.nepl" entry0
                 Option::None:
                     set checks checks_push checks Result::Err "missing directory entry 0";
             match v::get &entries 1:
                 Option::Some entry1:
-                    set checks checks_push checks check_str_eq "beta.n.md" entry1
+                    set checks checks_push checks check_eq "beta.n.md" entry1
                 Option::None:
                     set checks checks_push checks Result::Err "missing directory entry 1";
             match v::get &entries 2:
                 Option::Some entry2:
-                    set checks checks_push checks check_str_eq "zeta.txt" entry2
+                    set checks checks_push checks check_eq "zeta.txt" entry2
                 Option::None:
                     set checks checks_push checks Result::Err "missing directory entry 2";
             v::free entries;
@@ -337,17 +337,17 @@ fn main %impure fn void i32 \void:
         Result::Ok _:
             match v::get &entries 0:
                 Option::Some entry0:
-                    set checks checks_push checks check_str_eq "alpha.nepl" entry0
+                    set checks checks_push checks check_eq "alpha.nepl" entry0
                 Option::None:
                     set checks checks_push checks Result::Err "missing sorted entry 0";
             match v::get &entries 1:
                 Option::Some entry1:
-                    set checks checks_push checks check_str_eq "beta.n.md" entry1
+                    set checks checks_push checks check_eq "beta.n.md" entry1
                 Option::None:
                     set checks checks_push checks Result::Err "missing sorted entry 1";
             match v::get &entries 2:
                 Option::Some entry2:
-                    set checks checks_push checks check_str_eq "zeta.txt" entry2
+                    set checks checks_push checks check_eq "zeta.txt" entry2
                 Option::None:
                     set checks checks_push checks Result::Err "missing sorted entry 2";
     v::free entries;

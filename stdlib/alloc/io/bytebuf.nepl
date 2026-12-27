@@ -38,19 +38,19 @@
 //:     let checks0 checks_new
 //:     let checks match from_str "AB":
 //:         Result::Ok bytes:
-//:             let checks1 checks_push checks0 assert_eq_i32 2 io_bytebuf_len_ref &bytes
+//:             let checks1 checks_push checks0 assert_eq 2 io_bytebuf_len_ref &bytes
 //:             let checks2 match io_bytebuf_byte_at &bytes 1:
 //:                 Option::Some ch:
-//:                     checks_push checks1 assert_eq_i32 66 ch
+//:                     checks_push checks1 assert_eq 66 ch
 //:                 Option::None:
-//:                     checks_push checks1 assert_eq_i32 1 0
+//:                     checks_push checks1 assert_eq 1 0
 //:             match from_utf8 bytes:
 //:                 Result::Ok text:
-//:                     checks_push checks2 assert_str_eq "decoded bytes" "AB" text
+//:                     checks_push checks2 assert_eq "decoded bytes" "AB" text
 //:                 Result::Err _e:
-//:                     checks_push checks2 assert_eq_i32 1 0
+//:                     checks_push checks2 assert_eq 1 0
 //:         Result::Err _e:
-//:             checks_push checks0 assert_eq_i32 1 0
+//:             checks_push checks0 assert_eq 1 0
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```
@@ -115,8 +115,8 @@ pub struct ByteBuf:
 //:     let empty_len %i32 io_bytebuf_len_ref &bytes
 //:     let report:
 //:         test_report_new "io_bytebuf_empty_doc"
-//:         |> test_report_push assert_eq_i32 "empty len" 0 empty_len
-//:         |> test_report_push assert_eq_i32 "empty ptr is none" 1 ptr_is_none
+//:         |> test_report_push assert_eq "empty len" 0 empty_len
+//:         |> test_report_push assert_eq "empty ptr is none" 1 ptr_is_none
 //:     io_bytebuf_free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -153,7 +153,7 @@ pub fn io_bytebuf_empty %fn void ByteBuf \void:
 //:     let bytes %ByteBuf unwrap_ok from_str "AB"
 //:     let report:
 //:         test_report_new "io_bytebuf_len_doc"
-//:         |> test_report_push assert_eq_i32 "borrowed len" 2 io_bytebuf_len &bytes
+//:         |> test_report_push assert_eq "borrowed len" 2 io_bytebuf_len &bytes
 //:     io_bytebuf_free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -189,7 +189,7 @@ pub fn io_bytebuf_len %fn &ByteBuf i32 \buf:
 //:     let bytes %ByteBuf unwrap_ok from_str "ABC"
 //:     let report:
 //:         test_report_new "io_bytebuf_len_ref_doc"
-//:         |> test_report_push assert_eq_i32 "len_ref" 3 io_bytebuf_len_ref &bytes
+//:         |> test_report_push assert_eq "len_ref" 3 io_bytebuf_len_ref &bytes
 //:     io_bytebuf_free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -226,7 +226,7 @@ pub fn io_bytebuf_len_ref %fn &ByteBuf i32 \buf:
 //:     let _ptr io_bytebuf_data_ptr_ref &bytes
 //:     let report:
 //:         test_report_new "io_bytebuf_data_ptr_ref_doc"
-//:         |> test_report_push assert_eq_i32 "data ptr projected" 1 1
+//:         |> test_report_push assert_eq "data ptr projected" 1 1
 //:     io_bytebuf_free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -274,7 +274,7 @@ pub fn io_bytebuf_data_ptr_ref %fn &ByteBuf MemPtr u8 \buf:
 //:             0
 //:     let report:
 //:         test_report_new "io_bytebuf_ptr_ref_doc"
-//:         |> test_report_push assert_eq_i32 "nonempty ptr some" 1 is_some
+//:         |> test_report_push assert_eq "nonempty ptr some" 1 is_some
 //:     io_bytebuf_free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -322,9 +322,9 @@ pub fn io_bytebuf_ptr_ref %fn &ByteBuf Option MemPtr u8 \buf:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "io_bytebuf_storage_size_doc"
-//:         |> test_report_push assert_eq_i32 "negative" 0 io_bytebuf_storage_size sub 0 1
-//:         |> test_report_push assert_eq_i32 "zero" 0 io_bytebuf_storage_size 0
-//:         |> test_report_push assert_eq_i32 "positive" 7 io_bytebuf_storage_size 7
+//:         |> test_report_push assert_eq "negative" 0 io_bytebuf_storage_size sub 0 1
+//:         |> test_report_push assert_eq "zero" 0 io_bytebuf_storage_size 0
+//:         |> test_report_push assert_eq "positive" 7 io_bytebuf_storage_size 7
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -377,8 +377,8 @@ pub fn io_bytebuf_storage_size %fn i32 i32 \byte_len:
 //:             1
 //:     let report:
 //:         test_report_new "io_bytebuf_byte_at_doc"
-//:         |> test_report_push assert_eq_i32 "second byte" 66 second
-//:         |> test_report_push assert_eq_i32 "out of range none" 1 missing
+//:         |> test_report_push assert_eq "second byte" 66 second
+//:         |> test_report_push assert_eq "out of range none" 1 missing
 //:     io_bytebuf_free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -460,7 +460,7 @@ fn equal_bytes %fn &ByteBuf fn MemPtr u8 fn i32 bool \left\right\n:
 //:     io_bytebuf_free bytes
 //:     let report:
 //:         test_report_new "io_bytebuf_free_doc"
-//:         |> test_report_push assert_eq_i32 "free completes" 1 1
+//:         |> test_report_push assert_eq "free completes" 1 1
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

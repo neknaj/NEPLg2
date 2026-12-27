@@ -31,7 +31,7 @@
 //:     let actual %i32 fnv1a32_finalize h1
 //:     let report:
 //:         test_report_new "fnv1a32_module_doc"
-//:         |> test_report_push assert_eq_i32 "fnv a vector" -468965076 actual
+//:         |> test_report_push assert_eq "fnv a vector" -468965076 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -68,7 +68,7 @@
 //:     let actual %i32 fnv1a32_finalize h
 //:     let report:
 //:         test_report_new "fnv1a32_struct_doc"
-//:         |> test_report_push assert_eq_i32 "struct stores state" -2128831035 actual
+//:         |> test_report_push assert_eq "struct stores state" -2128831035 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -103,7 +103,7 @@ pub struct Fnv1a32:
 //:     let actual %i32 fnv1a32_finalize h
 //:     let report:
 //:         test_report_new "new_fnv1a32_doc"
-//:         |> test_report_push assert_eq_i32 "offset basis" -2128831035 actual
+//:         |> test_report_push assert_eq "offset basis" -2128831035 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -140,7 +140,7 @@ pub fn new_fnv1a32 %fn void Fnv1a32 \void:
 //:     let actual %i32 fnv1a32_finalize h1
 //:     let report:
 //:         test_report_new "fnv1a32_update_doc"
-//:         |> test_report_push assert_eq_i32 "update byte a" -468965076 actual
+//:         |> test_report_push assert_eq "update byte a" -468965076 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -179,7 +179,7 @@ pub fn fnv1a32_update %fn Fnv1a32 fn i32 Fnv1a32 \h\byte:
 //:     let actual %i32 fnv1a32_finalize h
 //:     let report:
 //:         test_report_new "fnv1a32_finalize_doc"
-//:         |> test_report_push assert_eq_i32 "finalize returns field" 123 actual
+//:         |> test_report_push assert_eq "finalize returns field" 123 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

@@ -39,7 +39,7 @@ fn main %impure fn void i32 \void:
             1
     let report:
         test_report_new "sizeof_primitives"
-        |> test_report_push assert_eq_i32 "primitive size layout" 0 actual
+        |> test_report_push assert_eq "primitive size layout" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -74,7 +74,7 @@ fn main %impure fn void i32 \void:
             1
     let report:
         test_report_new "sizeof_generic_function"
-        |> test_report_push assert_eq_i32 "generic function size_of" 0 actual
+        |> test_report_push assert_eq "generic function size_of" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -104,7 +104,7 @@ fn main %impure fn void i32 \void:
             1
     let report:
         test_report_new "sizeof_generic_struct_wrapper"
-        |> test_report_push assert_eq_i32 "generic struct wrapper size" 0 actual
+        |> test_report_push assert_eq "generic struct wrapper size" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -139,7 +139,7 @@ fn main %impure fn void i32 \void:
             1
     let report:
         test_report_new "sizeof_multi_field_struct_regression"
-        |> test_report_push assert_eq_i32 "multi-field struct size" 0 actual
+        |> test_report_push assert_eq "multi-field struct size" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -183,7 +183,7 @@ fn main %impure fn void i32 \void:
                             0
     let report:
         test_report_new "sizeof_algebraic_types"
-        |> test_report_push assert_eq_i32 "algebraic type size" 0 actual
+        |> test_report_push assert_eq "algebraic type size" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -233,7 +233,7 @@ fn main %impure fn void i32 \void:
             1
     let report:
         test_report_new "sizeof_nested_generic_struct"
-        |> test_report_push assert_eq_i32 "nested generic struct size" 0 actual
+        |> test_report_push assert_eq "nested generic struct size" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -278,7 +278,7 @@ fn main %impure fn void i32 \void:
             1
     let report:
         test_report_new "sizeof_collection_structs"
-        |> test_report_push assert_eq_i32 "collection struct size" 0 actual
+        |> test_report_push assert_eq "collection struct size" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -328,7 +328,7 @@ fn main %impure fn void i32 \void:
             1
     let report:
         test_report_new "sizeof_diag_structs"
-        |> test_report_push assert_eq_i32 "diag struct size" 0 actual
+        |> test_report_push assert_eq "diag struct size" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

@@ -47,7 +47,7 @@
 //:             let range %SelfhostSyntaxRange selfhost_syntax_range_new_unchecked 0 6 source_span_new_unchecked 0 0 13
 //:             match selfhost_expr_prefix_list_from_syntax_range &tokens range:
 //:                 Result::Ok list:
-//:                     let checks1 checks_push checks0 check_eq_i32 6 selfhost_expr_prefix_list_len &list
+//:                     let checks1 checks_push checks0 check_eq 6 selfhost_expr_prefix_list_len &list
 //:                     let checks2 checks_push checks1 check_item &list 0 SelfhostExprPrefixItemKind::NamedValue
 //:                     let checks3 checks_push checks2 check_item &list 1 SelfhostExprPrefixItemKind::MinusMarker
 //:                     let checks4 checks_push checks3 check_item &list 2 SelfhostExprPrefixItemKind::IntLiteral

@@ -31,21 +31,21 @@ fn expect_char %impure fn str impure fn Result char str impure fn i32 Result uni
         Result::Err _e:
             Result::Err label
         Result::Ok c:
-            check_eq_i32 expected_code char_to_i32 c
+            check_eq expected_code char_to_i32 c
 
 fn expect_str_ok %impure fn str impure fn Result str str impure fn str Result unit str \label\got\expected:
     match got:
         Result::Err _e:
             Result::Err label
         Result::Ok text:
-            check_str_eq expected text
+            check_eq expected text
 
 fn main %impure fn void i32 \void:
     let s %str "Aあ💯"
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 8 len s
-        |> checks_push assert_eq_i32 3 str_char_count s
+        |> checks_push assert_eq 8 len s
+        |> checks_push assert_eq 3 str_char_count s
         |> checks_push expect_char "char 0" str_char_at_result s 0 'A'
         |> checks_push expect_char "char 1" str_char_at_result s 1 0x3042
         |> checks_push expect_char "char 2" str_char_at_result s 2 0x1F4AF
@@ -88,12 +88,12 @@ fn expect_next %impure fn str impure fn Result CharUtf8Step str impure fn i32 im
         Result::Ok item:
             let c %char get item "value"
             let next %i32 get item "next"
-            let code_ok %Result unit str check_eq_i32 expected_code char_to_i32 c
+            let code_ok %Result unit str check_eq expected_code char_to_i32 c
             match code_ok:
                 Result::Err e:
                     Result::Err e
                 Result::Ok _:
-                    check_eq_i32 expected_next next
+                    check_eq expected_next next
 
 fn main %impure fn void i32 \void:
     let s %str "Aあ"
@@ -170,10 +170,10 @@ fn main %impure fn void i32 \void:
         Result::Err e:
             Result::Err e
         Result::Ok out:
-            check_str_eq "Aあ" out
+            check_eq "Aあ" out
     let checks:
         checks_new
-        |> checks_push assert_str_eq "char stream" "Aあ𠮷:65-42!" text
+        |> checks_push assert_eq "char stream" "Aあ𠮷:65-42!" text
         |> checks_push bytes_check
     let shown checks_print_report checks
     checks_exit_code shown

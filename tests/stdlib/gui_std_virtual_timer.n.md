@@ -118,13 +118,13 @@ fn main %impure fn void i32 \void:
     let tick_max_state %GuiVirtualTimerState GuiVirtualTimerState some repeating_request 10 2147483647
     let tick_overflow_result %Result GuiVirtualTimerAdvance GuiError gui_virtual_timer_advance tick_max_state 0
     let before_check assert "before interval none" is_none before_event
-    let one_id_check assert_eq_i32 "one-shot id" 5 option_timer_id fired_event
-    let one_tick_check assert_eq_i32 "one-shot tick" 1 option_timer_tick fired_event
+    let one_id_check assert_eq "one-shot id" 5 option_timer_id fired_event
+    let one_tick_check assert_eq "one-shot tick" 1 option_timer_tick fired_event
     let one_clear_check assert "one-shot clears state" is_none gui_virtual_timer_state_request &after_one
-    let repeating_tick_check assert_eq_i32 "repeating first tick" 1 option_timer_tick repeating_first_event
-    let repeating_remainder_check assert_eq_i32 "repeating first remainder" 15 gui_virtual_timer_state_elapsed_ms &repeating_after_first
-    let repeating_drain_tick_check assert_eq_i32 "repeating drain tick" 2 option_timer_tick repeating_drain_event
-    let repeating_drain_remainder_check assert_eq_i32 "repeating drain remainder" 5 gui_virtual_timer_state_elapsed_ms &repeating_after_drain
+    let repeating_tick_check assert_eq "repeating first tick" 1 option_timer_tick repeating_first_event
+    let repeating_remainder_check assert_eq "repeating first remainder" 15 gui_virtual_timer_state_elapsed_ms &repeating_after_first
+    let repeating_drain_tick_check assert_eq "repeating drain tick" 2 option_timer_tick repeating_drain_event
+    let repeating_drain_remainder_check assert_eq "repeating drain remainder" 5 gui_virtual_timer_state_elapsed_ms &repeating_after_drain
     let clear_check assert "clear removes timer" is_none clear_event
     let invalid_request_check assert "invalid request rejected" state_error_is_invalid invalid_request_result
     let negative_delta_check assert "negative delta rejected" advance_error_is_invalid negative_delta_result

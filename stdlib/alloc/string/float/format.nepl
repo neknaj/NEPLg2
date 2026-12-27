@@ -34,10 +34,10 @@
 //:     let f32_text %str from_f32 f32_value
 //:     let report:
 //:         test_report_new "alloc_string_float_format_module_doc"
-//:         |> test_report_push assert_str_eq "six digits" "0.015625" six_digits
-//:         |> test_report_push assert_str_eq "non rounded" "0.666666" non_rounded
-//:         |> test_report_push assert_str_eq "nan text" "nan" nan_text
-//:         |> test_report_push assert_str_eq "f32 shares f64 path" "1.25" f32_text
+//:         |> test_report_push assert_eq "six digits" "0.015625" six_digits
+//:         |> test_report_push assert_eq "non rounded" "0.666666" non_rounded
+//:         |> test_report_push assert_eq "nan text" "nan" nan_text
+//:         |> test_report_push assert_eq "f32 shares f64 path" "1.25" f32_text
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -87,10 +87,10 @@
 //:     let sixth_digit %i32 from_f64_fraction_trim_len 0 0 0 0 0 9
 //:     let report:
 //:         test_report_new "alloc_string_float_fraction_trim_doc"
-//:         |> test_report_push assert_eq_i32 "all zero" 0 all_zero
-//:         |> test_report_push assert_eq_i32 "first digit" 1 first_digit
-//:         |> test_report_push assert_eq_i32 "fifth digit" 5 fifth_digit
-//:         |> test_report_push assert_eq_i32 "sixth digit" 6 sixth_digit
+//:         |> test_report_push assert_eq "all zero" 0 all_zero
+//:         |> test_report_push assert_eq "first digit" 1 first_digit
+//:         |> test_report_push assert_eq "fifth digit" 5 fifth_digit
+//:         |> test_report_push assert_eq "sixth digit" 6 sixth_digit
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -246,8 +246,8 @@ pub fn from_f64_write_fraction_digits_result %fn i32 fn i32 fn i32 fn i32 fn i32
 //:     let negative_text %str result_or_marker negative
 //:     let report:
 //:         test_report_new "alloc_string_float_build_fixed_doc"
-//:         |> test_report_push assert_str_eq "positive fixed" "12.34" positive_text
-//:         |> test_report_push assert_str_eq "negative fixed" "-0.5" negative_text
+//:         |> test_report_push assert_eq "positive fixed" "12.34" positive_text
+//:         |> test_report_push assert_eq "negative fixed" "-0.5" negative_text
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -446,9 +446,9 @@ pub fn from_f64_result %fn f64 Result str i32 \x:
 //:     let nan_text %str from_f64 nan_value
 //:     let report:
 //:         test_report_new "alloc_string_float_from_f64_doc"
-//:         |> test_report_push assert_str_eq "integer text" "1" one_text
-//:         |> test_report_push assert_str_eq "six digit text" "0.015625" six_digit_text
-//:         |> test_report_push assert_str_eq "nan text" "nan" nan_text
+//:         |> test_report_push assert_eq "integer text" "1" one_text
+//:         |> test_report_push assert_eq "six digit text" "0.015625" six_digit_text
+//:         |> test_report_push assert_eq "nan text" "nan" nan_text
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -491,7 +491,7 @@ pub fn from_f64 %fn f64 str \x:
 //:     let text %str from_f32 value32
 //:     let report:
 //:         test_report_new "alloc_string_float_from_f32_doc"
-//:         |> test_report_push assert_str_eq "f32 text" "1.25" text
+//:         |> test_report_push assert_eq "f32 text" "1.25" text
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

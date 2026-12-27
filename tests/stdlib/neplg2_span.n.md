@@ -94,7 +94,7 @@ fn main %impure fn void i32 \void:
                 match source_span_len span:
                     Option::Some len:
                         checks0
-                        |> checks_push check_eq_i32 3 len
+                        |> checks_push check_eq 3 len
                         |> checks_push check source_span_contains span 3
                     Option::None:
                         checks_push checks0 Result::Err "valid span length was missing"

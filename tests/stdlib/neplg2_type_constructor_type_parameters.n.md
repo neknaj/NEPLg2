@@ -79,7 +79,7 @@ fn check_node_kind %fn &SelfhostResolvedTypeTree fn SelfhostResolvedTypeNodeId f
 fn check_i32_option %fn Option i32 fn i32 Result unit str \actual\expected:
     match actual:
         Option::Some value:
-            check_eq_i32 expected value
+            check_eq expected value
         Option::None:
             Result::Err "i32 option missing"
 

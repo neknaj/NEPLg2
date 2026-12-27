@@ -30,8 +30,8 @@
 //:     let errno %i32 fs_error_to_errno fs_err
 //:     let report:
 //:         test_report_new "std_fs_error_contract"
-//:         |> test_report_push assert_str_eq "kind name" "InvalidUtf8" name
-//:         |> test_report_push assert_eq_i32 "errno projection" 84 errno
+//:         |> test_report_push assert_eq "kind name" "InvalidUtf8" name
+//:         |> test_report_push assert_eq "errno projection" 84 errno
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

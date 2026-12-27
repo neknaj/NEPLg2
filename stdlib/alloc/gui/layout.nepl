@@ -24,7 +24,7 @@
 //:     let actual %i32 run_case
 //:     let report:
 //:         test_report_new "alloc_gui_layout_doc1"
-//:         |> test_report_push assert_eq_i32 "return value" 10 actual
+//:         |> test_report_push assert_eq "return value" 10 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

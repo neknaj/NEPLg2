@@ -81,7 +81,7 @@ fn build_result_t_e_root %impure fn SelfhostNamedTypeId Result SelfhostResolvedT
 fn check_i32_option %fn Option i32 fn i32 Result unit str \actual\expected:
     match actual:
         Option::Some value:
-            check_eq_i32 expected value
+            check_eq expected value
         Option::None:
             Result::Err "i32 option missing"
 
@@ -138,7 +138,7 @@ fn main %impure fn void i32 \void:
                                             let checks3 checks_push checks2 check_i32_option (selfhost_type_arena_applied_arg_count &arena1 type_id) 2
                                             let checks4 checks_push checks3 check_arena_applied_arg_binding &arena1 type_id 0 t_binding
                                             let checks5 checks_push checks4 check_arena_applied_arg_binding &arena1 type_id 1 e_binding
-                                            let checks6 checks_push checks5 check_eq_i32 3 selfhost_type_arena_len &arena1
+                                            let checks6 checks_push checks5 check_eq 3 selfhost_type_arena_len &arena1
                                             selfhost_type_arena_free arena1
                                             selfhost_resolved_type_tree_root_free root
                                             selfhost_type_constructor_table_free constructors

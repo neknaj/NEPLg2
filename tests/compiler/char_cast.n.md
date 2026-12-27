@@ -20,7 +20,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 cast c
     let report:
         test_report_new "char_variable_casts_to_code_point"
-        |> test_report_push assert_eq_i32 "char A code point" 65 actual
+        |> test_report_push assert_eq "char A code point" 65 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -47,7 +47,7 @@ fn main %impure fn void i32 \void:
             0
     let report:
         test_report_new "checked_code_point_can_cast_to_char"
-        |> test_report_push assert_eq_i32 "code point 65 casts to A" 1 actual
+        |> test_report_push assert_eq "code point 65 casts to A" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

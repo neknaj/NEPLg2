@@ -9,7 +9,7 @@
 - current が `none` の場合、next は先頭、previous は末尾から開始できることを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"focus_order_moves_next_and_previous\" count=4 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"9\" actual=\"9\" message=\"\"\nassertion index=3 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"9\" actual=\"9\" message=\"\"\n"
+stdout: "test_report name=\"focus_order_moves_next_and_previous\" count=4 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"9\" actual=\"9\" message=\"\"\nassertion index=3 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"9\" actual=\"9\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -41,21 +41,21 @@ fn main %impure fn void i32 \void:
     let tree1 %ViewTree unwrap_ok view_tree_add_child tree0 first
     let tree2 %ViewTree unwrap_ok view_tree_add_child tree1 second
     let order %FocusOrder focus_order_from_view_tree &tree2
-    let count_check assert_eq_i32 2 focus_order_count &order
+    let count_check assert_eq 2 focus_order_count &order
     let start_next_check match focus_order_next &order none:
         Option::Some id:
-            assert_eq_i32 7 widget_id_value id
+            assert_eq 7 widget_id_value id
         Option::None:
             assert false
     let first_current %Option WidgetId some first_id
     let step_next_check match focus_order_next &order first_current:
         Option::Some id:
-            assert_eq_i32 9 widget_id_value id
+            assert_eq 9 widget_id_value id
         Option::None:
             assert false
     let start_previous_check match focus_order_previous &order none:
         Option::Some id:
-            assert_eq_i32 9 widget_id_value id
+            assert_eq 9 widget_id_value id
         Option::None:
             assert false
     let checks1 test_report_push test_report_new "focus_order_moves_next_and_previous" count_check
@@ -73,7 +73,7 @@ fn main %impure fn void i32 \void:
 - 最後の target から next、先頭の target から previous、order に存在しない current id は `none` になることを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"focus_tree_returns_none_for_edges_and_stale_current\" count=4 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"5\" actual=\"5\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"5\" actual=\"5\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
+stdout: "test_report name=\"focus_tree_returns_none_for_edges_and_stale_current\" count=4 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"5\" actual=\"5\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"5\" actual=\"5\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -116,13 +116,13 @@ fn main %impure fn void i32 \void:
     let tree2 %ViewTree unwrap_ok view_tree_add_child tree1 child
     let first_check match focus_next_in_tree &tree2 none:
         Option::Some id:
-            assert_eq_i32 5 widget_id_value id
+            assert_eq 5 widget_id_value id
         Option::None:
             assert false
     let child_current %Option WidgetId some child_id
     let previous_check match focus_previous_in_tree &tree2 child_current:
         Option::Some id:
-            assert_eq_i32 5 widget_id_value id
+            assert_eq 5 widget_id_value id
         Option::None:
             assert false
     let stale_current %Option WidgetId some stale_id
@@ -143,7 +143,7 @@ fn main %impure fn void i32 \void:
 - `WidgetId` と arena index を混同せず、insertion order で next / previous を返すことを固定します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"focus_arena_moves_next_and_previous_across_nested_nodes\" count=6 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"11\" actual=\"11\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"9\" actual=\"9\" message=\"\"\nassertion index=3 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"11\" actual=\"11\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=5 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
+stdout: "test_report name=\"focus_arena_moves_next_and_previous_across_nested_nodes\" count=6 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"11\" actual=\"11\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"9\" actual=\"9\" message=\"\"\nassertion index=3 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"11\" actual=\"11\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=5 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -195,22 +195,22 @@ fn main %impure fn void i32 \void:
     let stale_current %Option WidgetId some stale_current_id
     let start_next_check match focus_next_in_arena &arena3 no_current:
         Option::Some id:
-            assert_eq_i32 7 widget_id_value id
+            assert_eq 7 widget_id_value id
         Option::None:
             assert false
     let nested_next_check match focus_next_in_arena &arena3 nested_current:
         Option::Some id:
-            assert_eq_i32 11 widget_id_value id
+            assert_eq 11 widget_id_value id
         Option::None:
             assert false
     let sibling_previous_check match focus_previous_in_arena &arena3 sibling_current:
         Option::Some id:
-            assert_eq_i32 9 widget_id_value id
+            assert_eq 9 widget_id_value id
         Option::None:
             assert false
     let start_previous_check match focus_previous_in_arena &arena3 no_current:
         Option::Some id:
-            assert_eq_i32 11 widget_id_value id
+            assert_eq 11 widget_id_value id
         Option::None:
             assert false
     let edge_next_check assert is_none_widget_id focus_next_in_arena &arena3 sibling_current

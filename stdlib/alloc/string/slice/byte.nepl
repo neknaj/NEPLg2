@@ -36,10 +36,10 @@
 //:     let fallback %str str_slice "あ" 0 1
 //:     let report:
 //:         test_report_new "alloc_string_slice_byte_module_doc"
-//:         |> test_report_push assert_str_eq "ascii byte slice" "ell" ascii
+//:         |> test_report_push assert_eq "ascii byte slice" "ell" ascii
 //:         |> test_report_push assert "utf8 byte slice" utf8_ok
 //:         |> test_report_push assert "mid char end rejected" cut_end_err
-//:         |> test_report_push assert_str_eq "fallback empty" "" fallback
+//:         |> test_report_push assert_eq "fallback empty" "" fallback
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -163,9 +163,9 @@ pub fn str_slice_result %fn str fn i32 fn i32 Result str str \s\start\end:
 //:     let invalid %str str_slice "あ" 0 1
 //:     let report:
 //:         test_report_new "alloc_string_slice_fallback_doc"
-//:         |> test_report_push assert_str_eq "valid slice" "bc" valid
-//:         |> test_report_push assert_str_eq "reversed empty" "" reversed
-//:         |> test_report_push assert_str_eq "invalid utf8 fallback" "" invalid
+//:         |> test_report_push assert_eq "valid slice" "bc" valid
+//:         |> test_report_push assert_eq "reversed empty" "" reversed
+//:         |> test_report_push assert_eq "invalid utf8 fallback" "" invalid
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

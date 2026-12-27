@@ -155,10 +155,10 @@ fn unsupported_support_stops_before_completion_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_tile_present_host_execution_driver"
-        |> test::test_report_push test::assert_eq_i32 "action exposed" 1 action_exposed_code
-        |> test::test_report_push test::assert_eq_i32 "success outcome completes loop" 2 success_outcome_completes_loop_code
-        |> test::test_report_push test::assert_eq_i32 "failed outcome preserves previous state" 3 failed_outcome_preserves_previous_state_code
-        |> test::test_report_push test::assert_eq_i32 "unsupported support stops before completion" 4 unsupported_support_stops_before_completion_code
+        |> test::test_report_push test::assert_eq "action exposed" 1 action_exposed_code
+        |> test::test_report_push test::assert_eq "success outcome completes loop" 2 success_outcome_completes_loop_code
+        |> test::test_report_push test::assert_eq "failed outcome preserves previous state" 3 failed_outcome_preserves_previous_state_code
+        |> test::test_report_push test::assert_eq "unsupported support stops before completion" 4 unsupported_support_stops_before_completion_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

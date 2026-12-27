@@ -47,7 +47,7 @@ fn main %impure fn void i32 \void:
                             match selfhost_body_segment_list_from_envelope &tokens body.envelope:
                                 Result::Ok segments:
                                     let checks0 checks_new
-                                    let checks1 checks_push checks0 check_eq_i32 2 selfhost_body_segment_list_len &segments
+                                    let checks1 checks_push checks0 check_eq 2 selfhost_body_segment_list_len &segments
                                     let checks2 checks_push checks1 check_segment_kind &segments 0 SelfhostBodySegmentKind::ExpressionLine
                                     let checks3 checks_push checks2 check_segment_kind &segments 1 SelfhostBodySegmentKind::ExpressionLine
                                     selfhost_body_segment_list_free segments
@@ -124,7 +124,7 @@ fn main %impure fn void i32 \void:
                             match selfhost_body_segment_list_from_envelope &tokens body.envelope:
                                 Result::Ok segments:
                                     let checks0 checks_new
-                                    let checks1 checks_push checks0 check_eq_i32 1 selfhost_body_segment_list_len &segments
+                                    let checks1 checks_push checks0 check_eq 1 selfhost_body_segment_list_len &segments
                                     let checks2 checks_push checks1 check_segment_kind &segments 0 SelfhostBodySegmentKind::ExpressionLine
                                     selfhost_body_segment_list_free segments
                                     selfhost_module_ast_free ast
@@ -205,7 +205,7 @@ fn check_nested_segments %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxR
     match selfhost_body_segment_list_from_envelope tokens body_range:
         Result::Ok nested:
             let checks0 checks_new
-            let checks1 checks_push checks0 check_eq_i32 3 selfhost_body_segment_list_len &nested
+            let checks1 checks_push checks0 check_eq 3 selfhost_body_segment_list_len &nested
             let checks2 checks_push checks1 check_segment_kind &nested 0 SelfhostBodySegmentKind::ExpressionLine
             let checks3 checks_push checks2 check_segment_kind &nested 1 SelfhostBodySegmentKind::BlockIntro
             let checks4 checks_push checks3 check_segment_kind &nested 2 SelfhostBodySegmentKind::BlockIntro
@@ -228,7 +228,7 @@ fn main %impure fn void i32 \void:
                                     let first %SelfhostBodySegment segment_at &segments 0
                                     match check_nested_segments &tokens first.body:
                                         Result::Ok nested_checks:
-                                            let checks1 checks_push nested_checks check_eq_i32 2 selfhost_body_segment_list_len &segments
+                                            let checks1 checks_push nested_checks check_eq 2 selfhost_body_segment_list_len &segments
                                             let checks2 checks_push checks1 check_segment_kind &segments 0 SelfhostBodySegmentKind::BlockIntro
                                             let checks3 checks_push checks2 check_segment_kind &segments 1 SelfhostBodySegmentKind::ExpressionLine
                                             let checks4 checks_push checks3 check_nonempty_range first.body

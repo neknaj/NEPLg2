@@ -28,7 +28,7 @@ fn divide_10 %fn i32 Result i32 str \x:
 fn expect_ok %fn Result i32 str fn i32 Result unit str \got\expected:
     match got:
         Result::Ok value:
-            check_eq_i32 expected value
+            check_eq expected value
         Result::Err msg:
             Result::Err msg
 
@@ -37,7 +37,7 @@ fn expect_err %fn Result i32 str fn str Result unit str \got\expected:
         Result::Ok value:
             Result::Err "expected Err"
         Result::Err msg:
-            check_str_eq expected msg
+            check_eq expected msg
 
 fn main %impure fn void i32 \void:
     let checks:

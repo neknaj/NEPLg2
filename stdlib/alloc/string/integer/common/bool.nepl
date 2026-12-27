@@ -37,8 +37,8 @@
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "string_from_bool_doc"
-//:         |> test_report_push assert_str_eq "format true" "true" from_bool true
-//:         |> test_report_push assert_str_eq "format false" "false" from_bool false
+//:         |> test_report_push assert_eq "format true" "true" from_bool true
+//:         |> test_report_push assert_eq "format false" "false" from_bool false
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

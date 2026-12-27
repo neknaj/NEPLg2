@@ -51,7 +51,7 @@
 //:     counting_bloom_free_counters counters
 //:     let report:
 //:         test_report_new "counting_bloom_filter_counter_at_doc"
-//:         |> test_report_push assert_eq_i32 "reads initialized counter" 7 present
+//:         |> test_report_push assert_eq "reads initialized counter" 7 present
 //:         |> test_report_push assert "missing counter is none" missing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -96,7 +96,7 @@ pub fn counting_bloom_counter_at %fn &Vec u8 fn i32 Option i32 \counters\idx:
 //:     counting_bloom_free_counters counters
 //:     let report:
 //:         test_report_new "counting_bloom_filter_store_counter_doc"
-//:         |> test_report_push assert_eq_i32 "stores counter" 33 value
+//:         |> test_report_push assert_eq "stores counter" 33 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -136,7 +136,7 @@ pub fn counting_bloom_store_counter %impure fn &Vec u8 impure fn i32 impure fn i
 //:     counting_bloom_free_counters counters
 //:     let report:
 //:         test_report_new "counting_bloom_filter_fill_counters_doc"
-//:         |> test_report_push assert_eq_i32 "fills counter range" 12 value
+//:         |> test_report_push assert_eq "fills counter range" 12 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -178,7 +178,7 @@ pub fn counting_bloom_fill_counters %impure fn &Vec u8 impure fn i32 impure fn i
 //:     counting_bloom_free_counters counters
 //:     let report:
 //:         test_report_new "counting_bloom_filter_alloc_counters_doc"
-//:         |> test_report_push assert_eq_i32 "alloc initializes counter" 5 value
+//:         |> test_report_push assert_eq "alloc initializes counter" 5 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

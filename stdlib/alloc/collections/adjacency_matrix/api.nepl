@@ -27,7 +27,7 @@
 //:     free g2
 //:     let report:
 //:         test_report_new "adjacency_matrix_api_facade_doc"
-//:         |> test_report_push assert_eq_i32 "length" 4 size
+//:         |> test_report_push assert_eq "length" 4 size
 //:         |> test_report_push assert "removed edge absent" absent
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

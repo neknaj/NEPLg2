@@ -54,7 +54,7 @@
 //:     vec::free parent
 //:     let report:
 //:         test_report_new "disjoint_set_root_storage_doc"
-//:         |> test_report_push assert_eq_i32 "finds root" 0 root
+//:         |> test_report_push assert_eq "finds root" 0 root
 //:         |> test_report_push assert "invalid index is none" invalid
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -125,7 +125,7 @@ pub fn dsu_root_storage %fn &Vec i32 fn i32 Option i32 \parent\idx:
 //:     vec::free sizes
 //:     let report:
 //:         test_report_new "disjoint_set_size_storage_doc"
-//:         |> test_report_push assert_eq_i32 "reads root size" 3 size0
+//:         |> test_report_push assert_eq "reads root size" 3 size0
 //:         |> test_report_push assert "missing root size is none" missing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

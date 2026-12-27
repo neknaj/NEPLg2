@@ -43,8 +43,8 @@
 //:     free bf
 //:     let report:
 //:         test_report_new "bloom_filter_type_invariant_doc"
-//:         |> test_report_push assert_eq_i32 "bit length" 9 nbits
-//:         |> test_report_push assert_eq_i32 "rounded byte length" 2 nbytes
+//:         |> test_report_push assert_eq "bit length" 9 nbits
+//:         |> test_report_push assert_eq "rounded byte length" 2 nbytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

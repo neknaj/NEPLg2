@@ -93,8 +93,8 @@ pub fn bloom_hash1 <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn .H fn .T i32 \hash
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "bloom_filter_probe_index_doc"
-//:         |> test_report_push assert_eq_i32 "probe advances" 15 bloom_probe_index 64 10 5
-//:         |> test_report_push assert_eq_i32 "probe wraps" 4 bloom_probe_index 64 60 8
+//:         |> test_report_push assert_eq "probe advances" 15 bloom_probe_index 64 10 5
+//:         |> test_report_push assert_eq "probe wraps" 4 bloom_probe_index 64 60 8
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

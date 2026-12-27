@@ -56,8 +56,8 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "vec_free_zero_and_grow_reallocates"
         |> test_report_push assert "empty vec is empty" empty_is_empty
-        |> test_report_push assert_eq_i32 "empty vec cap" 0 empty_cap
-        |> test_report_push assert_eq_i32 "grown vec len" 10 grown_len
+        |> test_report_push assert_eq "empty vec cap" 0 empty_cap
+        |> test_report_push assert_eq "grown vec len" 10 grown_len
         |> test_report_push assert "reallocated vec stores item" top_ok
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -159,7 +159,7 @@ fn main %impure fn void i32 \void:
             std_error_kind_str e
     let report:
         test_report_new "vec_negative_capacity_rejected"
-        |> test_report_push assert_str_eq "negative capacity error" "InvalidOperation" actual
+        |> test_report_push assert_eq "negative capacity error" "InvalidOperation" actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

@@ -28,7 +28,7 @@ fn main %impure fn void i32 \void:
     let answer %Result i32 str identity ok 1
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 42 identity 42
+        |> checks_push assert_eq 42 identity 42
         |> checks_push assert identity true
         |> checks_push assert is_some maybe
         |> checks_push assert is_ok answer

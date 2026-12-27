@@ -16,6 +16,6 @@ stdout: "test_report name=\"gui_font_registered_begin_frame_dispatch\" count=1 f
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_dispatch_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_begin_frame_dispatch"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "BeginFrame request enters scheduled dispatch" 255 result)
+    let report1 %TestReport test_report_push report (assert_eq "BeginFrame request enters scheduled dispatch" 255 result)
     test_report_exit_code test_report_print_stdout report1
 ```

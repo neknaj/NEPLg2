@@ -18,7 +18,7 @@ fn main %impure fn void i32\void:
     let actual %str "hello"
     let report:
         test_report_new "return_str"
-        |> test_report_push assert_str_eq "returned string value" "hello" actual
+        |> test_report_push assert_eq "returned string value" "hello" actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

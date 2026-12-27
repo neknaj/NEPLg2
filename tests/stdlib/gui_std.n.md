@@ -9,7 +9,7 @@
 - runtime helper は redraw request を `GuiRuntimeCommand` data に変換します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"gui_runtime_interprets_effect_as_command\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"12\" actual=\"12\" message=\"\"\n"
+stdout: "test_report name=\"gui_runtime_interprets_effect_as_command\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"12\" actual=\"12\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -29,7 +29,7 @@ fn main %impure fn void i32 \void:
         Result::Ok command:
             match command:
                 GuiRuntimeCommand::RequestRedraw window:
-                    test_report_push test_report_new "gui_runtime_interprets_effect_as_command" assert_eq_i32 12 window_id_raw &window
+                    test_report_push test_report_new "gui_runtime_interprets_effect_as_command" assert_eq 12 window_id_raw &window
                 GuiRuntimeCommand::Noop:
                     test_report_push test_report_new "gui_runtime_interprets_effect_as_command" assert false
                 GuiRuntimeCommand::SetTitle _title:
@@ -130,10 +130,10 @@ fn main %impure fn void i32 \void:
     let parent_segment_ok %bool path_error_kind_is "fonts/../HackGenConsoleNF-Regular.ttf" GuiFontResourcePathErrorKind::ParentSegment
     let public_invalid_path_ok %bool path_constructor_rejects_invalid "fonts/../HackGenConsoleNF-Regular.ttf"
     let negative_face_ok %bool negative_face_rejected path
-    let check0 assert_eq_i32 "resource id" 5 resource_id_value
-    let check1 assert_str_eq "path" "fonts/HackGenConsoleNF-Regular.ttf" request_path_value
-    let check2 assert_eq_i32 "face index" 0 face_index_actual
-    let check3 assert_eq_i32 "hash" negative hash_actual
+    let check0 assert_eq "resource id" 5 resource_id_value
+    let check1 assert_eq "path" "fonts/HackGenConsoleNF-Regular.ttf" request_path_value
+    let check2 assert_eq "face index" 0 face_index_actual
+    let check3 assert_eq "hash" negative hash_actual
     let check4 assert "empty path rejected" empty_path_ok
     let check5 assert "absolute path rejected" absolute_path_ok
     let check6 assert "backslash path rejected" backslash_path_ok
@@ -229,11 +229,11 @@ fn main %impure fn void i32 \void:
     let wrong_expected %Option GuiResourceHash some wrong_hash
     let mismatch_ok %bool validate_hash_mismatch &mismatch_bytes wrong_expected
     io_bytebuf_free mismatch_bytes
-    let check0 assert_eq_i32 "byte length" 2 gui_font_resource_bytes_len &resource
-    let check1 assert_eq_i32 "actual hash" 752165258 gui_resource_hash_raw &actual_hash
+    let check0 assert_eq "byte length" 2 gui_font_resource_bytes_len &resource
+    let check1 assert_eq "actual hash" 752165258 gui_resource_hash_raw &actual_hash
     let check2 assert "source vfs" source_is_vfs source
-    let check3 assert_eq_i32 "decode policy" 1 gui_font_decode_policy_raw decode_policy
-    let check4 assert_str_eq "request path" "fonts/HackGenConsoleNF-Regular.ttf" resource_path_text
+    let check3 assert_eq "decode policy" 1 gui_font_decode_policy_raw decode_policy
+    let check4 assert_eq "request path" "fonts/HackGenConsoleNF-Regular.ttf" resource_path_text
     let check5 assert "expected hash accepted" expected_hash_ok
     let check6 assert "hash mismatch rejected" mismatch_ok
     let check7 assert "oom maps to resource exhausted" provider_error_maps_to_resource_exhausted
@@ -306,8 +306,8 @@ fn main %impure fn void i32 \void:
     let dirty %DirtyRegion gui_offscreen_snapshot_dirty &snapshot
     let width_value %i32 gui_offscreen_snapshot_width &snapshot
     let hash_value %i32 gui_offscreen_snapshot_pixel_hash &snapshot
-    let width_check assert_eq_i32 "snapshot width" 16 width_value
-    let hash_check assert_eq_i32 "pixel hash" -1 hash_value
+    let width_check assert_eq "snapshot width" 16 width_value
+    let hash_check assert_eq "pixel hash" -1 hash_value
     let dirty_check assert "dirty full" dirty_region_is_full dirty
     let headless_check assert "headless unsupported" snapshot_error_is_unsupported headless_result
     let window_check assert "window unsupported" snapshot_error_is_unsupported window_result
@@ -444,14 +444,14 @@ fn main %impure fn void i32 \void:
     let clock_tick %i32 gui_virtual_clock_tick &clock1
     let action_value %i32 option_action_value event1
     let timer_tick %i32 option_timer_tick event2
-    let clock_now_check assert_eq_i32 "clock now" 125 clock_now
-    let clock_tick_check assert_eq_i32 "clock tick" 1 clock_tick
+    let clock_now_check assert_eq "clock now" 125 clock_now
+    let clock_tick_check assert_eq "clock tick" 1 clock_tick
     let negative_initial_check assert "negative initial time rejected" clock_error_is_invalid negative_initial
     let negative_delta_check assert "negative delta rejected" clock_error_is_invalid negative_delta
     let clock_overflow_check assert "clock overflow rejected" clock_error_is_invalid clock_overflow
     let script_overflow_check assert "script overflow rejected" script_error_is_resource_exhausted overflow_push
-    let action_check assert_eq_i32 "first action" 7 action_value
-    let timer_check assert_eq_i32 "second timer tick" 3 timer_tick
+    let action_check assert_eq "first action" 7 action_value
+    let timer_check assert_eq "second timer tick" 3 timer_tick
     let empty_poll_check assert "empty poll none" is_none event3
     let malformed_empty_check assert "malformed empty rejected" poll_error_is_invalid malformed_empty_poll
     let malformed_one_check assert "malformed one rejected" script_error_is_invalid malformed_one_push
@@ -481,7 +481,7 @@ fn main %impure fn void i32 \void:
 - text metrics と accessibility snapshot は host update の data contract として扱います。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"gui_std_contract_values_have_no_platform_handle\" count=4 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"1000\" actual=\"1000\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"80\" actual=\"80\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
+stdout: "test_report name=\"gui_std_contract_values_have_no_platform_handle\" count=4 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"1000\" actual=\"1000\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"80\" actual=\"80\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -502,8 +502,8 @@ fn main %impure fn void i32 \void:
     let metrics %TextMeasureResult unwrap_ok measure_text &measurer request
     let ime %ImeStateRequest ime_state_request win ImeState::Enabled
     let root %AccessibilityNodeSnapshot accessibility_node_snapshot accessibility_node_id 1 AccessibilityRole::Button "Run" true
-    let check0 assert_eq_i32 1000 timer_request_interval_ms &timer
-    let check1 assert_eq_i32 80 text_measure_result_width &metrics
+    let check0 assert_eq 1000 timer_request_interval_ms &timer
+    let check1 assert_eq 80 text_measure_result_width &metrics
     let check2 assert accessibility_node_is_focused &root
     let check3 match ime_state_request_state &ime:
         ImeState::Enabled:
@@ -587,8 +587,8 @@ fn main %impure fn void i32 \void:
                             let descriptor %GuiPixelBufferDescriptor gui_surface_frame_descriptor &surface_frame
                             let frame_raw %i32 frame_id_raw &frame
                             let width %i32 gui_pixel_buffer_width &descriptor
-                            let frame_check assert_eq_i32 "frame" 4 frame_raw
-                            let width_check assert_eq_i32 "width" 16 width
+                            let frame_check assert_eq "frame" 4 frame_raw
+                            let width_check assert_eq "width" 16 width
                             let report0 test_report_new "gui_runtime_interprets_present_surface_effect"
                             let report1 test_report_push report0 frame_check
                             test_report_push report1 width_check
@@ -618,7 +618,7 @@ fn main %impure fn void i32 \void:
 - `Update.effects` の 2 個目以降を runtime が落とさず、command batch として保持することを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"gui_runtime_interprets_update_effect_batch\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"2\" actual=\"2\" message=\"\"\n"
+stdout: "test_report name=\"gui_runtime_interprets_update_effect_batch\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"2\" actual=\"2\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -639,12 +639,12 @@ fn main %impure fn void i32 \void:
     let batch2 %GuiEffectBatch unwrap_ok gui_effect_batch_push batch1 request_redraw 2
     let update %Update i32 update_result_batch 0 batch2
     let commands %GuiRuntimeCommandBatch unwrap_ok gui_runtime_interpret_update &host update
-    let count_check assert_eq_i32 2 gui_runtime_command_batch_count &commands
+    let count_check assert_eq 2 gui_runtime_command_batch_count &commands
     let second_check match gui_runtime_command_batch_second &commands:
         Option::Some command:
             match command:
                 GuiRuntimeCommand::RequestRedraw window:
-                    assert_eq_i32 2 window_id_raw &window
+                    assert_eq 2 window_id_raw &window
                 _:
                     assert false
         Option::None:
@@ -688,7 +688,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "gui_runtime_rejects_unsupported_capability"
-        |> test_report_push assert_eq_i32 "return value" 0 actual
+        |> test_report_push assert_eq "return value" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -788,7 +788,7 @@ exit_code: 0
 
 fn main %impure fn void i32 \void:
     let check0 assert gui_error_is_unsupported GuiError::Unsupported
-    let check1 assert_str_eq "error label" "unsupported" gui_error_label GuiError::Unsupported
+    let check1 assert_eq "error label" "unsupported" gui_error_label GuiError::Unsupported
     let checks0 test_report_new "gui_error_display_keeps_typed_error"
     let checks1 test_report_push checks0 check0
     let checks test_report_push checks1 check1
@@ -856,8 +856,8 @@ fn main %impure fn void i32 \void:
     let frame_check match command:
         GuiSurfacePresentCommand::PresentPixelFrame payload:
             let payload_frame %FrameId gui_surface_frame_id &payload
-            assert_eq_i32 "frame id" 4 frame_id_raw &payload_frame
-    let descriptor_check assert_eq_i32 "width" 640 gui_pixel_buffer_width &descriptor
+            assert_eq "frame id" 4 frame_id_raw &payload_frame
+    let descriptor_check assert_eq "width" 640 gui_pixel_buffer_width &descriptor
     let short_stride_check assert "short stride rejected" short_stride_rejected surface
     let unaligned_stride_check assert "unaligned stride rejected" unaligned_stride_rejected surface
     let format_check assert "unsupported format rejected" unsupported_format_rejected surface

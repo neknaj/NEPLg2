@@ -24,7 +24,7 @@ fn main %impure fn void i32 \void:
     free s;
     let report:
         test_report_new "stack_new_and_len"
-        |> test_report_push assert_eq_i32 "len after pushes" 2 stack_len
+        |> test_report_push assert_eq "len after pushes" 2 stack_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -165,8 +165,8 @@ fn main %impure fn void i32 \void:
         test_report_new "stack_pop_top2_success_and_underflow"
         |> test_report_push assert "lower value" lower_ok
         |> test_report_push assert "top value" top_ok
-        |> test_report_push assert_eq_i32 "len after pop2" 0 len_after
-        |> test_report_push assert_eq_i32 "underflow keeps len" 1 under_len
+        |> test_report_push assert_eq "len after pop2" 0 len_after
+        |> test_report_push assert_eq "underflow keeps len" 1 under_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -198,7 +198,7 @@ fn main %impure fn void i32 \void:
     free s;
     let report:
         test_report_new "stack_new_and_len_pipe"
-        |> test_report_push assert_eq_i32 "pipe len after pushes" 2 stack_len
+        |> test_report_push assert_eq "pipe len after pushes" 2 stack_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -321,8 +321,8 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "stack_get_keeps_stack"
         |> test_report_push assert "get index 0" first_ok
-        |> test_report_push assert_eq_i32 "len before push" 2 len_before
-        |> test_report_push assert_eq_i32 "len after push" 3 len_after
+        |> test_report_push assert_eq "len before push" 2 len_before
+        |> test_report_push assert_eq "len after push" 3 len_after
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -374,8 +374,8 @@ fn main %impure fn void i32 \void:
         test_report_new "stack_pop_top_keeps_stack"
         |> test_report_push assert "first pop top" a_ok
         |> test_report_push assert "second pop top" b_ok
-        |> test_report_push assert_eq_i32 "empty after pops" 0 empty_len
-        |> test_report_push assert_eq_i32 "len after repush" 1 repush_len
+        |> test_report_push assert_eq "empty after pops" 0 empty_len
+        |> test_report_push assert_eq "len after repush" 1 repush_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -433,8 +433,8 @@ fn main %impure fn void i32 \void:
     free next;
     let report:
         test_report_new "stack_grow_clear_free_reallocates"
-        |> test_report_push assert_eq_i32 "grown len" 10 grown_len
-        |> test_report_push assert_eq_i32 "clear len" 0 clear_len
+        |> test_report_push assert_eq "grown len" 10 grown_len
+        |> test_report_push assert_eq "clear len" 0 clear_len
         |> test_report_push assert "reallocated top" top_ok
     let shown test_report_print_stdout report
     test_report_exit_code shown

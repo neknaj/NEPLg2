@@ -9,7 +9,7 @@
 - button activation は callback ではなく `GuiEvent::Action` として返ることを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"route_pointer_action_hits_button_child\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"7\" actual=\"7\" message=\"\"\n"
+stdout: "test_report name=\"route_pointer_action_hits_button_child\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"7\" actual=\"7\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -42,14 +42,14 @@ fn main %impure fn void i32 \void:
     let point %GuiPoint gui_point_new 2 1
     let hit_check match layout_tree_hit_test &layout_tree point:
         Option::Some id:
-            assert_eq_i32 2 widget_id_value id
+            assert_eq 2 widget_id_value id
         Option::None:
             assert false
     let event_check match route_pointer_action &view_tree &layout_tree point:
         Option::Some event:
             match event:
                 GuiEvent::Action action:
-                    assert_eq_i32 7 action_id_value action
+                    assert_eq 7 action_id_value action
                 _:
                     assert false
         Option::None:
@@ -173,7 +173,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "route_pointer_action_uses_second_child_as_topmost"
-        |> test_report_push assert_eq_i32 "return value" 20 actual
+        |> test_report_push assert_eq "return value" 20 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -256,7 +256,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "route_pointer_action_in_arena_hits_nested_front_node"
-        |> test_report_push assert_eq_i32 "return value" 30 actual
+        |> test_report_push assert_eq "return value" 30 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -333,7 +333,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "route_pointer_action_in_arena_ignores_disabled_missing_and_outside"
-        |> test_report_push assert_eq_i32 "return value" 0 actual
+        |> test_report_push assert_eq "return value" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

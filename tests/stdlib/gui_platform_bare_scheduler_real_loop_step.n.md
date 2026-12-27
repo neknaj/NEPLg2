@@ -53,7 +53,7 @@ exit_code: 0
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_platform_bare_scheduler_real_loop_step"
-        |> test::test_report_push test::assert_eq_i32 "bare scheduler real loop step import" 0 0
+        |> test::test_report_push test::assert_eq "bare scheduler real loop step import" 0 0
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

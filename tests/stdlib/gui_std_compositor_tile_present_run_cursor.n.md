@@ -45,7 +45,7 @@ fn main %impure fn void i32 \void:
     let kind %GuiRgba8888CompositorTileRlePresentRunCursorStartErrorKind GuiRgba8888CompositorTileRlePresentRunCursorStartErrorKind::RunCursorStartFailed lower
     let report:
         test::test_report_new "gui_std_compositor_tile_present_run_cursor"
-        |> test::test_report_push test::assert_eq_i32 "run cursor start kind" 37 start_error_kind_code kind
+        |> test::test_report_push test::assert_eq "run cursor start kind" 37 start_error_kind_code kind
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

@@ -50,7 +50,7 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "counting_bloom_filter_pipe_usage"
         |> test_report_push assert "contains retained item" ok0
-        |> test_report_push assert_eq_i32 "counter len" 128 size0
+        |> test_report_push assert_eq "counter len" 128 size0
         |> test_report_push assert "clear removes inserted item" ok2
     let shown test_report_print_stdout report
     test_report_exit_code shown

@@ -22,14 +22,14 @@ fn is_negative %fn &i32 bool \v:
 
 fn main %impure fn void i32 \void:
     let data %Vec i32 unwrap_ok filled 3 0
-    assert_eq_i32 3 count &data @is_zero
-    assert_eq_i32 0 count &data @is_negative
+    assert_eq 3 count &data @is_zero
+    assert_eq 0 count &data @is_negative
     assert any &data @is_zero
     assert not any &data @is_negative
     assert all &data @is_zero
     assert not all &data @is_negative
     assert is_none find_index &data @is_negative
-    assert_eq_i32 0 unwrap get &data 1
+    assert_eq 0 unwrap get &data 1
     assert is_none get &data -1
     assert is_none get &data 3
     free data
@@ -61,8 +61,8 @@ fn main %impure fn void i32 \void:
     let by_ref %fn &i32 bool @positive
     let by_value %fn i32 bool @positive
     let n &data |> count by_ref
-    assert_eq_i32 0 count &data by_value
-    assert_eq_i32 3 n
+    assert_eq 0 count &data by_value
+    assert_eq 3 n
     assert all &data (%fn &i32 bool @positive)
     assert not any &data (%fn i32 bool @positive)
     free data
@@ -129,16 +129,16 @@ fn positive %fn &Item bool \item:
 
 fn main %impure fn void i32 \void:
     let empty %Vec Item unwrap_ok new
-    assert_eq_i32 0 count &empty @positive
+    assert_eq 0 count &empty @positive
     assert not any &empty @positive
     assert all &empty @positive
     assert is_none find_index &empty @positive
     let data empty |> push (Item 0) |> unwrap_ok |> push (Item 2) |> unwrap_ok
-    assert_eq_i32 1 count &data @positive
+    assert_eq 1 count &data @positive
     assert any &data @positive
     assert not all &data @positive
-    assert_eq_i32 1 unwrap find_index &data @positive
-    assert_eq_i32 2 len &data
+    assert_eq 1 unwrap find_index &data @positive
+    assert_eq 2 len &data
     free data
     42
 ```

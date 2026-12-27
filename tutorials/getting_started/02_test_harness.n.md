@@ -21,8 +21,8 @@ stdout: mlstr:
 fn main %impure fn void i32 \void:
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 3 add 1 2
-        |> checks_push assert_str_eq "equal strings" "hello" "hello"
+        |> checks_push assert_eq 3 add 1 2
+        |> checks_push assert_eq "equal strings" "hello" "hello"
         |> checks_push assert true
     let shown checks_print_report checks
     checks_exit_code shown

@@ -50,15 +50,15 @@ fn main %impure fn void i32 \void:
                                         Result::Ok graph:
                                             let e0 %SelfhostModuleGraphEdge edge_at &graph 0
                                             let e1 %SelfhostModuleGraphEdge edge_at &graph 1
-                                            let checks1 checks_push checks0 check_eq_i32 3 selfhost_module_graph_node_len &graph
-                                            let checks2 checks_push checks1 check_eq_i32 3 selfhost_module_graph_edge_len &graph
+                                            let checks1 checks_push checks0 check_eq 3 selfhost_module_graph_node_len &graph
+                                            let checks2 checks_push checks1 check_eq 3 selfhost_module_graph_edge_len &graph
                                             let checks3 checks_push checks2 check selfhost_module_graph_has_path &graph "main.nepl"
                                             let checks4 checks_push checks3 check selfhost_module_graph_has_path &graph "util.nepl"
                                             let checks5 checks_push checks4 check selfhost_module_graph_has_path &graph "leaf.nepl"
-                                            let checks6 checks_push checks5 check_str_eq "main.nepl" e0.from
-                                            let checks7 checks_push checks6 check_str_eq "util.nepl" e0.to
-                                            let checks8 checks_push checks7 check_str_eq "util.nepl" e1.from
-                                            let checks9 checks_push checks8 check_str_eq "leaf.nepl" e1.to
+                                            let checks6 checks_push checks5 check_eq "main.nepl" e0.from
+                                            let checks7 checks_push checks6 check_eq "util.nepl" e0.to
+                                            let checks8 checks_push checks7 check_eq "util.nepl" e1.from
+                                            let checks9 checks_push checks8 check_eq "leaf.nepl" e1.to
                                             selfhost_module_graph_free graph
                                             selfhost_vfs_free vfs3
                                             let shown checks_print_report checks9
@@ -111,7 +111,7 @@ stdout: mlstr:
 fn check_note %impure fn TestReport impure fn Option str TestReport \checks\note:
     match note:
         Option::Some text:
-            checks_push checks check_str_eq "missing.nepl" text
+            checks_push checks check_eq "missing.nepl" text
         Option::None:
             checks_push checks Result::Err "missing module diagnostic note was absent"
 
@@ -130,7 +130,7 @@ fn main %impure fn void i32 \void:
                             let shown checks_print_report checks1
                             checks_exit_code shown
                         Result::Err diag:
-                            let checks1 checks_push checks0 check_str_eq "resolve.import_graph.missing_module" selfhost_diag_code_name diag.code
+                            let checks1 checks_push checks0 check_eq "resolve.import_graph.missing_module" selfhost_diag_code_name diag.code
                             let checks2 check_note checks1 diag.note
                             selfhost_vfs_free vfs1
                             let shown checks_print_report checks2
@@ -170,7 +170,7 @@ stdout: mlstr:
 fn check_note %impure fn TestReport impure fn Option str TestReport \checks\note:
     match note:
         Option::Some text:
-            checks_push checks check_str_eq "a.nepl" text
+            checks_push checks check_eq "a.nepl" text
         Option::None:
             checks_push checks Result::Err "cycle diagnostic note was absent"
 
@@ -192,7 +192,7 @@ fn main %impure fn void i32 \void:
                                     let shown checks_print_report checks1
                                     checks_exit_code shown
                                 Result::Err diag:
-                                    let checks1 checks_push checks0 check_str_eq "resolve.import_graph.cycle" selfhost_diag_code_name diag.code
+                                    let checks1 checks_push checks0 check_eq "resolve.import_graph.cycle" selfhost_diag_code_name diag.code
                                     let checks2 check_note checks1 diag.note
                                     selfhost_vfs_free vfs2
                                     let shown checks_print_report checks2

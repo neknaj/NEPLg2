@@ -16,7 +16,7 @@ stdout: "test_report name=\"gui_font_registered_begin_frame_virtual_drain\" coun
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_begin_frame_virtual_drain_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_begin_frame_virtual_drain"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "BeginFrame record enters virtual drain" 255 result)
+    let report1 %TestReport test_report_push report (assert_eq "BeginFrame record enters virtual drain" 255 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -36,7 +36,7 @@ stdout: "test_report name=\"gui_font_registered_begin_frame_record\" count=1 fai
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_begin_frame_record_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_begin_frame_record"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "BeginFrame step projects typed record" 127 result)
+    let report1 %TestReport test_report_push report (assert_eq "BeginFrame step projects typed record" 127 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -56,7 +56,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_terminal_recor
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_terminal_record"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "terminal step projects completed host result" 127 result)
+    let report1 %TestReport test_report_push report (assert_eq "terminal step projects completed host result" 127 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -76,7 +76,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_command_cursor
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_command_cursor_completed"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "command cursor reaches terminal completion" 127 result)
+    let report1 %TestReport test_report_push report (assert_eq "command cursor reaches terminal completion" 127 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -96,7 +96,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_command_cursor
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_command_cursor_end_frame"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "command cursor emits end frame" 127 result)
+    let report1 %TestReport test_report_push report (assert_eq "command cursor emits end frame" 127 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -116,7 +116,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_command_cursor
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_run_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_command_cursor_run"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "command cursor emits first run" 1023 result)
+    let report1 %TestReport test_report_push report (assert_eq "command cursor emits first run" 1023 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -136,7 +136,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_command_cursor
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_step_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_command_cursor_step"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "command cursor emits begin frame" 127 result)
+    let report1 %TestReport test_report_push report (assert_eq "command cursor emits begin frame" 127 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -156,7 +156,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_command_cursor
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_start_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_command_cursor_start"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "recovered frame starts command cursor" 63 result)
+    let report1 %TestReport test_report_push report (assert_eq "recovered frame starts command cursor" 63 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -176,7 +176,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_present_frame_
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_frame_recovery_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_present_frame_recovery"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "completed stream recovers present frame" 31 result)
+    let report1 %TestReport test_report_push report (assert_eq "completed stream recovers present frame" 31 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -196,7 +196,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_present_comple
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_completed_step_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_present_completed_step"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "run stream reaches completion" 7 result)
+    let report1 %TestReport test_report_push report (assert_eq "run stream reaches completion" 7 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -216,7 +216,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_present_run_st
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_run_step_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_present_run_step"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "run cursor advances first run" 7 result)
+    let report1 %TestReport test_report_push report (assert_eq "run cursor advances first run" 7 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -236,7 +236,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_present_run_cu
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_run_cursor_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_present_run_cursor"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "present frame starts run cursor" 7 result)
+    let report1 %TestReport test_report_push report (assert_eq "present frame starts run cursor" 7 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -256,7 +256,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_present_frame\
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_frame_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_present_frame"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "packet prepares present frame" 31 result)
+    let report1 %TestReport test_report_push report (assert_eq "packet prepares present frame" 31 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -276,7 +276,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_rle_packet\" c
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_packet_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_rle_packet"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "encoded owner prepares packet" 255 result)
+    let report1 %TestReport test_report_push report (assert_eq "encoded owner prepares packet" 255 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -296,7 +296,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_rle_encoded\" 
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_encoded_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_rle_encoded"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "write cursor seals encoded owner" 31 result)
+    let report1 %TestReport test_report_push report (assert_eq "write cursor seals encoded owner" 31 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -316,7 +316,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_rle_write_comp
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_write_completed_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_rle_write_completed"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "write cursor reaches completion" 255 result)
+    let report1 %TestReport test_report_push report (assert_eq "write cursor reaches completion" 255 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -336,7 +336,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_rle_write_step
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_write_step_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_rle_write_step"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "write cursor commits first run" 255 result)
+    let report1 %TestReport test_report_push report (assert_eq "write cursor commits first run" 255 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -357,7 +357,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_rle_write_curs
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_write_cursor_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_rle_write_cursor"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "encoded storage becomes write cursor" 127 result)
+    let report1 %TestReport test_report_push report (assert_eq "encoded storage becomes write cursor" 127 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -377,7 +377,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_rle_storage\" 
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_storage_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_rle_storage"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "writer plan becomes encoded storage" 31 result)
+    let report1 %TestReport test_report_push report (assert_eq "writer plan becomes encoded storage" 31 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -397,7 +397,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_rle_writer_pla
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_writer_plan_bridge_test_success_contract unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_rle_writer_plan"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "ready cursor becomes checked writer plan" 63 result)
+    let report1 %TestReport test_report_push report (assert_eq "ready cursor becomes checked writer plan" 63 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 
@@ -519,7 +519,7 @@ stdout: "test_report name=\"gui_font_registered_stroke_compositor_rle_count_step
 fn main %impure fn void i32 \void:
     let result %i32 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_count_step_bridge_test_entry_recovery_evidence unit
     let report %TestReport test_report_new "gui_font_registered_stroke_compositor_rle_count_step_entry_recovery"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "upstream frame failure remains dirty-owner bearing" 15 result)
+    let report1 %TestReport test_report_push report (assert_eq "upstream frame failure remains dirty-owner bearing" 15 result)
     test_report_exit_code test_report_print_stdout report1
 ```
 

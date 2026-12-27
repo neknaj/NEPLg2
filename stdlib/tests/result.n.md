@@ -60,17 +60,17 @@ fn main %impure fn void i32 \void:
         test_report_new "result_main"
         |> test_report_push assert "ok is_ok" r1_ok
         |> test_report_push assert "ok is not err" not r1_err
-        |> test_report_push assert_eq_i32 "ok unwrap_or" 10 r2_value
+        |> test_report_push assert_eq "ok unwrap_or" 10 r2_value
         |> test_report_push assert "second ok is_ok" r3_ok
         |> test_report_push assert "err is_err" e1_err
         |> test_report_push assert "err is not ok" not e1_ok
-        |> test_report_push assert_eq_i32 "err unwrap_or default" 9 e2_value
+        |> test_report_push assert_eq "err unwrap_or default" 9 e2_value
         |> test_report_push assert "second err is_err" e3_err
-        |> test_report_push assert_eq_i32 "second err unwrap_or default" 50 e4_value
-        |> test_report_push assert_eq_i32 "unwrap_ok" 11 okv_value
-        |> test_report_push assert_eq_i32 "unwrap_err" 7 errv_value
-        |> test_report_push assert_eq_i32 "and_then success" 12 r7_value
-        |> test_report_push assert_eq_i32 "and_then error" -1 r8_value
+        |> test_report_push assert_eq "second err unwrap_or default" 50 e4_value
+        |> test_report_push assert_eq "unwrap_ok" 11 okv_value
+        |> test_report_push assert_eq "unwrap_err" 7 errv_value
+        |> test_report_push assert_eq "and_then success" 12 r7_value
+        |> test_report_push assert_eq "and_then error" -1 r8_value
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

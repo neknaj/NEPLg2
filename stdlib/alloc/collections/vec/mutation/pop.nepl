@@ -208,7 +208,7 @@ fn drop_initialized <.T: Drop> %impure fn &RegionToken .T impure fn i32 unit \st
 //:         |> drop_last
 //:     let report:
 //:         test_report_new "vec_drop_last_keeps_owner"
-//:         |> test_report_push assert_eq_i32 "drop_last length" 1 len &v
+//:         |> test_report_push assert_eq "drop_last length" 1 len &v
 //:     free v
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

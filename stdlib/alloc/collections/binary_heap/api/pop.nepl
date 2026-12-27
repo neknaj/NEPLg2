@@ -50,7 +50,7 @@
 //:     let report:
 //:         test_report_new "binary_heap_pop_max_doc"
 //:         |> test_report_push assert "pop_max returns max item" item_ok
-//:         |> test_report_push assert_eq_i32 "pop_max shortens heap" 2 size
+//:         |> test_report_push assert_eq "pop_max shortens heap" 2 size
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -160,7 +160,7 @@ pub fn binary_heap_pop_item <.T: Copy> %fn &BinaryHeapPop .T Option .T \p:
 //:     free hp3
 //:     let report:
 //:         test_report_new "binary_heap_pop_heap_doc"
-//:         |> test_report_push assert_eq_i32 "heap accessor returns owner" 1 size
+//:         |> test_report_push assert_eq "heap accessor returns owner" 1 size
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

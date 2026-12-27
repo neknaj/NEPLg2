@@ -77,7 +77,7 @@ pub fn sha256_update %impure fn Sha256 impure fn i32 Result Sha256 Sha256UpdateE
 //:             1
 //:     let report:
 //:         test_report_new "sha256_free_doc"
-//:         |> test_report_push assert_eq_i32 "free closes owner" 1 ok
+//:         |> test_report_push assert_eq "free closes owner" 1 ok
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

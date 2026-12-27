@@ -52,7 +52,7 @@
 //:     fenwick_free_bit bit
 //:     let report:
 //:         test_report_new "fenwick_load_owned_doc"
-//:         |> test_report_push assert_eq_i32 "reads cell" 11 value
+//:         |> test_report_push assert_eq "reads cell" 11 value
 //:         |> test_report_push assert "missing cell is none" missing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -94,7 +94,7 @@ pub fn fenwick_load_owned %fn &Vec i32 fn i32 Option i32 \bit\idx:
 //:     fenwick_free_bit bit
 //:     let report:
 //:         test_report_new "fenwick_store_owned_doc"
-//:         |> test_report_push assert_eq_i32 "stores cell" 7 value
+//:         |> test_report_push assert_eq "stores cell" 7 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -136,8 +136,8 @@ pub fn fenwick_store_owned %impure fn &Vec i32 impure fn i32 impure fn i32 unit 
 //:     fenwick_free_bit bit
 //:     let report:
 //:         test_report_new "fenwick_alloc_bit_doc"
-//:         |> test_report_push assert_eq_i32 "allocated len" 4 n
-//:         |> test_report_push assert_eq_i32 "zero initialized" 0 first
+//:         |> test_report_push assert_eq "allocated len" 4 n
+//:         |> test_report_push assert_eq "zero initialized" 0 first
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

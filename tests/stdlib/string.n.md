@@ -339,7 +339,7 @@ fn main %impure fn void i32 \void:
     let out %str sb_build sb;
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 2000 len out
+        |> checks_push assert_eq 2000 len out
     let shown checks_print_report checks
     checks_exit_code shown
 ```

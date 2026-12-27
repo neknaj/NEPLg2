@@ -54,20 +54,20 @@ fn run_case %fn void i32 \void:
     let read_rect %GuiRect alpha_mask_rect_command_rect &payload
     let read_paint %GuiPaint alpha_mask_rect_command_paint &payload
     let read_color %Rgba8888 gui_paint_color &read_paint
-    assert_eq_i32 77 alpha_mask_id_raw &read_id
-    assert_eq_i32 4 gui_rect_x &read_rect
-    assert_eq_i32 5 gui_rect_y &read_rect
-    assert_eq_i32 128 gui_rect_width &read_rect
-    assert_eq_i32 32 gui_rect_height &read_rect
-    assert_eq_i32 128 cast rgba8888_a &read_color
-    assert_eq_i32 77 alpha_mask_variant_code render_command_alpha_mask_rect mask rect paint
+    assert_eq 77 alpha_mask_id_raw &read_id
+    assert_eq 4 gui_rect_x &read_rect
+    assert_eq 5 gui_rect_y &read_rect
+    assert_eq 128 gui_rect_width &read_rect
+    assert_eq 32 gui_rect_height &read_rect
+    assert_eq 128 cast rgba8888_a &read_color
+    assert_eq 77 alpha_mask_variant_code render_command_alpha_mask_rect mask rect paint
     0
 
 fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_core_alpha_mask_rect_command"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

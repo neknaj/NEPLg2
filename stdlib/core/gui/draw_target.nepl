@@ -33,7 +33,7 @@
 //:     let actual %i32 run_case
 //:     let report:
 //:         test_report_new "core_gui_draw_target_doc1"
-//:         |> test_report_push assert_eq_i32 "return value" 1 actual
+//:         |> test_report_push assert_eq "return value" 1 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

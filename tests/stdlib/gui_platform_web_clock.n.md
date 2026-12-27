@@ -47,7 +47,7 @@ fn main %impure fn void i32 \void:
                     else 2
     let report:
         test::test_report_new "gui_platform_web_clock"
-        |> test::test_report_push test::assert_eq_i32 "web backend clock sample" 0 actual
+        |> test::test_report_push test::assert_eq "web backend clock sample" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

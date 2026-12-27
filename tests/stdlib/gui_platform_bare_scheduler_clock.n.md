@@ -97,8 +97,8 @@ fn main %impure fn void i32 \void:
     let tick_actual %i32 bare_tick_actual
     let report:
         test::test_report_new "gui_platform_bare_scheduler_clock"
-        |> test::test_report_push test::assert_eq_i32 "bare scheduler clock start unsupported" -1 start_actual
-        |> test::test_report_push test::assert_eq_i32 "bare scheduler clock tick unsupported" -2 tick_actual
+        |> test::test_report_push test::assert_eq "bare scheduler clock start unsupported" -1 start_actual
+        |> test::test_report_push test::assert_eq "bare scheduler clock tick unsupported" -2 tick_actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

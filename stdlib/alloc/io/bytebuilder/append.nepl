@@ -173,7 +173,7 @@ pub fn byte_builder_push_ascii %fn ByteBuilder fn char Result ByteBuilder ByteBu
 //:         Result::Err _e:
 //:             assert "encoded fourth byte" false
 //:         Result::Ok byte:
-//:             assert_eq_i32 "encoded fourth byte" 175 byte
+//:             assert_eq "encoded fourth byte" 175 byte
 //:     let report:
 //:         test_report_new "byte_builder_push_char_utf8_byte_at_doc"
 //:         |> test_report_push assertion

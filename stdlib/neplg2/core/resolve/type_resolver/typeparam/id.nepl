@@ -48,7 +48,7 @@
 //:     let parameter_id %SelfhostTypeParameterId selfhost_type_parameter_id_new 2
 //:     let same_id %SelfhostTypeParameterId selfhost_type_parameter_id_new 2
 //:     let checks0 checks_new
-//:     let checks1 checks_push checks0 check_eq_i32 2 selfhost_type_parameter_id_index parameter_id
+//:     let checks1 checks_push checks0 check_eq 2 selfhost_type_parameter_id_index parameter_id
 //:     let checks2 checks_push checks1:
 //:         if selfhost_type_parameter_id_eq parameter_id same_id Result::Ok unit Result::Err "type parameter id equality failed"
 //:     let shown checks_print_report checks2

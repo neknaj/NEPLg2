@@ -37,7 +37,7 @@ fn main %impure fn void i32 \void:
         else 0
     let report:
         test::test_report_new "test_overload_cast_like"
-        |> test::test_report_push test::assert_eq_i32 "return type selects overload" 10 actual
+        |> test::test_report_push test::assert_eq "return type selects overload" 10 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -71,7 +71,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add s1 s2
     let report:
         test::test_report_new "test_overload_print_like"
-        |> test::test_report_push test::assert_eq_i32 "argument type selects overload" 3 actual
+        |> test::test_report_push test::assert_eq "argument type selects overload" 3 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -112,7 +112,7 @@ fn main %impure fn void i32 \void:
         else 0
     let report:
         test::test_report_new "test_explicit_type_annotation_prefix"
-        |> test::test_report_push test::assert_eq_i32 "explicit annotation selects overload" 11 actual
+        |> test::test_report_push test::assert_eq "explicit annotation selects overload" 11 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -141,7 +141,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if b a 0
     let report:
         test::test_report_new "overload_new_selected_by_let_annotation"
-        |> test::test_report_push test::assert_eq_i32 "zero argument overload selected by let annotation" 7 actual
+        |> test::test_report_push test::assert_eq "zero argument overload selected by let annotation" 7 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -204,7 +204,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if and ok_a ok_b 1 0
     let report:
         test::test_report_new "overload_zero_arg_result_selected_by_expected_type"
-        |> test::test_report_push test::assert_eq_i32 "result overload selected by expected type" 1 actual
+        |> test::test_report_push test::assert_eq "result overload selected by expected type" 1 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -263,8 +263,8 @@ fn main %impure fn void i32 \void:
     let b %i32 size "x";
     let report:
         test::test_report_new "overload_len_for_string_and_vec"
-        |> test::test_report_push test::assert_eq_i32 "Vec len overload selected" 2 a
-        |> test::test_report_push test::assert_eq_i32 "str len overload selected" 1001 b
+        |> test::test_report_push test::assert_eq "Vec len overload selected" 2 a
+        |> test::test_report_push test::assert_eq "str len overload selected" 1001 b
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -297,7 +297,7 @@ fn main %impure fn void i32 \void:
     v::free v;
     let report:
         test::test_report_new "overload_new_with_pipe_vec"
-        |> test::test_report_push test::assert_eq_i32 "pipe keeps Vec constructor overload" 2 n
+        |> test::test_report_push test::assert_eq "pipe keeps Vec constructor overload" 2 n
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -336,7 +336,7 @@ fn main %impure fn void i32 \void:
     v::free rest;
     let report:
         test::test_report_new "overload_pair_field_from_generic_result_keeps_tuple_type"
-        |> test::test_report_push test::assert_eq_i32 "generic Result tuple field keeps Vec type" 1 n
+        |> test::test_report_push test::assert_eq "generic Result tuple field keeps Vec type" 1 n
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -366,7 +366,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 use_bool choice 7;
     let report:
         test::test_report_new "overload_result_inferred_from_outer_arg_context"
-        |> test::test_report_push test::assert_eq_i32 "outer bool argument context selects bool overload" 1 actual
+        |> test::test_report_push test::assert_eq "outer bool argument context selects bool overload" 1 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -393,7 +393,7 @@ fn main %impure fn void i32 \void:
     v::free v;
     let report:
         test::test_report_new "overload_star_import_prefers_concrete_over_generic_new"
-        |> test::test_report_push test::assert_eq_i32 "let annotation selects Vec new overload" 0 n
+        |> test::test_report_push test::assert_eq "let annotation selects Vec new overload" 0 n
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -468,8 +468,8 @@ fn main %impure fn void i32 \void:
     free st;
     let report:
         test::test_report_new "overload_nested_len_with_stack_and_string"
-        |> test::test_report_push test::assert_eq_i32 "str len overload selected" 3 n1
-        |> test::test_report_push test::assert_eq_i32 "Stack len overload selected" 0 n2
+        |> test::test_report_push test::assert_eq "str len overload selected" 3 n1
+        |> test::test_report_push test::assert_eq "Stack len overload selected" 0 n2
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -493,7 +493,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 len t;
     let report:
         test::test_report_new "overload_nested_call_arg_position_len"
-        |> test::test_report_push test::assert_eq_i32 "nested str_trim result selects str len overload" 1 actual
+        |> test::test_report_push test::assert_eq "nested str_trim result selects str len overload" 1 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -514,7 +514,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if and eq 1 1 lt 2 3 1 0;
     let report:
         test::test_report_new "overload_nested_call_arg_position_bool_chain"
-        |> test::test_report_push test::assert_eq_i32 "nested bool chain keeps comparison overloads" 1 actual
+        |> test::test_report_push test::assert_eq "nested bool chain keeps comparison overloads" 1 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -539,7 +539,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if and eq a b lt c d 1 0;
     let report:
         test::test_report_new "overload_nested_call_arg_position_bool_chain_literals"
-        |> test::test_report_push test::assert_eq_i32 "literal locals keep comparison overloads" 1 actual
+        |> test::test_report_push test::assert_eq "literal locals keep comparison overloads" 1 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -573,8 +573,8 @@ fn main %impure fn void i32 \void:
     free v;
     let report:
         test::test_report_new "overload_new_resolve_with_typed_block_context"
-        |> test::test_report_push test::assert_eq_i32 "typed block selects Stack new overload" 0 sn
-        |> test::test_report_push test::assert_eq_i32 "typed block selects Vec new overload" 0 vn
+        |> test::test_report_push test::assert_eq "typed block selects Stack new overload" 0 sn
+        |> test::test_report_push test::assert_eq "typed block selects Vec new overload" 0 vn
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -605,7 +605,7 @@ fn main %impure fn void i32 \void:
     free st;
     let report:
         test::test_report_new "overload_new_resolve_with_typed_block_and_pipe"
-        |> test::test_report_push test::assert_eq_i32 "typed block pipe selects Stack push overload" 1 n
+        |> test::test_report_push test::assert_eq "typed block pipe selects Stack push overload" 1 n
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -626,7 +626,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add 10 sub 8 3;
     let report:
         test::test_report_new "overload_nested_call_arg_position_add_sub"
-        |> test::test_report_push test::assert_eq_i32 "nested add/sub resolves numeric overloads" 15 actual
+        |> test::test_report_push test::assert_eq "nested add/sub resolves numeric overloads" 15 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -647,7 +647,7 @@ fn main %impure fn void i32 \void:
     let v %i32 add mul 2 3 add 4 5;
     let report:
         test::test_report_new "overload_nested_call_chain_add_mul"
-        |> test::test_report_push test::assert_eq_i32 "nested add/mul call chain resolves numeric overloads" 15 v
+        |> test::test_report_push test::assert_eq "nested add/mul call chain resolves numeric overloads" 15 v
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -749,7 +749,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add take_i32 choose 10 take_bool choose 1;
     let report:
         test::test_report_new "overload_select_by_parameter_context"
-        |> test::test_report_push test::assert_eq_i32 "parameter context selects i32 and bool overloads" 12 actual
+        |> test::test_report_push test::assert_eq "parameter context selects i32 and bool overloads" 12 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -777,7 +777,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if b 1 0;
     let report:
         test::test_report_new "overload_select_by_explicit_result_ascription"
-        |> test::test_report_push test::assert_eq_i32 "explicit result ascription selects bool overload" 1 actual
+        |> test::test_report_push test::assert_eq "explicit result ascription selects bool overload" 1 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

@@ -31,7 +31,7 @@
 //:             false
 //:     let report:
 //:         test_report_new "binary_heap_api_facade_doc"
-//:         |> test_report_push assert_eq_i32 "capacity is normalized" 1 normalized
+//:         |> test_report_push assert_eq "capacity is normalized" 1 normalized
 //:         |> test_report_push assert "pop returns max" popped_is_max
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

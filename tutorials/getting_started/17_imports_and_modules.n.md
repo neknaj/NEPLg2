@@ -21,8 +21,8 @@ stdout: mlstr:
 fn main %impure fn void i32 \void:
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 7 math::add 3 4
-        |> checks_push assert_eq_i32 12 math::mul 3 4
+        |> checks_push assert_eq 7 math::add 3 4
+        |> checks_push assert_eq 12 math::mul 3 4
     let shown checks_print_report checks
     checks_exit_code shown
 ```

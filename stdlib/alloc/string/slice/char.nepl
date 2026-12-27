@@ -35,7 +35,7 @@
 //:     let starts %bool str_starts_with_char text 'A'
 //:     let report:
 //:         test_report_new "alloc_string_slice_char_module_doc"
-//:         |> test_report_push assert_eq_i32 "char count" 4 count
+//:         |> test_report_push assert_eq "char count" 4 count
 //:         |> test_report_push assert "char slice" sliced_ok
 //:         |> test_report_push assert "contains emoji" contains
 //:         |> test_report_push assert "starts with A" starts
@@ -399,9 +399,9 @@ pub fn str_next_char_result %fn str fn i32 Result CharUtf8Step str \s\byte_index
 //:     let ascii %i32 str_char_count "abc"
 //:     let report:
 //:         test_report_new "alloc_string_slice_char_count_doc"
-//:         |> test_report_push assert_eq_i32 "mixed count" 4 mixed
-//:         |> test_report_push assert_eq_i32 "empty count" 0 empty
-//:         |> test_report_push assert_eq_i32 "ascii count" 3 ascii
+//:         |> test_report_push assert_eq "mixed count" 4 mixed
+//:         |> test_report_push assert_eq "empty count" 0 empty
+//:         |> test_report_push assert_eq "ascii count" 3 ascii
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

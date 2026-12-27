@@ -49,7 +49,7 @@ fn main %impure fn void i32 \void:
         test_report_new "adjacency_matrix_pipe_usage"
         |> test_report_push assert "edge 1->3 present" ok0
         |> test_report_push assert "removed edge absent" ok1
-        |> test_report_push assert_eq_i32 "matrix len" 6 size
+        |> test_report_push assert_eq "matrix len" 6 size
         |> test_report_push assert "clear removes edge" ok3
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -182,7 +182,7 @@ fn main %impure fn void i32 \void:
             let name %str diag_std_error_kind_str d
             let report:
                 test_report_new "adjacency_matrix_non_positive_length_rejected"
-                |> test_report_push assert_str_eq "non-positive length error" "CapacityExceeded" name
+                |> test_report_push assert_eq "non-positive length error" "CapacityExceeded" name
             let shown test_report_print_stdout report
             test_report_exit_code shown
 ```

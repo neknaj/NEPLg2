@@ -48,7 +48,7 @@ fn main %impure fn void i32 \void:
     let prepare_kind %GuiRgba8888CompositorTileRlePacketPrepareErrorKind GuiRgba8888CompositorTileRlePacketPrepareErrorKind::PacketPrepareFailed lower_prepare
     let report:
         test::test_report_new "gui_render2d_compositor_tile_rle_packet"
-        |> test::test_report_push test::assert_eq_i32 "packet prepare kind" 17 prepare_error_kind_code prepare_kind
+        |> test::test_report_push test::assert_eq "packet prepare kind" 17 prepare_error_kind_code prepare_kind
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

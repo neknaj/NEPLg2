@@ -9,7 +9,7 @@
 - platform handle、std/gui host、draw command を使わずに semantic snapshot を検査します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"accessibility_tree_keeps_semantics_separate_from_draw_commands\" count=3 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"1\" actual=\"1\" message=\"\"\n"
+stdout: "test_report name=\"accessibility_tree_keeps_semantics_separate_from_draw_commands\" count=3 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"1\" actual=\"1\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -35,13 +35,13 @@ fn main %impure fn void i32 \void:
         Result::Ok tree1:
             match accessibility_tree_add_child tree1 title:
                 Result::Ok tree2:
-                    let check0 assert_eq_i32 2 accessibility_tree_child_count &tree2
+                    let check0 assert_eq 2 accessibility_tree_child_count &tree2
                     let check1 match accessibility_tree_first_child &tree2:
                         Option::Some node:
                             assert semantic_node_is_button &node
                         Option::None:
                             assert false
-                    let check2 assert_eq_i32 1 semantic_node_id_raw &semantic_node_id 1
+                    let check2 assert_eq 1 semantic_node_id_raw &semantic_node_id 1
                     test_report_new "accessibility_tree_keeps_semantics_separate_from_draw_commands"
                     |> test_report_push check0
                     |> test_report_push check1

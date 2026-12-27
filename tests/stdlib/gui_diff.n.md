@@ -9,7 +9,7 @@
 - invalidation は string や silent bool ではなく `GuiInvalidation::Widget id` になることを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"view_tree_diff_detects_widget_content_change\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"1\" actual=\"1\" message=\"\"\n"
+stdout: "test_report name=\"view_tree_diff_detects_widget_content_change\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"1\" actual=\"1\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -32,7 +32,7 @@ fn main %impure fn void i32 \void:
     let invalidation %GuiInvalidation view_tree_invalidation &old_tree &new_tree
     let invalidation_check match gui_invalidation_widget_id invalidation:
         Option::Some id:
-            assert_eq_i32 1 widget_id_value id
+            assert_eq 1 widget_id_value id
         Option::None:
             assert false
     let checks1 test_report_push test_report_new "view_tree_diff_detects_widget_content_change" changed_check
@@ -78,7 +78,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "view_tree_diff_shape_change_invalidates_tree"
-        |> test_report_push assert_eq_i32 "return value" 2 actual
+        |> test_report_push assert_eq "return value" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -127,7 +127,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "view_tree_diff_child_content_change_returns_child_id"
-        |> test_report_push assert_eq_i32 "return value" 2 actual
+        |> test_report_push assert_eq "return value" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -206,7 +206,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "view_tree_arena_invalidation_returns_nested_widget_id"
-        |> test_report_push assert_eq_i32 "return value" 3 actual
+        |> test_report_push assert_eq "return value" 3 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

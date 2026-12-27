@@ -72,7 +72,7 @@
 //:     let err %SelfhostTypePrefixBuildError SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::InvalidToken span
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 assert selfhost_type_prefix_item_kind_eq item.kind SelfhostTypePrefixItemKind::VoidMarker
-//:     let checks2 checks_push checks1 assert_eq_i32 7 item.token_index
+//:     let checks2 checks_push checks1 assert_eq 7 item.token_index
 //:     let checks3 checks_push checks2 assert selfhost_type_prefix_build_error_kind_eq err.kind SelfhostTypePrefixBuildErrorKind::InvalidToken
 //:     let shown checks_print_report checks3
 //:     checks_exit_code shown

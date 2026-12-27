@@ -133,8 +133,8 @@ pub fn string_builder_new_result %fn void Result StringBuilder str \void:
 //:     let text %str sb_build sb
 //:     let report:
 //:         test_report_new "string_builder_new_doc"
-//:         |> test_report_push assert_eq_i32 "empty len" 0 len0
-//:         |> test_report_push assert_str_eq "empty build" "" text
+//:         |> test_report_push assert_eq "empty len" 0 len0
+//:         |> test_report_push assert_eq "empty build" "" text
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

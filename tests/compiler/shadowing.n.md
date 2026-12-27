@@ -404,7 +404,7 @@ diag_code: resolve.shadow.no_shadow_violation
 #target std
 #import "std/test" as *
 
-fn assert_eq_i32 %fn i32 fn i32 TestAssertion \_a\_b:
+fn assert_eq %fn i32 fn i32 TestAssertion \_a\_b:
     test_assertion_ok "override"
 
 fn main %impure fn void unit \void:
@@ -422,13 +422,13 @@ stdout: "test_report name=\"std_test_noshadow_allows_overload_with_different_sig
 #target std
 #import "std/test" as *
 
-fn assert_eq_i32 %impure fn str impure fn str unit \_a\_b:
+fn assert_eq %impure fn bool impure fn bool unit \_a\_b:
     unit
 
 fn main %impure fn void i32 \void:
     let report:
         test_report_new "std_test_noshadow_allows_overload_with_different_signature"
-        |> test_report_push assert_eq_i32 "std overload remains available" 0 0
+        |> test_report_push assert_eq "std overload remains available" 0 0
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

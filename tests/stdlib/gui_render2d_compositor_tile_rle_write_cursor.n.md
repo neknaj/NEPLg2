@@ -395,7 +395,7 @@ fn main %impure fn void i32 \void:
         else finish_payload_result
     let report:
         test::test_report_new "gui_render2d_compositor_tile_rle_write_cursor_contract"
-        |> test::test_report_push test::assert_eq_i32 "write_cursor" 0 free_result
+        |> test::test_report_push test::assert_eq "write_cursor" 0 free_result
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

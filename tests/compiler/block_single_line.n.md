@@ -17,7 +17,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 block 10
     let report:
         test_report_new "block_sl_basic_literal"
-        |> test_report_push assert_eq_i32 "single-line block literal" 10 actual
+        |> test_report_push assert_eq "single-line block literal" 10 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -39,7 +39,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 block add 1 2
     let report:
         test_report_new "block_sl_basic_arithmetic"
-        |> test_report_push assert_eq_i32 "single-line block arithmetic" 3 actual
+        |> test_report_push assert_eq "single-line block arithmetic" 3 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -60,7 +60,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 block let x 10; x
     let report:
         test_report_new "block_sl_with_let"
-        |> test_report_push assert_eq_i32 "single-line block let" 10 actual
+        |> test_report_push assert_eq "single-line block let" 10 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -82,7 +82,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 block let x 1; let y 2; add x y
     let report:
         test_report_new "block_sl_multiple_stmts"
-        |> test_report_push assert_eq_i32 "single-line block multiple statements" 3 actual
+        |> test_report_push assert_eq "single-line block multiple statements" 3 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -103,7 +103,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 block block 5
     let report:
         test_report_new "block_sl_nested"
-        |> test_report_push assert_eq_i32 "nested single-line block" 5 actual
+        |> test_report_push assert_eq "nested single-line block" 5 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -125,7 +125,7 @@ fn main %impure fn void i32 \void:
         block 10
     let report:
         test_report_new "block_sl_nested_in_multiline"
-        |> test_report_push assert_eq_i32 "single-line block in multiline block" 10 actual
+        |> test_report_push assert_eq "single-line block in multiline block" 10 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -147,7 +147,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add 1 block 2
     let report:
         test_report_new "block_sl_arg_position"
-        |> test_report_push assert_eq_i32 "single-line block argument" 3 actual
+        |> test_report_push assert_eq "single-line block argument" 3 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -170,7 +170,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add block 1 block 2
     let report:
         test_report_new "block_sl_arg_position_complex"
-        |> test_report_push assert_eq_i32 "single-line block complex arguments" 3 actual
+        |> test_report_push assert_eq "single-line block complex arguments" 3 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -193,7 +193,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if true block 1 else block 2
     let report:
         test_report_new "block_sl_if_branch"
-        |> test_report_push assert_eq_i32 "single-line block if branch" 1 actual
+        |> test_report_push assert_eq "single-line block if branch" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -217,7 +217,7 @@ fn main %impure fn void i32 \void:
     while lt i 5 block set i add i 1
     let report:
         test_report_new "block_sl_while_body"
-        |> test_report_push assert_eq_i32 "single-line block while body" 5 i
+        |> test_report_push assert_eq "single-line block while body" 5 i
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -240,7 +240,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test_report_new "block_sl_semicolon_unit"
-        |> test_report_push assert_eq_i32 "single-line block semicolon unit" 0 actual
+        |> test_report_push assert_eq "single-line block semicolon unit" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -265,7 +265,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if eq x 1 y 0
     let report:
         test_report_new "block_sl_shadowing"
-        |> test_report_push assert_eq_i32 "single-line block shadowing" 2 actual
+        |> test_report_push assert_eq "single-line block shadowing" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -287,7 +287,7 @@ fn main %impure fn void i32 \void:
     block set x 2
     let report:
         test_report_new "block_sl_mutation"
-        |> test_report_push assert_eq_i32 "single-line block mutation" 2 x
+        |> test_report_push assert_eq "single-line block mutation" 2 x
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -308,7 +308,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 %i32 block 10
     let report:
         test_report_new "block_sl_type_annotated"
-        |> test_report_push assert_eq_i32 "single-line block type annotation" 10 actual
+        |> test_report_push assert_eq "single-line block type annotation" 10 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -339,7 +339,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 get t 1
     let report:
         test_report_new "block_sl_tuple_element"
-        |> test_report_push assert_eq_i32 "single-line block tuple element" 2 actual
+        |> test_report_push assert_eq "single-line block tuple element" 2 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -361,7 +361,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 block 1 |> add 2
     let report:
         test_report_new "block_sl_pipe_source"
-        |> test_report_push assert_eq_i32 "single-line block pipe source" 3 actual
+        |> test_report_push assert_eq "single-line block pipe source" 3 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -386,7 +386,7 @@ fn main %impure fn void i32 \void:
         A: block 10
     let report:
         test_report_new "block_sl_match_arm"
-        |> test_report_push assert_eq_i32 "single-line block match arm" 10 actual
+        |> test_report_push assert_eq "single-line block match arm" 10 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -407,7 +407,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 block 1 // comment
     let report:
         test_report_new "block_sl_trailing_comment"
-        |> test_report_push assert_eq_i32 "single-line block trailing comment" 1 actual
+        |> test_report_push assert_eq "single-line block trailing comment" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -429,7 +429,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test_report_new "block_sl_empty_ish"
-        |> test_report_push assert_eq_i32 "single-line block unit then return" 0 actual
+        |> test_report_push assert_eq "single-line block unit then return" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -450,7 +450,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 block block block 99
     let report:
         test_report_new "block_sl_deeply_nested"
-        |> test_report_push assert_eq_i32 "deeply nested single-line block" 99 actual
+        |> test_report_push assert_eq "deeply nested single-line block" 99 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

@@ -35,7 +35,7 @@ fn main %impure fn void i32 \void:
     let hm %HashMap i32 i32 DefaultHash32 hashmap_insert_range hm0 0 40;
     let ok %i32 match get &hm 39:
         Option::Some v:
-            assert_eq_i32 390 v;
+            assert_eq 390 v;
             0
         Option::None:
             1
@@ -105,7 +105,7 @@ fn main %impure fn void i32 \void:
     let hm %HashMap i32 i32 DefaultHash32 hashmap_insert_many hm0 0 160;
     let ok %i32 match get &hm 159:
         Option::Some v:
-            assert_eq_i32 160 v;
+            assert_eq 160 v;
             0
         Option::None:
             1
@@ -188,11 +188,11 @@ fn main %impure fn void i32 \void:
     let hm5 %HashMap i32 i32 DefaultHash32 hashmap_after_tombstones;
     let ok %i32 match get &hm5 5:
         Option::Some v5:
-            assert_eq_i32 105 v5;
+            assert_eq 105 v5;
             let hm100 %HashMap i32 i32 DefaultHash32 hashmap_after_tombstones;
             let ok100 %i32 match get &hm100 100:
                 Option::Some v100:
-                    assert_eq_i32 1000 v100;
+                    assert_eq 1000 v100;
                     0
                 Option::None:
                     1

@@ -180,12 +180,12 @@ fn failed_report_preserved_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_host_executor"
-        |> test::test_report_push test::assert_eq_i32 "supported action" 1 supported_action_code
-        |> test::test_report_push test::assert_eq_i32 "unsupported target" 2 unsupported_target_code
-        |> test::test_report_push test::assert_eq_i32 "matching report" 3 matching_report_code
-        |> test::test_report_push test::assert_eq_i32 "run mismatch" 4 run_mismatch_code
-        |> test::test_report_push test::assert_eq_i32 "metadata mismatch" 5 metadata_mismatch_code
-        |> test::test_report_push test::assert_eq_i32 "failed report preserved" 6 failed_report_preserved_code
+        |> test::test_report_push test::assert_eq "supported action" 1 supported_action_code
+        |> test::test_report_push test::assert_eq "unsupported target" 2 unsupported_target_code
+        |> test::test_report_push test::assert_eq "matching report" 3 matching_report_code
+        |> test::test_report_push test::assert_eq "run mismatch" 4 run_mismatch_code
+        |> test::test_report_push test::assert_eq "metadata mismatch" 5 metadata_mismatch_code
+        |> test::test_report_push test::assert_eq "failed report preserved" 6 failed_report_preserved_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

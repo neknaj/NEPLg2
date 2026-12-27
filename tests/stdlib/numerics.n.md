@@ -20,7 +20,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add a b
     let report:
         test_report_new "test_i32_literals_decimal"
-        |> test_report_push assert_eq_i32 "decimal literal sum" 78 actual
+        |> test_report_push assert_eq "decimal literal sum" 78 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -46,7 +46,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add a bc
     let report:
         test_report_new "test_i32_literals_hex"
-        |> test_report_push assert_eq_i32 "hex literal sum" 271 actual
+        |> test_report_push assert_eq "hex literal sum" 271 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -74,7 +74,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 cast res
     let report:
         test_report_new "test_f32_literals"
-        |> test_report_push assert_eq_i32 "f32 arithmetic cast result" 10 actual
+        |> test_report_push assert_eq "f32 arithmetic cast result" 10 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -100,7 +100,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 cast c
     let report:
         test_report_new "test_u8_literals_and_wrapping_add"
-        |> test_report_push assert_eq_i32 "u8 wrapping add" 0 actual
+        |> test_report_push assert_eq "u8 wrapping add" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -126,7 +126,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 cast c
     let report:
         test_report_new "test_u8_wrapping_sub"
-        |> test_report_push assert_eq_i32 "u8 wrapping sub" 255 actual
+        |> test_report_push assert_eq "u8 wrapping sub" 255 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -152,7 +152,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 cast c
     let report:
         test_report_new "test_u8_wrapping_mul"
-        |> test_report_push assert_eq_i32 "u8 wrapping mul" 16 actual
+        |> test_report_push assert_eq "u8 wrapping mul" 16 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -181,9 +181,9 @@ fn main %impure fn void i32 \void:
     let total %i32 add d r
     let report:
         test_report_new "test_u8_division_and_remainder"
-        |> test_report_push assert_eq_i32 "u8 division" 10 d
-        |> test_report_push assert_eq_i32 "u8 remainder" 0 r
-        |> test_report_push assert_eq_i32 "division plus remainder" 10 total
+        |> test_report_push assert_eq "u8 division" 10 d
+        |> test_report_push assert_eq "u8 remainder" 0 r
+        |> test_report_push assert_eq "division plus remainder" 10 total
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -251,10 +251,10 @@ fn main %impure fn void i32 \void:
     let total %i32 add r_and rx
     let report:
         test_report_new "test_bitwise_operations"
-        |> test_report_push assert_eq_i32 "bitwise and" 8 r_and
-        |> test_report_push assert_eq_i32 "bitwise or" 14 r_or
-        |> test_report_push assert_eq_i32 "bitwise xor" 6 r_xor
-        |> test_report_push assert_eq_i32 "bitwise sum" 28 total
+        |> test_report_push assert_eq "bitwise and" 8 r_and
+        |> test_report_push assert_eq "bitwise or" 14 r_or
+        |> test_report_push assert_eq "bitwise xor" 6 r_xor
+        |> test_report_push assert_eq "bitwise sum" 28 total
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -286,10 +286,10 @@ fn main %impure fn void i32 \void:
     let total %i32 add r_shl rr
     let report:
         test_report_new "test_shift_operations"
-        |> test_report_push assert_eq_i32 "shift left" 16 r_shl
-        |> test_report_push assert_eq_i32 "signed shift right" -4 r_shr_s
-        |> test_report_push assert_eq_i32 "unsigned shift right" 4 r_shr_u
-        |> test_report_push assert_eq_i32 "shift sum" 16 total
+        |> test_report_push assert_eq "shift left" 16 r_shl
+        |> test_report_push assert_eq "signed shift right" -4 r_shr_s
+        |> test_report_push assert_eq "unsigned shift right" 4 r_shr_u
+        |> test_report_push assert_eq "shift sum" 16 total
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

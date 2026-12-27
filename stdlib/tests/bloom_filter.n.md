@@ -29,7 +29,7 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "bloom_filter_insert_and_contains"
         |> test_report_push assert "contains inserted item" ok0
-        |> test_report_push assert_eq_i32 "bloom filter len" 64 size
+        |> test_report_push assert_eq "bloom filter len" 64 size
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

@@ -28,7 +28,7 @@ fn main %impure fn void i32 \void:
             a
     let report:
         test_report_new "generics_fn_identity_multi_instantiation"
-        |> test_report_push assert_eq_i32 "generic identity multi instantiation" 8 actual
+        |> test_report_push assert_eq "generic identity multi instantiation" 8 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -72,7 +72,7 @@ fn main %impure fn void i32 \void:
             30
     let report:
         test_report_new "generics_enum_option_and_match"
-        |> test_report_push assert_eq_i32 "generic enum option match" 20 actual
+        |> test_report_push assert_eq "generic enum option match" 20 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -108,7 +108,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 m::add take_ab p1 take_ba p2
     let report:
         test_report_new "generics_struct_pair_construction"
-        |> test_report_push assert_eq_i32 "generic struct pair construction" 30 actual
+        |> test_report_push assert_eq "generic struct pair construction" 30 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -199,7 +199,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 bump LocalOption::Some 9
     let report:
         test_report_new "generics_enum_payload_arithmetic"
-        |> test_report_push assert_eq_i32 "generic enum payload arithmetic" 10 actual
+        |> test_report_push assert_eq "generic enum payload arithmetic" 10 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -231,7 +231,7 @@ fn main %impure fn void i32 \void:
             x
     let report:
         test_report_new "generics_multi_type_params_function"
-        |> test_report_push assert_eq_i32 "generic multi type params function" 3 actual
+        |> test_report_push assert_eq "generic multi type params function" 3 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -265,7 +265,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if is_none_i32 n 1 0
     let report:
         test_report_new "generics_enum_none_typed_by_ascription"
-        |> test_report_push assert_eq_i32 "generic enum none typed by ascription" 1 actual
+        |> test_report_push assert_eq "generic enum none typed by ascription" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -299,7 +299,7 @@ fn main %impure fn void i32 \void:
             0
     let report:
         test_report_new "generics_make_none_from_context"
-        |> test_report_push assert_eq_i32 "generic none from context" 1 actual
+        |> test_report_push assert_eq "generic none from context" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -328,7 +328,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 a
     let report:
         test_report_new "generics_generic_calls_generic"
-        |> test_report_push assert_eq_i32 "generic calls generic" 9 actual
+        |> test_report_push assert_eq "generic calls generic" 9 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -356,7 +356,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 m::add a 2
     let report:
         test_report_new "generics_pipe_into_generic"
-        |> test_report_push assert_eq_i32 "pipe into generic" 7 actual
+        |> test_report_push assert_eq "pipe into generic" 7 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -389,7 +389,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if is_none_i32 LocalOption::None 1 0
     let report:
         test_report_new "generics_option_none_inferred_by_param"
-        |> test_report_push assert_eq_i32 "option none inferred by param" 1 actual
+        |> test_report_push assert_eq "option none inferred by param" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -418,7 +418,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 take_ab Pair 1 true
     let report:
         test_report_new "generics_pair_inferred_by_param"
-        |> test_report_push assert_eq_i32 "generic pair inferred by param" 5 actual
+        |> test_report_push assert_eq "generic pair inferred by param" 5 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -457,7 +457,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 m::add take_ab p1 take_ba p2
     let report:
         test_report_new "generics_make_pair_wrapper"
-        |> test_report_push assert_eq_i32 "generic make pair wrapper" 30 actual
+        |> test_report_push assert_eq "generic make pair wrapper" 30 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -500,7 +500,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 m::add x y
     let report:
         test_report_new "generics_make_some_wrapper"
-        |> test_report_push assert_eq_i32 "generic make some wrapper" 4 actual
+        |> test_report_push assert_eq "generic make some wrapper" 4 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -539,7 +539,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 unwrap_nested outer 0
     let report:
         test_report_new "generics_nested_option_match"
-        |> test_report_push assert_eq_i32 "generic nested option match" 9 actual
+        |> test_report_push assert_eq "generic nested option match" 9 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -579,7 +579,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 to_i32 e
     let report:
         test_report_new "generics_enum_two_params_match_payloads"
-        |> test_report_push assert_eq_i32 "generic enum two params match payloads" 7 actual
+        |> test_report_push assert_eq "generic enum two params match payloads" 7 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -617,7 +617,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 unwrap Wrap::Wrap LocalOption::Some 12
     let report:
         test_report_new "generics_nested_apply_in_payload"
-        |> test_report_push assert_eq_i32 "generic nested apply in payload" 12 actual
+        |> test_report_push assert_eq "generic nested apply in payload" 12 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

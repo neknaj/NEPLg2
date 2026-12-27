@@ -42,7 +42,7 @@ fn main %impure fn void i32 \void:
             let has3 %bool has_at &values 3 7
             let checks:
                 checks_new
-                |> checks_push assert_eq_i32 3 n
+                |> checks_push assert_eq 3 n
                 |> checks_push assert has0
                 |> checks_push assert has2
                 |> checks_push assert not has3

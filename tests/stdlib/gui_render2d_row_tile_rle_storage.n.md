@@ -42,7 +42,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "gui_render2d_row_tile_rle_storage"
-        |> test::test_report_push test::assert_eq_i32 "RLE storage import" 0 actual
+        |> test::test_report_push test::assert_eq "RLE storage import" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

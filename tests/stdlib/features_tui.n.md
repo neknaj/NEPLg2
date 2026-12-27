@@ -62,7 +62,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "features_tui_terminal_size_uses_named_fields"
-        |> test_report_push assert_eq_i32 "return value" 0 actual
+        |> test_report_push assert_eq "return value" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -94,7 +94,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "features_tui_buffer_new_initializes_string_lines"
-        |> test_report_push assert_eq_i32 "return value" 0 actual
+        |> test_report_push assert_eq "return value" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -121,21 +121,21 @@ fn main %impure fn void i32 \void:
     let box_style %AnsiTextStyle ansi_color_pair_style AnsiColor::Red AnsiColor::Blue;
     let checks:
         test_report_new "features_tui_box_helpers_clamp_narrow_widths"
-        |> test_report_push assert_str_eq "top 0" "" tui::line_top 0
-        |> test_report_push assert_str_eq "top 1" "┌" tui::line_top 1
-        |> test_report_push assert_str_eq "top 2" "┌┐" tui::line_top 2
-        |> test_report_push assert_str_eq "top 3" "┌─┐" tui::line_top 3
-        |> test_report_push assert_str_eq "bottom 0" "" tui::line_bottom 0
-        |> test_report_push assert_str_eq "bottom 1" "└" tui::line_bottom 1
-        |> test_report_push assert_str_eq "bottom 2" "└┘" tui::line_bottom 2
-        |> test_report_push assert_str_eq "bottom 3" "└─┘" tui::line_bottom 3
-        |> test_report_push assert_str_eq "box 0" "" tui::line_box "abc" 0
-        |> test_report_push assert_str_eq "box 1" "│" tui::line_box "abc" 1
-        |> test_report_push assert_str_eq "box 2" "││" tui::line_box "abc" 2
-        |> test_report_push assert_str_eq "box 3" "│a│" tui::line_box "abc" 3
-        |> test_report_push assert_str_eq "box 4" "│ab│" tui::line_box "abcd" 4
-        |> test_report_push assert_str_eq "styled 2" "││" tui::line_box_styled box_style "abc" 2
-        |> test_report_push assert_str_eq "styled 3" "│\x1b[31m\x1b[44ma\x1b[0m│" tui::line_box_styled box_style "abc" 3
+        |> test_report_push assert_eq "top 0" "" tui::line_top 0
+        |> test_report_push assert_eq "top 1" "┌" tui::line_top 1
+        |> test_report_push assert_eq "top 2" "┌┐" tui::line_top 2
+        |> test_report_push assert_eq "top 3" "┌─┐" tui::line_top 3
+        |> test_report_push assert_eq "bottom 0" "" tui::line_bottom 0
+        |> test_report_push assert_eq "bottom 1" "└" tui::line_bottom 1
+        |> test_report_push assert_eq "bottom 2" "└┘" tui::line_bottom 2
+        |> test_report_push assert_eq "bottom 3" "└─┘" tui::line_bottom 3
+        |> test_report_push assert_eq "box 0" "" tui::line_box "abc" 0
+        |> test_report_push assert_eq "box 1" "│" tui::line_box "abc" 1
+        |> test_report_push assert_eq "box 2" "││" tui::line_box "abc" 2
+        |> test_report_push assert_eq "box 3" "│a│" tui::line_box "abc" 3
+        |> test_report_push assert_eq "box 4" "│ab│" tui::line_box "abcd" 4
+        |> test_report_push assert_eq "styled 2" "││" tui::line_box_styled box_style "abc" 2
+        |> test_report_push assert_eq "styled 3" "│\x1b[31m\x1b[44ma\x1b[0m│" tui::line_box_styled box_style "abc" 3
     let shown test_report_print_stdout checks;
     test_report_exit_code shown
 ```

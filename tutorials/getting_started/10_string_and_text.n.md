@@ -22,7 +22,7 @@ stdout: mlstr:
 fn expect_str_ok %fn Result str str fn str Result unit str \got\expected:
     match got:
         Result::Ok text:
-            check_str_eq expected text
+            check_eq expected text
         Result::Err msg:
             Result::Err msg
 
@@ -30,8 +30,8 @@ fn main %impure fn void i32 \void:
     let text %str "Aあ"
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 4 len text
-        |> checks_push assert_eq_i32 2 str_char_count text
+        |> checks_push assert_eq 4 len text
+        |> checks_push assert_eq 2 str_char_count text
         |> checks_push expect_str_ok str_slice_chars_result text 1 2 "あ"
         |> checks_push assert is_err str_slice_result text 2 3
     let shown checks_print_report checks

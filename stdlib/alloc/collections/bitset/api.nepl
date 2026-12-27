@@ -27,7 +27,7 @@
 //:     free bs2
 //:     let report:
 //:         test_report_new "bitset_api_facade_doc"
-//:         |> test_report_push assert_eq_i32 "length" 8 size
+//:         |> test_report_push assert_eq "length" 8 size
 //:         |> test_report_push assert "removed bit absent" absent
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

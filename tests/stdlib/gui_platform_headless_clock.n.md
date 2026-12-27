@@ -155,14 +155,14 @@ fn forged_end_sample_rejected %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_platform_headless_clock"
-        |> test::test_report_push test::assert_eq_i32 "first sample" 12 first_sample_ms
-        |> test::test_report_push test::assert_eq_i32 "cursor after sample" 1 cursor_after_sample
-        |> test::test_report_push test::assert_eq_i32 "end after sample" 0 end_after_sample
-        |> test::test_report_push test::assert_eq_i32 "empty script no sample" 0 empty_script_no_sample
-        |> test::test_report_push test::assert_eq_i32 "negative sample rejected" 0 negative_sample_rejected
-        |> test::test_report_push test::assert_eq_i32 "forged current sample rejected" 0 forged_current_sample_rejected
-        |> test::test_report_push test::assert_eq_i32 "forged consumed sample rejected" 0 forged_consumed_sample_rejected
-        |> test::test_report_push test::assert_eq_i32 "forged end sample rejected" 0 forged_end_sample_rejected
+        |> test::test_report_push test::assert_eq "first sample" 12 first_sample_ms
+        |> test::test_report_push test::assert_eq "cursor after sample" 1 cursor_after_sample
+        |> test::test_report_push test::assert_eq "end after sample" 0 end_after_sample
+        |> test::test_report_push test::assert_eq "empty script no sample" 0 empty_script_no_sample
+        |> test::test_report_push test::assert_eq "negative sample rejected" 0 negative_sample_rejected
+        |> test::test_report_push test::assert_eq "forged current sample rejected" 0 forged_current_sample_rejected
+        |> test::test_report_push test::assert_eq "forged consumed sample rejected" 0 forged_consumed_sample_rejected
+        |> test::test_report_push test::assert_eq "forged end sample rejected" 0 forged_end_sample_rejected
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

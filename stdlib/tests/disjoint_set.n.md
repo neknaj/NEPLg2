@@ -40,9 +40,9 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "disjoint_set_union_same_and_size"
         |> test_report_push assert "0 and 3 connected" ok0
-        |> test_report_push assert_eq_i32 "disjoint set len" 6 dsu_len
+        |> test_report_push assert_eq "disjoint set len" 6 dsu_len
         |> test_report_push assert "0 and 4 disconnected" disconnected
-        |> test_report_push assert_eq_i32 "component size" 4 component_size
+        |> test_report_push assert_eq "component size" 4 component_size
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -86,7 +86,7 @@ fn main %impure fn void i32 \void:
         test_report_new "disjoint_set_invalid_index"
         |> test_report_push assert "find invalid index errs" ok0
         |> test_report_push assert "same invalid index errs" ok1
-        |> test_report_push assert_eq_i32 "union error returns owner len" 3 recovered_len
+        |> test_report_push assert_eq "union error returns owner len" 3 recovered_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

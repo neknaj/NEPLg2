@@ -38,9 +38,9 @@ fn score %fn i32 i32 \raw:
 fn main %impure fn void i32 \void:
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 0 score -10
-        |> checks_push assert_eq_i32 8 score 5
-        |> checks_push assert_eq_i32 10 score 20
+        |> checks_push assert_eq 0 score -10
+        |> checks_push assert_eq 8 score 5
+        |> checks_push assert_eq 10 score 20
     let shown checks_print_report checks
     checks_exit_code shown
 ```

@@ -47,11 +47,11 @@ fn escape_code %fn char i32 \c:
 fn main %impure fn void i32 \void:
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 0 grade 40
-        |> checks_push assert_eq_i32 1 grade 70
-        |> checks_push assert_eq_i32 2 grade 90
-        |> checks_push assert_eq_i32 10 escape_code '\n'
-        |> checks_push assert_eq_i32 0 escape_code 'A'
+        |> checks_push assert_eq 0 grade 40
+        |> checks_push assert_eq 1 grade 70
+        |> checks_push assert_eq 2 grade 90
+        |> checks_push assert_eq 10 escape_code '\n'
+        |> checks_push assert_eq 0 escape_code 'A'
     let shown checks_print_report checks
     checks_exit_code shown
 ```

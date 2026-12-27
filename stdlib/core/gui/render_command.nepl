@@ -302,7 +302,7 @@ impl Copy for TextCellRun:
 //:     let actual %i32 run_case
 //:     let report:
 //:         test::test_report_new "core_gui_fill_rect_command_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+//:         |> test::test_report_push test::assert_eq "return value" 0 actual
 //:     let shown test::test_report_print_stdout report
 //:     test::test_report_exit_code shown
 //: ```
@@ -360,7 +360,7 @@ impl Copy for FillRectCommand:
 //:     let actual %i32 run_case
 //:     let report:
 //:         test::test_report_new "core_gui_stroke_rect_command_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+//:         |> test::test_report_push test::assert_eq "return value" 0 actual
 //:     let shown test::test_report_print_stdout report
 //:     test::test_report_exit_code shown
 //: ```
@@ -419,7 +419,7 @@ impl Copy for StrokeRectCommand:
 //:     let actual %i32 run_case
 //:     let report:
 //:         test::test_report_new "core_gui_line_command_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+//:         |> test::test_report_push test::assert_eq "return value" 0 actual
 //:     let shown test::test_report_print_stdout report
 //:     test::test_report_exit_code shown
 //: ```
@@ -478,7 +478,7 @@ impl Copy for LineCommand:
 //:     let actual %i32 run_case
 //:     let report:
 //:         test::test_report_new "core_gui_text_run_command_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+//:         |> test::test_report_push test::assert_eq "return value" 0 actual
 //:     let shown test::test_report_print_stdout report
 //:     test::test_report_exit_code shown
 //: ```
@@ -531,7 +531,7 @@ impl Copy for TextRunCommand:
 //:     let actual %i32 run_case
 //:     let report:
 //:         test::test_report_new "core_gui_image_rect_command_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+//:         |> test::test_report_push test::assert_eq "return value" 0 actual
 //:     let shown test::test_report_print_stdout report
 //:     test::test_report_exit_code shown
 //: ```
@@ -597,7 +597,7 @@ impl Copy for ImageRectCommand:
 //:     let actual %i32 run_case
 //:     let report:
 //:         test::test_report_new "core_gui_alpha_mask_rect_command_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "mask id" 42 actual
+//:         |> test::test_report_push test::assert_eq "mask id" 42 actual
 //:     let shown test::test_report_print_stdout report
 //:     test::test_report_exit_code shown
 //: ```
@@ -656,7 +656,7 @@ impl Copy for AlphaMaskRectCommand:
 //:     let actual %i32 run_case
 //:     let report:
 //:         test::test_report_new "core_gui_text_cell_run_command_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+//:         |> test::test_report_push test::assert_eq "return value" 0 actual
 //:     let shown test::test_report_print_stdout report
 //:     test::test_report_exit_code shown
 //: ```
@@ -718,7 +718,7 @@ impl Copy for TextCellRunCommand:
 //:     let actual %i32 run_case
 //:     let report:
 //:         test::test_report_new "core_gui_render_command_enum_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+//:         |> test::test_report_push test::assert_eq "return value" 0 actual
 //:     let shown test::test_report_print_stdout report
 //:     test::test_report_exit_code shown
 //: ```
@@ -790,7 +790,7 @@ pub fn gui_paint_solid %fn Rgba8888 GuiPaint \color:
 //:     let actual %i32 run_case
 //:     let report:
 //:         test::test_report_new "core_gui_render_command_gui_paint_color_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "alpha" 40 actual
+//:         |> test::test_report_push test::assert_eq "alpha" 40 actual
 //:     let shown test::test_report_print_stdout report
 //:     test::test_report_exit_code shown
 //: ```
@@ -873,7 +873,7 @@ pub fn gui_paint_color %fn &GuiPaint Rgba8888 \paint:
 //:     let nan_miter_ok %bool invalid_command_result nan_miter
 //:     let report:
 //:         test::test_report_new "core_gui_render_command_gui_stroke_style_doc"
-//:         |> test::test_report_push test::assert_eq_i32 "stroke width" 3 stroke_width
+//:         |> test::test_report_push test::assert_eq "stroke width" 3 stroke_width
 //:         |> test::test_report_push test::assert "stroke cap" cap_ok
 //:         |> test::test_report_push test::assert "stroke join" join_ok
 //:         |> test::test_report_push test::assert "stroke dash" dash_ok

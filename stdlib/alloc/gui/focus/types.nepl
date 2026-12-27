@@ -50,7 +50,7 @@
 //:     let actual %i32 run_case
 //:     let report:
 //:         test_report_new "alloc_gui_focus_types_doc1"
-//:         |> test_report_push assert_eq_i32 "return value" 9 actual
+//:         |> test_report_push assert_eq "return value" 9 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -380,7 +380,7 @@ fn focus_arena_last_loop %fn &ViewTreeArena fn i32 fn i32 fn Option WidgetId Opt
 //:     let actual %i32 run_case
 //:     let report:
 //:         test_report_new "alloc_gui_focus_types_doc2"
-//:         |> test_report_push assert_eq_i32 "return value" 7 actual
+//:         |> test_report_push assert_eq "return value" 7 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -438,7 +438,7 @@ pub fn focus_next_in_arena %fn &ViewTreeArena fn Option WidgetId Option WidgetId
 //:     let actual %i32 run_case
 //:     let report:
 //:         test_report_new "alloc_gui_focus_types_doc3"
-//:         |> test_report_push assert_eq_i32 "return value" 7 actual
+//:         |> test_report_push assert_eq "return value" 7 actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

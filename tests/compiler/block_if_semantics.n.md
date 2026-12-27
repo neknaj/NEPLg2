@@ -17,7 +17,7 @@ fn main %impure fn void i32 \void:
     let x %i32 1;
     let report:
         test_report_new "epilogue_drop_preserves_return_value"
-        |> test_report_push assert_eq_i32 "epilogue preserves return value" 1 x
+        |> test_report_push assert_eq "epilogue preserves return value" 1 x
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -44,7 +44,7 @@ fn main %impure fn void i32 \void:
             0
     let report:
         test_report_new "match_arm_local_drop_preserves_return"
-        |> test_report_push assert_eq_i32 "match arm preserves return value" 5 actual
+        |> test_report_push assert_eq "match arm preserves return value" 5 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -83,7 +83,7 @@ fn main %impure fn void i32 \void:
         add 5 6
     let report:
         test_report_new "no_semicolons_on_line_allowed"
-        |> test_report_push assert_eq_i32 "last expression without semicolons" 11 actual
+        |> test_report_push assert_eq "last expression without semicolons" 11 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -108,7 +108,7 @@ fn main %impure fn void i32 \void:
         add 5 6
     let report:
         test_report_new "multiple_semicolons_on_line_allowed"
-        |> test_report_push assert_eq_i32 "last expression after repeated semicolons" 11 actual
+        |> test_report_push assert_eq "last expression after repeated semicolons" 11 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

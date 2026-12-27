@@ -51,7 +51,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let node_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_node_id_new 12
 //:     let checks0 checks_new
-//:     let checks1 checks_push checks0 assert_eq_i32 12 selfhost_resolved_type_node_id_index node_id
+//:     let checks1 checks_push checks0 assert_eq 12 selfhost_resolved_type_node_id_index node_id
 //:     let shown checks_print_report checks1
 //:     checks_exit_code shown
 //: ```

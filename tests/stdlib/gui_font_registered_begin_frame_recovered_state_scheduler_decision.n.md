@@ -17,7 +17,7 @@ fn main %impure fn void i32 \void:
     let resume %i32 gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_recovered_state_scheduler_decision_test_resume_contract unit
     let abort %i32 gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_recovered_state_scheduler_decision_test_abort_contract unit
     let report %TestReport test_report_new "gui_font_registered_begin_frame_recovered_state_scheduler_decision"
-    let report1 %TestReport test_report_push report (assert_eq_i32 "resume recovered state" 124 resume)
-    let report2 %TestReport test_report_push report1 (assert_eq_i32 "abort recovered state" 60 abort)
+    let report1 %TestReport test_report_push report (assert_eq "resume recovered state" 124 resume)
+    let report2 %TestReport test_report_push report1 (assert_eq "abort recovered state" 60 abort)
     test_report_exit_code test_report_print_stdout report2
 ```

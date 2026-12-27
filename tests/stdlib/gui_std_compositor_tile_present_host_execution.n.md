@@ -143,11 +143,11 @@ fn device_end_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_host_execution"
-        |> test::test_report_push test::assert_eq_i32 "window begin code" 74 window_begin_code
-        |> test::test_report_push test::assert_eq_i32 "window run code" 702 window_run_code
-        |> test::test_report_push test::assert_eq_i32 "window end code" 90 window_end_code
-        |> test::test_report_push test::assert_eq_i32 "offscreen run code" 2 offscreen_run_code
-        |> test::test_report_push test::assert_eq_i32 "device end code" 7 device_end_code
+        |> test::test_report_push test::assert_eq "window begin code" 74 window_begin_code
+        |> test::test_report_push test::assert_eq "window run code" 702 window_run_code
+        |> test::test_report_push test::assert_eq "window end code" 90 window_end_code
+        |> test::test_report_push test::assert_eq "offscreen run code" 2 offscreen_run_code
+        |> test::test_report_push test::assert_eq "device end code" 7 device_end_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

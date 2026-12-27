@@ -52,8 +52,8 @@ fn main %impure fn void i32 \void:
     let checks:
         test_report_new "gui_terminal_text_grid_capability_surface"
         |> test_report_push assert "surface is TextGrid" surface_ok
-        |> test_report_push assert_eq_i32 "cols" 80 cols
-        |> test_report_push assert_eq_i32 "rows" 24 rows
+        |> test_report_push assert_eq "cols" 80 cols
+        |> test_report_push assert_eq "rows" 24 rows
         |> test_report_push assert "keyboard capability" keyboard_ok
         |> test_report_push assert "text input capability" text_input_ok
         |> test_report_push assert "non-negative size" size_ok
@@ -101,12 +101,12 @@ fn main %impure fn void i32 \void:
     let checks:
         test_report_new "gui_terminal_text_cell_run_and_frame_helpers"
         |> test_report_push assert "frame surface" surface_ok
-        |> test_report_push assert_eq_i32 "frame cols" 40 frame_cols
-        |> test_report_push assert_eq_i32 "frame rows" 10 frame_rows
-        |> test_report_push assert_eq_i32 "run col" 7 run_col
-        |> test_report_push assert_eq_i32 "run row" 10 run_row
-        |> test_report_push assert_eq_i32 "cell count" 5 cell_count
-        |> test_report_push assert_eq_i32 "run id" 9 run_raw
+        |> test_report_push assert_eq "frame cols" 40 frame_cols
+        |> test_report_push assert_eq "frame rows" 10 frame_rows
+        |> test_report_push assert_eq "run col" 7 run_col
+        |> test_report_push assert_eq "run row" 10 run_row
+        |> test_report_push assert_eq "cell count" 5 cell_count
+        |> test_report_push assert_eq "run id" 9 run_raw
     let shown test_report_print_stdout checks
     test_report_exit_code shown
 ```

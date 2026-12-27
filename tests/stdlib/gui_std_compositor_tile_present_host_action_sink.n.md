@@ -122,9 +122,9 @@ fn unsupported_target_rejected_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_host_action_sink"
-        |> test::test_report_push test::assert_eq_i32 "success outcome preserved" 1 success_outcome_preserved_code
-        |> test::test_report_push test::assert_eq_i32 "failure outcome preserved" 2 failure_outcome_preserved_code
-        |> test::test_report_push test::assert_eq_i32 "unsupported target rejected" 3 unsupported_target_rejected_code
+        |> test::test_report_push test::assert_eq "success outcome preserved" 1 success_outcome_preserved_code
+        |> test::test_report_push test::assert_eq "failure outcome preserved" 2 failure_outcome_preserved_code
+        |> test::test_report_push test::assert_eq "unsupported target rejected" 3 unsupported_target_rejected_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

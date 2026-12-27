@@ -9,7 +9,7 @@
 - application は raw platform event ではなく action identifier を `update` で扱う前提にします。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"gui_app_action_identifier_button_has_no_callback\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"42\" actual=\"42\" message=\"\"\n"
+stdout: "test_report name=\"gui_app_action_identifier_button_has_no_callback\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"42\" actual=\"42\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -32,8 +32,8 @@ fn main %impure fn void i32 \void:
             let got_id %WidgetId get cfg "id"
             let got_action %ActionId get cfg "action"
             test_report_new "gui_app_action_identifier_button_has_no_callback"
-            |> test_report_push assert_eq_i32 7 widget_id_value got_id
-            |> test_report_push assert_eq_i32 42 action_id_value got_action
+            |> test_report_push assert_eq 7 widget_id_value got_id
+            |> test_report_push assert_eq 42 action_id_value got_action
         ViewNode::Label _text:
             test_report_push test_report_new "gui_app_action_identifier_button_has_no_callback" assert false
         ViewNode::Empty:
@@ -49,7 +49,7 @@ fn main %impure fn void i32 \void:
 - 現 checkpoint の bounded batch が capacity overflow を `GuiError::ResourceExhausted` として返すことを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"gui_app_update_can_batch_multiple_effects\" count=3 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"1\" actual=\"1\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"1\" actual=\"1\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
+stdout: "test_report name=\"gui_app_update_can_batch_multiple_effects\" count=3 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"1\" actual=\"1\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"1\" actual=\"1\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -72,7 +72,7 @@ fn main %impure fn void i32 \void:
         Option::Some effect:
             match effect:
                 GuiEffect::RequestRedraw payload:
-                    assert_eq_i32 1 get payload "target"
+                    assert_eq 1 get payload "target"
                 _:
                     assert false
         Option::None:
@@ -81,7 +81,7 @@ fn main %impure fn void i32 \void:
         Option::Some effect:
             match effect:
                 GuiEffect::SetTitle payload:
-                    assert_eq_i32 1 get payload "target"
+                    assert_eq 1 get payload "target"
                 _:
                     assert false
         Option::None:
@@ -109,7 +109,7 @@ fn main %impure fn void i32 \void:
 - redraw request が data として保持されることを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"gui_app_update_returns_model_and_effect\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"3\" actual=\"3\" message=\"\"\n"
+stdout: "test_report name=\"gui_app_update_returns_model_and_effect\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"3\" actual=\"3\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -125,7 +125,7 @@ fn main %impure fn void i32 \void:
     let effect %GuiEffect update_effect upd
     let checks match effect:
         GuiEffect::RequestRedraw payload:
-            test_report_push test_report_new "gui_app_update_returns_model_and_effect" assert_eq_i32 3 get payload "target"
+            test_report_push test_report_new "gui_app_update_returns_model_and_effect" assert_eq 3 get payload "target"
         GuiEffect::None:
             test_report_push test_report_new "gui_app_update_returns_model_and_effect" assert false
         GuiEffect::SetTitle _payload:
@@ -163,10 +163,10 @@ fn main %impure fn void i32 \void:
             let width %i32 present_surface_effect_width &payload
             let stride_bytes %i32 present_surface_effect_stride_bytes &payload
             let dirty %DirtyRegion present_surface_effect_dirty &payload
-            let surface_check assert_eq_i32 "surface" 3 surface_raw
-            let frame_check assert_eq_i32 "frame" 4 frame_raw
-            let width_check assert_eq_i32 "width" 64 width
-            let stride_check assert_eq_i32 "stride" 256 stride_bytes
+            let surface_check assert_eq "surface" 3 surface_raw
+            let frame_check assert_eq "frame" 4 frame_raw
+            let width_check assert_eq "width" 64 width
+            let stride_check assert_eq "stride" 256 stride_bytes
             let dirty_check assert "dirty full" dirty_region_is_full dirty
             let report0 test_report_new "gui_app_present_surface_effect_keeps_request_data"
             let report1 test_report_push report0 surface_check

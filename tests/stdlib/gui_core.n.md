@@ -21,15 +21,15 @@ fn run_case %fn void i32 \void:
     let delta %GuiPoint gui_point_new 5 -1
     let moved %GuiPoint gui_point_add p delta
     let back %GuiPoint gui_point_sub moved delta
-    assert_eq_i32 7 gui_point_x &moved
-    assert_eq_i32 2 gui_point_y &moved
-    assert_eq_i32 2 gui_point_x &back
-    assert_eq_i32 3 gui_point_y &back
+    assert_eq 7 gui_point_x &moved
+    assert_eq 2 gui_point_y &moved
+    assert_eq 2 gui_point_x &back
+    assert_eq 3 gui_point_y &back
     let rect %GuiRect gui_rect_new 10 20 30 40
     let shifted %GuiRect gui_rect_translate rect delta
-    assert_eq_i32 15 gui_rect_x &shifted
-    assert_eq_i32 19 gui_rect_y &shifted
-    assert_eq_i32 45 gui_rect_right &shifted
+    assert_eq 15 gui_rect_x &shifted
+    assert_eq 19 gui_rect_y &shifted
+    assert_eq 45 gui_rect_right &shifted
     assert gui_rect_contains_point &shifted gui_point_new 20 20
     0
 
@@ -37,7 +37,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_core_geometry_arithmetic"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -64,17 +64,17 @@ fn run_case %fn void i32 \void:
     let a %u8 cast 200
     let rgb %Rgb888 rgb888_new r g b
     let rgba %Rgba8888 rgba8888_from_rgb rgb a
-    assert_eq_i32 12 cast rgba8888_r &rgba
-    assert_eq_i32 34 cast rgba8888_g &rgba
-    assert_eq_i32 56 cast rgba8888_b &rgba
-    assert_eq_i32 200 cast rgba8888_a &rgba
+    assert_eq 12 cast rgba8888_r &rgba
+    assert_eq 34 cast rgba8888_g &rgba
+    assert_eq 56 cast rgba8888_b &rgba
+    assert_eq 200 cast rgba8888_a &rgba
     0
 
 fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_core_color_constructor"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -109,14 +109,14 @@ fn run_case %fn void i32 \void:
     assert surface_kind_is_text_grid gui_capabilities_surface_kind &caps
     assert gui_capabilities_requires_flush &caps
     let event %GuiEvent gui_event_lifecycle LifecycleEvent::Started
-    assert_eq_i32 0 lifecycle_code event
+    assert_eq 0 lifecycle_code event
     0
 
 fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_core_text_grid_capability_and_lifecycle_event_smoke"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -150,21 +150,21 @@ fn run_case %fn void i32 \void:
     let point %GuiPoint gui_point_new 1200 3400
     let pointer %PointerEvent pointer_event_new PointerEventKind::Down 7 point PointerButton::Primary
     let position %GuiPoint pointer_event_position &pointer
-    assert_eq_i32 1200 gui_point_x &position
-    assert_eq_i32 3400 gui_point_y &position
+    assert_eq 1200 gui_point_x &position
+    assert_eq 3400 gui_point_y &position
     match pointer_event_button &pointer:
         PointerButton::Primary:
             unit
         _:
             test_fail "unexpected pointer button"
-    assert_eq_i32 7 pointer_code gui_event_pointer pointer
+    assert_eq 7 pointer_code gui_event_pointer pointer
     0
 
 fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_core_event_constructors_keep_platform_data_typed"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -189,9 +189,9 @@ fn run_case %fn void i32 \void:
     let request %TextMeasureRequest text_measure_request_new text_run_id_new 4 font_id_new 1 200 5
     match measure_text &measurer request:
         Result::Ok metrics:
-            assert_eq_i32 40 text_measure_result_width &metrics
-            assert_eq_i32 16 text_measure_result_height &metrics
-            assert_eq_i32 12 text_measure_result_baseline &metrics
+            assert_eq 40 text_measure_result_width &metrics
+            assert_eq 16 text_measure_result_height &metrics
+            assert_eq 12 text_measure_result_baseline &metrics
             0
         Result::Err _e:
             1
@@ -200,7 +200,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_core_text_measurement_mock"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -234,17 +234,17 @@ fn keyboard_kind_code %fn GuiEvent i32 \event:
 fn run_case %fn void i32 \void:
     let modifiers %KeyModifiers key_modifiers_new 5
     let keyboard %KeyboardEvent keyboard_event_new KeyboardEventKind::KeyDown 1001 modifiers
-    assert_eq_i32 5 key_modifiers_bits &modifiers
-    assert_eq_i32 10 keyboard_kind_code gui_event_keyboard keyboard
+    assert_eq 5 key_modifiers_bits &modifiers
+    assert_eq 10 keyboard_kind_code gui_event_keyboard keyboard
     let text %TextInputEvent text_input_event_new '\u{3042}'
-    assert_eq_i32 0x3042 char_to_i32 text_input_event_value &text
+    assert_eq 0x3042 char_to_i32 text_input_event_value &text
     0
 
 fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_core_keyboard_and_text_input_constructors_keep_input_typed"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -286,10 +286,10 @@ fn run_case %fn void i32 \void:
                                 Result::Ok target4:
                                     match flush target4:
                                         Result::Ok target5:
-                                            assert_eq_i32 1 mock_draw_target_pixel_count &target5
-                                            assert_eq_i32 1 mock_draw_target_fill_count &target5
-                                            assert_eq_i32 1 mock_draw_target_clear_count &target5
-                                            assert_eq_i32 1 mock_draw_target_flush_count &target5
+                                            assert_eq 1 mock_draw_target_pixel_count &target5
+                                            assert_eq 1 mock_draw_target_fill_count &target5
+                                            assert_eq 1 mock_draw_target_clear_count &target5
+                                            assert_eq 1 mock_draw_target_flush_count &target5
                                             0
                                         Result::Err _e:
                                             1
@@ -306,7 +306,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_core_draw_target_mock_and_flush_separation"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -339,8 +339,8 @@ fn run_case %fn void i32 \void:
     let command %RenderCommand render_command_text_cell_run run
     match render_one mock_render_target_new command:
         Result::Ok target:
-            assert_eq_i32 1 mock_render_target_command_count &target
-            assert_eq_i32 1 mock_render_target_text_cell_count &target
+            assert_eq 1 mock_render_target_command_count &target
+            assert_eq 1 mock_render_target_text_cell_count &target
             0
         Result::Err _e:
             1
@@ -349,7 +349,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_core_render_target_mock_command_stream"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -436,14 +436,14 @@ fn main %impure fn void i32 \void:
     let invalid_size_ok %bool invalid_size_rejected
     let invalid_shadow_ok %bool invalid_shadow_rejected fill
     let empty_paint_ok %bool empty_glyph_paint_rejected
-    let check0 test::assert_eq_i32 "face id" 1 gui_font_face_id_raw &face
-    let check1 test::assert_eq_i32 "glyph id" 2 gui_glyph_id_raw &glyph
-    let check2 test::assert_eq_i32 "font size denominator" 10 gui_font_size_px_den &size
+    let check0 test::assert_eq "face id" 1 gui_font_face_id_raw &face
+    let check1 test::assert_eq "glyph id" 2 gui_glyph_id_raw &glyph
+    let check2 test::assert_eq "font size denominator" 10 gui_font_size_px_den &size
     let check3 test::assert "invalid size rejected" invalid_size_ok
-    let check4 test::assert_eq_i32 "glyph advance" 8 gui_glyph_metrics_advance_x &glyph_metrics
-    let check5 test::assert_eq_i32 "ink x" neg_one gui_rect_x &glyph_ink
-    let check6 test::assert_eq_i32 "baseline" 12 gui_rendered_text_metrics_baseline &rendered
-    let check7 test::assert_eq_i32 "shadow run" 3 shadow_run_raw
+    let check4 test::assert_eq "glyph advance" 8 gui_glyph_metrics_advance_x &glyph_metrics
+    let check5 test::assert_eq "ink x" neg_one gui_rect_x &glyph_ink
+    let check6 test::assert_eq "baseline" 12 gui_rendered_text_metrics_baseline &rendered
+    let check7 test::assert_eq "shadow run" 3 shadow_run_raw
     let check8 test::assert "invalid shadow rejected" invalid_shadow_ok
     let check9 test::assert "empty glyph paint rejected" empty_paint_ok
     let checks:

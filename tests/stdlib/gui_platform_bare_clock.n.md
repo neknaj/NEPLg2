@@ -47,7 +47,7 @@ fn main %impure fn void i32 \void:
                     else -2
     let report:
         test::test_report_new "gui_platform_bare_clock"
-        |> test::test_report_push test::assert_eq_i32 "bare backend clock unsupported" -1 actual
+        |> test::test_report_push test::assert_eq "bare backend clock unsupported" -1 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

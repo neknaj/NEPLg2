@@ -51,7 +51,7 @@ fn check_binding %fn &SelfhostNameScope fn str fn SelfhostDefKind fn i32 Result 
 fn check_item_kind %fn &SelfhostModuleAst fn i32 fn str Result unit str \ast\idx\expected:
     match selfhost_module_ast_get ast idx:
         Option::Some item:
-            check_str_eq expected selfhost_module_item_kind_name item.kind
+            check_eq expected selfhost_module_item_kind_name item.kind
         Option::None:
             Result::Err "module item was not found"
 
@@ -62,13 +62,13 @@ fn main %impure fn void i32 \void:
         Result::Ok ast:
             match selfhost_name_scope_hoist_module_declarations source &ast:
                 Result::Ok scope:
-                    let checks1 checks_push checks0 check_eq_i32 5 selfhost_module_ast_len &ast
+                    let checks1 checks_push checks0 check_eq 5 selfhost_module_ast_len &ast
                     let checks2 checks_push checks1 check_item_kind &ast 0 "FunctionDecl"
                     let checks3 checks_push checks2 check_item_kind &ast 1 "StructDecl"
                     let checks4 checks_push checks3 check_item_kind &ast 2 "EnumDecl"
                     let checks5 checks_push checks4 check_item_kind &ast 3 "TraitDecl"
                     let checks6 checks_push checks5 check_item_kind &ast 4 "ImplDecl"
-                    let checks7 checks_push checks6 check_eq_i32 4 selfhost_name_scope_len &scope
+                    let checks7 checks_push checks6 check_eq 4 selfhost_name_scope_len &scope
                     let checks8 checks_push checks7 check_binding &scope "main" SelfhostDefKind::Function 0
                     let checks9 checks_push checks8 check_binding &scope "Item" SelfhostDefKind::Struct 1
                     let checks10 checks_push checks9 check_binding &scope "Choice" SelfhostDefKind::Enum 2

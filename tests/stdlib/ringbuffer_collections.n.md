@@ -50,7 +50,7 @@ fn main %impure fn void i32 \void:
             false
     let report:
         test_report_new "ringbuffer_pipe_usage"
-        |> test_report_push assert_eq_i32 "ringbuffer len" 2 size
+        |> test_report_push assert_eq "ringbuffer len" 2 size
         |> test_report_push assert "pop follows FIFO" ok1
     let shown test_report_print_stdout report
     test_report_exit_code shown

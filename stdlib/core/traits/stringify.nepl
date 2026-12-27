@@ -45,8 +45,8 @@ trait Stringify:
 //:     let text_bool %str stringify true
 //:     let report:
 //:         test_report_new "stringify_doc"
-//:         |> test_report_push assert_str_eq "stringify i32" "42" text_i32
-//:         |> test_report_push assert_str_eq "stringify bool" "true" text_bool
+//:         |> test_report_push assert_eq "stringify i32" "42" text_i32
+//:         |> test_report_push assert_eq "stringify bool" "true" text_bool
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

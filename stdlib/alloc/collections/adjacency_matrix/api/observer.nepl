@@ -45,7 +45,7 @@
 //:     free g
 //:     let report:
 //:         test_report_new "adjacency_matrix_len_doc"
-//:         |> test_report_push assert_eq_i32 "borrowed len keeps owner" 5 size
+//:         |> test_report_push assert_eq "borrowed len keeps owner" 5 size
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -91,7 +91,7 @@ pub fn len %fn &AdjacencyMatrix i32 \g:
 //:     let report:
 //:         test_report_new "adjacency_matrix_contains_doc"
 //:         |> test_report_push assert "inserted edge present" present
-//:         |> test_report_push assert_str_eq "invalid vertex kind" "IndexOutOfBounds" invalid_kind
+//:         |> test_report_push assert_eq "invalid vertex kind" "IndexOutOfBounds" invalid_kind
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

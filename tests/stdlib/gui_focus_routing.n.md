@@ -9,7 +9,7 @@
 - current が `none` の場合でも traversal の開始点として扱われることを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"route_focus_command_moves_next_and_previous\" count=3 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"9\" actual=\"9\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"7\" actual=\"7\" message=\"\"\n"
+stdout: "test_report name=\"route_focus_command_moves_next_and_previous\" count=3 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"9\" actual=\"9\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"7\" actual=\"7\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -42,19 +42,19 @@ fn main %impure fn void i32 \void:
     let tree2 %ViewTree unwrap_ok view_tree_add_child tree1 second
     let start_next_check match route_focus_command &tree2 none FocusRouteCommand::Next:
         FocusRouteResult::MoveFocus id:
-            assert_eq_i32 7 widget_id_value id
+            assert_eq 7 widget_id_value id
         _:
             assert false
     let first_current %Option WidgetId some first_id
     let second_current %Option WidgetId some second_id
     let step_next_check match route_focus_command &tree2 first_current FocusRouteCommand::Next:
         FocusRouteResult::MoveFocus id:
-            assert_eq_i32 9 widget_id_value id
+            assert_eq 9 widget_id_value id
         _:
             assert false
     let step_previous_check match route_focus_command &tree2 second_current FocusRouteCommand::Previous:
         FocusRouteResult::MoveFocus id:
-            assert_eq_i32 7 widget_id_value id
+            assert_eq 7 widget_id_value id
         _:
             assert false
     let checks1 test_report_push test_report_new "route_focus_command_moves_next_and_previous" start_next_check
@@ -71,7 +71,7 @@ fn main %impure fn void i32 \void:
 - focus movement と action emission が別 variant で表されることを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"route_focus_command_emits_action_for_current_focus\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"42\" actual=\"42\" message=\"\"\n"
+stdout: "test_report name=\"route_focus_command_emits_action_for_current_focus\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"42\" actual=\"42\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -102,7 +102,7 @@ fn main %impure fn void i32 \void:
         FocusRouteResult::Emit event:
             match event:
                 GuiEvent::Action action:
-                    assert_eq_i32 42 action_id_value action
+                    assert_eq 42 action_id_value action
                 _:
                     assert false
         _:

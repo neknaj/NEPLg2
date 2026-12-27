@@ -31,7 +31,7 @@ fn main %impure fn void i32 \void:
     set g Guard 1;
     let report:
         test_report_new "drop_set_overwrite"
-        |> test_report_push assert_eq_i32 "drop overwrite exit marker" 0 0
+        |> test_report_push assert_eq "drop overwrite exit marker" 0 0
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

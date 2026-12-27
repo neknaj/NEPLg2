@@ -35,8 +35,8 @@
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "binary_heap_normalize_capacity_doc"
-//:         |> test_report_push assert_eq_i32 "zero becomes one" 1 heap_normalize_capacity 0
-//:         |> test_report_push assert_eq_i32 "positive is kept" 8 heap_normalize_capacity 8
+//:         |> test_report_push assert_eq "zero becomes one" 1 heap_normalize_capacity 0
+//:         |> test_report_push assert_eq "positive is kept" 8 heap_normalize_capacity 8
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

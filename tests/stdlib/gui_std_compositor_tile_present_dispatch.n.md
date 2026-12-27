@@ -48,8 +48,8 @@ fn resumed_pixel_count %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_dispatch"
-        |> test::test_report_push test::assert_eq_i32 "dispatch initial command count" 0 initial_command_count
-        |> test::test_report_push test::assert_eq_i32 "dispatch resume keeps zero pixel count" 0 resumed_pixel_count
+        |> test::test_report_push test::assert_eq "dispatch initial command count" 0 initial_command_count
+        |> test::test_report_push test::assert_eq "dispatch resume keeps zero pixel count" 0 resumed_pixel_count
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

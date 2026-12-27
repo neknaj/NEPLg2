@@ -64,8 +64,8 @@
 //:     let report:
 //:         test_report_new "segment_tree_rebuild_parents_doc"
 //:         |> test_report_push assert "rebuild succeeds" rebuild_ok
-//:         |> test_report_push assert_eq_i32 "left parent" 3 left_parent
-//:         |> test_report_push assert_eq_i32 "root sum" 10 root
+//:         |> test_report_push assert_eq "left parent" 3 left_parent
+//:         |> test_report_push assert_eq "root sum" 10 root
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -128,8 +128,8 @@ pub fn seg_rebuild_parents %impure fn &Vec i32 impure fn i32 bool \data\leaf:
 //:     let report:
 //:         test_report_new "segment_tree_replace_storage_doc"
 //:         |> test_report_push assert "replace succeeds" replace_ok
-//:         |> test_report_push assert_eq_i32 "leaf updated" 5 leaf
-//:         |> test_report_push assert_eq_i32 "root updated" 5 root
+//:         |> test_report_push assert_eq "leaf updated" 5 leaf
+//:         |> test_report_push assert_eq "root updated" 5 root
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -184,8 +184,8 @@ pub fn seg_replace_storage %impure fn &Vec i32 impure fn i32 impure fn i32 impur
 //:     let report:
 //:         test_report_new "segment_tree_add_storage_doc"
 //:         |> test_report_push assert "add succeeds" add_ok
-//:         |> test_report_push assert_eq_i32 "leaf added" 4 leaf
-//:         |> test_report_push assert_eq_i32 "root updated" 4 root
+//:         |> test_report_push assert_eq "leaf added" 4 leaf
+//:         |> test_report_push assert_eq "root updated" 4 root
 //:         |> test_report_push assert "missing cell fails" invalid
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

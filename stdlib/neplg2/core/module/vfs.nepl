@@ -25,11 +25,11 @@
 //:             match selfhost_vfs_add vfs0 "main.nepl" "fn main %fn void i32 \\void:\n    0\n":
 //:                 Result::Ok vfs1:
 //:                     let report0 %TestReport test_report_new "selfhost_vfs_basic"
-//:                     let report1 %TestReport test_report_push report0 assert_eq_i32 "len" 1 selfhost_vfs_len &vfs1
+//:                     let report1 %TestReport test_report_push report0 assert_eq "len" 1 selfhost_vfs_len &vfs1
 //:                     let report2 %TestReport:
 //:                         match selfhost_vfs_find &vfs1 "main.nepl":
 //:                             Option::Some file:
-//:                                 test_report_push report1 assert_str_eq "find path" "main.nepl" file.path
+//:                                 test_report_push report1 assert_eq "find path" "main.nepl" file.path
 //:                             Option::None:
 //:                                 test_report_push report1 assert false
 //:                     selfhost_vfs_free vfs1

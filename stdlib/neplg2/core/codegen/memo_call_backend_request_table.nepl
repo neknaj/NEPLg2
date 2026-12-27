@@ -52,7 +52,7 @@
 //:     match selfhost_memo_call_backend_request_table_stage0:
 //:         Result::Ok summary:
 //:             let checks0 checks_new
-//:             let checks1 checks_push checks0 check_eq_i32 2 summary.accepted_len
+//:             let checks1 checks_push checks0 check_eq 2 summary.accepted_len
 //:             let checks2 checks_push checks1 check summary.first_identity_matches
 //:             let checks3 checks_push checks2 check summary.second_identity_matches
 //:             let checks4 checks_push checks3 check summary.occurrence_ids_distinct

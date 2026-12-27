@@ -26,10 +26,10 @@ stdout: "test_report name=\"std_test_collect_success_summary\" count=4 failed=0\
 fn main %impure fn void i32 \void:
     let report:
         test_report_new "std_test_collect_success_summary"
-        |> test_report_push assert_eq_i32 "addition" 3 add 1 2
-        |> test_report_push assert_str_eq "concat" "ab" concat "a" "b"
-        |> test_report_push assert_ok_i32 "result ok" Result::Ok 7
-        |> test_report_push assert_err_i32 "result err" Result::Err 5
+        |> test_report_push assert_eq "addition" 3 add 1 2
+        |> test_report_push assert_eq "concat" "ab" concat "a" "b"
+        |> test_report_push assert_ok "result ok" Result::Ok 7
+        |> test_report_push assert_err "result err" Result::Err 5
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -54,7 +54,7 @@ fn main %impure fn void i32 \void:
     let mut report test_report_new "std_test_collect_continues_after_string_allocation"
     set report test_report_push report assert "initial" true
     let text %str concat "prefix-" "suffix"
-    set report test_report_push report assert_str_eq "concat after allocation" "prefix-suffix" text
+    set report test_report_push report assert_eq "concat after allocation" "prefix-suffix" text
     set report test_report_push report assert "after concat" true
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -71,7 +71,7 @@ fn main %impure fn void i32 \void:
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 1
-stdout: "test_report name=\"std_test_collect_failure_summary_and_details\" count=4 failed=2\nassertion index=0 status=ok kind=eq_i32 label=\"addition\" expected=\"3\" actual=\"3\" message=\"\"\nassertion index=1 status=fail kind=eq_i32 label=\"mismatch\" expected=\"2\" actual=\"3\" message=\"assert_eq_i32 failed: expected=2 actual=3\"\nassertion index=2 status=ok kind=err_i32 label=\"result err\" expected=\"Err\" actual=\"5\" message=\"\"\nassertion index=3 status=fail kind=bool label=\"forced false\" expected=\"true\" actual=\"false\" message=\"check failed\"\n"
+stdout: "test_report name=\"std_test_collect_failure_summary_and_details\" count=4 failed=2\nassertion index=0 status=ok kind=eq_i32 label=\"addition\" expected=\"3\" actual=\"3\" message=\"\"\nassertion index=1 status=fail kind=eq_i32 label=\"mismatch\" expected=\"2\" actual=\"3\" message=\"assert_eq failed: expected=2 actual=3\"\nassertion index=2 status=ok kind=err_i32 label=\"result err\" expected=\"Err\" actual=\"5\" message=\"\"\nassertion index=3 status=fail kind=bool label=\"forced false\" expected=\"true\" actual=\"false\" message=\"check failed\"\n"
 ```neplg2
 #entry main
 #indent 4
@@ -84,9 +84,9 @@ stdout: "test_report name=\"std_test_collect_failure_summary_and_details\" count
 fn main %impure fn void i32 \void:
     let report:
         test_report_new "std_test_collect_failure_summary_and_details"
-        |> test_report_push assert_eq_i32 "addition" 3 add 1 2
-        |> test_report_push assert_eq_i32 "mismatch" 2 3
-        |> test_report_push assert_err_i32 "result err" Result::Err 5
+        |> test_report_push assert_eq "addition" 3 add 1 2
+        |> test_report_push assert_eq "mismatch" 2 3
+        |> test_report_push assert_err "result err" Result::Err 5
         |> test_report_push assert "forced false" false
     let shown test_report_print_stdout report
     test_report_exit_code shown

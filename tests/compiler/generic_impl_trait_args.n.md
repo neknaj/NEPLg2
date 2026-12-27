@@ -28,7 +28,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 Mapper::map 0 123
     let report:
         test_report_new "concrete_target_may_quantify_trait_arguments"
-        |> test_report_push assert_eq_i32 "concrete impl generic trait arg dispatch" 7 actual
+        |> test_report_push assert_eq "concrete impl generic trait arg dispatch" 7 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

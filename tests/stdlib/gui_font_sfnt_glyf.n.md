@@ -1129,8 +1129,8 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report0 assert false
                 Result::Ok bounds:
-                    let r1 %TestReport test_report_push report0 assert_eq_i32 "glyf glyph1 x min" -10 gui_sfnt_glyph_bounds_x_min &bounds
-                    test_report_push r1 assert_eq_i32 "glyf glyph1 y max" 200 gui_sfnt_glyph_bounds_y_max &bounds
+                    let r1 %TestReport test_report_push report0 assert_eq "glyf glyph1 x min" -10 gui_sfnt_glyph_bounds_x_min &bounds
+                    test_report_push r1 assert_eq "glyf glyph1 y max" 200 gui_sfnt_glyph_bounds_y_max &bounds
             io_bytebuf_free bytes
             next_report
     let report2 %TestReport match build_long_loca_glyf_sfnt:
@@ -1141,7 +1141,7 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report1 assert false
                 Result::Ok bounds:
-                    test_report_push report1 assert_eq_i32 "glyf long loca x max" 90 gui_sfnt_glyph_bounds_x_max &bounds
+                    test_report_push report1 assert_eq "glyf long loca x max" 90 gui_sfnt_glyph_bounds_x_max &bounds
             io_bytebuf_free bytes
             next_report
     let report3 %TestReport match build_topology_case_sfnt 0 20 10:
@@ -1152,11 +1152,11 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report2 assert false
                 Result::Ok topology:
-                    let r1 %TestReport test_report_push report2 assert_eq_i32 "topology contour count" 2 gui_sfnt_simple_glyph_topology_contour_count &topology
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "topology point count" 4 gui_sfnt_simple_glyph_topology_point_count &topology
-                    let r3 %TestReport test_report_push r2 assert_eq_i32 "topology instruction length" 1 gui_sfnt_simple_glyph_topology_instruction_length &topology
-                    let r4 %TestReport test_report_push r3 assert_eq_i32 "topology point data offset" 17 gui_sfnt_simple_glyph_topology_point_data_offset &topology
-                    test_report_push r4 assert_eq_i32 "topology point data length" 3 gui_sfnt_simple_glyph_topology_point_data_length &topology
+                    let r1 %TestReport test_report_push report2 assert_eq "topology contour count" 2 gui_sfnt_simple_glyph_topology_contour_count &topology
+                    let r2 %TestReport test_report_push r1 assert_eq "topology point count" 4 gui_sfnt_simple_glyph_topology_point_count &topology
+                    let r3 %TestReport test_report_push r2 assert_eq "topology instruction length" 1 gui_sfnt_simple_glyph_topology_instruction_length &topology
+                    let r4 %TestReport test_report_push r3 assert_eq "topology point data offset" 17 gui_sfnt_simple_glyph_topology_point_data_offset &topology
+                    test_report_push r4 assert_eq "topology point data length" 3 gui_sfnt_simple_glyph_topology_point_data_length &topology
             io_bytebuf_free bytes
             next_report
     let report4 %TestReport match build_topology_case_sfnt 8 34 17:
@@ -1167,14 +1167,14 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report3 assert false
                 Result::Ok stream:
-                    let r1 %TestReport test_report_push report3 assert_eq_i32 "point stream no-repeat flag offset" 17 gui_sfnt_simple_glyph_point_stream_flag_data_offset &stream
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "point stream no-repeat raw flag length" 4 gui_sfnt_simple_glyph_point_stream_flag_data_length &stream
-                    let r3 %TestReport test_report_push r2 assert_eq_i32 "point stream no-repeat x offset" 21 gui_sfnt_simple_glyph_point_stream_x_data_offset &stream
-                    let r4 %TestReport test_report_push r3 assert_eq_i32 "point stream no-repeat x length" 5 gui_sfnt_simple_glyph_point_stream_x_data_length &stream
-                    let r5 %TestReport test_report_push r4 assert_eq_i32 "point stream no-repeat y offset" 26 gui_sfnt_simple_glyph_point_stream_y_data_offset &stream
-                    let r6 %TestReport test_report_push r5 assert_eq_i32 "point stream no-repeat y length" 5 gui_sfnt_simple_glyph_point_stream_y_data_length &stream
-                    let r7 %TestReport test_report_push r6 assert_eq_i32 "point stream no-repeat trailing offset" 31 gui_sfnt_simple_glyph_point_stream_trailing_data_offset &stream
-                    test_report_push r7 assert_eq_i32 "point stream no-repeat trailing length" 3 gui_sfnt_simple_glyph_point_stream_trailing_data_length &stream
+                    let r1 %TestReport test_report_push report3 assert_eq "point stream no-repeat flag offset" 17 gui_sfnt_simple_glyph_point_stream_flag_data_offset &stream
+                    let r2 %TestReport test_report_push r1 assert_eq "point stream no-repeat raw flag length" 4 gui_sfnt_simple_glyph_point_stream_flag_data_length &stream
+                    let r3 %TestReport test_report_push r2 assert_eq "point stream no-repeat x offset" 21 gui_sfnt_simple_glyph_point_stream_x_data_offset &stream
+                    let r4 %TestReport test_report_push r3 assert_eq "point stream no-repeat x length" 5 gui_sfnt_simple_glyph_point_stream_x_data_length &stream
+                    let r5 %TestReport test_report_push r4 assert_eq "point stream no-repeat y offset" 26 gui_sfnt_simple_glyph_point_stream_y_data_offset &stream
+                    let r6 %TestReport test_report_push r5 assert_eq "point stream no-repeat y length" 5 gui_sfnt_simple_glyph_point_stream_y_data_length &stream
+                    let r7 %TestReport test_report_push r6 assert_eq "point stream no-repeat trailing offset" 31 gui_sfnt_simple_glyph_point_stream_trailing_data_offset &stream
+                    test_report_push r7 assert_eq "point stream no-repeat trailing length" 3 gui_sfnt_simple_glyph_point_stream_trailing_data_length &stream
             io_bytebuf_free bytes
             next_report
     let report5 %TestReport match build_topology_case_sfnt 9 30 15:
@@ -1185,11 +1185,11 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report4 assert false
                 Result::Ok stream:
-                    let r1 %TestReport test_report_push report4 assert_eq_i32 "point stream repeat raw flag length" 3 gui_sfnt_simple_glyph_point_stream_flag_data_length &stream
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "point stream repeat x offset" 20 gui_sfnt_simple_glyph_point_stream_x_data_offset &stream
-                    let r3 %TestReport test_report_push r2 assert_eq_i32 "point stream repeat x length" 3 gui_sfnt_simple_glyph_point_stream_x_data_length &stream
-                    let r4 %TestReport test_report_push r3 assert_eq_i32 "point stream repeat y length" 6 gui_sfnt_simple_glyph_point_stream_y_data_length &stream
-                    test_report_push r4 assert_eq_i32 "point stream repeat trailing length" 1 gui_sfnt_simple_glyph_point_stream_trailing_data_length &stream
+                    let r1 %TestReport test_report_push report4 assert_eq "point stream repeat raw flag length" 3 gui_sfnt_simple_glyph_point_stream_flag_data_length &stream
+                    let r2 %TestReport test_report_push r1 assert_eq "point stream repeat x offset" 20 gui_sfnt_simple_glyph_point_stream_x_data_offset &stream
+                    let r3 %TestReport test_report_push r2 assert_eq "point stream repeat x length" 3 gui_sfnt_simple_glyph_point_stream_x_data_length &stream
+                    let r4 %TestReport test_report_push r3 assert_eq "point stream repeat y length" 6 gui_sfnt_simple_glyph_point_stream_y_data_length &stream
+                    test_report_push r4 assert_eq "point stream repeat trailing length" 1 gui_sfnt_simple_glyph_point_stream_trailing_data_length &stream
             io_bytebuf_free bytes
             next_report
     let report6 %TestReport match build_topology_case_sfnt 10 18 9:
@@ -1200,11 +1200,11 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report5 assert false
                 Result::Ok stream:
-                    let r1 %TestReport test_report_push report5 assert_eq_i32 "point stream repeat zero raw flag length" 2 gui_sfnt_simple_glyph_point_stream_flag_data_length &stream
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "point stream repeat zero x offset" 16 gui_sfnt_simple_glyph_point_stream_x_data_offset &stream
-                    let r3 %TestReport test_report_push r2 assert_eq_i32 "point stream repeat zero x length" 0 gui_sfnt_simple_glyph_point_stream_x_data_length &stream
-                    let r4 %TestReport test_report_push r3 assert_eq_i32 "point stream repeat zero y length" 0 gui_sfnt_simple_glyph_point_stream_y_data_length &stream
-                    test_report_push r4 assert_eq_i32 "point stream repeat zero trailing length" 2 gui_sfnt_simple_glyph_point_stream_trailing_data_length &stream
+                    let r1 %TestReport test_report_push report5 assert_eq "point stream repeat zero raw flag length" 2 gui_sfnt_simple_glyph_point_stream_flag_data_length &stream
+                    let r2 %TestReport test_report_push r1 assert_eq "point stream repeat zero x offset" 16 gui_sfnt_simple_glyph_point_stream_x_data_offset &stream
+                    let r3 %TestReport test_report_push r2 assert_eq "point stream repeat zero x length" 0 gui_sfnt_simple_glyph_point_stream_x_data_length &stream
+                    let r4 %TestReport test_report_push r3 assert_eq "point stream repeat zero y length" 0 gui_sfnt_simple_glyph_point_stream_y_data_length &stream
+                    test_report_push r4 assert_eq "point stream repeat zero trailing length" 2 gui_sfnt_simple_glyph_point_stream_trailing_data_length &stream
             io_bytebuf_free bytes
             next_report
     let report7 %TestReport match build_topology_case_sfnt 8 34 17:
@@ -1215,8 +1215,8 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report6 assert false
                 Result::Ok point:
-                    let r1 %TestReport test_report_push report6 assert_eq_i32 "point decode no-repeat point0 x" 0 gui_sfnt_simple_glyph_point_x &point
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "point decode no-repeat point0 y" 0 gui_sfnt_simple_glyph_point_y &point
+                    let r1 %TestReport test_report_push report6 assert_eq "point decode no-repeat point0 x" 0 gui_sfnt_simple_glyph_point_x &point
+                    let r2 %TestReport test_report_push r1 assert_eq "point decode no-repeat point0 y" 0 gui_sfnt_simple_glyph_point_y &point
                     let r3 %TestReport test_report_push r2 assert "point decode no-repeat point0 off curve" not gui_sfnt_simple_glyph_point_on_curve &point
                     test_report_push r3 assert "point decode no-repeat point0 not contour end" not gui_sfnt_simple_glyph_point_end_of_contour &point
             io_bytebuf_free bytes
@@ -1229,7 +1229,7 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report7 assert false
                 Result::Ok point:
-                    let r1 %TestReport test_report_push report7 assert_eq_i32 "point decode no-repeat endpoint index" 3 gui_sfnt_simple_glyph_point_index &point
+                    let r1 %TestReport test_report_push report7 assert_eq "point decode no-repeat endpoint index" 3 gui_sfnt_simple_glyph_point_index &point
                     test_report_push r1 assert "point decode no-repeat endpoint contour end" gui_sfnt_simple_glyph_point_end_of_contour &point
             io_bytebuf_free bytes
             next_report
@@ -1241,8 +1241,8 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report8 assert false
                 Result::Ok point:
-                    let r1 %TestReport test_report_push report8 assert_eq_i32 "point decode repeat cumulative x" 6 gui_sfnt_simple_glyph_point_x &point
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "point decode repeat cumulative y" 0 gui_sfnt_simple_glyph_point_y &point
+                    let r1 %TestReport test_report_push report8 assert_eq "point decode repeat cumulative x" 6 gui_sfnt_simple_glyph_point_x &point
+                    let r2 %TestReport test_report_push r1 assert_eq "point decode repeat cumulative y" 0 gui_sfnt_simple_glyph_point_y &point
                     let r3 %TestReport test_report_push r2 assert "point decode repeat off curve" not gui_sfnt_simple_glyph_point_on_curve &point
                     test_report_push r3 assert "point decode repeat middle not contour end" not gui_sfnt_simple_glyph_point_end_of_contour &point
             io_bytebuf_free bytes
@@ -1255,8 +1255,8 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report9 assert false
                 Result::Ok point:
-                    let r1 %TestReport test_report_push report9 assert_eq_i32 "point decode repeat zero x" 0 gui_sfnt_simple_glyph_point_x &point
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "point decode repeat zero y" 0 gui_sfnt_simple_glyph_point_y &point
+                    let r1 %TestReport test_report_push report9 assert_eq "point decode repeat zero x" 0 gui_sfnt_simple_glyph_point_x &point
+                    let r2 %TestReport test_report_push r1 assert_eq "point decode repeat zero y" 0 gui_sfnt_simple_glyph_point_y &point
                     test_report_push r2 assert "point decode repeat zero contour end" gui_sfnt_simple_glyph_point_end_of_contour &point
             io_bytebuf_free bytes
             next_report
@@ -1268,8 +1268,8 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report10 assert false
                 Result::Ok point:
-                    let r1 %TestReport test_report_push report10 assert_eq_i32 "point decode signed x" 2 gui_sfnt_simple_glyph_point_x &point
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "point decode signed y" -6 gui_sfnt_simple_glyph_point_y &point
+                    let r1 %TestReport test_report_push report10 assert_eq "point decode signed x" 2 gui_sfnt_simple_glyph_point_x &point
+                    let r2 %TestReport test_report_push r1 assert_eq "point decode signed y" -6 gui_sfnt_simple_glyph_point_y &point
                     test_report_push r2 assert "point decode signed on curve" gui_sfnt_simple_glyph_point_on_curve &point
             io_bytebuf_free bytes
             next_report
@@ -1281,9 +1281,9 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report11 assert false
                 Result::Ok span:
-                    let r1 %TestReport test_report_push report11 assert_eq_i32 "contour span first start" 0 gui_sfnt_simple_glyph_contour_span_start_point_index &span
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "contour span first end" 1 gui_sfnt_simple_glyph_contour_span_end_point_index &span
-                    test_report_push r2 assert_eq_i32 "contour span first count" 2 gui_sfnt_simple_glyph_contour_span_point_count &span
+                    let r1 %TestReport test_report_push report11 assert_eq "contour span first start" 0 gui_sfnt_simple_glyph_contour_span_start_point_index &span
+                    let r2 %TestReport test_report_push r1 assert_eq "contour span first end" 1 gui_sfnt_simple_glyph_contour_span_end_point_index &span
+                    test_report_push r2 assert_eq "contour span first count" 2 gui_sfnt_simple_glyph_contour_span_point_count &span
             io_bytebuf_free bytes
             next_report
     let report13 %TestReport match build_topology_case_sfnt 8 34 17:
@@ -1294,9 +1294,9 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report12 assert false
                 Result::Ok span:
-                    let r1 %TestReport test_report_push report12 assert_eq_i32 "contour span second start" 2 gui_sfnt_simple_glyph_contour_span_start_point_index &span
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "contour span second end" 3 gui_sfnt_simple_glyph_contour_span_end_point_index &span
-                    test_report_push r2 assert_eq_i32 "contour span second count" 2 gui_sfnt_simple_glyph_contour_span_point_count &span
+                    let r1 %TestReport test_report_push report12 assert_eq "contour span second start" 2 gui_sfnt_simple_glyph_contour_span_start_point_index &span
+                    let r2 %TestReport test_report_push r1 assert_eq "contour span second end" 3 gui_sfnt_simple_glyph_contour_span_end_point_index &span
+                    test_report_push r2 assert_eq "contour span second count" 2 gui_sfnt_simple_glyph_contour_span_point_count &span
             io_bytebuf_free bytes
             next_report
     let report14 %TestReport match build_topology_case_sfnt 15 22 11:
@@ -1307,9 +1307,9 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report13 assert false
                 Result::Ok span:
-                    let r1 %TestReport test_report_push report13 assert_eq_i32 "contour span single start" 0 gui_sfnt_simple_glyph_contour_span_start_point_index &span
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "contour span single end" 2 gui_sfnt_simple_glyph_contour_span_end_point_index &span
-                    test_report_push r2 assert_eq_i32 "contour span single count" 3 gui_sfnt_simple_glyph_contour_span_point_count &span
+                    let r1 %TestReport test_report_push report13 assert_eq "contour span single start" 0 gui_sfnt_simple_glyph_contour_span_start_point_index &span
+                    let r2 %TestReport test_report_push r1 assert_eq "contour span single end" 2 gui_sfnt_simple_glyph_contour_span_end_point_index &span
+                    test_report_push r2 assert_eq "contour span single count" 3 gui_sfnt_simple_glyph_contour_span_point_count &span
             io_bytebuf_free bytes
             next_report
     let report15 %TestReport match build_topology_case_sfnt 8 34 17:
@@ -1321,10 +1321,10 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                     test_report_push report14 assert false
                 Result::Ok contour_point:
                     let point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &contour_point
-                    let r1 %TestReport test_report_push report14 assert_eq_i32 "contour point first local index" 0 gui_sfnt_simple_glyph_contour_point_local_index &contour_point
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "contour point first absolute index" 0 gui_sfnt_simple_glyph_point_index &point
-                    let r3 %TestReport test_report_push r2 assert_eq_i32 "contour point first x" 0 gui_sfnt_simple_glyph_point_x &point
-                    let r4 %TestReport test_report_push r3 assert_eq_i32 "contour point first y" 0 gui_sfnt_simple_glyph_point_y &point
+                    let r1 %TestReport test_report_push report14 assert_eq "contour point first local index" 0 gui_sfnt_simple_glyph_contour_point_local_index &contour_point
+                    let r2 %TestReport test_report_push r1 assert_eq "contour point first absolute index" 0 gui_sfnt_simple_glyph_point_index &point
+                    let r3 %TestReport test_report_push r2 assert_eq "contour point first x" 0 gui_sfnt_simple_glyph_point_x &point
+                    let r4 %TestReport test_report_push r3 assert_eq "contour point first y" 0 gui_sfnt_simple_glyph_point_y &point
                     test_report_push r4 assert "contour point first not contour end" not gui_sfnt_simple_glyph_point_end_of_contour &point
             io_bytebuf_free bytes
             next_report
@@ -1338,9 +1338,9 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Ok contour_point:
                     let point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &contour_point
                     let span %GuiSfntSimpleGlyphContourSpan gui_sfnt_simple_glyph_contour_point_span &contour_point
-                    let r1 %TestReport test_report_push report15 assert_eq_i32 "contour point second span index" 1 gui_sfnt_simple_glyph_contour_span_index &span
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "contour point second local index" 1 gui_sfnt_simple_glyph_contour_point_local_index &contour_point
-                    let r3 %TestReport test_report_push r2 assert_eq_i32 "contour point second absolute index" 3 gui_sfnt_simple_glyph_point_index &point
+                    let r1 %TestReport test_report_push report15 assert_eq "contour point second span index" 1 gui_sfnt_simple_glyph_contour_span_index &span
+                    let r2 %TestReport test_report_push r1 assert_eq "contour point second local index" 1 gui_sfnt_simple_glyph_contour_point_local_index &contour_point
+                    let r3 %TestReport test_report_push r2 assert_eq "contour point second absolute index" 3 gui_sfnt_simple_glyph_point_index &point
                     test_report_push r3 assert "contour point second contour end" gui_sfnt_simple_glyph_point_end_of_contour &point
             io_bytebuf_free bytes
             next_report
@@ -1353,9 +1353,9 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                     test_report_push report16 assert false
                 Result::Ok contour_point:
                     let point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &contour_point
-                    let r1 %TestReport test_report_push report16 assert_eq_i32 "contour point signed absolute index" 1 gui_sfnt_simple_glyph_point_index &point
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "contour point signed x" 2 gui_sfnt_simple_glyph_point_x &point
-                    let r3 %TestReport test_report_push r2 assert_eq_i32 "contour point signed y" -6 gui_sfnt_simple_glyph_point_y &point
+                    let r1 %TestReport test_report_push report16 assert_eq "contour point signed absolute index" 1 gui_sfnt_simple_glyph_point_index &point
+                    let r2 %TestReport test_report_push r1 assert_eq "contour point signed x" 2 gui_sfnt_simple_glyph_point_x &point
+                    let r3 %TestReport test_report_push r2 assert_eq "contour point signed y" -6 gui_sfnt_simple_glyph_point_y &point
                     test_report_push r3 assert "contour point signed on curve" gui_sfnt_simple_glyph_point_on_curve &point
             io_bytebuf_free bytes
             next_report
@@ -1371,10 +1371,10 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                     let end %GuiSfntSimpleGlyphContourPoint gui_sfnt_simple_glyph_contour_edge_end &edge
                     let start_point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &start
                     let end_point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &end
-                    let r1 %TestReport test_report_push report17 assert_eq_i32 "contour edge first edge index" 0 gui_sfnt_simple_glyph_contour_edge_index &edge
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "contour edge first next local index" 1 gui_sfnt_simple_glyph_contour_edge_next_local_index &edge
-                    let r3 %TestReport test_report_push r2 assert_eq_i32 "contour edge first start absolute index" 0 gui_sfnt_simple_glyph_point_index &start_point
-                    let r4 %TestReport test_report_push r3 assert_eq_i32 "contour edge first end absolute index" 1 gui_sfnt_simple_glyph_point_index &end_point
+                    let r1 %TestReport test_report_push report17 assert_eq "contour edge first edge index" 0 gui_sfnt_simple_glyph_contour_edge_index &edge
+                    let r2 %TestReport test_report_push r1 assert_eq "contour edge first next local index" 1 gui_sfnt_simple_glyph_contour_edge_next_local_index &edge
+                    let r3 %TestReport test_report_push r2 assert_eq "contour edge first start absolute index" 0 gui_sfnt_simple_glyph_point_index &start_point
+                    let r4 %TestReport test_report_push r3 assert_eq "contour edge first end absolute index" 1 gui_sfnt_simple_glyph_point_index &end_point
                     test_report_push r4 assert "contour edge first end contour end" gui_sfnt_simple_glyph_point_end_of_contour &end_point
             io_bytebuf_free bytes
             next_report
@@ -1390,9 +1390,9 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                     let end %GuiSfntSimpleGlyphContourPoint gui_sfnt_simple_glyph_contour_edge_end &edge
                     let start_point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &start
                     let end_point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &end
-                    let r1 %TestReport test_report_push report18 assert_eq_i32 "contour edge wrap next local index" 0 gui_sfnt_simple_glyph_contour_edge_next_local_index &edge
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "contour edge wrap start absolute index" 3 gui_sfnt_simple_glyph_point_index &start_point
-                    test_report_push r2 assert_eq_i32 "contour edge wrap end absolute index" 2 gui_sfnt_simple_glyph_point_index &end_point
+                    let r1 %TestReport test_report_push report18 assert_eq "contour edge wrap next local index" 0 gui_sfnt_simple_glyph_contour_edge_next_local_index &edge
+                    let r2 %TestReport test_report_push r1 assert_eq "contour edge wrap start absolute index" 3 gui_sfnt_simple_glyph_point_index &start_point
+                    test_report_push r2 assert_eq "contour edge wrap end absolute index" 2 gui_sfnt_simple_glyph_point_index &end_point
             io_bytebuf_free bytes
             next_report
     let report20 %TestReport match build_topology_case_sfnt 10 18 9:
@@ -1407,7 +1407,7 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                     let end %GuiSfntSimpleGlyphContourPoint gui_sfnt_simple_glyph_contour_edge_end &edge
                     let start_point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &start
                     let end_point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &end
-                    let r1 %TestReport test_report_push report19 assert_eq_i32 "contour edge self wrap next local index" 0 gui_sfnt_simple_glyph_contour_edge_next_local_index &edge
+                    let r1 %TestReport test_report_push report19 assert_eq "contour edge self wrap next local index" 0 gui_sfnt_simple_glyph_contour_edge_next_local_index &edge
                     test_report_push r1 assert "contour edge self wrap same absolute index" eq gui_sfnt_simple_glyph_point_index &start_point gui_sfnt_simple_glyph_point_index &end_point
             io_bytebuf_free bytes
             next_report
@@ -1421,9 +1421,9 @@ fn append_success_cases %impure fn TestReport TestReport \report0:
                 Result::Ok edge:
                     let start %GuiSfntSimpleGlyphContourPoint gui_sfnt_simple_glyph_contour_edge_start &edge
                     let start_point %GuiSfntSimpleGlyphPoint gui_sfnt_simple_glyph_contour_point_point &start
-                    let r1 %TestReport test_report_push report20 assert_eq_i32 "contour edge signed start absolute index" 1 gui_sfnt_simple_glyph_point_index &start_point
-                    let r2 %TestReport test_report_push r1 assert_eq_i32 "contour edge signed start x" 2 gui_sfnt_simple_glyph_point_x &start_point
-                    test_report_push r2 assert_eq_i32 "contour edge signed start y" -6 gui_sfnt_simple_glyph_point_y &start_point
+                    let r1 %TestReport test_report_push report20 assert_eq "contour edge signed start absolute index" 1 gui_sfnt_simple_glyph_point_index &start_point
+                    let r2 %TestReport test_report_push r1 assert_eq "contour edge signed start x" 2 gui_sfnt_simple_glyph_point_x &start_point
+                    test_report_push r2 assert_eq "contour edge signed start y" -6 gui_sfnt_simple_glyph_point_y &start_point
             io_bytebuf_free bytes
             next_report
 

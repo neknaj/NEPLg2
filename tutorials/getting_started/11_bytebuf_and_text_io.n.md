@@ -31,7 +31,7 @@ fn roundtrip_text %impure fn str Result str str \text:
 fn expect_text %fn Result str str fn str Result unit str \got\expected:
     match got:
         Result::Ok out:
-            check_str_eq expected out
+            check_eq expected out
         Result::Err msg:
             Result::Err msg
 

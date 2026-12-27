@@ -36,8 +36,8 @@ trait Debug:
 //:     let text_i32 %str debug_string 7
 //:     let report:
 //:         test_report_new "debug_string_doc"
-//:         |> test_report_push assert_str_eq "debug str quotes" "\"hi\"" text_str
-//:         |> test_report_push assert_str_eq "debug i32" "7" text_i32
+//:         |> test_report_push assert_eq "debug str quotes" "\"hi\"" text_str
+//:         |> test_report_push assert_eq "debug i32" "7" text_i32
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

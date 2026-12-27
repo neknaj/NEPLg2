@@ -36,12 +36,12 @@
 //:     let ascii_ok %bool and str_byte_is_ascii_alpha 'Z' and str_byte_is_ascii_hex_digit 'f' not str_byte_is_ascii_inline_space '\n'
 //:     let report:
 //:         test_report_new "alloc_string_scanner_module_doc"
-//:         |> test_report_push assert_eq_i32 "find clamps range" 1 found
-//:         |> test_report_push assert_eq_i32 "find reversed empty" -1 reversed
-//:         |> test_report_push assert_eq_i32 "line end" 2 end0
-//:         |> test_report_push assert_eq_i32 "next line after lf" 3 next0
-//:         |> test_report_push assert_eq_i32 "skip inline spaces" 3 skipped
-//:         |> test_report_push assert_eq_i32 "word end inline space" 2 word_end
+//:         |> test_report_push assert_eq "find clamps range" 1 found
+//:         |> test_report_push assert_eq "find reversed empty" -1 reversed
+//:         |> test_report_push assert_eq "line end" 2 end0
+//:         |> test_report_push assert_eq "next line after lf" 3 next0
+//:         |> test_report_push assert_eq "skip inline spaces" 3 skipped
+//:         |> test_report_push assert_eq "word end inline space" 2 word_end
 //:         |> test_report_push assert "ascii predicates" ascii_ok
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -519,17 +519,17 @@ pub fn str_next_line_pos %fn str fn i32 i32 \s\line_end:
 //:     let word_end_lf %i32 str_word_end_inline_space_range "ab\ncd" 0 5
 //:     let report:
 //:         test_report_new "alloc_string_scanner_range_doc"
-//:         |> test_report_push assert_eq_i32 "find clamps negative start" 0 found_start
-//:         |> test_report_push assert_eq_i32 "find clamps end" 2 found_end
-//:         |> test_report_push assert_eq_i32 "find empty reversed range" -1 found_empty
-//:         |> test_report_push assert_eq_i32 "line end stops at lf" 3 line_end
-//:         |> test_report_push assert_eq_i32 "next line consumes lf" 3 next_from_lf
-//:         |> test_report_push assert_eq_i32 "next line keeps eof" 2 next_from_eof
-//:         |> test_report_push assert_eq_i32 "skip inline cr" 3 skip_cr
-//:         |> test_report_push assert_eq_i32 "skip stops before non-inline" 2 skip_non_inline
-//:         |> test_report_push assert_eq_i32 "skip keeps lf" 0 skip_lf
-//:         |> test_report_push assert_eq_i32 "word end stops at cr" 2 word_end
-//:         |> test_report_push assert_eq_i32 "word end keeps lf" 5 word_end_lf
+//:         |> test_report_push assert_eq "find clamps negative start" 0 found_start
+//:         |> test_report_push assert_eq "find clamps end" 2 found_end
+//:         |> test_report_push assert_eq "find empty reversed range" -1 found_empty
+//:         |> test_report_push assert_eq "line end stops at lf" 3 line_end
+//:         |> test_report_push assert_eq "next line consumes lf" 3 next_from_lf
+//:         |> test_report_push assert_eq "next line keeps eof" 2 next_from_eof
+//:         |> test_report_push assert_eq "skip inline cr" 3 skip_cr
+//:         |> test_report_push assert_eq "skip stops before non-inline" 2 skip_non_inline
+//:         |> test_report_push assert_eq "skip keeps lf" 0 skip_lf
+//:         |> test_report_push assert_eq "word end stops at cr" 2 word_end
+//:         |> test_report_push assert_eq "word end keeps lf" 5 word_end_lf
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

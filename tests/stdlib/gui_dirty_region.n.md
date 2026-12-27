@@ -29,10 +29,10 @@ fn run_case %fn void i32 \void:
     let merged %DirtyRegion dirty_region_merge empty region
     match merged:
         DirtyRegion::Rect out:
-            assert_eq_i32 4 gui_rect_x &out
-            assert_eq_i32 5 gui_rect_y &out
-            assert_eq_i32 6 gui_rect_width &out
-            assert_eq_i32 7 gui_rect_height &out
+            assert_eq 4 gui_rect_x &out
+            assert_eq 5 gui_rect_y &out
+            assert_eq 6 gui_rect_width &out
+            assert_eq 7 gui_rect_height &out
             let full %DirtyRegion dirty_region_full
             let full_merged %DirtyRegion dirty_region_merge merged full
             assert dirty_region_is_full full_merged
@@ -44,7 +44,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_dirty_region_dirty_region_empty_rect_and_full_merge"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -77,10 +77,10 @@ fn run_case %fn void i32 \void:
     let b %DirtyRegion dirty_region_rect_unchecked b_rect
     match dirty_region_merge a b:
         DirtyRegion::Rect out:
-            assert_eq_i32 negative_x gui_rect_x &out
-            assert_eq_i32 18 gui_rect_y &out
-            assert_eq_i32 17 gui_rect_width &out
-            assert_eq_i32 10 gui_rect_height &out
+            assert_eq negative_x gui_rect_x &out
+            assert_eq 18 gui_rect_y &out
+            assert_eq 17 gui_rect_width &out
+            assert_eq 10 gui_rect_height &out
             0
         _:
             1
@@ -89,7 +89,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_dirty_region_dirty_region_rect_merge_uses_bounding_rect"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -139,7 +139,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_dirty_region_dirty_region_checked_rejects_negative_size"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

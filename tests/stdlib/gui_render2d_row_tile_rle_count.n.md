@@ -361,8 +361,8 @@ fn main %impure fn void i32 \void:
     let invalid_actual %i32 run_case 1
     let report:
         test::test_report_new "gui_render2d_row_tile_rle_count"
-        |> test::test_report_push test::assert_eq_i32 "partial then complete" 0 partial_actual
-        |> test::test_report_push test::assert_eq_i32 "negative budget lower error" 0 invalid_actual
+        |> test::test_report_push test::assert_eq "partial then complete" 0 partial_actual
+        |> test::test_report_push test::assert_eq "negative budget lower error" 0 invalid_actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

@@ -80,7 +80,7 @@ fn main %impure fn void i32 \void:
         |> test_report_push assert "point stream item end on curve" kind_is kind_end_on GuiSfntSimpleGlyphOutlinePointStreamItemKind::EndOnCurve
         |> test_report_push assert "point stream item end off curve" kind_is kind_end_off GuiSfntSimpleGlyphOutlinePointStreamItemKind::EndOffCurve
         |> test_report_push assert "point stream item accessor kind" kind_is item_kind GuiSfntSimpleGlyphOutlinePointStreamItemKind::EndOffCurve
-        |> test_report_push assert_eq_i32 "point stream item accessor point index" 3 gui_sfnt_simple_glyph_point_index &item_point
+        |> test_report_push assert_eq "point stream item accessor point index" 3 gui_sfnt_simple_glyph_point_index &item_point
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

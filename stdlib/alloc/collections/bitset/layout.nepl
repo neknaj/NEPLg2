@@ -29,9 +29,9 @@
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "bitset_byte_index_doc"
-//:         |> test_report_push assert_eq_i32 "first byte" 0 bitset_byte_index 0
-//:         |> test_report_push assert_eq_i32 "same byte end" 0 bitset_byte_index 7
-//:         |> test_report_push assert_eq_i32 "next byte" 1 bitset_byte_index 8
+//:         |> test_report_push assert_eq "first byte" 0 bitset_byte_index 0
+//:         |> test_report_push assert_eq "same byte end" 0 bitset_byte_index 7
+//:         |> test_report_push assert_eq "next byte" 1 bitset_byte_index 8
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -57,9 +57,9 @@ pub fn bitset_byte_index %fn i32 i32 \bit_idx:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "bitset_mask_doc"
-//:         |> test_report_push assert_eq_i32 "low bit" 1 bitset_mask 0
-//:         |> test_report_push assert_eq_i32 "high bit" 128 bitset_mask 7
-//:         |> test_report_push assert_eq_i32 "wrapped bit" 1 bitset_mask 8
+//:         |> test_report_push assert_eq "low bit" 1 bitset_mask 0
+//:         |> test_report_push assert_eq "high bit" 128 bitset_mask 7
+//:         |> test_report_push assert_eq "wrapped bit" 1 bitset_mask 8
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -113,9 +113,9 @@ pub fn bitset_valid_index %fn i32 fn i32 bool \idx\nbits:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "bitset_byte_len_doc"
-//:         |> test_report_push assert_eq_i32 "one bit" 1 bitset_byte_len 1
-//:         |> test_report_push assert_eq_i32 "one full byte" 1 bitset_byte_len 8
-//:         |> test_report_push assert_eq_i32 "rounded byte" 2 bitset_byte_len 9
+//:         |> test_report_push assert_eq "one bit" 1 bitset_byte_len 1
+//:         |> test_report_push assert_eq "one full byte" 1 bitset_byte_len 8
+//:         |> test_report_push assert_eq "rounded byte" 2 bitset_byte_len 9
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

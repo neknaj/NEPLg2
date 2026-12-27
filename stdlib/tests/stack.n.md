@@ -24,7 +24,7 @@ fn main %impure fn void i32 \void:
     free s;
     let report:
         test_report_new "stack_new_and_len"
-        |> test_report_push assert_eq_i32 "len after pushes" 2 stack_len
+        |> test_report_push assert_eq "len after pushes" 2 stack_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -140,7 +140,7 @@ fn main %impure fn void i32 \void:
     free s;
     let report:
         test_report_new "stack_new_and_len_pipe"
-        |> test_report_push assert_eq_i32 "pipe len after pushes" 2 stack_len
+        |> test_report_push assert_eq "pipe len after pushes" 2 stack_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -269,7 +269,7 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "stack_alias_pipe_api"
         |> test_report_push assert "alias pop top" ok0
-        |> test_report_push assert_eq_i32 "alias len" 1 s1_len
+        |> test_report_push assert_eq "alias len" 1 s1_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -308,8 +308,8 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "stack_get_keeps_stack"
         |> test_report_push assert "get index 0" first_ok
-        |> test_report_push assert_eq_i32 "len before push" 2 len_before
-        |> test_report_push assert_eq_i32 "len after push" 3 len_after
+        |> test_report_push assert_eq "len before push" 2 len_before
+        |> test_report_push assert_eq "len after push" 3 len_after
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -361,8 +361,8 @@ fn main %impure fn void i32 \void:
         test_report_new "stack_pop_top_keeps_stack"
         |> test_report_push assert "first pop top" a_ok
         |> test_report_push assert "second pop top" b_ok
-        |> test_report_push assert_eq_i32 "empty after pops" 0 empty_len
-        |> test_report_push assert_eq_i32 "len after repush" 1 repush_len
+        |> test_report_push assert_eq "empty after pops" 0 empty_len
+        |> test_report_push assert_eq "len after repush" 1 repush_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

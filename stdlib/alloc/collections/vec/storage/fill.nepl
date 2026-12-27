@@ -119,8 +119,8 @@ fn vec_filled_slot_store_initialized <.T: Copy> %fn &RegionToken .T fn i32 fn .T
 //:     free v
 //:     let report:
 //:         test_report_new "vec_filled_doc"
-//:         |> test_report_push assert_eq_i32 "filled len" 3 observed_len
-//:         |> test_report_push assert_eq_i32 "filled middle" 7 observed_middle
+//:         |> test_report_push assert_eq "filled len" 3 observed_len
+//:         |> test_report_push assert_eq "filled middle" 7 observed_middle
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

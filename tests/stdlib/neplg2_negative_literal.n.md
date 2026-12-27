@@ -53,7 +53,7 @@ fn i32_payload_value_is %fn Result SelfhostCheckedArgument SelfhostLiteralArgume
         Result::Ok argument:
             match field::get argument "kind":
                 SelfhostCheckedArgumentKind::I32Literal value:
-                    check_eq_i32 expected value
+                    check_eq expected value
                 _:
                     Result::Err "checked argument was not I32Literal"
         Result::Err _error:
@@ -102,7 +102,7 @@ fn main %impure fn void i32 \void:
                     let overflow %Result SelfhostCheckedArgument SelfhostLiteralArgumentError selfhost_literal_argument_checked_with_source &tokens source item_at &list 6 item_at &list 7 overflow_span 6 8 i32_ty
                     let neg_float %Result SelfhostCheckedArgument SelfhostLiteralArgumentError selfhost_literal_argument_checked_with_source &tokens source item_at &list 8 item_at &list 9 neg_float_span 8 10 f32_ty
                     let expected_f32 %f32 -1.5
-                    let checks1 checks_push checks0 check_eq_i32 11 selfhost_expr_prefix_list_len &list
+                    let checks1 checks_push checks0 check_eq 11 selfhost_expr_prefix_list_len &list
                     let checks2 checks_push checks1 item_kind_is &list 0 SelfhostExprPrefixItemKind::MinusMarker
                     let checks3 checks_push checks2 item_kind_is &list 1 SelfhostExprPrefixItemKind::IntLiteral
                     let checks4 checks_push checks3 item_kind_is &list 2 SelfhostExprPrefixItemKind::MinusMarker
@@ -126,7 +126,7 @@ fn main %impure fn void i32 \void:
                                     let spaced_f32_span SelfhostSourceSpan 0 5 10
                                     let spaced_decimal %Result SelfhostCheckedArgument SelfhostLiteralArgumentError selfhost_literal_argument_checked_with_source &tokens2 source2 item_at &list2 0 item_at &list2 1 spaced_i32_span 0 2 i32_ty
                                     let spaced_float %Result SelfhostCheckedArgument SelfhostLiteralArgumentError selfhost_literal_argument_checked_with_source &tokens2 source2 item_at &list2 2 item_at &list2 3 spaced_f32_span 2 4 f32_ty
-                                    let checks13 checks_push checks12 check_eq_i32 4 selfhost_expr_prefix_list_len &list2
+                                    let checks13 checks_push checks12 check_eq 4 selfhost_expr_prefix_list_len &list2
                                     let checks14 checks_push checks13 item_kind_is &list2 0 SelfhostExprPrefixItemKind::MinusMarker
                                     let checks15 checks_push checks14 i32_payload_value_is spaced_decimal -42
                                     let checks16 checks_push checks15 f32_payload_value_is spaced_float expected_f32

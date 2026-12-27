@@ -25,10 +25,10 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
-    set checks checks_push checks check_str_eq "true" serialize true;
-    set checks checks_push checks check_str_eq "42" serialize 42;
-    set checks checks_push checks check_str_eq "9001" serialize %i64 cast 9001;
-    set checks checks_push checks check_str_eq "abc" serialize "abc";
+    set checks checks_push checks check_eq "true" serialize true;
+    set checks checks_push checks check_eq "42" serialize 42;
+    set checks checks_push checks check_eq "9001" serialize %i64 cast 9001;
+    set checks checks_push checks check_eq "abc" serialize "abc";
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -62,7 +62,7 @@ fn main %impure fn void i32 \void:
     let parsed_i32 %Result i32 StdErrorKind deserialize "42"
     match parsed_i32:
         Result::Ok v:
-            set checks checks_push checks check_eq_i32 42 v
+            set checks checks_push checks check_eq 42 v
         Result::Err _e:
             set checks checks_push checks Result::Err "deserialize i32 failed";
 

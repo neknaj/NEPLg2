@@ -67,9 +67,9 @@
 //:     sparse_set_free_arrays dense sparse
 //:     let report:
 //:         test_report_new "sparse_set_insert_storage_doc"
-//:         |> test_report_push assert_eq_i32 "next len" 1 next_len
-//:         |> test_report_push assert_eq_i32 "dense slot" 3 dense0
-//:         |> test_report_push assert_eq_i32 "sparse slot" 0 sparse3
+//:         |> test_report_push assert_eq "next len" 1 next_len
+//:         |> test_report_push assert_eq "dense slot" 3 dense0
+//:         |> test_report_push assert_eq "sparse slot" 0 sparse3
 //:         |> test_report_push assert "duplicate keeps len" duplicate_keeps_len
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -154,9 +154,9 @@ pub fn sparse_set_insert_storage %impure fn i32 impure fn &Vec i32 impure fn &Ve
 //:     sparse_set_free_arrays dense sparse
 //:     let report:
 //:         test_report_new "sparse_set_remove_storage_doc"
-//:         |> test_report_push assert_eq_i32 "next len" 1 next_len
-//:         |> test_report_push assert_eq_i32 "dense swapped" 3 dense0
-//:         |> test_report_push assert_eq_i32 "sparse moved" 0 sparse3
+//:         |> test_report_push assert_eq "next len" 1 next_len
+//:         |> test_report_push assert_eq "dense swapped" 3 dense0
+//:         |> test_report_push assert_eq "sparse moved" 0 sparse3
 //:         |> test_report_push assert "removed value absent" removed_absent
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

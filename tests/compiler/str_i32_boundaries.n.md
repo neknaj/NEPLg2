@@ -56,7 +56,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if eq "ok" "ok" 1 0
     let report:
         test_report_new "string_literal_remains_str"
-        |> test_report_push assert_eq_i32 "string literal equality result" 1 actual
+        |> test_report_push assert_eq "string literal equality result" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

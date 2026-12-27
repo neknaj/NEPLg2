@@ -32,7 +32,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 clone_left 7 @as_i32
     let report:
         test_report_new "default_prelude_supplies_copy_impls"
-        |> test_report_push assert_eq_i32 "default prelude copy clone" 7 actual
+        |> test_report_push assert_eq "default prelude copy clone" 7 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -60,7 +60,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 clone_left 11 @as_i32
     let report:
         test_report_new "explicit_prelude_survives_no_prelude"
-        |> test_report_push assert_eq_i32 "explicit prelude copy clone" 11 actual
+        |> test_report_push assert_eq "explicit prelude copy clone" 11 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -115,7 +115,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if eq add a b 64 1 0
     let report:
         test_report_new "generic_mem_ptr_copy_impl"
-        |> test_report_push assert_eq_i32 "generic MemPtr copy address sum" 1 actual
+        |> test_report_push assert_eq "generic MemPtr copy address sum" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

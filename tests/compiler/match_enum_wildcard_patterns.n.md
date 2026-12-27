@@ -29,7 +29,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 classify ItemKind::Struct
     let report:
         test_report_new "enum_wildcard_arm_selects_default_variant"
-        |> test_report_push assert_eq_i32 "wildcard default variant" 20 actual
+        |> test_report_push assert_eq "wildcard default variant" 20 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -60,7 +60,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 unwrap_or_default LocalOutcome::Missing
     let report:
         test_report_new "enum_wildcard_arm_allows_payload_default"
-        |> test_report_push assert_eq_i32 "wildcard payload default" 99 actual
+        |> test_report_push assert_eq "wildcard payload default" 99 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

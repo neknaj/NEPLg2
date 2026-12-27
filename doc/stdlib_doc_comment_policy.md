@@ -121,16 +121,21 @@ helper 関数の説明:
 //: - [呼/よ]び[出/だ]し[側/がわ]が[具体的/ぐたいてき] impl を[意識/いしき]せず、[共通/きょうつう]の[入口/いりぐち]から[機械向/きかいむ]け[表現/ひょうげん]を[取得/しゅとく]できるようにします。
 //:
 //: ### [使用例/しようれい]
-//: neplg2:test
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"serialize_doc\" count=2 failed=0\nassertion index=0 status=ok kind=str_eq label=\"serialize i32\" expected=\"42\" actual=\"42\" message=\"\"\nassertion index=1 status=ok kind=str_eq label=\"serialize bool\" expected=\"false\" actual=\"false\" message=\"\"\n"
 //: ```neplg2
-//:| #entry
+//:| #entry main
 //:| #target std
-//:| use std::test as *
-//:| use core::traits::serialize as *
-//:| let main \void:
-//:|     block:
-//:|         ; assert_str_eq "42" serialize 42
-//:|         assert_str_eq "false" serialize false
+//:| #import "std/test" as *
+//:| #import "core/traits/serialize" as *
+//: fn main %impure fn void i32 \void:
+//:     let report:
+//:         test_report_new "serialize_doc"
+//:         |> test_report_push assert_eq "serialize i32" "42" serialize 42
+//:         |> test_report_push assert_eq "serialize bool" "false" serialize false
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
 //: ```
 //:
 //: ### [実装/じっそう]

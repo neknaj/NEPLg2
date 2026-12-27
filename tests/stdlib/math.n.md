@@ -19,7 +19,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add c -37
     let report:
         test_report_new "math_i32_overload_add_sub_mul"
-        |> test_report_push assert_eq_i32 "i32 arithmetic result" 37 actual
+        |> test_report_push assert_eq "i32 arithmetic result" 37 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -41,7 +41,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 math::add math::add 3 4 math::mul 3 4
     let report:
         test_report_new "math_facade_qualified_alias_reexports_i32_arith"
-        |> test_report_push assert_eq_i32 "qualified facade arithmetic" 19 actual
+        |> test_report_push assert_eq "qualified facade arithmetic" 19 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -70,7 +70,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 cast e;
     let report:
         test_report_new "math_i64_overload_add_sub_mul"
-        |> test_report_push assert_eq_i32 "i64 arithmetic cast result" 74 actual
+        |> test_report_push assert_eq "i64 arithmetic cast result" 74 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -102,7 +102,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 %i32 cast out64
     let report:
         test_report_new "math_i128_overload_add_sub_mul"
-        |> test_report_push assert_eq_i32 "i128 arithmetic cast result" 78 actual
+        |> test_report_push assert_eq "i128 arithmetic cast result" 78 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -128,7 +128,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 cast b64
     let report:
         test_report_new "cast_overload_numeric_roundtrip"
-        |> test_report_push assert_eq_i32 "numeric cast roundtrip" 123 actual
+        |> test_report_push assert_eq "numeric cast roundtrip" 123 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

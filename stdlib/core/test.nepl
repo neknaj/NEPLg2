@@ -1,61 +1,73 @@
-//: core/test: core target で使える最小テスト補助
-//:
-//: [目的/もくてき]:
-//: - `core` target の doctest で、最小限のアサート機能を提供します。
-//: - `std/test` に依存せず、`core` 層だけで検証できる基盤を提供します。
-//:
-//: [注意/ちゅうい]:
-//: - 失敗時は `unreachable` を呼び出して直ちに異常終了します。
-//: - 失敗メッセージの出力機能は持ちません（core 層の最小実装）。
+//: # core/test
+//: ホスト[関数/かんすう]を使用せず、[条件/じょうけん]や[値/あたい]を[検査/けんさ]する。[異常/いじょう]時は `unreachable` で[実行/じっこう]を中断する。
+//: 各[項目/こうもく]の[成否/せいひ]と[実測値/じっそくち]を列挙する場合は `std/test` を使用する。
 //:
 //: neplg2:test
 //: ret: 0
 //: ```neplg2
 //:| #entry main
 //:| #target core
+//:| #indent 4
 //:| #import "core/test" as *
-//: fn main %impure fn void i32 \void:
-//:     assert_eq_i32 10 10
+//: fn main %fn void i32 \void:
+//:     assert_eq 42 42
+//:     assert_eq "日本語" "日本語"
 //:     0
 //: ```
 
 #indent 4
 #target core
 
-#import "core/math" as *
+#import "core/traits/eq" as *
 
-//: test_fail: 失敗として異常終了する
+//: ## test_fail
+//: [引数/ひきすう]は[呼/よ]び[出/だ]し元で[失敗/しっぱい]の[原因/げんいん]を示す注記である。[文字列/もじれつ]を[表示/ひょうじ]せずに直ちにトラップを発生させる。
+//: [関数/かんすう]の[実行/じっこう]時間は注記の[長さ/ながさ]に[依存/いぞん]しない。
 //:
-//: [目的/もくてき]:
-//: - core 層で「テスト失敗」を表現するため、必ず異常終了します。
-//:
-//: [実装/じっそう]:
-//: - `#intrinsic \"unreachable\"` を呼び出して停止します。
+//: neplg2:test[should_panic]
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     test_fail "値を取得できなかった"
+//:     0
+//: ```
 pub fn test_fail %fn str unit \_msg:
     #intrinsic "unreachable" <> ()
 
-//: assert: 条件が真であることを検証する
+//: ## assert
+//: [条件/じょうけん]が真なら `unit` を[返/かえ]し、偽なら `test_fail` を呼び出す。[検査/けんさ]に要する時間と[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - `ok` が true の場合は何もしません。
-//: - false の場合は異常終了します。
+//: neplg2:test[should_panic]
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert false
+//:     0
+//: ```
 pub fn assert %fn bool unit \ok:
-    if:
-        cond ok
-        then unit
-        else:
-            #intrinsic "unreachable" <> ()
+    if ok:
+        then: unit
+        else: test_fail "assert"
 
-//: assert_eq_i32: i32 の等値を検証する
+//: ## assert_eq
+//: `Eq` を[実装/じっそう]した同じ[型/かた]の[期待値/きたいち]と[実測値/じっそくち]を[比較/ひかく]する。[一致/いっち]すれば `unit` を[返/かえ]し、不[一致/いっち]の場合はトラップを発生させる。
+//: [比較/ひかく][回数/かいすう]は 1 回であり、[計算量/けいさんりょう]は `Eq::eq` の[実装/じっそう]に[依存/いぞん]する。
 //:
-//: [目的/もくてき]:
-//: - `expected` と `actual` が等しいことを確認します。
-//:
-//: [実装/じっそう]:
-//: - `core/math` の `eq` を使って比較し、偽なら異常終了します。
-pub fn assert_eq_i32 %fn i32 fn i32 unit \expected\actual:
-    if:
-        cond eq expected actual
-        then unit
-        else:
-            #intrinsic "unreachable" <> ()
+//: neplg2:test[should_panic]
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq "あ" "い"
+//:     0
+//: ```
+pub fn assert_eq <.T: Eq> %fn .T fn .T unit \expected\actual:
+    assert eq expected actual

@@ -212,11 +212,11 @@ fn executor_failure_outcome_preserved_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_host_action_executor_session"
-        |> test::test_report_push test::assert_eq_i32 "ready request exposes expected action" 1 ready_request_exposes_expected_action_code
-        |> test::test_report_push test::assert_eq_i32 "completed request is terminal" 2 completed_request_is_terminal_code
-        |> test::test_report_push test::assert_eq_i32 "complete success returns dispatch completion" 3 complete_success_returns_dispatch_completion_code
-        |> test::test_report_push test::assert_eq_i32 "unsupported lower recovery category" 4 unsupported_lower_recovery_category_code
-        |> test::test_report_push test::assert_eq_i32 "executor failure outcome preserved" 5 executor_failure_outcome_preserved_code
+        |> test::test_report_push test::assert_eq "ready request exposes expected action" 1 ready_request_exposes_expected_action_code
+        |> test::test_report_push test::assert_eq "completed request is terminal" 2 completed_request_is_terminal_code
+        |> test::test_report_push test::assert_eq "complete success returns dispatch completion" 3 complete_success_returns_dispatch_completion_code
+        |> test::test_report_push test::assert_eq "unsupported lower recovery category" 4 unsupported_lower_recovery_category_code
+        |> test::test_report_push test::assert_eq "executor failure outcome preserved" 5 executor_failure_outcome_preserved_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

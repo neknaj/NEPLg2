@@ -42,12 +42,12 @@ fn main %impure fn void i32 \void:
         |> test_report_push assert "some is not none" not some_is_none
         |> test_report_push assert "none is_none" none_is_none
         |> test_report_push assert "none is not some" not none_is_some
-        |> test_report_push assert_eq_i32 "unwrap some" 99 unwrap_some
-        |> test_report_push assert_eq_i32 "unwrap_or some" 10 unwrap_or_some
-        |> test_report_push assert_eq_i32 "unwrap_or none" 5 unwrap_or_none
-        |> test_report_push assert_eq_i32 "and_then some" 12 and_then_some
+        |> test_report_push assert_eq "unwrap some" 99 unwrap_some
+        |> test_report_push assert_eq "unwrap_or some" 10 unwrap_or_some
+        |> test_report_push assert_eq "unwrap_or none" 5 unwrap_or_none
+        |> test_report_push assert_eq "and_then some" 12 and_then_some
         |> test_report_push assert "and_then none" and_then_none
-        |> test_report_push assert_eq_i32 "copy through shared reference" 77 copied_value
+        |> test_report_push assert_eq "copy through shared reference" 77 copied_value
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

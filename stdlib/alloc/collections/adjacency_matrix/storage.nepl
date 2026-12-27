@@ -46,7 +46,7 @@
 //:     vec::free bits
 //:     let report:
 //:         test_report_new "adjacency_matrix_byte_at_doc"
-//:         |> test_report_push assert_eq_i32 "reads initialized byte" 7 observed
+//:         |> test_report_push assert_eq "reads initialized byte" 7 observed
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -90,7 +90,7 @@ pub fn adjacency_matrix_byte_at %fn &Vec u8 fn i32 Option i32 \bits\byte_idx:
 //:     vec::free bits
 //:     let report:
 //:         test_report_new "adjacency_matrix_store_byte_doc"
-//:         |> test_report_push assert_eq_i32 "stores byte" 33 observed
+//:         |> test_report_push assert_eq "stores byte" 33 observed
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -130,7 +130,7 @@ pub fn adjacency_matrix_store_byte %impure fn &Vec u8 impure fn i32 impure fn i3
 //:     vec::free bits
 //:     let report:
 //:         test_report_new "adjacency_matrix_fill_bytes_doc"
-//:         |> test_report_push assert_eq_i32 "fills byte range" 255 observed
+//:         |> test_report_push assert_eq "fills byte range" 255 observed
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -178,7 +178,7 @@ pub fn adjacency_matrix_fill_bytes %impure fn &Vec u8 impure fn i32 impure fn i3
 //:                 0
 //:     let report:
 //:         test_report_new "adjacency_matrix_alloc_bits_doc"
-//:         |> test_report_push assert_eq_i32 "alloc initializes byte" 12 observed
+//:         |> test_report_push assert_eq "alloc initializes byte" 12 observed
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

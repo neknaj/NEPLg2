@@ -52,8 +52,8 @@ fn check_item %impure fn TestReport impure fn &SelfhostModuleAst impure fn i32 i
     let item %SelfhostModuleItem item_at ast idx
     let kind_name %str selfhost_module_item_kind_name item.kind
     let lexeme %str item.lexeme
-    let checks1 checks_push checks check_str_eq expected_kind kind_name
-    checks_push checks1 check_str_eq expected_lexeme lexeme
+    let checks1 checks_push checks check_eq expected_kind kind_name
+    checks_push checks1 check_eq expected_lexeme lexeme
 
 fn check_type_annotation_range %fn SelfhostSyntaxRange Result unit str \syntax_range:
     match syntax_range:
@@ -174,7 +174,7 @@ fn main %impure fn void i32 \void:
     match selfhost_parse_module_source source:
         Result::Ok ast:
             let item_len %i32 selfhost_module_ast_len &ast
-            let checks1 checks_push checks0 check_eq_i32 10 item_len
+            let checks1 checks_push checks0 check_eq 10 item_len
             let checks2 check_item checks1 &ast 0 "DocComment" "//: doc"
             let checks3 check_item checks2 &ast 1 "FunctionDecl" "fn add %fn i32 fn i32 i32 \\a\\b:"
             let checks4 check_item checks3 &ast 2 "IfTargetDirective" "#if[target=wasm]"
@@ -248,7 +248,7 @@ stdout: mlstr:
 fn expect_parse_err_code_span %impure fn Result SelfhostModuleAst SelfhostDiagnostic impure fn str impure fn i32 impure fn i32 Result unit str \r\expected\span_start\span_end:
     match r:
         Result::Err diag:
-            match check_str_eq expected selfhost_diag_code_name diag.code:
+            match check_eq expected selfhost_diag_code_name diag.code:
                 Result::Ok _unit:
                     match diag.primary_label:
                         Option::Some label:
@@ -473,7 +473,7 @@ fn parser_test_token %fn TokenKind fn i32 fn i32 SelfhostToken \kind\start\end:
 fn expect_parse_err_code %impure fn Result SelfhostModuleAst SelfhostDiagnostic impure fn str Result unit str \r\expected:
     match r:
         Result::Err diag:
-            check_str_eq expected selfhost_diag_code_name diag.code
+            check_eq expected selfhost_diag_code_name diag.code
         Result::Ok ast:
             selfhost_module_ast_free ast
             Result::Err "expected parser diagnostic"

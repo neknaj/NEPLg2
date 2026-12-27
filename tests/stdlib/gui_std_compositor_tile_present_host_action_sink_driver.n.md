@@ -169,9 +169,9 @@ fn host_failure_wraps_driver_completion_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_host_action_sink_driver"
-        |> test::test_report_push test::assert_eq_i32 "success completes loop" 1 success_completes_loop_code
-        |> test::test_report_push test::assert_eq_i32 "rejection preserves driver" 2 rejection_preserves_driver_code
-        |> test::test_report_push test::assert_eq_i32 "host failure wraps driver completion" 3 host_failure_wraps_driver_completion_code
+        |> test::test_report_push test::assert_eq "success completes loop" 1 success_completes_loop_code
+        |> test::test_report_push test::assert_eq "rejection preserves driver" 2 rejection_preserves_driver_code
+        |> test::test_report_push test::assert_eq "host failure wraps driver completion" 3 host_failure_wraps_driver_completion_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

@@ -39,8 +39,8 @@
 //:     let def_id %SelfhostDefId SelfhostDefId 42
 //:     let identity %SelfhostCompilerKnownPrimitiveIdentity selfhost_compiler_known_memo_call_identity_new def_id
 //:     let checks1 checks_push checks0 check selfhost_compiler_known_primitive_kind_eq identity.kind SelfhostCompilerKnownPrimitiveKind::MemoCall
-//:     let checks2 checks_push checks1 assert_str_eq "module path" "stdlib/core/memo.nepl" identity.module_path
-//:     let checks3 checks_push checks2 assert_str_eq "symbol" "memo_call" identity.symbol
+//:     let checks2 checks_push checks1 assert_eq "module path" "stdlib/core/memo.nepl" identity.module_path
+//:     let checks3 checks_push checks2 assert_eq "symbol" "memo_call" identity.symbol
 //:     let checks4 checks_push checks3 check selfhost_compiler_known_primitive_identity_matches_def_id &identity SelfhostCompilerKnownPrimitiveKind::MemoCall def_id
 //:     let shown checks_print_report checks4
 //:     checks_exit_code shown

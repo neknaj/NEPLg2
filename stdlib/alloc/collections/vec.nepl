@@ -38,20 +38,20 @@
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let empty %Vec i32 unwrap_ok new
-//:     let checks0 checks_push checks_new assert_eq_i32 0 len &empty
+//:     let checks0 checks_push checks_new assert_eq 0 len &empty
 //:     free empty;
 //:     let a2 %Vec i32:
 //:         unwrap_ok new
 //:         |> push 10 |> uwok
 //:         |> push 20 |> uwok
-//:     let checks1 checks_push checks0 assert_eq_i32 2 len &a2
+//:     let checks1 checks_push checks0 assert_eq 2 len &a2
 //:     let b2 %Vec i32:
 //:         unwrap_ok new
 //:         |> push 10 |> uwok
 //:         |> push 20 |> uwok
 //:     let checks2 match get &b2 1:
 //:         Option::Some x:
-//:             checks_push checks1 assert_eq_i32 20 x
+//:             checks_push checks1 assert_eq 20 x
 //:         Option::None:
 //:             checks_push checks1 assert false
 //:     free a2;

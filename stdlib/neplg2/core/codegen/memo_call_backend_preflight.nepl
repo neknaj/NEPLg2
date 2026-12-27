@@ -41,7 +41,7 @@
 //:     let checks0 checks_new
 //:     match selfhost_memo_call_backend_preflight_stage0:
 //:         Result::Ok summary:
-//:             let checks1 checks_push checks0 check_eq_i32 0 summary.empty_request_count
+//:             let checks1 checks_push checks0 check_eq 0 summary.empty_request_count
 //:             let expected_expr %SelfhostHirExprId selfhost_hir_expr_id_new 0
 //:             let checks2 checks_push checks1 check selfhost_memo_call_backend_preflight_private_cache_proof_unavailable_result_eq summary.non_empty_blocked expected_expr
 //:             let shown checks_print_report checks2

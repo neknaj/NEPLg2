@@ -50,8 +50,8 @@ trait Serialize:
 //:     let text_bool %str serialize false
 //:     let report:
 //:         test_report_new "serialize_doc"
-//:         |> test_report_push assert_str_eq "serialize i32" "42" text_i32
-//:         |> test_report_push assert_str_eq "serialize bool" "false" text_bool
+//:         |> test_report_push assert_eq "serialize i32" "42" text_i32
+//:         |> test_report_push assert_eq "serialize bool" "false" text_bool
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

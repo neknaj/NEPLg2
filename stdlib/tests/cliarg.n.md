@@ -21,7 +21,7 @@ fn main %impure fn void i32 \void:
     let end_missing %bool is_none cliarg_get c;
     let report:
         test_report_new "cliarg_basic"
-        |> test_report_push assert_eq_i32 "argc includes program and injected args" 3 c
+        |> test_report_push assert_eq "argc includes program and injected args" 3 c
         |> test_report_push assert "negative index rejected" neg_missing
         |> test_report_push assert "end index rejected" end_missing
     let shown test_report_print_stdout report

@@ -36,7 +36,7 @@ fn main %impure fn void i32 \void:
             let d %Diag hashmap_update_error_diag &e;
             let hm2 %HashMap i32 i32 DefaultHash32 hashmap_update_error_owner e;
             free hm2;
-            set checks checks_push checks check_str_eq "KeyNotFound" diag_std_error_kind_str d;
+            set checks checks_push checks check_eq "KeyNotFound" diag_std_error_kind_str d;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -74,7 +74,7 @@ fn main %impure fn void i32 \void:
             let d %Diag hashset_update_error_diag &e;
             let hs2 %HashSet i32 DefaultHash32 hashset_update_error_owner e;
             free hs2;
-            set checks checks_push checks check_str_eq "KeyNotFound" diag_std_error_kind_str d;
+            set checks checks_push checks check_eq "KeyNotFound" diag_std_error_kind_str d;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```

@@ -30,7 +30,7 @@
 //:     let d %Diag bitset_invalid_len_diag
 //:     let report:
 //:         test_report_new "bitset_invalid_len_diag_doc"
-//:         |> test_report_push assert_str_eq "invalid len kind" "CapacityExceeded" diag_std_error_kind_str d
+//:         |> test_report_push assert_eq "invalid len kind" "CapacityExceeded" diag_std_error_kind_str d
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -57,7 +57,7 @@ pub fn bitset_invalid_len_diag %impure fn void Diag \void:
 //:     let d %Diag bitset_index_diag
 //:     let report:
 //:         test_report_new "bitset_index_diag_doc"
-//:         |> test_report_push assert_str_eq "index kind" "IndexOutOfBounds" diag_std_error_kind_str d
+//:         |> test_report_push assert_eq "index kind" "IndexOutOfBounds" diag_std_error_kind_str d
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

@@ -2623,7 +2623,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 bump_local 40
     let report:
         test::test_report_new "move_effect_local_set_pure"
-        |> test::test_report_push test::assert_eq_i32 "pure local set result" 42 actual
+        |> test::test_report_push test::assert_eq "pure local set result" 42 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -2664,7 +2664,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add sum_point p1 sum_point p2
     let report:
         test::test_report_new "move_effect_copy_struct_reuse"
-        |> test::test_report_push test::assert_eq_i32 "copy struct reuse" 60 actual
+        |> test::test_report_push test::assert_eq "copy struct reuse" 60 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -2705,7 +2705,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add sum_pair q1 sum_pair q2
     let report:
         test::test_report_new "move_effect_copy_generic_concrete_reuse"
-        |> test::test_report_push test::assert_eq_i32 "copy concrete generic struct reuse" 6 actual
+        |> test::test_report_push test::assert_eq "copy concrete generic struct reuse" 6 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -2746,7 +2746,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add sum_pair q1 sum_pair q2
     let report:
         test::test_report_new "move_effect_copy_generic_bound_reuse"
-        |> test::test_report_push test::assert_eq_i32 "copy generic bound reuse" 6 actual
+        |> test::test_report_push test::assert_eq "copy generic bound reuse" 6 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -2796,7 +2796,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_effect_copy_bound_applies_to_copy_type"
-        |> test::test_report_push test::assert_eq_i32 "copy bound applies to copy type" 0 actual
+        |> test::test_report_push test::assert_eq "copy bound applies to copy type" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -2840,7 +2840,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add as_i32 s1 as_i32 s2
     let report:
         test::test_report_new "move_effect_copy_enum_reuse"
-        |> test::test_report_push test::assert_eq_i32 "copy enum reuse" 14 actual
+        |> test::test_report_push test::assert_eq "copy enum reuse" 14 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -2906,7 +2906,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add x 1
     let report:
         test::test_report_new "move_effect_copy_borrow_allows_reuse"
-        |> test::test_report_push test::assert_eq_i32 "copy borrow allows reuse" 11 actual
+        |> test::test_report_push test::assert_eq "copy borrow allows reuse" 11 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -3184,7 +3184,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_effect_marker_trait_not_copy"
-        |> test::test_report_push test::assert_eq_i32 "marker trait without capability is not copy" 0 actual
+        |> test::test_report_push test::assert_eq "marker trait without capability is not copy" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -3212,7 +3212,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_effect_clone_shape_not_clone"
-        |> test::test_report_push test::assert_eq_i32 "clone shape without capability is not clone" 0 actual
+        |> test::test_report_push test::assert_eq "clone shape without capability is not clone" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -3396,7 +3396,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_effect_str_copy_trait_impl"
-        |> test::test_report_push test::assert_eq_i32 "str reuse through copy trait impl" 0 actual
+        |> test::test_report_push test::assert_eq "str reuse through copy trait impl" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -3423,7 +3423,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_effect_unit_copy_trait_impl"
-        |> test::test_report_push test::assert_eq_i32 "unit reuse through copy trait impl" 0 actual
+        |> test::test_report_push test::assert_eq "unit reuse through copy trait impl" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

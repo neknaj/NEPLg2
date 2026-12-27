@@ -737,13 +737,21 @@ pub fn selfhost_resource_ir_place_projection_is_inventory_supported %fn Selfhost
         _:
             true
 
-//: selfhost_resource_ir_place_projection_stage0: 全projection / offset variantと主要rejectionのruntime smoke
+//: ## selfhost_resource_ir_place_projection_stage0
+//: 各 projection と offset の[表現/ひょうげん]を構築し、有効な[要素/ようそ]と[不正/ふせい]な添字や幅を識別する。
+//: すべての[検査/けんさ]が想定どおりの場合に `true` を[返/かえ]す。[対象/たいしょう]は[固定/こてい][個数/こすう]であり、時間と[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
-//:| #import "std/test" as *
+//:| #entry main
+//:| #target core
+//:| #indent 4
 //:| #import "neplg2/core/codegen/resource_ir_place_projection" as *
-//: assert_true selfhost_resource_ir_place_projection_stage0;
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq true selfhost_resource_ir_place_projection_stage0
+//:     0
 //: ```
 pub fn selfhost_resource_ir_place_projection_stage0 %fn void bool \void:
     let indexed %SelfhostResourceIrIndexedProjection SelfhostResourceIrIndexedProjection 1 4

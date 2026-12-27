@@ -53,20 +53,20 @@ function findDiscardedAssertions(code) {
 
 const goodCases = [
     `#import "std/test" as *
-fn helper <(i32,i32)->Result<(),str>> (a, b):
-    assert_eq_i32 a b
+fn helper %fn i32 fn i32 TestAssertion \\a\\b:
+    assert_eq a b
 `,
     `#import "std/test" as *
-fn main <()*>i32> ():
+fn main %impure fn void i32 \\void:
     let checks checks_new
-    let shown checks_print_report checks_push checks assert_eq_i32 1 1
+    let shown checks_print_report checks_push checks assert_eq 1 1
     checks_exit_code shown
 `,
 ];
 
 const badCase = `#import "std/test" as *
-fn main <()*>i32> ():
-    assert_eq_i32 1 1;
+fn main %impure fn void i32 \\void:
+    assert_eq 1 1;
     0
 `;
 

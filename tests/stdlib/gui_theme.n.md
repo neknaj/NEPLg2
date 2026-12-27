@@ -9,7 +9,7 @@
 - `GuiColor` から `Rgba8888` への[読/よ]み[出/だ]しが `Result` で明示されることを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"theme_palette_color_roles_are_typed\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"50\" actual=\"50\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"31\" actual=\"31\" message=\"\"\n"
+stdout: "test_report name=\"theme_palette_color_roles_are_typed\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"50\" actual=\"50\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"31\" actual=\"31\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -46,13 +46,13 @@ fn main %impure fn void i32 \void:
     let accent_color %GuiColor theme_palette_color &palette ThemeColorRole::Accent
     let accent_check match theme_color_as_rgba8888 accent_color:
         Result::Ok rgba:
-            assert_eq_i32 50 cast rgba8888_r &rgba
+            assert_eq 50 cast rgba8888_r &rgba
         Result::Err _error:
             assert false
     let text_color %GuiColor theme_palette_color &palette ThemeColorRole::Text
     let text_check match theme_color_as_rgba8888 text_color:
         Result::Ok rgba:
-            assert_eq_i32 31 cast rgba8888_g &rgba
+            assert_eq 31 cast rgba8888_g &rgba
         Result::Err _error:
             assert false
     let checks1 test_report_push test_report_new "theme_palette_color_roles_are_typed" accent_check
@@ -115,7 +115,7 @@ fn main %impure fn void i32 \void:
 - palette role から `TextCellStyle` を作るとき、foreground と background が role 通りに取り出されることを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"gui_theme_preserves_optional_font_and_text_cell_style\" count=3 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"4\" actual=\"4\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"10\" actual=\"10\" message=\"\"\n"
+stdout: "test_report name=\"gui_theme_preserves_optional_font_and_text_cell_style\" count=3 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"7\" actual=\"7\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"4\" actual=\"4\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"10\" actual=\"10\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -157,17 +157,17 @@ fn main %impure fn void i32 \void:
     let theme %GuiTheme unwrap_ok gui_theme_checked ThemeScheme::Dark palette metrics default_font
     let font_check match gui_theme_default_font &theme:
         Option::Some font:
-            assert_eq_i32 7 font_id_raw &font
+            assert_eq 7 font_id_raw &font
         Option::None:
             assert false
-    let metric_check assert_eq_i32 4 gui_theme_metric &theme ThemeMetricRole::PaddingInline
+    let metric_check assert_eq 4 gui_theme_metric &theme ThemeMetricRole::PaddingInline
     let style_check match theme_text_cell_style &palette ThemeColorRole::AccentText ThemeColorRole::Background:
         Result::Ok style:
             let foreground %Rgba8888 text_cell_style_foreground &style
             let background %Rgba8888 text_cell_style_background &style
             let foreground_r %i32 cast rgba8888_r &foreground
             if eq foreground_r 60:
-                then assert_eq_i32 10 cast rgba8888_r &background
+                then assert_eq 10 cast rgba8888_r &background
                 else assert false
         Result::Err _error:
             assert false

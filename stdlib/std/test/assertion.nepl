@@ -1,15 +1,52 @@
+//: # std/test/assertion
+//: `assert` と `assert_eq` は[成功/せいこう]時も[失敗/しっぱい]時も `TestAssertion` を[返/かえ]す。[検査/けんさ]の[失敗/しっぱい]によって後続の[検査/けんさ]が中断されることはない。
+//: `check` と `check_eq` は[失敗/しっぱい]時だけ[説明/せつめい]文を[含/ふく]む `Result unit str` を[返/かえ]す。
+//: どちらも[表示/ひょうじ]を伴わず、`test_report_push` に渡して同じ[報告/ほうこく]にまとめられる。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let report:
+//:         test_report_new "入力"
+//:         |> test_report_push assert_eq "個数" 2 2
+//:         |> test_report_push check_eq "猫" "犬"
+//:     test_report_exit_code report
+//: ```
+
 #indent 4
 
 #import "core/math" as *
 #import "core/result" as *
-#import "alloc/string" as *
+#import "core/str" as *
+#import "alloc/string/concat" as *
+#import "alloc/string/integer/common/bool" as *
+#import "alloc/string/integer/format" as *
 #import "std/test/types" as *
 
-//: # std/test/assertion
-//: [検査/けんさ]の[成否/せいひ]と[期待値/きたいち]、[実測値/じっそくち]を `TestAssertion` に[格納/かくのう]する。
-//: [文字列/もじれつ]の[比較/ひかく]には `core/str` の `eq` を[使/つか]う。
-
-//: assert: bool 条件を[構造化/こうぞうか] assertion にする
+//: ## assert
+//: [項目/こうもく]名と[真偽値/しんぎち]を受け取る。真なら[成功/せいこう]、偽なら `"check failed"` と[記録/きろく]する。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let item assert "範囲" false
+//:     let same eq item.message "check failed"
+//:     let _ item
+//:     if same 1 0
+//: ```
 pub fn noshadow assert %fn str fn bool TestAssertion \label\okv:
     if:
         okv
@@ -18,11 +55,43 @@ pub fn noshadow assert %fn str fn bool TestAssertion \label\okv:
         else:
             test_assertion_failed AssertionKind::Bool label "true" "false" "check failed"
 
+//: ## assert
+//: [項目/こうもく]名を `"assert"` とする。[条件/じょうけん]を一度評価し、O(1) で[成否/せいひ]を[記録/きろく]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %fn void i32 \void:
+//:     test_assertion_exit_code assert true
+//: ```
 pub fn noshadow assert %fn bool TestAssertion \okv:
     assert "assert" okv
 
-//: assert_eq_i32: i32 の[等値/とうち] assertion を[作/つく]る
-pub fn noshadow assert_eq_i32 %fn str fn i32 fn i32 TestAssertion \label\expected\actual:
+//: ## assert_eq
+//: 2 個の `i32` が等しいかを[検査/けんさ]し、[期待値/きたいち]と[実測値/じっそくち]を 10 進[表記/ひょうき]で[記録/きろく]する。
+//: [入力/にゅうりょく]の桁数を `d` とすると、[文字列/もじれつ]への[変換/へんかん]に O(d) の時間と[領域/りょういき]を要する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let item assert_eq "温度" 0 -12
+//:     let same eq item.actual "-12"
+//:     let _ item
+//:     if same 1 0
+//: ```
+pub fn noshadow assert_eq %fn str fn i32 fn i32 TestAssertion \label\expected\actual:
     let se %str from_i32 expected
     let sa %str from_i32 actual
     if:
@@ -30,95 +99,212 @@ pub fn noshadow assert_eq_i32 %fn str fn i32 fn i32 TestAssertion \label\expecte
         then:
             test_assertion_passed AssertionKind::EqI32 label se sa
         else:
-            let m0 %str concat "assert_eq_i32 failed: expected=" se
+            let m0 %str concat "assert_eq failed: expected=" se
             let m1 %str concat m0 " actual="
             let m2 %str concat m1 sa
             test_assertion_failed AssertionKind::EqI32 label se sa m2
 
-pub fn noshadow assert_eq_i32 %fn i32 fn i32 TestAssertion \expected\actual:
-    assert_eq_i32 "assert_eq_i32" expected actual
+//: ## assert_eq
+//: 2 個の `i32` を[比較/ひかく]し、既定の[項目/こうもく]名 `"assert_eq"` で[記録/きろく]する。[計算量/けいさんりょう]は[項目/こうもく]名を明示した場合と同じである。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let item assert_eq 2 2
+//:     let same eq item.label "assert_eq"
+//:     let _ item
+//:     if same 1 0
+//: ```
+pub fn noshadow assert_eq %fn i32 fn i32 TestAssertion \expected\actual:
+    assert_eq "assert_eq" expected actual
 
-//: assert_ne_bool: bool が[等/ひと]しくないことを[検査/けんさ]する
-pub fn assert_ne_bool %fn str fn bool fn bool TestAssertion \label\a\b:
-    let sa %str from_bool a
-    let sb %str from_bool b
-    let actual0 %str concat sa " vs "
-    let actual %str concat actual0 sb
-    if:
-        a
-        then:
-            if:
-                b
-                then:
-                    let m0 %str concat "assert_ne failed: a=" sa
-                    let m1 %str concat m0 " b="
-                    let m2 %str concat m1 sb
-                    test_assertion_failed AssertionKind::NeBool label "different" actual m2
-                else:
-                    test_assertion_passed AssertionKind::NeBool label "different" actual
-        else:
-            if:
-                b
-                then:
-                    test_assertion_passed AssertionKind::NeBool label "different" actual
-                else:
-                    let m0 %str concat "assert_ne failed: a=" sa
-                    let m1 %str concat m0 " b="
-                    let m2 %str concat m1 sb
-                    test_assertion_failed AssertionKind::NeBool label "different" actual m2
-
+//: ## assert_ne
+//: [真偽値/しんぎち]が[異/こと]なる場合に[成功/せいこう]する。[実測値/じっそくち]には両方の[値/あたい]を評価順に[記録/きろく]する。
+//: [真偽値/しんぎち]の[表記/ひょうき]の[長さ/ながさ]は一定の[範囲/はんい]内であるため、時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let item assert_ne "有効" true false
+//:     let same eq item.actual "true vs false"
+//:     let _ item
+//:     if same 1 0
+//: ```
 pub fn noshadow assert_ne %fn str fn bool fn bool TestAssertion \label\a\b:
-    assert_ne_bool label a b
+    let sa from_bool a
+    let sb from_bool b
+    let actual concat (concat sa " vs ") sb
+    if ne a b:
+        then: test_assertion_passed AssertionKind::NeBool label "different" actual
+        else:
+            let detail concat (concat (concat "assert_ne failed: a=" sa) " b=") sb
+            test_assertion_failed AssertionKind::NeBool label "different" actual detail
 
+//: ## assert_ne
+//: [項目/こうもく]名を `"assert_ne"` として[真偽値/しんぎち]の不[一致/いっち]を[検査/けんさ]する。[比較/ひかく][回数/かいすう]は 1 回である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %fn void i32 \void:
+//:     test_assertion_exit_code assert_ne false false
+//: ```
 pub fn noshadow assert_ne %fn bool fn bool TestAssertion \a\b:
-    assert_ne_bool "assert_ne" a b
+    assert_ne "assert_ne" a b
 
-//: assert_str_eq: str の[等値/とうち] assertion を[作/つく]る
-pub fn noshadow assert_str_eq %fn str fn str fn str TestAssertion \label\expected\actual:
+//: ## assert_eq
+//: [文字列/もじれつ]を UTF-8 のバイト列として[比較/ひかく]する。正規化や大文字と小文字の[変換/へんかん]は行わない。
+//: 前置式で[引数/ひきすう]の[個数/こすう]を確定するため、[最初/さいしょ]に[項目/こうもく]名を[指定/してい]する。時間は両[文字列/もじれつ]の[長さ/ながさ]の和に[比例/ひれい]し、[失敗/しっぱい]時は[説明/せつめい]文を[生成/せいせい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %fn void i32 \void:
+//:     test_assertion_exit_code assert_eq "文字列" "猫" "犬"
+//: ```
+pub fn noshadow assert_eq %fn str fn str fn str TestAssertion \label\expected\actual:
     if:
         eq expected actual
         then:
             test_assertion_passed AssertionKind::StrEq label expected actual
         else:
-            let m0 %str concat "assert_str_eq failed: expected=\"" expected
+            let m0 %str concat "assert_eq failed: expected=\"" expected
             let m1 %str concat m0 "\" actual=\""
             let m2 %str concat m1 actual
             let m3 %str concat m2 "\""
             test_assertion_failed AssertionKind::StrEq label expected actual m3
 
-//: assert_ok_i32: `Result i32 i32` が Ok であることを[検査/けんさ]する
-pub fn noshadow assert_ok_i32 %fn str fn Result i32 i32 TestAssertion \label\r:
+//: ## assert_ok
+//: `Result i32 i32` の `Ok` を[成功/せいこう]とする。`Err` の場合はエラー[値/あたい]を[実測値/じっそくち]と[説明/せつめい]文に[記録/きろく]する。
+//: [数値/すうち]の 10 進[表記/ひょうき]に[比例/ひれい]する時間と[領域/りょういき]を要する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     test_assertion_exit_code assert_ok "読込み" (Result::Err 3)
+//: ```
+pub fn noshadow assert_ok %fn str fn Result i32 i32 TestAssertion \label\r:
     match r:
         Result::Ok v:
             test_assertion_passed AssertionKind::OkI32 label "Ok" from_i32 v
         Result::Err e:
             let se %str from_i32 e
             let actual %str concat "Err " se
-            let msg %str concat "assert_ok_i32 failed: Err=" se
+            let msg %str concat "assert_ok failed: Err=" se
             test_assertion_failed AssertionKind::OkI32 label "Ok" actual msg
 
-pub fn noshadow assert_ok_i32 %fn Result i32 i32 TestAssertion \r:
-    assert_ok_i32 "assert_ok_i32" r
+//: ## assert_ok
+//: [項目/こうもく]名を `"assert_ok"` として `Ok` を[検査/けんさ]する。[実測値/じっそくち]は `Ok` に[含/ふく]まれる[整数/せいすう]の 10 進[表記/ひょうき]である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     test_assertion_exit_code assert_ok (Result::Ok 0)
+//: ```
+pub fn noshadow assert_ok %fn Result i32 i32 TestAssertion \r:
+    assert_ok "assert_ok" r
 
-//: assert_err_i32: `Result i32 i32` が Err であることを[検査/けんさ]する
-pub fn noshadow assert_err_i32 %fn str fn Result i32 i32 TestAssertion \label\r:
+//: ## assert_err
+//: `Result i32 i32` の `Err` を[成功/せいこう]とする。`Ok` の場合は[成功/せいこう][値/あたい]を[実測値/じっそくち]と[説明/せつめい]文に[記録/きろく]する。
+//: [整数/せいすう]の桁数に[比例/ひれい]する時間と[領域/りょういき]を要する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     test_assertion_exit_code assert_err "不正な入力" (Result::Ok 5)
+//: ```
+pub fn noshadow assert_err %fn str fn Result i32 i32 TestAssertion \label\r:
     match r:
         Result::Ok v:
             let sv %str from_i32 v
             let actual %str concat "Ok " sv
-            let msg %str concat "assert_err_i32 failed: Ok=" sv
+            let msg %str concat "assert_err failed: Ok=" sv
             test_assertion_failed AssertionKind::ErrI32 label "Err" actual msg
         Result::Err e:
             test_assertion_passed AssertionKind::ErrI32 label "Err" from_i32 e
 
-pub fn noshadow assert_err_i32 %fn Result i32 i32 TestAssertion \r:
-    assert_err_i32 "assert_err_i32" r
-
-//: check: bool 条件を quiet な Result にする
+//: ## assert_err
+//: [項目/こうもく]名を `"assert_err"` として `Err` を[検査/けんさ]する。エラー[値/あたい]が 0 の場合も `Err` なら[成功/せいこう]である。
 //:
-//: [注意/ちゅうい]:
-//: - 移行中の helper 用です。新しい canonical report では `assert` が返す `TestAssertion` を[優先/ゆうせん]します。
-//: - quiet helper は `TestAssertion` を中間生成しません。失敗時だけ message 文字列を作り、成功時は所有 `str` を作らないことで Resource IR の owner 境界を単純に保ちます。
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     test_assertion_exit_code assert_err (Result::Err 0)
+//: ```
+pub fn noshadow assert_err %fn Result i32 i32 TestAssertion \r:
+    assert_err "assert_err" r
+
+//: ## check
+//: [条件/じょうけん]が真なら `Ok unit`、偽なら `Err "check failed"` を[返/かえ]す。[表示/ひょうじ]用の[検査/けんさ][項目/こうもく]を構築せず、O(1) で[成否/せいひ]を[判定/はんてい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     match check false:
+//:         Result::Ok _: 0
+//:         Result::Err detail:
+//:             if eq detail "check failed" 1 0
+//: ```
 pub fn check %fn bool Result unit str \okv:
     if:
         okv
@@ -127,7 +313,27 @@ pub fn check %fn bool Result unit str \okv:
         else:
             Result::Err "check failed"
 
-pub fn check_eq_i32 %fn i32 fn i32 Result unit str \expected\actual:
+//: ## check_eq
+//: 2 個の[整数/せいすう]を[比較/ひかく]する。[一致/いっち]した場合の時間と[追加/ついか][領域/りょういき]は O(1) である。
+//: 不[一致/いっち]の場合に限り[期待値/きたいち]と[実測値/じっそくち]を 10 進[表記/ひょうき]に[変換/へんかん]し、[説明/せつめい]文を[返/かえ]す。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     match check_eq 10 -1:
+//:         Result::Ok _: 0
+//:         Result::Err detail:
+//:             if eq detail "check_eq failed: expected=10 actual=-1" 1 0
+//: ```
+pub fn check_eq %fn i32 fn i32 Result unit str \expected\actual:
     if:
         eq expected actual
         then:
@@ -135,57 +341,115 @@ pub fn check_eq_i32 %fn i32 fn i32 Result unit str \expected\actual:
         else:
             let se %str from_i32 expected
             let sa %str from_i32 actual
-            let m0 %str concat "check_eq_i32 failed: expected=" se
+            let m0 %str concat "check_eq failed: expected=" se
             let m1 %str concat m0 " actual="
             Result::Err concat m1 sa
 
+//: ## check_ne
+//: [真偽値/しんぎち]が[異/こと]なれば[成功/せいこう]する。[一致/いっち]した場合は両方の[値/あたい]を[説明/せつめい]文に[含/ふく]める。時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     match check_ne true true:
+//:         Result::Ok _: 0
+//:         Result::Err detail:
+//:             if eq detail "check_ne failed: a=true b=true" 1 0
+//: ```
 pub fn check_ne %fn bool fn bool Result unit str \a\b:
-    if:
-        a
-        then:
-            if:
-                b
-                then:
-                    let sa %str from_bool a
-                    let sb %str from_bool b
-                    let m0 %str concat "check_ne failed: a=" sa
-                    let m1 %str concat m0 " b="
-                    Result::Err concat m1 sb
-                else:
-                    Result::Ok unit
+    if ne a b:
+        then: Result::Ok unit
         else:
-            if:
-                b
-                then:
-                    Result::Ok unit
-                else:
-                    let sa %str from_bool a
-                    let sb %str from_bool b
-                    let m0 %str concat "check_ne failed: a=" sa
-                    let m1 %str concat m0 " b="
-                    Result::Err concat m1 sb
+            let left concat "check_ne failed: a=" (from_bool a)
+            Result::Err concat (concat left " b=") (from_bool b)
 
-pub fn check_str_eq %fn str fn str Result unit str \expected\actual:
+//: ## check_eq
+//: 2 個の[文字列/もじれつ]を UTF-8 のバイト列として[比較/ひかく]する。[一致/いっち]した場合は `Ok unit` を[返/かえ]す。
+//: 不[一致/いっち]の場合は[期待値/きたいち]と[実測値/じっそくち]を引用符で囲む。時間は両者の[長さ/ながさ]の和に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     match check_eq "日本語" "日本":
+//:         Result::Ok _: 0
+//:         Result::Err detail:
+//:             if eq detail "check_eq failed: expected=\"日本語\" actual=\"日本\"" 1 0
+//: ```
+pub fn check_eq %fn str fn str Result unit str \expected\actual:
     if:
         eq expected actual
         then:
             Result::Ok unit
         else:
-            let m0 %str concat "check_str_eq failed: expected=\"" expected
+            let m0 %str concat "check_eq failed: expected=\"" expected
             let m1 %str concat m0 "\" actual=\""
             let m2 %str concat m1 actual
             Result::Err concat m2 "\""
 
-pub fn check_ok_i32 %fn Result i32 i32 Result unit str \r:
+//: ## check_ok
+//: `Ok` の[値/あたい]を受け取って[成功/せいこう]を[返/かえ]す。`Err` の場合に限り、エラー[値/あたい]の桁数に[比例/ひれい]する時間で[説明/せつめい]文を作成する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     match check_ok (Result::Err 7):
+//:         Result::Ok _: 0
+//:         Result::Err detail:
+//:             if eq detail "check_ok failed: Err=7" 1 0
+//: ```
+pub fn check_ok %fn Result i32 i32 Result unit str \r:
     match r:
         Result::Ok _:
             Result::Ok unit
         Result::Err e:
-            Result::Err concat "check_ok_i32 failed: Err=" from_i32 e
+            Result::Err concat "check_ok failed: Err=" from_i32 e
 
-pub fn check_err_i32 %fn Result i32 i32 Result unit str \r:
+//: ## check_err
+//: `Err` の[値/あたい]を受け取って[成功/せいこう]を[返/かえ]す。`Ok` の場合に限り、[成功/せいこう][値/あたい]を 10 進[表記/ひょうき]に[変換/へんかん]して[失敗/しっぱい]を伝える。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     match check_err (Result::Ok 8):
+//:         Result::Ok _: 0
+//:         Result::Err detail:
+//:             if eq detail "check_err failed: Ok=8" 1 0
+//: ```
+pub fn check_err %fn Result i32 i32 Result unit str \r:
     match r:
         Result::Ok v:
-            Result::Err concat "check_err_i32 failed: Ok=" from_i32 v
+            Result::Err concat "check_err failed: Ok=" from_i32 v
         Result::Err _:
             Result::Ok unit

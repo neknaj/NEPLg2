@@ -42,7 +42,7 @@ fn main %impure fn void i32 \void:
             false
     let report:
         test_report_new "queue_pipe_usage"
-        |> test_report_push assert_eq_i32 "queue len" 2 size
+        |> test_report_push assert_eq "queue len" 2 size
         |> test_report_push assert "pop follows FIFO" ok1
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -84,7 +84,7 @@ fn main %impure fn void i32 \void:
     free q3;
     let report:
         test_report_new "queue_grow_clear_and_free"
-        |> test_report_push assert_eq_i32 "len after grow" 2 size
+        |> test_report_push assert_eq "len after grow" 2 size
         |> test_report_push assert "peek preserves FIFO" ok_peek
         |> test_report_push assert "clear empties queue" ok_clear
     let shown test_report_print_stdout report

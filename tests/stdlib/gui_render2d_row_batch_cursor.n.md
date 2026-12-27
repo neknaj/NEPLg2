@@ -102,7 +102,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_render2d_row_batch_cursor_empty"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -256,7 +256,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_render2d_row_batch_cursor_full"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

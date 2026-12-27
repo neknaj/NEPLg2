@@ -12234,7 +12234,7 @@ fn main <()* >i32> ():
     let mut report test_report_new "probe"
     set report test_report_push report assert "initial" true
     let text <str> concat "prefix-" "suffix"
-    set report test_report_push report assert_str_eq "concat after allocation" "prefix-suffix" text
+    set report test_report_push report assert_eq "concat after allocation" "prefix-suffix" text
     set report test_report_push report assert "after concat" true
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -15921,7 +15921,8 @@ fn resource_ir_owner_check_test_report_push_rebuilds_owned_fields() {
 fn main <()* >()> ():
     let report0 <TestReport> test_report_new "owner-check"
     let report1 <TestReport> test_report_push report0 assert "ok" true
-    test_report_release report1
+    let _ report1
+    unit
 "#;
 
     let (module, types) = typecheck_resource_source_with_target(source, CompileTarget::Wasi);

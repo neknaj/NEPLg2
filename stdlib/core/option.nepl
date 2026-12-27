@@ -30,8 +30,8 @@
 //:         test_report_new "core_option_basic"
 //:         |> test_report_push assert "some is present" is_some some 123
 //:         |> test_report_push assert "none is absent" is_none empty
-//:         |> test_report_push assert_eq_i32 "unwrap some" 123 unwrap some 123
-//:         |> test_report_push assert_eq_i32 "unwrap_or none" 7 unwrap_or empty 7
+//:         |> test_report_push assert_eq "unwrap some" 123 unwrap some 123
+//:         |> test_report_push assert_eq "unwrap_or none" 7 unwrap_or empty 7
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -59,7 +59,7 @@
 //:         test_report_new "core_option_map"
 //:         |> test_report_push assert "some map result" is_some a0
 //:         |> test_report_push assert "none map result" is_none b
-//:         |> test_report_push assert_eq_i32 "mapped value" 10 unwrap a1
+//:         |> test_report_push assert_eq "mapped value" 10 unwrap a1
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -85,7 +85,7 @@
 //:     let b %Option i32 and_then negative positive_double;
 //:     let report:
 //:         test_report_new "core_option_and_then"
-//:         |> test_report_push assert_eq_i32 "positive double" 6 unwrap a
+//:         |> test_report_push assert_eq "positive double" 6 unwrap a
 //:         |> test_report_push assert "negative double none" is_none b
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

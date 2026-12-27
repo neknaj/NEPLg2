@@ -163,7 +163,7 @@ pub fn range_eq %fn str fn i32 fn i32 fn str bool \s\start\end\pat:
 //: fn expect_find_some %impure fn str impure fn Option i32 impure fn i32 TestAssertion \label\got\expected:
 //:     match got:
 //:         Option::Some actual:
-//:             assert_eq_i32 label expected actual
+//:             assert_eq label expected actual
 //:         Option::None:
 //:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected "None" "expected Some index"
 //:

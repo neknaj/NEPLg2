@@ -34,8 +34,8 @@
 //:     let advance_width %i32 gui_sfnt_horizontal_metric_advance_width &metric
 //:     let left_side_bearing %i32 gui_sfnt_horizontal_metric_left_side_bearing &metric
 //:     let report0 %TestReport test_report_new "alloc_gui_font_sfnt_hmtx_doc1"
-//:     let report1 %TestReport test_report_push report0 assert_eq_i32 "advance width" 600 advance_width
-//:     let report %TestReport test_report_push report1 assert_eq_i32 "left side bearing" 20 left_side_bearing
+//:     let report1 %TestReport test_report_push report0 assert_eq "advance width" 600 advance_width
+//:     let report %TestReport test_report_push report1 assert_eq "left side bearing" 20 left_side_bearing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

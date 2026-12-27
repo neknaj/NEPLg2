@@ -51,7 +51,7 @@
 //:     bloom_free_bits bits
 //:     let report:
 //:         test_report_new "bloom_filter_byte_at_doc"
-//:         |> test_report_push assert_eq_i32 "reads initialized byte" 7 observed
+//:         |> test_report_push assert_eq "reads initialized byte" 7 observed
 //:         |> test_report_push assert "missing byte is none" missing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -96,7 +96,7 @@ pub fn bloom_byte_at %fn &Vec u8 fn i32 Option i32 \bits\byte_idx:
 //:     bloom_free_bits bits
 //:     let report:
 //:         test_report_new "bloom_filter_store_byte_doc"
-//:         |> test_report_push assert_eq_i32 "stores byte" 33 observed
+//:         |> test_report_push assert_eq "stores byte" 33 observed
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -135,7 +135,7 @@ pub fn bloom_store_byte %impure fn &Vec u8 impure fn i32 impure fn i32 unit \bit
 //:     bloom_free_bits bits
 //:     let report:
 //:         test_report_new "bloom_filter_fill_bytes_doc"
-//:         |> test_report_push assert_eq_i32 "fills byte range" 255 observed
+//:         |> test_report_push assert_eq "fills byte range" 255 observed
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -176,7 +176,7 @@ pub fn bloom_fill_bytes %impure fn &Vec u8 impure fn i32 impure fn i32 unit \bit
 //:     bloom_free_bits bits
 //:     let report:
 //:         test_report_new "bloom_filter_alloc_bits_doc"
-//:         |> test_report_push assert_eq_i32 "alloc initializes byte" 12 observed
+//:         |> test_report_push assert_eq "alloc initializes byte" 12 observed
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

@@ -347,8 +347,8 @@ fn main %impure fn void i32 \void:
     let pending_actual %i32 run_case 1
     let report:
         test::test_report_new "gui_render2d_compositor_tile_rle_count_completed_contract"
-        |> test::test_report_push test::assert_eq_i32 "completed count evidence" 0 success_actual
-        |> test::test_report_push test::assert_eq_i32 "pending recovery" 0 pending_actual
+        |> test::test_report_push test::assert_eq "completed count evidence" 0 success_actual
+        |> test::test_report_push test::assert_eq "pending recovery" 0 pending_actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

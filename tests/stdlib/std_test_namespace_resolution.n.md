@@ -31,7 +31,7 @@ fn main %impure fn void i32 \void:
     fw::free tree
     let report:
         test_report_new "std_test_report_survives_fenwick_add_import"
-        |> test_report_push assert_eq_i32 "fenwick len after add" 2 size
+        |> test_report_push assert_eq "fenwick len after add" 2 size
         |> test_report_push assert "std/test report unaffected" true
     let shown test_report_print_stdout report
     test_report_exit_code shown

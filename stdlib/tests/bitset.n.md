@@ -31,7 +31,7 @@ fn main %impure fn void i32 \void:
         test_report_new "bitset_insert_remove_and_len"
         |> test_report_push assert "contains inserted bit" ok0
         |> test_report_push assert "removed bit absent" ok1
-        |> test_report_push assert_eq_i32 "bitset len" 32 size
+        |> test_report_push assert_eq "bitset len" 32 size
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

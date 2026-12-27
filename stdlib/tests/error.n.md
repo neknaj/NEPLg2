@@ -39,8 +39,8 @@ stdout: "test_report name=\"std_error_kind_and_diag_value_model\" count=8 failed
 
 fn main %impure fn void i32 \void:
     let mut report test_report_new "std_error_kind_and_diag_value_model";
-    set report test_report_push report assert_str_eq "Failure kind string" "Failure" std_error_kind_str StdErrorKind::Failure;
-    set report test_report_push report assert_str_eq "OutOfMemory kind string" "OutOfMemory" std_error_kind_str StdErrorKind::OutOfMemory;
+    set report test_report_push report assert_eq "Failure kind string" "Failure" std_error_kind_str StdErrorKind::Failure;
+    set report test_report_push report assert_eq "OutOfMemory kind string" "OutOfMemory" std_error_kind_str StdErrorKind::OutOfMemory;
 
     let sp %Span Span 4 5 6;
     let d0 %Diag diag_error StdErrorKind::Failure "with source";
@@ -49,24 +49,24 @@ fn main %impure fn void i32 \void:
     let d3 %Diag diag_add_help d2 "doc: std/test";
     let d4 %Diag diag_with_source d3 "parser";
 
-    set report test_report_push report assert_str_eq "diag message" "with source" *field::get_ref &d4 "message";
-    set report test_report_push report assert_str_eq "diag kind string" "Failure" diag_std_error_kind_str &d4;
+    set report test_report_push report assert_eq "diag message" "with source" *field::get_ref &d4 "message";
+    set report test_report_push report assert_eq "diag kind string" "Failure" diag_std_error_kind_str &d4;
 
     match *field::get_ref &d4 "span":
         Option::Some got:
-            set report test_report_push report assert_eq_i32 "span file id" 4 field::get got "file_id";
+            set report test_report_push report assert_eq "span file id" 4 field::get got "file_id";
         Option::None:
             set report test_report_push report test_assertion_failed AssertionKind::EqI32 "span file id" "4" "None" "expected span";
 
     match *field::get_ref &d4 "source":
         Option::Some src:
-            set report test_report_push report assert_str_eq "source text" "parser" src;
+            set report test_report_push report assert_eq "source text" "parser" src;
         Option::None:
             set report test_report_push report test_assertion_failed AssertionKind::StrEq "source text" "parser" "None" "expected source";
 
     let ds0 %Diags diags_one d4;
     let ds1 %Diags diags_push ds0 diag_warn "careful";
-    set report test_report_push report assert_eq_i32 "diags length" 2 diags_len &ds1;
+    set report test_report_push report assert_eq "diags length" 2 diags_len &ds1;
     set report test_report_push report assert "diags has errors" diags_has_errors ds1;
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -105,7 +105,7 @@ stdout: "test_report name=\"outcome_helpers_keep_result_and_diags_separate\" cou
 fn assert_result_ok_i32 %fn str fn Result i32 StdErrorKind fn i32 TestAssertion \label\got\expected:
     match got:
         Result::Ok v:
-            assert_eq_i32 label expected v
+            assert_eq label expected v
         Result::Err kind:
             test_assertion_fail label std_error_kind_str kind
 
@@ -171,7 +171,7 @@ fn main %impure fn void i32 \void:
     let mut report test_report_new "outcome_helpers_keep_result_and_diags_separate";
     let ok0 %Outcome i32 StdErrorKind outcome_ok 42;
     set report test_report_push report assert_result_ok_i32 "ok0 result" outcome_result &ok0 42;
-    set report test_report_push report assert_eq_i32 "ok0 empty diags" 0 diags_len outcome_diags_or_empty ok0;
+    set report test_report_push report assert_eq "ok0 empty diags" 0 diags_len outcome_diags_or_empty ok0;
 
     let ds %Diags diags_one diag_warn "careful";
     let ok1_base %Outcome i32 StdErrorKind outcome_ok 42;
@@ -179,7 +179,7 @@ fn main %impure fn void i32 \void:
     set report test_report_push report assert_result_ok_i32 "ok1 result" outcome_result &ok1 42;
     set report test_report_push report assert "ok1 is ok" outcome_is_ok &ok1;
     set report test_report_push report assert "ok1 is not err" not outcome_is_err &ok1;
-    set report test_report_push report assert_eq_i32 "ok1 diags length" 1 diags_len outcome_diags_or_empty ok1;
+    set report test_report_push report assert_eq "ok1 diags length" 1 diags_len outcome_diags_or_empty ok1;
     let ok2_base %Outcome i32 StdErrorKind outcome_ok 42;
     let ok2 %Outcome i32 StdErrorKind outcome_with_diags ok2_base diags_one diag_warn "careful";
     set report test_report_push report assert "ok2 warns only" not outcome_has_errors ok2;
@@ -193,7 +193,7 @@ fn main %impure fn void i32 \void:
     set report test_report_push report assert_kind_io_error "err0 kind" outcome_result &err0;
     set report test_report_push report assert "err0 is not ok" not outcome_is_ok &err0;
     set report test_report_push report assert "err0 is err" outcome_is_err &err0;
-    set report test_report_push report assert_eq_i32 "err0 empty diags" 0 diags_len outcome_diags_or_empty err0;
+    set report test_report_push report assert_eq "err0 empty diags" 0 diags_len outcome_diags_or_empty err0;
     let err0_empty %Outcome i32 StdErrorKind outcome_err StdErrorKind::IoError;
     set report test_report_push report assert "err0 has no errors" not outcome_has_errors err0_empty;
 
@@ -242,13 +242,13 @@ fn main %impure fn void i32 \void:
 
     match result_like_result r0:
         Result::Ok v:
-            set report test_report_push report assert_eq_i32 "r0 result" 9 v;
+            set report test_report_push report assert_eq "r0 result" 9 v;
         Result::Err _e:
             set report test_report_push report test_assertion_fail "r0 result" "expected result ok";
 
     match result_like_result &o0:
         Result::Ok v:
-            set report test_report_push report assert_eq_i32 "o0 result" 9 v;
+            set report test_report_push report assert_eq "o0 result" 9 v;
         Result::Err _e:
             set report test_report_push report test_assertion_fail "o0 result" "expected outcome ok";
 
@@ -257,7 +257,7 @@ fn main %impure fn void i32 \void:
     let o1 %Outcome i32 StdErrorKind outcome_with_diags o1_base ds;
     let o2 %Outcome i32 StdErrorKind into_outcome o1;
     set report test_report_push report assert "o2 is ok" result_like_is_ok &o2;
-    set report test_report_push report assert_eq_i32 "o2 diags length" 1 diags_len outcome_diags_or_empty o2;
+    set report test_report_push report assert_eq "o2 diags length" 1 diags_len outcome_diags_or_empty o2;
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

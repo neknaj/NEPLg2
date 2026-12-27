@@ -130,20 +130,20 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "list_main"
-        |> test_report_push assert_eq_i32 "empty len" 0 l0_len
-        |> test_report_push assert_eq_i32 "cons len 1" 1 l1_len
-        |> test_report_push assert_eq_i32 "cons len 2" 2 l2_len
-        |> test_report_push assert_eq_i32 "mk len" 3 l3_len
-        |> test_report_push assert_eq_i32 "get 0" 30 l3_0_value
-        |> test_report_push assert_eq_i32 "get 1" 20 l3_1_value
-        |> test_report_push assert_eq_i32 "get 2" 10 l3_2_value
+        |> test_report_push assert_eq "empty len" 0 l0_len
+        |> test_report_push assert_eq "cons len 1" 1 l1_len
+        |> test_report_push assert_eq "cons len 2" 2 l2_len
+        |> test_report_push assert_eq "mk len" 3 l3_len
+        |> test_report_push assert_eq "get 0" 30 l3_0_value
+        |> test_report_push assert_eq "get 1" 20 l3_1_value
+        |> test_report_push assert_eq "get 2" 10 l3_2_value
         |> test_report_push assert "get 3 none" l3_3_none
         |> test_report_push assert "get 100 none" l3_100_none
         |> test_report_push assert "get negative none" l3_n1_none
-        |> test_report_push assert_eq_i32 "head" 30 l3h_value
-        |> test_report_push assert_eq_i32 "tail head" 20 l3t_head_value
-        |> test_report_push assert_eq_i32 "reverse get 0" 10 l_rev0_value
-        |> test_report_push assert_eq_i32 "reverse get 2" 30 l_rev2_value
+        |> test_report_push assert_eq "head" 30 l3h_value
+        |> test_report_push assert_eq "tail head" 20 l3t_head_value
+        |> test_report_push assert_eq "reverse get 0" 10 l_rev0_value
+        |> test_report_push assert_eq "reverse get 2" 30 l_rev2_value
         |> test_report_push assert "free after mk completes" true
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -267,14 +267,14 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "list_functional_helpers"
-        |> test_report_push assert_eq_i32 "map get 0" 2 mapped0_value
-        |> test_report_push assert_eq_i32 "map get 3" 5 mapped3_value
-        |> test_report_push assert_eq_i32 "filter len" 2 filtered_len
-        |> test_report_push assert_eq_i32 "filter get 0" 2 filtered0_value
-        |> test_report_push assert_eq_i32 "filter get 1" 4 filtered1_value
-        |> test_report_push assert_eq_i32 "fold sum" 10 folded_sum
-        |> test_report_push assert_eq_i32 "reduce sum" 10 reduced_value
-        |> test_report_push assert_eq_i32 "find gt two" 3 find_value
+        |> test_report_push assert_eq "map get 0" 2 mapped0_value
+        |> test_report_push assert_eq "map get 3" 5 mapped3_value
+        |> test_report_push assert_eq "filter len" 2 filtered_len
+        |> test_report_push assert_eq "filter get 0" 2 filtered0_value
+        |> test_report_push assert_eq "filter get 1" 4 filtered1_value
+        |> test_report_push assert_eq "fold sum" 10 folded_sum
+        |> test_report_push assert_eq "reduce sum" 10 reduced_value
+        |> test_report_push assert_eq "find gt two" 3 find_value
         |> test_report_push assert "any gt two" any_value
         |> test_report_push assert "all even false" not all_value
     let shown test_report_print_stdout report

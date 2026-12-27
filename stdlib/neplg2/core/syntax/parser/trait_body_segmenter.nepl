@@ -48,7 +48,7 @@
 //:     let non_method_rejected %Result i32 SelfhostTraitBodyMethodSegmentErrorKind *field::get_ref &summary "non_method_rejected"
 //:     let missing_body_rejected %Result i32 SelfhostTraitBodyMethodSegmentErrorKind *field::get_ref &summary "missing_body_rejected"
 //:     let empty_envelope_rejected %Result i32 SelfhostTraitBodyMethodSegmentErrorKind *field::get_ref &summary "empty_envelope_rejected"
-//:     let checks1 checks_push checks0 assert_eq_i32 "accepted method count" 2 unwrap_ok accepted_count
+//:     let checks1 checks_push checks0 assert_eq "accepted method count" 2 unwrap_ok accepted_count
 //:     let checks2 checks_push checks1 assert "non-method item is rejected" selfhost_trait_body_method_segment_error_kind_eq (unwrap_err non_method_rejected) SelfhostTraitBodyMethodSegmentErrorKind::UnexpectedTraitBodyItem
 //:     let checks3 checks_push checks2 assert "method without colon is rejected" selfhost_trait_body_method_segment_error_kind_eq (unwrap_err missing_body_rejected) SelfhostTraitBodyMethodSegmentErrorKind::MissingMethodBodyIntro
 //:     let checks4 checks_push checks3 assert "empty envelope is rejected" selfhost_trait_body_method_segment_error_kind_eq (unwrap_err empty_envelope_rejected) SelfhostTraitBodyMethodSegmentErrorKind::EmptyEnvelope
@@ -89,16 +89,16 @@
 //:
 //: fn check %impure fn str impure fn str unit \source\prefix:
 //:     let methods unwrap_ok parse source
-//:     assert_eq_i32 2 selfhost_trait_body_method_segment_list_len &methods
+//:     assert_eq 2 selfhost_trait_body_method_segment_list_len &methods
 //:     let first unwrap selfhost_trait_body_method_segment_list_get &methods 0
 //:     let second unwrap selfhost_trait_body_method_segment_list_get &methods 1
 //:     match first.documentation:
 //:         SelfhostSyntaxRange::Range doc:
-//:             assert_eq_i32 4 doc.token_count
+//:             assert_eq 4 doc.token_count
 //:             assert text::starts_with_at source doc.span.start "//: 比較"
 //:             match first.header:
 //:                 SelfhostSyntaxRange::Range header:
-//:                     assert_eq_i32 add doc.first_token doc.token_count header.first_token
+//:                     assert_eq add doc.first_token doc.token_count header.first_token
 //:                     assert text::starts_with_at source header.span.start prefix
 //:                 SelfhostSyntaxRange::Empty: assert false
 //:         SelfhostSyntaxRange::Empty: assert false

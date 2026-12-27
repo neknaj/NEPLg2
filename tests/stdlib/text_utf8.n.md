@@ -24,7 +24,7 @@ fn main %impure fn void i32 \void:
     let mut checks checks_new;
     match from_utf8 unwrap_ok from_str "こんにちは":
         Result::Ok text:
-            set checks checks_push checks check_str_eq "こんにちは" text
+            set checks checks_push checks check_eq "こんにちは" text
         Result::Err _e:
             set checks checks_push checks Result::Err "valid UTF-8 was rejected";
     let shown checks_print_report checks;
@@ -63,11 +63,11 @@ fn expect_decoded %impure fn str impure fn Result CharUtf8Step StdErrorKind impu
         Result::Ok item:
             let c %char get item "value"
             let next %i32 get item "next"
-            match check_eq_i32 expected_code char_to_i32 c:
+            match check_eq expected_code char_to_i32 c:
                 Result::Err e:
                     Result::Err e
                 Result::Ok _:
-                    check_eq_i32 expected_next next
+                    check_eq expected_next next
 
 fn main %impure fn void i32 \void:
     let bytes %ByteBuf unwrap_ok from_str "Aあ"
@@ -116,7 +116,7 @@ fn main %impure fn void i32 \void:
                 Result::Err _e:
                     set checks checks_push checks Result::Err "encoded bytes rejected"
                 Result::Ok text:
-                    set checks checks_push checks check_str_eq "あ" text
+                    set checks checks_push checks check_eq "あ" text
     let shown checks_print_report checks
     checks_exit_code shown
 ```
@@ -162,7 +162,7 @@ fn main %impure fn void i32 \void:
                         Result::Ok text:
                             set checks checks_push checks Result::Err text
                         Result::Err e:
-                            set checks checks_push checks check_str_eq "InvalidUtf8" std_error_kind_str e;
+                            set checks checks_push checks check_eq "InvalidUtf8" std_error_kind_str e;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -207,7 +207,7 @@ fn main %impure fn void i32 \void:
                         Result::Ok text:
                             set checks checks_push checks Result::Err text
                         Result::Err e:
-                            set checks checks_push checks check_str_eq "InvalidUtf8" std_error_kind_str e;
+                            set checks checks_push checks check_eq "InvalidUtf8" std_error_kind_str e;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -275,7 +275,7 @@ fn main %impure fn void i32 \void:
                         Result::Ok text:
                             set checks checks_push checks Result::Err text
                         Result::Err e:
-                            set checks checks_push checks check_str_eq "InvalidUtf8" std_error_kind_str e;
+                            set checks checks_push checks check_eq "InvalidUtf8" std_error_kind_str e;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -326,7 +326,7 @@ fn main %impure fn void i32 \void:
                                 Result::Ok text:
                                     set checks checks_push checks Result::Err text
                                 Result::Err e:
-                                    set checks checks_push checks check_str_eq "InvalidUtf8" fs_error_kind_name fs_error_kind &e;
+                                    set checks checks_push checks check_eq "InvalidUtf8" fs_error_kind_name fs_error_kind &e;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -377,7 +377,7 @@ fn main %impure fn void i32 \void:
                                 Result::Ok text:
                                     set checks checks_push checks Result::Err text
                                 Result::Err e:
-                                    set checks checks_push checks check_str_eq "InvalidUtf8" fs_error_kind_name fs_error_kind &e;
+                                    set checks checks_push checks check_eq "InvalidUtf8" fs_error_kind_name fs_error_kind &e;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -426,7 +426,7 @@ fn main %impure fn void i32 \void:
                         Result::Ok text:
                             set checks checks_push checks Result::Err text
                         Result::Err e:
-                            set checks checks_push checks check_str_eq "InvalidUtf8" std_error_kind_str e;
+                            set checks checks_push checks check_eq "InvalidUtf8" std_error_kind_str e;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```

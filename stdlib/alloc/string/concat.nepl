@@ -26,7 +26,7 @@
 //:             eq "Aあ" s
 //:     let report:
 //:         test_report_new "alloc_string_concat_module_doc"
-//:         |> test_report_push assert_str_eq "simple concat" "hello world" concat "hello " "world"
+//:         |> test_report_push assert_eq "simple concat" "hello world" concat "hello " "world"
 //:         |> test_report_push assert "result concat" result_ok
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -137,7 +137,7 @@ pub fn concat_result %fn str fn str Result str str \a\b:
 //:     let report:
 //:         test_report_new "alloc_string_concat_fallback_doc"
 //:         |> test_report_push assert "concat utf8" joined_ok
-//:         |> test_report_push assert_str_eq "concat empty left" "tail" tail
+//:         |> test_report_push assert_eq "concat empty left" "tail" tail
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -187,7 +187,7 @@ pub fn concat %fn str fn str str \a\b:
 //:     let utf8_ok %bool eq "あい" utf8
 //:     let report:
 //:         test_report_new "alloc_string_concat3_doc"
-//:         |> test_report_push assert_str_eq "concat3 bracket" "[ok]" bracketed
+//:         |> test_report_push assert_eq "concat3 bracket" "[ok]" bracketed
 //:         |> test_report_push assert "concat3 utf8" utf8_ok
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

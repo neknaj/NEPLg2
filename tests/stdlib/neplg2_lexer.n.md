@@ -49,8 +49,8 @@ fn check_token %impure fn TestReport impure fn str impure fn &Vec SelfhostToken 
     let token %SelfhostToken token_at tokens idx
     let kind_name %str token_kind_name field::get token "kind"
     let lexeme %str selfhost_token_lexeme source token
-    let checks1 checks_push checks check_str_eq expected_kind kind_name
-    checks_push checks1 check_str_eq expected_lexeme lexeme
+    let checks1 checks_push checks check_eq expected_kind kind_name
+    checks_push checks1 check_eq expected_lexeme lexeme
 
 fn main %impure fn void i32 \void:
     let source %str "#entry main\nfn main %impure fn void i32 \\void:\n    42\n"
@@ -58,7 +58,7 @@ fn main %impure fn void i32 \void:
     match lex_all source:
         Result::Ok tokens:
             let token_len %i32 len &tokens
-            let checks1 checks_push checks0 check_eq_i32 18 token_len
+            let checks1 checks_push checks0 check_eq 18 token_len
             let checks2 check_token checks1 source &tokens 0 "DirEntry" "main"
             let checks3 check_token checks2 source &tokens 2 "KwFn" "fn"
             let checks4 check_token checks3 source &tokens 3 "Ident" "main"
@@ -116,15 +116,15 @@ fn check_token %impure fn TestReport impure fn str impure fn &Vec SelfhostToken 
     let token %SelfhostToken token_at tokens idx
     let kind_name %str token_kind_name field::get token "kind"
     let lexeme %str selfhost_token_lexeme source token
-    let checks1 checks_push checks check_str_eq expected_kind kind_name
-    checks_push checks1 check_str_eq expected_lexeme lexeme
+    let checks1 checks_push checks check_eq expected_kind kind_name
+    checks_push checks1 check_eq expected_lexeme lexeme
 
 fn main %impure fn void i32 \void:
     let source %str "add 0b1010 0o12\n"
     let checks0 checks_new
     match lex_all source:
         Result::Ok tokens:
-            let checks1 checks_push checks0 check_eq_i32 5 len &tokens
+            let checks1 checks_push checks0 check_eq 5 len &tokens
             let checks2 check_token checks1 source &tokens 0 "Ident" "add"
             let checks3 check_token checks2 source &tokens 1 "IntLiteral" "0b1010"
             let checks4 check_token checks3 source &tokens 2 "IntLiteral" "0o12"
@@ -188,8 +188,8 @@ fn check_token %impure fn TestReport impure fn str impure fn &Vec SelfhostToken 
     let token %SelfhostToken token_at tokens idx
     let kind_name %str token_kind_name field::get token "kind"
     let lexeme %str selfhost_token_lexeme source token
-    let checks1 checks_push checks check_str_eq expected_kind kind_name
-    checks_push checks1 check_str_eq expected_lexeme lexeme
+    let checks1 checks_push checks check_eq expected_kind kind_name
+    checks_push checks1 check_eq expected_lexeme lexeme
 
 fn main %impure fn void i32 \void:
     let source %str "a:\n    b:\n        c\n    d\nz"
@@ -197,7 +197,7 @@ fn main %impure fn void i32 \void:
     match lex_all source:
         Result::Ok tokens:
             let token_len %i32 len &tokens
-            let checks1 checks_push checks0 check_eq_i32 17 token_len
+            let checks1 checks_push checks0 check_eq 17 token_len
             let checks2 check_token checks1 source &tokens 3 "Indent" ""
             let checks3 check_token checks2 source &tokens 7 "Indent" ""
             let checks4 check_token checks3 source &tokens 8 "Ident" "c"
@@ -251,7 +251,7 @@ fn main %impure fn void i32 \void:
         Result::Ok tokens:
             let token %SelfhostToken token_at &tokens 0
             let span %SelfhostSourceSpan field::get token "span"
-            let checks1 checks_push checks0 check_eq_i32 7 field::get span "file_id"
+            let checks1 checks_push checks0 check_eq 7 field::get span "file_id"
             free tokens
             match lex_all_with_file_id "a:\n   b\n" 11:
                 Result::Ok bad_tokens:
@@ -261,7 +261,7 @@ fn main %impure fn void i32 \void:
                     checks_exit_code shown
                 Result::Err diag:
                     let err_span %SelfhostSourceSpan field::get diag "span"
-                    let checks2 checks_push checks1 check_eq_i32 11 field::get err_span "file_id"
+                    let checks2 checks_push checks1 check_eq 11 field::get err_span "file_id"
                     let shown checks_print_report checks2
                     checks_exit_code shown
         Result::Err _diag:
@@ -311,8 +311,8 @@ fn check_token %impure fn TestReport impure fn str impure fn &Vec SelfhostToken 
     let token %SelfhostToken token_at tokens idx
     let kind_name %str token_kind_name field::get token "kind"
     let lexeme %str selfhost_token_lexeme source token
-    let checks1 checks_push checks check_str_eq expected_kind kind_name
-    checks_push checks1 check_str_eq expected_lexeme lexeme
+    let checks1 checks_push checks check_eq expected_kind kind_name
+    checks_push checks1 check_eq expected_lexeme lexeme
 
 fn main %impure fn void i32 \void:
     let source %str "#indent 2\nfn:\n  1\n"
@@ -320,7 +320,7 @@ fn main %impure fn void i32 \void:
     match lex_all source:
         Result::Ok tokens:
             let token_len %i32 len &tokens
-            let checks1 checks_push checks0 check_eq_i32 10 token_len
+            let checks1 checks_push checks0 check_eq 10 token_len
             let checks2 check_token checks1 source &tokens 0 "DirIndentWidth" "#indent 2"
             let checks3 check_token checks2 source &tokens 5 "Indent" ""
             let checks4 check_token checks3 source &tokens 6 "IntLiteral" "1"
@@ -373,9 +373,9 @@ fn main %impure fn void i32 \void:
             let span %SelfhostSourceSpan field::get diag "span"
             let checks1:
                 checks0
-                |> checks_push check_str_eq "lexer.indent.level_mismatch" code_name
-                |> checks_push check_eq_i32 9 field::get span "start"
-                |> checks_push check_eq_i32 9 field::get span "end"
+                |> checks_push check_eq "lexer.indent.level_mismatch" code_name
+                |> checks_push check_eq 9 field::get span "start"
+                |> checks_push check_eq 9 field::get span "end"
             let shown checks_print_report checks1
             checks_exit_code shown
 ```
@@ -417,9 +417,9 @@ fn main %impure fn void i32 \void:
             let span %SelfhostSourceSpan field::get diag "span"
             let checks1:
                 checks0
-                |> checks_push check_str_eq "lexer.indent.level_mismatch" code_name
-                |> checks_push check_eq_i32 3 field::get span "start"
-                |> checks_push check_eq_i32 3 field::get span "end"
+                |> checks_push check_eq "lexer.indent.level_mismatch" code_name
+                |> checks_push check_eq 3 field::get span "start"
+                |> checks_push check_eq 3 field::get span "end"
             let shown checks_print_report checks1
             checks_exit_code shown
 ```
@@ -461,9 +461,9 @@ fn main %impure fn void i32 \void:
             let span %SelfhostSourceSpan field::get diag "span"
             let checks1:
                 checks0
-                |> checks_push check_str_eq "lexer.token.unknown" code_name
-                |> checks_push check_eq_i32 18 field::get span "start"
-                |> checks_push check_eq_i32 19 field::get span "end"
+                |> checks_push check_eq "lexer.token.unknown" code_name
+                |> checks_push check_eq 18 field::get span "start"
+                |> checks_push check_eq 19 field::get span "end"
             let shown checks_print_report checks1
             checks_exit_code shown
 ```
@@ -505,9 +505,9 @@ fn main %impure fn void i32 \void:
             let span %SelfhostSourceSpan field::get diag "span"
             let checks1:
                 checks0
-                |> checks_push check_str_eq "lexer.string.unterminated" code_name
-                |> checks_push check_eq_i32 0 field::get span "start"
-                |> checks_push check_eq_i32 4 field::get span "end"
+                |> checks_push check_eq "lexer.string.unterminated" code_name
+                |> checks_push check_eq 0 field::get span "start"
+                |> checks_push check_eq 4 field::get span "end"
             let shown checks_print_report checks1
             checks_exit_code shown
 ```
@@ -550,10 +550,10 @@ fn main %impure fn void i32 \void:
             let t1 %SelfhostToken token_at &tokens 1
             let checks1:
                 checks0
-                |> checks_push check_str_eq "CharLiteral" token_kind_name field::get t0 "kind"
-                |> checks_push check_str_eq "'\\n'" selfhost_token_lexeme source t0
-                |> checks_push check_str_eq "CharLiteral" token_kind_name field::get t1 "kind"
-                |> checks_push check_str_eq "'a'" selfhost_token_lexeme source t1
+                |> checks_push check_eq "CharLiteral" token_kind_name field::get t0 "kind"
+                |> checks_push check_eq "'\\n'" selfhost_token_lexeme source t0
+                |> checks_push check_eq "CharLiteral" token_kind_name field::get t1 "kind"
+                |> checks_push check_eq "'a'" selfhost_token_lexeme source t1
             free tokens
             let shown checks_print_report checks1
             checks_exit_code shown
@@ -600,9 +600,9 @@ fn main %impure fn void i32 \void:
             let span %SelfhostSourceSpan field::get diag "span"
             let checks1:
                 checks0
-                |> checks_push check_str_eq "lexer.char.invalid" code_name
-                |> checks_push check_eq_i32 2 field::get span "start"
-                |> checks_push check_eq_i32 3 field::get span "end"
+                |> checks_push check_eq "lexer.char.invalid" code_name
+                |> checks_push check_eq 2 field::get span "start"
+                |> checks_push check_eq 3 field::get span "end"
             let shown checks_print_report checks1
             checks_exit_code shown
 ```
@@ -679,8 +679,8 @@ fn check_token %impure fn TestReport impure fn str impure fn &Vec SelfhostToken 
     let token %SelfhostToken token_at tokens idx
     let kind_name %str token_kind_name field::get token "kind"
     let lexeme %str selfhost_token_lexeme source token
-    let checks1 checks_push checks check_str_eq expected_kind kind_name
-    checks_push checks1 check_str_eq expected_lexeme lexeme
+    let checks1 checks_push checks check_eq expected_kind kind_name
+    checks_push checks1 check_eq expected_lexeme lexeme
 
 fn main %impure fn void i32 \void:
     let source %str "#target core\n#import \"std/test\" as *\n#use \"std/prelude\"\n#if[target=core]\n#if[profile=debug]\n#capability io\n#prelude \"std/prelude\"\n#no_prelude\n#intrinsic \"unreachable\" <> ()\nfn main %fn void i32 \\void:\n    let mut x 0x2a;\n    set x 1.5;\n    if cond true then 'a' else \"s\"\n    Result::Ok x\n"
@@ -688,7 +688,7 @@ fn main %impure fn void i32 \void:
     match lex_all source:
         Result::Ok tokens:
             let token_len %i32 len &tokens
-            let checks1 checks_push checks0 check_eq_i32 60 token_len
+            let checks1 checks_push checks0 check_eq 60 token_len
             let checks2 check_token checks1 source &tokens 0 "DirTarget" "#target core"
             let checks3 check_token checks2 source &tokens 2 "DirImport" "#import \"std/test\" as *"
             let checks4 check_token checks3 source &tokens 4 "DirUse" "#use \"std/prelude\""
@@ -758,8 +758,8 @@ fn check_token %impure fn TestReport impure fn str impure fn &Vec SelfhostToken 
     let token %SelfhostToken token_at tokens idx
     let kind_name %str token_kind_name field::get token "kind"
     let lexeme %str selfhost_token_lexeme source token
-    let checks1 checks_push checks check_str_eq expected_kind kind_name
-    checks_push checks1 check_str_eq expected_lexeme lexeme
+    let checks1 checks_push checks check_eq expected_kind kind_name
+    checks_push checks1 check_eq expected_lexeme lexeme
 
 fn main %impure fn void i32 \void:
     let source %str "//: module doc\n/// item doc\n##: text\n"
@@ -767,7 +767,7 @@ fn main %impure fn void i32 \void:
     match lex_all source:
         Result::Ok tokens:
             let token_len %i32 len &tokens
-            let checks1 checks_push checks0 check_eq_i32 7 token_len
+            let checks1 checks_push checks0 check_eq 7 token_len
             let checks2 check_token checks1 source &tokens 0 "DocComment" "//: module doc"
             let checks3 check_token checks2 source &tokens 2 "DocComment" "/// item doc"
             let checks4 check_token checks3 source &tokens 4 "MlstrLine" "##: text"
@@ -830,8 +830,8 @@ fn check_token %impure fn TestReport impure fn str impure fn &Vec SelfhostToken 
     let token %SelfhostToken token_at tokens idx
     let kind_name %str token_kind_name field::get token "kind"
     let lexeme %str selfhost_token_lexeme source token
-    let checks1 checks_push checks check_str_eq expected_kind kind_name
-    checks_push checks1 check_str_eq expected_lexeme lexeme
+    let checks1 checks_push checks check_eq expected_kind kind_name
+    checks_push checks1 check_eq expected_lexeme lexeme
 
 fn main %impure fn void i32 \void:
     let source %str "//: doc\n##: text\n#wasm:\n    local.get 0\n#llvmir:\n    ret i32 0\n"
@@ -839,7 +839,7 @@ fn main %impure fn void i32 \void:
     match lex_all source:
         Result::Ok tokens:
             let token_len %i32 len &tokens
-            let checks1 checks_push checks0 check_eq_i32 17 token_len
+            let checks1 checks_push checks0 check_eq 17 token_len
             let checks2 check_token checks1 source &tokens 4 "DirWasm" "#wasm:"
             let checks3 check_token checks2 source &tokens 6 "Indent" ""
             let checks4 check_token checks3 source &tokens 7 "WasmText" "local.get 0"
@@ -903,15 +903,15 @@ fn check_token %impure fn TestReport impure fn str impure fn &Vec SelfhostToken 
     let token %SelfhostToken token_at tokens idx
     let kind_name %str token_kind_name field::get token "kind"
     let lexeme %str selfhost_token_lexeme source token
-    let checks1 checks_push checks check_str_eq expected_kind kind_name
-    checks_push checks1 check_str_eq expected_lexeme lexeme
+    let checks1 checks_push checks check_eq expected_kind kind_name
+    checks_push checks1 check_eq expected_lexeme lexeme
 
 fn main %impure fn void i32 \void:
     let source %str "fn main\nstruct Item\nenum Choice\ntrait Show\nimpl .T\n"
     let checks0 checks_new
     match lex_all source:
         Result::Ok tokens:
-            let checks1 checks_push checks0 check_eq_i32 17 len &tokens
+            let checks1 checks_push checks0 check_eq 17 len &tokens
             let checks2 check_token checks1 source &tokens 0 "KwFn" "fn"
             let checks3 check_token checks2 source &tokens 1 "Ident" "main"
             let checks4 check_token checks3 source &tokens 3 "KwStruct" "struct"

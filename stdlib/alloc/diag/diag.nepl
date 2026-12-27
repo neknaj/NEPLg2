@@ -63,7 +63,7 @@ pub fn kind_str %fn &Diag str \d:
 //:     let actual %str kind_str d
 //:     let report:
 //:         test_report_new "diag_kind_str_by_value_doc"
-//:         |> test_report_push assert_str_eq "by value kind" "error[OutOfMemory]" actual
+//:         |> test_report_push assert_eq "by value kind" "error[OutOfMemory]" actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -153,7 +153,7 @@ pub fn diag_to_string %fn &Diag str \d:
 //:     let actual %str diag_to_string d
 //:     let report:
 //:         test_report_new "diag_to_string_by_value_doc"
-//:         |> test_report_push assert_str_eq "by value string" "warn[warn]: careful\n" actual
+//:         |> test_report_push assert_eq "by value string" "warn[warn]: careful\n" actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -196,7 +196,7 @@ pub fn diags_to_string %fn &Diags str \ds:
 //:     let actual %str diags_to_string ds
 //:     let report:
 //:         test_report_new "diags_to_string_by_value_doc"
-//:         |> test_report_push assert_str_eq "consuming string" "error[Failure]: bad\n" actual
+//:         |> test_report_push assert_eq "consuming string" "error[Failure]: bad\n" actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -235,7 +235,7 @@ pub fn diags_to_string %impure fn Diags str \ds:
 //:     let actual %str diags_to_string ds1
 //:     let report:
 //:         test_report_new "diags_to_string_loop_doc"
-//:         |> test_report_push assert_str_eq "loop order" "warn[warn]: first\ninfo[info]: second\n" actual
+//:         |> test_report_push assert_eq "loop order" "warn[warn]: first\ninfo[info]: second\n" actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

@@ -35,14 +35,14 @@
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "string_trim_doc"
-//:         |> test_report_push assert_str_eq "suffix cr removed" "abc" str_trim_suffix_cr "abc\r"
-//:         |> test_report_push assert_str_eq "suffix without cr kept" "abc" str_trim_suffix_cr "abc"
-//:         |> test_report_push assert_str_eq "slice suffix cr removed" "bcd" str_slice_trim_suffix_cr "abcd\r" 1 5
-//:         |> test_report_push assert_str_eq "slice clamps low start" "abc" str_slice_trim_suffix_cr "abc\r" -3 4
-//:         |> test_report_push assert_str_eq "ascii whitespace trimmed" "abc" str_trim " \tabc\r\n"
-//:         |> test_report_push assert_str_eq "interior space kept" "a b" str_trim " a b "
-//:         |> test_report_push assert_str_eq "empty kept" "" str_trim ""
-//:         |> test_report_push assert_str_eq "all ascii whitespace trimmed" "" str_trim " \t\r\n"
+//:         |> test_report_push assert_eq "suffix cr removed" "abc" str_trim_suffix_cr "abc\r"
+//:         |> test_report_push assert_eq "suffix without cr kept" "abc" str_trim_suffix_cr "abc"
+//:         |> test_report_push assert_eq "slice suffix cr removed" "bcd" str_slice_trim_suffix_cr "abcd\r" 1 5
+//:         |> test_report_push assert_eq "slice clamps low start" "abc" str_slice_trim_suffix_cr "abc\r" -3 4
+//:         |> test_report_push assert_eq "ascii whitespace trimmed" "abc" str_trim " \tabc\r\n"
+//:         |> test_report_push assert_eq "interior space kept" "a b" str_trim " a b "
+//:         |> test_report_push assert_eq "empty kept" "" str_trim ""
+//:         |> test_report_push assert_eq "all ascii whitespace trimmed" "" str_trim " \t\r\n"
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

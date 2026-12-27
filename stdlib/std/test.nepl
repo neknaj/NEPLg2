@@ -1,34 +1,32 @@
+//: # std/test
+//: `assert` と `assert_eq` は[検査/けんさ]の[種類/しゅるい]、[期待値/きたいち]、[実測値/じっそくち]を `TestAssertion` に[記録/きろく]する。
+//: `check` と `check_eq` は[成功/せいこう]時に `Result::Ok unit` を[返/かえ]し、[失敗/しっぱい]した[項目/こうもく]にだけ[説明/せつめい]文を付ける。
+//: `test_report_push` はどちらの[結果/けっか]も[入力/にゅうりょく]順に[集計/しゅうけい]する。[出力/しゅつりょく]と[終了/しゅうりょう]コードの決定は[呼出側/よびだしがわ]が行う。
+//:
+//: [注意/ちゅうい]
+//: `test_report_print_stdout` は[報告/ほうこく]を[標準/ひょうじゅん][出力/しゅつりょく]へ書き、同じ `TestReport` を[返/かえ]す。
+//: これを `test_report_exit_code` に渡すと、[失敗/しっぱい]した[項目/こうもく]が 1 件以上なら 1、すべて[成功/せいこう]なら 0 を[返/かえ]す。
+//: `test_report_push` のたびに既存の[本文/ほんぶん]を[複製/ふくせい]するため、各行の[長さ/ながさ]が一定の場合、`n` 件の[集計/しゅうけい]に O(n²) の時間を要する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"表示\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"長さ\" expected=\"2\" actual=\"2\" message=\"\"\nassertion index=1 status=ok kind=str_eq label=\"名前\" expected=\"猫\" actual=\"猫\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let report:
+//:         test_report_new "表示"
+//:         |> test_report_push assert_eq "長さ" 2 2
+//:         |> test_report_push assert_eq "名前" "猫" "猫"
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+
 #indent 4
 
 pub #import "./test/types" as @merge
 pub #import "./test/assertion" as @merge
 pub #import "./test/report" as @merge
-
-//: # test
-//: [標準/ひょうじゅん]ライブラリ[用/よう]の[構造化/こうぞうか]テスト[支援/しえん]
-//:
-//: [目的/もくてき]:
-//: - assertion の[評価/ひょうか]、report [集約/しゅうやく]、stdout [表示/ひょうじ]、exit code [変換/へんかん]を[別/べつ]の API に[分/わ]けます。
-//: - assertion [結果/けっか]は `AssertionStatus` / `AssertionKind` / `TestAssertion` として[保持/ほじ]し、分岐は `match` による enum [網羅/もうら]で[扱/あつか]います。
-//: - `.n.md` では stdout report と `exit_code:` を[両方/りょうほう]固定できるようにします。
-//:
-//: [構成/こうせい]:
-//: - `std/test/types` は enum、構造体、owner terminal を[保持/ほじ]します。
-//: - `std/test/assertion` は assertion/check の[生成/せいせい]だけを[担当/たんとう]します。
-//: - `std/test/report` は report [集約/しゅうやく]、stdout [表示/ひょうじ]、exit code [変換/へんかん]を[担当/たんとう]します。
-//:
-//: neplg2:test
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "std/test" as *
-//: fn main %fn void i32 \void:
-//:     test_assertion_exit_code assert_eq_i32 1 1
-//: ```
-//:
-//: [注意/ちゅうい]:
-//: - `assert_*` は stdout を[出/だ]しません。表示は `test_report_print_stdout` だけが[担当/たんとう]します。
-//: - `test_report_exit_code` は stdout を[出/だ]さず、失敗件数から 0/1 を[返/かえ]します。
-//: - 既存 doctest の段階移行用に `checks_*` という短い入口も同じ `TestReport` へ委譲します。旧 `Result unit str` accumulator へ戻すものではありません。
-//: - report は test helper 用なので、[集約/しゅうやく]時に安定文字列を[蓄積/ちくせき]します。大量 case では O(n^2) の文字列連結になります。

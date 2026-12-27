@@ -217,10 +217,10 @@ fn matched_failure_preserves_outcome_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_host_action_attempt_driver"
-        |> test::test_report_push test::assert_eq_i32 "match success completes loop" 1 match_success_completes_loop_code
-        |> test::test_report_push test::assert_eq_i32 "mismatch preserves driver" 2 mismatch_preserves_driver_code
-        |> test::test_report_push test::assert_eq_i32 "matched unsupported delegates sink driver" 3 matched_unsupported_delegates_sink_driver_code
-        |> test::test_report_push test::assert_eq_i32 "matched failure preserves outcome" 4 matched_failure_preserves_outcome_code
+        |> test::test_report_push test::assert_eq "match success completes loop" 1 match_success_completes_loop_code
+        |> test::test_report_push test::assert_eq "mismatch preserves driver" 2 mismatch_preserves_driver_code
+        |> test::test_report_push test::assert_eq "matched unsupported delegates sink driver" 3 matched_unsupported_delegates_sink_driver_code
+        |> test::test_report_push test::assert_eq "matched failure preserves outcome" 4 matched_failure_preserves_outcome_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

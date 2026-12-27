@@ -49,10 +49,10 @@ fn first_token %fn str TinyToken \source:
 fn main %impure fn void i32 \void:
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 1 token_code first_token "abc"
-        |> checks_push assert_eq_i32 2 token_code first_token "012"
-        |> checks_push assert_eq_i32 0 token_code first_token "xyz"
-        |> checks_push assert_eq_i32 0 token_code first_token ""
+        |> checks_push assert_eq 1 token_code first_token "abc"
+        |> checks_push assert_eq 2 token_code first_token "012"
+        |> checks_push assert_eq 0 token_code first_token "xyz"
+        |> checks_push assert_eq 0 token_code first_token ""
     let shown checks_print_report checks
     checks_exit_code shown
 ```

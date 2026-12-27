@@ -239,8 +239,8 @@ fn main %impure fn void i32 \void:
     let errno %i32 fs_error_to_errno fs_error_from_std_error FsOperation::BytesToString StdErrorKind::InvalidUtf8
     let report:
         test_report_new "fs_bytes_to_string_result_reports_invalid_utf8"
-        |> test_report_push assert_str_eq "fs invalid utf8 typed kind" "InvalidUtf8" kind_name
-        |> test_report_push assert_eq_i32 "fs invalid utf8 errno projection" 84 errno
+        |> test_report_push assert_eq "fs invalid utf8 typed kind" "InvalidUtf8" kind_name
+        |> test_report_push assert_eq "fs invalid utf8 errno projection" 84 errno
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

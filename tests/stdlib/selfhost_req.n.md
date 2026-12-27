@@ -61,7 +61,7 @@ fn main %impure fn void i32 \void:
     free buf
     let report:
         test_report_new "selfhost_req_byte_manipulation"
-        |> test_report_push assert_eq_i32 "first byte as i32" 222 actual
+        |> test_report_push assert_eq "first byte as i32" 222 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -95,7 +95,7 @@ fn main %impure fn void i32 \void:
             ""
     let report:
         test_report_new "selfhost_req_string_utils"
-        |> test_report_push assert_str_eq "function name" "main" actual
+        |> test_report_push assert_eq "function name" "main" actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 
@@ -130,7 +130,7 @@ fn main %impure fn void i32 \void:
     free map
     let report:
         test_report_new "selfhost_req_string_map"
-        |> test_report_push assert_eq_i32 "hash map string key value" 10 got
+        |> test_report_push assert_eq "hash map string key value" 10 got
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -156,7 +156,7 @@ fn main %impure fn void i32 \void:
         |> sb_build
     let report:
         test_report_new "selfhost_req_string_builder"
-        |> test_report_push assert_str_eq "builder text" "Error: 404 Not Found" actual
+        |> test_report_push assert_eq "builder text" "Error: 404 Not Found" actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -214,8 +214,8 @@ fn main %impure fn void i32 \void:
     free map
     let report:
         test_report_new "selfhost_req_trait_extensions"
-        |> test_report_push assert_str_eq "first key" "Start" first
-        |> test_report_push assert_str_eq "second key" "Other" second
+        |> test_report_push assert_eq "first key" "Start" first
+        |> test_report_push assert_eq "second key" "Other" second
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

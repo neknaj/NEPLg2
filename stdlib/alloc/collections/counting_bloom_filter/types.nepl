@@ -45,7 +45,7 @@
 //:     free bf
 //:     let report:
 //:         test_report_new "counting_bloom_filter_type_invariant_doc"
-//:         |> test_report_push assert_eq_i32 "counter length" 9 nslots
+//:         |> test_report_push assert_eq "counter length" 9 nslots
 //:         |> test_report_push assert "initial filter is empty" empty
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

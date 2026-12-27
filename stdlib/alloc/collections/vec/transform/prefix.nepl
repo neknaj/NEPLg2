@@ -118,13 +118,13 @@ fn keep_range <.T: Copy> %impure fn Vec .T impure fn i32 impure fn i32 Result Ve
 //: fn main %impure fn void i32 \void:
 //:     let src %Vec i32 unwrap_ok with_capacity 8
 //:     let empty unwrap_ok try_clone &src
-//:     assert_eq_i32 0 cap &empty
+//:     assert_eq 0 cap &empty
 //:     free empty
 //:     let data src |> push 21 |> unwrap_ok |> push 42 |> unwrap_ok
 //:     let copied unwrap_ok try_clone &data
-//:     assert_eq_i32 2 cap &copied
+//:     assert_eq 2 cap &copied
 //:     replace &copied 1 0
-//:     assert_eq_i32 0 unwrap get &copied 1
+//:     assert_eq 0 unwrap get &copied 1
 //:     free copied
 //:     let original unwrap get &data 1
 //:     free data

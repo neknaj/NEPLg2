@@ -48,7 +48,7 @@
 //:     counting_bloom_free_counters counters
 //:     let report:
 //:         test_report_new "counting_bloom_filter_counter_inc_doc"
-//:         |> test_report_push assert_eq_i32 "saturates at max" 255 value
+//:         |> test_report_push assert_eq "saturates at max" 255 value
 //:         |> test_report_push assert "missing counter is no-op" missing_ok
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -105,8 +105,8 @@ pub fn counting_bloom_counter_inc %impure fn &Vec u8 impure fn i32 unit \counter
 //:     counting_bloom_free_counters counters
 //:     let report:
 //:         test_report_new "counting_bloom_filter_counter_dec_doc"
-//:         |> test_report_push assert_eq_i32 "decrements positive counter" 1 positive
-//:         |> test_report_push assert_eq_i32 "stays at zero" 0 zero
+//:         |> test_report_push assert_eq "decrements positive counter" 1 positive
+//:         |> test_report_push assert_eq "stays at zero" 0 zero
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

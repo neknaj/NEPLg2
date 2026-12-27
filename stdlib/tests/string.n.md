@@ -21,8 +21,8 @@ fn main %impure fn void i32 \void:
     let s1234 from_i32 1234;
     let report:
         test_report_new "string_len_and_concat"
-        |> test_report_push assert_eq_i32 "concat length" 10 len s
-        |> test_report_push assert_eq_i32 "from_i32 length" 4 len s1234
+        |> test_report_push assert_eq "concat length" 10 len s
+        |> test_report_push assert_eq "from_i32 length" 4 len s1234
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -47,9 +47,9 @@ fn main %impure fn void i32 \void:
     let part str_slice trimmed 3 7;
     let report:
         test_report_new "string_trim_and_slice"
-        |> test_report_push assert_eq_i32 "trimmed length" 15 len trimmed
+        |> test_report_push assert_eq "trimmed length" 15 len trimmed
         |> test_report_push assert "trimmed prefix suffix" and starts_with trimmed "fn" ends_with trimmed ")"
-        |> test_report_push assert_str_eq "slice content" "main" part
+        |> test_report_push assert_eq "slice content" "main" part
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -87,7 +87,7 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "string_split_and_builder"
         |> test_report_push assert "second split part is b" second_is_b
-        |> test_report_push assert_str_eq "builder text" "Error: 404 Not Found" msg
+        |> test_report_push assert_eq "builder text" "Error: 404 Not Found" msg
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -115,8 +115,8 @@ fn main %impure fn void i32 \void:
     let byte2_none %bool is_none byte2
     let report:
         test_report_new "string_byte_at"
-        |> test_report_push assert_eq_i32 "byte 0" 65 byte0_value
-        |> test_report_push assert_eq_i32 "byte 1" 90 byte1_value
+        |> test_report_push assert_eq "byte 0" 65 byte0_value
+        |> test_report_push assert_eq "byte 1" 90 byte1_value
         |> test_report_push assert "byte 2 none" byte2_none
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -156,11 +156,11 @@ fn main %impure fn void i32 \void:
     let longer_none %bool is_none longer_result
     let report:
         test_report_new "string_find_byte_index"
-        |> test_report_push assert_eq_i32 "empty pattern" 0 empty_value
-        |> test_report_push assert_eq_i32 "prefix" 0 prefix_value
-        |> test_report_push assert_eq_i32 "middle" 2 middle_value
-        |> test_report_push assert_eq_i32 "suffix" 1 suffix_value
-        |> test_report_push assert_eq_i32 "delimiter" 11 delimiter_value
+        |> test_report_push assert_eq "empty pattern" 0 empty_value
+        |> test_report_push assert_eq "prefix" 0 prefix_value
+        |> test_report_push assert_eq "middle" 2 middle_value
+        |> test_report_push assert_eq "suffix" 1 suffix_value
+        |> test_report_push assert_eq "delimiter" 11 delimiter_value
         |> test_report_push assert "missing pattern" missing_none
         |> test_report_push assert "longer pattern" longer_none
     let shown test_report_print_stdout report
@@ -188,7 +188,7 @@ stdout: "test_report name=\"string_result_allocation_apis\" count=4 failed=0\nas
 fn assert_str_result_ok %fn str fn Result str str fn str TestAssertion \label\got\expected:
     match got:
         Result::Ok actual:
-            assert_str_eq label expected actual
+            assert_eq label expected actual
         Result::Err e:
             test_assertion_failed AssertionKind::StrEq label expected e concat label e
 
@@ -374,7 +374,7 @@ fn main %impure fn void i32 \void:
         |> test_report_push assert_slice_ok "second character" (str_slice_result "あい" 3 6) "い"
         |> test_report_push assert_slice_err "cut end rejected" (str_slice_result "あ" 0 1)
         |> test_report_push assert_slice_err "cut start rejected" (str_slice_result "あ" 1 3)
-        |> test_report_push assert_str_eq "unchecked invalid slice fallback" "" str_slice "あ" 0 1
+        |> test_report_push assert_eq "unchecked invalid slice fallback" "" str_slice "あ" 0 1
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

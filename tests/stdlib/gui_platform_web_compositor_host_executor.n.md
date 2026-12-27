@@ -77,7 +77,7 @@ fn default_host_import_is_unsupported_code %impure fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_platform_web_compositor_host_executor"
-        |> test::test_report_push test::assert_eq_i32 "default host import is unsupported" 1 default_host_import_is_unsupported_code
+        |> test::test_report_push test::assert_eq "default host import is unsupported" 1 default_host_import_is_unsupported_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

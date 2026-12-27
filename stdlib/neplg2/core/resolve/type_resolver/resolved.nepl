@@ -72,14 +72,14 @@
 //: fn check_function_arg_count %fn &SelfhostResolvedTypeTree fn SelfhostResolvedTypeNodeId fn i32 Result unit str \tree\node_id\expected:
 //:     match selfhost_resolved_type_tree_function_arg_count tree node_id:
 //:         Option::Some actual:
-//:             check_eq_i32 expected actual
+//:             check_eq expected actual
 //:         Option::None:
 //:             Result::Err "function arg count missing"
 //:
 //: fn check_function_result_index %fn &SelfhostResolvedTypeTree fn SelfhostResolvedTypeNodeId fn i32 Result unit str \tree\node_id\expected:
 //:     match selfhost_resolved_type_tree_function_result tree node_id:
 //:         Option::Some actual:
-//:             check_eq_i32 expected selfhost_resolved_type_node_id_index actual
+//:             check_eq expected selfhost_resolved_type_node_id_index actual
 //:         Option::None:
 //:             Result::Err "function result missing"
 //:

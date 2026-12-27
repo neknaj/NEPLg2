@@ -49,7 +49,7 @@ fn main %impure fn void i32 \void:
     let phase %GuiRgba8888CompositorTileRlePresentVirtualDrainPhase gui_rgba8888_compositor_tile_rle_present_virtual_drain_phase &drain
     let report:
         test::test_report_new "gui_std_compositor_tile_present_virtual_drain"
-        |> test::test_report_push test::assert_eq_i32 "std compositor tile present virtual drain import" 0 phase_code phase
+        |> test::test_report_push test::assert_eq "std compositor tile present virtual drain import" 0 phase_code phase
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

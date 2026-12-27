@@ -32,8 +32,8 @@ fn main %impure fn void i32 \void:
         test_report_new "sparse_set_insert_remove_and_membership"
         |> test_report_push assert "contains inserted value" ok0
         |> test_report_push assert "removed value absent" ok1
-        |> test_report_push assert_eq_i32 "sparse set len" 2 size
-        |> test_report_push assert_eq_i32 "universe len" 10 universe
+        |> test_report_push assert_eq "sparse set len" 2 size
+        |> test_report_push assert_eq "universe len" 10 universe
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

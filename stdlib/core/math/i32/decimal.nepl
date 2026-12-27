@@ -18,9 +18,9 @@
 //:| #import "core/test" as *
 //:| #import "core/math/i32/decimal" as decimal
 //: fn main %fn void unit \void:
-//:     assert_eq_i32 48 decimal::last_digit 0;
-//:     assert_eq_i32 56 decimal::last_digit -2147483648;
-//:     assert_eq_i32 55 decimal::last_digit 2147483647
+//:     assert_eq 48 decimal::last_digit 0;
+//:     assert_eq 56 decimal::last_digit -2147483648;
+//:     assert_eq 55 decimal::last_digit 2147483647
 //: ```
 pub fn last_digit %fn i32 i32 \value:
     let digit rem_s value 10
@@ -36,9 +36,9 @@ pub fn last_digit %fn i32 i32 \value:
 //:| #import "core/test" as *
 //:| #import "core/math/i32/decimal" as decimal
 //: fn main %fn void unit \void:
-//:     assert_eq_i32 -214748364 decimal::drop_last -2147483648;
-//:     assert_eq_i32 0 decimal::drop_last -9;
-//:     assert_eq_i32 12 decimal::drop_last 123
+//:     assert_eq -214748364 decimal::drop_last -2147483648;
+//:     assert_eq 0 decimal::drop_last -9;
+//:     assert_eq 12 decimal::drop_last 123
 //: ```
 pub fn drop_last %fn i32 i32 \value:
     div_s value 10
@@ -53,10 +53,10 @@ pub fn drop_last %fn i32 i32 \value:
 //:| #import "core/test" as *
 //:| #import "core/math/i32/decimal" as decimal
 //: fn main %fn void unit \void:
-//:     assert_eq_i32 1 decimal::len 0;
-//:     assert_eq_i32 1 decimal::len 9;
-//:     assert_eq_i32 2 decimal::len 10;
-//:     assert_eq_i32 3 decimal::len 123
+//:     assert_eq 1 decimal::len 0;
+//:     assert_eq 1 decimal::len 9;
+//:     assert_eq 2 decimal::len 10;
+//:     assert_eq 3 decimal::len 123
 //: ```
 //:
 //: neplg2:test
@@ -66,9 +66,9 @@ pub fn drop_last %fn i32 i32 \value:
 //:| #import "core/test" as *
 //:| #import "core/math/i32/decimal" as decimal
 //: fn main %fn void unit \void:
-//:     assert_eq_i32 3 decimal::len -42;
-//:     assert_eq_i32 11 decimal::len -2147483648;
-//:     assert_eq_i32 10 decimal::len 2147483647
+//:     assert_eq 3 decimal::len -42;
+//:     assert_eq 11 decimal::len -2147483648;
+//:     assert_eq 10 decimal::len 2147483647
 //: ```
 pub fn len %fn i32 i32 \value:
     let mut size if lt value 0 2 1
@@ -90,10 +90,10 @@ pub fn len %fn i32 i32 \value:
 //:| #import "core/test" as *
 //:| #import "core/math/i32/decimal" as decimal
 //: fn main %fn void unit \void:
-//:     assert_eq_i32 45 decimal::byte_at -42 0;
-//:     assert_eq_i32 52 decimal::byte_at -42 1;
-//:     assert_eq_i32 50 decimal::byte_at -123 2;
-//:     assert_eq_i32 51 decimal::byte_at 123 2
+//:     assert_eq 45 decimal::byte_at -42 0;
+//:     assert_eq 52 decimal::byte_at -42 1;
+//:     assert_eq 50 decimal::byte_at -123 2;
+//:     assert_eq 51 decimal::byte_at 123 2
 //: ```
 //:
 //: neplg2:test
@@ -103,10 +103,10 @@ pub fn len %fn i32 i32 \value:
 //:| #import "core/test" as *
 //:| #import "core/math/i32/decimal" as decimal
 //: fn main %fn void unit \void:
-//:     assert_eq_i32 50 decimal::byte_at -2147483648 1;
-//:     assert_eq_i32 56 decimal::byte_at -2147483648 10;
-//:     assert_eq_i32 50 decimal::byte_at 2147483647 0;
-//:     assert_eq_i32 55 decimal::byte_at 2147483647 9
+//:     assert_eq 50 decimal::byte_at -2147483648 1;
+//:     assert_eq 56 decimal::byte_at -2147483648 10;
+//:     assert_eq 50 decimal::byte_at 2147483647 0;
+//:     assert_eq 55 decimal::byte_at 2147483647 9
 //: ```
 //:
 //: neplg2:test
@@ -116,11 +116,11 @@ pub fn len %fn i32 i32 \value:
 //:| #import "core/test" as *
 //:| #import "core/math/i32/decimal" as decimal
 //: fn main %fn void unit \void:
-//:     assert_eq_i32 48 decimal::byte_at 0 0;
-//:     assert_eq_i32 0 decimal::byte_at 0 1;
-//:     assert_eq_i32 0 decimal::byte_at 19 -1;
-//:     assert_eq_i32 0 decimal::byte_at -42 3;
-//:     assert_eq_i32 0 decimal::byte_at 10 2147483647
+//:     assert_eq 48 decimal::byte_at 0 0;
+//:     assert_eq 0 decimal::byte_at 0 1;
+//:     assert_eq 0 decimal::byte_at 19 -1;
+//:     assert_eq 0 decimal::byte_at -42 3;
+//:     assert_eq 0 decimal::byte_at 10 2147483647
 //: ```
 pub fn byte_at %fn i32 fn i32 i32 \value\index:
     let size len value

@@ -66,7 +66,7 @@
 //:     let report:
 //:         test_report_new "adjacency_matrix_update_doc"
 //:         |> test_report_push assert "update writes edge" wrote
-//:         |> test_report_push assert_eq_i32 "error returns owner" 4 recovered_len
+//:         |> test_report_push assert_eq "error returns owner" 4 recovered_len
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -136,7 +136,7 @@ pub fn adjacency_matrix_update %impure fn AdjacencyMatrix impure fn i32 impure f
 //:     let report:
 //:         test_report_new "adjacency_matrix_insert_doc"
 //:         |> test_report_push assert "inserted edge present" present
-//:         |> test_report_push assert_str_eq "invalid insert kind" "IndexOutOfBounds" invalid_kind
+//:         |> test_report_push assert_eq "invalid insert kind" "IndexOutOfBounds" invalid_kind
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -186,7 +186,7 @@ pub fn insert %impure fn AdjacencyMatrix impure fn i32 impure fn i32 Result Adja
 //:     let report:
 //:         test_report_new "adjacency_matrix_remove_doc"
 //:         |> test_report_push assert "removed edge absent" absent
-//:         |> test_report_push assert_eq_i32 "invalid remove recovers owner" 4 recovered_len
+//:         |> test_report_push assert_eq "invalid remove recovers owner" 4 recovered_len
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

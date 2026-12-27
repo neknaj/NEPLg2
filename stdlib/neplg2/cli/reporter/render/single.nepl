@@ -29,8 +29,8 @@
 //:     let json render_json &diag2 |> unwrap_ok
 //:     let checks:
 //:         checks_new
-//:         |> checks_push assert_str_eq "human diagnostic" "error[parser.token.index_unavailable]: bad input\n  --> file 2:4..8\n  = label: near `let`\n  = note: try another expression\n" human
-//:         |> checks_push assert_str_eq "JSON diagnostic" "{\"severity\":\"error\",\"code\":\"parser.token.index_unavailable\",\"message\":\"bad input\",\"primary_label\":{\"file_id\":2,\"start\":4,\"end\":8,\"message\":\"near `let`\"},\"note\":\"try another expression\"}" json
+//:         |> checks_push assert_eq "human diagnostic" "error[parser.token.index_unavailable]: bad input\n  --> file 2:4..8\n  = label: near `let`\n  = note: try another expression\n" human
+//:         |> checks_push assert_eq "JSON diagnostic" "{\"severity\":\"error\",\"code\":\"parser.token.index_unavailable\",\"message\":\"bad input\",\"primary_label\":{\"file_id\":2,\"start\":4,\"end\":8,\"message\":\"near `let`\"},\"note\":\"try another expression\"}" json
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```

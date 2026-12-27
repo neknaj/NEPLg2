@@ -274,7 +274,7 @@ pub fn byte_builder_with_len %fn ByteBuilder fn i32 ByteBuilder \builder\new_len
 //:     let _ptr byte_builder_data_ptr_ref &builder
 //:     let report:
 //:         test_report_new "byte_builder_data_ptr_ref_doc"
-//:         |> test_report_push assert_eq_i32 "builder ptr projected" 1 1
+//:         |> test_report_push assert_eq "builder ptr projected" 1 1
 //:     byte_builder_free builder
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -327,7 +327,7 @@ pub fn byte_builder_data_ptr_ref %fn &ByteBuilder MemPtr u8 \builder:
 //:             value
 //:     let report:
 //:         test_report_new "byte_builder_ptr_ref_doc"
-//:         |> test_report_push assert_eq_i32 "capacity ptr some" 1 got_some
+//:         |> test_report_push assert_eq "capacity ptr some" 1 got_some
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

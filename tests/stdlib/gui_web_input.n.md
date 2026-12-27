@@ -28,7 +28,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "empty event queue returns Ok None"
-        |> test_report_push assert_eq_i32 "return value" 0 actual
+        |> test_report_push assert_eq "return value" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -123,7 +123,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "web event wrapper exposes pointer keyboard text input and window variants"
-        |> test_report_push assert_eq_i32 "return value" 0 actual
+        |> test_report_push assert_eq "return value" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -173,8 +173,8 @@ fn main %impure fn void i32 \void:
     let command %GuiSurfacePresentCommand gui_web_video_memory_present_command &web_surface frame dirty_region_full
     let width_ok %bool eq 16 gui_pixel_buffer_width &descriptor
     let slot_count %i32 gui_web_video_memory_surface_slot_count &web_surface
-    let slot_count_check assert_eq_i32 "slot count" 2 slot_count
-    let frame_id_check assert_eq_i32 "frame id" 8 command_frame_id command
+    let slot_count_check assert_eq "slot count" 2 slot_count
+    let frame_id_check assert_eq "frame id" 8 command_frame_id command
     let single_slot_check assert "single slot rejected" single_slot_rejected surface_id_value
     let width_check assert "descriptor width" width_ok
     let checks0 test_report_new "web video memory surface produces standard present command"

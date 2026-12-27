@@ -30,7 +30,7 @@ fn add_score <.T: Score> %fn .T fn i32 i32 \x\bonus:
 fn main %impure fn void i32 \void:
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 15 add_score 10 5
+        |> checks_push assert_eq 15 add_score 10 5
     let shown checks_print_report checks
     checks_exit_code shown
 ```

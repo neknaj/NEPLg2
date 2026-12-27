@@ -28,7 +28,7 @@
 //:     free bf2
 //:     let report:
 //:         test_report_new "counting_bloom_filter_api_facade_doc"
-//:         |> test_report_push assert_eq_i32 "api len" 64 size
+//:         |> test_report_push assert_eq "api len" 64 size
 //:         |> test_report_push assert "api contains inserted item" inserted
 //:         |> test_report_push assert "api remove clears singleton item" removed
 //:     let shown test_report_print_stdout report
@@ -73,7 +73,7 @@
 //:     let kind %str diag_std_error_kind_str diag
 //:     let report:
 //:         test_report_new "counting_bloom_filter_invalid_len_diag_doc"
-//:         |> test_report_push assert_str_eq "invalid len kind" "CapacityExceeded" kind
+//:         |> test_report_push assert_eq "invalid len kind" "CapacityExceeded" kind
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -115,8 +115,8 @@ pub fn counting_bloom_invalid_len_diag %impure fn void Diag \void:
 //:             diag_std_error_kind_str diag
 //:     let report:
 //:         test_report_new "counting_bloom_filter_new_doc"
-//:         |> test_report_push assert_eq_i32 "new len" 64 observed_len
-//:         |> test_report_push assert_str_eq "invalid len kind" "CapacityExceeded" invalid_kind
+//:         |> test_report_push assert_eq "new len" 64 observed_len
+//:         |> test_report_push assert_eq "invalid len kind" "CapacityExceeded" invalid_kind
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -157,7 +157,7 @@ pub fn new <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn .H impure fn i32 Re
 //:     free bf
 //:     let report:
 //:         test_report_new "counting_bloom_filter_len_doc"
-//:         |> test_report_push assert_eq_i32 "borrowed len keeps owner" 32 observed_len
+//:         |> test_report_push assert_eq "borrowed len keeps owner" 32 observed_len
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -195,7 +195,7 @@ pub fn len <.T,.H> %fn &CountingBloomFilter .T .H i32 \bf:
 //:     let report:
 //:         test_report_new "counting_bloom_filter_insert_doc"
 //:         |> test_report_push assert "inserted item is visible" visible
-//:         |> test_report_push assert_eq_i32 "insert keeps len" 64 size
+//:         |> test_report_push assert_eq "insert keeps len" 64 size
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -357,7 +357,7 @@ pub fn contains <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn &CountingBloomFilter 
 //:     let report:
 //:         test_report_new "counting_bloom_filter_clear_doc"
 //:         |> test_report_push assert "clear removes inserted item" removed
-//:         |> test_report_push assert_eq_i32 "clear keeps len" 64 size
+//:         |> test_report_push assert_eq "clear keeps len" 64 size
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

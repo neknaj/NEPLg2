@@ -38,7 +38,7 @@ exit_code: 0
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_platform_bare_scheduler_host_executor"
-        |> test::test_report_push test::assert_eq_i32 "bare scheduler host executor import" 0 0
+        |> test::test_report_push test::assert_eq "bare scheduler host executor import" 0 0
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

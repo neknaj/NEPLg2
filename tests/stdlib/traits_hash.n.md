@@ -24,8 +24,8 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
-    set checks checks_push checks check_eq_i32 hash32_by_trait 123456 hash32_by_trait 123456;
-    set checks checks_push checks check_eq_i32 hash32_by_trait "abc" hash32_by_trait "abc";
+    set checks checks_push checks check_eq hash32_by_trait 123456 hash32_by_trait 123456;
+    set checks checks_push checks check_eq hash32_by_trait "abc" hash32_by_trait "abc";
     set checks checks_push checks check ne hash32_by_trait 123456 hash32_by_trait 123457;
     let shown checks_print_report checks;
     checks_exit_code shown
@@ -252,7 +252,7 @@ fn main %impure fn void i32 \void:
     let hm %HashMap i32 i32 DefaultHash32 must_hm insert hm 10 99;
     match get &hm 10:
         Option::Some v:
-            set checks checks_push checks check_eq_i32 99 v
+            set checks checks_push checks check_eq 99 v
         Option::None:
             set checks checks_push checks Result::Err "hashmap get did not return inserted value";
     free hm;
@@ -261,7 +261,7 @@ fn main %impure fn void i32 \void:
     let hms %HashMap str i32 DefaultHash32 must_hms insert hms "key" 7;
     match get &hms "key":
         Option::Some v:
-            set checks checks_push checks check_eq_i32 7 v
+            set checks checks_push checks check_eq 7 v
         Option::None:
             set checks checks_push checks Result::Err "string hashmap get did not return inserted value";
     free hms;
@@ -270,7 +270,7 @@ fn main %impure fn void i32 \void:
     let hmk %HashMap ModKey i32 ModHasher must_hmk insert hmk (ModKey 10) 3;
     match get &hmk (ModKey 10):
         Option::Some v:
-            set checks checks_push checks check_eq_i32 3 v
+            set checks checks_push checks check_eq 3 v
         Option::None:
             set checks checks_push checks Result::Err "custom key hashmap get did not return inserted value";
     free hmk;

@@ -257,17 +257,21 @@ explicit.
 
 ## `std/test`
 
-`std/test` is the basic assertion module used in NEPL-side tests.
+`std/test` constructs test results without printing. The type of the arguments
+selects the overload. Use `assert_eq "count" 2 actual` for integers and
+`assert_eq "name" "日本語" actual` for strings. The two-argument form
+`assert_eq 2 actual` supplies the default integer label. The string form takes a
+label so that a prefix expression has an unambiguous argument count.
 
-Typical helpers include:
+`assert`, `assert_eq`, `assert_ne`, `assert_ok` and `assert_err` each return a
+`TestAssertion`. Add the result to a `TestReport` with `test_report_push`.
+Call `test_report_print_stdout` to print the report, then pass the returned
+value to `test_report_exit_code`. Pin both `stdout:` and `exit_code:` in the test.
 
-- `assert`
-- `assert_eq_i32`
-- `assert_str_eq`
-- `test_checked`
-- `test_fail`
-
-Use the smallest assertion that makes failures obvious.
+`check_eq` accepts two integers or two strings and returns `Result unit str`.
+`test_report_push` accepts this result too. Use `core/test` for host-free
+tests that trap on failure. Its `assert_eq` accepts two values of the same
+type implementing `Eq`.
 
 ## Playground editor CLI tests
 

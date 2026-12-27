@@ -74,8 +74,8 @@ pub fn sb_build_result %fn StringBuilder Result str str \sb:
 //:             "unexpected"
 //:     let report:
 //:         test_report_new "sb_build_doc"
-//:         |> test_report_push assert_str_eq "build text" "done" text
-//:         |> test_report_push assert_str_eq "invalid utf8 fallback" "" invalid
+//:         |> test_report_push assert_eq "build text" "done" text
+//:         |> test_report_push assert_eq "invalid utf8 fallback" "" invalid
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

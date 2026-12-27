@@ -16,5 +16,5 @@ stdout: "test_report name=\"gui_font_registered_begin_frame_host_action_yield_re
 fn main %impure fn void i32 \void:
     let evidence %i32 gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_yield_resume_test_contract unit
     let report %TestReport test_report_new "gui_font_registered_begin_frame_host_action_yield_resume"
-    test_report_exit_code test_report_print_stdout test_report_push report assert_eq_i32 "yield resume authority" 63 evidence
+    test_report_exit_code test_report_print_stdout test_report_push report assert_eq "yield resume authority" 63 evidence
 ```

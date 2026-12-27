@@ -47,14 +47,14 @@ fn run_case %fn void i32 \void:
                         Option::Some first:
                             match dirty_regions_rect_at regions2 1:
                                 Option::Some second:
-                                    assert_eq_i32 first_x gui_rect_x &first
-                                    assert_eq_i32 4 gui_rect_y &first
-                                    assert_eq_i32 5 gui_rect_width &first
-                                    assert_eq_i32 6 gui_rect_height &first
-                                    assert_eq_i32 7 gui_rect_x &second
-                                    assert_eq_i32 second_y gui_rect_y &second
-                                    assert_eq_i32 9 gui_rect_width &second
-                                    assert_eq_i32 10 gui_rect_height &second
+                                    assert_eq first_x gui_rect_x &first
+                                    assert_eq 4 gui_rect_y &first
+                                    assert_eq 5 gui_rect_width &first
+                                    assert_eq 6 gui_rect_height &first
+                                    assert_eq 7 gui_rect_x &second
+                                    assert_eq second_y gui_rect_y &second
+                                    assert_eq 9 gui_rect_width &second
+                                    assert_eq 10 gui_rect_height &second
                                     0
                                 Option::None:
                                     3
@@ -69,7 +69,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_dirty_region_set_dirty_region_set_keeps_two_rects"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -123,7 +123,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_dirty_region_set_dirty_region_set_overflow_becomes_full"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -177,7 +177,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_dirty_region_set_dirty_region_set_rejects_negative_size"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -273,7 +273,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test::test_report_new "gui_dirty_region_set_push_region_checked"
-        |> test::test_report_push test::assert_eq_i32 "return value" 0 actual
+        |> test::test_report_push test::assert_eq "return value" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

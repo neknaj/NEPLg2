@@ -35,18 +35,18 @@ fn main %impure fn void i32 \void:
     let diag0 %SelfhostDiagnostic selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::ImportAliasExpected "expected identifier"
     let diag1 %SelfhostDiagnostic selfhost_diag_with_primary_label diag0 label
     let diag2 %SelfhostDiagnostic selfhost_diag_with_note diag1 "while parsing import"
-    set checks checks_push checks check_str_eq "error" selfhost_diag_severity_name field::get diag2 "severity"
-    set checks checks_push checks check_str_eq "parser.import.alias_expected" selfhost_diag_code_name field::get diag2 "code"
+    set checks checks_push checks check_eq "error" selfhost_diag_severity_name field::get diag2 "severity"
+    set checks checks_push checks check_eq "parser.import.alias_expected" selfhost_diag_code_name field::get diag2 "code"
     match field::get diag2 "primary_label":
         Option::Some got:
             let got_span %SelfhostSourceSpan field::get got "span"
-            set checks checks_push checks check_eq_i32 10 field::get got_span "start"
-            set checks checks_push checks check_str_eq "identifier" field::get got "message"
+            set checks checks_push checks check_eq 10 field::get got_span "start"
+            set checks checks_push checks check_eq "identifier" field::get got "message"
         Option::None:
             set checks checks_push checks Result::Err "expected primary label"
     match field::get diag2 "note":
         Option::Some note:
-            set checks checks_push checks check_str_eq "while parsing import" note
+            set checks checks_push checks check_eq "while parsing import" note
         Option::None:
             set checks checks_push checks Result::Err "expected note"
 
@@ -55,11 +55,11 @@ fn main %impure fn void i32 \void:
             let warn %SelfhostDiagnostic selfhost_diag_warning SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::RawBlockExpectedIndent "recovered"
             match push_diagnostic ds0 warn:
                 Result::Ok ds1:
-                    set checks checks_push checks check_eq_i32 2 diagnostic_count &ds1
+                    set checks checks_push checks check_eq 2 diagnostic_count &ds1
                     set checks checks_push checks check has_errors &ds1
                     match diagnostic_at &ds1 1:
                         Option::Some got:
-                            set checks checks_push checks check_str_eq "warning" selfhost_diag_severity_name field::get got "severity"
+                            set checks checks_push checks check_eq "warning" selfhost_diag_severity_name field::get got "severity"
                         Option::None:
                             set checks checks_push checks Result::Err "expected second diagnostic"
                     free ds1
@@ -102,16 +102,16 @@ fn main %impure fn void i32 \void:
     let mut checks checks_new
 
     let ok0 %SelfhostOutcome i32 str outcome Result::Ok 42
-    set checks checks_push checks check_eq_i32 0 diagnostic_count &ok0
+    set checks checks_push checks check_eq 0 diagnostic_count &ok0
     set checks checks_push checks check not has_errors &ok0
     let warn selfhost_diag_warning SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::RawBlockExpectedIndent "recovered"
     match ok0 |> push_diagnostic warn:
         Result::Ok ok1:
-            set checks checks_push checks check_eq_i32 1 diagnostic_count &ok1
+            set checks checks_push checks check_eq 1 diagnostic_count &ok1
             set checks checks_push checks check not has_errors &ok1
             match into_result ok1:
                 Result::Ok value:
-                    set checks checks_push checks check_eq_i32 42 value
+                    set checks checks_push checks check_eq 42 value
                 Result::Err _:
                     set checks checks_push checks Result::Err "expected ok result"
         Result::Err failure:
@@ -121,13 +121,13 @@ fn main %impure fn void i32 \void:
     let diag selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "type mismatch"
     match push_diagnostic err0 diag:
         Result::Ok err1:
-            set checks checks_push checks check_eq_i32 1 diagnostic_count &err1
+            set checks checks_push checks check_eq 1 diagnostic_count &err1
             set checks checks_push checks check has_errors &err1
             match into_result err1:
                 Result::Ok _:
                     set checks checks_push checks Result::Err "expected err result"
                 Result::Err msg:
-                    set checks checks_push checks check_str_eq "bad" msg
+                    set checks checks_push checks check_eq "bad" msg
         Result::Err failure:
             let _ into_result failure
             set checks checks_push checks Result::Err "push error diagnostic failed"

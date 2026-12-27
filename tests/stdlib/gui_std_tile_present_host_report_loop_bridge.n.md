@@ -168,10 +168,10 @@ fn wrong_report_action_stops_before_completion_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_tile_present_host_report_loop_bridge"
-        |> test::test_report_push test::assert_eq_i32 "success report completes loop" 1 success_report_completes_loop_code
-        |> test::test_report_push test::assert_eq_i32 "failed report becomes loop error" 2 failed_report_becomes_loop_error_code
-        |> test::test_report_push test::assert_eq_i32 "unsupported support stops before completion" 3 unsupported_support_stops_before_completion_code
-        |> test::test_report_push test::assert_eq_i32 "wrong report action stops before completion" 4 wrong_report_action_stops_before_completion_code
+        |> test::test_report_push test::assert_eq "success report completes loop" 1 success_report_completes_loop_code
+        |> test::test_report_push test::assert_eq "failed report becomes loop error" 2 failed_report_becomes_loop_error_code
+        |> test::test_report_push test::assert_eq "unsupported support stops before completion" 3 unsupported_support_stops_before_completion_code
+        |> test::test_report_push test::assert_eq "wrong report action stops before completion" 4 wrong_report_action_stops_before_completion_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

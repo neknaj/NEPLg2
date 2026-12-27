@@ -57,7 +57,7 @@
 //:                                 Option::Some binding:
 //:                                     let checks3 checks_push checks2 check selfhost_name_binding_def_id_eq binding second_id
 //:                                     let checks4 checks_push checks3 check eq binding.kind SelfhostDefKind::Param
-//:                                     let checks5 checks_push checks4 check_eq_i32 2 selfhost_name_scope_len &scope2
+//:                                     let checks5 checks_push checks4 check_eq 2 selfhost_name_scope_len &scope2
 //:                                     let shown checks_print_report checks5
 //:                                     selfhost_name_scope_free scope2
 //:                                     checks_exit_code shown
@@ -118,7 +118,7 @@
 //:                                             let checks2 checks_push checks1 check selfhost_name_binding_def_id_eq value_binding local_id
 //:                                             match selfhost_name_scope_find_kind &scope2 "Item" SelfhostDefKind::Builtin:
 //:                                                 Option::None:
-//:                                                     let checks3 checks_push checks2 check_eq_i32 2 selfhost_name_scope_len &scope2
+//:                                                     let checks3 checks_push checks2 check_eq 2 selfhost_name_scope_len &scope2
 //:                                                     let shown checks_print_report checks3
 //:                                                     selfhost_name_scope_free scope2
 //:                                                     checks_exit_code shown

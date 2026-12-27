@@ -48,7 +48,7 @@ fn main %impure fn void i32 \void:
     free dq0
     let report:
         test_report_new "deque_pipe_usage"
-        |> test_report_push assert_eq_i32 "deque len" 3 size
+        |> test_report_push assert_eq "deque len" 3 size
         |> test_report_push assert "front item" ok1
         |> test_report_push assert "back item" ok2
     let shown test_report_print_stdout report
@@ -97,7 +97,7 @@ fn main %impure fn void i32 \void:
     free dq4;
     let report:
         test_report_new "deque_grow_clear_and_free"
-        |> test_report_push assert_eq_i32 "len after grow" 3 size
+        |> test_report_push assert_eq "len after grow" 3 size
         |> test_report_push assert "front after grow" ok_front
         |> test_report_push assert "back after grow" ok_back
         |> test_report_push assert "clear empties deque" ok_clear

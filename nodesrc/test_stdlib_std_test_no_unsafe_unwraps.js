@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
+const { fnSignaturePattern, stripNeplComments, structFieldPattern } = require('./source_policy/nepl_source_view');
 
 const repoRoot = path.resolve(__dirname, '..');
 const modulePaths = {
@@ -18,7 +18,7 @@ function readModule(relPath) {
 }
 
 function stripComments(src) {
-    return legacyTypeSyntaxView(src);
+    return stripNeplComments(src);
 }
 
 const rootSrc = readModule(modulePaths.root);
@@ -51,12 +51,12 @@ for (const pattern of forbidden) {
 
 const obsoleteVecAccumulator = [
     /#import\s+"alloc\/collections\/vec"\s+as\s+v/,
-    /\bVec<Result<unit,str>>/,
+    /\bVec\s+Result\s+unit\s+str\b/,
     /\bchecks_empty_vec\b/,
     /\bchecks_has_err_loop\b/,
     /\bchecks_summary_loop\b/,
     /\bchecks_print_human_loop\b/,
-    /\bload<Result<unit,str>>/,
+    /\bload\s+%Result\s+unit\s+str\b/,
 ];
 
 for (const pattern of obsoleteVecAccumulator) {
@@ -72,22 +72,37 @@ assert.doesNotMatch(rootCode, /\b(enum|struct|fn)\b/, 'std/test root must remain
 
 assert.match(typesCode, /enum\s+AssertionStatus:[\s\S]*Passed[\s\S]*Failed/, 'std/test/types must model assertion status as an enum');
 assert.match(typesCode, /enum\s+AssertionKind:[\s\S]*Bool[\s\S]*EqI32[\s\S]*NeBool[\s\S]*StrEq[\s\S]*OkI32[\s\S]*ErrI32[\s\S]*Manual/, 'std/test/types must model assertion kind as an enum');
-assert.match(typesCode, /struct\s+TestAssertion:[\s\S]*kind\s+<AssertionKind>[\s\S]*status\s+<AssertionStatus>[\s\S]*label\s+<str>[\s\S]*expected\s+<str>[\s\S]*actual\s+<str>[\s\S]*message\s+<str>/, 'std/test/types must keep structured assertion fields');
-assert.match(typesCode, /struct\s+TestReport:[\s\S]*name\s+<str>[\s\S]*count\s+<i32>[\s\S]*failed_count\s+<i32>[\s\S]*lines\s+<str>/, 'std/test/types must keep a structured TestReport accumulator');
-assert.doesNotMatch(typesCode, /impl\s+Copy\s+for\s+TestAssertion:/, 'TestAssertion must not shallow-copy report strings');
-assert.doesNotMatch(typesCode, /impl\s+Copy\s+for\s+TestReport:/, 'TestReport must not shallow-copy report strings');
-assert.match(typesCode, /fn\s+test_assertion_release\s+<\(TestAssertion\)->unit>[\s\S]*test_consume_str\s+get\s+a\s+"label"[\s\S]*test_consume_str\s+get\s+a\s+"message"/, 'TestAssertion must have an explicit owner terminal');
-assert.match(typesCode, /fn\s+test_report_release\s+<\(TestReport\)->unit>[\s\S]*test_consume_str\s+get\s+report\s+"name"[\s\S]*test_consume_str\s+get\s+report\s+"legacy_human"/, 'TestReport must have an explicit owner terminal');
+function assertStructure(name, fields) {
+    const pattern = [`struct\\s+`+name+':', ...Object.entries(fields).map(([field, type]) => structFieldPattern(field, type))];
+    assert.match(typesCode, new RegExp(pattern.join('[\\s\\S]*')), `${name} must retain its structured fields`);
+    assert.doesNotMatch(typesCode, new RegExp(`impl\\s+Copy\\s+for\\s+${name}:`), `${name} must not shallow-copy report strings`);
+}
+assertStructure('TestAssertion', { kind: 'AssertionKind', status: 'AssertionStatus', label: 'str', expected: 'str', actual: 'str', message: 'str' });
+assertStructure('TestReport', { name: 'str', count: 'i32', failed_count: 'i32', lines: 'str', legacy_summary: 'str', legacy_human: 'str' });
+assert.doesNotMatch(code, /\btest_(?:consume_(?:str|i32)|(?:assertion|report)_release)\b/, 'terminal uses must consume the value directly');
 
-assert.match(assertionCode, /#import\s+"std\/test\/types"\s+as\s+\*/, 'std/test/assertion must depend on typed assertion data');
-assert.match(assertionCode, /fn\s+noshadow\s+assert_eq_i32\s+<\(str,i32,i32\)->TestAssertion>/, 'assert_eq_i32 must return a structured TestAssertion with a label');
+assert.match(assertionCode, /#import\s+"std\/test\/types"\s+as\s+\*/, 'assertions use typed data');
+for (const type of ['i32', 'str']) {
+    assert.match(assertionCode, new RegExp(fnSignaturePattern('assert_eq', ['str', type, type], 'TestAssertion', { public: true, noshadow: true })));
+    assert.match(assertionCode, new RegExp(fnSignaturePattern('check_eq', [type, type], 'Result unit str', { public: true })));
+}
 
+function reportBody(name, params, result, impure = false) {
+    const signature = fnSignaturePattern(name, params, result, { public: true, effect: impure ? 'impure' : 'pure' });
+    const match = reportCode.match(new RegExp(signature + '[^\\n]*\\n((?:[ \\t]+[^\\n]*\\n?)+)'));
+    assert.ok(match, `missing implementation of ${name} with parameters ${params.join(', ')}`);
+    return match[1];
+}
 assert.match(reportCode, /#import\s+"std\/test\/types"\s+as\s+\*/, 'std/test/report must use typed report data');
-assert.match(reportCode, /#import\s+"std\/test\/assertion"\s+as\s+\*/, 'std/test/report must convert migration Results through assertion helpers');
-assert.match(reportCode, /fn\s+test_report_push\s+<\(TestReport,TestAssertion\)\*>TestReport>[\s\S]*match\s+\*get_ref\s+&assertion\s+"status":[\s\S]*AssertionStatus::Failed:[\s\S]*add\s+failed0\s+1[\s\S]*test_assertion_release\s+assertion/, 'test_report_push must observe assertions by reference and consume them once');
-assert.match(reportCode, /fn\s+test_report_render\s+<\(&TestReport\)->str>[\s\S]*json::quote\s+\*get_ref\s+report\s+"name"[\s\S]*sb_append\s+\*get_ref\s+report\s+"lines"/, 'test_report_render must render the canonical stdout report by reference without printing');
-assert.match(reportCode, /fn\s+test_report_print_stdout\s+<\(TestReport\)\*>TestReport>[\s\S]*print\s+test_report_render\s+&report/, 'only the explicit report printer should emit stdout');
-assert.match(reportCode, /fn\s+test_report_exit_code\s+<\(TestReport\)->i32>[\s\S]*test_report_has_failure\s+&report[\s\S]*test_report_release\s+report[\s\S]*code/, 'test_report_exit_code must convert failed_count to 0/1 and consume the report');
-assert.match(reportCode, /fn\s+checks_push\s+<\(TestReport,Result<unit,str>\)\*>TestReport>/, 'Result-based migration input must be converted through TestReport rather than raw Vec storage');
+const push = reportBody('test_report_push', ['TestReport', 'TestAssertion'], 'TestReport', true);
+assert.match(push, /match\s+assertion\.status:[\s\S]*AssertionStatus::Failed:\s*math::add\s+report\.failed_count\s+1/);
+assert.match(push, /test_report_assertion_line\s+report\.count\s+&assertion[\s\S]*let\s+_\s+assertion/);
+const render = reportBody('test_report_render', ['&TestReport'], 'str');
+assert.match(render, /json::quote\s+\*get_ref\s+report\s+"name"[\s\S]*sb_append\s+\*get_ref\s+report\s+"lines"/);
+assert.doesNotMatch(render, /\bprint(?:ln)?\b/);
+assert.match(reportBody('test_report_print_stdout', ['TestReport'], 'TestReport', true), /print\s+test_report_render\s+&report/);
+assert.match(reportBody('test_report_exit_code', ['TestReport'], 'i32'), /test_report_has_failure\s+&report[\s\S]*let\s+_\s+report[\s\S]*code/);
+assert.match(reportBody('checks_push', ['TestReport', 'Result unit str'], 'TestReport', true), /test_report_push\s+report\s+r/);
+assert.match(reportBody('test_report_push', ['TestReport', 'Result unit str'], 'TestReport', true), /test_assertion_from_result\s+"result"\s+r/);
 
 console.log('stdlib std/test unsafe unwrap regression passed');

@@ -338,7 +338,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case 0
     let report:
         test::test_report_new "gui_render2d_compositor_tile_rle_writer_plan_contract"
-        |> test::test_report_push test::assert_eq_i32 "writer plan" 0 actual
+        |> test::test_report_push test::assert_eq "writer plan" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

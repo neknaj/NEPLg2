@@ -126,9 +126,9 @@ fn resume_keeps_zero_pixel_count_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_dispatch_loop"
-        |> test::test_report_push test::assert_eq_i32 "success outcome advances loop" 1 success_outcome_advances_loop_code
-        |> test::test_report_push test::assert_eq_i32 "failed outcome preserves previous state" 2 failed_outcome_preserves_previous_state_code
-        |> test::test_report_push test::assert_eq_i32 "resume keeps zero pixel count" 0 resume_keeps_zero_pixel_count_code
+        |> test::test_report_push test::assert_eq "success outcome advances loop" 1 success_outcome_advances_loop_code
+        |> test::test_report_push test::assert_eq "failed outcome preserves previous state" 2 failed_outcome_preserves_previous_state_code
+        |> test::test_report_push test::assert_eq "resume keeps zero pixel count" 0 resume_keeps_zero_pixel_count_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

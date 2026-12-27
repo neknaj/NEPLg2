@@ -12,10 +12,10 @@ test("十進表記の桁数と各位置の ASCII コードは外部関数を使�
 #import "core/test" as *
 
 fn main %fn void unit \void:
-    assert_eq_i32 11 decimal::len -2147483648
-    assert_eq_i32 45 decimal::byte_at -2147483648 0
-    assert_eq_i32 50 decimal::byte_at -2147483648 1
-    assert_eq_i32 56 decimal::byte_at -2147483648 10
+    assert_eq 11 decimal::len -2147483648
+    assert_eq 45 decimal::byte_at -2147483648 0
+    assert_eq 50 decimal::byte_at -2147483648 1
+    assert_eq 56 decimal::byte_at -2147483648 10
 `);
     assert.deepEqual(WebAssembly.Module.imports(module), []);
     const { exports } = new WebAssembly.Instance(module);

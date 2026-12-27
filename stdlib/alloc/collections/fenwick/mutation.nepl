@@ -55,8 +55,8 @@
 //:     let report:
 //:         test_report_new "fenwick_add_storage_doc"
 //:         |> test_report_push assert "update succeeds" ok
-//:         |> test_report_push assert_eq_i32 "cell 2 updated" 3 v2
-//:         |> test_report_push assert_eq_i32 "cell 4 updated" 3 v4
+//:         |> test_report_push assert_eq "cell 2 updated" 3 v2
+//:         |> test_report_push assert_eq "cell 4 updated" 3 v4
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

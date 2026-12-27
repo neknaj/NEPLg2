@@ -20,8 +20,7 @@ stdout: "test_report name=\"fs_main\" count=1 failed=0\nassertion index=0 status
 fn main %impure fn void i32 \void:
     let report:
         match fs_read_to_string "__definitely_missing_file__.txt":
-            Result::Ok s:
-                let _drop %unit test_consume_str s;
+            Result::Ok _:
                 test_report_new "fs_main"
                 |> test_report_push test_assertion_failed AssertionKind::Bool "missing file returns error" "true" "false" "fs_read_to_string unexpectedly succeeded"
             Result::Err e:

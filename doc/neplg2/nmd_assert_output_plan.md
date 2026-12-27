@@ -94,46 +94,41 @@ exit code だけでは、失敗した assertion の label、kind、expected、ac
 
 ### 2. assertion suite は stdout report を必須にする
 
-`std/test` を使う assertion-style doctest は、原則として次の形にする。
+`std/test` を使う文書例では、検査の成否、項目名、期待値、実測値を標準出力で照合する。`assert_eq` は、ラベルに続く 2 引数の型で整数と文字列の比較を区別する。
 
+neplg2:test[stdio, normalize_newlines]
+exit_code: 0
+stdout: "test_report name=\"case-name\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"addition\" expected=\"3\" actual=\"3\" message=\"\"\nassertion index=1 status=ok kind=str_eq label=\"label\" expected=\"ok\" actual=\"ok\" message=\"\"\n"
+```neplg2
+#entry main
+#target std
+#import "core/math" as *
+#import "std/test" as *
+
+fn main %impure fn void i32 \void:
+    let report:
+        test_report_new "case-name"
+        |> test_report_push assert_eq "addition" 3 add 1 2
+        |> test_report_push assert_eq "label" "ok" "ok"
+    let shown test_report_print_stdout report
+    test_report_exit_code shown
+```
+
+検査に失敗した場合、標準出力には失敗した項目の詳細を記録し、終了コードを 1 とする。
+
+neplg2:test[stdio, normalize_newlines]
+exit_code: 1
+stdout: "test_report name=\"case-name\" count=1 failed=1\nassertion index=0 status=fail kind=eq_i32 label=\"addition\" expected=\"3\" actual=\"4\" message=\"assert_eq failed: expected=3 actual=4\"\n"
 ```neplg2
 #entry main
 #target std
 #import "std/test" as *
 
-fn main <()*>i32> ():
-    let report:
-        test_report_new "case-name"
-        |> test_report_push assert_eq_i32 "addition" 3 add 1 2
-        |> test_report_push assert_str_eq "label" "ok" "ok"
-    let shown test_report_print_stdout report
-    test_report_exit_code shown
-```
-
-`.n.md` metadata は次のようにする。
-
-```text
-neplg2:test
-exit_code: 0
-stdout: mlstr:
-  test case-name
-  ok 0 addition
-  ok 1 label
-  summary passed=2 failed=0
-```
-
-失敗 case では stdout に failure detail を出し、exit code は 1 にする。
-
-```text
-neplg2:test
-exit_code: 1
-stdout: mlstr:
-  test case-name
-  not ok 0 addition
-    kind: eq_i32
-    expected: 3
-    actual: 4
-  summary passed=0 failed=1
+fn main %impure fn void i32 \void:
+    test_report_new "case-name"
+    |> test_report_push assert_eq "addition" 3 4
+    |> test_report_print_stdout
+    |> test_report_exit_code
 ```
 
 ### 3. stdout format は deterministic にする
@@ -200,16 +195,9 @@ canonical `.n.md` は color なし stdout を使う。
 
 この層は stdout を出さない。
 
-### 5. trap 型 assertion と report 型 assertion を分ける
+### 5. 検査失敗時の動作をモジュールで区別する
 
-`core/test` は stdout を持たないため、std の report 型 assertion と同じ名前にしない。
-
-候補:
-
-- core: `core_assert` / `core_assert_eq_i32` / `trap_assert_eq_i32`
-- std: `assert_eq_i32` は `TestAssertion` を返す report 型
-
-名前は最終実装時に stdlib 全体の import ergonomics を見て決めるが、trap と report の意味が同じ名前で混ざる設計は避ける。
+`core/test` の `assert` と `assert_eq` は失敗時にトラップを発生させる。`std/test` の同名関数は成功時も失敗時も `TestAssertion` を返す。両者を併用する場合は import に別名を付けて呼び出す。
 
 ### 6. enum と match で静的検査を効かせる
 
@@ -276,19 +264,18 @@ assertion kind、status、render mode、exit decision は enum で表現する�
 
 この時点では旧 API を一時的に wrapper として残してもよいが、設計上の正は新 data model とする。
 
-### S2: pure assertion API を作る
+### S2. 検査結果を値で返す
 
-`assert_*` は stdout を出さず、`TestAssertion` を返す。
+次の関数は標準出力に書き込まず、`TestAssertion` に検査結果を格納する。
 
-候補:
+- `assert %fn str fn bool TestAssertion`
+- `assert_eq %fn str fn i32 fn i32 TestAssertion`
+- `assert_eq %fn str fn str fn str TestAssertion`
+- `assert_ne %fn str fn bool fn bool TestAssertion`
+- `assert_ok %fn str fn Result i32 i32 TestAssertion`
+- `assert_err %fn str fn Result i32 i32 TestAssertion`
 
-- `assert_true <(str,bool)->TestAssertion>`
-- `assert_eq_i32 <(str,i32,i32)->TestAssertion>`
-- `assert_str_eq <(str,str,str)->TestAssertion>`
-- `assert_ok_i32 <(str,Result<i32,i32>)->TestAssertion>`
-- `assert_err_i32 <(str,Result<i32,i32>)->TestAssertion>`
-
-label を必須にし、failure report に必ず出す。
+先頭の引数は報告用のラベルである。文字列の比較では、引数の個数を確定するためにラベルが必要である。ほかの検査には、関数名をラベルに用いるオーバーロードがある。
 
 ### S3: report API を作る
 

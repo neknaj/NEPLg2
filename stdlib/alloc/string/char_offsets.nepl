@@ -75,7 +75,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "alloc_string_char_offsets_step_byte_doc"
-//:         |> test_report_push assert_eq_i32 "continuation byte rejected" 0 str_utf8_step_width_at "Aあ" 2
+//:         |> test_report_push assert_eq "continuation byte rejected" 0 str_utf8_step_width_at "Aあ" 2
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -115,9 +115,9 @@ fn str_utf8_step_byte_or_invalid %fn str fn i32 i32 \s\idx:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "alloc_string_char_offsets_step_width_doc"
-//:         |> test_report_push assert_eq_i32 "ASCII width" 1 str_utf8_step_width_at "Aあ" 0
-//:         |> test_report_push assert_eq_i32 "three byte width" 3 str_utf8_step_width_at "Aあ" 1
-//:         |> test_report_push assert_eq_i32 "continuation width" 0 str_utf8_step_width_at "Aあ" 2
+//:         |> test_report_push assert_eq "ASCII width" 1 str_utf8_step_width_at "Aあ" 0
+//:         |> test_report_push assert_eq "three byte width" 3 str_utf8_step_width_at "Aあ" 1
+//:         |> test_report_push assert_eq "continuation width" 0 str_utf8_step_width_at "Aあ" 2
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -230,8 +230,8 @@ pub fn str_utf8_step_width_at %fn str fn i32 i32 \s\byte_index:
 //:     let end %i32 *field::get_ref &offsets "end"
 //:     let report:
 //:         test_report_new "alloc_string_char_offsets_struct_doc"
-//:         |> test_report_push assert_eq_i32 "struct start" 1 start
-//:         |> test_report_push assert_eq_i32 "struct end" 4 end
+//:         |> test_report_push assert_eq "struct start" 1 start
+//:         |> test_report_push assert_eq "struct end" 4 end
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -267,8 +267,8 @@ pub struct StrCharSliceOffsets:
 //:     let end %i32 *field::get_ref &offsets "end"
 //:     let report:
 //:         test_report_new "alloc_string_char_offsets_new_doc"
-//:         |> test_report_push assert_eq_i32 "new start" 2 start
-//:         |> test_report_push assert_eq_i32 "new end" 7 end
+//:         |> test_report_push assert_eq "new start" 2 start
+//:         |> test_report_push assert_eq "new end" 7 end
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -329,8 +329,8 @@ pub fn str_char_slice_offsets_new %fn i32 fn i32 StrCharSliceOffsets \start_byte
 //:     let invalid %bool is_err str_char_slice_offsets_result "AあB" 2 1
 //:     let report:
 //:         test_report_new "alloc_string_char_offsets_result_doc"
-//:         |> test_report_push assert_eq_i32 "result start" 1 start
-//:         |> test_report_push assert_eq_i32 "result end" 4 end
+//:         |> test_report_push assert_eq "result start" 1 start
+//:         |> test_report_push assert_eq "result end" 4 end
 //:         |> test_report_push assert "empty slice ok" empty_ok
 //:         |> test_report_push assert "end char count ok" end_count_ok
 //:         |> test_report_push assert "invalid range rejected" invalid

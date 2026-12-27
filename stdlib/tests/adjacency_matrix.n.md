@@ -31,7 +31,7 @@ fn main %impure fn void i32 \void:
         test_report_new "adjacency_matrix_insert_remove_contains"
         |> test_report_push assert "removed edge absent" ok0
         |> test_report_push assert "kept edge present" ok1
-        |> test_report_push assert_eq_i32 "matrix len" 5 size
+        |> test_report_push assert_eq "matrix len" 5 size
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

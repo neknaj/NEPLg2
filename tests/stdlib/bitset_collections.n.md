@@ -46,7 +46,7 @@ fn main %impure fn void i32 \void:
         test_report_new "bitset_pipe_usage"
         |> test_report_push assert "contains bit 3" ok0
         |> test_report_push assert "removed bit 8 absent" ok1
-        |> test_report_push assert_eq_i32 "bitset len" 24 size
+        |> test_report_push assert_eq "bitset len" 24 size
         |> test_report_push assert "fill sets bit 8" ok3
     let shown test_report_print_stdout report
     test_report_exit_code shown

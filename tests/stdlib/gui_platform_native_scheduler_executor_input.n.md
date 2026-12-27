@@ -36,7 +36,7 @@ exit_code: 0
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_platform_native_scheduler_executor_input"
-        |> test::test_report_push test::assert_eq_i32 "native scheduler executor input import" 0 0
+        |> test::test_report_push test::assert_eq "native scheduler executor input import" 0 0
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

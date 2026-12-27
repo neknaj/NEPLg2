@@ -44,7 +44,7 @@ fn string_from_to_roundtrip() {
 
 fn roundtrip %fn i32 unit \value:
     let restored value |> from_i32 |> to_i32 |> unwrap_ok
-    assert_eq_i32 value restored
+    assert_eq value restored
 
 fn main %fn void i32 \void:
     roundtrip 0

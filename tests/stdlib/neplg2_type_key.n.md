@@ -75,8 +75,8 @@ fn main %impure fn void i32 \void:
                                                                                     let key_arena3 %SelfhostCanonicalTypeKeyArena selfhost_canonical_type_key_arena_alloc_into_arena key_alloc3
                                                                                     let checks1 checks_push checks0 check selfhost_canonical_type_key_equal &key_arena3 key_a key_b
                                                                                     let checks2 checks_push checks1 check not selfhost_canonical_type_key_equal &key_arena3 key_a key_bool
-                                                                                    let checks3 checks_push checks2 check_eq_i32 6 selfhost_canonical_type_key_arena_node_len &key_arena3
-                                                                                    let checks4 checks_push checks3 check_eq_i32 3 selfhost_canonical_type_key_arena_arg_len &key_arena3
+                                                                                    let checks3 checks_push checks2 check_eq 6 selfhost_canonical_type_key_arena_node_len &key_arena3
+                                                                                    let checks4 checks_push checks3 check_eq 3 selfhost_canonical_type_key_arena_arg_len &key_arena3
                                                                                     selfhost_canonical_type_key_arena_free key_arena3
                                                                                     selfhost_type_arena_free type_arena
                                                                                     let shown checks_print_report checks4
@@ -207,8 +207,8 @@ fn main %impure fn void i32 \void:
                                                                             let key_arena3 %SelfhostCanonicalTypeKeyArena selfhost_canonical_type_key_arena_alloc_into_arena key_alloc3
                                                                             let checks1 checks_push checks0 check selfhost_canonical_type_key_equal &key_arena3 outer_key1 outer_key2
                                                                             let checks2 checks_push checks1 check not selfhost_canonical_type_key_equal &key_arena3 outer_key1 inner_key
-                                                                            let checks3 checks_push checks2 check_eq_i32 11 selfhost_canonical_type_key_arena_node_len &key_arena3
-                                                                            let checks4 checks_push checks3 check_eq_i32 3 selfhost_canonical_type_key_arena_arg_len &key_arena3
+                                                                            let checks3 checks_push checks2 check_eq 11 selfhost_canonical_type_key_arena_node_len &key_arena3
+                                                                            let checks4 checks_push checks3 check_eq 3 selfhost_canonical_type_key_arena_arg_len &key_arena3
                                                                             selfhost_canonical_type_key_arena_free key_arena3
                                                                             selfhost_type_arena_free type_arena
                                                                             let shown checks_print_report checks4
@@ -307,8 +307,8 @@ fn main %impure fn void i32 \void:
                                                                     let key_arena3 %SelfhostCanonicalTypeKeyArena selfhost_canonical_type_key_arena_alloc_into_arena key_alloc3
                                                                     let checks1 checks_push checks0 check selfhost_canonical_type_key_equal &key_arena3 key_t_first key_t_second
                                                                     let checks2 checks_push checks1 check not selfhost_canonical_type_key_equal &key_arena3 key_t_first key_e
-                                                                    let checks3 checks_push checks2 check_eq_i32 3 selfhost_canonical_type_key_arena_node_len &key_arena3
-                                                                    let checks4 checks_push checks3 check_eq_i32 0 selfhost_canonical_type_key_arena_arg_len &key_arena3
+                                                                    let checks3 checks_push checks2 check_eq 3 selfhost_canonical_type_key_arena_node_len &key_arena3
+                                                                    let checks4 checks_push checks3 check_eq 0 selfhost_canonical_type_key_arena_arg_len &key_arena3
                                                                     selfhost_canonical_type_key_arena_free key_arena3
                                                                     selfhost_type_arena_free type_arena
                                                                     let shown checks_print_report checks4

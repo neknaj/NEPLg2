@@ -63,7 +63,7 @@ fn main %impure fn void i32 \void:
     let jnum1 %JsonValue json_number 123
     match json_as_number jnum1:
         Option::Some v:
-            set checks checks_push checks check_eq_i32 123 v
+            set checks checks_push checks check_eq 123 v
         Option::None:
             set checks checks_push checks Result::Err "json_as_number returned None"
     let jnum2 %JsonValue json_number 123
@@ -74,7 +74,7 @@ fn main %impure fn void i32 \void:
     let js1 %JsonValue json_string s
     match json_as_string js1:
         Option::Some p:
-            set checks checks_push checks check_str_eq "hello" p
+            set checks checks_push checks check_eq "hello" p
         Option::None:
             set checks checks_push checks Result::Err "json_as_string returned None"
     let js2 %JsonValue json_string s

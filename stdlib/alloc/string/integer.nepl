@@ -26,14 +26,14 @@ pub #import "./integer/parse" as *
 //: fn assert_i32_ok %fn str fn Result i32 i32 fn i32 TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             assert_eq_i32 label expected actual
+//:             assert_eq label expected actual
 //:         Result::Err _:
 //:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected "Err" "integer parse failed unexpectedly"
 //:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "string_integer_facade_doc"
-//:         |> test_report_push assert_str_eq "format i32" "-42" from_i32 -42
+//:         |> test_report_push assert_eq "format i32" "-42" from_i32 -42
 //:         |> test_report_push assert_i32_ok "parse i32" (to_i32 "42") 42
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

@@ -39,7 +39,7 @@ fn main %impure fn void i32 \void:
             let range %SelfhostSyntaxRange selfhost_syntax_range_new_unchecked 0 3 source_span_new_unchecked 0 0 7
             match selfhost_expr_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    let checks1 checks_push checks0 check_eq_i32 3 selfhost_expr_prefix_list_len &list
+                    let checks1 checks_push checks0 check_eq 3 selfhost_expr_prefix_list_len &list
                     let checks2 checks_push checks1 check_item &list 0 SelfhostExprPrefixItemKind::NamedValue
                     let checks3 checks_push checks2 check_item &list 1 SelfhostExprPrefixItemKind::IntLiteral
                     let checks4 checks_push checks3 check_item &list 2 SelfhostExprPrefixItemKind::IntLiteral
@@ -98,7 +98,7 @@ fn main %impure fn void i32 \void:
             let range %SelfhostSyntaxRange selfhost_syntax_range_new_unchecked 0 8 source_span_new_unchecked 0 0 34
             match selfhost_expr_prefix_list_from_syntax_range &tokens range:
                 Result::Ok list:
-                    let checks1 checks_push checks0 check_eq_i32 8 selfhost_expr_prefix_list_len &list
+                    let checks1 checks_push checks0 check_eq 8 selfhost_expr_prefix_list_len &list
                     let checks2 checks_push checks1 check_item &list 0 SelfhostExprPrefixItemKind::TypeAnnotationMarker
                     let checks3 checks_push checks2 check_item &list 1 SelfhostExprPrefixItemKind::FunctionTypeMarker
                     let checks4 checks_push checks3 check_item &list 5 SelfhostExprPrefixItemKind::AtMarker
@@ -246,7 +246,7 @@ fn check_prefix_from_body %impure fn &Vec SelfhostToken impure fn SelfhostModule
     match selfhost_expr_prefix_list_from_syntax_range tokens body.first_expression:
         Result::Ok list:
             let checks0 checks_new
-            let checks1 checks_push checks0 check_eq_i32 3 selfhost_expr_prefix_list_len &list
+            let checks1 checks_push checks0 check_eq 3 selfhost_expr_prefix_list_len &list
             let checks2 checks_push checks1 check_item &list 0 SelfhostExprPrefixItemKind::NamedValue
             let checks3 checks_push checks2 check_item &list 1 SelfhostExprPrefixItemKind::IntLiteral
             let checks4 checks_push checks3 check_item &list 2 SelfhostExprPrefixItemKind::IntLiteral

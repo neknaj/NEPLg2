@@ -1385,12 +1385,12 @@ fn parse_valid_values %impure fn void TestReport \void:
                     let metrics %GuiSfntMetrics gui_sfnt_metadata_metrics &metadata
                     let container_kind %GuiSfntContainerKind gui_sfnt_metadata_container_kind &metadata
                     let report0 %TestReport test_report_new "gui_sfnt_parser_reads_numeric_metrics_and_typed_errors"
-                    let report1 %TestReport test_report_push report0 assert_eq_i32 "units per em" 2048 gui_sfnt_metrics_units_per_em &metrics
-                    let report2 %TestReport test_report_push report1 assert_eq_i32 "ascent" 1900 gui_sfnt_metrics_ascent &metrics
-                    let report3 %TestReport test_report_push report2 assert_eq_i32 "descent" -500 gui_sfnt_metrics_descent &metrics
-                    let report4 %TestReport test_report_push report3 assert_eq_i32 "line gap" 200 gui_sfnt_metrics_line_gap &metrics
-                    let report5 %TestReport test_report_push report4 assert_eq_i32 "glyph count" 321 gui_sfnt_metrics_num_glyphs &metrics
-                    let report6 %TestReport test_report_push report5 assert_eq_i32 "face count" 1 gui_sfnt_metadata_face_count &metadata
+                    let report1 %TestReport test_report_push report0 assert_eq "units per em" 2048 gui_sfnt_metrics_units_per_em &metrics
+                    let report2 %TestReport test_report_push report1 assert_eq "ascent" 1900 gui_sfnt_metrics_ascent &metrics
+                    let report3 %TestReport test_report_push report2 assert_eq "descent" -500 gui_sfnt_metrics_descent &metrics
+                    let report4 %TestReport test_report_push report3 assert_eq "line gap" 200 gui_sfnt_metrics_line_gap &metrics
+                    let report5 %TestReport test_report_push report4 assert_eq "glyph count" 321 gui_sfnt_metrics_num_glyphs &metrics
+                    let report6 %TestReport test_report_push report5 assert_eq "face count" 1 gui_sfnt_metadata_face_count &metadata
                     test_report_push report6 assert "ttf container" sfnt_container_is_ttf container_kind
             io_bytebuf_free bytes
             report
@@ -1507,7 +1507,7 @@ fn append_cmap_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report0 assert false
                 Result::Ok glyph:
-                    test_report_push report0 assert_eq_i32 "cmap glyph A" 36 gui_glyph_id_raw &glyph
+                    test_report_push report0 assert_eq "cmap glyph A" 36 gui_glyph_id_raw &glyph
             let missing_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'B' GuiSfntParseErrorKind::MissingGlyphMapping
             let outside_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 65536 GuiSfntParseErrorKind::UnsupportedCmapEncoding
             io_bytebuf_free bytes
@@ -1556,7 +1556,7 @@ fn append_cmap_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report6 assert false
                 Result::Ok glyph:
-                    test_report_push report6 assert_eq_i32 "cmap glyph array A" 36 gui_glyph_id_raw &glyph
+                    test_report_push report6 assert_eq "cmap glyph array A" 36 gui_glyph_id_raw &glyph
             io_bytebuf_free bytes
             next_report
     let report8 %TestReport match build_zero_glyph_array_cmap_sfnt:
@@ -1607,14 +1607,14 @@ fn append_hmtx_cases %impure fn TestReport TestReport \report0:
                 Result::Err _error:
                     test_report_push report0 assert false
                 Result::Ok metric1:
-                    let r1 %TestReport test_report_push report0 assert_eq_i32 "hmtx glyph1 advance" 600 gui_sfnt_horizontal_metric_advance_width &metric1
-                    test_report_push r1 assert_eq_i32 "hmtx glyph1 lsb" 20 gui_sfnt_horizontal_metric_left_side_bearing &metric1
+                    let r1 %TestReport test_report_push report0 assert_eq "hmtx glyph1 advance" 600 gui_sfnt_horizontal_metric_advance_width &metric1
+                    test_report_push r1 assert_eq "hmtx glyph1 lsb" 20 gui_sfnt_horizontal_metric_left_side_bearing &metric1
             let metric3_report %TestReport match gui_sfnt_lookup_horizontal_metric &bytes none glyph3:
                 Result::Err _error:
                     test_report_push next_report assert false
                 Result::Ok metric3:
-                    let r2 %TestReport test_report_push next_report assert_eq_i32 "hmtx glyph3 advance" 600 gui_sfnt_horizontal_metric_advance_width &metric3
-                    test_report_push r2 assert_eq_i32 "hmtx glyph3 lsb" -40 gui_sfnt_horizontal_metric_left_side_bearing &metric3
+                    let r2 %TestReport test_report_push next_report assert_eq "hmtx glyph3 advance" 600 gui_sfnt_horizontal_metric_advance_width &metric3
+                    test_report_push r2 assert_eq "hmtx glyph3 lsb" -40 gui_sfnt_horizontal_metric_left_side_bearing &metric3
             io_bytebuf_free bytes
             metric3_report
     let report2 %TestReport match build_valid_sfnt:

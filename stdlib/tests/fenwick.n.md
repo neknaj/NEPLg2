@@ -29,9 +29,9 @@ fn main %impure fn void i32 \void:
     fw::free fw
     let report:
         test_report_new "fenwick_add_and_sum"
-        |> test_report_push assert_eq_i32 "fenwick len" 5 size
-        |> test_report_push assert_eq_i32 "prefix sum 0..4" 10 prefix4
-        |> test_report_push assert_eq_i32 "range sum 1..4" 9 range_1_4
+        |> test_report_push assert_eq "fenwick len" 5 size
+        |> test_report_push assert_eq "prefix sum 0..4" 10 prefix4
+        |> test_report_push assert_eq "range sum 1..4" 9 range_1_4
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -64,7 +64,7 @@ fn main %impure fn void i32 \void:
             fw::free recovered
             let report:
                 test_report_new "fenwick_bounds_error"
-                |> test_report_push assert_eq_i32 "add error returns owner len" 3 size
+                |> test_report_push assert_eq "add error returns owner len" 3 size
             let shown test_report_print_stdout report
             test_report_exit_code shown
 ```

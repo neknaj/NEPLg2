@@ -17,7 +17,7 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let checks0 checks_new
-    let checks1 checks_push checks0 check_eq_i32 0 selfhost_check_expr_stage0
+    let checks1 checks_push checks0 check_eq 0 selfhost_check_expr_stage0
     let shown checks_print_report checks1
     checks_exit_code shown
 ```
@@ -80,7 +80,7 @@ fn string_payload_value_is %fn Result SelfhostCheckedArgument SelfhostLiteralArg
         Result::Ok argument:
             match argument.kind:
                 SelfhostCheckedArgumentKind::StrLiteral value:
-                    check_str_eq expected value
+                    check_eq expected value
                 _:
                     Result::Err "checked argument was not StrLiteral"
         Result::Err _error:
@@ -194,7 +194,7 @@ fn value_is %fn Result SelfhostCheckedArgument SelfhostLiteralArgumentError fn i
         Result::Ok argument:
             match argument.kind:
                 SelfhostCheckedArgumentKind::I32Literal value:
-                    check_eq_i32 expected value
+                    check_eq expected value
                 _:
                     Result::Err "checked argument was not I32Literal"
         Result::Err _error:
@@ -352,7 +352,7 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let checks0 checks_new
-    let checks1 checks_push checks0 check_eq_i32 0 selfhost_check_expr_stage1_direct_body_line
+    let checks1 checks_push checks0 check_eq 0 selfhost_check_expr_stage1_direct_body_line
     let shown checks_print_report checks1
     checks_exit_code shown
 ```
@@ -412,7 +412,7 @@ fn char_payload_code_is %fn Result SelfhostCheckedArgument SelfhostLiteralArgume
         Result::Ok argument:
             match argument.kind:
                 SelfhostCheckedArgumentKind::CharLiteral value:
-                    check_eq_i32 expected char_to_i32 value
+                    check_eq expected char_to_i32 value
                 _:
                     Result::Err "checked argument was not CharLiteral"
         Result::Err _error:
@@ -521,11 +521,11 @@ fn main %impure fn void i32 \void:
     let span source_span_new_unchecked 7 10 13
     let checks:
         checks_new
-        |> checks_push check_eq_i32 1 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 51) span true
-        |> checks_push check_eq_i32 2 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 53) span %i32 'A'
-        |> checks_push check_eq_i32 3 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 55) span 1.5
-        |> checks_push check_eq_i32 4 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 54) span %char 'A'
-        |> checks_push check_eq_i32 5 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 52) span "A"
+        |> checks_push check_eq 1 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 51) span true
+        |> checks_push check_eq 2 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 53) span %i32 'A'
+        |> checks_push check_eq 3 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 55) span 1.5
+        |> checks_push check_eq 4 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 54) span %char 'A'
+        |> checks_push check_eq 5 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 52) span "A"
     let shown checks_print_report checks
     checks_exit_code shown
 ```

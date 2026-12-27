@@ -1,36 +1,127 @@
+//: # std/test/report
+//: `TestAssertion` と `Result unit str` を `TestReport` に[集計/しゅうけい]し、[項目/こうもく]ごとの[成否/せいひ]、[期待値/きたいち]、[実測値/じっそくち]を[記録/きろく]する。
+//: `test_report_render` は[報告/ほうこく]を[文字列/もじれつ]で[返/かえ]す。`test_report_print_stdout` は同じ内容を[標準/ひょうじゅん][出力/しゅつりょく]に書き込む。
+//: [表示/ひょうじ]後も[失敗/しっぱい]件数を[参照/さんしょう]できる。[終了/しゅうりょう]コードを決定するときに[報告/ほうこく]全体を[消費/しょうひ]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: "test_report name=\"境界\" count=2 failed=1\nassertion index=0 status=fail kind=eq_i32 label=\"長さ\" expected=\"3\" actual=\"4\" message=\"assert_eq failed: expected=3 actual=4\"\nassertion index=1 status=ok kind=bool label=\"空でない\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let report:
+//:         test_report_new "境界"
+//:         |> test_report_push assert_eq "長さ" 3 4
+//:         |> test_report_push assert "空でない" true
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+
 #indent 4
 
 #import "core/math" as math
 #import "core/result" as *
-#import "alloc/string" as *
+#import "core/field" as *
+#import "alloc/string/builder" as *
+#import "alloc/string/builder_ext" as *
+#import "alloc/string/concat" as *
 #import "alloc/encoding/json/escape" as json
 #import "std/test/types" as *
 #import "std/test/assertion" as *
 #if[target=std]
 #import "std/stdio" as *
-#import "core/field" as *
 
-//: # test/report
-//: `std/test` の report 集約、stdout 表示、exit code 変換
+//: ## test_report_new
+//: [指定/してい]した[名前/なまえ]で空の[報告/ほうこく]を[初期化/しょきか]する。全[項目/こうもく]数と[失敗/しっぱい]件数はいずれも 0 である。
+//: [名前/なまえ]の[長さ/ながさ]に[依存/いぞん]せず、O(1) で[初期化/しょきか]する。
 //:
-//: [目的/もくてき]:
-//: - `TestAssertion` を `TestReport` に集約し、stdout report と exit code の責務を分けます。
-//: - 旧 `checks_*` API は `TestReport` へ委譲し、`Result unit str` の raw accumulator へ戻さないようにします。
-
-//: test_report_new: [空/から] report を[作/つく]る
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %fn void i32 \void:
+//:     let report test_report_new "単体"
+//:     let count report.count
+//:     let _ report
+//:     count
+//: ```
 pub fn test_report_new %fn str TestReport \name:
     TestReport name 0 0 "" "[" ""
 
+//: ## test_report_default
+//: `"checks"` を[名前/なまえ]とする[報告/ほうこく]を O(1) で構築する。簡略[表記/ひょうき]の `checks_new` と `checks_empty` でもこの[名前/なまえ]を用いる。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let report test_report_default
+//:     let named eq report.name "checks"
+//:     let _ report
+//:     if named 1 0
+//: ```
 pub fn test_report_default %fn void TestReport \void:
     test_report_new "checks"
 
+//: ## test_assertion_from_result
+//: `Ok unit` と `Err message` を `Manual` の[検査/けんさ]に[変換/へんかん]する。[失敗/しっぱい]時の[説明/せつめい]文は元の[文字列/もじれつ]をそのまま用いる。
+//: 所要時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let item test_assertion_from_result "取得" (Result::Err "期限切れ")
+//:     let same eq item.message "期限切れ"
+//:     let _ item
+//:     if same 1 0
+//: ```
 pub fn test_assertion_from_result %fn str fn Result unit str TestAssertion \label\r:
     match r:
-        Result::Ok v:
+        Result::Ok _:
             test_assertion_ok label
         Result::Err e:
             test_assertion_fail label e
 
+//: ## test_report_legacy_status
+//: [検査/けんさ]を[借用/しゃくよう]し、[成功/せいこう]なら `"ok"`、[失敗/しっぱい]なら `"err "` と[説明/せつめい]文を[結合/けつごう]して[返/かえ]す。
+//: [失敗/しっぱい]時の時間と[追加/ついか][領域/りょういき]は[説明/せつめい]文の[長さ/ながさ]に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let item test_assertion_fail "入力" "末尾"
+//:     let status test_report_legacy_status &item
+//:     let _ item
+//:     if eq status "err 末尾" 1 0
+//: ```
 pub fn test_report_legacy_status %fn &TestAssertion str \a:
     match *get_ref a "status":
         AssertionStatus::Passed:
@@ -38,6 +129,25 @@ pub fn test_report_legacy_status %fn &TestAssertion str \a:
         AssertionStatus::Failed:
             concat "err " *get_ref a "message"
 
+//: ## test_report_assertion_line
+//: [指定/してい]した[番号/ばんごう]と[検査/けんさ][結果/けっか]を 1 行に[整形/せいけい]し、[末尾/まつび]に[改行/かいぎょう]を加える。[番号/ばんごう]は 0 から始める。
+//: [項目/こうもく]名、[期待値/きたいち]、[実測値/じっそくち]、[説明/せつめい]文は JSON [文字列/もじれつ]として引用する。時間と[追加/ついか][領域/りょういき]は[出力/しゅつりょく]の[長さ/ながさ]に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let item test_assertion_ok "行\n末"
+//:     let line test_report_assertion_line 2 &item
+//:     let _ item
+//:     if eq line "assertion index=2 status=ok kind=manual label=\"行\\n末\" expected=\"ok\" actual=\"ok\" message=\"\"\n" 1 0
+//: ```
 pub fn test_report_assertion_line %fn i32 fn &TestAssertion str \idx\a:
     string_builder_empty
     |> sb_append "assertion index="
@@ -57,38 +167,93 @@ pub fn test_report_assertion_line %fn i32 fn &TestAssertion str \idx\a:
     |> sb_append "\n"
     |> sb_build
 
-//: test_report_push: report に assertion を[追加/ついか]する
+//: ## test_report_push
+//: [報告/ほうこく]と[検査/けんさ]を 1 件ずつ受け取り、[検査/けんさ][番号/ばんごう]を付けて[末尾/まつび]に[追加/ついか]する。[失敗/しっぱい]した場合だけ `failed_count` を 1 増やす。
+//: 既存の[本文/ほんぶん]と新しい行を[結合/けつごう]するため、1 回の時間と[追加/ついか][領域/りょういき]は[更新/こうしん]後の[報告/ほうこく]の[長さ/ながさ]に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 2
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let report:
+//:         test_report_new "判定"
+//:         |> test_report_push assert false
+//:         |> test_report_push assert true
+//:         |> test_report_push assert_eq "幅" 1 2
+//:     let failures report.failed_count
+//:     let _ report
+//:     failures
+//: ```
 pub fn test_report_push %impure fn TestReport impure fn TestAssertion TestReport \report\assertion:
-    let name0 %str get report "name"
-    let count0 %i32 get report "count"
-    let failed0 %i32 get report "failed_count"
-    let lines0 %str get report "lines"
-    let legacy_summary_base %str get report "legacy_summary"
-    let legacy_human0 %str get report "legacy_human"
-    let failed1 %i32 match *get_ref &assertion "status":
-        AssertionStatus::Passed:
-            failed0
-        AssertionStatus::Failed:
-            math::add failed0 1
-    let line %str test_report_assertion_line count0 &assertion
-    let lines1 %str concat lines0 line
-    let legacy_status %str test_report_legacy_status &assertion
-    let sep %str if math::eq count0 0 "" ","
-    let legacy_summary0 %str concat legacy_summary_base sep
-    let legacy_summary1 %str concat legacy_summary0 legacy_status
-    let idx_text %str from_i32 count0
-    let human0 %str concat "[" idx_text
-    let human1 %str concat human0 "] "
-    let human2 %str concat human1 legacy_status
-    let human3 %str concat human2 "\n"
-    let legacy_human1 %str concat legacy_human0 human3
-    test_assertion_release assertion
-    TestReport name0 math::add count0 1 failed1 lines1 legacy_summary1 legacy_human1
+    let failures match assertion.status:
+        AssertionStatus::Passed: report.failed_count
+        AssertionStatus::Failed: math::add report.failed_count 1
+    let line test_report_assertion_line report.count &assertion
+    let status test_report_legacy_status &assertion
+    let _ assertion
+    let summary:
+        string_builder_empty
+        |> sb_append report.legacy_summary
+        |> sb_append (if math::eq report.count 0 "" ",")
+        |> sb_append status
+        |> sb_build
+    let human:
+        string_builder_empty
+        |> sb_append report.legacy_human
+        |> sb_append "["
+        |> sb_append_i32 report.count
+        |> sb_append "] "
+        |> sb_append status
+        |> sb_append "\n"
+        |> sb_build
+    TestReport report.name (math::add report.count 1) failures (concat report.lines line) summary human
 
+//: ## test_report_push
+//: `Result unit str` を[項目/こうもく]名 `"result"` の[検査/けんさ]として[追加/ついか]する。[失敗/しっぱい]の[説明/せつめい]文を保持する。
+//: [集計/しゅうけい]の[計算量/けいさんりょう]は `TestAssertion` を受け取る場合と同じである。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let report:
+//:         test_report_default
+//:         |> test_report_push check_eq "前" "前"
+//:         |> test_report_push check false
+//:     test_report_exit_code report
+//: ```
 pub fn test_report_push %impure fn TestReport impure fn Result unit str TestReport \report\r:
     test_report_push report test_assertion_from_result "result" r
 
-//: test_report_render: report を canonical stdout [文字列/もじれつ]へ[整形/せいけい]する
+//: ## test_report_render
+//: [報告/ほうこく]を[借用/しゃくよう]し、[名前/なまえ]、全[項目/こうもく]数、[失敗/しっぱい]件数に各[項目/こうもく]の詳細を続けた[文字列/もじれつ]を[返/かえ]す。[標準/ひょうじゅん][出力/しゅつりょく]には書き込まない。
+//: [名前/なまえ]は JSON [文字列/もじれつ]として引用する。時間と[追加/ついか][領域/りょういき]は[出力/しゅつりょく]の[長さ/ながさ]に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let report test_report_new "a\"b"
+//:     let text test_report_render &report
+//:     let _ report
+//:     if eq text "test_report name=\"a\\\"b\" count=0 failed=0\n" 1 0
+//: ```
 pub fn test_report_render %fn &TestReport str \report:
     string_builder_empty
     |> sb_append "test_report name="
@@ -101,55 +266,243 @@ pub fn test_report_render %fn &TestReport str \report:
     |> sb_append *get_ref report "lines"
     |> sb_build
 
-//: test_report_print_stdout: report を stdout に[表示/ひょうじ]する
-//:
-//: [注意/ちゅうい]:
-//: - stdout を[出/だ]す canonical API はこの関数だけです。
 #if[target=std]
+//: ## test_report_print_stdout
+//: `std` で[報告/ほうこく]を[標準/ひょうじゅん][出力/しゅつりょく]に 1 回書き込み、同じ[報告/ほうこく]を[返/かえ]す。時間と[整形/せいけい]に[必要/ひつよう]な[領域/りょういき]は[出力/しゅつりょく]の[長さ/ながさ]に[比例/ひれい]する。
+//: [終了/しゅうりょう]コードを求めるには、[戻/もど]り[値/ち]を `test_report_exit_code` に渡す。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"空の検査\" count=0 failed=0\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     test_report_new "空の検査"
+//:     |> test_report_print_stdout
+//:     |> test_report_exit_code
+//: ```
 pub fn test_report_print_stdout %impure fn TestReport TestReport \report:
     print test_report_render &report
     report
 
+//: ## test_report_has_failure
+//: [報告/ほうこく]を[借用/しゃくよう]し、[失敗/しっぱい]件数が 1 件以上かを O(1) で[判定/はんてい]する。[項目/こうもく]が空のときは `false` を[返/かえ]す。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %fn void i32 \void:
+//:     let report test_report_new "空"
+//:     let failed test_report_has_failure &report
+//:     let _ report
+//:     if failed 1 0
+//: ```
 pub fn test_report_has_failure %fn &TestReport bool \report:
     math::gt *get_ref report "failed_count" 0
 
-//: test_report_exit_code: report を 0/1 の[終了/しゅうりょう] code へ[変換/へんかん]する
+//: ## test_report_exit_code
+//: [報告/ほうこく]を[消費/しょうひ]し、[失敗/しっぱい]件数が 1 件以上なら 1、それ以外は 0 を[返/かえ]す。[表示/ひょうじ]を伴わず、[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     test_report_default
+//:     |> test_report_push assert false
+//:     |> test_report_push assert false
+//:     |> test_report_exit_code
+//: ```
 pub fn test_report_exit_code %fn TestReport i32 \report:
-    let code %i32 if:
-        test_report_has_failure &report
-        then:
-            1
-        else:
-            0
-    test_report_release report
+    let code if (test_report_has_failure &report) 1 0
+    let _ report
     code
 
+//: ## test_report_legacy_summary_text
+//: [報告/ほうこく]を[借用/しゃくよう]し、各[項目/こうもく]の `ok` または `err` と[説明/せつめい]文を角[括弧/かっこ]で囲む。[失敗/しっぱい]の[説明/せつめい]文はそのまま[含/ふく]める。
+//: 簡略[表記/ひょうき]の[長さ/ながさ]に[比例/ひれい]する時間と[領域/りょういき]を要する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %impure fn void i32 \void:
+//:     let report test_report_push test_report_default test_assertion_fail "行" "不正"
+//:     let summary test_report_legacy_summary_text &report
+//:     let _ report
+//:     if eq summary "[err 不正]" 1 0
+//: ```
 pub fn test_report_legacy_summary_text %fn &TestReport str \report:
     concat *get_ref report "legacy_summary" "]"
 
-//: checks_new: `TestReport` の[短/みじか]い[作成/さくせい]入口
+//: ## checks_new
+//: [名前/なまえ]を `"checks"` とする空の[報告/ほうこく]を[返/かえ]す。`checks_push` で[項目/こうもく]を[追加/ついか]できる。[初期化/しょきか]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     checks_new
+//:     |> checks_push check true
+//:     |> checks_exit_code
+//: ```
 pub fn checks_new %impure fn void TestReport \void:
     test_report_default
 
+//: ## checks_empty
+//: `checks_new` と同じ空の[報告/ほうこく]を純粋[関数/かんすう]内で構築する。[初期化/しょきか]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %fn void i32 \void:
+//:     test_report_exit_code checks_empty
+//: ```
 pub fn checks_empty %fn void TestReport \void:
     test_report_default
 
+//: ## checks_single_error
+//: [引数/ひきすう]の[説明/せつめい]文を持つ[失敗/しっぱい] 1 件を[登録/とうろく]する。[入力/にゅうりょく]を[取得/しゅとく]できず後続の[検査/けんさ]を[実行/じっこう]できない場合に用いる。
+//: 所要時間と[追加/ついか][領域/りょういき]は[説明/せつめい]文の[長さ/ながさ]に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     checks_exit_code checks_single_error "読込み失敗"
+//: ```
 pub fn checks_single_error %impure fn str TestReport \msg:
     test_report_push test_report_default test_assertion_fail "result" msg
 
+//: ## checks_push
+//: `TestAssertion` を[追加/ついか]し、[項目/こうもく]名と[実測値/じっそくち]を保持する。`test_report_push` と同じく[更新/こうしん]後の[本文/ほんぶん]の[長さ/ながさ]に[比例/ひれい]する時間を要する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     checks_new
+//:     |> checks_push assert_eq "長さ" 4 4
+//:     |> checks_exit_code
+//: ```
 pub fn checks_push %impure fn TestReport impure fn TestAssertion TestReport \report\assertion:
     test_report_push report assertion
 
+//: ## checks_push
+//: `Result unit str` の[成功/せいこう]と[失敗/しっぱい]を 1 [項目/こうもく]として[記録/きろく]する。[更新/こうしん]後の[報告/ほうこく]の[長さ/ながさ]に[比例/ひれい]する時間と[領域/りょういき]を要する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     checks_new
+//:     |> checks_push check_eq "左" "右"
+//:     |> checks_exit_code
+//: ```
 pub fn checks_push %impure fn TestReport impure fn Result unit str TestReport \report\r:
     test_report_push report r
 
+//: ## checks_has_err
+//: [報告/ほうこく]を[借用/しゃくよう]し、[失敗/しっぱい]があれば `true` を[返/かえ]す。`failed_count` を[参照/さんしょう]するため、[検査/けんさ][項目/こうもく]数に[依存/いぞん]しない。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let report checks_single_error "取得失敗"
+//:     let failed checks_has_err &report
+//:     let _ report
+//:     if failed 1 0
+//: ```
 pub fn checks_has_err %fn &TestReport bool \report:
     test_report_has_failure report
 
+//: ## checks_summary
+//: [報告/ほうこく]を[借用/しゃくよう]して簡略[表記/ひょうき]を[返/かえ]す。空のときは `"[]"` である。時間と[領域/りょういき]は簡略[表記/ひょうき]の[長さ/ながさ]に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let report checks_empty
+//:     let summary checks_summary &report
+//:     let _ report
+//:     if eq summary "[]" 1 0
+//: ```
 pub fn checks_summary %fn &TestReport str \report:
     test_report_legacy_summary_text report
 
 #if[target=std]
+//: ## checks_print_machine
+//: `std` で簡略[表記/ひょうき]を 1 行[出力/しゅつりょく]し、同じ[報告/ほうこく]を[返/かえ]す。[失敗/しっぱい]時には `FAIL:`、[成功/せいこう]時には `Checked` を[先頭/せんとう]に置く。
+//: 時間と[追加/ついか][領域/りょういき]は簡略[表記/ひょうき]の[長さ/ながさ]に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: "FAIL: [err 不正]\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     checks_single_error "不正"
+//:     |> checks_print_machine
+//:     |> checks_exit_code
+//: ```
 pub fn checks_print_machine %impure fn TestReport TestReport \report:
     let summary %str test_report_legacy_summary_text &report
     if:
@@ -161,44 +514,138 @@ pub fn checks_print_machine %impure fn TestReport TestReport \report:
     report
 
 #if[target=std]
+//: ## checks_print_human
+//: `std` で 0 から始まる[番号/ばんごう]と各[項目/こうもく]の[成否/せいひ]を 1 行ずつ[出力/しゅつりょく]する。[表示/ひょうじ]後の[報告/ほうこく]を[返/かえ]す。
+//: 時間は蓄積済みの[本文/ほんぶん]の[長さ/ながさ]に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: "[0] ok\n[1] err check failed\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     checks_new
+//:     |> checks_push check true
+//:     |> checks_push check false
+//:     |> checks_print_human
+//:     |> checks_exit_code
+//: ```
 pub fn checks_print_human %impure fn TestReport TestReport \report:
-    print *get_ref &report "legacy_human"
+    print report.legacy_human
     report
 
 #if[target=std]
+//: ## checks_print_report
+//: `std` で[要約/ようやく]と[項目/こうもく]別の簡略[表記/ひょうき]を順に[出力/しゅつりょく]し、同じ[報告/ほうこく]を[返/かえ]す。[計算量/けいさんりょう]は[出力/しゅつりょく]の[長さ/ながさ]に[比例/ひれい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "Checked [ok]\n[0] ok\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     checks_new
+//:     |> checks_push check_eq 42 42
+//:     |> checks_print_report
+//:     |> checks_exit_code
+//: ```
 pub fn checks_print_report %impure fn TestReport TestReport \report:
     report
     |> checks_print_machine
     |> checks_print_human
 
+//: ## finish_checks
+//: [報告/ほうこく]を[消費/しょうひ]し、[成功/せいこう]時は `Ok unit`、[失敗/しっぱい]時は簡略[表記/ひょうき]を[含/ふく]む `Err` を[返/かえ]す。[標準/ひょうじゅん][出力/しゅつりょく]は使用しない。
+//: [失敗/しっぱい]時に限り、簡略[表記/ひょうき]の[長さ/ながさ]に[比例/ひれい]する時間と[追加/ついか][領域/りょういき]を要する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %impure fn void i32 \void:
+//:     match finish_checks checks_single_error "未完了":
+//:         Result::Ok _: 0
+//:         Result::Err summary: if eq summary "[err 未完了]" 1 0
+//: ```
 pub fn finish_checks %impure fn TestReport Result unit str \report:
     let failed %bool test_report_has_failure &report
     if:
         failed
         then:
             let summary %str test_report_legacy_summary_text &report
-            test_report_release report
+            let _ report
             Result::Err summary
         else:
-            test_report_release report
+            let _ report
             Result::Ok unit
 
+//: ## result_exit_code
+//: `Result unit str` の `Ok` を 0、`Err` を 1 に[変換/へんかん]する。[説明/せつめい]文を[表示/ひょうじ]せずに[消費/しょうひ]し、O(1) で[終了/しゅうりょう]コードを求める。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %fn void i32 \void:
+//:     result_exit_code check false
+//: ```
 pub fn result_exit_code %fn Result unit str i32 \r:
     match r:
-        Result::Ok v:
-            0
-        Result::Err e:
-            test_consume_str e
-            1
+        Result::Ok _: 0
+        Result::Err _: 1
 
+//: ## test_assertion_exit_code
+//: 個別の[検査/けんさ]を[消費/しょうひ]し、[成功/せいこう]なら 0、[失敗/しっぱい]なら 1 を[返/かえ]す。[報告/ほうこく]を構築せず、[成否/せいひ]の[参照/さんしょう]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %fn void i32 \void:
+//:     test_assertion_exit_code assert_eq "数" 1 0
+//: ```
 pub fn test_assertion_exit_code %fn TestAssertion i32 \assertion:
-    let code %i32 match *get_ref &assertion "status":
-        AssertionStatus::Passed:
-            0
-        AssertionStatus::Failed:
-            1
-    test_assertion_release assertion
+    let code match assertion.status:
+        AssertionStatus::Passed: 0
+        AssertionStatus::Failed: 1
+    let _ assertion
     code
 
+//: ## checks_exit_code
+//: `checks_push` で[集計/しゅうけい]した[報告/ほうこく]を[消費/しょうひ]する。[失敗/しっぱい]件数が正なら 1、それ以外は 0 を O(1) で[返/かえ]す。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 1
+//: stdout: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #indent 4
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     checks_new
+//:     |> checks_push assert false
+//:     |> checks_exit_code
+//: ```
 pub fn checks_exit_code %impure fn TestReport i32 \report:
     test_report_exit_code report

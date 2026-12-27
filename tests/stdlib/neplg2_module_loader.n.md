@@ -46,11 +46,11 @@ fn main %impure fn void i32 \void:
                                     let kind_name %str selfhost_module_item_kind_name item.kind
                                     let span_file_id %i32 item.span.file_id
                                     let path %str selfhost_loaded_module_path &loaded
-                                    let checks1 checks_push checks0 check_eq_i32 2 item_len
-                                    let checks2 checks_push checks1 check_str_eq "helper.nepl" path
-                                    let checks3 checks_push checks2 check_str_eq "FunctionDecl" kind_name
-                                    let checks4 checks_push checks3 check_eq_i32 1 span_file_id
-                                    let checks5 checks_push checks4 check_eq_i32 2 selfhost_vfs_len &vfs2
+                                    let checks1 checks_push checks0 check_eq 2 item_len
+                                    let checks2 checks_push checks1 check_eq "helper.nepl" path
+                                    let checks3 checks_push checks2 check_eq "FunctionDecl" kind_name
+                                    let checks4 checks_push checks3 check_eq 1 span_file_id
+                                    let checks5 checks_push checks4 check_eq 2 selfhost_vfs_len &vfs2
                                     selfhost_loaded_module_free loaded
                                     selfhost_vfs_free vfs2
                                     let shown checks_print_report checks5
@@ -97,7 +97,7 @@ stdout: mlstr:
 fn check_missing_note %impure fn TestReport impure fn Option str TestReport \checks\note:
     match note:
         Option::Some text:
-            checks_push checks check_str_eq "missing.nepl" text
+            checks_push checks check_eq "missing.nepl" text
         Option::None:
             checks_push checks Result::Err "missing file diagnostic note was absent"
 
@@ -113,7 +113,7 @@ fn main %impure fn void i32 \void:
                     let shown checks_print_report checks1
                     checks_exit_code shown
                 Result::Err diag:
-                    let checks1 checks_push checks0 check_str_eq "loader.source.file_not_found" selfhost_diag_code_name diag.code
+                    let checks1 checks_push checks0 check_eq "loader.source.file_not_found" selfhost_diag_code_name diag.code
                     let checks2 check_missing_note checks1 diag.note
                     selfhost_vfs_free vfs
                     let shown checks_print_report checks2

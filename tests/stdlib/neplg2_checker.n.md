@@ -35,17 +35,17 @@ fn main %impure fn void i32 \void:
         Result::Ok ast:
             match selfhost_check_module_ast &ast:
                 Result::Ok summary:
-                    set checks checks_push checks check_eq_i32 11 selfhost_module_check_summary_item_count summary
-                    set checks checks_push checks check_eq_i32 1 selfhost_module_check_summary_doc_comment_count summary
-                    set checks checks_push checks check_eq_i32 4 selfhost_module_check_summary_directive_count summary
-                    set checks checks_push checks check_eq_i32 1 selfhost_module_check_summary_entry_count summary
-                    set checks checks_push checks check_eq_i32 1 selfhost_module_check_summary_target_count summary
-                    set checks checks_push checks check_eq_i32 1 selfhost_module_check_summary_import_count summary
-                    set checks checks_push checks check_eq_i32 5 selfhost_module_check_summary_declaration_count summary
-                    set checks checks_push checks check_eq_i32 1 selfhost_module_check_summary_function_count summary
-                    set checks checks_push checks check_eq_i32 3 selfhost_module_check_summary_type_declaration_count summary
-                    set checks checks_push checks check_eq_i32 1 selfhost_module_check_summary_impl_count summary
-                    set checks checks_push checks check_eq_i32 1 selfhost_module_check_summary_raw_text_count summary
+                    set checks checks_push checks check_eq 11 selfhost_module_check_summary_item_count summary
+                    set checks checks_push checks check_eq 1 selfhost_module_check_summary_doc_comment_count summary
+                    set checks checks_push checks check_eq 4 selfhost_module_check_summary_directive_count summary
+                    set checks checks_push checks check_eq 1 selfhost_module_check_summary_entry_count summary
+                    set checks checks_push checks check_eq 1 selfhost_module_check_summary_target_count summary
+                    set checks checks_push checks check_eq 1 selfhost_module_check_summary_import_count summary
+                    set checks checks_push checks check_eq 5 selfhost_module_check_summary_declaration_count summary
+                    set checks checks_push checks check_eq 1 selfhost_module_check_summary_function_count summary
+                    set checks checks_push checks check_eq 3 selfhost_module_check_summary_type_declaration_count summary
+                    set checks checks_push checks check_eq 1 selfhost_module_check_summary_impl_count summary
+                    set checks checks_push checks check_eq 1 selfhost_module_check_summary_raw_text_count summary
                     selfhost_module_ast_free ast
                     let shown checks_print_report checks
                     checks_exit_code shown
@@ -93,7 +93,7 @@ fn check_duplicate_directive %impure fn SelfhostModuleItemKind Result unit str \
                         Result::Ok ast2:
                             match selfhost_check_module_ast &ast2:
                                 Result::Err diag:
-                                    let result %Result unit str check_str_eq "checker.module.directive_duplicate" selfhost_diag_code_name diag.code
+                                    let result %Result unit str check_eq "checker.module.directive_duplicate" selfhost_diag_code_name diag.code
                                     selfhost_module_ast_free ast2
                                     result
                                 Result::Ok _summary:
@@ -143,7 +143,7 @@ fn main %impure fn void i32 \void:
                 Result::Ok ast:
                     match selfhost_check_module_ast &ast:
                         Result::Err diag:
-                            let checks1 checks_push checks0 check_str_eq "checker.module.raw_text_without_block" selfhost_diag_code_name diag.code
+                            let checks1 checks_push checks0 check_eq "checker.module.raw_text_without_block" selfhost_diag_code_name diag.code
                             selfhost_module_ast_free ast
                             let shown checks_print_report checks1
                             checks_exit_code shown
@@ -191,7 +191,7 @@ fn main %impure fn void i32 \void:
                 Result::Ok ast:
                     match selfhost_check_module_ast &ast:
                         Result::Err diag:
-                            let checks1 checks_push checks0 check_str_eq "checker.module.declaration_header_missing" selfhost_diag_code_name diag.code
+                            let checks1 checks_push checks0 check_eq "checker.module.declaration_header_missing" selfhost_diag_code_name diag.code
                             selfhost_module_ast_free ast
                             let shown checks_print_report checks1
                             checks_exit_code shown

@@ -37,7 +37,7 @@
 //:     let neg %i128 sub %i128 cast 0 %i128 cast 255
 //:     let report:
 //:         test_report_new "alloc_string_integer_format_module_doc"
-//:         |> test_report_push assert_str_eq "decimal i32" "-42" from_i32 -42
+//:         |> test_report_push assert_eq "decimal i32" "-42" from_i32 -42
 //:         |> test_report_push assert "binary i32" result_str_eq from_i32_radix 10 2 "1010"
 //:         |> test_report_push assert "large u128 hex" result_str_eq from_u128_radix wide 16 "10000000000000000"
 //:         |> test_report_push assert "negative i128 hex" result_str_eq from_i128_radix neg 16 "-ff"
@@ -271,8 +271,8 @@ pub fn from_i64_radix %fn i64 fn i32 Result str i32 \x\radix:
 //:     let wide %u128 u128 %i64 cast 1 %i64 cast 0
 //:     let report:
 //:         test_report_new "alloc_string_integer_from_u128_doc"
-//:         |> test_report_push assert_str_eq "zero u128" "0" from_u128 zero
-//:         |> test_report_push assert_str_eq "large u128 decimal" "18446744073709551616" from_u128 wide
+//:         |> test_report_push assert_eq "zero u128" "0" from_u128 zero
+//:         |> test_report_push assert_eq "large u128 decimal" "18446744073709551616" from_u128 wide
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -413,8 +413,8 @@ pub fn from_u128_radix %fn u128 fn i32 Result str i32 \v\radix:
 //:     let wide %i128 i128 %i64 cast 1 %i64 cast 0
 //:     let report:
 //:         test_report_new "alloc_string_integer_from_i128_doc"
-//:         |> test_report_push assert_str_eq "negative i128" "-255" from_i128 neg
-//:         |> test_report_push assert_str_eq "large i128 decimal" "18446744073709551616" from_i128 wide
+//:         |> test_report_push assert_eq "negative i128" "-255" from_i128 neg
+//:         |> test_report_push assert_eq "large i128 decimal" "18446744073709551616" from_i128 wide
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

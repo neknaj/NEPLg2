@@ -27,8 +27,8 @@ fn main %impure fn void i32 \void:
     let json render_json &diag |> unwrap_ok
     let checks:
         checks_new
-        |> checks_push assert_str_eq "human diagnostic" "error[parser.token.index_unavailable]: second\n  --> file 1:10..15\n  = label: token\n  = note: fix it\n" human
-        |> checks_push assert_str_eq "JSON diagnostic" "{\"severity\":\"error\",\"code\":\"parser.token.index_unavailable\",\"message\":\"second\",\"primary_label\":{\"file_id\":1,\"start\":10,\"end\":15,\"message\":\"token\"},\"note\":\"fix it\"}" json
+        |> checks_push assert_eq "human diagnostic" "error[parser.token.index_unavailable]: second\n  --> file 1:10..15\n  = label: token\n  = note: fix it\n" human
+        |> checks_push assert_eq "JSON diagnostic" "{\"severity\":\"error\",\"code\":\"parser.token.index_unavailable\",\"message\":\"second\",\"primary_label\":{\"file_id\":1,\"start\":10,\"end\":15,\"message\":\"token\"},\"note\":\"fix it\"}" json
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -93,8 +93,8 @@ fn main %impure fn void i32 \void:
     free diagnostics2
     let checks:
         checks_new
-        |> checks_push assert_str_eq "human diagnostics" "warning[cli.input.missing]: first\nerror[parser.token.index_unavailable]: second\n  --> file 1:10..15\n  = label: token\n  = note: fix it\n" human
-        |> checks_push assert_str_eq "JSON diagnostics" "[{\"severity\":\"warning\",\"code\":\"cli.input.missing\",\"message\":\"first\",\"primary_label\":null,\"note\":null},{\"severity\":\"error\",\"code\":\"parser.token.index_unavailable\",\"message\":\"second\",\"primary_label\":{\"file_id\":1,\"start\":10,\"end\":15,\"message\":\"token\"},\"note\":\"fix it\"}]" json
+        |> checks_push assert_eq "human diagnostics" "warning[cli.input.missing]: first\nerror[parser.token.index_unavailable]: second\n  --> file 1:10..15\n  = label: token\n  = note: fix it\n" human
+        |> checks_push assert_eq "JSON diagnostics" "[{\"severity\":\"warning\",\"code\":\"cli.input.missing\",\"message\":\"first\",\"primary_label\":null,\"note\":null},{\"severity\":\"error\",\"code\":\"parser.token.index_unavailable\",\"message\":\"second\",\"primary_label\":{\"file_id\":1,\"start\":10,\"end\":15,\"message\":\"token\"},\"note\":\"fix it\"}]" json
     let shown checks_print_report checks;
     checks_exit_code shown
 ```

@@ -99,7 +99,7 @@ pub fn sb_append_i32_result %fn StringBuilder fn i32 Result StringBuilder str \s
 //:         |> sb_build
 //:     let report:
 //:         test_report_new "sb_append_i32_doc"
-//:         |> test_report_push assert_str_eq "append i32" "code=404" text
+//:         |> test_report_push assert_eq "append i32" "code=404" text
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

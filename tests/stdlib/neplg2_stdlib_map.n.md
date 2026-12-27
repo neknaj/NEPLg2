@@ -30,7 +30,7 @@ stdout: mlstr:
 fn check_path_result %impure fn TestReport impure fn Result SelfhostResolvedModulePath SelfhostDiagnostic impure fn str impure fn bool TestReport \checks\result\expected\expect_stdlib:
     match result:
         Result::Ok resolved:
-            let checks1 checks_push checks check_str_eq expected resolved.path
+            let checks1 checks_push checks check_eq expected resolved.path
             if:
                 expect_stdlib
                 then:
@@ -104,15 +104,15 @@ fn main %impure fn void i32 \void:
                                         Result::Ok graph:
                                             let e0 %SelfhostModuleGraphEdge edge_at &graph 0
                                             let e1 %SelfhostModuleGraphEdge edge_at &graph 1
-                                            let checks1 checks_push checks0 check_eq_i32 3 selfhost_module_graph_node_len &graph
-                                            let checks2 checks_push checks1 check_eq_i32 2 selfhost_module_graph_edge_len &graph
+                                            let checks1 checks_push checks0 check_eq 3 selfhost_module_graph_node_len &graph
+                                            let checks2 checks_push checks1 check_eq 2 selfhost_module_graph_edge_len &graph
                                             let checks3 checks_push checks2 check selfhost_module_graph_has_path &graph "user/app/main.nepl"
                                             let checks4 checks_push checks3 check selfhost_module_graph_has_path &graph "user/app/util.nepl"
                                             let checks5 checks_push checks4 check selfhost_module_graph_has_path &graph "stdlib/core/result.nepl"
-                                            let checks6 checks_push checks5 check_str_eq "user/app/main.nepl" e0.from
-                                            let checks7 checks_push checks6 check_str_eq "user/app/util.nepl" e0.to
-                                            let checks8 checks_push checks7 check_str_eq "user/app/main.nepl" e1.from
-                                            let checks9 checks_push checks8 check_str_eq "stdlib/core/result.nepl" e1.to
+                                            let checks6 checks_push checks5 check_eq "user/app/main.nepl" e0.from
+                                            let checks7 checks_push checks6 check_eq "user/app/util.nepl" e0.to
+                                            let checks8 checks_push checks7 check_eq "user/app/main.nepl" e1.from
+                                            let checks9 checks_push checks8 check_eq "stdlib/core/result.nepl" e1.to
                                             selfhost_module_graph_free graph
                                             selfhost_vfs_free vfs3
                                             let shown checks_print_report checks9
@@ -168,7 +168,7 @@ fn main %impure fn void i32 \void:
             let shown checks_print_report checks1
             checks_exit_code shown
         Result::Err diag:
-            let checks1 checks_push checks0 check_str_eq "resolve.import_path.escape_root" selfhost_diag_code_name diag.code
+            let checks1 checks_push checks0 check_eq "resolve.import_path.escape_root" selfhost_diag_code_name diag.code
             let shown checks_print_report checks1
             checks_exit_code shown
 ```

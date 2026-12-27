@@ -46,7 +46,7 @@ exit_code: 0
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_tile_present_host_span_operation_presenter_executor_session_turn_virtual_scheduler_real_loop_driver"
-        |> test::test_report_push test::assert_eq_i32 "std tile present host span operation presenter executor session turn virtual scheduler real loop driver import" 0 0
+        |> test::test_report_push test::assert_eq "std tile present host span operation presenter executor session turn virtual scheduler real loop driver import" 0 0
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

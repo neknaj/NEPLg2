@@ -27,8 +27,8 @@ pub #import "../btree/search" as *
 //:     let diff %bool equivalent 7 9
 //:     let report:
 //:         test_report_new "btreeset_key_eq_doc"
-//:         |> test_report_push assert_eq_i32 "same keys compare equal" 1 if same 1 0
-//:         |> test_report_push assert_eq_i32 "different keys compare unequal" 0 if diff 1 0
+//:         |> test_report_push assert_eq "same keys compare equal" 1 if same 1 0
+//:         |> test_report_push assert_eq "different keys compare unequal" 0 if diff 1 0
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -58,8 +58,8 @@ pub #import "../btree/search" as *
 //:     free storage
 //:     let report:
 //:         test_report_new "btreeset_lower_bound_doc"
-//:         |> test_report_push assert_eq_i32 "existing key position" 1 existing
-//:         |> test_report_push assert_eq_i32 "between keys position" 2 between
+//:         |> test_report_push assert_eq "existing key position" 1 existing
+//:         |> test_report_push assert_eq "between keys position" 2 between
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -85,7 +85,7 @@ pub #import "../btree/search" as *
 //:     free storage
 //:     let report:
 //:         test_report_new "btreeset_lower_bound_storage_doc"
-//:         |> test_report_push assert_eq_i32 "storage lower bound" 1 idx
+//:         |> test_report_push assert_eq "storage lower bound" 1 idx
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

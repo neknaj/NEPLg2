@@ -32,18 +32,18 @@ fn main %impure fn void i32 \void:
     let first unwrap_err insert empty nan 13
     check_diagnostic diagnostic &first
     let initial into_owner first
-    assert_eq_i32 0 len &initial
+    assert_eq 0 len &initial
     let with_key unwrap_ok insert initial valid 13
     assert not contains &with_key nan
     assert is_none get &with_key nan
     let unchanged remove with_key nan
-    assert_eq_i32 1 len &unchanged
+    assert_eq 1 len &unchanged
     let rejected unwrap_err insert unchanged nan 99
     check_diagnostic diagnostic &rejected
     let recovered into_owner rejected
-    assert_eq_i32 1 len &recovered
+    assert_eq 1 len &recovered
     assert contains &recovered valid
-    assert_eq_i32 13 unwrap get &recovered valid
+    assert_eq 13 unwrap get &recovered valid
     free recovered
     31
 ```
@@ -80,15 +80,15 @@ fn main %impure fn void i32 \void:
     let first unwrap_err insert empty nan
     check_diagnostic diagnostic &first
     let initial into_owner first
-    assert_eq_i32 0 len &initial
+    assert_eq 0 len &initial
     let with_key unwrap_ok insert initial valid
     assert not contains &with_key nan
     let unchanged remove with_key nan
-    assert_eq_i32 1 len &unchanged
+    assert_eq 1 len &unchanged
     let rejected unwrap_err insert unchanged nan
     check_diagnostic diagnostic &rejected
     let recovered into_owner rejected
-    assert_eq_i32 1 len &recovered
+    assert_eq 1 len &recovered
     assert contains &recovered valid
     free recovered
     32
@@ -119,23 +119,23 @@ fn main %impure fn void i32 \void:
         do:
             set data unwrap_ok insert data (sub initial i) i
             set i add i 1
-    assert_eq_i32 initial len &data
+    assert_eq initial len &data
     let updated data |> insert 1 911 |> unwrap_ok
-    assert_eq_i32 initial len &updated
-    assert_eq_i32 initial *field::get_ref &updated "cap"
-    assert_eq_i32 911 unwrap get &updated 1
+    assert_eq initial len &updated
+    assert_eq initial *field::get_ref &updated "cap"
+    assert_eq 911 unwrap get &updated 1
     let grown updated |> insert 0 300 |> unwrap_ok
-    assert_eq_i32 (add initial 1) len &grown
-    assert_eq_i32 (mul initial 2) *field::get_ref &grown "cap"
+    assert_eq (add initial 1) len &grown
+    assert_eq (mul initial 2) *field::get_ref &grown "cap"
     assert contains &grown 0
     assert contains &grown initial
-    assert_eq_i32 911 unwrap get &grown 1
+    assert_eq 911 unwrap get &grown 1
     let removed remove grown 1
     assert not contains &removed 1
     assert contains &removed 0
     assert contains &removed initial
     let cleared clear removed
-    assert_eq_i32 0 len &cleared
+    assert_eq 0 len &cleared
     free cleared
     33
 ```
@@ -165,13 +165,13 @@ fn main %impure fn void i32 \void:
         do:
             set data unwrap_ok insert data (sub initial i)
             set i add i 1
-    assert_eq_i32 initial len &data
+    assert_eq initial len &data
     let updated data |> insert 1 |> unwrap_ok
-    assert_eq_i32 initial len &updated
-    assert_eq_i32 initial *field::get_ref &updated "cap"
+    assert_eq initial len &updated
+    assert_eq initial *field::get_ref &updated "cap"
     let grown updated |> insert 0 |> unwrap_ok
-    assert_eq_i32 (add initial 1) len &grown
-    assert_eq_i32 (mul initial 2) *field::get_ref &grown "cap"
+    assert_eq (add initial 1) len &grown
+    assert_eq (mul initial 2) *field::get_ref &grown "cap"
     assert contains &grown 0
     assert contains &grown initial
     let removed remove grown 1
@@ -179,7 +179,7 @@ fn main %impure fn void i32 \void:
     assert contains &removed 0
     assert contains &removed initial
     let cleared clear removed
-    assert_eq_i32 0 len &cleared
+    assert_eq 0 len &cleared
     free cleared
     34
 ```
@@ -233,18 +233,18 @@ fn main %impure fn void i32 \void:
     let s %BTreeSet Entry unwrap_ok new
     let items m |> insert a 10 |> unwrap_ok |> insert b 20 |> unwrap_ok |> insert c 30 |> unwrap_ok
     let keys s |> insert b |> unwrap_ok |> insert a |> unwrap_ok |> insert c |> unwrap_ok
-    assert_eq_i32 2 len &items
-    assert_eq_i32 2 len &keys
-    assert_eq_i32 30 unwrap get &items a
-    assert_eq_i32 20 unwrap get &items b
+    assert_eq 2 len &items
+    assert_eq 2 len &keys
+    assert_eq 30 unwrap get &items a
+    assert_eq 20 unwrap get &items b
     let map_store %BTreeMapStorage Entry i32 unwrap_ok allocate 2
     let set_store %BTreeSetStorage Entry unwrap_ok allocate 2
     store_key &map_store 0 some b
     store_key &map_store 1 some a
     store_key &set_store 0 some b
     store_key &set_store 1 some a
-    assert_eq_i32 0 lower_bound &map_store b 0 2
-    assert_eq_i32 1 lower_bound &set_store a 0 2
+    assert_eq 0 lower_bound &map_store b 0 2
+    assert_eq 1 lower_bound &set_store a 0 2
     assert is_at &map_store 2 1 c
     assert is_at &set_store 2 0 b
     free map_store
@@ -285,15 +285,15 @@ fn rejects %fn i32 bool \cap:
 
 fn main %impure fn void i32 \void:
     assert rejects -1
-    assert_eq_i32 1 unwrap_ok slots::next_capacity 0
-    assert_eq_i32 2147483646 unwrap_ok slots::next_capacity 1073741823
+    assert_eq 1 unwrap_ok slots::next_capacity 0
+    assert_eq 2147483646 unwrap_ok slots::next_capacity 1073741823
     assert rejects 1073741824
     assert rejects 2147483647
     let data %Vec Option i32 unwrap_ok vec::filled 2 none
-    assert_eq_i32 0 lower_bound &data 10 0 0
-    assert_eq_i32 1 lower_bound &data 10 0 2
+    assert_eq 0 lower_bound &data 10 0 0
+    assert_eq 1 lower_bound &data 10 0 2
     // 未使用位置で探索を停止させ、巨大な配列を確保せずに最初の中央位置を確認する。
-    assert_eq_i32 2147483646 lower_bound &data 10 2147483645 2147483647
+    assert_eq 2147483646 lower_bound &data 10 2147483645 2147483647
     assert not is_at &data 2 -1 10
     assert not is_at &data 2 2 10
     vec::free data
@@ -345,10 +345,10 @@ fn main %impure fn void i32 \void:
     assert not contains &data second
     let rejected unwrap_err insert data second
     let recovered into_owner rejected
-    assert_eq_i32 1 len &recovered
+    assert_eq 1 len &recovered
     assert contains &recovered first
     let extended unwrap_ok insert recovered (Item 1 1)
-    assert_eq_i32 2 len &extended
+    assert_eq 2 len &extended
     free extended
     37
 ```

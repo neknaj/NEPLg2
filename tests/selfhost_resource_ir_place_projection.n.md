@@ -10,7 +10,7 @@ neplg2:test
 #import "neplg2/core/codegen/resource_ir_place_projection" as *
 #import "std/test" as *
 fn main %fn void i32 \void:
-    test_assertion_exit_code assert_ne_bool "projection model validates all variants" false selfhost_resource_ir_place_projection_stage0
+    test_assertion_exit_code assert_ne "projection model validates all variants" false selfhost_resource_ir_place_projection_stage0
 ```
 
 ## 列挙型のシンボル表
@@ -25,7 +25,7 @@ neplg2:test
 #import "neplg2/core/codegen/resource_ir_place_projection" as *
 #import "std/test" as *
 fn main %impure fn void i32 \void:
-    test_assertion_exit_code assert_ne_bool "canonical symbol membership and distinct diagnostics" false selfhost_resource_ir_canonical_symbol_table_stage0
+    test_assertion_exit_code assert_ne "canonical symbol membership and distinct diagnostics" false selfhost_resource_ir_canonical_symbol_table_stage0
 ```
 
 ## 長いバリアント名の比較

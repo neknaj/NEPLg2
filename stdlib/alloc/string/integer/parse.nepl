@@ -17,7 +17,7 @@
 //: fn assert_i32_ok %fn str fn Result i32 i32 fn i32 TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             assert_eq_i32 label expected actual
+//:             assert_eq label expected actual
 //:         Result::Err _:
 //:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected "Err" "integer parse failed unexpectedly"
 //:
@@ -26,7 +26,7 @@
 //:         Result::Ok actual:
 //:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected from_i32 actual "integer parse succeeded unexpectedly"
 //:         Result::Err e:
-//:             assert_eq_i32 label expected e
+//:             assert_eq label expected e
 //:
 //: fn main %impure fn void i32 \void:
 //:     let parsed_decimal to_i32 "-17"
@@ -282,7 +282,7 @@ fn integer_body %fn str fn i32 fn i32 NumberText \source\start\end:
 //: fn assert_i32_ok %fn str fn Result i32 i32 fn i32 TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             assert_eq_i32 label expected actual
+//:             assert_eq label expected actual
 //:         Result::Err _:
 //:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected "Err" "integer parse failed unexpectedly"
 //:
@@ -291,12 +291,12 @@ fn integer_body %fn str fn i32 fn i32 NumberText \source\start\end:
 //:         Result::Ok actual:
 //:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected from_i32 actual "integer parse succeeded unexpectedly"
 //:         Result::Err e:
-//:             assert_eq_i32 label expected e
+//:             assert_eq label expected e
 //:
 //: fn assert_i128_ok_i32 %fn str fn Result i128 i32 fn i32 TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             assert_eq_i32 label expected %i32 cast actual
+//:             assert_eq label expected %i32 cast actual
 //:         Result::Err _:
 //:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected "Err" "i128 parse failed unexpectedly"
 //:
@@ -305,7 +305,7 @@ fn integer_body %fn str fn i32 fn i32 NumberText \source\start\end:
 //:         Result::Ok actual:
 //:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected from_i128 actual "i128 parse succeeded unexpectedly"
 //:         Result::Err e:
-//:             assert_eq_i32 label expected e
+//:             assert_eq label expected e
 //:
 //: fn main %impure fn void i32 \void:
 //:     let report:
@@ -719,7 +719,7 @@ pub fn to_u128_radix %fn str fn i32 Result u128 i32 \s\radix:
 //: fn assert_i128_ok_i32 %fn str fn Result i128 i32 fn i32 TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
-//:             assert_eq_i32 label expected %i32 cast actual
+//:             assert_eq label expected %i32 cast actual
 //:         Result::Err _:
 //:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected "Err" "i128 parse failed unexpectedly"
 //:

@@ -115,13 +115,13 @@ fn main %impure fn void i32 \void:
         test_report_new "vec_main"
         |> test_report_push assert "empty is_empty" v0_is_empty
         |> test_report_push assert "with_capacity starts empty" v0_cap_starts_empty
-        |> test_report_push assert_eq_i32 "single push len" 1 v2_len
-        |> test_report_push assert_eq_i32 "triple push len" 3 v6_len
-        |> test_report_push assert_eq_i32 "get 0" 10 g2_value
-        |> test_report_push assert_eq_i32 "replace get 0" 11 s2_ref_value
+        |> test_report_push assert_eq "single push len" 1 v2_len
+        |> test_report_push assert_eq "triple push len" 3 v6_len
+        |> test_report_push assert_eq "get 0" 10 g2_value
+        |> test_report_push assert_eq "replace get 0" 11 s2_ref_value
         |> test_report_push assert "out of range none" o1_none
         |> test_report_push assert "negative index none" p1_none
-        |> test_report_push assert_eq_i32 "u8 get" 65 b1_value
+        |> test_report_push assert_eq "u8 get" 65 b1_value
         |> test_report_push assert "free after vec operations" true
     let shown test_report_print_stdout report
     test_report_exit_code shown
@@ -253,12 +253,12 @@ fn main %impure fn void i32 \void:
     free all_src;
     let report:
         test_report_new "vec_functional_helpers"
-        |> test_report_push assert_eq_i32 "map get 2" 4 mapped_value
-        |> test_report_push assert_eq_i32 "filter len" 2 filtered_len_value
-        |> test_report_push assert_eq_i32 "filter get 1" 4 filtered_value
-        |> test_report_push assert_eq_i32 "fold sum" 10 folded_sum
-        |> test_report_push assert_eq_i32 "reduce sum" 10 reduced_value
-        |> test_report_push assert_eq_i32 "find gt two" 3 find_value
+        |> test_report_push assert_eq "map get 2" 4 mapped_value
+        |> test_report_push assert_eq "filter len" 2 filtered_len_value
+        |> test_report_push assert_eq "filter get 1" 4 filtered_value
+        |> test_report_push assert_eq "fold sum" 10 folded_sum
+        |> test_report_push assert_eq "reduce sum" 10 reduced_value
+        |> test_report_push assert_eq "find gt two" 3 find_value
         |> test_report_push assert "any gt two" any_value
         |> test_report_push assert "all even" all_value
     let shown test_report_print_stdout report
@@ -301,10 +301,10 @@ fn main %impure fn void i32 \void:
     free parts
     let report:
         test_report_new "vec_partition_helpers"
-        |> test_report_push assert_eq_i32 "partition evens len" 2 evens_len_value
-        |> test_report_push assert_eq_i32 "partition evens get 1" 4 evens_get_value
-        |> test_report_push assert_eq_i32 "partition odds len" 2 odds_len_value
-        |> test_report_push assert_eq_i32 "partition odds get 0" 1 odds_get_value
+        |> test_report_push assert_eq "partition evens len" 2 evens_len_value
+        |> test_report_push assert_eq "partition evens get 1" 4 evens_get_value
+        |> test_report_push assert_eq "partition odds len" 2 odds_len_value
+        |> test_report_push assert_eq "partition odds get 0" 1 odds_get_value
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -343,7 +343,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "vec_prefix_helpers"
-        |> test_report_push assert_eq_i32 "take while len" 3 taken_len
+        |> test_report_push assert_eq "take while len" 3 taken_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -388,7 +388,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "vec_drop_while_helper"
-        |> test_report_push assert_eq_i32 "drop while first" 5 dropped_first
+        |> test_report_push assert_eq "drop while first" 5 dropped_first
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -424,7 +424,7 @@ fn main %impure fn void i32 \void:
     free count_src;
     let report:
         test_report_new "vec_count_helper"
-        |> test_report_push assert_eq_i32 "count even" 2 even_count
+        |> test_report_push assert_eq "count even" 2 even_count
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

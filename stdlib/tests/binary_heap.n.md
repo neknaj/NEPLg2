@@ -50,7 +50,7 @@ fn main %impure fn void i32 \void:
             false
     let report:
         test_report_new "binary_heap_push_peek_pop"
-        |> test_report_push assert_eq_i32 "len after push" 4 size0
+        |> test_report_push assert_eq "len after push" 4 size0
         |> test_report_push assert "peek sees max" ok1
         |> test_report_push assert "pop returns max" ok2
     let shown test_report_print_stdout report

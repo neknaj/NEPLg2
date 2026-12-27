@@ -61,8 +61,8 @@
 //:     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 9
 //:     let applied %SelfhostResolvedAppliedType SelfhostResolvedAppliedType nominal_id span range
 //:     let checks0 checks_new
-//:     let checks1 checks_push checks0 assert_eq_i32 2 selfhost_resolved_applied_type_arg_range_count range
-//:     let checks2 checks_push checks1 assert_eq_i32 9 selfhost_named_type_id_index applied.nominal_id
+//:     let checks1 checks_push checks0 assert_eq 2 selfhost_resolved_applied_type_arg_range_count range
+//:     let checks2 checks_push checks1 assert_eq 9 selfhost_named_type_id_index applied.nominal_id
 //:     let shown checks_print_report checks2
 //:     checks_exit_code shown
 //: ```

@@ -31,7 +31,7 @@
 //:     let report:
 //:         test_report_new "bloom_filter_facade_lifecycle_doc"
 //:         |> test_report_push assert "contains inserted item" inserted
-//:         |> test_report_push assert_eq_i32 "facade len" 64 size
+//:         |> test_report_push assert_eq "facade len" 64 size
 //:         |> test_report_push assert "clear resets probes" cleared
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

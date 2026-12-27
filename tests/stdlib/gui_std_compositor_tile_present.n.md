@@ -49,7 +49,7 @@ fn main %impure fn void i32 \void:
     let kind %GuiRgba8888CompositorTileRlePresentFramePrepareErrorKind GuiRgba8888CompositorTileRlePresentFramePrepareErrorKind::PresentFramePrepareFailed lower
     let report:
         test::test_report_new "gui_std_compositor_tile_present"
-        |> test::test_report_push test::assert_eq_i32 "present kind" 23 prepare_error_kind_code kind
+        |> test::test_report_push test::assert_eq "present kind" 23 prepare_error_kind_code kind
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

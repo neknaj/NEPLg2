@@ -68,7 +68,7 @@ fn main %impure fn void i32 \void:
                                                 -60
     let report:
         test::test_report_new "gui_platform_native_scheduler_clock"
-        |> test::test_report_push test::assert_eq_i32 "native scheduler clock zero delta" 0 actual
+        |> test::test_report_push test::assert_eq "native scheduler clock zero delta" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

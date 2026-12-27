@@ -26,7 +26,7 @@ fn main %impure fn void i32 \void:
         Result::Ok values:
             let checks:
                 checks_new
-                |> checks_push assert_eq_i32 0 len &values
+                |> checks_push assert_eq 0 len &values
             free values;
             let shown checks_print_report checks
             checks_exit_code shown

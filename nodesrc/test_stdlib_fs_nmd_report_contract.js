@@ -22,7 +22,7 @@ assert.match(doctest.stdout, /label="missing file returns error"/, 'fs_main must
 assert.match(doctest.code, /test_report_new "fs_main"/, 'fs_main must construct a named TestReport');
 assert.match(doctest.code, /test_report_print_stdout\b/, 'fs_main must print the report');
 assert.match(doctest.code, /test_report_exit_code\b/, 'fs_main must derive exit code from the shown report');
-assert.match(doctest.code, /test_consume_str s/, 'fs_main must consume unexpected success payload before reporting failure');
+assert.match(doctest.code, /Result::Ok\s+_:\s*test_report_new\s+"fs_main"/, 'fs_main must consume unexpected success payload before reporting failure');
 assert.doesNotMatch(doctest.code, /\bchecks_exit_code\b/, 'fs_main must not hide report details behind checks_exit_code');
 assert.doesNotMatch(doctest.code, /\bchecks_print_report\b/, 'fs_main must not use legacy Checks report output');
 assert.doesNotMatch(doctest.code, /\bchecks_new\b/, 'fs_main must not use legacy Checks construction');

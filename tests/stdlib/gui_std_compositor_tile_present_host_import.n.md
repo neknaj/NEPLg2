@@ -35,7 +35,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "gui_std_compositor_tile_present_host_import"
-        |> test::test_report_push test::assert_eq_i32 "std compositor tile present host import" 0 actual
+        |> test::test_report_push test::assert_eq "std compositor tile present host import" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

@@ -151,7 +151,7 @@
 //:                     match second_result:
 //:                         Result::Ok added1:
 //:                             let table2 %SelfhostTypeConstructorTable selfhost_type_constructor_add_result_into_table added1
-//:                             let checks1 checks_push checks0 check_eq_i32 2 selfhost_type_constructor_table_len &table2
+//:                             let checks1 checks_push checks0 check_eq 2 selfhost_type_constructor_table_len &table2
 //:                             let checks2 checks_push checks1 check_constructor_kind &table2 "Foo" SelfhostTypeConstructorKind::Type
 //:                             let checks3 checks_push checks2 check_constructor_kind &table2 "Result" SelfhostTypeConstructorKind::TypeConstructor 2
 //:                             let source %str "Result"
@@ -161,7 +161,7 @@
 //:                             let checks6 checks_push checks5 check_reserved_name
 //:                             let checks7 checks_push checks6 check_duplicate_name
 //:                             let result_kind_arity %i32 selfhost_type_constructor_kind_arg_count SelfhostTypeConstructorKind::TypeConstructor 2
-//:                             let checks8 checks_push checks7 check_eq_i32 2 result_kind_arity
+//:                             let checks8 checks_push checks7 check_eq 2 result_kind_arity
 //:                             selfhost_type_constructor_table_free table2
 //:                             let shown checks_print_report checks8
 //:                             checks_exit_code shown

@@ -35,9 +35,9 @@
 //:     let rounded %i32 seg_next_pow2 5
 //:     let report:
 //:         test_report_new "segment_tree_next_pow2_doc"
-//:         |> test_report_push assert_eq_i32 "zero maps to one" 1 zero
-//:         |> test_report_push assert_eq_i32 "exact power" 8 exact
-//:         |> test_report_push assert_eq_i32 "rounded power" 8 rounded
+//:         |> test_report_push assert_eq "zero maps to one" 1 zero
+//:         |> test_report_push assert_eq "exact power" 8 exact
+//:         |> test_report_push assert_eq "rounded power" 8 rounded
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -71,7 +71,7 @@ pub fn seg_next_pow2 %fn i32 i32 \n:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "segment_tree_expected_cells_doc"
-//:         |> test_report_push assert_eq_i32 "twice base" 16 seg_expected_cells 8
+//:         |> test_report_push assert_eq "twice base" 16 seg_expected_cells 8
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

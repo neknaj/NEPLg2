@@ -38,7 +38,7 @@ fn make_text_bytes %fn void Result str str \void:
 fn expect_text %fn Result str str fn str Result unit str \got\expected:
     match got:
         Result::Ok text:
-            check_str_eq expected text
+            check_eq expected text
         Result::Err msg:
             Result::Err msg
 

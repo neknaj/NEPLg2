@@ -306,7 +306,7 @@ fn sha256_push_digest_checks %impure fn TestReport impure fn str impure fn Resul
             let digest_len %i32 len &digest
             let len_label %str text::concat label " length"
             let bytes_label %str text::concat label " bytes"
-            let report1 test_report_push report assert_eq_i32 len_label 32 digest_len
+            let report1 test_report_push report assert_eq len_label 32 digest_len
             let report2 test_report_push report1 assert bytes_label sha256_digest_matches &digest kind
             free digest
             report2
@@ -325,7 +325,7 @@ fn main %impure fn void i32 \void:
 
     let report0:
         test_report_new "hash_main"
-        |> test_report_push assert_eq_i32 "fnv1a32 finalize" -468965076 result
+        |> test_report_push assert_eq "fnv1a32 finalize" -468965076 result
         |> test_report_push assert "hash32 trait stable" eq hash_same_a hash_same_b
         |> test_report_push assert "hash32 trait differentiates" ne hash_same_a hash_other
     let report1 sha256_push_digest_checks report0 "sha256 empty" empty_digest 0

@@ -30,9 +30,9 @@ fn main %impure fn void i32 \void:
     free st5
     let report:
         test_report_new "segment_tree_set_add_and_sum"
-        |> test_report_push assert_eq_i32 "segment tree len" 6 st_len
-        |> test_report_push assert_eq_i32 "full sum" 8 total0
-        |> test_report_push assert_eq_i32 "subrange sum" 8 total1
+        |> test_report_push assert_eq "segment tree len" 6 st_len
+        |> test_report_push assert_eq "full sum" 8 total0
+        |> test_report_push assert_eq "subrange sum" 8 total1
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -69,7 +69,7 @@ fn main %impure fn void i32 \void:
             free st1
             let report:
                 test_report_new "segment_tree_invalid_range"
-                |> test_report_push assert_eq_i32 "replace error returns owner len" 4 recovered_len
+                |> test_report_push assert_eq "replace error returns owner len" 4 recovered_len
                 |> test_report_push assert "sum invalid range errs" ok1
             let shown test_report_print_stdout report
             test_report_exit_code shown

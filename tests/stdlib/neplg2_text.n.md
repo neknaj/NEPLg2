@@ -35,16 +35,16 @@ fn main %impure fn void i32 \void:
             let line_count %i32 source_text_line_count &text
             let checks1:
                 checks0
-                |> checks_push check_eq_i32 11 text_len
-                |> checks_push check_eq_i32 3 line_count
+                |> checks_push check_eq 11 text_len
+                |> checks_push check_eq 3 line_count
             let checks2:
                 match source_text_location_for_offset &text 6:
                     Option::Some loc:
                         let loc_line %i32 field::get loc "line"
                         let loc_column %i32 field::get loc "column"
                         checks1
-                        |> checks_push check_eq_i32 1 loc_line
-                        |> checks_push check_eq_i32 0 loc_column
+                        |> checks_push check_eq 1 loc_line
+                        |> checks_push check_eq 0 loc_column
                     Option::None:
                         checks_push checks1 Result::Err "offset 6 did not resolve"
             let checks3:
@@ -53,8 +53,8 @@ fn main %impure fn void i32 \void:
                         let loc_line %i32 field::get loc "line"
                         let loc_column %i32 field::get loc "column"
                         checks2
-                        |> checks_push check_eq_i32 2 loc_line
-                        |> checks_push check_eq_i32 0 loc_column
+                        |> checks_push check_eq 2 loc_line
+                        |> checks_push check_eq 0 loc_column
                     Option::None:
                         checks_push checks2 Result::Err "EOF offset did not resolve"
             source_text_free text
@@ -97,21 +97,21 @@ fn main %impure fn void i32 \void:
         Result::Ok text:
             let checks1:
                 checks0
-                |> checks_push check_eq_i32 3 source_text_line_count &text
+                |> checks_push check_eq 3 source_text_line_count &text
             let checks2:
                 match source_text_line_span &text 0:
                     Option::Some span0:
                         checks1
-                        |> checks_push check_eq_i32 0 field::get span0 "start"
-                        |> checks_push check_eq_i32 1 field::get span0 "end"
+                        |> checks_push check_eq 0 field::get span0 "start"
+                        |> checks_push check_eq 1 field::get span0 "end"
                     Option::None:
                         checks_push checks1 Result::Err "line 0 span missing"
             let checks3:
                 match source_text_line_span &text 1:
                     Option::Some span1:
                         checks2
-                        |> checks_push check_eq_i32 3 field::get span1 "start"
-                        |> checks_push check_eq_i32 5 field::get span1 "end"
+                        |> checks_push check_eq 3 field::get span1 "start"
+                        |> checks_push check_eq 5 field::get span1 "end"
                     Option::None:
                         checks_push checks2 Result::Err "line 1 span missing"
             source_text_free text
@@ -207,16 +207,16 @@ fn main %impure fn void i32 \void:
             let line_count %i32 source_text_line_count &text
             let checks1:
                 checks0
-                |> checks_push check_eq_i32 8192 text_len
-                |> checks_push check_eq_i32 4097 line_count
+                |> checks_push check_eq 8192 text_len
+                |> checks_push check_eq 4097 line_count
             let checks2:
                 match source_text_location_for_offset &text 8192:
                     Option::Some loc:
                         let loc_line %i32 field::get loc "line"
                         let loc_column %i32 field::get loc "column"
                         checks1
-                        |> checks_push check_eq_i32 4096 loc_line
-                        |> checks_push check_eq_i32 0 loc_column
+                        |> checks_push check_eq 4096 loc_line
+                        |> checks_push check_eq 0 loc_column
                     Option::None:
                         checks_push checks1 Result::Err "EOF offset did not resolve"
             let checks3:
@@ -225,8 +225,8 @@ fn main %impure fn void i32 \void:
                         let span_start %i32 field::get span "start"
                         let span_end %i32 field::get span "end"
                         checks2
-                        |> checks_push check_eq_i32 8190 span_start
-                        |> checks_push check_eq_i32 8191 span_end
+                        |> checks_push check_eq 8190 span_start
+                        |> checks_push check_eq 8191 span_end
                     Option::None:
                         checks_push checks2 Result::Err "last content line span missing"
             source_text_free text

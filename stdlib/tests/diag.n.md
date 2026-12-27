@@ -37,7 +37,7 @@ fn main %impure fn void i32 \void:
     let s %str diag_to_string d4;
     let report:
         test_report_new "diag_to_string_formats_structured_fields"
-        |> test_report_push assert_str_eq "diag string" "error[Failure]: with source\nat 4:5-6\ncheck input\nhelp: doc: std/test\nsource: parser\n" s
+        |> test_report_push assert_eq "diag string" "error[Failure]: with source\nat 4:5-6\ncheck input\nhelp: doc: std/test\nsource: parser\n" s
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -72,7 +72,7 @@ fn main %impure fn void i32 \void:
     let s %str diags_to_string ds1;
     let report:
         test_report_new "diags_to_string_keeps_order"
-        |> test_report_push assert_str_eq "diags order" "warn[warn]: careful\ninfo[info]: loaded\n" s
+        |> test_report_push assert_eq "diags order" "warn[warn]: careful\ninfo[info]: loaded\n" s
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

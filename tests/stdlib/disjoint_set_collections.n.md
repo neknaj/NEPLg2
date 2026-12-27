@@ -46,8 +46,8 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "disjoint_set_pipe_usage"
         |> test_report_push assert "0 and 3 connected" ok0
-        |> test_report_push assert_eq_i32 "disjoint set len" 5 dsu_len
-        |> test_report_push assert_eq_i32 "component size" 4 component_size
+        |> test_report_push assert_eq "disjoint set len" 5 dsu_len
+        |> test_report_push assert_eq "component size" 4 component_size
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -202,7 +202,7 @@ fn main %impure fn void i32 \void:
             free recovered
             let report:
                 test_report_new "disjoint_set_union_error_returns_owner"
-                |> test_report_push assert_eq_i32 "union error returns owner len" 4 recovered_len
+                |> test_report_push assert_eq "union error returns owner len" 4 recovered_len
             let shown test_report_print_stdout report
             test_report_exit_code shown
 ```
@@ -241,7 +241,7 @@ fn main %impure fn void i32 \void:
             let name %str diag_std_error_kind_str d
             let report:
                 test_report_new "disjoint_set_negative_length_rejected"
-                |> test_report_push assert_str_eq "negative length error" "CapacityExceeded" name
+                |> test_report_push assert_eq "negative length error" "CapacityExceeded" name
             let shown test_report_print_stdout report
             test_report_exit_code shown
 ```

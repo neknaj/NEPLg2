@@ -39,8 +39,8 @@ pub fn hashset_bucket_index <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn i32 fn .H
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "hashset_next_slot_doc"
-//:         |> test_report_push assert_eq_i32 "next slot" 2 hashset_next_slot 1 4
-//:         |> test_report_push assert_eq_i32 "next slot wraps" 0 hashset_next_slot 3 4
+//:         |> test_report_push assert_eq "next slot" 2 hashset_next_slot 1 4
+//:         |> test_report_push assert_eq "next slot wraps" 0 hashset_next_slot 3 4
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

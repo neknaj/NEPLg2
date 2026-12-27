@@ -112,8 +112,8 @@
 //:     match selfhost_memo_call_backend_private_cache_proof_gate_stage0:
 //:         Result::Ok summary:
 //:             let checks0 checks_new
-//:             let checks1 checks_push checks0 check_eq_i32 1 summary.accepted_request_count
-//:             let checks2 checks_push checks1 check_eq_i32 1 summary.accepted_proof_count
+//:             let checks1 checks_push checks0 check_eq 1 summary.accepted_request_count
+//:             let checks2 checks_push checks1 check_eq 1 summary.accepted_proof_count
 //:             let checks3 checks_push checks2 check selfhost_memo_call_backend_private_cache_proof_gate_missing_result_eq summary.missing_rejected selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
 //:             let checks4 checks_push checks3 check selfhost_memo_call_backend_private_cache_proof_gate_refuted_result_eq summary.refuted_rejected selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
 //:             let shown checks_print_report checks4
@@ -144,8 +144,8 @@
 //:         Result::Ok summary:
 //:             let expected_key selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
 //:             let checks0 checks_new
-//:             let checks1 checks_push checks0 check_eq_i32 1 summary.accepted_request_count
-//:             let checks2 checks_push checks1 check_eq_i32 1 summary.accepted_proof_count
+//:             let checks1 checks_push checks0 check_eq 1 summary.accepted_request_count
+//:             let checks2 checks_push checks1 check_eq 1 summary.accepted_proof_count
 //:             let checks3 checks_push checks2 check selfhost_memo_call_backend_private_cache_resource_proof_refuted_result_eq summary.may_escape_rejected expected_key
 //:             let checks4 checks_push checks3 check selfhost_memo_call_backend_private_cache_resource_proof_missing_result_eq summary.missing_rejected expected_key
 //:             let checks5 checks_push checks4 check selfhost_memo_call_backend_private_cache_resource_proof_unknown_result_eq summary.unknown_rejected expected_key
@@ -181,8 +181,8 @@
 //:         Result::Ok summary:
 //:             let expected_key selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
 //:             let checks0 checks_new
-//:             let checks1 checks_push checks0 check_eq_i32 1 summary.accepted_request_count
-//:             let checks2 checks_push checks1 check_eq_i32 1 summary.accepted_proof_count
+//:             let checks1 checks_push checks0 check_eq 1 summary.accepted_request_count
+//:             let checks2 checks_push checks1 check_eq 1 summary.accepted_proof_count
 //:             let checks3 checks_push checks2 check selfhost_memo_call_backend_private_cache_resource_graph_refuted_result_eq summary.may_escape_rejected expected_key
 //:             let checks4 checks_push checks3 check selfhost_memo_call_backend_private_cache_resource_graph_missing_result_eq summary.missing_rejected expected_key
 //:             let checks5 checks_push checks4 check selfhost_memo_call_backend_private_cache_resource_graph_unknown_result_eq summary.unknown_rejected expected_key
@@ -349,7 +349,7 @@
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 match summary.accepted_result:
 //:         Result::Ok n:
-//:             check_eq_i32 1 n
+//:             check_eq 1 n
 //:         Result::Err _e:
 //:             Result::Err "region no-escape candidate accepted path failed"
 //:     let checks2 checks_push checks1 check candidate_i32_result_is_err summary.empty_rejected
@@ -385,7 +385,7 @@
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 match summary.accepted_result:
 //:         Result::Ok n:
-//:             check_eq_i32 1 n
+//:             check_eq 1 n
 //:         Result::Err _e:
 //:             Result::Err "fresh witness accepted path failed"
 //:     let checks2 checks_push checks1 check fresh_witness_i32_result_is_err summary.empty_witness_rejected
@@ -421,8 +421,8 @@
 //:     match selfhost_memo_call_backend_private_cache_region_fresh_witness_request_evidence_stage0:
 //:         Result::Ok summary:
 //:             let checks0 checks_new
-//:             let checks1 checks_push checks0 check_eq_i32 1 summary.accepted_request_count
-//:             let checks2 checks_push checks1 check_eq_i32 1 summary.accepted_proof_count
+//:             let checks1 checks_push checks0 check_eq 1 summary.accepted_request_count
+//:             let checks2 checks_push checks1 check_eq 1 summary.accepted_proof_count
 //:             let checks3 checks_push checks2 check request_evidence_i32_result_is_err summary.body_fingerprint_mismatch_rejected
 //:             let checks4 checks_push checks3 check request_evidence_i32_result_is_err summary.missing_witness_rejected
 //:             let checks5 checks_push checks4 check request_evidence_i32_result_is_err summary.rejected_status_rejected
@@ -460,8 +460,8 @@
 //:     match selfhost_memo_call_backend_private_cache_actual_traversal_bundle_stage0:
 //:         Result::Ok summary:
 //:             let checks0 checks_new
-//:             let checks1 checks_push checks0 check_eq_i32 1 summary.accepted_request_count
-//:             let checks2 checks_push checks1 check_eq_i32 1 summary.accepted_proof_count
+//:             let checks1 checks_push checks0 check_eq 1 summary.accepted_request_count
+//:             let checks2 checks_push checks1 check_eq 1 summary.accepted_proof_count
 //:             let checks3 checks_push checks2 check actual_bundle_i32_result_is_err summary.body_fingerprint_mismatch_rejected
 //:             let checks4 checks_push checks3 check actual_bundle_i32_result_is_err summary.missing_witness_rejected
 //:             let checks5 checks_push checks4 check actual_bundle_i32_result_is_err summary.rejected_witness_rejected
@@ -511,9 +511,9 @@
 //:         Result::Ok summary:
 //:             let expected_key selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
 //:             let checks0 checks_new
-//:             let checks1 checks_push checks0 check_eq_i32 1 summary.accepted_request_count
-//:             let checks2 checks_push checks1 check_eq_i32 1 summary.accepted_proof_count
-//:             let checks3 checks_push checks2 check_eq_i32 1 summary.actual_body_reader_bundle_accepted_proof_count
+//:             let checks1 checks_push checks0 check_eq 1 summary.accepted_request_count
+//:             let checks2 checks_push checks1 check_eq 1 summary.accepted_proof_count
+//:             let checks3 checks_push checks2 check_eq 1 summary.actual_body_reader_bundle_accepted_proof_count
 //:             let checks4 checks_push checks3 check selfhost_memo_call_backend_private_cache_region_proof_unsupported_result_eq summary.hir_body_private_cache_effect_rejected expected_key
 //:             let checks5 checks_push checks4 check selfhost_memo_call_backend_private_cache_region_proof_observation_result_eq summary.hir_body_fn_value_observation_rejected expected_key
 //:             let checks6 checks_push checks5 check selfhost_memo_call_backend_private_cache_region_proof_observation_result_eq summary.hir_body_memoized_function_value_observation_rejected expected_key
@@ -561,8 +561,8 @@
 //:     match selfhost_memo_call_backend_private_cache_collector_owned_traversal_bundle_stage0:
 //:         Result::Ok summary:
 //:             let checks0 checks_new
-//:             let checks1 checks_push checks0 check_eq_i32 1 summary.accepted_request_count
-//:             let checks2 checks_push checks1 check_eq_i32 1 summary.accepted_proof_count
+//:             let checks1 checks_push checks0 check_eq 1 summary.accepted_request_count
+//:             let checks2 checks_push checks1 check_eq 1 summary.accepted_proof_count
 //:             let checks3 checks_push checks2 check collector_bundle_i32_result_is_err summary.body_fingerprint_mismatch_rejected
 //:             let checks4 checks_push checks3 check collector_bundle_i32_result_is_err summary.missing_witness_rejected
 //:             let checks5 checks_push checks4 check collector_bundle_i32_result_is_err summary.unsupported_source_rejected
@@ -640,8 +640,8 @@
 //:     match selfhost_memo_call_backend_private_cache_operation_classified_traversal_bundle_stage0:
 //:         Result::Ok summary:
 //:             let checks0 checks_new
-//:             let checks1 checks_push checks0 check_eq_i32 1 summary.accepted_request_count
-//:             let checks2 checks_push checks1 check_eq_i32 1 summary.accepted_proof_count
+//:             let checks1 checks_push checks0 check_eq 1 summary.accepted_request_count
+//:             let checks2 checks_push checks1 check_eq 1 summary.accepted_proof_count
 //:             let checks3 checks_push checks2 check operation_classified_bundle_i32_result_is_err summary.body_fingerprint_mismatch_rejected
 //:             let checks4 checks_push checks3 check operation_classified_bundle_i32_result_is_err summary.missing_witness_rejected
 //:             let checks5 checks_push checks4 check operation_classified_bundle_i32_result_is_err summary.may_escape_rejected
@@ -1065,23 +1065,23 @@
 //:     let summary selfhost_memo_call_backend_private_cache_actual_traversal_body_adapter_input_stage0
 //:     let expected_key selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
 //:     let checks0 checks_new
-//:     let checks1 checks_push checks0 check_eq_i32 1 unwrap summary.unavailable_source_count
-//:     let checks2 checks_push checks1 check_eq_i32 2 unwrap summary.accepted_source_count
-//:     let checks3 checks_push checks2 check_eq_i32 3 unwrap summary.observation_source_count
-//:     let checks4 checks_push checks3 check_eq_i32 1 unwrap summary.unsupported_source_count
-//:     let checks5 checks_push checks4 check_eq_i32 2 unwrap summary.merged_source_count
-//:     let checks6 checks_push checks5 check_eq_i32 2 unwrap summary.availability_available_source_count
-//:     let checks7 checks_push checks6 check_eq_i32 2 unwrap summary.reader_connector_available_source_count
-//:     let checks8 checks_push checks7 check_eq_i32 2 unwrap summary.reader_context_reader_source_count
-//:     let checks9 checks_push checks8 check_eq_i32 2 unwrap summary.explicit_accepted_source_count
-//:     let checks10 checks_push checks9 check_eq_i32 1 unwrap summary.hir_body_private_cache_effect_source_count
-//:     let checks11 checks_push checks10 check_eq_i32 1 unwrap summary.hir_body_private_state_effect_source_count
-//:     let checks12 checks_push checks11 check_eq_i32 1 unwrap summary.hir_body_function_identity_source_count
-//:     let checks13 checks_push checks12 check_eq_i32 1 unwrap summary.hir_body_memoized_function_identity_source_count
-//:     let checks14 checks_push checks13 check_eq_i32 1 unwrap summary.hir_body_pure_call_unsupported_source_count
-//:     let checks15 checks_push checks14 check_eq_i32 2 unwrap summary.hir_body_block_unit_source_count
-//:     let checks16 checks_push checks15 check_eq_i32 1 unwrap summary.hir_body_block_private_cache_effect_source_count
-//:     let checks17 checks_push checks16 check_eq_i32 2 unwrap summary.reader_context_available_source_count
+//:     let checks1 checks_push checks0 check_eq 1 unwrap summary.unavailable_source_count
+//:     let checks2 checks_push checks1 check_eq 2 unwrap summary.accepted_source_count
+//:     let checks3 checks_push checks2 check_eq 3 unwrap summary.observation_source_count
+//:     let checks4 checks_push checks3 check_eq 1 unwrap summary.unsupported_source_count
+//:     let checks5 checks_push checks4 check_eq 2 unwrap summary.merged_source_count
+//:     let checks6 checks_push checks5 check_eq 2 unwrap summary.availability_available_source_count
+//:     let checks7 checks_push checks6 check_eq 2 unwrap summary.reader_connector_available_source_count
+//:     let checks8 checks_push checks7 check_eq 2 unwrap summary.reader_context_reader_source_count
+//:     let checks9 checks_push checks8 check_eq 2 unwrap summary.explicit_accepted_source_count
+//:     let checks10 checks_push checks9 check_eq 1 unwrap summary.hir_body_private_cache_effect_source_count
+//:     let checks11 checks_push checks10 check_eq 1 unwrap summary.hir_body_private_state_effect_source_count
+//:     let checks12 checks_push checks11 check_eq 1 unwrap summary.hir_body_function_identity_source_count
+//:     let checks13 checks_push checks12 check_eq 1 unwrap summary.hir_body_memoized_function_identity_source_count
+//:     let checks14 checks_push checks13 check_eq 1 unwrap summary.hir_body_pure_call_unsupported_source_count
+//:     let checks15 checks_push checks14 check_eq 2 unwrap summary.hir_body_block_unit_source_count
+//:     let checks16 checks_push checks15 check_eq 1 unwrap summary.hir_body_block_private_cache_effect_source_count
+//:     let checks17 checks_push checks16 check_eq 2 unwrap summary.reader_context_available_source_count
 //:     let checks18 checks_push checks17 check body_adapter_context_rejection_result_eq summary.reader_context_key_mismatch_rejected 11 expected_key 0
 //:     let checks19 checks_push checks18 check body_adapter_context_rejection_result_eq summary.reader_context_graph_mismatch_rejected 12 expected_key 0
 //:     let checks20 checks_push checks19 check body_adapter_context_rejection_result_eq summary.reader_context_empty_source_rejected 10 expected_key 0
@@ -1130,10 +1130,16 @@
 //: operation kind inventory merged-part regression
 //:
 //: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
 //:| #import "neplg2/core/codegen/memo_call_backend_private_cache_proof_gate" as p
-//:| #import "std/test" as *
-//:| assert_true p::selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0;
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq true p::selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0
+//:     0
 //: ```
 #import "./memo_call_backend_request" as *
 #import "./memo_call_backend_request_table" as *
@@ -10543,10 +10549,16 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_operation_table_get %f
 //: selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_runtime_stage0: 18 variant payloadのlossless分類を検査する
 //:
 //: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
 //:| #import "neplg2/core/codegen/memo_call_backend_private_cache_proof_gate" as p
-//:| #import "std/test" as *
-//:| assert_true p::selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_runtime_stage0;
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq true p::selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_runtime_stage0
+//:     0
 //: ```
 fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_error_matches_mode %fn SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind fn i32 bool \error\mode:
     let observed %i32 match error:
@@ -10706,10 +10718,14 @@ pub fn selfhost_memo_call_backend_private_cache_resource_lowering_traversal_scop
 //: selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0: ResourceFunction inventory scope のruntime smoke
 //:
 //: neplg2:test
+//: ret: 1
 //: ```neplg2
-//:| #import "core/test" as *
+//:| #entry main
+//:| #target core
+//:| #indent 4
 //:| #import "neplg2/core/codegen/memo_call_backend_private_cache_proof_gate" as *
-//: assert_true selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0;
+//: fn main %impure fn void i32 \void:
+//:     if selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0 1 0
 //: ```
 pub fn selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0 %impure fn void bool \void:
     let recursive_operation_topology_checked %bool and and and and and selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_branch_central_stage0 selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_matrix selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_stage0_matrix
@@ -16830,10 +16846,17 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_completion_boundary
 //: selfhost_memo_call_backend_private_cache_actual_traversal_completion_boundary_stage0: production completion拒否とowner cleanupのruntime smoke
 //:
 //: neplg2:test
+//: ret: 0
 //: ```neplg2
-//:| #import "core/test" as *
+//:| #entry main
+//:| #target core
+//:| #indent 4
 //:| #import "neplg2/core/codegen/memo_call_backend_private_cache_proof_gate" as *
-//: assert_result_ok_true selfhost_memo_call_backend_private_cache_actual_traversal_completion_boundary_stage0;
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     match selfhost_memo_call_backend_private_cache_actual_traversal_completion_boundary_stage0:
+//:         Result::Ok value: if value 0 1
+//:         Result::Err _: 2
 //: ```
 pub fn selfhost_memo_call_backend_private_cache_actual_traversal_completion_boundary_stage0 %impure fn void Result bool SelfhostMemoCallBackendPrivateCacheActualWalkerEventProducerBridgeErrorKind \void:
     match selfhost_memo_call_backend_private_cache_actual_traversal_completion_boundary_stage0_case 3 3:

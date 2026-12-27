@@ -38,8 +38,8 @@ fn main %impure fn void i32 \void:
     free st
     let report:
         test_report_new "segment_tree_pipe_usage"
-        |> test_report_push assert_eq_i32 "segment tree len" 5 st_len
-        |> test_report_push assert_eq_i32 "range sum" 7 total
+        |> test_report_push assert_eq "segment tree len" 5 st_len
+        |> test_report_push assert_eq "range sum" 7 total
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -87,7 +87,7 @@ fn main %impure fn void i32 \void:
     free st0
     let report:
         test_report_new "segment_tree_update_free_reallocates"
-        |> test_report_push assert_eq_i32 "sum after realloc" 7 total
+        |> test_report_push assert_eq "sum after realloc" 7 total
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -137,8 +137,8 @@ fn main %impure fn void i32 \void:
                     free recovered
                     let report:
                         test_report_new "segment_tree_update_error_returns_owner"
-                        |> test_report_push assert_eq_i32 "replace error returns owner len" 4 replace_len
-                        |> test_report_push assert_eq_i32 "add error returns owner len" 4 add_len
+                        |> test_report_push assert_eq "replace error returns owner len" 4 replace_len
+                        |> test_report_push assert_eq "add error returns owner len" 4 add_len
                     let shown test_report_print_stdout report
                     test_report_exit_code shown
 ```
@@ -177,7 +177,7 @@ fn main %impure fn void i32 \void:
             let name %str diag_std_error_kind_str d
             let report:
                 test_report_new "segment_tree_negative_length_rejected"
-                |> test_report_push assert_str_eq "negative length error" "CapacityExceeded" name
+                |> test_report_push assert_eq "negative length error" "CapacityExceeded" name
             let shown test_report_print_stdout report
             test_report_exit_code shown
 ```

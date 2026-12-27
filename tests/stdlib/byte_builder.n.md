@@ -100,15 +100,15 @@ fn main %impure fn void i32 \void:
                                                                                     io_bytebuf_free bytes;
     let report:
         test_report_new "byte_builder_push_u8_builds_wasm_header"
-        |> test_report_push assert_eq_i32 "header length" 8 built_len
-        |> test_report_push assert_eq_i32 "header byte 0" 0 byte0
-        |> test_report_push assert_eq_i32 "header byte a" 97 byte1
-        |> test_report_push assert_eq_i32 "header byte s" 115 byte2
-        |> test_report_push assert_eq_i32 "header byte m" 109 byte3
-        |> test_report_push assert_eq_i32 "header version" 1 byte4
-        |> test_report_push assert_eq_i32 "header v0" 0 byte5
-        |> test_report_push assert_eq_i32 "header v1" 0 byte6
-        |> test_report_push assert_eq_i32 "header v2" 0 byte7
+        |> test_report_push assert_eq "header length" 8 built_len
+        |> test_report_push assert_eq "header byte 0" 0 byte0
+        |> test_report_push assert_eq "header byte a" 97 byte1
+        |> test_report_push assert_eq "header byte s" 115 byte2
+        |> test_report_push assert_eq "header byte m" 109 byte3
+        |> test_report_push assert_eq "header version" 1 byte4
+        |> test_report_push assert_eq "header v0" 0 byte5
+        |> test_report_push assert_eq "header v1" 0 byte6
+        |> test_report_push assert_eq "header v2" 0 byte7
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -168,10 +168,10 @@ fn main %impure fn void i32 \void:
                             io_bytebuf_free bytes;
     let report:
         test_report_new "byte_builder_push_leb_u32_known_vector"
-        |> test_report_push assert_eq_i32 "leb length" 3 built_len
-        |> test_report_push assert_eq_i32 "leb byte 0" 229 byte0
-        |> test_report_push assert_eq_i32 "leb byte 1" 142 byte1
-        |> test_report_push assert_eq_i32 "leb byte 2" 38 byte2
+        |> test_report_push assert_eq "leb length" 3 built_len
+        |> test_report_push assert_eq "leb byte 0" 229 byte0
+        |> test_report_push assert_eq "leb byte 1" 142 byte1
+        |> test_report_push assert_eq "leb byte 2" 38 byte2
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -231,10 +231,10 @@ fn main %impure fn void i32 \void:
                                     io_bytebuf_free bytes;
     let report:
         test_report_new "byte_builder_growth_preserves_existing_bytes"
-        |> test_report_push assert_eq_i32 "growth length" 10 built_len
-        |> test_report_push assert_eq_i32 "growth byte A" 65 byte0
-        |> test_report_push assert_eq_i32 "growth byte E" 69 byte4
-        |> test_report_push assert_eq_i32 "growth byte J" 74 byte9
+        |> test_report_push assert_eq "growth length" 10 built_len
+        |> test_report_push assert_eq "growth byte A" 65 byte0
+        |> test_report_push assert_eq "growth byte E" 69 byte4
+        |> test_report_push assert_eq "growth byte J" 74 byte9
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

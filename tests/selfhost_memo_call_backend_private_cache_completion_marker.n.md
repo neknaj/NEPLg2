@@ -18,7 +18,7 @@ fn main %impure fn void i32 \void:
             let coverage_transport_ok %bool selfhost_memo_call_backend_private_cache_actual_traversal_private_effect_coverage_event_shape_stage0;
             let traversal_scope_ok %bool selfhost_memo_call_backend_private_cache_resource_lowering_traversal_scope_stage0;
             let resource_ir_inventory_scope_ok %bool selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0;
-            test_assertion_exit_code assert_ne_bool "completion cases rejected and typed scopes transported" false and accepted and coverage_transport_ok and traversal_scope_ok resource_ir_inventory_scope_ok
+            test_assertion_exit_code assert_ne "completion cases rejected and typed scopes transported" false and accepted and coverage_transport_ok and traversal_scope_ok resource_ir_inventory_scope_ok
         Result::Err _error:
-            test_assertion_exit_code assert_ne_bool "completion setup succeeded" false false
+            test_assertion_exit_code assert_ne "completion setup succeeded" false false
 ```

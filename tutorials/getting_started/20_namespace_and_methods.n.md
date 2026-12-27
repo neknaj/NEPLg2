@@ -40,9 +40,9 @@ fn main %impure fn void i32 \void:
     let empty %Option i32 Option::None
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 1 option_code small
-        |> checks_push assert_eq_i32 2 option_code large
-        |> checks_push assert_eq_i32 0 option_code empty
+        |> checks_push assert_eq 1 option_code small
+        |> checks_push assert_eq 2 option_code large
+        |> checks_push assert_eq 0 option_code empty
     let shown checks_print_report checks
     checks_exit_code shown
 ```

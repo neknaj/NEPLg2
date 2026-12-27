@@ -19,7 +19,7 @@ stdout: mlstr:
 #import "core/option" as *
 #import "core/result" as *
 #import "core/field" as *
-#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq_i32 }
+#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq }
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
@@ -28,7 +28,7 @@ fn main %impure fn void i32 \void:
         |> push 3 |> uwok
         |> push 2 |> uwok
         |> push 1 |> uwok
-    set checks checks_push checks check_eq_i32 3 len &xs0;
+    set checks checks_push checks check_eq 3 len &xs0;
     free xs0;
     let xs1 %List i32:
         unwrap_ok new
@@ -37,7 +37,7 @@ fn main %impure fn void i32 \void:
         |> push 1 |> uwok
     match get &xs1 1:
         Option::Some v:
-            set checks checks_push checks check_eq_i32 2 v
+            set checks checks_push checks check_eq 2 v
         Option::None:
             set checks checks_push checks Result::Err "pipe list get failed"
     free xs1;
@@ -64,7 +64,7 @@ stdout: mlstr:
 #import "core/option" as *
 #import "core/field" as *
 #import "core/result" as *
-#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq_i32 }
+#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq }
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
@@ -72,7 +72,7 @@ fn main %impure fn void i32 \void:
         unwrap_ok new
         |> push 10 |> unwrap_ok
         |> push 20 |> unwrap_ok
-    set checks checks_push checks check_eq_i32 2 len &s0;
+    set checks checks_push checks check_eq 2 len &s0;
     free s0;
     let s1 %Stack i32:
         unwrap_ok new
@@ -81,7 +81,7 @@ fn main %impure fn void i32 \void:
     let p pop s1;
     match p:
         Option::Some v:
-            set checks checks_push checks check_eq_i32 20 v
+            set checks checks_push checks check_eq 20 v
         Option::None:
             set checks checks_push checks Result::Err "pipe stack pop failed"
     let shown checks_print_report checks;
@@ -104,7 +104,7 @@ stdout: mlstr:
 
 #import "alloc/collections/btreemap" as *
 #import "alloc/diag/error" as *
-#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq_i32, check }
+#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq, check }
 #import "core/option" as *
 #import "core/result" as *
 #import "core/field" as *
@@ -117,7 +117,7 @@ fn main %impure fn void i32 \void:
         |> unwrap_ok
         |> insert 1 10
         |> unwrap_ok
-    set checks checks_push checks check_eq_i32 2 len &m0;
+    set checks checks_push checks check_eq 2 len &m0;
     free m0;
     let m1 %BTreeMap i32 i32:
         unwrap_ok new
@@ -127,7 +127,7 @@ fn main %impure fn void i32 \void:
         |> unwrap_ok
     match get &m1 3:
         Option::Some v:
-            set checks checks_push checks check_eq_i32 30 v
+            set checks checks_push checks check_eq 30 v
         Option::None:
             set checks checks_push checks Result::Err "pipe btreemap get failed";
     free m1;
@@ -159,7 +159,7 @@ stdout: mlstr:
 
 #import "alloc/collections/btreeset" as *
 #import "alloc/diag/error" as *
-#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq_i32, check }
+#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq, check }
 #import "core/result" as *
 #import "core/math" as *
 
@@ -179,7 +179,7 @@ fn main %impure fn void i32 \void:
         |> unwrap_ok
         |> insert 2
         |> unwrap_ok
-    set checks checks_push checks check_eq_i32 2 len &s1;
+    set checks checks_push checks check_eq 2 len &s1;
     free s1;
     let s2 %BTreeSet i32:
         unwrap_ok new
@@ -210,7 +210,7 @@ stdout: mlstr:
 
 #import "alloc/collections/hashmap" as *
 #import "core/traits/hash" as *
-#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq_i32, check }
+#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq, check }
 #import "alloc/diag/error" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -240,7 +240,7 @@ fn main %impure fn void i32 \void:
         |> must_hm
         |> insert 9 90
         |> must_hm
-    set checks checks_push checks check_eq_i32 2 len &hm0;
+    set checks checks_push checks check_eq 2 len &hm0;
     free hm0;
     let hm1 %HashMap i32 i32 DefaultHash32:
         must_hm new DefaultHash32
@@ -250,7 +250,7 @@ fn main %impure fn void i32 \void:
         |> must_hm
     match get &hm1 9:
         Option::Some v:
-            set checks checks_push checks check_eq_i32 90 v
+            set checks checks_push checks check_eq 90 v
         Option::None:
             set checks checks_push checks Result::Err "pipe hashmap get failed";
     free hm1;
@@ -281,7 +281,7 @@ stdout: mlstr:
 
 #import "alloc/collections/hashset" as *
 #import "core/traits/hash" as *
-#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq_i32, check }
+#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq, check }
 #import "alloc/diag/error" as *
 #import "core/result" as *
 
@@ -309,7 +309,7 @@ fn main %impure fn void i32 \void:
         |> must_hs
         |> insert 8
         |> must_hs
-    set checks checks_push checks check_eq_i32 2 len &hs0;
+    set checks checks_push checks check_eq 2 len &hs0;
     free hs0;
     let hs1 %HashSet i32 DefaultHash32:
         new_hs
@@ -342,7 +342,7 @@ stdout: mlstr:
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
-#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq_i32 }
+#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq }
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
@@ -350,7 +350,7 @@ fn main %impure fn void i32 \void:
         unwrap_ok new
         |> push 11 |> uwok
         |> push 22 |> uwok
-    set checks checks_push checks check_eq_i32 2 len &rb;
+    set checks checks_push checks check_eq 2 len &rb;
     free rb;
     let rb2 %RingBuffer i32:
         unwrap_ok new
@@ -358,7 +358,7 @@ fn main %impure fn void i32 \void:
         |> push 22 |> uwok
     match peek &rb2:
         Option::Some v:
-            set checks checks_push checks check_eq_i32 11 v
+            set checks checks_push checks check_eq 11 v
         Option::None:
             set checks checks_push checks Result::Err "pipe ringbuffer peek failed"
     free rb2;
@@ -384,7 +384,7 @@ stdout: mlstr:
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
-#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq_i32 }
+#import "std/test" as { checks_new, checks_push, checks_print_report, checks_exit_code, check_eq }
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
@@ -392,7 +392,7 @@ fn main %impure fn void i32 \void:
         unwrap_ok new
         |> push 3 |> uwok
         |> push 4 |> uwok
-    set checks checks_push checks check_eq_i32 2 len &q;
+    set checks checks_push checks check_eq 2 len &q;
     free q;
     let q2 %Queue i32:
         unwrap_ok new
@@ -400,7 +400,7 @@ fn main %impure fn void i32 \void:
         |> push 4 |> uwok
     match peek &q2:
         Option::Some v:
-            set checks checks_push checks check_eq_i32 3 v
+            set checks checks_push checks check_eq 3 v
         Option::None:
             set checks checks_push checks Result::Err "pipe queue peek failed"
     free q2;

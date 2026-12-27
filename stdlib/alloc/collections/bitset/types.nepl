@@ -43,8 +43,8 @@
 //:     free bs
 //:     let report:
 //:         test_report_new "bitset_type_invariant_doc"
-//:         |> test_report_push assert_eq_i32 "bit length" 9 nbits
-//:         |> test_report_push assert_eq_i32 "rounded byte length" 2 nbytes
+//:         |> test_report_push assert_eq "bit length" 9 nbits
+//:         |> test_report_push assert_eq "rounded byte length" 2 nbytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -99,8 +99,8 @@ pub struct BitSet:
 //:                 size
 //:     let report:
 //:         test_report_new "bitset_update_error_type_doc"
-//:         |> test_report_push assert_str_eq "error kind" "IndexOutOfBounds" kind
-//:         |> test_report_push assert_eq_i32 "recovered len" 4 recovered_len
+//:         |> test_report_push assert_eq "error kind" "IndexOutOfBounds" kind
+//:         |> test_report_push assert_eq "recovered len" 4 recovered_len
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -138,7 +138,7 @@ pub struct BitSetUpdateError:
 //:                 name
 //:     let report:
 //:         test_report_new "bitset_update_error_diag_doc"
-//:         |> test_report_push assert_str_eq "diag kind" "IndexOutOfBounds" kind
+//:         |> test_report_push assert_eq "diag kind" "IndexOutOfBounds" kind
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -175,7 +175,7 @@ pub fn bitset_update_error_diag %fn &BitSetUpdateError Diag \e:
 //:                 size
 //:     let report:
 //:         test_report_new "bitset_update_error_owner_doc"
-//:         |> test_report_push assert_eq_i32 "owner len" 4 recovered_len
+//:         |> test_report_push assert_eq "owner len" 4 recovered_len
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

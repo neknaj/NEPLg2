@@ -19,7 +19,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 deref_i32 &a
     let report:
         test_report_new "scalar_addr_of_then_deref_returns_the_scalar_value"
-        |> test_report_push assert_eq_i32 "addr-of then deref scalar" 6 actual
+        |> test_report_push assert_eq "addr-of then deref scalar" 6 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -43,7 +43,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 clone_i32 6
     let report:
         test_report_new "stdlib_clone_of_i32_through_a_reference_returns_the_scalar_value"
-        |> test_report_push assert_eq_i32 "clone i32 through reference" 6 actual
+        |> test_report_push assert_eq "clone i32 through reference" 6 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -70,7 +70,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 clone_ptr_addr mem_ptr_wrap<u8> 32
     let report:
         test_report_new "stdlib_clone_of_generic_MemPtr_impl_resolves_before_backend"
-        |> test_report_push assert_eq_i32 "clone generic MemPtr address" 32 actual
+        |> test_report_push assert_eq "clone generic MemPtr address" 32 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -103,7 +103,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 read_box &box
     let report:
         test_report_new "borrowed_enum_match_binds_scalar_payload_by_reference"
-        |> test_report_push assert_eq_i32 "borrowed enum scalar payload" 42 actual
+        |> test_report_push assert_eq "borrowed enum scalar payload" 42 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -137,7 +137,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 read_ref_opt opt
     let report:
         test_report_new "owned_enum_match_preserves_reference_payload_value"
-        |> test_report_push assert_eq_i32 "owned enum reference payload" 57 actual
+        |> test_report_push assert_eq "owned enum reference payload" 57 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -193,7 +193,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 run_case
     let report:
         test_report_new "borrowed_enum_match_does_not_move_owner_payload"
-        |> test_report_push assert_eq_i32 "borrowed enum owner payload remains consumable" 0 actual
+        |> test_report_push assert_eq "borrowed enum owner payload remains consumable" 0 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

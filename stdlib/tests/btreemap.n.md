@@ -29,7 +29,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "btreemap_insert_and_len"
-        |> test_report_push assert_eq_i32 "len after inserts" 3 m0_len
+        |> test_report_push assert_eq "len after inserts" 3 m0_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -82,7 +82,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "btreemap_insert_growth_boundary"
-        |> test_report_push assert_eq_i32 "get inserted value after growth" 80 get8_value
+        |> test_report_push assert_eq "get inserted value after growth" 80 get8_value
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -132,8 +132,8 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "btreemap_get_and_remove"
-        |> test_report_push assert_eq_i32 "get returns inserted value" 30 get3_value
-        |> test_report_push assert_eq_i32 "len after remove" 1 m1_len
+        |> test_report_push assert_eq "get returns inserted value" 30 get3_value
+        |> test_report_push assert_eq "len after remove" 1 m1_len
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -173,7 +173,7 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "btreemap_update_existing"
-        |> test_report_push assert_eq_i32 "update overwrites value" 71 updated_value
+        |> test_report_push assert_eq "update overwrites value" 71 updated_value
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -214,9 +214,9 @@ fn main %impure fn void i32 \void:
 
     let report:
         test_report_new "btreemap_borrowed_reads_keep_owner"
-        |> test_report_push assert_eq_i32 "borrowed len keeps owner" 2 m_len
+        |> test_report_push assert_eq "borrowed len keeps owner" 2 m_len
         |> test_report_push assert "contains borrowed key" m_contains_1
-        |> test_report_push assert_eq_i32 "borrowed get keeps owner" 20 get2_value
+        |> test_report_push assert_eq "borrowed get keeps owner" 20 get2_value
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

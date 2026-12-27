@@ -9,7 +9,7 @@
 - disabled widget は action event を返さないことを確認します。
 
 neplg2:test[stdio, normalize_newlines]
-stdout: "test_report name=\"widget_button_activation_is_action_event\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq_i32\" expected=\"55\" actual=\"55\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
+stdout: "test_report name=\"widget_button_activation_is_action_event\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"assert_eq\" expected=\"55\" actual=\"55\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"assert\" expected=\"true\" actual=\"true\" message=\"\"\n"
 exit_code: 0
 ```neplg2
 #entry main
@@ -32,7 +32,7 @@ fn main %impure fn void i32 \void:
         Option::Some event:
             match event:
                 GuiEvent::Action action:
-                    assert_eq_i32 55 action_id_raw &action
+                    assert_eq 55 action_id_raw &action
                 _:
                     assert false
         Option::None:

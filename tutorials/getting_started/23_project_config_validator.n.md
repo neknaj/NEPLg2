@@ -48,7 +48,7 @@ fn expect_invalid %fn ServerConfig fn str Result unit str \config\expected:
         Result::Ok _ok:
             Result::Err "expected invalid config"
         Result::Err msg:
-            check_str_eq expected msg
+            check_eq expected msg
 
 fn main %impure fn void i32 \void:
     let checks:

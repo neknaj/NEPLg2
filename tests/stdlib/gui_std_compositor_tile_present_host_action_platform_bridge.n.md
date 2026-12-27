@@ -169,10 +169,10 @@ fn complete_outcome_returns_dispatch_completion_code %fn void i32 \void:
 fn main %impure fn void i32 \void:
     let report:
         test::test_report_new "gui_std_compositor_tile_present_host_action_platform_bridge"
-        |> test::test_report_push test::assert_eq_i32 "pending action is expected action" 1 pending_action_is_expected_action_code
-        |> test::test_report_push test::assert_eq_i32 "target and record kind project" 109 target_and_record_kind_project_code
-        |> test::test_report_push test::assert_eq_i32 "descriptor projection preserves metadata" 20 descriptor_projection_preserves_metadata_code
-        |> test::test_report_push test::assert_eq_i32 "complete outcome returns dispatch completion" 4 complete_outcome_returns_dispatch_completion_code
+        |> test::test_report_push test::assert_eq "pending action is expected action" 1 pending_action_is_expected_action_code
+        |> test::test_report_push test::assert_eq "target and record kind project" 109 target_and_record_kind_project_code
+        |> test::test_report_push test::assert_eq "descriptor projection preserves metadata" 20 descriptor_projection_preserves_metadata_code
+        |> test::test_report_push test::assert_eq "complete outcome returns dispatch completion" 4 complete_outcome_returns_dispatch_completion_code
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

@@ -805,14 +805,14 @@ fn parse_valid_registered_face %impure fn void TestReport \void:
                     let metadata %GuiSfntMetadata gui_font_registered_face_metadata &face
                     let metrics %GuiSfntMetrics gui_sfnt_metadata_metrics &metadata
                     let report0 %TestReport test_report_new "gui_font_registered_face_binds_resource_bytes_to_sfnt_metadata"
-                    let report1 %TestReport test_report_push report0 assert_eq_i32 "resource id" 7 gui_font_resource_id_raw &resource_id
-                    let report2 %TestReport test_report_push report1 assert_eq_i32 "face id" 11 gui_font_face_id_raw &face_id
-                    let report3 %TestReport test_report_push report2 assert_eq_i32 "selected face index" 0 gui_font_registered_face_selected_face_index &face
-                    let report4 %TestReport test_report_push report3 assert_eq_i32 "owner resource len" 96 gui_font_resource_bytes_len owner_resource
-                    let report5 %TestReport test_report_push report4 assert_eq_i32 "metadata face index" 0 gui_sfnt_metadata_face_index &metadata
-                    let report6 %TestReport test_report_push report5 assert_eq_i32 "metadata face count" 1 gui_sfnt_metadata_face_count &metadata
-                    let report7 %TestReport test_report_push report6 assert_eq_i32 "units per em" 2048 gui_sfnt_metrics_units_per_em &metrics
-                    let report8 %TestReport test_report_push report7 assert_eq_i32 "glyph count" 321 gui_sfnt_metrics_num_glyphs &metrics
+                    let report1 %TestReport test_report_push report0 assert_eq "resource id" 7 gui_font_resource_id_raw &resource_id
+                    let report2 %TestReport test_report_push report1 assert_eq "face id" 11 gui_font_face_id_raw &face_id
+                    let report3 %TestReport test_report_push report2 assert_eq "selected face index" 0 gui_font_registered_face_selected_face_index &face
+                    let report4 %TestReport test_report_push report3 assert_eq "owner resource len" 96 gui_font_resource_bytes_len owner_resource
+                    let report5 %TestReport test_report_push report4 assert_eq "metadata face index" 0 gui_sfnt_metadata_face_index &metadata
+                    let report6 %TestReport test_report_push report5 assert_eq "metadata face count" 1 gui_sfnt_metadata_face_count &metadata
+                    let report7 %TestReport test_report_push report6 assert_eq "units per em" 2048 gui_sfnt_metrics_units_per_em &metrics
+                    let report8 %TestReport test_report_push report7 assert_eq "glyph count" 321 gui_sfnt_metrics_num_glyphs &metrics
                     gui_font_registered_face_free face
                     report8
             report
@@ -835,7 +835,7 @@ fn append_invalid_face_registered_case %impure fn TestReport TestReport \report0
                     gui_font_registered_face_error_free error
                     let report1 %TestReport test_report_push report0 assert "invalid face registered kind" kind_ok
                     let report2 %TestReport test_report_push report1 assert "invalid face parse kind" parse_ok
-                    test_report_push report2 assert_eq_i32 "invalid face owner len" 96 owner_len
+                    test_report_push report2 assert_eq "invalid face owner len" 96 owner_len
 
 fn append_malformed_registered_case %impure fn TestReport TestReport \report0:
     let bytes %ByteBuf unwrap_ok from_str "AB"
@@ -852,7 +852,7 @@ fn append_malformed_registered_case %impure fn TestReport TestReport \report0:
             gui_font_registered_face_error_free error
             let report1 %TestReport test_report_push report0 assert "malformed registered kind" kind_ok
             let report2 %TestReport test_report_push report1 assert "malformed parse kind" parse_ok
-            test_report_push report2 assert_eq_i32 "malformed owner len" 2 owner_len
+            test_report_push report2 assert_eq "malformed owner len" 2 owner_len
 
 fn append_unsupported_decode_case %impure fn TestReport TestReport \report0:
     match build_valid_sfnt:
@@ -872,7 +872,7 @@ fn append_unsupported_decode_case %impure fn TestReport TestReport \report0:
                     gui_font_registered_face_error_free error
                     let report1 %TestReport test_report_push report0 assert "unsupported decode kind" kind_ok
                     let report2 %TestReport test_report_push report1 assert "unsupported decode no parse" parse_absent
-                    test_report_push report2 assert_eq_i32 "unsupported decode owner len" 96 owner_len
+                    test_report_push report2 assert_eq "unsupported decode owner len" 96 owner_len
 
 fn registered_face_table_register_error_kind_is %fn &GuiFontRegisteredFaceTableRegisterError fn GuiFontRegisteredFaceTableRegisterErrorKind bool \error\expected:
     gui_font_registered_face_table_register_error_kind_eq gui_font_registered_face_table_register_error_kind error expected

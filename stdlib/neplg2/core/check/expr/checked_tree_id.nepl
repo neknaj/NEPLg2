@@ -35,11 +35,11 @@
 //:     let checks0 checks_new
 //:     match selfhost_checked_argument_range_new_result 2 3:
 //:         Result::Ok range:
-//:             let checks1 checks_push checks0 check_eq_i32 2 selfhost_checked_argument_range_first range
-//:             let checks2 checks_push checks1 check_eq_i32 3 selfhost_checked_argument_range_count range
+//:             let checks1 checks_push checks0 check_eq 2 selfhost_checked_argument_range_first range
+//:             let checks2 checks_push checks1 check_eq 3 selfhost_checked_argument_range_count range
 //:             match selfhost_checked_argument_range_new_result 0 0:
 //:                 Result::Ok empty:
-//:                     let checks3 checks_push checks2 check_eq_i32 0 selfhost_checked_argument_range_count empty
+//:                     let checks3 checks_push checks2 check_eq 0 selfhost_checked_argument_range_count empty
 //:                     match selfhost_checked_argument_range_new_result sub 0 1 1:
 //:                         Result::Ok _bad:
 //:                             let checks4 checks_push checks3 Result::Err "negative first was accepted"

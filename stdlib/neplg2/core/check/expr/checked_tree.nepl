@@ -52,16 +52,16 @@
 //:         Result::Ok alloc:
 //:             let expr_id %SelfhostCheckedExprId alloc.expr_id
 //:             let tree1 %SelfhostCheckedExprTree into_tree alloc
-//:             let checks1 checks_push checks0 check_eq_i32 1 selfhost_checked_expr_tree_node_len &tree1
-//:             let checks2 checks_push checks1 check_eq_i32 1 selfhost_checked_expr_tree_argument_len &tree1
-//:             let checks3 checks_push checks2 check_eq_i32 0 selfhost_checked_expr_id_index expr_id
+//:             let checks1 checks_push checks0 check_eq 1 selfhost_checked_expr_tree_node_len &tree1
+//:             let checks2 checks_push checks1 check_eq 1 selfhost_checked_expr_tree_argument_len &tree1
+//:             let checks3 checks_push checks2 check_eq 0 selfhost_checked_expr_id_index expr_id
 //:             match selfhost_checked_expr_tree_get_node &tree1 expr_id:
 //:                 Option::Some node:
-//:                     let checks4 checks_push checks3 check_eq_i32 7 selfhost_type_id_index node.ty
+//:                     let checks4 checks_push checks3 check_eq 7 selfhost_type_id_index node.ty
 //:                     match node.kind:
 //:                         SelfhostCheckedExprNodeKind::DirectCall payload:
 //:                             let argument_range %SelfhostCheckedArgumentRange payload.arguments
-//:                             let checks5 checks_push checks4 check_eq_i32 1 selfhost_checked_argument_range_count argument_range
+//:                             let checks5 checks_push checks4 check_eq 1 selfhost_checked_argument_range_count argument_range
 //:                             match selfhost_checked_expr_tree_get_argument &tree1 argument_range 0:
 //:                                 Option::Some got_arg:
 //:                                     let ok %bool match got_arg.kind:

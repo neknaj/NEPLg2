@@ -31,8 +31,8 @@ fn main %impure fn void i32 \void:
         |> double
     let checks:
         checks_new
-        |> checks_push assert_eq_i32 30 prefix
-        |> checks_push assert_eq_i32 30 piped
+        |> checks_push assert_eq 30 prefix
+        |> checks_push assert_eq 30 piped
     let shown checks_print_report checks
     checks_exit_code shown
 ```

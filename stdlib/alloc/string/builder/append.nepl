@@ -57,7 +57,7 @@ pub fn try_append %fn StringBuilder fn str Result StringBuilder StdErrorKind \sb
 //:         |> try_build |> unwrap_ok
 //:     let report:
 //:         test_report_new "try_append_char_doc"
-//:         |> test_report_push assert_str_eq "char append" "AZ" text
+//:         |> test_report_push assert_eq "char append" "AZ" text
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -186,8 +186,8 @@ pub fn sb_append_byte_result %fn StringBuilder fn i32 Result StringBuilder str \
 //:         |> sb_build
 //:     let report:
 //:         test_report_new "sb_append_ascii_doc"
-//:         |> test_report_push assert_str_eq "ascii char" "!" ok_text
-//:         |> test_report_push assert_str_eq "non ascii fallback" "" rejected
+//:         |> test_report_push assert_eq "ascii char" "!" ok_text
+//:         |> test_report_push assert_eq "non ascii fallback" "" rejected
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -235,8 +235,8 @@ pub fn sb_append_ascii %fn StringBuilder fn char StringBuilder \sb\c:
 //:         |> sb_build
 //:     let report:
 //:         test_report_new "sb_append_byte_doc"
-//:         |> test_report_push assert_str_eq "byte text" "AZ" text
-//:         |> test_report_push assert_str_eq "invalid byte fallback" "" invalid
+//:         |> test_report_push assert_eq "byte text" "AZ" text
+//:         |> test_report_push assert_eq "invalid byte fallback" "" invalid
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -279,7 +279,7 @@ pub fn sb_append_byte %fn StringBuilder fn i32 StringBuilder \sb\byte:
 //:         |> sb_build
 //:     let report:
 //:         test_report_new "sb_append_doc"
-//:         |> test_report_push assert_str_eq "append str" "core/gui" text
+//:         |> test_report_push assert_eq "append str" "core/gui" text
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

@@ -204,6 +204,6 @@ assert.match(genericsBlocks, /fn\s+identity\s+<\.T:\s*Copy>\s+%fn\s+\.T\s+\.T/, 
 assert.match(genericsBlocks, /%Option\s+i32/, 'generics chapter must keep a generic Option example');
 assert.match(genericsBlocks, /%Result\s+i32\s+str/, 'generics chapter must keep a generic Result example');
 assert.doesNotMatch(genericsBlocks, /fn\s+or_default\s+<\.T>\b/, 'generics chapter must not reintroduce unconstrained owner-generic helper examples');
-assert.doesNotMatch(genericsBlocks, /identity\s+"nepl"|check_str_eq\s+"nepl"\s+identity/, 'generics chapter must not demonstrate owner string identity through quiet checks');
+assert.doesNotMatch(genericsBlocks, /identity\s+"nepl"|check_eq\s+"nepl"\s+identity/, 'generics chapter must not demonstrate owner string identity through quiet checks');
 
 console.log('getting_started current tutorial style regression passed');

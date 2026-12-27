@@ -33,7 +33,7 @@ fn main %impure fn void i32 \void:
                     selfhost_vfs_free vfs
                     let checks:
                         checks_new
-                        |> checks_push check_eq_i32 1 file_count
+                        |> checks_push check_eq 1 file_count
                     let shown checks_print_report checks
                     checks_exit_code shown
 ```
@@ -67,8 +67,8 @@ fn main %impure fn void i32 \void:
         Result::Err diag:
             let checks:
                 checks_new
-                |> checks_push assert_str_eq "file error code" "loader.source.read_failed" selfhost_diag_code_name field::get diag "code"
-                |> checks_push assert_str_eq "file error message" "failed to read source file" field::get diag "message"
+                |> checks_push assert_eq "file error code" "loader.source.read_failed" selfhost_diag_code_name field::get diag "code"
+                |> checks_push assert_eq "file error message" "failed to read source file" field::get diag "message"
             let shown checks_print_report checks
             checks_exit_code shown
 ```
@@ -102,7 +102,7 @@ fn main %impure fn void i32 \void:
                 Result::Ok text:
                     let checks:
                         checks_new
-                        |> checks_push assert_str_eq "file content" "artifact text\n" text
+                        |> checks_push assert_eq "file content" "artifact text\n" text
                     let shown checks_print_report checks
                     checks_exit_code shown
 ```
@@ -142,7 +142,7 @@ fn main %impure fn void i32 \void:
                             let text %str fs_bytes_to_string read_buf
                             let checks:
                                 checks_new
-                                |> checks_push assert_str_eq "binary content" "A\x00B" text
+                                |> checks_push assert_eq "binary content" "A\x00B" text
                             let shown checks_print_report checks
                             checks_exit_code shown
 ```

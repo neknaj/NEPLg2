@@ -47,7 +47,7 @@ fn main %impure fn void i32 \void:
     free dq2;
     let report:
         test_report_new "deque_push_front_back"
-        |> test_report_push assert_eq_i32 "deque len" 3 size
+        |> test_report_push assert_eq "deque len" 3 size
         |> test_report_push assert "front item" ok1
         |> test_report_push assert "back item" ok2
     let shown test_report_print_stdout report
@@ -101,9 +101,9 @@ fn main %impure fn void i32 \void:
     let report:
         test_report_new "deque_pop_both_ends"
         |> test_report_push assert "pop_front returns front" ok0
-        |> test_report_push assert_eq_i32 "pop_front keeps remaining owner" 1 len_front_next
+        |> test_report_push assert_eq "pop_front keeps remaining owner" 1 len_front_next
         |> test_report_push assert "pop_back returns back" ok1
-        |> test_report_push assert_eq_i32 "pop_back keeps remaining owner" 1 len_back_next
+        |> test_report_push assert_eq "pop_back keeps remaining owner" 1 len_back_next
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

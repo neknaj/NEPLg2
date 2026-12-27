@@ -96,7 +96,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 shape_case
     let report:
         test::test_report_new "gui_render2d_software_surface_shape"
-        |> test::test_report_push test::assert_eq_i32 "return value" 1 actual
+        |> test::test_report_push test::assert_eq "return value" 1 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -219,7 +219,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 owner_case
     let report:
         test::test_report_new "gui_render2d_software_surface_owner"
-        |> test::test_report_push test::assert_eq_i32 "return value" 1 actual
+        |> test::test_report_push test::assert_eq "return value" 1 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

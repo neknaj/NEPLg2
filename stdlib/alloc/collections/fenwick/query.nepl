@@ -53,7 +53,7 @@
 //:     fenwick_free_bit bit
 //:     let report:
 //:         test_report_new "fenwick_sum_prefix_storage_doc"
-//:         |> test_report_push assert_eq_i32 "reads prefix" 10 total
+//:         |> test_report_push assert_eq "reads prefix" 10 total
 //:         |> test_report_push assert "missing cell is none" missing
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

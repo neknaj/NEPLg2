@@ -21,7 +21,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_simple_ok"
-        |> test::test_report_push test::assert_eq_i32 "single move consumes owner" 0 actual
+        |> test::test_report_push test::assert_eq "single move consumes owner" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -167,7 +167,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_reassign_non_copy"
-        |> test::test_report_push test::assert_eq_i32 "non-copy local reassign after move" 0 actual
+        |> test::test_report_push test::assert_eq "non-copy local reassign after move" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -191,7 +191,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_reassign_copy"
-        |> test::test_report_push test::assert_eq_i32 "copy local reassign after copy" 0 actual
+        |> test::test_report_push test::assert_eq "copy local reassign after copy" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -217,7 +217,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_reference_ok"
-        |> test::test_report_push test::assert_eq_i32 "borrow last use permits later move" 0 actual
+        |> test::test_report_push test::assert_eq "borrow last use permits later move" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -270,7 +270,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_branch_reference_last_use_releases_at_join"
-        |> test::test_report_push test::assert_eq_i32 "branch borrow last use releases at join" 0 actual
+        |> test::test_report_push test::assert_eq "branch borrow last use releases at join" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -329,7 +329,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 consume x
     let report:
         test::test_report_new "move_reference_call_arg_is_temporary_borrow"
-        |> test::test_report_push test::assert_eq_i32 "shared call argument borrow is temporary" 0 actual
+        |> test::test_report_push test::assert_eq "shared call argument borrow is temporary" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -360,7 +360,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 consume x
     let report:
         test::test_report_new "move_mut_reference_call_arg_is_temporary_borrow"
-        |> test::test_report_push test::assert_eq_i32 "unique call argument borrow is temporary" 0 actual
+        |> test::test_report_push test::assert_eq "unique call argument borrow is temporary" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -489,7 +489,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_unique_reference_last_use_releases_owner"
-        |> test::test_report_push test::assert_eq_i32 "unique borrow last use releases owner" 0 actual
+        |> test::test_report_push test::assert_eq "unique borrow last use releases owner" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -608,7 +608,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 add x y
     let report:
         test::test_report_new "move_copy_shared_borrow_allows_owner_copy_while_reference_live"
-        |> test::test_report_push test::assert_eq_i32 "copy owner may be copied while shared reference lives" 2 actual
+        |> test::test_report_push test::assert_eq "copy owner may be copied while shared reference lives" 2 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -704,7 +704,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 consume right
     let report:
         test::test_report_new "move_distinct_owned_struct_fields_once_ok"
-        |> test::test_report_push test::assert_eq_i32 "distinct owned struct fields move once" 0 actual
+        |> test::test_report_push test::assert_eq "distinct owned struct fields move once" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -806,7 +806,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_deref_copy_reference_ok"
-        |> test::test_report_push test::assert_eq_i32 "copy value can be dereferenced and reused" 0 actual
+        |> test::test_report_push test::assert_eq "copy value can be dereferenced and reused" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -997,7 +997,7 @@ fn main %impure fn void i32 \void:
             0
     let report:
         test::test_report_new "move_match_reference_payload_last_use_releases_owner"
-        |> test::test_report_push test::assert_eq_i32 "match payload borrow last use releases owner" 0 actual
+        |> test::test_report_push test::assert_eq "match payload borrow last use releases owner" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -1216,7 +1216,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 0
     let report:
         test::test_report_new "move_loop_owned_accumulator_reassigned_after_result_ok"
-        |> test::test_report_push test::assert_eq_i32 "loop owned accumulator reinitialized each iteration" 0 actual
+        |> test::test_report_push test::assert_eq "loop owned accumulator reinitialized each iteration" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```
@@ -1286,7 +1286,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 consume p
     let report:
         test::test_report_new "move_borrowed_field_projection_keeps_owner_until_reference_last_use"
-        |> test::test_report_push test::assert_eq_i32 "borrowed field projection releases before owner move" 0 actual
+        |> test::test_report_push test::assert_eq "borrowed field projection releases before owner move" 0 actual
     let shown test::test_report_print_stdout report
     test::test_report_exit_code shown
 ```

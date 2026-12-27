@@ -22,7 +22,7 @@ fn main %impure fn void i32 \void:
         add a b
     let report:
         test_report_new "block_colon_returns_last_expr_value"
-        |> test_report_push assert_eq_i32 "block returns last expr" 3 x
+        |> test_report_push assert_eq "block returns last expr" 3 x
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -73,7 +73,7 @@ fn main %impure fn void i32 \void:
         add 1 2;
     let report:
         test_report_new "block_colon_last_semicolon_can_be_used_with_unit_context"
-        |> test_report_push assert_eq_i32 "unit context accepts trailing semicolon" 1 1
+        |> test_report_push assert_eq "unit context accepts trailing semicolon" 1 1
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -115,7 +115,7 @@ fn main %impure fn void i32 \void:
             0
     let report:
         test_report_new "if_result_expected_i32_without_semicolon_then_ok"
-        |> test_report_push assert_eq_i32 "if returns branch value" 30 v
+        |> test_report_push assert_eq "if returns branch value" 30 v
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -175,7 +175,7 @@ fn main %impure fn void i32 \void:
     let actual %i32 if eq x 3 1 0
     let report:
         test_report_new "single_line_let_with_semicolon_is_allowed"
-        |> test_report_push assert_eq_i32 "single line let value" 1 actual
+        |> test_report_push assert_eq "single line let value" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

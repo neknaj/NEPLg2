@@ -85,7 +85,7 @@ fn main %impure fn void i32 \void:
             let msg %str concat "io fs read unexpectedly succeeded: " text
             set checks checks_push checks Result::Err msg
         Result::Err kind:
-            set checks checks_push checks check_str_eq "IoError" std_error_kind_str kind
+            set checks checks_push checks check_eq "IoError" std_error_kind_str kind
     let shown checks_print_report checks
     checks_exit_code shown
 ```

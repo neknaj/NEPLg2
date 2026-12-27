@@ -65,7 +65,7 @@
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_key_at_doc"
-//:         |> test_report_push assert_eq_i32 "reads stored key" 12 present
+//:         |> test_report_push assert_eq "reads stored key" 12 present
 //:         |> test_report_push assert "empty key slot is none" empty
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -98,7 +98,7 @@
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_store_key_doc"
-//:         |> test_report_push assert_eq_i32 "stores key" 14 value
+//:         |> test_report_push assert_eq "stores key" 14 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -157,7 +157,7 @@ pub fn key_slots <.K: Copy,.V> %fn &BTreeMapStorage .K .V &Vec Option .K \storag
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_value_at_doc"
-//:         |> test_report_push assert_eq_i32 "reads stored value" 120 present
+//:         |> test_report_push assert_eq "reads stored value" 120 present
 //:         |> test_report_push assert "empty value slot is none" empty
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -190,7 +190,7 @@ pub fn key_slots <.K: Copy,.V> %fn &BTreeMapStorage .K .V &Vec Option .K \storag
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_store_value_doc"
-//:         |> test_report_push assert_eq_i32 "stores value" 140 value
+//:         |> test_report_push assert_eq "stores value" 140 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -222,7 +222,7 @@ pub fn value_slots <.K,.V: Copy> %fn &BTreeMapStorage .K .V &Vec Option .V \stor
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_key_slot_doc"
-//:         |> test_report_push assert_eq_i32 "reads key slot" 21 value
+//:         |> test_report_push assert_eq "reads key slot" 21 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -254,7 +254,7 @@ pub fn key_at <.K: Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn i32 Option .K \s
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_store_key_slot_doc"
-//:         |> test_report_push assert_eq_i32 "stores key slot" 31 value
+//:         |> test_report_push assert_eq "stores key slot" 31 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -286,7 +286,7 @@ pub fn store_key <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure fn
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_value_slot_doc"
-//:         |> test_report_push assert_eq_i32 "reads value slot" 210 value
+//:         |> test_report_push assert_eq "reads value slot" 210 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -318,7 +318,7 @@ pub fn value_at <.K: Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn i32 Option .V 
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_store_value_slot_doc"
-//:         |> test_report_push assert_eq_i32 "stores value slot" 310 value
+//:         |> test_report_push assert_eq "stores value slot" 310 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -443,8 +443,8 @@ pub fn allocate <.K: Copy,.V: Copy> %impure fn i32 Result BTreeMapStorage .K .V 
 //:     free dst
 //:     let report:
 //:         test_report_new "btreemap_copy_live_slots_doc"
-//:         |> test_report_push assert_eq_i32 "copied key" 4 key
-//:         |> test_report_push assert_eq_i32 "copied value" 40 value
+//:         |> test_report_push assert_eq "copied key" 4 key
+//:         |> test_report_push assert_eq "copied value" 40 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -530,8 +530,8 @@ pub fn clear_slots <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure 
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_shift_right_doc"
-//:         |> test_report_push assert_eq_i32 "shifted key" 5 key
-//:         |> test_report_push assert_eq_i32 "shifted value" 50 value
+//:         |> test_report_push assert_eq "shifted key" 5 key
+//:         |> test_report_push assert_eq "shifted value" 50 value
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -573,7 +573,7 @@ pub fn shift_right <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure 
 //:     free storage
 //:     let report:
 //:         test_report_new "btreemap_shift_left_after_remove_doc"
-//:         |> test_report_push assert_eq_i32 "left shifted key" 9 key
+//:         |> test_report_push assert_eq "left shifted key" 9 key
 //:         |> test_report_push assert "last slot cleared" last_empty
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
@@ -642,9 +642,9 @@ pub fn shift_left_after_remove <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .
 //:             -1
 //:     let report:
 //:         test_report_new "btreemap_grow_doc"
-//:         |> test_report_push assert_eq_i32 "grow keeps len" 1 len_after
-//:         |> test_report_push assert_eq_i32 "grow doubles initial cap" 16 cap_after
-//:         |> test_report_push assert_eq_i32 "grow keeps value" 10 value_after
+//:         |> test_report_push assert_eq "grow keeps len" 1 len_after
+//:         |> test_report_push assert_eq "grow doubles initial cap" 16 cap_after
+//:         |> test_report_push assert_eq "grow keeps value" 10 value_after
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

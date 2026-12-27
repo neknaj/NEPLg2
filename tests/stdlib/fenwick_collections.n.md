@@ -39,9 +39,9 @@ fn main %impure fn void i32 \void:
     fw::free fw
     let report:
         test_report_new "fenwick_pipe_usage"
-        |> test_report_push assert_eq_i32 "fenwick len" 6 size
-        |> test_report_push assert_eq_i32 "prefix sum 0..5" 14 prefix5
-        |> test_report_push assert_eq_i32 "range sum 2..5" 12 range_2_5
+        |> test_report_push assert_eq "fenwick len" 6 size
+        |> test_report_push assert_eq "prefix sum 0..5" 14 prefix5
+        |> test_report_push assert_eq "range sum 2..5" 12 range_2_5
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -122,7 +122,7 @@ fn main %impure fn void i32 \void:
             fw::free recovered
             let report:
                 test_report_new "fenwick_add_error_returns_owner"
-                |> test_report_push assert_eq_i32 "add error recovers owner len" 4 size
+                |> test_report_push assert_eq "add error recovers owner len" 4 size
             let shown test_report_print_stdout report
             test_report_exit_code shown
 ```
@@ -161,7 +161,7 @@ fn main %impure fn void i32 \void:
             let name %str diag_std_error_kind_str d
             let report:
                 test_report_new "fenwick_negative_length_rejected"
-                |> test_report_push assert_str_eq "negative length error" "CapacityExceeded" name
+                |> test_report_push assert_eq "negative length error" "CapacityExceeded" name
             let shown test_report_print_stdout report
             test_report_exit_code shown
 ```

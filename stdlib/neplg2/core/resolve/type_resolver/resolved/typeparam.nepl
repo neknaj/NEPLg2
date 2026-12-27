@@ -52,7 +52,7 @@
 //:     let parameter_id %SelfhostTypeParameterId selfhost_type_parameter_id_new 3
 //:     let parameter_ref %SelfhostResolvedTypeParameterRef selfhost_resolved_type_parameter_ref_new parameter_id span
 //:     let checks0 checks_new
-//:     let checks1 checks_push checks0 assert_eq_i32 3 selfhost_type_parameter_id_index parameter_ref.parameter_id
+//:     let checks1 checks_push checks0 assert_eq 3 selfhost_type_parameter_id_index parameter_ref.parameter_id
 //:     let shown checks_print_report checks1
 //:     checks_exit_code shown
 //: ```

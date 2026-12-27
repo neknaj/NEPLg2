@@ -36,7 +36,7 @@ pub #import "./float/parse" as *
 //:     let expected %f64 div %f64 cast 5 %f64 cast 4
 //:     let report:
 //:         test_report_new "string_float_facade_doc"
-//:         |> test_report_push assert_str_eq "format f64" "1.25" from_f64 expected
+//:         |> test_report_push assert_eq "format f64" "1.25" from_f64 expected
 //:         |> test_report_push assert_f64_ok "parse f64" (to_f64 "1.25") expected
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown

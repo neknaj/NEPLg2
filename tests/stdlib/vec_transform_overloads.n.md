@@ -20,8 +20,8 @@ fn is_even %fn i32 bool \x:
 fn main %impure fn void i32 \void:
     let initial %Vec i32 unwrap_ok new
     let zero initial |> partition @is_even |> unwrap_ok
-    assert_eq_i32 0 cap matched &zero
-    assert_eq_i32 0 cap rest &zero
+    assert_eq 0 cap matched &zero
+    assert_eq 0 cap rest &zero
     assert is_none get (rest &zero) 0
     free zero
     let evens %Vec i32:
@@ -29,19 +29,19 @@ fn main %impure fn void i32 \void:
         |> push 2 |> unwrap_ok
         |> push 6 |> unwrap_ok
     let yes evens |> partition @is_even |> unwrap_ok
-    assert_eq_i32 2 cap matched &yes
-    assert_eq_i32 6 unwrap get (matched &yes) 1
-    assert_eq_i32 0 cap rest &yes
+    assert_eq 2 cap matched &yes
+    assert_eq 6 unwrap get (matched &yes) 1
+    assert_eq 0 cap rest &yes
     free yes
     let odds %Vec i32:
         unwrap_ok new
         |> push 5 |> unwrap_ok
         |> push 3 |> unwrap_ok
     let no odds |> partition @is_even |> unwrap_ok
-    assert_eq_i32 0 cap matched &no
-    assert_eq_i32 2 cap rest &no
-    assert_eq_i32 5 unwrap get (rest &no) 0
-    assert_eq_i32 3 unwrap get (rest &no) 1
+    assert_eq 0 cap matched &no
+    assert_eq 2 cap rest &no
+    assert_eq 5 unwrap get (rest &no) 0
+    assert_eq 3 unwrap get (rest &no) 1
     assert is_none get (rest &no) 2
     free no
     44
@@ -81,8 +81,8 @@ fn main %impure fn void i32 \void:
         |> push (Item 2) |> unwrap_ok
         |> push (Item 3) |> unwrap_ok
     let parts vec_partition_from_parts left right
-    assert_eq_i32 1 len matched &parts
-    assert_eq_i32 2 len rest &parts
+    assert_eq 1 len matched &parts
+    assert_eq 2 len rest &parts
     assert all (matched &parts) @greater_5
     assert not any (rest &parts) @greater_5
     free parts
@@ -115,18 +115,18 @@ fn main %impure fn void i32 \void:
     let flags %Vec bool:
         unwrap_ok try_clone &data
         |> map @is_even |> unwrap_ok
-    assert_eq_i32 3 cap &flags
+    assert_eq 3 cap &flags
     assert not unwrap get &flags 0
     assert unwrap get &flags 1
     assert not unwrap get &flags 2
     free flags
     let selected data |> filter @is_even |> unwrap_ok
-    assert_eq_i32 1 cap &selected
-    assert_eq_i32 4 unwrap get &selected 0
+    assert_eq 1 cap &selected
+    assert_eq 4 unwrap get &selected 0
     free selected
     let nothing %Vec i32 unwrap_ok new
     let empty nothing |> filter @is_even |> unwrap_ok |> map @is_even |> unwrap_ok
-    assert_eq_i32 0 cap &empty
+    assert_eq 0 cap &empty
     free empty
     45
 ```
