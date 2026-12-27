@@ -9,9 +9,9 @@ use super::owner_summary_record::{
 use super::place_utils::push_unique_usize;
 use super::summary::OwnerProjectionSource;
 
-pub(super) fn consumed_owner_parameters(
+pub(super) fn consumed_owner_parameters<'a>(
     owners: &OwnerTable,
-    parameter_storage_sources: &[OwnerParameterStorageSource],
+    parameter_storage_sources: impl IntoIterator<Item = &'a OwnerParameterStorageSource>,
     returned_sources: &[OwnerProjectionSource],
 ) -> (Vec<usize>, Vec<OwnerProjectionSource>) {
     let mut indices = Vec::new();

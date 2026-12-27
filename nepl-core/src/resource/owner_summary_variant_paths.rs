@@ -14,12 +14,11 @@ use super::owner_state::OwnerTable;
 use super::owner_summary_host_size_return::record_host_size_returns;
 use super::owner_summary_record::{OwnerParameterConditionSource, OwnerParameterStorageSource};
 use super::owner_summary_type_size_return::record_type_size_returns;
-use super::owner_summary_variant_conditions::{
-    collect_owner_variant_known_payload_conditions, collect_owner_variant_payload_conditions,
-};
 use super::owner_summary_variant_construct::construct_variant_for_value;
 use super::owner_summary_variant_path_conditions::record_owner_variant_path_condition;
-use super::owner_summary_variant_payload_conditions::OwnerVariantPayloadConditionAccumulator;
+use super::owner_summary_variant_payload_conditions::{
+    collect_owner_variant_payload_conditions, OwnerVariantPayloadConditionAccumulator,
+};
 use super::owner_summary_variant_profile::{OwnerVariantProfilePhase, OwnerVariantReturnProfile};
 use super::owner_summary_variant_terminal::{record_path_owner_effects, return_variants};
 use super::owner_variant::PendingVariantOwnerEffects;
@@ -666,37 +665,39 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
         profile.finish_sequential_replay(replay_timer, op, return_value, depth);
     }
     let terminal_timer = profile.start();
-    // 呼び出しの結果をそのまま返す経路では、呼び出し先で常に消費される引数は
-    // 既に移動済みで、遅延中の variant 別の操作には残っていない。
-    // 別の経路が同じ引数を返すときに備え、合流前の状態から消費を記録する。
+    // 別関数の結果を直接返す経路でも、呼び出しより前に消費が確定した
+    // 領域を記録する。戻り値に応じた移動が保留中なら、その由来は
+    // 呼び出し先の要約から求める。合流前の仮の由来との重複を避ける。
     if depth > 0
         && !parameter_storage_sources.is_empty()
-        && !variant_owner_effects.has_result_effects(return_value)
         && !ops.iter().any(|op| matches!(
             op,
             ResourceOp::Branch { output, .. } | ResourceOp::Match { output, .. }
                 if output == return_value
         ))
     {
+        let pending = variant_owner_effects.has_result_effects(return_value);
         for entry in return_variants(engine.types, return_value.ty) {
             if variant_owner_effects.variant_is_unreachable(return_value, &entry.name) {
                 continue;
             }
-            record_owner_variant_path_condition(
-                condition_out,
-                &variant_owner_effects,
-                parameter_condition_sources,
-                &entry.name,
-                &raw_aliases,
-                &raw_aliases,
-                None,
-                None,
-            );
+            if !pending {
+                record_owner_variant_path_condition(
+                    condition_out,
+                    &variant_owner_effects,
+                    parameter_condition_sources,
+                    &entry.name,
+                    &raw_aliases,
+                    &raw_aliases,
+                    None,
+                    None,
+                );
+            }
             record_path_owner_effects(
                 index_out,
                 source_out,
                 extent_out,
-                return_out,
+                (!pending).then_some(&mut *return_out),
                 &engine,
                 &owners,
                 &raw_aliases,
@@ -914,23 +915,11 @@ fn collect_variant_consumed_owner_parameters_from_path(
         branch_condition,
         match_arm,
     );
-    let mut path_payload_conditions = Vec::new();
-    if let Some((condition_fact, truthy_path)) = branch_condition {
-        collect_owner_variant_payload_conditions(
-            &mut path_payload_conditions,
-            path_engine.types,
-            &constructed_variant,
-            path_value,
-            condition_fact,
-            truthy_path,
-            &path_raw_aliases,
-        );
-    }
-    collect_owner_variant_known_payload_conditions(
-        &mut path_payload_conditions,
+    let path_payload_conditions = collect_owner_variant_payload_conditions(
         path_engine.types,
         &constructed_variant,
         path_value,
+        branch_condition,
         &path_raw_aliases,
     );
     payload_condition_out.merge_path(
@@ -944,7 +933,7 @@ fn collect_variant_consumed_owner_parameters_from_path(
         index_out,
         source_out,
         extent_out,
-        return_out,
+        Some(return_out),
         &path_engine,
         &path_owners,
         &path_raw_aliases,

@@ -1,8 +1,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::types::TypeId;
-
 use super::model::{AggregateKind, Place, PlaceProjection, ResourceOp};
 use super::place_utils::{construct_aggregate_field_place, place_suffix_after_prefix};
 
@@ -16,7 +14,6 @@ pub(super) struct ConstructedVariant {
 pub(super) struct ConstructedVariantPayload {
     pub(super) input: Place,
     pub(super) suffix: Vec<PlaceProjection>,
-    pub(super) ty: TypeId,
 }
 
 pub(super) fn construct_variant_for_value(
@@ -46,7 +43,6 @@ pub(super) fn construct_variant_for_value(
             payloads.push(ConstructedVariantPayload {
                 input: input.clone(),
                 suffix,
-                ty: input.ty,
             });
         }
         return Some(ConstructedVariant {

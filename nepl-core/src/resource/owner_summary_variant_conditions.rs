@@ -11,10 +11,6 @@ use super::place_utils::place_suffix_after_prefix;
 use super::summary::{OwnerProjectionSource, OwnerValueCondition, OwnerVariantCondition};
 use super::variant_name::normalize_variant_name;
 
-pub(super) use super::owner_summary_variant_payload_conditions::{
-    collect_owner_variant_known_payload_conditions, collect_owner_variant_payload_conditions,
-};
-
 pub(super) fn owner_variant_condition_from_fact(
     condition_fact: &ResourceConditionFact,
     truthy_path: bool,

@@ -34,7 +34,7 @@ pub(super) fn record_path_owner_effects(
     index_out: &mut Vec<OwnerVariantParameterIndex>,
     source_out: &mut Vec<OwnerVariantProjectionSource>,
     extent_out: &mut Vec<OwnerVariantConsumedExtentRequirement>,
-    return_out: &mut Vec<OwnerVariantProjectionReturn>,
+    return_out: Option<&mut Vec<OwnerVariantProjectionReturn>>,
     path_engine: &ResourceOwnerCheckEngine<'_>,
     path_owners: &OwnerTable,
     path_raw_aliases: &RawCellAddressAliases,
@@ -50,16 +50,25 @@ pub(super) fn record_path_owner_effects(
         parameter_storage_sources,
         parameter_condition_sources,
     );
-    let ambiguous_return_sources = record_variant_projection_returns(
-        return_out,
-        path_engine.types,
-        path_value.ty,
-        variant,
-        &projection_returns,
-        parameter_storage_sources,
+    let pending = return_out.is_none();
+    let ambiguous_return_sources = match return_out {
+        Some(out) => record_variant_projection_returns(
+            out,
+            path_engine.types,
+            path_value.ty,
+            variant,
+            &projection_returns,
+            parameter_storage_sources,
+        ),
+        None => Vec::new(),
+    };
+    // 返却専用の整数は、呼び出しの結果を確定するまで消費とみなさない。
+    // ここで消費すると、再帰呼び出しのたびに返却元を失う。
+    let (indices, sources) = consumed_owner_parameters(
+        path_owners,
+        parameter_storage_sources.iter().filter(|entry| !pending || !entry.return_only),
+        &returned_sources,
     );
-    let (indices, sources) =
-        consumed_owner_parameters(path_owners, parameter_storage_sources, &returned_sources);
     let extent_requirements = super::owner_extent::summarize_consumed_extent_requirements(
         path_raw_aliases,
         parameter_storage_sources,

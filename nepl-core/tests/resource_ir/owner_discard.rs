@@ -470,3 +470,40 @@ fn a_mixed_enum_still_requires_releasing_its_owner_payload() {
         "resource.owner.maybe_leak",
     );
 }
+
+const PENDING_RESULT: &str = include_str!("../../../tests/compiler/pending_owner_returns.n.md");
+
+#[test]
+fn a_delegated_result_keeps_the_obligations_of_the_enclosing_match() {
+    let text = PENDING_RESULT.replace("\r\n", "\n");
+    let source = text
+        .split_once("```neplg2\n")
+        .unwrap()
+        .1
+        .split_once("```")
+        .unwrap()
+        .0;
+    compile_resource_source_with_target(source, CompileTarget::Wasm).unwrap();
+    for release in ["            free e\n", "            free q\n"] {
+        assert_compile_resource_source_reports_code(
+            &source.replace(release, ""),
+            CompileTarget::Wasm,
+            "resource.owner.maybe_leak",
+        );
+        assert_compile_resource_source_reports_code(
+            &source.replace(release, &release.repeat(2)),
+            CompileTarget::Wasm,
+            "resource.cell.moved",
+        );
+    }
+    let dropped_error = source.replace(
+        "        Result::Err e:\n            Result::Err e\n\nfn check",
+        "        Result::Err e:\n            Result::Ok unit\n\nfn check",
+    );
+    assert_ne!(dropped_error, source);
+    assert_compile_resource_source_reports_code(
+        &dropped_error,
+        CompileTarget::Wasm,
+        "resource.owner.maybe_leak",
+    );
+}
