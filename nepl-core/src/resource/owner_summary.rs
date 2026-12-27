@@ -69,6 +69,7 @@ pub(super) fn compute_owner_return_summaries_with_recomputations(
         dependency_graph.owner_dependents(),
         dependency_graph.owner_initial_order(),
     );
+    worklist.prioritize_replays(dependency_graph.owner_initial_order());
     let mut summaries = Vec::new();
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
     while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::OwnerReturn)? {
@@ -144,6 +145,7 @@ pub(super) fn compute_owner_return_summaries_for_root_for_test(
         dependency_graph.owner_dependents(),
         dependency_graph.owner_initial_order(),
     );
+    worklist.prioritize_replays(dependency_graph.owner_initial_order());
     let mut summaries = Vec::new();
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
     while let Some(function_index) = worklist.try_pop().unwrap() {

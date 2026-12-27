@@ -1,9 +1,10 @@
 extern crate alloc;
 
 use alloc::borrow::Cow;
-use alloc::collections::VecDeque;
+use alloc::collections::{BinaryHeap, VecDeque};
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 
 use super::model::ResourceModule;
 use super::summary_dependency::{
@@ -25,11 +26,21 @@ pub(super) struct SummaryLimit {
 pub(super) struct SummaryWorklist<'a> {
     dependents: Cow<'a, [Vec<usize>]>,
     pending: VecDeque<usize>,
+    replay_order: Option<ReplayOrder>,
     queued: Vec<bool>,
     relevant: Vec<bool>,
     recomputed: Vec<bool>,
     max_recomputations: usize,
     recomputations: usize,
+}
+
+/// 所有権の要約では、入力の領域が関数の引数に由来する場合と由来が定まらない場合で、
+/// 呼び出し先から得た射影の扱いが異なる。相互再帰の各辺に古い値が残ると、
+/// 通知の到着順によってそれらを交互に伝搬し続ける。初回と同じ依存順で再計算し、
+/// 先に確定できる呼び出し先の変更を呼び出し元へまとめて反映する。
+struct ReplayOrder {
+    rank: Vec<usize>,
+    pending: BinaryHeap<Reverse<(usize, usize)>>,
 }
 
 impl<'a> SummaryWorklist<'a> {
@@ -132,6 +143,7 @@ impl<'a> SummaryWorklist<'a> {
         Self {
             dependents,
             pending,
+            replay_order: None,
             queued,
             relevant,
             recomputed: vec![false; module.functions.len()],
@@ -153,8 +165,24 @@ impl<'a> SummaryWorklist<'a> {
         self.max_recomputations = self.max_recomputations.max(visits);
     }
 
+    pub(super) fn prioritize_replays(&mut self, initial_order: &[usize]) {
+        debug_assert_eq!(self.recomputations, 0);
+        let mut rank = vec![0; self.relevant.len()];
+        for (position, &index) in initial_order.iter().enumerate() {
+            rank[index] = position;
+        }
+        self.replay_order = Some(ReplayOrder {
+            rank,
+            pending: BinaryHeap::new(),
+        });
+    }
+
     pub(super) fn try_pop(&mut self) -> Result<Option<usize>, SummaryLimit> {
-        let Some(&index) = self.pending.front() else {
+        let pending = self.pending.front().copied().or_else(|| {
+            let order = self.replay_order.as_ref()?;
+            order.pending.peek().map(|Reverse((_, index))| *index)
+        });
+        let Some(index) = pending else {
             return Ok(None);
         };
         if self.recomputations >= self.max_recomputations {
@@ -163,7 +191,11 @@ impl<'a> SummaryWorklist<'a> {
                 recomputations: self.recomputations,
             });
         }
-        self.pending.pop_front();
+        if self.pending.pop_front().is_none() {
+            if let Some(order) = &mut self.replay_order {
+                order.pending.pop();
+            }
+        }
         self.queued[index] = false;
         self.recomputed[index] = true;
         self.recomputations += 1;
@@ -173,7 +205,13 @@ impl<'a> SummaryWorklist<'a> {
     pub(super) fn notify_changed(&mut self, function_index: usize) {
         for dependent in &self.dependents[function_index] {
             if self.relevant[*dependent] && !self.queued[*dependent] {
-                self.pending.push_back(*dependent);
+                if let Some(order) = &mut self.replay_order {
+                    order
+                        .pending
+                        .push(Reverse((order.rank[*dependent], *dependent)));
+                } else {
+                    self.pending.push_back(*dependent);
+                }
                 self.queued[*dependent] = true;
             }
         }
