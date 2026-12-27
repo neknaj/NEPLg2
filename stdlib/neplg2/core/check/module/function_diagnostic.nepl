@@ -36,13 +36,31 @@ fn no_match %fn SelfhostSourceSpan SelfhostDiagnostic \span:
 pub fn function_expression_diagnostic %fn SelfhostCallReduceError Option SelfhostDiagnostic \error:
     let span error.span
     match error.kind:
+        SelfhostCallReduceErrorKind::InvalidField:
+            some expression_error SelfhostCheckerDiagnosticCode::InvalidField span "this value has no fields" "the value before the dot has a primitive type" "Access a field of a struct or use the value directly."
+        SelfhostCallReduceErrorKind::FieldNameExpected:
+            let diag selfhost_diag_error (SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::IdentifierExpected) "expected a field name"
+            let label selfhost_diag_label_new span "a field name must be an identifier"
+            some selfhost_diag_with_note (selfhost_diag_with_primary_label diag label) "Write the field name after the dot."
+        SelfhostCallReduceErrorKind::PipeInputCount:
+            some expression_error SelfhostCheckerDiagnosticCode::PipeInvalid span "the pipe needs exactly one input" "this expression supplies multiple values before the pipe" "Complete the expression on the left of the pipe so it produces one value."
+        SelfhostCallReduceErrorKind::ExtraValue:
+            some expression_error SelfhostCheckerDiagnosticCode::StackExtraValues span "this expression already has a value" "this value follows a complete expression" "Remove this value or start a new statement before it."
+        SelfhostCallReduceErrorKind::UnknownOperand:
+            some unknown_name span
+        SelfhostCallReduceErrorKind::UnexpectedBranch:
+            let diag selfhost_diag_error (SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenUnexpected) "unexpected branch marker"
+            let label selfhost_diag_label_new span "this marker belongs to a control expression"
+            some selfhost_diag_with_note (selfhost_diag_with_primary_label diag label) "Use `(block ...)` to end a single-line block before the next branch."
         SelfhostCallReduceErrorKind::PureCallsImpure:
             some expression_error SelfhostCheckerDiagnosticCode::PureCallsImpure span "a pure function cannot call an impure function" "this call requires an impure context" "Move this call to an impure function or declare the enclosing function with `%impure fn`."
         SelfhostCallReduceErrorKind::OverloadAmbiguous: some ambiguous span
         SelfhostCallReduceErrorKind::ArgumentFunctionValueNotCallable:
             some expression_error SelfhostCheckerDiagnosticCode::FunctionReferenceRequiresCallable span "a function reference requires a callable value" "this name refers to a non-callable value" "Remove `@` to use the value, or specify the name of a function."
+        SelfhostCallReduceErrorKind::TraitBoundUnsatisfied:
+            some expression_error SelfhostCheckerDiagnosticCode::TraitBoundUnsatisfied span "the selected type does not implement a required trait" "this use requires an implementation of the trait" "Check the function's type parameter bounds and the type inferred for each argument."
         SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType:
-            some expression_error SelfhostCheckerDiagnosticCode::GenericTypeArgsUnresolved span "cannot infer all type arguments of this function value" "the function needs a concrete type here" "Write the complete function type on the binding, including the return type."
+            some expression_error SelfhostCheckerDiagnosticCode::GenericTypeArgsUnresolved span "cannot infer all type arguments of this function" "the signature does not determine every type argument" "Specify the type arguments explicitly or provide the complete expected function type."
         SelfhostCallReduceErrorKind::PipeTargetAmbiguous: some ambiguous span
         SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous:
             some expression_error SelfhostCheckerDiagnosticCode::OverloadAmbiguous span "more than one function has the required type" "the function reference is ambiguous" "Specify the complete function type, including the parameter and return types."
@@ -61,6 +79,8 @@ pub fn function_expression_diagnostic %fn SelfhostCallReduceError Option Selfhos
         SelfhostCallReduceErrorKind::InvalidDereference:
             some expression_error SelfhostCheckerDiagnosticCode::InvalidDereference span "cannot dereference this value" "the operand has a non-reference type" "Remove `*` to use the value, or provide a reference."
         SelfhostCallReduceErrorKind::ArgumentTypeMismatch: some no_match span
+        SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType: some no_match span
+        SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch: some no_match span
         SelfhostCallReduceErrorKind::PipeMissingLeftOperand:
             some expression_error SelfhostCheckerDiagnosticCode::PipeInvalid span "missing value before the pipe" "the pipe needs an input here" "Write a value or a function call before `|>`."
         SelfhostCallReduceErrorKind::PipeMissingRightTarget:
@@ -91,3 +111,52 @@ pub fn shadow_error %fn bool fn SelfhostSourceSpan SelfhostDiagnostic \previous\
     let diag selfhost_diag_error (SelfhostDiagnosticCode::Resolve code) message
     let label selfhost_diag_label_new span "another function has the same name and signature"
     selfhost_diag_with_note (selfhost_diag_with_primary_label diag label) "Choose a different name or a distinct function signature."
+
+//: 末尾の文で値を破棄し、宣言した戻り値を返せない関数の名前を示す。
+pub fn discarded_function_result %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    expression_error SelfhostCheckerDiagnosticCode::ReturnTypeMismatch span "this function returns unit" "the result of the final statement is discarded" "Remove the final semicolon or return the declared value in a new statement."
+
+//: 未解決の識別子を指示する。宣言を巻き上げられない可変変数も含む。
+pub fn unknown_name %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    let diag selfhost_diag_error (SelfhostDiagnosticCode::Resolve SelfhostResolveDiagnosticCode::IdentifierUndefined) "unknown name in this expression"
+    let label selfhost_diag_label_new span "this name is not in scope"
+    selfhost_diag_with_note (selfhost_diag_with_primary_label diag label) "Check the spelling. A mutable variable must be declared before its first use."
+
+//: 局所変数の再宣言では、先に指定された noshadow と新しい指定を区別する。
+pub fn binding_conflict %fn bool fn SelfhostSourceSpan SelfhostDiagnostic \previous\span:
+    let code if previous SelfhostResolveDiagnosticCode::ShadowNoShadowViolation SelfhostResolveDiagnosticCode::ShadowNoShadowConflict
+    let message if previous "an earlier declaration forbids shadowing" "this binding requires a new name"
+    let diag selfhost_diag_error (SelfhostDiagnosticCode::Resolve code) message
+    let label selfhost_diag_label_new span "a declaration with this name is already in scope"
+    selfhost_diag_with_note (selfhost_diag_with_primary_label diag label) "Choose a different name for this binding."
+
+//: 依存先が可変変数である場合と、評価中の初期化式に戻る場合で対処法を分ける。
+pub fn initialization_error %fn bool fn SelfhostSourceSpan SelfhostDiagnostic \mutable\span:
+    let code if mutable SelfhostResolveDiagnosticCode::InitializerMutableDependency SelfhostResolveDiagnosticCode::InitializerCycle
+    let message if mutable "this initializer needs a mutable variable too early" "the initializers form a cycle"
+    let diag selfhost_diag_error (SelfhostDiagnosticCode::Resolve code) message
+    let label selfhost_diag_label_new span if mutable "this value is not available at the first use of the initializer" "this use depends on its own initializer"
+    let note if mutable "Declare the variable before the first use of this initializer." "Give one binding an initial value independent of the other bindings in the cycle."
+    selfhost_diag_with_note (selfhost_diag_with_primary_label diag label) note
+
+//: 前方参照した値の型が初期化式で確定し、先行する要求と一致しない場合に初期化式を指示する。
+pub fn forward_mismatch %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    expression_error SelfhostCheckerDiagnosticCode::AssignmentMismatch span "an earlier use requires a different type" "the initializer determines the type of this binding" "Check the annotation at the earlier reference and the type of this initializer."
+
+//: 初期化式の時点で型ラベルの参照先を確定できない場合に、型を明示する方法を示す。
+pub fn unresolved_label %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    expression_error SelfhostCheckerDiagnosticCode::GenericTypeArgsUnresolved span "this type label has no type yet" "the referenced initializer comes later" "Annotate the referenced binding or move its initializer before this declaration."
+
+//: 関数の最後が宣言の場合、初期化式の返り値を関数の返り値として扱わない。
+pub fn declaration_result %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    expression_error SelfhostCheckerDiagnosticCode::ReturnTypeMismatch span "a declaration returns unit" "this declaration is the last statement" "Return the desired result after the declaration."
+
+//: 宣言で指定した trait が解決できない場合は、その制約を持つ型パラメータを指示する。
+pub fn unknown_bound %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    expression_error SelfhostCheckerDiagnosticCode::TraitBoundUnknown span "unknown trait in a type parameter bound" "this parameter requires an unknown trait" "Check the spelling of the trait and import its declaration before using it as a bound."
+
+//: 型名が先に確保されていることと、変更すべき宣言の位置を示す。
+pub fn conflicting_declaration %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    let diag selfhost_diag_error (SelfhostDiagnosticCode::Resolve SelfhostResolveDiagnosticCode::ItemNameConflict) "this name already denotes a struct or enum"
+    let label selfhost_diag_label_new span "this declaration uses the same name"
+    selfhost_diag_with_note (selfhost_diag_with_primary_label diag label) "Choose a distinct name for one of these declarations."

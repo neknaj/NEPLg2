@@ -77,6 +77,21 @@ fn selfhost_parser_declaration_header %fn str fn &Vec SelfhostToken fn i32 fn i3
     let lambda_header %SelfhostSyntaxRange selfhost_parser_header_lambda_range tokens n idx
     SelfhostModuleDeclarationHeader decl_kind visibility modifier header_span token_span head type_annotation lambda_header
 
+//: 関数本体に含まれる宣言のヘッダーを読み取る。仮引数列の直後を上限とし、内側の宣言や型注釈は参照しない。
+pub fn local_function_header %fn str fn &Vec SelfhostToken fn SelfhostSyntaxRange Option SelfhostModuleDeclarationHeader \source\tokens\head:
+    match head:
+        SelfhostSyntaxRange::Empty: none
+        SelfhostSyntaxRange::Range range:
+            let first range.first_token
+            match v::get tokens first:
+                Option::None: none
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::KwFn:
+                            let end add first range.token_count
+                            some selfhost_parser_declaration_header source tokens end first token SelfhostModuleDeclarationKind::Function
+                        _: none
+
 //: 項目の両端がソース内の UTF-8 の文字[境界/きょうかい]であることを確認し、[指定/してい][範囲/はんい]の[文字列/もじれつ]を[複製/ふくせい]する。[範囲/はんい]の不一致と[確保/かくほ][失敗/しっぱい]に異なる[診断/しんだん]を[返/かえ]す。
 fn item_lexeme %fn str fn SelfhostSourceSpan Result str SelfhostDiagnostic \source\span:
     if not (source_span_is_valid source span):

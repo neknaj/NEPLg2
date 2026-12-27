@@ -137,17 +137,17 @@ assert.match(
 );
 assert.match(
     source,
-    /pub fn selfhost_callable_candidates_collect_for_prefix %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError/,
+    /pub fn collect_candidates %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError/,
     "callable candidate collection must expose a scope-and-signature-table boundary",
 );
 assert.match(
     source,
-    /pub fn selfhost_callable_candidates_collect_for_head_item %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostExprPrefixItem impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError/,
+    /pub fn collect_candidates %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostExprPrefixItem impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn SelfhostCandidatePosition Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError/,
     "nested named call arguments must collect candidates from their own head item instead of rebuilding a top-level prefix",
 );
 assert.match(
     source,
-    /fn selfhost_callable_candidates_collect_named[\s\S]*v::get tokens head\.token_index[\s\S]*selfhost_name_scope_find scope token\.span source/,
+    /fn collect_candidates[\s\S]*v::get tokens head\.token_index[\s\S]*selfhost_name_scope_find scope token\.span source/,
     "the candidate lookup must compare the identifier range without allocating a substring",
 );
 assert.match(
@@ -157,8 +157,8 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_callable_candidates_collect_named[\s\S]*selfhost_name_scope_find scope token\.span source[\s\S]*eq latest\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_collect_scope_loop latest\.name scope signatures[\s\S]*match latest\.def_id:[\s\S]*selfhost_callable_signature_table_find signatures id[\s\S]*Option::None: Result::Ok v::vec_empty[\s\S]*selfhost_callable_candidates_push_signature v::vec_empty latest\.name signature latest\.span/,
-    "a local binding hides outer overloads and contributes only its own callable signature",
+    /fn collect_candidates[\s\S]*selfhost_name_scope_find scope token\.span source[\s\S]*eq latest\.kind SelfhostDefKind::Function[\s\S]*selfhost_callable_candidates_collect_scope_loop latest\.name scope signatures[\s\S]*match latest\.def_id:[\s\S]*selfhost_callable_signature_table_find signatures id[\s\S]*selfhost_callable_candidates_push_signature v::vec_empty latest\.name signature latest\.span[\s\S]*search_functions position latest\.kind[\s\S]*selfhost_callable_candidates_collect_scope_loop latest\.name scope signatures/,
+    "a local callable takes precedence and a non-callable operand keeps its value binding",
 );
 assert.match(
     source,
@@ -212,7 +212,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*selfhost_callable_candidates_collect_for_prefix source tokens &prefix scope signatures/,
+    /selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*collect_candidates source tokens &prefix scope signatures/,
     "trailing block body checking must build candidates from the nested expression head through scope and signatures",
 );
 assert.match(
@@ -539,18 +539,18 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_expr_argument_match_function_value_with_source[\s\S]*not selfhost_expr_argument_expected_type_is_function &arena expected_type[\s\S]*selfhost_callable_candidates_collect_for_head_item source tokens name_item scope signatures/,
+    /fn selfhost_expr_argument_match_function_value_with_source[\s\S]*not selfhost_expr_argument_expected_type_is_function &arena expected_type[\s\S]*collect_candidates source tokens name_item scope signatures SelfhostCandidatePosition::Operand/,
     "function value arguments must require an expected function type before collecting callable candidate evidence",
 );
 assert.match(
     source,
-    /fn select_function_value [\s\S]*selfhost_type_arena_types_equal arena candidate\.callable_type ty[\s\S]*FunctionValueAmbiguous[\s\S]*select_function_value &arena &candidates \(some expected_type\) none span[\s\S]*selfhost_checked_argument_function_value start_index next_index candidate\.callable_type span candidate/,
+    /fn match_function_value [\s\S]*selfhost_type_arena_types_equal arena candidate\.callable_type ty[\s\S]*fn select_function_value [\s\S]*FunctionValueAmbiguous[\s\S]*select_function_value &arena &candidates \(some expected_type\) none span source tokens facts[\s\S]*selfhost_checked_argument_function_value start_index next_index candidate\.callable_type span candidate/,
     "function value arguments must compare the selected callable signature and preserve the selected candidate payload",
 );
 assert.match(
     source,
-    /selfhost_expr_argument_function_value_candidate_is_monomorphic[\s\S]*SelfhostGenericInferenceState::NoneRequired:[\s\S]*true[\s\S]*FunctionValueGenericUnsupported/,
-    "function value arguments must fail closed for unresolved generic callable candidates",
+    /fn match_function_value [\s\S]*SelfhostGenericInferenceState::EvidenceMissing: some true[\s\S]*FunctionValueGenericUnsupported[\s\S]*selfhost_inference_match_expected_result arena pattern actual[\s\S]*verify_bounds source tokens facts arena bounds[\s\S]*instantiated candidate ty[\s\S]*compare arena prior_match\.priority value\.priority/,
+    "function values must instantiate a generic signature only when the expected type determines its parameters",
 );
 assert.match(
     source,
@@ -604,7 +604,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_callable_candidates_collect_for_head_item source tokens item scope signatures[\s\S]*selfhost_call_reduce_nested_named_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures nested_candidates boundary outer_candidate outer_param_count outer_param_idx item_index item_count expected_type item/,
+    /collect_candidates source tokens item scope signatures SelfhostCandidatePosition::Operand[\s\S]*selfhost_call_reduce_nested_named_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures nested_candidates boundary outer_candidate outer_param_count outer_param_idx item_index item_count expected_type item/,
     "nested named call arguments must collect inner candidates from the argument head and reduce them with the outer expected argument type",
 );
 assert.match(
@@ -664,7 +664,7 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_call_reduce_argument_match_at_with_source_or_nested[\s\S]*boundary\\outer_candidate\\outer_param_count\\outer_param_idx\\item_index\\item_count\\expected_type\\head:[\s\S]*selfhost_callable_candidates_collect_for_head_item source tokens item scope signatures[\s\S]*selfhost_call_reduce_nested_named_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures nested_candidates boundary outer_candidate outer_param_count outer_param_idx item_index item_count expected_type item/,
+    /fn selfhost_call_reduce_argument_match_at_with_source_or_nested[\s\S]*boundary\\outer_candidate\\outer_param_count\\outer_param_idx\\item_index\\item_count\\expected_type\\head:[\s\S]*collect_candidates source tokens item scope signatures SelfhostCandidatePosition::Operand[\s\S]*selfhost_call_reduce_nested_named_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures nested_candidates boundary outer_candidate outer_param_count outer_param_idx item_index item_count expected_type item/,
     "same-name nested narrowing is owned by the common source-backed nested argument path and receives an explicit boundary plus the outer continuation cursor",
 );
 assert.match(
@@ -789,7 +789,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*selfhost_callable_candidates_collect_for_prefix source tokens &prefix names signatures/,
+    /selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*collect_candidates source tokens &prefix names signatures/,
     "stage1 smoke path must collect direct call candidates through scope and signature tables",
 );
 assert.match(
@@ -928,14 +928,20 @@ assertContainsInOrder(
         "selfhost_reduced_call_new candidate_index param_count result_type head.span",
         "fn selfhost_call_reduce_expected_candidate_transaction_loop ",
         "impure fn Option SelfhostTypeExpectation",
+        "match ambiguity:",
+        "SelfhostCallReduceErrorKind::OverloadAmbiguous SelfhostCallReduceErrorKind::PipeTargetAmbiguous",
         "selfhost_type_arena_fork arena",
         "selfhost_checked_expr_tree_fork checked_tree",
         "head idx candidate expected trailing_block",
         "Option::Some input:",
         "check_with_first_argument tokens source candidate_arena candidate_tree prefix scope value_types signatures idx candidate expected trailing_block head item_count input",
+        "match choose_call arena checked_tree source tokens head.span candidates prior &previous candidate &owned:",
+        "Preference::Later:",
         "selfhost_call_reduce_owned_result_free previous",
+        "Preference::Earlier:",
         "selfhost_call_reduce_owned_result_free owned",
-        "SelfhostCallReduceErrorKind::OverloadAmbiguous SelfhostCallReduceErrorKind::PipeTargetAmbiguous",
+        "Preference::Ambiguous:",
+        "rejection prior (some span) (some previous)",
         "selfhost_call_reduce_candidate_error_is_retryable e",
         "fn selfhost_call_reduce_expected_candidates_with_source ",
         "SelfhostCallReduceErrorKind::OverloadNoCandidate SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate",
@@ -1113,7 +1119,7 @@ assertContainsInOrder(
 );
 assert.match(
     source,
-    /fn selfhost_call_reduce_trailing_block_segment_result[\s\S]*SelfhostBodySegmentKind::ExpressionLine:[\s\S]*selfhost_block_body_result_input_from_segment tokens source scope signatures segment[\s\S]*check_block_expression tokens source arena checked_tree prefix scope value_types signatures candidates expected[\s\S]*SelfhostBodySegmentKind::BlockIntro:[\s\S]*selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*selfhost_callable_candidates_collect_for_prefix source tokens &prefix scope signatures[\s\S]*selfhost_trailing_block_argument_new segment\.body block_span[\s\S]*selfhost_call_reduce_prefix_with_source_in_tree tokens source arena checked_tree &prefix scope value_types signatures &candidates \(some expected\) some trailing/,
+    /fn selfhost_call_reduce_trailing_block_segment_result[\s\S]*SelfhostBodySegmentKind::ExpressionLine:[\s\S]*selfhost_block_body_result_input_from_segment tokens source scope signatures segment[\s\S]*check_block_expression tokens source arena checked_tree prefix scope value_types signatures candidates expected[\s\S]*SelfhostBodySegmentKind::BlockIntro:[\s\S]*selfhost_expr_prefix_list_from_syntax_range tokens segment\.head[\s\S]*collect_candidates source tokens &prefix scope signatures[\s\S]*selfhost_trailing_block_argument_new segment\.body block_span[\s\S]*selfhost_call_reduce_prefix_with_source_in_tree tokens source arena checked_tree &prefix scope value_types signatures &candidates \(some expected\) some trailing/,
     "call reduction must use one segment dispatcher for expression lines and nested BlockIntro bodies without flattening the body range",
 );
 assert.match(
@@ -1133,7 +1139,7 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_call_reduce_pipe_operator_index [\s\S]*while and lt idx item_count and valid is_none selected:[\s\S]*SelfhostExprPrefixItemKind::PipeOperator:[\s\S]*set selected some idx[\s\S]*SelfhostCallReduceErrorKind::InternalInvariant SelfhostCallReduceErrorKind::PipeTargetInternalInvariant[\s\S]*fn selfhost_call_reduce_pipe_prefix_with_source[\s\S]*PipeMissingLeftOperand[\s\S]*PipeMissingRightTarget[\s\S]*selfhost_callable_candidates_collect_for_head_item source tokens rhs_head scope signatures/,
+    /fn selfhost_call_reduce_pipe_operator_index [\s\S]*while and lt idx item_count and valid is_none selected:[\s\S]*SelfhostExprPrefixItemKind::PipeOperator:[\s\S]*set selected some idx[\s\S]*SelfhostCallReduceErrorKind::InternalInvariant SelfhostCallReduceErrorKind::PipeTargetInternalInvariant[\s\S]*fn selfhost_call_reduce_pipe_prefix_with_source[\s\S]*PipeMissingLeftOperand[\s\S]*PipeMissingRightTarget[\s\S]*collect_candidates source tokens rhs_head scope signatures SelfhostCandidatePosition::Application/,
     "pipe reduction must stop at the first operator in each range, retain the range-specific diagnostic and resolve the right-hand target",
 );
 assert.match(

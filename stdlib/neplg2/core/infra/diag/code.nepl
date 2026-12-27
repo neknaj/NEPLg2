@@ -91,7 +91,9 @@ pub enum SelfhostParserDiagnosticCode:
     ImportPathEmpty
     ImportItemKind
     ImportAstIndex
+    IdentifierExpected
     IdentifierReservedKeyword
+    TokenUnexpected
 
 impl Clone for SelfhostParserDiagnosticCode:
     fn clone %fn &SelfhostParserDiagnosticCode SelfhostParserDiagnosticCode \self:
@@ -110,8 +112,12 @@ pub enum SelfhostResolveDiagnosticCode:
     ModuleGraphMissingModule
     ModuleGraphCycle
     ModuleGraphInternal
+    ItemNameConflict
     ShadowNoShadowViolation
     ShadowNoShadowConflict
+    IdentifierUndefined
+    InitializerCycle
+    InitializerMutableDependency
 
 impl Clone for SelfhostResolveDiagnosticCode:
     fn clone %fn &SelfhostResolveDiagnosticCode SelfhostResolveDiagnosticCode \self:
@@ -133,9 +139,13 @@ pub enum SelfhostCheckerDiagnosticCode:
     ModuleDirectiveDuplicate
     GenericTypeArgsUnresolved
     AnnotationMismatch
+    AssignmentMismatch
     ArgumentMismatch
     PureCallsImpure
     FunctionReferenceRequiresCallable
+    CapturingFunctionValue
+    TraitBoundUnknown
+    TraitBoundUnsatisfied
     InvalidDereference
     GenericConstraintConflict
     OverloadAmbiguous
@@ -145,6 +155,8 @@ pub enum SelfhostCheckerDiagnosticCode:
     InvalidInteger
     OutOfMemory
     InvalidExpressionState
+    InvalidField
+    StackExtraValues
 
 impl Clone for SelfhostCheckerDiagnosticCode:
     fn clone %fn &SelfhostCheckerDiagnosticCode SelfhostCheckerDiagnosticCode \self:
@@ -243,8 +255,12 @@ pub fn selfhost_parser_diag_code_name %fn SelfhostParserDiagnosticCode str \code
             "parser.import.item_kind"
         SelfhostParserDiagnosticCode::ImportAstIndex:
             "parser.import.ast_index"
+        SelfhostParserDiagnosticCode::IdentifierExpected:
+            "parser.identifier.expected"
         SelfhostParserDiagnosticCode::IdentifierReservedKeyword:
             "parser.identifier.reserved_keyword"
+        SelfhostParserDiagnosticCode::TokenUnexpected:
+            "parser.token.unexpected"
 
 //: selfhost_resolve_diag_code_name: resolve diagnostic code の stable string を[返/かえ]す
 pub fn selfhost_resolve_diag_code_name %fn SelfhostResolveDiagnosticCode str \code:
@@ -263,10 +279,18 @@ pub fn selfhost_resolve_diag_code_name %fn SelfhostResolveDiagnosticCode str \co
             "resolve.import_graph.cycle"
         SelfhostResolveDiagnosticCode::ModuleGraphInternal:
             "resolve.import_graph.internal"
+        SelfhostResolveDiagnosticCode::ItemNameConflict:
+            "resolve.item.name_conflict"
         SelfhostResolveDiagnosticCode::ShadowNoShadowViolation:
             "resolve.shadow.no_shadow_violation"
         SelfhostResolveDiagnosticCode::ShadowNoShadowConflict:
             "resolve.shadow.no_shadow_conflict"
+        SelfhostResolveDiagnosticCode::IdentifierUndefined:
+            "resolve.identifier.undefined"
+        SelfhostResolveDiagnosticCode::InitializerCycle:
+            "resolve.initializer.cycle"
+        SelfhostResolveDiagnosticCode::InitializerMutableDependency:
+            "resolve.initializer.mutable_dependency"
 
 //: selfhost_checker_diag_code_name: checker diagnostic code の stable string を[返/かえ]す
 pub fn selfhost_checker_diag_code_name %fn SelfhostCheckerDiagnosticCode str \code:
@@ -289,6 +313,8 @@ pub fn selfhost_checker_diag_code_name %fn SelfhostCheckerDiagnosticCode str \co
             "checker.module.directive_duplicate"
         SelfhostCheckerDiagnosticCode::GenericTypeArgsUnresolved:
             "type.generic_call.unresolved_type_args"
+        SelfhostCheckerDiagnosticCode::AssignmentMismatch:
+            "type.assignment.mismatch"
         SelfhostCheckerDiagnosticCode::AnnotationMismatch:
             "type.annotation.mismatch"
         SelfhostCheckerDiagnosticCode::PureCallsImpure:
@@ -297,6 +323,12 @@ pub fn selfhost_checker_diag_code_name %fn SelfhostCheckerDiagnosticCode str \co
             "type.argument.mismatch"
         SelfhostCheckerDiagnosticCode::InvalidDereference:
             "type.deref.invalid"
+        SelfhostCheckerDiagnosticCode::TraitBoundUnknown:
+            "type.trait_bound.unknown"
+        SelfhostCheckerDiagnosticCode::TraitBoundUnsatisfied:
+            "type.trait_bound.unsatisfied"
+        SelfhostCheckerDiagnosticCode::CapturingFunctionValue:
+            "type.function_value.capturing_unsupported"
         SelfhostCheckerDiagnosticCode::FunctionReferenceRequiresCallable:
             "type.function_ref.requires_callable"
         SelfhostCheckerDiagnosticCode::GenericConstraintConflict:
@@ -315,6 +347,10 @@ pub fn selfhost_checker_diag_code_name %fn SelfhostCheckerDiagnosticCode str \co
             "checker.out_of_memory"
         SelfhostCheckerDiagnosticCode::InvalidExpressionState:
             "checker.expression.invalid_state"
+        SelfhostCheckerDiagnosticCode::InvalidField:
+            "type.field.invalid_access"
+        SelfhostCheckerDiagnosticCode::StackExtraValues:
+            "type.stack.extra_values"
 
 //: selfhost_cli_diag_code_name: CLI diagnostic code の stable string を[返/かえ]す
 pub fn selfhost_cli_diag_code_name %fn SelfhostCliDiagnosticCode str \code:

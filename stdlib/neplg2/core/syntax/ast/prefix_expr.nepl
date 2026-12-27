@@ -569,6 +569,28 @@ pub fn selfhost_expr_group_range %fn &Vec SelfhostToken fn SelfhostExprPrefixIte
             selfhost_parser_syntax_range_from_indices tokens v::len tokens first after
         _: SelfhostSyntaxRange::Empty
 
+//: 単一の式からなる単行ブロックを検査するために式の範囲を返す。
+//: 先頭の `block` だけを消費し、引数位置のブロック、文の区切り、型注釈は保持する。
+//: 元のトークン列を参照し、先頭の `block` の個数に比例する時間で処理する。
+pub fn expression_body %fn &Vec SelfhostToken fn SelfhostSyntaxRange SelfhostSyntaxRange \tokens\range:
+    match range:
+        SelfhostSyntaxRange::Empty: range
+        SelfhostSyntaxRange::Range items:
+            let mut first items.first_token
+            let end add first items.token_count
+            let mut scanning true
+            while and scanning (lt (add first 1) end):
+                do:
+                    match v::get tokens first:
+                        Option::None: set scanning false
+                        Option::Some token:
+                            match token.kind:
+                                TokenKind::KwBlock: set first add first 1
+                                _: set scanning false
+            if eq first items.first_token:
+                then: range
+                else: selfhost_parser_syntax_range_from_indices tokens (v::len tokens) first end
+
 //: [括弧/かっこ]で[囲/かこ]んだ[式/しき]と[組/く]み[込/こ]み[命令/めいれい]を[一/ひと]つの[要素/ようそ]として[記録/きろく]する。
 //: [閉/と]じ[括弧/かっこ]が[指定/してい][範囲/はんい]の[外側/そとがわ]にある[場合/ばあい]は[受理/じゅり]しない。
 fn delimited_item %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostToken fn SelfhostExprPrefixItemKind Option SelfhostExprPrefixItem \tokens\idx\end\token\kind:

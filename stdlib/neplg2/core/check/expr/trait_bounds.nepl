@@ -1,0 +1,265 @@
+//: # 宣言された trait 制約の照合
+//: 対象モジュールの宣言と、同じモジュールで確認できる impl を候補ごとに参照する。
+//: 型引数は呼び出しごとに独立した推論結果から取得する。外部の宣言や未解決の型を要する場合は判定を保留する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/traits/copy" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+
+//: 型パラメータ宣言のトークン範囲と、先頭の型パラメータに対応する推論変数の番号。
+pub struct TypeBounds:
+    first %i32
+    end %i32
+    variables %i32
+
+impl Clone for TypeBounds:
+    fn clone %fn &TypeBounds TypeBounds \self:
+        *self
+
+impl Copy for TypeBounds:
+    fn copy_mark %fn TypeBounds TypeBounds \self:
+        self
+
+//: impl の対象。総称型や外部の定義は、型の一致も不一致も確定していない。
+pub enum ImplTarget:
+    Primitive %SelfhostPrimitiveTypeKind
+    Named %SelfhostNamedTypeId
+    Unresolved
+
+impl Clone for ImplTarget:
+    fn clone %fn &ImplTarget ImplTarget \self:
+        *self
+
+impl Copy for ImplTarget:
+    fn copy_mark %fn ImplTarget ImplTarget \self:
+        self
+
+//: trait 名の位置と、その trait を実装する型。
+pub struct Implementation:
+    name %SelfhostSourceSpan
+    target %ImplTarget
+
+impl Clone for Implementation:
+    fn clone %fn &Implementation Implementation \self:
+        *self
+
+impl Copy for Implementation:
+    fn copy_mark %fn Implementation Implementation \self:
+        self
+
+//: 宣言、実装、外部に未収集の宣言があり得る状態を区別する。
+pub enum TraitFact:
+    Declared %SelfhostSourceSpan
+    Implemented %Implementation
+    Open
+
+impl Clone for TraitFact:
+    fn clone %fn &TraitFact TraitFact \self:
+        *self
+
+impl Copy for TraitFact:
+    fn copy_mark %fn TraitFact TraitFact \self:
+        self
+
+//: 未定義の trait は制約を付けた型パラメータを指示し、制約違反は使用位置で報告する。
+pub enum BoundStatus:
+    Satisfied
+    Unknown %SelfhostSourceSpan
+    Unsatisfied
+    Pending
+
+impl Clone for BoundStatus:
+    fn clone %fn &BoundStatus BoundStatus \self:
+        *self
+
+impl Copy for BoundStatus:
+    fn copy_mark %fn BoundStatus BoundStatus \self:
+        self
+
+//: 推論変数が具体化した型を impl と同じ表現で取得する。
+fn assigned %fn &SelfhostTypeArena fn &SelfhostInferenceBindingTable fn i32 ImplTarget \arena\bindings\variable:
+    match lookup_binding bindings (SelfhostInferenceVariableId variable):
+        Option::None: ImplTarget::Unresolved
+        Option::Some ty:
+            match selfhost_type_arena_get_record arena ty:
+                Option::None: ImplTarget::Unresolved
+                Option::Some record:
+                    match record:
+                        SelfhostTypeRecord::Primitive primitive: ImplTarget::Primitive primitive
+                        SelfhostTypeRecord::Named named: ImplTarget::Named (selfhost_named_type_record_id named)
+                        _: ImplTarget::Unresolved
+
+//: 同一ファイルの名前付き型は宣言の識別子で、基本型は型の種類で比較する。
+fn implements %fn ImplTarget fn ImplTarget Option bool \target\actual:
+    match target:
+        ImplTarget::Unresolved: none
+        ImplTarget::Named expected:
+            match actual:
+                ImplTarget::Unresolved: none
+                ImplTarget::Named found: some eq expected found
+                _: some false
+        ImplTarget::Primitive expected:
+            match actual:
+                ImplTarget::Unresolved: none
+                ImplTarget::Primitive found:
+                    some selfhost_type_kind_eq (selfhost_primitive_type_kind_to_type_kind expected) (selfhost_primitive_type_kind_to_type_kind found)
+                _: some false
+
+//: 宣言の検査では trait 名の解決までを行う。使用時には型引数に対応する impl の存在も確認する。
+//: 未収集の宣言を含み得る場合は、実装が存在しないと断定しない。
+fn requirement %fn str fn &Vec TraitFact fn SelfhostSourceSpan fn SelfhostSourceSpan fn Option ImplTarget BoundStatus \source\facts\parameter\name\actual:
+    let count v::len facts
+    let mut declared false
+    let mut found false
+    let mut open false
+    let mut incomplete false
+    let mut index 0
+    while lt index count:
+        do:
+            match v::get facts index:
+                Option::None: set incomplete true
+                Option::Some fact:
+                    match fact:
+                        TraitFact::Open: set open true
+                        TraitFact::Declared origin:
+                            if source_span_text_eq source origin name:
+                                then: set declared true
+                                else: unit
+                        TraitFact::Implemented item:
+                            if source_span_text_eq source item.name name:
+                                then:
+                                    match actual:
+                                        Option::None: unit
+                                        Option::Some value:
+                                            match implements item.target value:
+                                                Option::None: set incomplete true
+                                                Option::Some applicable:
+                                                    if applicable:
+                                                        then: set found true
+                                                        else: unit
+                                else: unit
+            set index add index 1
+    if not declared:
+        then: if open BoundStatus::Pending (BoundStatus::Unknown parameter)
+        else:
+            match actual:
+                Option::None: BoundStatus::Satisfied
+                Option::Some value:
+                    match value:
+                        ImplTarget::Unresolved: BoundStatus::Pending
+                        _:
+                            if found:
+                                then: BoundStatus::Satisfied
+                                else: if (or open incomplete) BoundStatus::Pending BoundStatus::Unsatisfied
+
+//: 型パラメータごとに、単一の名前で指定した trait 制約を順に照合する。
+//: 型引数表がない場合は宣言の検査を行う。パスや複合条件は、名前の一部だけを使用すると誤判定するため保留する。
+pub fn verify_bounds %fn str fn &Vec SelfhostToken fn &Vec TraitFact fn &SelfhostTypeArena fn TypeBounds fn Option &SelfhostInferenceBindingTable BoundStatus \source\tokens\facts\arena\bounds\bindings:
+    let mut index bounds.first
+    let mut variable sub bounds.variables 1
+    let mut status BoundStatus::Satisfied
+    while lt index bounds.end:
+        do:
+            let position index
+            set index add index 1
+            match v::get tokens position:
+                Option::None:
+                    set status BoundStatus::Pending
+                    set index bounds.end
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::Dot: set variable add variable 1
+                        TokenKind::Colon:
+                            let simple match v::get tokens (add index 1):
+                                Option::None: false
+                                Option::Some next:
+                                    match next.kind:
+                                        TokenKind::Comma: true
+                                        TokenKind::RAngle: true
+                                        _: false
+                            let step if and simple (ge variable bounds.variables):
+                                then:
+                                    match v::get tokens (sub position 1):
+                                        Option::None: BoundStatus::Pending
+                                        Option::Some label:
+                                            match v::get tokens index:
+                                                Option::None: BoundStatus::Pending
+                                                Option::Some name:
+                                                    match name.kind:
+                                                        TokenKind::Ident:
+                                                            let actual match bindings:
+                                                                Option::None: none
+                                                                Option::Some known: some assigned arena known variable
+                                                            requirement source facts label.span name.span actual
+                                                        _: BoundStatus::Pending
+                                else: BoundStatus::Pending
+                            match step:
+                                BoundStatus::Satisfied: unit
+                                _:
+                                    set status step
+                                    set index bounds.end
+                        _: unit
+    status
+
+//: 照合済みの宣言中でコロンの直後にある trait 名の範囲を返す。
+fn trait_name %fn &Vec SelfhostToken fn i32 fn i32 Option SelfhostSourceSpan \tokens\index\end:
+    if ge (add index 1) end:
+        then: none
+        else:
+            match v::get tokens index:
+                Option::None: none
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::Colon:
+                            match v::get tokens add index 1:
+                                Option::None: none
+                                Option::Some name: some name.span
+                        _: none
+
+//: 同じ仮引数型を持つ候補の宣言順と trait 名を比較する。型パラメータ名の綴りは比較に含めない。
+//: verify_bounds で照合が完了した単一の制約だけを扱う。各宣言のトークン数に比例する。
+pub fn same_bounds %fn str fn &Vec SelfhostToken fn Option TypeBounds fn Option TypeBounds bool \source\tokens\left\right:
+    match left:
+        Option::None: is_none right
+        Option::Some a:
+            match right:
+                Option::None: false
+                Option::Some b:
+                    let mut i a.first
+                    let mut j b.first
+                    let mut same true
+                    while and same (or (lt i a.end) (lt j b.end)):
+                        do:
+                            let second trait_name tokens j b.end
+                            set same match trait_name tokens i a.end:
+                                Option::None: is_none second
+                                Option::Some first:
+                                    match second:
+                                        Option::None: false
+                                        Option::Some other: source_span_text_eq source first other
+                            set i add i 1
+                            set j add j 1
+                    same
+
+//: import や prelude による外部候補を検査中のモジュールだけで列挙できない場合を識別する。
+pub fn external_candidates %fn &Vec TraitFact bool \facts:
+    let mut index 0
+    let mut open false
+    while and (not open) (lt index (v::len facts)):
+        do:
+            match v::get facts index:
+                Option::None: set open true
+                Option::Some fact:
+                    match fact:
+                        TraitFact::Open: set open true
+                        _: unit
+            set index add index 1
+    open

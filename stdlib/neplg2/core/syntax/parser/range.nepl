@@ -67,3 +67,18 @@ pub fn selfhost_pipe_continuation %fn &Vec SelfhostToken fn SelfhostToken fn i32
                         Option::None: false
                 else: false
         _: false
+
+//: バイト位置に達する最初のトークンを二分探索する。インデントと識別子は同じ開始位置を取り得る。
+pub fn lower_bound %fn &Vec SelfhostToken fn i32 i32 \tokens\offset:
+    let mut first 0
+    let mut end v::len tokens
+    while lt first end:
+        do:
+            let middle add first (shr_u (sub end first) 1)
+            match v::get tokens middle:
+                Option::None: set end first
+                Option::Some token:
+                    if lt token.span.start offset:
+                        then: set first add middle 1
+                        else: set end middle
+    first

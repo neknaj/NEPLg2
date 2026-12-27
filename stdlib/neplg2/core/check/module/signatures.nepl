@@ -17,6 +17,10 @@
 #import "neplg2/core/resolve/type_resolver/enum_surface" as *
 #import "neplg2/core/resolve/type_resolver/input" as *
 #import "./aggregate_constructor" as *
+#import "./parameters" as *
+#import "./trait_declarations" as *
+#import "../expr/trait_bounds" as *
+#import "./local_type_label" as *
 #import "neplg2/core/resolve/type_resolver/model" as *
 #import "neplg2/core/resolve/type_resolver/project" as *
 #import "neplg2/core/resolve/type_resolver/reduce" as *
@@ -61,15 +65,15 @@ pub fn free %impure fn SelfhostModuleSignatures unit \module:
     selfhost_type_arena_free module.arena
 
 //: アリーナと空の候補表を構築する。後者の確保に失敗した場合はアリーナを解放する。
-fn empty_signatures %impure fn SelfhostTypeConstructorTable impure fn SelfhostNameScope Result SelfhostModuleSignatures StdErrorKind \constructors\names:
+fn empty_signatures %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn SelfhostTypeConstructorTable impure fn SelfhostNameScope Result SelfhostModuleSignatures StdErrorKind \source\tokens\ast\constructors\names:
     match selfhost_type_arena_new:
         Result::Err e:
             selfhost_name_scope_free names
             selfhost_type_constructor_table_free constructors
             Result::Err e
         Result::Ok arena:
-            match selfhost_callable_signature_table_new:
-                Result::Ok signatures: Result::Ok SelfhostModuleSignatures arena signatures constructors names
+            match collect_traits source tokens ast &constructors:
+                Result::Ok facts: Result::Ok SelfhostModuleSignatures arena (SelfhostCallableSignatureTable v::vec_empty facts) constructors names
                 Result::Err e:
                     selfhost_name_scope_free names
                     selfhost_type_constructor_table_free constructors
@@ -125,7 +129,7 @@ fn signature_state %fn str fn &SelfhostTypeConstructorTable fn &SelfhostResolved
         else: none
 
 //: 型注釈全体を消費してから関数の型を登録する。式中の型注釈と異なり後続の式を含まない。
-fn resolve_signature %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange Result Option SelfhostResolvedTypeTreeRoot StdErrorKind \source\tokens\constructors\annotation:
+pub fn resolve_signature %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange Result Option SelfhostResolvedTypeTreeRoot StdErrorKind \source\tokens\constructors\annotation:
     match selfhost_type_prefix_list_from_syntax_range tokens annotation:
         Result::Err error:
             match error.kind:
@@ -142,22 +146,24 @@ fn resolve_signature %impure fn str impure fn &Vec SelfhostToken impure fn &Self
                         _: Result::Ok none
                 Result::Ok root: Result::Ok some root
 
-//: 一つの宣言を投影する。型の割り当てに成功した後で候補表に追記する。
-fn register_signature %impure fn SelfhostModuleSignatures impure fn str impure fn SelfhostDefId impure fn SelfhostSourceSpan impure fn SelfhostModuleDeclarationModifier impure fn SelfhostGenericInferenceState impure fn SelfhostResolvedTypeTreeRoot Result SelfhostModuleSignatures StdErrorKind \module\source\id\span\modifier\state\root:
-    let table module.signatures
-    let names module.names
-    let constructors module.constructors
-    let projected selfhost_type_project_root_with_constructors_into_arena module.arena &source &constructors &root
-    selfhost_resolved_type_tree_root_free root
-    add_signature projected table constructors names id modifier state span
+//: 登録する関数の型を名前の有効範囲と同じアリーナに割り当てる。
+//: モジュールと局所関数の宣言を同じ方法で検査し、型の解決を保留する場合は候補だけを省く。
+pub struct FunctionProjection:
+    arena %SelfhostTypeArena
+    signature %Option SelfhostCallableSignature
 
-//: 型の登録に成功した候補だけを定義と関連付ける。すべての確保失敗経路で対応する表を解放する。
-fn add_signature %impure fn Result SelfhostTypeArenaAlloc SelfhostTypeProjectError impure fn SelfhostCallableSignatureTable impure fn SelfhostTypeConstructorTable impure fn SelfhostNameScope impure fn SelfhostDefId impure fn SelfhostModuleDeclarationModifier impure fn SelfhostGenericInferenceState impure fn SelfhostSourceSpan Result SelfhostModuleSignatures StdErrorKind \projected\table\constructors\names\id\modifier\state\span:
-    match projected:
+//: 投影した型を参照する候補を取得する。アリーナは引き続き投影結果が保持する。
+pub fn projected_signature %fn &FunctionProjection Option SelfhostCallableSignature \projection:
+    *field::get_ref projection "signature"
+
+//: 呼び出し側のアリーナに候補の型を引き継ぐ。
+pub fn into_arena %impure fn FunctionProjection SelfhostTypeArena \projection:
+    projection.arena
+
+//: 投影に成功した関数型だけを候補に変換する。型の投影に失敗した場合にアリーナは残らない。
+fn projected %impure fn Result SelfhostTypeArenaAlloc SelfhostTypeProjectError impure fn SelfhostDefId impure fn SelfhostModuleDeclarationModifier impure fn SelfhostGenericInferenceState impure fn SelfhostSourceSpan Result FunctionProjection StdErrorKind \allocation\id\modifier\state\span:
+    match allocation:
         Result::Err error:
-            selfhost_name_scope_free names
-            selfhost_type_constructor_table_free constructors
-            selfhost_callable_signature_table_free table
             match error.kind:
                 SelfhostTypeProjectErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
                 _: Result::Err StdErrorKind::InvalidOperation
@@ -169,13 +175,97 @@ fn add_signature %impure fn Result SelfhostTypeArenaAlloc SelfhostTypeProjectErr
                 _: SelfhostSignatureVisibility::Ordinary
             match selfhost_type_arena_function_effect &arena ty:
                 Option::None:
-                    selfhost_name_scope_free names
-                    selfhost_type_constructor_table_free constructors
                     selfhost_type_arena_free arena
-                    selfhost_callable_signature_table_free table
                     Result::Err StdErrorKind::InvalidOperation
                 Option::Some effect:
                     let signature SelfhostCallableSignature id ty effect state span visibility
+                    Result::Ok FunctionProjection arena (some signature)
+
+//: 宣言した型パラメータを宣言順に推論変数へ割り当て、型構文中の出現順に投影する。
+//: 署名に現れない型パラメータは期待型から決められないため、使用位置で型引数の指定を要求する。
+fn project_parameters %impure fn SelfhostTypeArena impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostDefId impure fn SelfhostSourceSpan impure fn SelfhostModuleDeclarationHeader impure fn &SelfhostResolvedTypeTreeRoot impure fn SelfhostGenericInferenceState impure fn Option &Vec SelfhostLocalTypeLabel Result FunctionProjection StdErrorKind \arena\source\tokens\constructors\id\span\header\root\state\inherited:
+    match declare_labels v::vec_empty &arena tokens span header.type_annotation:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok labels:
+            let count v::len &labels
+            let visible match inherited:
+                Option::None: false
+                Option::Some outer: gt (v::len outer) 0
+            let result if and (eq count 0) (not visible):
+                then:
+                    let allocation selfhost_type_project_root_with_constructors_into_arena arena &source constructors root
+                    projected allocation id header.modifier state span
+                else:
+                    match resolve_labels source &labels inherited root:
+                        Result::Err e:
+                            selfhost_type_arena_free arena
+                            Result::Err e
+                        Result::Ok mapping:
+                            match mapping:
+                                Option::None:
+                                    let allocation selfhost_type_project_root_with_constructors_into_arena arena &source constructors root
+                                    let unresolved match state:
+                                        SelfhostGenericInferenceState::Constrained _: SelfhostGenericInferenceState::Unsupported
+                                        _: state
+                                    projected allocation id header.modifier unresolved span
+                                Option::Some order:
+                                    let used parameter_count &order (selfhost_type_arena_len &arena)
+                                    let actual if eq count 0:
+                                        then: SelfhostGenericInferenceState::NoneRequired
+                                        else: if (lt used count) SelfhostGenericInferenceState::UnboundParameter state
+                                    let result match introduce_parameters arena count false:
+                                        Result::Err e: Result::Err e
+                                        Result::Ok prepared:
+                                            let allocation project_with_labels prepared &source constructors root &order
+                                            projected allocation id header.modifier actual span
+                                    v::free order
+                                    result
+            v::free labels
+            result
+
+//: 関数宣言の型構文から候補とその型を生成する。型制約がある場合は宣言の範囲と、対応する型変数の番号を保持する。
+pub fn project_function %impure fn SelfhostTypeArena impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostDefId impure fn SelfhostSourceSpan impure fn SelfhostModuleDeclarationHeader impure fn Option &Vec SelfhostLocalTypeLabel Result FunctionProjection StdErrorKind \arena\source\tokens\constructors\id\span\header\inherited:
+    match resolve_signature source tokens constructors header.type_annotation:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok resolved:
+            match resolved:
+                Option::None: Result::Ok FunctionProjection arena none
+                Option::Some root:
+                    match signature_state source constructors &root:
+                        Option::None:
+                            selfhost_resolved_type_tree_root_free root
+                            Result::Ok FunctionProjection arena none
+                        Option::Some status:
+                            let state match header.type_annotation:
+                                SelfhostSyntaxRange::Empty: status
+                                SelfhostSyntaxRange::Range range:
+                                    if constrained tokens span header.type_annotation:
+                                        then:
+                                            let first parameter_start tokens span range.first_token
+                                            let bounds TypeBounds first range.first_token (selfhost_type_arena_len &arena)
+                                            SelfhostGenericInferenceState::Constrained bounds
+                                        else: status
+                            let result project_parameters arena source tokens constructors id span header &root state inherited
+                            selfhost_resolved_type_tree_root_free root
+                            result
+
+//: 型の登録に成功した候補だけを定義と関連付ける。すべての確保失敗経路で対応する表を解放する。
+fn add_signature %impure fn Result FunctionProjection StdErrorKind impure fn SelfhostCallableSignatureTable impure fn SelfhostTypeConstructorTable impure fn SelfhostNameScope Result SelfhostModuleSignatures StdErrorKind \projection\table\constructors\names:
+    match projection:
+        Result::Err e:
+            selfhost_name_scope_free names
+            selfhost_type_constructor_table_free constructors
+            selfhost_callable_signature_table_free table
+            Result::Err e
+        Result::Ok resolved:
+            let arena resolved.arena
+            match resolved.signature:
+                Option::None: Result::Ok SelfhostModuleSignatures arena table constructors names
+                Option::Some signature:
                     match selfhost_callable_signature_table_add table signature:
                         Result::Ok signatures: Result::Ok SelfhostModuleSignatures arena signatures constructors names
                         Result::Err e:
@@ -184,8 +274,61 @@ fn add_signature %impure fn Result SelfhostTypeArenaAlloc SelfhostTypeProjectErr
                             selfhost_type_arena_free arena
                             Result::Err e
 
-//: 列挙型の値を生成する関数型を構築する。ペイロードの有無に応じて引数は 1 個または 0 個である。
-fn variant_type %impure fn SelfhostTypeArena impure fn SelfhostNamedTypeId impure fn Vec SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\owner\params:
+//: 構造体では各フィールド、列挙型では選択したバリアントのペイロードを仮引数に対応付ける。
+//: 参照先の型を確定できない場合は候補の登録を保留し、解決済みの型だけで短い署名を作る操作を防止する。
+struct ConstructorParameters:
+    arena %SelfhostTypeArena
+    types %Vec SelfhostTypeId
+    complete %bool
+
+//: 解決済みのフィールド型を宣言順に追加する。確保に失敗した場合は引数列と型表を解放する。
+fn append_parameter %impure fn ConstructorParameters impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostResolvedTypeTreeRoot Result ConstructorParameters StdErrorKind \params\source\constructors\root:
+    let projected selfhost_type_project_root_with_constructors_into_arena params.arena &source constructors &root
+    selfhost_resolved_type_tree_root_free root
+    match projected:
+        Result::Err e:
+            v::free params.types
+            match e.kind:
+                SelfhostTypeProjectErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                _: Result::Err StdErrorKind::InvalidOperation
+        Result::Ok value:
+            let ty selfhost_type_arena_alloc_type_id &value
+            let next selfhost_type_arena_alloc_into_arena value
+            match v::push params.types ty:
+                Result::Err e:
+                    v::free v::into_owner e
+                    selfhost_type_arena_free next
+                    Result::Err StdErrorKind::OutOfMemory
+                Result::Ok types: Result::Ok ConstructorParameters next types true
+
+//: 型のないバリアントは引数を取らない。構造体のフィールドには型注釈を要求する。
+fn append_member %impure fn ConstructorParameters impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostResolvedEnumVariantHeader impure fn bool Result ConstructorParameters StdErrorKind \params\source\tokens\constructors\member\variant:
+    match member.payload:
+        Option::None: Result::Ok ConstructorParameters params.arena params.types variant
+        Option::Some range:
+            match resolve_signature source tokens constructors range:
+                Result::Err e:
+                    selfhost_type_arena_free params.arena
+                    v::free params.types
+                    Result::Err e
+                Result::Ok resolved:
+                    match resolved:
+                        Option::None: Result::Ok ConstructorParameters params.arena params.types false
+                        Option::Some root:
+                            let ready match signature_state source constructors &root:
+                                Option::None: false
+                                Option::Some status:
+                                    match status:
+                                        SelfhostGenericInferenceState::NoneRequired: true
+                                        _: false
+                            if ready:
+                                then: append_parameter params source constructors root
+                                else:
+                                    selfhost_resolved_type_tree_root_free root
+                                    Result::Ok ConstructorParameters params.arena params.types false
+
+//: コンストラクタの結果には宣言時に付与した型 ID を使う。フィールドの型は宣言順に並ぶ。
+fn constructor_type %impure fn SelfhostTypeArena impure fn SelfhostNamedTypeId impure fn Vec SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\owner\params:
     match selfhost_type_arena_add_named arena owner:
         Result::Err e:
             v::free params
@@ -194,42 +337,18 @@ fn variant_type %impure fn SelfhostTypeArena impure fn SelfhostNamedTypeId impur
             let result selfhost_type_arena_alloc_type_id &value
             selfhost_type_arena_add_function (selfhost_type_arena_alloc_into_arena value) params result
 
-//: ペイロードの解決に宣言と同じアリーナを用いる。引数と結果に同名の型が出現しても型 ID を共通の表から取得できる。
-fn variant_type %impure fn SelfhostTypeArena impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostNamedTypeId impure fn Option SelfhostResolvedTypeTreeRoot Result SelfhostTypeArenaAlloc StdErrorKind \arena\source\constructors\owner\payload:
-    match payload:
-        Option::None: variant_type arena owner v::vec_empty
-        Option::Some root:
-            let projected selfhost_type_project_root_with_constructors_into_arena arena &source constructors &root
-            selfhost_resolved_type_tree_root_free root
-            match projected:
-                Result::Err e:
-                    match e.kind:
-                        SelfhostTypeProjectErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
-                        _: Result::Err StdErrorKind::InvalidOperation
-                Result::Ok value:
-                    let ty selfhost_type_arena_alloc_type_id &value
-                    let next selfhost_type_arena_alloc_into_arena value
-                    match v::push v::vec_empty ty:
-                        Result::Err e:
-                            v::free v::into_owner e
-                            selfhost_type_arena_free next
-                            Result::Err StdErrorKind::OutOfMemory
-                        Result::Ok params: variant_type next owner params
-
-//: 未修飾名による参照は同名関数と同じ候補表を使う。名前を追加しても、先に登録した宣言の定義 ID は変化しない。
-fn register_resolved_variant %impure fn SelfhostModuleSignatures impure fn str impure fn SelfhostNamedTypeId impure fn SelfhostSourceSpan impure fn Option SelfhostResolvedTypeTreeRoot Result SelfhostModuleSignatures StdErrorKind \module\source\owner\span\resolved:
+//: コンストラクタを同名の関数と同じ候補表に追加する。型の定義 ID と呼び出し先の定義 ID は独立である。
+fn register_constructor %impure fn SelfhostModuleSignatures impure fn str impure fn SelfhostNamedTypeId impure fn SelfhostSourceSpan impure fn Vec SelfhostTypeId Result SelfhostModuleSignatures StdErrorKind \module\source\owner\span\params:
     match string_slice::str_slice_result source span.start span.end:
         Result::Err _:
-            match resolved:
-                Option::Some pending: selfhost_resolved_type_tree_root_free pending
-                Option::None: unit
+            v::free params
             free module
             Result::Err StdErrorKind::OutOfMemory
         Result::Ok name:
             let table module.signatures
             let constructors module.constructors
             let names module.names
-            match variant_type module.arena source &constructors owner resolved:
+            match constructor_type module.arena owner params:
                 Result::Err e:
                     selfhost_name_scope_free names
                     selfhost_type_constructor_table_free constructors
@@ -246,36 +365,51 @@ fn register_resolved_variant %impure fn SelfhostModuleSignatures impure fn str i
                         Result::Ok added:
                             let id selfhost_name_scope_add_result_def_id &added
                             let next selfhost_name_scope_add_result_into_scope added
-                            add_signature (Result::Ok allocated) table constructors next id SelfhostModuleDeclarationModifier::Ordinary SelfhostGenericInferenceState::NoneRequired span
+                            add_signature (projected (Result::Ok allocated) id SelfhostModuleDeclarationModifier::Ordinary SelfhostGenericInferenceState::NoneRequired span) table constructors next
 
-//: ペイロードを持たないバリアントと、ペイロードの型の解決を保留したバリアントを区別する。
-fn register_variant %impure fn SelfhostModuleSignatures impure fn str impure fn &Vec SelfhostToken impure fn SelfhostNamedTypeId impure fn SelfhostResolvedEnumVariantHeader Result SelfhostModuleSignatures StdErrorKind \module\source\tokens\owner\variant:
-    let span variant.name_span
-    match variant.payload:
-        Option::None: register_resolved_variant module source owner span none
-        Option::Some range:
-            match resolve_signature source tokens (signature_constructors &module) range:
+//: 構造体の全フィールドまたは列挙型の 1 個のバリアントを走査し、引数をすべて解決できた場合に限り候補を登録する。
+fn register_members %impure fn SelfhostModuleSignatures impure fn str impure fn &Vec SelfhostToken impure fn SelfhostNamedTypeId impure fn SelfhostSourceSpan impure fn &Vec SelfhostResolvedEnumVariantHeader impure fn i32 impure fn i32 impure fn bool Result SelfhostModuleSignatures StdErrorKind \module\source\tokens\owner\span\members\first\end\variant:
+    let constructors module.constructors
+    let names module.names
+    let signatures module.signatures
+    let mut current %Result ConstructorParameters StdErrorKind Result::Ok ConstructorParameters module.arena v::vec_empty true
+    let mut index first
+    while lt index end:
+        do:
+            let selected v::get members index
+            set index add index 1
+            set current match current:
                 Result::Err e:
-                    free module
+                    set index end
                     Result::Err e
-                Result::Ok resolved:
-                    match resolved:
-                        Option::None: Result::Ok module
-                        Option::Some root:
-                            let ready match signature_state source (signature_constructors &module) &root:
-                                Option::None: false
-                                Option::Some status:
-                                    match status:
-                                        SelfhostGenericInferenceState::NoneRequired: true
-                                        _: false
-                            if ready:
-                                then: register_resolved_variant module source owner span (some root)
-                                else:
-                                    selfhost_resolved_type_tree_root_free root
-                                    Result::Ok module
+                Result::Ok params:
+                    if params.complete:
+                        then:
+                            match selected:
+                                Option::Some member: append_member params source tokens &constructors member variant
+                                Option::None:
+                                    selfhost_type_arena_free params.arena
+                                    v::free params.types
+                                    Result::Err StdErrorKind::IndexOutOfBounds
+                        else:
+                            set index end
+                            Result::Ok params
+    match current:
+        Result::Err e:
+            selfhost_name_scope_free names
+            selfhost_type_constructor_table_free constructors
+            selfhost_callable_signature_table_free signatures
+            Result::Err e
+        Result::Ok params:
+            let result SelfhostModuleSignatures params.arena signatures constructors names
+            if params.complete:
+                then: register_constructor result source owner span params.types
+                else:
+                    v::free params.types
+                    Result::Ok result
 
-//: 型引数を必要としない列挙型について、宣言順にバリアントを登録する。型引数が必要な場合は具体化を保留する。
-fn register_variants %impure fn SelfhostModuleSignatures impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSourceSpan impure fn SelfhostSyntaxRange Result SelfhostModuleSignatures StdErrorKind \module\source\tokens\span\envelope:
+//: 構造体と列挙型の各行には識別子と型注釈の構文を共用する。型引数を要する場合は具体化を保留する。
+fn register_constructors %impure fn SelfhostModuleSignatures impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSourceSpan impure fn SelfhostSyntaxRange impure fn bool Result SelfhostModuleSignatures StdErrorKind \module\source\tokens\span\envelope\variant:
     let constructor selfhost_type_constructor_table_find_span (signature_constructors &module) &source span
     let owner match constructor:
         Option::None: none
@@ -295,23 +429,28 @@ fn register_variants %impure fn SelfhostModuleSignatures impure fn str impure fn
                         _: Result::Ok module
                 Result::Ok variants:
                     let count v::len &variants
-                    let mut index 0
-                    let mut current %Result SelfhostModuleSignatures StdErrorKind Result::Ok module
-                    while lt index count:
-                        do:
-                            set current match current:
-                                Result::Err e:
-                                    set index count
-                                    Result::Err e
-                                Result::Ok state:
-                                    match v::get &variants index:
-                                        Option::Some variant: register_variant state source tokens id variant
-                                        Option::None:
-                                            free state
-                                            Result::Err StdErrorKind::IndexOutOfBounds
-                            set index add index 1
+                    let result if variant:
+                        then:
+                            let mut index 0
+                            let mut current %Result SelfhostModuleSignatures StdErrorKind Result::Ok module
+                            while lt index count:
+                                do:
+                                    set current match current:
+                                        Result::Err e:
+                                            set index count
+                                            Result::Err e
+                                        Result::Ok state:
+                                            match v::get &variants index:
+                                                Option::Some item:
+                                                    register_members state source tokens id item.name_span &variants index (add index 1) true
+                                                Option::None:
+                                                    free state
+                                                    Result::Err StdErrorKind::IndexOutOfBounds
+                                    set index add index 1
+                            current
+                        else: register_members module source tokens id span &variants 0 count false
                     v::free variants
-                    current
+                    result
 
 //: ソースにある名前付き宣言を順に数え、各関数の型を候補表と共有のアリーナに保存する。
 pub fn selfhost_module_signatures %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn SelfhostNameScope Result SelfhostModuleSignatures StdErrorKind \source\tokens\ast\names:
@@ -322,7 +461,7 @@ pub fn selfhost_module_signatures %impure fn str impure fn &Vec SelfhostToken im
         Result::Err e:
             selfhost_name_scope_free names
             Result::Err e
-        Result::Ok constructors: empty_signatures constructors names
+        Result::Ok constructors: empty_signatures source tokens ast constructors names
     while lt index n:
         do:
             let current selfhost_module_ast_get ast index
@@ -349,22 +488,14 @@ pub fn selfhost_module_signatures %impure fn str impure fn &Vec SelfhostToken im
                                                 SelfhostDefKind::Enum:
                                                     match item.declaration_body:
                                                         Option::None: Result::Ok module
-                                                        Option::Some body: register_variants module source tokens named.span body.envelope
+                                                        Option::Some body: register_constructors module source tokens named.span body.envelope true
+                                                SelfhostDefKind::Struct:
+                                                    match item.declaration_body:
+                                                        Option::None: Result::Ok module
+                                                        Option::Some body: register_constructors module source tokens named.span body.envelope false
                                                 SelfhostDefKind::Function:
-                                                    match resolve_signature source tokens (signature_constructors &module) header.type_annotation:
-                                                        Result::Err e:
-                                                            free module
-                                                            Result::Err e
-                                                        Result::Ok resolved:
-                                                            match resolved:
-                                                                Option::Some root:
-                                                                    match signature_state source (signature_constructors &module) &root:
-                                                                        Option::Some status:
-                                                                            let state if (constrained tokens named.span header.type_annotation) SelfhostGenericInferenceState::Unsupported status
-                                                                            register_signature module source id named.span header.modifier state root
-                                                                        Option::None:
-                                                                            selfhost_resolved_type_tree_root_free root
-                                                                            Result::Ok module
-                                                                Option::None: Result::Ok module
+                                                    let constructors module.constructors
+                                                    let projection project_function module.arena source tokens &constructors id named.span header none
+                                                    add_signature projection module.signatures constructors module.names
                                                 _: Result::Ok module
     state

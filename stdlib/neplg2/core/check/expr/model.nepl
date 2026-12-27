@@ -109,6 +109,7 @@ pub struct SelfhostCallReduceOwnedResultParts:
 //: [目的/もくてき]:
 //: - parser 入力不正、名前解決失敗、callable でない値、partial application、argument type mismatch、argument ascription failure、argument name evidence failure、argument function value evidence failure、未対応の実引数式、overload、generic、expected type mismatch を enum として分けます。
 //: - display text は別 module の diagnostic projection へ移し、checker 本体はこの分類を返します。
+//: - `ExtraValue` は一つの値で完結した式に別の値が続く場合、`UnknownOperand` はその名前を解決できない場合を示す。`UnexpectedBranch` は分岐を受け入れる制御式が同じ式に存在しない場合を示す。
 //: - `UnsupportedArgumentExpression` は、ascription 付き引数や nested call のように 1 個の prefix item では型証拠を得られないが、raw item 数で overload 失敗へ潰してはいけない場合に使います。
 //: - `ArgumentAscriptionProjectionFailed` と `ArgumentAscriptionExpectedTypeConflict` は、argument-scope `%T expr` の型注釈自体の不備と expected parameter type との衝突を分けます。
 //: - `ArgumentNamedValue*` は、argument position の名前が値として解決できない場合と、値は解決できるが型証拠がまだ無い場合を分けます。
@@ -124,6 +125,12 @@ pub struct SelfhostCallReduceOwnedResultParts:
 pub enum SelfhostCallReduceErrorKind:
     EmptyInput
     UnsupportedPrefixItem
+    ExtraValue
+    InvalidField
+    FieldNameExpected
+    PipeInputCount
+    UnknownOperand
+    UnexpectedBranch
     UnresolvedName
     NotCallable
     PartialApplicationRejected
@@ -146,6 +153,7 @@ pub enum SelfhostCallReduceErrorKind:
     ArgumentFunctionValueOutOfMemory
     ArgumentFunctionValueGenericUnsupported
     ArgumentFunctionValueNeedsType
+    TraitBoundUnsatisfied
     ArgumentFunctionValueNotCallable
     ArgumentFunctionValueTypeMismatch
     ArgumentLiteralTokenOutOfBounds
@@ -309,6 +317,30 @@ impl Eq for SelfhostCallReduceErrorKind:
                 match b:
                     SelfhostCallReduceErrorKind::UnsupportedPrefixItem: true
                     _: false
+            SelfhostCallReduceErrorKind::ExtraValue:
+                match b:
+                    SelfhostCallReduceErrorKind::ExtraValue: true
+                    _: false
+            SelfhostCallReduceErrorKind::InvalidField:
+                match b:
+                    SelfhostCallReduceErrorKind::InvalidField: true
+                    _: false
+            SelfhostCallReduceErrorKind::FieldNameExpected:
+                match b:
+                    SelfhostCallReduceErrorKind::FieldNameExpected: true
+                    _: false
+            SelfhostCallReduceErrorKind::PipeInputCount:
+                match b:
+                    SelfhostCallReduceErrorKind::PipeInputCount: true
+                    _: false
+            SelfhostCallReduceErrorKind::UnknownOperand:
+                match b:
+                    SelfhostCallReduceErrorKind::UnknownOperand: true
+                    _: false
+            SelfhostCallReduceErrorKind::UnexpectedBranch:
+                match b:
+                    SelfhostCallReduceErrorKind::UnexpectedBranch: true
+                    _: false
             SelfhostCallReduceErrorKind::UnresolvedName:
                 match b:
                     SelfhostCallReduceErrorKind::UnresolvedName: true
@@ -392,6 +424,10 @@ impl Eq for SelfhostCallReduceErrorKind:
             SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported:
                 match b:
                     SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported: true
+                    _: false
+            SelfhostCallReduceErrorKind::TraitBoundUnsatisfied:
+                match b:
+                    SelfhostCallReduceErrorKind::TraitBoundUnsatisfied: true
                     _: false
             SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType:
                 match b:

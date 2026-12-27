@@ -54,22 +54,18 @@ pub fn initializer_label %fn &Vec SelfhostToken fn SelfhostSyntaxRange Option Se
                                 _: none
                 else: none
 
-//: 既に型が確定したラベルだけを参照する。有効範囲は現在の関数内に限る。
+//: 確定した型ラベルを内側から検索する。同じ綴りの型パラメータは最も近い宣言に対応する。
 pub fn label_type %fn &Vec SelfhostLocalTypeLabel fn str fn SelfhostSourceSpan Option SelfhostTypeId \labels\source\span:
-    let count v::len labels
-    let mut index 0
+    let mut index v::len labels
     let mut found %Option SelfhostTypeId none
-    while lt index count:
+    while and (is_none found) (gt index 0):
         do:
-            let current v::get labels index
-            set index add index 1
-            match current:
-                Option::None: set index count
+            set index sub index 1
+            match v::get labels index:
+                Option::None: set index 0
                 Option::Some item:
                     if source_span_text_eq source span item.span:
-                        then:
-                            set found some item.ty
-                            set index count
+                        then: set found some item.ty
                         else: unit
     found
 

@@ -8,7 +8,11 @@ const { candidateDistDirs } = require("./util_paths.js");
 const { loadStdlibVfsFromFs } = require("./stdlib_vfs_cache.js");
 const { collectCases } = require("./run_selfhost_doctest_check.js");
 
-type Input = { name: string; source: string; code?: string; marked?: string; first?: string; counts?: [number, number, number] };
+type Expected = { code: string; marked: string; after?: string };
+type Input = {
+    name: string; source: string; code?: string; marked?: string; first?: string; after?: string;
+    additional?: Expected[]; counts?: [number, number, number];
+};
 type Diagnostic = { severity: string; code: string; primary: { start: number; end: number } };
 
 function fixture(name: string, index: number, code?: string, marked?: string): Input {
@@ -22,10 +26,17 @@ function fixture(name: string, index: number, code?: string, marked?: string): I
 
 function expected(input: Input) {
     if (!input.marked) return { code: "", start: 0, end: 0 };
-    const index = input.first ? input.source.indexOf(input.first + input.marked) : input.source.lastIndexOf(input.marked);
+    const prefix = input.after ?? input.first;
+    const index = prefix ? input.source.indexOf(prefix + input.marked) : input.source.lastIndexOf(input.marked);
     assert.ok(index >= 0, input.name);
-    const start = Buffer.byteLength(input.source.slice(0, index + (input.first?.length || 0)));
+    const start = Buffer.byteLength(input.source.slice(0, index + (prefix?.length || 0)));
     return { code: input.code, start, end: start + Buffer.byteLength(input.marked) };
+}
+
+// Rust 版はエラー後も処理を続ける。セルフホスト版は最初の診断で停止する。
+function expectedDiagnostics(input: Input) {
+    const rest = (input.additional ?? []).map(item => expected({ source: input.source, name: input.name, ...item }));
+    return [expected(input), ...rest];
 }
 
 const accepted = "#entry main\n#target core\n#no_prelude\n";
@@ -36,7 +47,7 @@ const identities = ["fn id %fn i32 i32 \\x: x\n", "fn id %fn bool bool \\x: x\n"
 
 function genericCalls(order: string[]): Input[] {
     const source = accepted + order.join("");
-    const selected: [number, number, number] = [3, 0, 1];
+    const selected: [number, number, number] = [4, 0, 0];
     return [
         { name: "type from later argument", source: source + choose + use + "pick @id true\n", counts: selected },
         { name: "type from pipe suffix", source: source + choose + use + "@id |> pick true\n", counts: selected },
@@ -48,7 +59,7 @@ function genericCalls(order: string[]): Input[] {
         {
             name: "type from another function value",
             source: source + "fn other %fn i32 i32 \\x: x\n" + pair + use + "pair @id @other\n",
-            counts: [4, 0, 1],
+            counts: [5, 0, 0],
         },
         {
             name: "multiple unresolved function values",
@@ -74,13 +85,13 @@ function unaryCalls(): Input[] {
     const selected = accepted + identity + identities.join("");
     const nested = accepted + identity + source;
     return [
-        { name: "nested unary result", source: selected + use + "identity id 1\n", counts: [3, 0, 1] },
+        { name: "nested unary result", source: selected + use + "identity id 1\n", counts: [4, 0, 0] },
         {
             name: "incompatible unary result",
             source: selected + use + "identity id true\n",
             code: "type.overload.no_match", marked: "true",
         },
-        { name: "unary expected result", source: nested + use + "identity source\n", counts: [3, 0, 1] },
+        { name: "unary expected result", source: nested + use + "identity source\n", counts: [4, 0, 0] },
         {
             name: "ambiguous unary argument",
             source: nested + use.trimEnd() + "\n    let x identity source\n    0\n",
@@ -152,7 +163,7 @@ function functionEffects(): Input[] {
         {
             name: "generic impure callback",
             source: accepted + noise + "fn use <.T> %impure fn impure fn .T i32 impure fn .T i32 \\f\\x: f x\n" + main + "use @noise 2\n",
-            counts: [2, 0, 1],
+            counts: [3, 0, 0],
         },
         {
             name: "generic pure callback",
@@ -162,7 +173,7 @@ function functionEffects(): Input[] {
         {
             name: "generic nullary return",
             source: accepted + "fn answer %fn void i32 \\void: 7\nfn keep <.T> %fn fn void .T fn void .T \\f: @f\n" + main + "let f keep @answer\n    f\n",
-            counts: [3, 0, 1],
+            counts: [4, 0, 0],
         },
     ];
 }
@@ -239,7 +250,7 @@ function pureContexts(): Input[] {
 }
 
 function references(): Input[] {
-    const source = accepted +
+    const source = accepted + '#import "core/traits/copy" as *\n' +
         "fn read %fn &i32 i32 \\x: *x\nfn change %fn &mut i32 i32 \\x: *x\nfn pass %fn i32 i32 \\x: x\n" +
         "fn main %fn void i32 \\void:\n    let mut x 3\n    let r &x\n    ";
     const mismatch = "type.overload.no_match";
@@ -273,10 +284,10 @@ function aggregateCalls(): Input[] {
     const header = accepted + "enum Parcel:\n    Item %i32\n";
     const ordinary = "fn Item %fn i32 fn bool i32 \\v\\flag: v\n";
     return [
-        { ...fixture("pipe_overload", 5), counts: [2, 4, 1] },
-        { ...nested, counts: [1, 5, 1] },
-        { ...nested, name: "reversed nested sources", source: nestedReverse, counts: [1, 5, 1] },
-        { ...fixture("pipe_overload", 7), counts: [2, 2, 2] },
+        { ...fixture("pipe_overload", 5), counts: [2, 5, 0] },
+        { ...nested, counts: [1, 6, 0] },
+        { ...nested, name: "reversed nested sources", source: nestedReverse, counts: [1, 6, 0] },
+        { ...fixture("pipe_overload", 7), counts: [3, 3, 0] },
         ambiguous,
         { ...ambiguous, name: "reversed sources", source: reversed },
         { ...fixture("constructor_function_values", 1), counts: [2, 1, 0] },
@@ -293,7 +304,784 @@ function aggregateCalls(): Input[] {
     ];
 }
 
+function singleLineBodies(): Input[] {
+    const call = "fn second %fn i32 fn i32 i32 \\a\\b: b\n";
+    const source = accepted + call + use;
+    const unexpected = "parser.token.unexpected";
+    const extra = "type.stack.extra_values";
+    const missing = "resolve.identifier.undefined";
+    return [
+        { name: "decimal suffix", source: source + "1_000\n", code: missing, marked: "_000" },
+        { name: "identifier after a literal", source: source + "1 unknown\n", code: missing, marked: "unknown" },
+        { name: "identifier before a semicolon", source: source + "1 unknown; 2\n", code: missing, marked: "unknown" },
+        { name: "integer after a literal", source: source + "1 2\n", code: extra, marked: "2" },
+        { name: "variable after a literal", source: source + "let x 9; 1 x\n", code: extra, marked: "x" },
+        { name: "negative second value", source: source + "1 -2\n", code: extra, marked: "-2" },
+        { name: "parenthesized extra value", source: source + "(1 2)\n", code: extra, marked: "2" },
+        { name: "extra block", source: source + "block 1 block 2\n", code: extra, marked: "block 2" },
+        {
+            name: "branch inside a single-line block", source: source + "if true block 1 else block 2\n",
+            code: unexpected, marked: "else", first: "block 1 ",
+        },
+        { name: "separate literal statements", source: source + "1; 2\n", counts: [3, 0, 0] },
+        { name: "repeated semicolons", source: source + "1;;; -2\n", counts: [3, 0, 0] },
+        { name: "separate block arguments", source: source + "second (block 1) (block 2)\n", counts: [2, 0, 0] },
+        { name: "nested single-line blocks", source: source + "block block 1\n", counts: [2, 0, 0] },
+    ];
+}
+
+function shadowedCalls(): Input[] {
+    const ints = "fn pick %fn i32 fn i32 i32 \\a\\b: b\n";
+    const bools = "fn pick %fn bool fn bool bool \\a\\b: b\n";
+    const local = use + "let pick 9; ";
+    const source = accepted + ints + local;
+    return [
+        { name: "same name in operator and first argument", source: source + "pick pick 1\n", counts: [3, 0, 0] },
+        { name: "same name in operator and last argument", source: source + "pick 1 pick\n", counts: [3, 0, 0] },
+        { name: "same name on each side of a pipe", source: source + "pick |> pick 1\n", counts: [3, 0, 0] },
+        { name: "same name after pipe target", source: source + "1 |> pick pick\n", counts: [3, 0, 0] },
+        { name: "value alone", source: source + "pick\n", counts: [3, 0, 0] },
+        {
+            name: "function reference to the local integer", source: source + "@pick\n",
+            code: "type.function_ref.requires_callable", marked: "pick",
+        },
+        {
+            name: "parameter shadows a callable", source: accepted + ints + "fn main %fn i32 i32 \\pick: pick pick 1\n",
+            counts: [2, 0, 0],
+        },
+        {
+            name: "local function value keeps its arity",
+            source: accepted + ints + identities[0] + use + "let pick @id; pick 1\n",
+            counts: [4, 0, 0],
+        },
+        ...[ints + bools, bools + ints].map((order, i): Input => ({
+            name: "overloaded call behind a local " + i, source: accepted + order + local + "pick pick 1\n",
+            counts: [4, 0, 0],
+        })),
+    ];
+}
+
+function statementBoundaries(): Input[] {
+    const header = accepted + use;
+    const discarded = "type.return.mismatch";
+    return [
+        { name: "two statements", source: header + "1; 2\n", counts: [2, 0, 0] },
+        { name: "discarded result", source: header + "1;\n", code: discarded, marked: "main" },
+        { name: "discarded last statement", source: header + "1; 2;\n", code: discarded, marked: "main" },
+        { name: "discarded block", source: header + "block 1;\n", code: discarded, marked: ";" },
+        { name: "block sequence", source: header + "block 1; 2; 3\n", counts: [1, 0, 0] },
+        { name: "grouped block", source: header + "(block 1; 2)\n", counts: [1, 0, 0] },
+        { name: "grouped block discards last value", source: header + "(block 1; 2;)\n", code: discarded, marked: ";" },
+        {
+            name: "annotation on discarded block", source: header + "\n    let value %i32 block 1;\n    value\n",
+            code: "type.annotation.mismatch", marked: "%i32",
+        },
+        {
+            name: "unit from terminator", source: accepted + "fn main %fn void unit \\void: 1;\n",
+            counts: [1, 0, 0],
+        },
+    ];
+}
+
+function localInitializers(): Input[] {
+    const body = (lines: string) => accepted + use + "\n    " + lines.replaceAll("\n", "\n    ") + "\n";
+    const cycle = "resolve.initializer.cycle";
+    const mutable = "resolve.initializer.mutable_dependency";
+    const missing = "resolve.identifier.undefined";
+    const mismatch = "type.assignment.mismatch";
+    return [
+        { name: "forward read", source: body("let a b\nlet b 2\na"), counts: [3, 0, 0] },
+        { name: "forward chain", source: body("let a b\nlet b c\nlet c 3\na"), counts: [4, 0, 0] },
+        { name: "shadow after forward read", source: body("let a b\nlet b 2\nlet b true\na"), counts: [4, 0, 0] },
+        { name: "mutable already initialized", source: body("let mut n 5\nlet a b\nlet b n\na"), counts: [4, 0, 0] },
+        { name: "unknown after terminator", source: accepted + "fn main %fn void unit \\void: 1; unknown\n", code: missing, marked: "unknown" },
+        { name: "self initialization", source: body("let x x\n0"), code: missing, marked: "x" },
+        { name: "mutable forward read", source: body("let a n\nlet mut n 1\n0"), code: missing, after: "let a ", marked: "n" },
+        { name: "cycle", source: body("let a %i32 b\nlet b %i32 a\n0"), code: cycle, marked: "a" },
+        { name: "longer cycle", source: body("let a b\nlet b c\nlet c a\n0"), code: cycle, marked: "a" },
+        { name: "mutable dependency", source: body("let a b\nlet mut n 5\nlet b n\na"), code: mutable, marked: "n" },
+        { name: "mutable cycle", source: body("let mut a b\nlet b a\n0"), code: mutable, marked: "a" },
+        {
+            name: "protected binding", source: body("let noshadow x 1\nlet x 2\n0"),
+            code: "resolve.shadow.no_shadow_violation", marked: "x",
+        },
+        {
+            name: "conflicting new protection", source: body("let x 1\nlet noshadow x 2\n0"),
+            code: "resolve.shadow.no_shadow_conflict", marked: "x",
+        },
+        {
+            name: "forward type from initializer", source: body("let a %i32 b\nlet b true\na"),
+            code: mismatch, marked: "true",
+        },
+        {
+            name: "forward type through alias", source: body("let a %i32 b\nlet b c\nlet c true\n0"),
+            code: mismatch, marked: "true",
+        },
+        {
+            name: "forward type from declaration", source: body("let a %i32 b\nlet b %bool true\n0"),
+            code: "type.annotation.mismatch", marked: "%i32",
+        },
+        {
+            name: "type label needs evidence at declaration", source: body("let a %.T b\nlet b 1\na"),
+            code: "type.generic_call.unresolved_type_args", marked: ".T",
+        },
+        {
+            name: "discarded last binding", source: body("let a b\nlet b 1"),
+            code: "type.return.mismatch", marked: "let b 1",
+        },
+        {
+            name: "forward return type", source: body("let a b\nlet b true\na"),
+            code: "type.return.mismatch", marked: "a",
+        },
+    ];
+}
+
+function localFunctions(): Input[] {
+    const body = (lines: string) => accepted + use + "\n    " + lines.replaceAll("\n", "\n    ") + "\n";
+    const id = "fn id %fn i32 i32 \\x: x";
+    const generic = "fn id <.T> %fn .T .T \\x: x";
+    const mismatch = "type.return.mismatch";
+    const rejected = "type.overload.no_match";
+    const two: [number, number, number] = [2, 0, 0];
+    return [
+        { name: "forward local call", source: body("id 3\n" + id), counts: two },
+        { name: "forward local argument", source: body("id true\n" + id), code: rejected, marked: "true" },
+        { name: "local pipe", source: body(id + "\n3 |> id"), counts: two },
+        { name: "local pipe argument", source: body(id + "\ntrue |> id"), code: rejected, marked: "true" },
+        { name: "local function value", source: body(id + "\nlet f @id\nf 7"), counts: [3, 0, 0] },
+        { name: "local result", source: body("fn bad %fn i32 i32 \\_: false\n0"), code: mismatch, marked: "false" },
+        {
+            name: "enclosing value type", source: body("let y true\nfn bad %fn i32 i32 \\x: y\n0"),
+            code: mismatch, marked: "y",
+        },
+        {
+            name: "nested result", source: body("fn outer %fn i32 i32 \\n:\n    fn inner %fn i32 i32 \\x: false\n    inner n\nouter 7"),
+            code: mismatch, marked: "false",
+        },
+        {
+            name: "same local signature shadows", source: body(id + "\nfn id %fn i32 i32 \\x: 5\nid 1"),
+            counts: [3, 0, 0],
+        },
+        {
+            name: "protected local function", source: body("fn noshadow id %fn i32 i32 \\x: x\n" + id + "\nid 1"),
+            code: "resolve.shadow.no_shadow_violation", marked: "id", after: "\n    fn ",
+        },
+        {
+            name: "distinct local overloads", source: body("fn id %fn bool bool \\x: x\n" + id + "\nlet f %fn i32 i32 @id\nf 3"),
+            counts: [4, 0, 0],
+        },
+        {
+            name: "local generic value needs context", source: body(generic + "\nlet f @id\n0"),
+            code: "type.generic_call.unresolved_type_args", marked: "id",
+        },
+        {
+            name: "local generic call conflict", source: body(generic + "\nid true"),
+            code: "type.generic_constraint.conflict", marked: "id",
+        },
+        {
+            name: "impure local call", source: body("fn id %impure fn i32 i32 \\n: n\nlet v id 7\n0"),
+            code: "effect.pure.calls_impure", marked: "id",
+        },
+        {
+            name: "outer type label in local body", source: body("let a %.K 5\nfn read %fn void i32 \\void:\n    let b %.K true\n    0\na"),
+            code: "type.annotation.mismatch", marked: "%.K",
+        },
+    ];
+}
+
+function parameterScopes(): Input[] {
+    const outer = (body: string, tail = "x") =>
+        accepted + "fn outer <.T> %fn .T .T \\x:\n    " + body + "\n    " + tail + "\n" + use + "outer 7\n";
+    const local = (decl: string) => accepted + use + "\n    let a %.K 5\n    " + decl + "\n    a\n";
+    const mismatch = "type.return.mismatch";
+    const three: [number, number, number] = [3, 0, 0];
+    return [
+        { name: "inherited result", source: outer("fn inner <.U> %fn .U .T \\_: x", "inner true"), counts: three },
+        { name: "independent parameter", source: outer("fn inner <.T> %fn .T .T \\y: y"), counts: three },
+        {
+            name: "same spelling in two scopes", source: outer("fn inner <.T> %fn .T .T \\_: x"),
+            code: mismatch, marked: "x", after: "\\_: ",
+        },
+        {
+            name: "declared parameter order", source: outer("fn inner <.T, .U> %fn .U fn .T .U \\y\\_: y"),
+            counts: three,
+        },
+        {
+            name: "different parameter indices", source: outer("fn inner <.T, .U> %fn .U fn .T .U \\_\\y: y"),
+            code: mismatch, marked: "y",
+        },
+        {
+            name: "two enclosing scopes",
+            source: outer("fn middle <.U> %fn .U .T \\y:\n        fn inner <.V> %fn .V .T \\_: x\n        x"),
+            counts: [4, 0, 0],
+        },
+        {
+            name: "different enclosing depths",
+            source: outer("fn middle <.U> %fn .U .T \\y:\n        fn inner <.V> %fn .V .U \\_: x\n        x"),
+            code: mismatch, marked: "x", after: "\\_: ",
+        },
+        { name: "rigid local annotation", source: outer("let alias %.T false"), code: "type.annotation.mismatch", marked: "%.T" },
+        { name: "inherited local label", source: local("fn read %fn void .K \\void: 7"), counts: three },
+        { name: "conflicting local label", source: local("fn read %fn void .K \\void: true"), code: mismatch, marked: "true" },
+        { name: "parameter hides a label", source: local("fn read <.K> %fn .K .K \\x: x"), counts: three },
+        {
+            name: "visible label and independent parameter", source: local("fn read <.U> %fn .U .K \\x: x"),
+            code: mismatch, marked: "x",
+        },
+    ];
+}
+
+function capturedFunctions(): Input[] {
+    const body = (lines: string) => accepted + use + "\n    " + lines.replaceAll("\n", "\n    ") + "\n";
+    const capture = "fn get %fn i32 i32 \\_: x";
+    const code = "type.function_value.capturing_unsupported";
+    const main = "let x 4\n" + capture + "\n";
+    const overload = main + "fn get %fn bool i32 \\_: 5\n";
+    const bridge = "fn call %fn i32 i32 \\n: get n\nlet f @call\nf 1";
+    return [
+        { name: "capture by direct call", source: body(main + "get 1"), counts: [3, 0, 0] },
+        { name: "capture by function value", source: body(main + "let f @get\nf 1"), code, marked: "get" },
+        {
+            name: "capture before declaration", source: body("let x 4\nlet f @get\n" + capture + "\nf 1"),
+            code, marked: "get", after: "@",
+        },
+        {
+            name: "capture of parameter",
+            source: body("fn outer %fn i32 i32 \\x:\n    " + capture + "\n    let f @get\n    f 1\nouter 2"),
+            code, marked: "get",
+        },
+        {
+            name: "direct nested call uses own parameter",
+            source: body("fn outer %fn i32 i32 \\x:\n    " + capture + "\n    get 1\nlet f @outer\nf 2"),
+            counts: [4, 0, 0],
+        },
+        {
+            name: "unused nested declaration",
+            source: body("let x 4\nfn call %fn i32 i32 \\z:\n    " + capture + "\n    z\nlet f @call\nf 1"),
+            counts: [5, 0, 0],
+        },
+        {
+            name: "capture by function argument",
+            source: body(main + "fn invoke %fn fn i32 i32 i32 \\f: f 1\ninvoke @get"),
+            code, marked: "get",
+        },
+        {
+            name: "capture by pipe",
+            source: body("let x 4\nfn id %fn i32 i32 \\v: v\nfn call %fn i32 i32 \\_: x |> id\nlet f @call\nf 1"),
+            code, marked: "call",
+        },
+        {
+            name: "noncapturing overload", source: body(overload + "let f %fn bool i32 @get\nf true"),
+            counts: [5, 0, 0],
+        },
+        {
+            name: "capturing overload", source: body(overload + "let f %fn i32 i32 @get\nf 1"),
+            code, marked: "get",
+        },
+        {
+            name: "bridge selects noncapturing overload",
+            source: body(overload + "fn call %fn bool i32 \\b: get b\nlet f @call\nf true"),
+            counts: [6, 0, 0],
+        },
+        { name: "bridge selects capturing overload", source: body(overload + bridge), code, marked: "call" },
+        {
+            name: "mutual recursion without a capture",
+            source: body("let x 4\nfn get %fn i32 i32 \\n: call n\n" + bridge), counts: [5, 0, 0],
+        },
+        {
+            name: "mutual recursion with a capture",
+            source: body("let x 4\nfn get %fn i32 i32 \\_: call x\n" + bridge), code, marked: "call",
+        },
+    ];
+}
+
+function contextualFunctionValues(): Input[] {
+    const body = (decl: string, lines: string) =>
+        accepted + use + "\n    " + (decl + "\n" + lines).replaceAll("\n", "\n    ") + "\n";
+    const id = "fn id <.T> %fn .T .T \\x: x";
+    const concrete = "fn id %fn i32 i32 \\_: x";
+    const general = "fn id <.T> %fn .T i32 \\_: 2";
+    const invoke = "let f %fn i32 i32 @id\nf 2";
+    const ambiguity = "type.overload.ambiguous";
+    const mismatch = "type.annotation.mismatch";
+    const two = id + "\nfn id %fn i32 i32 \\n: n";
+    return [
+        { name: "instantiate identity", source: body(id, invoke), counts: [3, 0, 0] },
+        {
+            name: "independent function values",
+            source: body(id, "let f %fn i32 i32 @id\nlet g %fn bool bool @id\nf 4"),
+            counts: [4, 0, 0],
+        },
+        {
+            name: "different variable order",
+            source: body("fn id <.T, .U> %fn .U fn .T .U \\x\\_: x", "let f %fn i32 fn bool i32 @id\nf 7 true"),
+            counts: [3, 0, 0],
+        },
+        {
+            name: "function parameter determines generic reference",
+            source: body(id + "\nfn apply %fn fn i32 i32 i32 \\f: f 7", "apply @id"),
+            counts: [3, 0, 0],
+        },
+        {
+            name: "repeated generic variable",
+            source: body("fn id <.T> %fn .T fn .T .T \\x\\_: x", "let f %fn i32 fn bool i32 @id\n0"),
+            code: mismatch, marked: "%fn i32 fn bool i32",
+        },
+        { name: "generic result conflict", source: body(id, "let f %fn i32 bool @id\n0"), code: mismatch, marked: "%fn i32 bool" },
+        {
+            name: "generic argument conflict", source: body(id, "let f %fn i32 i32 @id\nf true"),
+            code: "type.argument.mismatch", marked: "true",
+        },
+        { name: "multiple signatures require context", source: body(two, "let f @id\n0"), code: ambiguity, marked: "id" },
+        {
+            name: "no generic overload has this signature", source: body(two, "let f %fn i32 bool @id\n0"),
+            code: "type.overload.no_match", marked: "id",
+        },
+        {
+            name: "ambiguous instantiated signatures",
+            source: body(id + "\nfn id <.U> %fn .U bool \\_: true", "let f %fn bool bool @id\n0"),
+            code: ambiguity, marked: "id",
+        },
+        ...[[concrete, general], [general, concrete]].map((decls, i) => ({
+            name: "prefer concrete signature " + i, source: body("let x 1\n" + decls.join("\n"), invoke),
+            code: "type.function_value.capturing_unsupported", marked: "id",
+        })),
+    ];
+}
+
+function rankedFunctionValues(): Input[] {
+    const body = (lines: string) => accepted + use + "\n    " + lines.replaceAll("\n", "\n    ") + "\n";
+    const unused = "fn id <.U, .T> %fn .T .T \\x: x\n";
+    const unresolved = "type.generic_call.unresolved_type_args";
+    const invoke = "\nlet f %fn bool fn bool i32 @id\n0";
+    const first = "fn id <.T> %fn .T fn bool i32 \\_\\_: 1";
+    const last = "fn id <.T> %fn bool fn .T i32 \\_\\_: 2";
+    const one = "fn id <.T> %fn .T fn .T i32 \\_\\_: 5";
+    const two = "fn id <.T, .U> %fn .T fn .U i32 \\_\\_: x";
+    const ambiguous = "type.overload.ambiguous";
+    return [
+        { name: "unused type argument", source: body(unused + "let f %fn i32 i32 @id\n0"), code: unresolved, marked: "id" },
+        { name: "unused type parameter in a call", source: body(unused + "id 4"), code: unresolved, marked: "id" },
+        { name: "unused type parameter in a pipe", source: body(unused + "4 |> id"), code: unresolved, marked: "id" },
+        {
+            name: "renamed parameters",
+            source: body(one + "\nfn id <.U> %fn .U fn .U i32 \\_\\_: 5" + invoke), counts: [4, 0, 0],
+        },
+        {
+            name: "different parameter order",
+            source: body("let x 4\n" + two + "\nfn id <.A, .B> %fn .B fn .A i32 \\_\\_: 5" + invoke),
+            code: ambiguous, marked: "id",
+        },
+        {
+            name: "different equally specific positions", source: body(first + "\n" + last + invoke),
+            code: ambiguous, marked: "id",
+        },
+        ...[[two, one], [one, two]].map((decls, i) => ({
+            name: "prefer fewer type parameters " + i,
+            source: body("let x 4\n" + decls.join("\n") + invoke),
+            counts: [5, 0, 0] as [number, number, number],
+        })),
+        ...[[one, first], [first, one]].map((decls, i) => ({
+            name: "prefer specific arguments " + i,
+            source: body("let x 4\n" + decls.join("\n").replace("_: 5", "_: x") + invoke),
+            counts: [5, 0, 0] as [number, number, number],
+        })),
+    ];
+}
+
+function inheritedSignatures(): Input[] {
+    const body = (lines: string) => accepted + use + "\n    " + lines.replaceAll("\n", "\n    ") + "\n";
+    const id = "let a %.K 1\nfn id %fn .K .K \\x: x\n";
+    const outer = "fn outer <.T> %fn .T .T \\u:\n    fn inner %fn .T .T \\x: x\n    ";
+    const mismatch = "type.overload.no_match";
+    return [
+        { name: "inherited label in argument", source: body(id + "let _ id false\n0"), code: mismatch, marked: "false" },
+        { name: "inherited label in pipe", source: body(id + "let _ false |> id\n0"), code: mismatch, marked: "false" },
+        { name: "inherited label fixes function type", source: body(id + "let f @id\nlet _ f 7\n0"), counts: [5, 0, 0] },
+        {
+            name: "inherited function argument", source: body(id + "let f @id\nlet _ f false\n0"),
+            code: "type.argument.mismatch", marked: "false",
+        },
+        {
+            name: "inherited label type mismatch", source: body(id + "let f %fn str str @id\n0"),
+            code: "type.annotation.mismatch", marked: "%fn str str",
+        },
+        {
+            name: "enclosing parameter fixes function type",
+            source: body(outer + "let f @inner\n    f u\nlet _ outer 7\n0"), counts: [5, 0, 0],
+        },
+        {
+            name: "rigid argument of inner function", source: body(outer + "inner 1\nlet _ outer true\n0"),
+            code: mismatch, marked: "1",
+        },
+        {
+            name: "explicit type parameter shadows enclosing label",
+            source: body("let a %.K 5\nfn id <.K> %fn .K .K \\x: x\nlet _ id true\n0"), counts: [4, 0, 0],
+        },
+        {
+            name: "local parameter with enclosing result",
+            source: body("let a %.K 1\nfn id <.U> %fn .U .K \\_: a\nid true"), counts: [3, 0, 0],
+        },
+    ];
+}
+
+function callResultLocations(): Input[] {
+    const body = (lines: string) => accepted + use + "\n    " + lines.replaceAll("\n", "\n    ") + "\n";
+    const code = "type.annotation.mismatch";
+    const plain = "fn check %fn i32 bool \\_: true\n";
+    const generic = "fn check <.T> %fn .T bool \\_: true\n";
+    return [
+        { name: "forward return mismatch", source: body("fn use %fn void i32 \\void: check 3\n" + plain + "0"), code, marked: "check", after: "\\void: " },
+        { name: "call result mismatch", source: body(plain + "check 7"), code, marked: "check" },
+        { name: "generic call result mismatch", source: body(generic + "check 7"), code, marked: "check" },
+        { name: "piped result mismatch", source: body(plain + "7 |> check"), code, marked: "check" },
+        { name: "generic piped result mismatch", source: body(generic + "7 |> check"), code, marked: "check" },
+        { name: "annotation on a call", source: body(plain + "let k %i32 check 7\n0"), code, marked: "%i32" },
+        { name: "annotation on a generic call", source: body(generic + "let k %i32 check 7\n0"), code, marked: "%i32" },
+        {
+            name: "annotation conflicts with inherited result",
+            source: body("let a %.K 1\nfn id <.U> %fn .U .K \\_: a\nlet y %bool id true\n0"),
+            code, marked: "%bool",
+        },
+        {
+            name: "argument and expected result disagree",
+            source: body("fn id <.T> %fn .T .T \\x: x\nlet k %bool id 5\n0"),
+            code: "type.generic_constraint.conflict", marked: "id",
+        },
+    ];
+}
+
+function adjacentTypes(): Input[] {
+    const definitions =
+        "struct A:\n    value %i32\nstruct B:\n    value %i32\nenum Parcel:\n    Empty\n" +
+        "struct Cell<.T>:\n    item %.T\n";
+    const local = (argument: string, parameter: string) => accepted + definitions + use +
+        "\n    fn read %fn " + argument + " i32 \\_: 7\n    let f %fn " + parameter + " i32 @read\n    0\n";
+    const checked: [number, number, number] = [3, 0, 0];
+    const code = "type.annotation.mismatch";
+    return [
+        { name: "successive structs", source: local("B", "B"), counts: checked },
+        { name: "enum after struct", source: local("Parcel", "Parcel"), counts: checked },
+        { name: "generic after enum", source: local("Cell B", "Cell B"), counts: checked },
+        { name: "distinct structs", source: local("B", "A"), code, marked: "%fn A i32" },
+        { name: "distinct kinds", source: local("Parcel", "B"), code, marked: "%fn B i32" },
+        { name: "distinct parameters", source: local("Cell B", "Cell A"), code, marked: "%fn Cell A i32" },
+    ];
+}
+
+function constructorValues(reverse: boolean): Input[] {
+    const structure = "struct Check:\n    value %i32\n";
+    const enumeration = "enum Status:\n    Check %i32\n";
+    const declarations = reverse ? enumeration + structure : structure + enumeration;
+    const expression = (text: string) => accepted + declarations + use + "\n    " + text + "\n    0\n";
+    const checked: [number, number, number] = [2, 0, 0];
+    const inputs: Input[] = [
+        { name: "struct call", source: expression("let value %Check Check 4"), counts: checked },
+        { name: "variant call", source: expression("let value %Status Check 8"), counts: checked },
+        { name: "struct value", source: expression("let f %fn i32 Check @Check"), counts: checked },
+        { name: "variant value", source: expression("let f %fn i32 Status @Check"), counts: checked },
+        { name: "ambiguous call", source: expression("let value Check 4"), code: "type.overload.ambiguous", marked: "Check" },
+        { name: "invalid result", source: expression("let value %bool Check 4"), code: "type.overload.no_match", marked: "Check" },
+        { name: "invalid argument", source: expression("let f %fn bool Status @Check"), code: "type.overload.no_match", marked: "Check" },
+    ];
+    return inputs.map(input => ({ ...input, name: input.name + (reverse ? " enum first" : " struct first") }));
+}
+
+function constructorFields(): Input[] {
+    const expression = (text: string) => accepted + "struct Pair:\n    x %i32\n    y %bool\n" + use + "\n    " + text + "\n    0\n";
+    return [
+        { name: "field order", source: expression("let value %Pair Pair 4 true"), counts: [2, 0, 0] },
+        { name: "constructor argument order", source: expression("let f %fn i32 fn bool Pair @Pair"), counts: [2, 0, 0] },
+        { name: "reversed fields", source: expression("let value %Pair Pair true 4"), code: "type.overload.no_match", marked: "true" },
+        {
+            name: "reversed constructor argument types", source: expression("let f %fn bool fn i32 Pair @Pair"),
+            code: "type.annotation.mismatch", marked: "%fn bool fn i32 Pair",
+        },
+    ];
+}
+
+function conflictingItems(): Input[] {
+    const structure = "struct Clash:\n    field %i32\n";
+    const enumeration = "enum Clash:\n    Empty\n";
+    const callable = "fn Clash %fn i32 i32 \\x: x\n";
+    const check = (items: string) => accepted + items + use + "0\n";
+    const code = "resolve.item.name_conflict";
+    return [
+        fixture("driver_declaration_diagnostics", 3, code, "Foo"),
+        fixture("driver_declaration_diagnostics", 4, code, "Foo"),
+        { name: "enum after struct conflict", source: check(structure + enumeration), code, marked: "Clash" },
+        { name: "struct after enum conflict", source: check(enumeration + structure), code, marked: "Clash" },
+        { name: "struct after function conflict", source: check(callable + structure), code, after: "fn ", marked: "Clash" },
+        { name: "function after enum conflict", source: check(enumeration + callable), code, marked: "Clash" },
+    ];
+}
+
+function traitRequirements(): Input[] {
+    const trait = "trait Show:\n    fn show %fn Self i32 \\x: 1\n";
+    const integer = trait + "impl Show for i32:\n    fn show %fn i32 i32 \\x: x\n";
+    const other = "trait Other:\n    fn score %fn Self i32 \\x: 1\nimpl Other for bool:\n    fn score %fn bool i32 \\x: 1\n";
+    const display = "    fn display <.T: Show> %fn .T i32 \\_: 3\n";
+    const overloaded = "    fn display <.U: Other> %fn .U i32 \\_: 4\n";
+    const body = (program: string, environment = integer, functions = display) =>
+        accepted + environment + use + "\n" + functions + "    " + program + "\n";
+    const code = "type.trait_bound.unsatisfied";
+    const marked = "display";
+    const bool = "let f %fn bool i32 @display\n    f true";
+    const number = "let f %fn i32 i32 @display\n    f 7";
+    const both = integer + "impl Show for bool:\n    fn show %fn bool i32 \\x: 1\n" + other;
+    const named = "struct Point:\n    x %i32\nstruct Size:\n    x %i32\n";
+    const point = named + trait + "impl Show for Point:\n    fn show %fn Point i32 \\x: 1\n";
+    const result: Input[] = [
+        { name: "trait call", source: body("display 7"), counts: [2, 0, 0] },
+        { name: "trait pipe", source: body("7 |> display"), counts: [2, 0, 0] },
+        { name: "trait function value", source: body(number), counts: [3, 0, 0] },
+        { name: "absent impl in call", source: body("display true"), code, marked },
+        { name: "absent impl in pipe", source: body("true |> display"), code, marked },
+        { name: "absent impl in function value", source: body(bool), code, marked },
+        { name: "trait without impl", source: body(number, trait), code, marked },
+        { name: "unknown trait", source: body("display 7", ""), code: "type.trait_bound.unknown", after: "fn display <.", marked: "T" },
+        { name: "nominal evidence", source: body("let f %fn Point i32 @display\n    0", point), counts: [3, 0, 0] },
+        { name: "distinct nominal evidence", source: body("let f %fn Size i32 @display\n    0", point), code, marked },
+        {
+            name: "trait reference conflict",
+            source: body(bool, integer, "    fn display %fn bool bool \\x: x\n" + display),
+            code, marked,
+        },
+        {
+            name: "type parameter names do not distinguish declarations",
+            source: body(number, integer, display + "    fn display <.U: Show> %fn .U i32 \\_: 4\n"), counts: [4, 0, 0],
+        },
+        {
+            name: "trait bound distinguishes declarations",
+            source: body(number, integer, display + "    fn display <.U> %fn .U i32 \\_: 4\n"),
+            code: "type.overload.ambiguous", marked,
+        },
+    ];
+    for (const [index, declarations] of [display + overloaded, overloaded + display].entries()) {
+        result.push(
+            { name: "trait selected by argument " + index, source: body("display true", integer + other, declarations), counts: [3, 0, 0] },
+            { name: "trait selected by value " + index, source: body(number, integer + other, declarations), counts: [4, 0, 0] },
+            { name: "ambiguous trait call " + index, source: body("display true", both, declarations), code: "type.overload.ambiguous", marked },
+            { name: "ambiguous trait value " + index, source: body(bool, both, declarations), code: "type.overload.ambiguous", marked },
+        );
+    }
+    return result;
+}
+
+function rankedCalls(): Input[] {
+    const capture = "type.function_value.capturing_unsupported";
+    const ambiguous = "type.overload.ambiguous";
+    const cases: Input[] = [];
+    const pair = (name: string, earlier: string, later: string, code?: string) => {
+        const calls = ["id true true", "true |> id true"];
+        for (const [order, declarations] of [[earlier, later], [later, earlier]].entries()) {
+            const head = accepted + use + "\n    let x 4\n    " + declarations.join("\n    ") + "\n";
+            for (const call of calls) {
+                const source = head + "    fn invoke %fn i32 i32 \\_: " + call + "\n    let f @invoke\n    0\n";
+                const entry = { name: name + " " + order + " " + call, source };
+                const captures = code === capture && order === 0;
+                if (captures || code === ambiguous) cases.push({ ...entry, code, marked: captures ? "invoke" : "id" });
+                else cases.push({ ...entry, counts: [6, 0, 0] });
+            }
+        }
+    };
+    const generic = "fn id <.T> %fn .T fn .T i32 \\_\\_: x";
+    const specialized = "fn id <.A> %fn .A fn bool i32 \\_\\_: 5";
+    const independent = "fn id <.T, .U> %fn .T fn .U i32 \\_\\_: x";
+    const renamed = "fn id <.U> %fn .U fn .U i32 \\_\\_: 5";
+    pair("first equivalent signature", generic, renamed, capture);
+    pair("prefer fewer parameters", independent, renamed);
+    pair("prefer more concrete parameter", generic, specialized);
+    pair("tied specificity", specialized, "fn id <.T> %fn bool fn .T i32 \\_\\_: 4", ambiguous);
+    pair("distinct binding order", independent, "fn id <.A, .B> %fn .B fn .A i32 \\_\\_: 5", ambiguous);
+    const head = accepted + "trait Show:\n    fn show %fn Self i32 \\x: 1\nimpl Show for i32:\n    fn show %fn i32 i32 \\x: x\n" +
+        use + "\n    let x 1\n";
+    const unbounded = "    fn id <.T> %fn .T i32 \\_: x\n";
+    const bounded = "    fn id <.T: Show> %fn .T i32 \\_: x\n";
+    const concrete = "    fn id %fn i32 i32 \\n: n\n";
+    for (let i = 0; i <= 2; i++) {
+        const declarations = [unbounded, bounded];
+        declarations.splice(i, 0, concrete);
+        for (const call of ["id 7", "7 |> id"]) {
+            const source = head + declarations.join("") + "    fn invoke %fn i32 i32 \\_: " + call + "\n    let f @invoke\n    0\n";
+            cases.push({ name: "concrete preferred over tied generics " + i + " " + call, source, counts: [7, 0, 0] });
+        }
+    }
+    return cases;
+}
+
+function captureOrder(): Input[] {
+    const body = (...lines: string[]) => accepted + use + "\n    " + lines.join("\n    ") + "\n    0\n";
+    const read = "fn read %fn void i32 \\void: ";
+    const get = "fn get %fn void i32 \\void: ";
+    const bool = "fn read %fn bool i32 \\_: a";
+    const integer = "fn read %fn i32 i32 \\_: 1";
+    const cycle = "resolve.initializer.cycle";
+    const mutable = "resolve.initializer.mutable_dependency";
+    const checked: [number, number, number] = [4, 0, 0];
+    const result: Input[] = [
+        { name: "capture initializer", source: body("let a read", read + "a"), code: cycle, marked: "read", after: "let a " },
+        { name: "captured alias", source: body("let a read", "let b a", read + "b"), code: cycle, marked: "a", after: "let b " },
+        { name: "captured forward value", source: body("let a b", "let b read", read + "a"), code: cycle, marked: "read", after: "let b " },
+        { name: "transitive capture", source: body("let a read", read + "get", get + "a"), code: cycle, marked: "read", after: "let a " },
+        { name: "recursion without capture", source: body("let a read", read + "get", get + "read"), counts: checked },
+        { name: "immutable capture", source: body("let a read", "let b 1", read + "b"), counts: checked },
+        { name: "mutable capture after declaration", source: body("let mut b 1", "let a read", read + "b"), counts: checked },
+        { name: "mutable initializer", source: body("let mut a read", read + "a"), code: mutable, marked: "read", after: "let mut a " },
+        { name: "early mutable capture", source: body("let a read", "let mut b 1", read + "b"), code: mutable, marked: "read", after: "let a " },
+        {
+            name: "early transitive mutable capture", source: body("let a read", "let mut b 1", read + "get", get + "b"),
+            code: mutable, marked: "read", after: "let a ",
+        },
+        { name: "grouped capture", source: body("let a (read true)", bool), code: cycle, marked: "read", after: "let a (" },
+        { name: "local shadows initializer", source: body("let a read", read, "    let a 4", "    a"), counts: checked },
+        { name: "new binding before captured read", source: body("let a read", "let a 3", read + "a"), counts: checked },
+        {
+            name: "mutually dependent captured values", source: body("let a read", "let b get", read + "b", get + "a"),
+            code: cycle, marked: "get", after: "let b ",
+        },
+    ];
+    for (const [i, declarations] of [[bool, integer], [integer, bool]].entries()) {
+        result.push(
+            {
+                name: "selected capture " + i, source: body("let a read true", ...declarations),
+                code: cycle, marked: "read", after: "let a ",
+            },
+            {
+                name: "piped capture " + i, source: body("let a true |> read", ...declarations),
+                code: cycle, marked: "read", after: "let a true |> ",
+            },
+            { name: "unselected capture " + i, source: body("let a read 4", ...declarations), counts: checked },
+        );
+    }
+    return result;
+}
+
+function forwardCaptures(): Input[] {
+    const read = "fn read %fn void i32 \\void: ";
+    const body = (...lines: string[]) => accepted + use + "\n    " + lines.join("\n    ") + "\n    0\n";
+    const assignment = "type.assignment.mismatch";
+    const returned = "type.return.mismatch";
+    const address = "type.function_value.capturing_unsupported";
+    const checked: [number, number, number] = [3, 0, 0];
+    const cases: Input[] = [
+        { name: "captured forward declaration", source: body(read + "x", "let x 4"), counts: checked },
+        { name: "captured group", source: body(read + "(x)", "let x 4"), counts: checked },
+        { name: "capture type requirement", source: body(read + "x", "let x true"), code: assignment, marked: "true" },
+        { name: "capture aliases", source: body(read + "x", "let x y", "let y false"), code: assignment, marked: "false" },
+        { name: "capture type annotation", source: body(read + "x", "let x %bool true"), code: returned, marked: "x", after: "\\void: " },
+        { name: "earlier binding visible", source: body("let x 3", read + "x", "let x false"), counts: [4, 0, 0] },
+        { name: "first later binding visible", source: body(read + "x", "let x 1", "let x true"), counts: [4, 0, 0] },
+        { name: "parameter shadows capture", source: body("fn read %fn i32 i32 \\x: x", "let x false"), counts: checked },
+        { name: "capture after reference", source: body("let f @read", read + "x", "let x 4"), code: address, marked: "read", after: "let f @" },
+        { name: "capture before reference", source: body(read + "x", "let f @read", "let x 4"), code: address, marked: "read", after: "let f @" },
+        { name: "earlier capture cycle", source: body(read + "x", "let x read"), code: "resolve.initializer.cycle", marked: "read" },
+        { name: "unknown name outside function", source: body(read + "4", "let z bad"), code: "resolve.identifier.undefined", marked: "bad" },
+    ];
+    const take = "fn take %fn i32 i32 \\x: x\n";
+    const caller = (value: string) => accepted + take + use + "\n    " + read + "take x\n    let x " + value + "\n    0\n";
+    cases.push(
+        { name: "capture argument", source: caller("4"), counts: [4, 0, 0] },
+        { name: "capture argument type requirement", source: caller("true"), code: assignment, marked: "true" },
+        { name: "capture argument annotation", source: caller("%bool true"), code: "type.overload.no_match", marked: "x", after: "take " },
+    );
+    return cases;
+}
+
+function completeValues(): Input[] {
+    const local = (expression: string, definitions = "") =>
+        accepted + definitions + use + "\n    let x 1\n    " + expression + "\n";
+    const code = "type.stack.extra_values";
+    const mismatch = "type.overload.no_match";
+    const unary = "fn x %fn i32 i32 \\value: value\n";
+    const boolean = "fn x %fn bool i32 \\_: 9\n";
+    const f = "fn f %fn i32 i32 \\value: value\n";
+    const cases: Input[] = [
+        { name: "value with extra literal", source: local("x 2"), code, marked: "2" },
+        { name: "value with extra group", source: local("x (2)"), code, marked: "2" },
+        { name: "value with extra negative literal", source: local("x -2"), code, marked: "-2" },
+        { name: "value with extra address", source: local("x @f", f), code, marked: "f" },
+        { name: "value with extra annotation", source: local("x %i32 2"), code, marked: "2" },
+        { name: "value with unknown name", source: local("x unknown"), code: "resolve.identifier.undefined", marked: "unknown" },
+        { name: "value piped to a function", source: local("x |> f", f), counts: [3, 0, 0] },
+        { name: "direct function after binding", source: local("x 2", unary), counts: [3, 0, 0] },
+        { name: "direct mismatch after binding", source: local("x true", unary), code: mismatch, marked: "true" },
+        { name: "direct negative mismatch", source: local("x -2", boolean), code: mismatch, marked: "-2" },
+        { name: "direct address mismatch", source: local("x @f", unary + f), code: mismatch, marked: "f" },
+        { name: "extra after direct call", source: local("x 2 3", unary), code, marked: "3" },
+        { name: "extra after argument", source: local("x 2 @f", unary + f), code, marked: "f" },
+        { name: "extra after argument annotation", source: local("x 2 %bool true", unary), code, marked: "true" },
+    ];
+    for (const [i, declarations] of [unary + boolean, boolean + unary].entries()) {
+        cases.push(
+            { name: "resolved before extra value " + i, source: local("x 1 false", declarations), code, marked: "false" },
+            { name: "resolved before extra literal " + i, source: local("x true -2", declarations), code, marked: "-2" },
+            { name: "resolved direct overload " + i, source: local("x true", declarations), counts: [4, 0, 0] },
+        );
+    }
+    return cases;
+}
+
+function fieldAndPipeInputs(): Input[] {
+    const read = "fn read %fn i32 i32 \\x: x\n";
+    const check = (expression: string, value = "2", declarations = "") =>
+        accepted + read + declarations + use + "\n    let x " + value + "\n    " + expression + "\n";
+    const code = "type.field.invalid_access";
+    const pipe = "type.pipe.invalid";
+    const returnError = [{ code: "type.return.mismatch", marked: "read" }];
+    const declarations = "fn make %fn void i32 \\void: 3\n";
+    return [
+        { name: "primitive field", source: check("x.field"), code, marked: "x.field" },
+        { name: "primitive field chain", source: check("x.field.next", "true"), code, marked: "x.field.next" },
+        { name: "primitive field with spaces", source: check("x . data", "\"ab\""), code, marked: "x . data" },
+        {
+            name: "primitive field as address", source: check("@x.field"), code, marked: "x.field",
+            additional: [{ code: "type.function_ref.requires_callable", marked: "x.field" }],
+        },
+        { name: "primitive field as argument", source: check("read x.field"), code, marked: "x.field" },
+        { name: "primitive field as input", source: check("x.field |> read"), code, marked: "x.field" },
+        { name: "primitive field before stack check", source: check("read 2 x.field"), code, marked: "x.field" },
+        {
+            name: "argument before field", source: check("read true x.field"), code: "type.overload.no_match", marked: "true",
+            additional: [{ code, marked: "x.field" }],
+        },
+        { name: "numeric field", source: check("x.0"), code: "parser.identifier.expected", marked: "0", additional: [{ code: "parser.token.unexpected", marked: ".0" }] },
+        { name: "numeric nested field", source: check("x.data.3"), code: "parser.identifier.expected", marked: "3", additional: [{ code: "parser.token.unexpected", marked: ".3" }] },
+        { name: "extra input before pipe", source: check("x 3 |> read"), code: pipe, marked: "x 3 |> read", additional: returnError },
+        { name: "extra call before pipe", source: check("read 2 3 |> read"), code: pipe, marked: "read 2 3 |> read", additional: returnError },
+        {
+            name: "extra nullary input before pipe", source: check("make 2 |> read", "2", declarations),
+            code: pipe, marked: "make 2 |> read", additional: returnError,
+        },
+        { name: "extra after pipe", source: check("read 2 |> read 3"), code: "type.stack.extra_values", marked: "3" },
+    ];
+}
+
 const inputs: Input[] = [
+    ...fieldAndPipeInputs(),
+    ...completeValues(),
+    ...forwardCaptures(),
+    ...captureOrder(),
+    ...rankedCalls(),
+    ...traitRequirements(),
+    ...conflictingItems(),
+    ...adjacentTypes(),
+    ...constructorValues(false),
+    ...constructorValues(true),
+    ...constructorFields(),
+    { ...fixture("driver_declaration_diagnostics", 7), counts: [1, 2, 0] },
+    fixture("driver_declaration_diagnostics", 10, "type.overload.ambiguous", "Check"),
+    ...callResultLocations(),
+    ...inheritedSignatures(),
+    ...rankedFunctionValues(),
+    ...contextualFunctionValues(),
+    ...capturedFunctions(),
+    ...parameterScopes(),
+    ...localFunctions(),
+    ...localInitializers(),
+    ...statementBoundaries(),
+    ...shadowedCalls(),
+    ...singleLineBodies(),
     ...aggregateCalls(),
     ...unaryCalls(),
     ...functionEffects(),
@@ -321,7 +1109,7 @@ const inputs: Input[] = [
     fixture("str_i32_boundaries", 3, "type.return.mismatch", "\"not a pointer\""),
     ...genericCalls(identities),
     ...genericCalls([...identities].reverse()),
-    { ...fixture("function_value_arguments", 7), counts: [4, 0, 1] },
+    { ...fixture("function_value_arguments", 7), counts: [5, 0, 0] },
     fixture("function_value_arguments", 17, "type.overload.ambiguous", "id"),
     { ...fixture("shadowing", 19), counts: [1, 2, 0] },
     { ...fixture("shadowing", 21), counts: [2, 1, 0] },
@@ -438,8 +1226,7 @@ test("前置式、パイプ、関数値と型ラベルをソースから検査�
             const errors = diagnostics.filter(d => d.severity === "error");
             if (input.code) {
                 const actual = errors.map(d => ({ code: d.code, start: d.primary.start, end: d.primary.end }));
-                // Rust 版は構文エラー後に解析を再開する。セルフホスト版とは最初の診断を比較する。
-                assert.deepEqual(input.first ? actual.slice(0, 1) : actual, [expected(input)], "Rust " + input.name);
+                assert.deepEqual(input.first ? actual.slice(0, 1) : actual, expectedDiagnostics(input), "Rust " + input.name);
             } else {
                 assert.deepEqual(errors, [], "Rust " + input.name);
             }

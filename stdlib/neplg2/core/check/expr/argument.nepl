@@ -41,6 +41,8 @@
 #import "./ascription" as *
 #import "./value_evidence" as *
 #import "./call_candidate" as *
+#import "./trait_bounds" as *
+#import "./function_value_order" as *
 #import "./candidate_collection" as *
 #import "./argument_payload" as *
 #import "./reference" as *
@@ -103,6 +105,8 @@ pub enum SelfhostExprArgumentMatchErrorKind:
     FunctionValueMissingSignature
     FunctionValueHeadTokenOutOfBounds
     FunctionValueOutOfMemory
+    TraitBoundUnsatisfied
+    FunctionValueTypeArgsMissing
     FunctionValueGenericUnsupported
     FunctionValueTypeMismatch
     LiteralTokenOutOfBounds
@@ -679,25 +683,6 @@ fn selfhost_expr_argument_function_value_error_from_candidate_collect %fn Selfho
         _:
             selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::InternalInvariant error.span
 
-//: selfhost_expr_argument_function_value_candidate_is_monomorphic: function value candidate が単相化済みかを[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `@ident` は function value そのものを渡す構文であり、この slice では generic function value の型引数推論を成功扱いしません。
-//: - generic state を明示的に見て、未解決 generic を `FunctionValueGenericUnsupported` へ落とします。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `true`: candidate が追加の generic inference を必要としません。
-//: - `false`: generic inference state が残っており、この argument checker では fail-closed です。
-//:
-//: [計算量/けいさんりょう]:
-//: - enum match だけなので O(1) です。
-fn selfhost_expr_argument_function_value_candidate_is_monomorphic %fn SelfhostCallableCandidate bool \candidate:
-    match candidate.generic_state:
-        SelfhostGenericInferenceState::NoneRequired:
-            true
-        _:
-            false
-
 //: 関数値から求めた型引数と、呼び出しの他の位置で確定した型引数を照合する。
 //: 共通する変数だけを比較し、選択中の候補が別の候補の推論に影響することを防ぐ。
 fn compatible_bindings %fn &SelfhostTypeArena fn &SelfhostInferenceBindingTable fn Option &SelfhostInferenceBindingTable bool \arena\trial\prior:
@@ -718,6 +703,84 @@ fn compatible_bindings %fn &SelfhostTypeArena fn &SelfhostInferenceBindingTable 
                     set index add index 1
             valid
 
+//: 関数型を具体化した候補と、具体化前の宣言に基づく優先順位を対にする。
+struct FunctionMatch:
+    candidate %SelfhostCallableCandidate
+    priority %FunctionRank
+    conditions %Option TypeBounds
+
+impl Clone for FunctionMatch:
+    fn clone %fn &FunctionMatch FunctionMatch \self:
+        *self
+
+impl Copy for FunctionMatch:
+    fn copy_mark %fn FunctionMatch FunctionMatch \self:
+        self
+
+//: 型引数を推論する必要がない候補を登録する。
+fn concrete_match %fn &SelfhostTypeArena fn SelfhostCallableCandidate FunctionMatch \arena\candidate:
+    FunctionMatch candidate (rank arena candidate.callable_type candidate.callable_type none) none
+
+//: match_function_value: 関数値の候補を期待型と照合する
+//:
+//: [目的/もくてき]:
+//: - 具体的な候補では呼び出し側の型変数を、総称関数では候補側の型変数を求める。
+//: - 両者の型変数は独立である。総称関数を選択するときは期待型をそのまま具体化した関数型として保持する。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 一致する候補を返す。一致しない候補は None とし、型情報の不足と確保失敗をそれぞれ区別する。
+//:
+//: [計算量/けいさんりょう]:
+//: - 型と trait 制約の照合に要する時間を t、変数数を k とすると、O(t + k²) の時間と O(k) の一時領域を要する。
+fn match_function_value %impure fn &SelfhostTypeArena impure fn SelfhostCallableCandidate impure fn Option SelfhostTypeId impure fn Option &SelfhostInferenceBindingTable impure fn str impure fn &Vec SelfhostToken impure fn &Vec TraitFact Result Option FunctionMatch SelfhostExprArgumentMatchErrorKind \arena\candidate\expected\prior\source\tokens\facts:
+    let generic match candidate.generic_state:
+        SelfhostGenericInferenceState::NoneRequired: some false
+        SelfhostGenericInferenceState::Unique: some false
+        SelfhostGenericInferenceState::EvidenceMissing: some true
+        SelfhostGenericInferenceState::Constrained _: some true
+        _: none
+    match generic:
+        Option::None: Result::Err SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported
+        Option::Some infer:
+            match expected:
+                Option::None:
+                    if infer:
+                        then: Result::Err SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported
+                        else: Result::Ok some concrete_match arena candidate
+                Option::Some ty:
+                    if and (not infer) (selfhost_type_arena_types_equal arena candidate.callable_type ty):
+                        then: Result::Ok some concrete_match arena candidate
+                        else:
+                            let pattern if infer candidate.callable_type ty
+                            let actual if infer ty candidate.callable_type
+                            match selfhost_inference_match_expected_result arena pattern actual:
+                                Result::Err e:
+                                    match e:
+                                        SelfhostInferenceMatchErrorKind::BindingConflict: Result::Ok none
+                                        SelfhostInferenceMatchErrorKind::OutOfMemory: Result::Err SelfhostExprArgumentMatchErrorKind::FunctionValueOutOfMemory
+                                        SelfhostInferenceMatchErrorKind::UnresolvedActualInferenceVariable: Result::Err SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported
+                                        _: Result::Err SelfhostExprArgumentMatchErrorKind::InternalInvariant
+                                Result::Ok bindings:
+                                    let proof match candidate.generic_state:
+                                        SelfhostGenericInferenceState::Constrained bounds:
+                                            verify_bounds source tokens facts arena bounds (some &bindings)
+                                        _: BoundStatus::Satisfied
+                                    let selected if infer:
+                                        then:
+                                            let priority rank arena pattern ty (some &bindings)
+                                            if gt priority.count 0:
+                                                then: some FunctionMatch (instantiated candidate ty) priority (declared_bounds candidate)
+                                                else: none
+                                        else:
+                                            if compatible_bindings arena &bindings prior:
+                                                then: some concrete_match arena candidate
+                                                else: none
+                                    selfhost_inference_binding_table_free bindings
+                                    match proof:
+                                        BoundStatus::Satisfied: Result::Ok selected
+                                        BoundStatus::Unsatisfied: Result::Err SelfhostExprArgumentMatchErrorKind::TraitBoundUnsatisfied
+                                        _: Result::Err SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported
+
 //: select_function_value: 関数値を受け取る型から候補を選択する
 //:
 //: [目的/もくてき]:
@@ -725,70 +788,73 @@ fn compatible_bindings %fn &SelfhostTypeArena fn &SelfhostInferenceBindingTable 
 //: - 期待型がない場合はすべての候補を数える。候補の宣言順は選択に影響しない。
 //:
 //: [契約/けいやく]:
-//: - 候補表、型アリーナ、既知の型引数を借用する。候補側の型引数が未確定の場合は選択を保留する。
+//: - 候補表、型アリーナ、既知の型引数、制約の宣言を借用する。期待型から具体化できない総称関数の選択は保留する。
 //:
 //: [戻/もど]り[値/ち]:
-//: - 適合する候補が一つなら定義 ID を含む値を返す。複数なら曖昧さを報告する。
+//: - 期待型がある場合は型パラメータが少なく、引数型が具体的な候補を優先する。同順位で署名が異なる候補が複数あれば曖昧さを報告する。
 //: - 名前が見つからない場合と候補が期待型に一致しない場合は別の診断を返す。
 //:
 //: [計算量/けいさんりょう]:
-//: - 候補数を n、型の照合時間を t、変数数を k とすると、束縛表の検索を含めて O(n (t + k²)) の時間と O(k) の一時領域を要する。
-pub fn select_function_value %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeId impure fn Option &SelfhostInferenceBindingTable impure fn SelfhostSourceSpan Result SelfhostCallableCandidate SelfhostExprArgumentMatchError \arena\candidates\expected\prior\span:
+//: - 候補数を n、型と trait 制約の照合時間を t、変数数を k とすると、束縛表の検索を含めて O(n (t + k²)) の時間と O(k) の一時領域を要する。
+pub fn select_function_value %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeId impure fn Option &SelfhostInferenceBindingTable impure fn SelfhostSourceSpan impure fn str impure fn &Vec SelfhostToken impure fn &Vec TraitFact Result SelfhostCallableCandidate SelfhostExprArgumentMatchError \arena\candidates\expected\prior\span\source\tokens\facts:
     let count v::len candidates
-    let mut selected %Option SelfhostCallableCandidate none
-    let mut ambiguous false
+    let mut selected %Option FunctionMatch none
+    let mut concrete false
+    let mut ambiguous and (is_none expected) (gt count 1)
     let mut pending false
-    let mut incomplete false
-    let mut allocation_failed false
-    let mut index 0
-    while lt index count:
+    let mut missing false
+    let mut rejected false
+    let mut failure %Option SelfhostExprArgumentMatchErrorKind none
+    let mut index if ambiguous count 0
+    while and (lt index count) (is_none failure):
         do:
             match v::get candidates index:
-                Option::None: set incomplete true
+                Option::None: set failure some SelfhostExprArgumentMatchErrorKind::InternalInvariant
                 Option::Some candidate:
-                    if selfhost_expr_argument_function_value_candidate_is_monomorphic candidate:
-                        then:
-                            let applicable match expected:
-                                Option::None: true
-                                Option::Some ty:
-                                    if selfhost_type_arena_types_equal arena candidate.callable_type ty:
-                                        then: true
-                                        else:
-                                            match selfhost_inference_match_expected_result arena ty candidate.callable_type:
-                                                Result::Ok bindings:
-                                                    let applicable compatible_bindings arena &bindings prior
-                                                    selfhost_inference_binding_table_free bindings
-                                                    applicable
-                                                Result::Err error:
-                                                    match error:
-                                                        SelfhostInferenceMatchErrorKind::BindingConflict: unit
-                                                        SelfhostInferenceMatchErrorKind::OutOfMemory: set allocation_failed true
-                                                        _: set incomplete true
-                                                    false
-                            if applicable:
-                                then:
-                                    match selected:
-                                        Option::Some _: set ambiguous true
-                                        Option::None: set selected some candidate
-                                else: unit
-                        else: set pending true
+                    match match_function_value arena candidate expected prior source tokens facts:
+                        Result::Err e:
+                            match e:
+                                SelfhostExprArgumentMatchErrorKind::TraitBoundUnsatisfied: set rejected true
+                                SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported:
+                                    match candidate.generic_state:
+                                        SelfhostGenericInferenceState::UnboundParameter: set missing true
+                                        _: set pending true
+                                _: set failure some e
+                        Result::Ok found:
+                            match found:
+                                Option::None: unit
+                                Option::Some value:
+                                    let preference match selected:
+                                        Option::None: Preference::Later
+                                        Option::Some prior_match:
+                                            compare arena prior_match.priority value.priority source tokens prior_match.conditions value.conditions
+                                    match preference:
+                                        Preference::Earlier: unit
+                                        Preference::Later:
+                                            set selected some value
+                                            set concrete eq value.priority.count 0
+                                            set ambiguous false
+                                        Preference::Ambiguous: set ambiguous true
             set index add index 1
-    if or allocation_failed (or pending incomplete):
-        then:
-            let kind if:
-                allocation_failed
-                then: SelfhostExprArgumentMatchErrorKind::FunctionValueOutOfMemory
-                else: if incomplete SelfhostExprArgumentMatchErrorKind::InternalInvariant SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported
-            Result::Err selfhost_expr_argument_match_error_new kind span
-        else:
-            if ambiguous:
-                then: Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueAmbiguous span
+    match failure:
+        Option::Some kind: Result::Err selfhost_expr_argument_match_error_new kind span
+        Option::None:
+            if and pending (not concrete):
+                then: Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported span
                 else:
-                    match selected:
-                        Option::Some candidate: Result::Ok candidate
-                        Option::None:
-                            let kind if (eq count 0) SelfhostExprArgumentMatchErrorKind::FunctionValueUnresolved SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch
-                            Result::Err selfhost_expr_argument_match_error_new kind span
+                    if ambiguous:
+                        then: Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueAmbiguous span
+                        else:
+                            match selected:
+                                Option::Some value: Result::Ok value.candidate
+                                Option::None:
+                                    let kind if rejected:
+                                        then: SelfhostExprArgumentMatchErrorKind::TraitBoundUnsatisfied
+                                        else if:
+                                            missing
+                                            then: SelfhostExprArgumentMatchErrorKind::FunctionValueTypeArgsMissing
+                                            else: if (eq count 0) SelfhostExprArgumentMatchErrorKind::FunctionValueUnresolved SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch
+                                    Result::Err selfhost_expr_argument_match_error_new kind span
 
 //: selfhost_expr_argument_match_function_value_candidates: 関数値の型を検査し選択した定義を保持する
 //:
@@ -803,8 +869,8 @@ pub fn select_function_value %impure fn &SelfhostTypeArena impure fn &Vec Selfho
 //:
 //: [計算量/けいさんりょう]:
 //: - 候補の型の照合に要する時間に比例する。
-fn selfhost_expr_argument_match_function_value_candidates %impure fn SelfhostTypeArena impure fn Vec SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \arena\candidates\start_index\next_index\expected_type\span:
-    let selected select_function_value &arena &candidates (some expected_type) none span
+fn selfhost_expr_argument_match_function_value_candidates %impure fn SelfhostTypeArena impure fn Vec SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn str impure fn &Vec SelfhostToken impure fn &Vec TraitFact Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \arena\candidates\start_index\next_index\expected_type\span\source\tokens\facts:
+    let selected select_function_value &arena &candidates (some expected_type) none span source tokens facts
     v::free candidates
     match selected:
         Result::Err error:
@@ -837,7 +903,12 @@ fn selfhost_expr_argument_match_function_value_with_source %impure fn &Vec Selfh
         not selfhost_expr_argument_expected_type_is_function &arena expected_type
         then:
             selfhost_type_arena_free arena
-            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueExpectedFunctionType at_item.span
+            let position add item_index 1
+            let name if (lt position item_count) (selfhost_expr_prefix_list_get prefix position) none
+            let span match name:
+                Option::Some token: token.span
+                Option::None: at_item.span
+            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueExpectedFunctionType span
         else:
             let name_index %i32 add item_index 1
             if:
@@ -850,9 +921,9 @@ fn selfhost_expr_argument_match_function_value_with_source %impure fn &Vec Selfh
                         Option::Some name_item:
                             match name_item.kind:
                                 SelfhostExprPrefixItemKind::NamedValue:
-                                    match selfhost_callable_candidates_collect_for_head_item source tokens name_item scope signatures:
+                                    match collect_candidates source tokens name_item scope signatures SelfhostCandidatePosition::Operand:
                                         Result::Ok candidates:
-                                            selfhost_expr_argument_match_function_value_candidates arena candidates item_index add name_index 1 expected_type name_item.span
+                                            selfhost_expr_argument_match_function_value_candidates arena candidates item_index add name_index 1 expected_type name_item.span source tokens (trait_facts signatures)
                                         Result::Err collect_error:
                                             selfhost_type_arena_free arena
                                             Result::Err selfhost_expr_argument_function_value_error_from_candidate_collect collect_error

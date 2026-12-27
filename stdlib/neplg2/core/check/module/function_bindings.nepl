@@ -150,3 +150,43 @@ pub fn function_bindings %impure fn &SelfhostNameScope impure fn str impure fn &
                             match parameters:
                                 SelfhostSyntaxRange::Empty: Result::Ok bindings
                                 SelfhostSyntaxRange::Range range: bind_parameters bindings source tokens range arena signature.callable_type
+
+//: 外側の名前、型の根拠、関数の候補を複製し、局所関数の仮引数を内側の名前として登録する。
+//: 本体の effect は宣言元の関数と独立に決定する。再帰呼び出しも他の局所関数の呼び出しも同じ候補表を参照する。
+pub fn function_bindings %impure fn &SelfhostFunctionBindings impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn &SelfhostTypeArena impure fn SelfhostCallableSignature Result SelfhostFunctionBindings StdErrorKind \outer\source\tokens\parameters\arena\signature:
+    match selfhost_name_scope_fork (names outer):
+        Result::Err e: Result::Err e
+        Result::Ok scope:
+            match selfhost_value_type_evidence_table_fork (value_types outer):
+                Result::Err e:
+                    selfhost_name_scope_free scope
+                    Result::Err e
+                Result::Ok values:
+                    match selfhost_callable_signature_table_fork (callables outer):
+                        Result::Err e:
+                            selfhost_name_scope_free scope
+                            selfhost_value_type_evidence_table_free values
+                            Result::Err e
+                        Result::Ok table:
+                            let bindings SelfhostFunctionBindings scope values table signature.effect
+                            match parameters:
+                                SelfhostSyntaxRange::Empty: Result::Ok bindings
+                                SelfhostSyntaxRange::Range range: bind_parameters bindings source tokens range arena signature.callable_type
+
+//: 巻き上げる関数の名前と解決した型を同じ定義番号で登録する。型を保留する場合にも名前の有効範囲は維持する。
+pub fn bind_function %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn SelfhostNameBinding impure fn Option SelfhostCallableSignature Result SelfhostFunctionBindings StdErrorKind \bindings\arena\binding\signature:
+    match bind_name bindings arena binding none:
+        Result::Err e: Result::Err e
+        Result::Ok named:
+            match signature:
+                Option::None: Result::Ok named
+                Option::Some candidate:
+                    let scope named.scope
+                    let values named.values
+                    let context named.context
+                    match selfhost_callable_signature_table_add named.callables candidate:
+                        Result::Ok table: Result::Ok SelfhostFunctionBindings scope values table context
+                        Result::Err e:
+                            selfhost_value_type_evidence_table_free values
+                            selfhost_name_scope_free scope
+                            Result::Err e

@@ -177,7 +177,7 @@ pub fn end_span %fn &SelfhostTypeBoundPlan SelfhostSourceSpan \plan:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
-fn primitive_from_span %fn str fn SelfhostSourceSpan Option SelfhostPrimitiveTypeKind \source\span:
+pub fn primitive_from_span %fn str fn SelfhostSourceSpan Option SelfhostPrimitiveTypeKind \source\span:
     let start span.start
     let end span.end
     match sub end start:

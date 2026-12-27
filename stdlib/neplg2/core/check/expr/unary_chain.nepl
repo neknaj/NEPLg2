@@ -63,7 +63,7 @@ pub fn unary_source %impure fn &Vec SelfhostToken impure fn str impure fn &Selfh
                 Option::Some head:
                     match head.kind:
                         SelfhostExprPrefixItemKind::NamedValue:
-                            match selfhost_callable_candidates_collect_for_head_item source tokens head scope signatures:
+                            match collect_candidates source tokens head scope signatures SelfhostCandidatePosition::Operand:
                                 Result::Err e: set current Result::Err e
                                 Result::Ok nested:
                                     if gt (v::len &nested) 0:

@@ -1,30 +1,14 @@
-#indent 4
+//: # 呼び出し候補の収集
+//: 名前解決表の定義から、型検査に渡す関数の候補を構成する。
+//: 宣言順に保持した同名の関数は、引数と戻り値の型を照合してから選択する。
+//: 関数型の変数は自身のシグネチャを用いる。関数型以外の変数と関数が同名の場合は、
+//: 値を参照する位置と、引数を渡す位置で解決先を区別する。
+//:
+//: 定義数を b、シグネチャ数を s、同名の関数の個数を m とすると、
+//: 名前とシグネチャの検索に O(b + m × s) の時間を要する。
+//: 候補の登録に用いる名前は定義元の文字列を共有する。
 
-//: # check/expr/candidate_collection
-//: expression line の先頭名から callable candidate list を[構築/こうちく]する module です。
-//:
-//: [目的/もくてき]:
-//: - parser は prefix expression の call boundary を決めず、name resolver は scope 内の binding を保持します。
-//: - この module は、その 2 つを call reduction 用の `SelfhostCallableCandidate` 列へ変換します。
-//: - 候補の型は `SelfhostCallableSignatureTable` から取り、文字列名だけで call reduction を進めないようにします。
-//:
-//: [契約/けいやく]:
-//: - 先頭 item が `NamedValue` のときだけ function binding を探します。
-//: - 同名 function binding が複数ある場合は、最新の可視 binding が function である場合だけ、scope の宣言順にすべて candidate list へ追加します。overload の曖昧性や narrowing は call reduction 側で扱います。
-//: - 最新の可視 binding が local / parameter / type などの non-function である場合、古い同名 function binding を復活させず、空候補として返します。argument position では caller が通常の `NamedValue` evidence へ fallback します。
-//: - 名前が見つからない場合は空の candidate list を返します。最終的な `UnresolvedName` diagnostic は call reduction 側が同じ error model で作ります。
-//: - binding があるのに DefId や signature が欠けている場合は、この module の typed error として fail-closed にします。
-//: - signature table は caller が scope 構築時に事前構築します。この module は import graph や module AST を再探索しません。
-//:
-//: [現状/げんじょう]:
-//: - table の内部実装は insertion order の `Vec` であり、DefId lookup は O(s) です。
-//: - public API は table 表現を隠しているため、後続の interface artifact slice で DefId index 直引き table や hash table に置き換えられます。
-//:
-//: [計算量/けいさんりょう]:
-//: - prefix head の確認は O(1) です。
-//: - scope 走査は現在の `SelfhostNameScope` 実装に従い O(b) です。
-//: - signature lookup は現在 O(s) です。同名 function binding 数を m とすると全体は O(b + m*s) です。
-//: - b は binding 数、s は callable signature 数です。
+#indent 4
 
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
@@ -41,6 +25,7 @@
 #import "neplg2/core/ty/effect" as *
 #import "neplg2/core/ty/ty" as *
 #import "./call_candidate" as *
+#import "./trait_bounds" as *
 
 //: 同じモジュール内で宣言を重ねた場合の可視性。非表示の定義も、その本体の検査まで型を保持する。
 pub enum SelfhostSignatureVisibility:
@@ -84,6 +69,7 @@ impl Copy for SelfhostCallableSignature:
 //: - 現在の Vec 実装は表現詳細です。lookup API の外へ `entries` を公開しないでください。
 pub struct SelfhostCallableSignatureTable:
     entries %Vec SelfhostCallableSignature
+    traits %Vec TraitFact
 
 //: SelfhostCallableCandidateCollectErrorKind: candidate collection の失敗分類
 //:
@@ -129,9 +115,13 @@ pub fn selfhost_callable_signature_table_new %impure fn void Result SelfhostCall
     let entries_result %Result Vec SelfhostCallableSignature StdErrorKind v::new
     match entries_result:
         Result::Ok entries:
-            Result::Ok SelfhostCallableSignatureTable entries
+            Result::Ok SelfhostCallableSignatureTable entries v::vec_empty
         Result::Err e:
             Result::Err e
+
+//: 型パラメータの制約に用いる宣言と impl を同一の有効範囲から参照する。
+pub fn trait_facts %fn &SelfhostCallableSignatureTable &Vec TraitFact \table:
+    field::get_ref table "traits"
 
 //: モジュール内の宣言を登録順に検査するため、シグネチャ列を借用する。
 pub fn signature_entries %fn &SelfhostCallableSignatureTable &Vec SelfhostCallableSignature \table:
@@ -141,11 +131,17 @@ pub fn signature_entries %fn &SelfhostCallableSignatureTable &Vec SelfhostCallab
 pub fn selfhost_callable_signature_table_fork %impure fn &SelfhostCallableSignatureTable Result SelfhostCallableSignatureTable StdErrorKind \table:
     match v::try_clone (field::get_ref table "entries"):
         Result::Err e: Result::Err e
-        Result::Ok entries: Result::Ok SelfhostCallableSignatureTable entries
+        Result::Ok entries:
+            match v::try_clone (trait_facts table):
+                Result::Err e:
+                    v::free entries
+                    Result::Err e
+                Result::Ok facts: Result::Ok SelfhostCallableSignatureTable entries facts
 
 //: selfhost_callable_signature_table_free: signature table の buffer を[解放/かいほう]する
 pub fn selfhost_callable_signature_table_free %impure fn SelfhostCallableSignatureTable unit \table:
-    v::free field::get table "entries"
+    v::free table.entries
+    v::free table.traits
 
 //: selfhost_callable_signature_table_add: signature record を table に[追加/ついか]する
 //:
@@ -153,11 +149,13 @@ pub fn selfhost_callable_signature_table_free %impure fn SelfhostCallableSignatu
 //: - table owner を[消費/しょうひ]し、追加後の owner を[返/かえ]します。
 //: - `Vec::push` の owner 更新を含むため、この関数は impure です。
 pub fn selfhost_callable_signature_table_add %impure fn SelfhostCallableSignatureTable impure fn SelfhostCallableSignature Result SelfhostCallableSignatureTable StdErrorKind \table\signature:
-    let entries %Vec SelfhostCallableSignature field::get table "entries"
+    let entries %Vec SelfhostCallableSignature table.entries
+    let facts table.traits
     match v::push entries signature:
         Result::Ok next_entries:
-            Result::Ok SelfhostCallableSignatureTable next_entries
+            Result::Ok SelfhostCallableSignatureTable next_entries facts
         Result::Err e:
+            v::free facts
             let push_error_kind %StdErrorKind field::get e "error"
             v::free v::into_owner e
             Result::Err push_error_kind
@@ -265,57 +263,56 @@ fn selfhost_callable_candidates_collect_scope_loop %impure fn str impure fn &Sel
                     v::free out
                     Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::PendingBinding source_span_empty_unchecked 0 0
 
-//: [先頭/せんとう]のトークンが表す[名前/なまえ]を[入力/にゅうりょく]中の[範囲/はんい]で検索する。既存のスコープに[格納/かくのう]された[名前/なまえ]を使用し、一時[文字列/もじれつ]を[生成/せいせい]しない。
-//: 関数宣言が可視なら同名の全宣言を収集する。局所変数や仮引数による遮蔽がある場合は、その定義のシグネチャだけを参照する。
-//: トークンの添字が[範囲/はんい]外の場合は `HeadTokenOutOfBounds` を[返/かえ]す。
-fn selfhost_callable_candidates_collect_named %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostExprPrefixItem impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \source\tokens\head\scope\signatures:
-    match v::get tokens head.token_index:
-        Option::Some token:
-            match selfhost_name_scope_find scope token.span source:
-                Option::Some latest:
-                    if eq latest.kind SelfhostDefKind::Function:
-                        then:
-                            selfhost_callable_candidates_collect_scope_loop latest.name scope signatures 0 (selfhost_name_scope_len scope) v::vec_empty
-                        else:
-                            match latest.def_id:
-                                Option::None: Result::Ok v::vec_empty
-                                Option::Some id:
-                                    match selfhost_callable_signature_table_find signatures id:
+//: 引数や関数値の参照では直近の束縛を選ぶ。前置式の呼び出し位置とパイプ右辺は引数を受け取る。
+pub enum SelfhostCandidatePosition:
+    Operand
+    Application
+
+//: 関数型の束縛が見つからず、同名の関数に引数を渡す場合に限り、宣言の検索を続ける。
+//: 型名やモジュール名をこの規則の対象に含めない。
+fn search_functions %fn SelfhostCandidatePosition fn SelfhostDefKind bool \position\kind:
+    match position:
+        SelfhostCandidatePosition::Operand: false
+        SelfhostCandidatePosition::Application:
+            match kind:
+                SelfhostDefKind::Local: true
+                SelfhostDefKind::Param: true
+                _: false
+
+//: 前置式の項に対応する名前と役割から呼び出し候補を収集する。
+//: `f f 1` の最初の `f` は関数、次の `f` は同名の整数変数を参照できる。
+//: 関数値を格納した変数のシグネチャは、外側にある関数宣言より優先する。
+//: 名前が見つからない場合は空の列を返し、定義番号の欠落や範囲外の参照は個別に報告する。
+pub fn collect_candidates %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostExprPrefixItem impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn SelfhostCandidatePosition Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \source\tokens\head\scope\signatures\position:
+    let named match head.kind:
+        SelfhostExprPrefixItemKind::NamedValue: true
+        _: false
+    if not named:
+        then: Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::UnsupportedHead head.span
+        else:
+            match v::get tokens head.token_index:
+                Option::None: Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::HeadTokenOutOfBounds head.span
+                Option::Some token:
+                    match selfhost_name_scope_find scope token.span source:
+                        Option::None: Result::Ok v::vec_empty
+                        Option::Some latest:
+                            if eq latest.kind SelfhostDefKind::Function:
+                                then: selfhost_callable_candidates_collect_scope_loop latest.name scope signatures 0 (selfhost_name_scope_len scope) v::vec_empty
+                                else:
+                                    match latest.def_id:
                                         Option::None: Result::Ok v::vec_empty
-                                        Option::Some signature: selfhost_callable_candidates_push_signature v::vec_empty latest.name signature latest.span
-                Option::None: Result::Ok v::vec_empty
-        Option::None:
-            Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::HeadTokenOutOfBounds head.span
+                                        Option::Some id:
+                                            match selfhost_callable_signature_table_find signatures id:
+                                                Option::Some signature: selfhost_callable_candidates_push_signature v::vec_empty latest.name signature latest.span
+                                                Option::None:
+                                                    if search_functions position latest.kind:
+                                                        then: selfhost_callable_candidates_collect_scope_loop latest.name scope signatures 0 (selfhost_name_scope_len scope) v::vec_empty
+                                                        else: Result::Ok v::vec_empty
 
-//: selfhost_callable_candidates_collect_for_head_item: prefix 内の head item から callable candidate list を[集/あつ]める
-//:
-//: [目的/もくてき]:
-//: - nested call argument のように、prefix list 全体の先頭ではない位置にある `NamedValue` を callee head として扱うときに使います。
-//: - token spelling、scope binding、DefId-linked signature table を通す規則は top-level collection と同じです。
-//:
-//: [契約/けいやく]:
-//: - `head.kind` が `NamedValue` でない場合は `UnsupportedHead` を返します。
-//: - 名前が function binding として見つからない場合、または最新 binding が non-function の場合は空 candidate list を返し、caller が値 argument として扱うか `UnresolvedName` にするかを決めます。
-//: - signature table の不整合や DefId 未割当は fail-closed の typed error として返します。
-pub fn selfhost_callable_candidates_collect_for_head_item %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostExprPrefixItem impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \source\tokens\head\scope\signatures:
-    match head.kind:
-        SelfhostExprPrefixItemKind::NamedValue:
-            selfhost_callable_candidates_collect_named source tokens head scope signatures
-        _:
-            Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::UnsupportedHead head.span
-
-//: selfhost_callable_candidates_collect_for_prefix: prefix 先頭名から callable candidate list を[集/あつ]める
-//:
-//: [目的/もくてき]:
-//: - `SelfhostExprPrefixList` の head token を name resolver scope で解決し、call reduction が受け取る候補列を作ります。
-//: - source text は head identifier の spelling を復元するためだけに使い、call boundary や型を文字列から推測しません。
-//:
-//: [場合分/ばあいわ]け:
-//: - [先頭/せんとう]が[名前/なまえ]以外の場合と、対応する[関数/かんすう]が存在しない場合は、空の[候補/こうほ]一覧を[返/かえ]す。式の[検査/けんさ]時にリテラル、変数、パイプを区別する。
-//: - `Ok(nonempty)`: function binding と signature table が対応し、candidate list を構築できました。
-//: - `Err(PendingBinding)`: scope に DefId 未割当の binding が残っています。
-//: - `Err(MissingSignature)`: binding に対応する callable signature が table にありません。
-pub fn selfhost_callable_candidates_collect_for_prefix %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \source\tokens\prefix\scope\signatures:
+//: 前置式の先頭に続く項から、引数を渡す位置か単独の参照かを判定する。
+//: `x |> f` の `x` は値として扱い、パイプ右辺の `f` は左辺を第 1 引数に取る。
+//: リテラルなど名前以外で始まる式では空の候補列を返す。
+pub fn collect_candidates %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \source\tokens\prefix\scope\signatures:
     let item_count %i32 selfhost_expr_prefix_list_len prefix
     if:
         eq item_count 0
@@ -326,7 +323,15 @@ pub fn selfhost_callable_candidates_collect_for_prefix %impure fn str impure fn 
                 Option::Some head:
                     match head.kind:
                         SelfhostExprPrefixItemKind::NamedValue:
-                            selfhost_callable_candidates_collect_named source tokens head scope signatures
+                            let position match selfhost_expr_prefix_list_get prefix 1:
+                                Option::None: SelfhostCandidatePosition::Operand
+                                Option::Some next:
+                                    match next.kind:
+                                        SelfhostExprPrefixItemKind::PipeOperator: SelfhostCandidatePosition::Operand
+                                        SelfhostExprPrefixItemKind::PathSeparator: SelfhostCandidatePosition::Operand
+                                        SelfhostExprPrefixItemKind::MemberMarker: SelfhostCandidatePosition::Operand
+                                        _: SelfhostCandidatePosition::Application
+                            collect_candidates source tokens head scope signatures position
                         _:
                             Result::Ok v::vec_empty
                 Option::None:

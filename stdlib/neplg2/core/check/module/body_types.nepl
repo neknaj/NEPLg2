@@ -1,0 +1,65 @@
+//: # 関数本体の型パラメータ
+//: 呼び出し側は関数ごとに型引数を推論する。本体では宣言された型パラメータを固定し、外側の関数から受け継ぐ型ラベルと区別する。
+//: 宣言ごとにアリーナを複製するため、局所関数の型パラメータは別の関数の推論に影響しない。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "./parameters" as *
+#import "neplg2/core/resolve/type_resolver/project" as *
+#import "neplg2/core/resolve/type_resolver/resolved" as *
+#import "neplg2/core/resolve/type_resolver/resolved/id" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/call_candidate" as *
+#import "../expr/candidate_collection" as *
+#import "./local_type_label" as *
+#import "./signatures" as *
+
+//: 定義側の型だけに宣言順の型パラメータを反映する。呼び出し位置では元のシグネチャを参照する。
+fn project_body %impure fn SelfhostTypeArena impure fn &Vec SelfhostLocalTypeLabel impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostResolvedTypeTreeRoot Result Option SelfhostTypeArenaAlloc StdErrorKind \arena\labels\source\constructors\root:
+    match resolve_labels source labels none root:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok resolved:
+            match resolved:
+                Option::None:
+                    selfhost_type_arena_free arena
+                    Result::Ok none
+                Option::Some mapping:
+                    let projected project_with_labels arena &source constructors root &mapping
+                    v::free mapping
+                    match projected:
+                        Result::Err e:
+                            match e.kind:
+                                SelfhostTypeProjectErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                                _: Result::Err StdErrorKind::InvalidOperation
+                        Result::Ok value: Result::Ok some value
+
+//: 本体を検査するアリーナに宣言された型パラメータと外側の型ラベルを投影する。
+//: 呼び出し側の型推論を必要とする型ラベルが残る場合は、アリーナを解放して保留を返す。
+pub fn body_signature %impure fn SelfhostTypeArena impure fn &Vec SelfhostLocalTypeLabel impure fn i32 impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange Result Option SelfhostTypeArenaAlloc StdErrorKind \parent\labels\inherited\source\tokens\constructors\annotation:
+    match resolve_signature source tokens constructors annotation:
+        Result::Err e:
+            selfhost_type_arena_free parent
+            Result::Err e
+        Result::Ok resolved:
+            match resolved:
+                Option::None:
+                    selfhost_type_arena_free parent
+                    Result::Ok none
+                Option::Some root:
+                    let count sub (v::len labels) inherited
+                    let result match introduce_parameters parent count true:
+                        Result::Err e: Result::Err e
+                        Result::Ok arena: project_body arena labels source constructors &root
+                    selfhost_resolved_type_tree_root_free root
+                    result

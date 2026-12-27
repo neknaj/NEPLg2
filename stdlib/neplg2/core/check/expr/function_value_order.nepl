@@ -1,0 +1,198 @@
+//: # 関数呼び出しと関数値の候補の優先順位
+//: 同じ呼び出しまたは関数値に適合した候補について、型パラメータの少ないものを優先する。
+//: 同数なら具体化後の引数型、宣言時の引数型の順に比較する。戻り値は期待型との照合に使い、具体度の計算から除く。
+
+#indent 4
+
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/result" as *
+#import "core/option" as *
+#import "core/traits/copy" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "neplg2/core/ty/effect" as *
+#import "./trait_bounds" as *
+
+//: 適合した宣言の型と、照合時に求めた優先順位。first は宣言の先頭の型変数の番号である。
+pub struct FunctionRank:
+    formal %SelfhostTypeId
+    count %i32
+    first %i32
+    matched %i32
+    score %i32
+
+impl Clone for FunctionRank:
+    fn clone %fn &FunctionRank FunctionRank \self:
+        *self
+
+impl Copy for FunctionRank:
+    fn copy_mark %fn FunctionRank FunctionRank \self:
+        self
+
+//: 関数の引数列または型適用の引数列を順に走査し、構成要素の具体度を合計する。
+fn parameter_score %fn &SelfhostTypeArena fn SelfhostTypeId fn i32 fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId i32 \arena\owner\count\argument:
+    let mut score 0
+    let mut index 0
+    while lt index count:
+        do:
+            match argument arena owner index:
+                Option::Some child:
+                    if lt child.index owner.index:
+                        then: set score add score (specificity arena child)
+                        else: unit
+                Option::None: unit
+            set index add index 1
+    score
+
+//: 型変数は 0、基本型と名前付き型は 2 とする。参照、関数、型適用には各構成要素の具体度を加える。
+//: 型の子は親より前に登録される。登録順に反する辺をたどらず、循環を防ぐ。
+fn specificity %fn &SelfhostTypeArena fn SelfhostTypeId i32 \arena\ty:
+    match selfhost_type_arena_get_record arena ty:
+        Option::None: 0
+        Option::Some record:
+            match record:
+                SelfhostTypeRecord::InferenceVariable _: 0
+                SelfhostTypeRecord::Reference ref:
+                    if (lt ref.target.index ty.index) (add 1 (specificity arena ref.target)) 0
+                SelfhostTypeRecord::Function function:
+                    let count selfhost_function_type_arg_range_count function.args
+                    let args parameter_score arena ty count @selfhost_type_arena_function_arg
+                    let output if (lt function.result.index ty.index) (specificity arena function.result) 0
+                    add 1 (add args output)
+                SelfhostTypeRecord::Applied application:
+                    let count selfhost_applied_type_arg_range_count (selfhost_applied_type_record_args application)
+                    add 6 (parameter_score arena ty count @selfhost_type_arena_applied_arg)
+                _: 2
+
+//: 呼び出しが受け付ける引数の型だけを具体度に反映する。
+fn argument_score %fn &SelfhostTypeArena fn SelfhostTypeId i32 \arena\ty:
+    let count unwrap_or (selfhost_type_arena_function_arg_count arena ty) 0
+    parameter_score arena ty count @selfhost_type_arena_function_arg
+
+//: 具体型に一致する署名の型パラメータ数と先頭の番号を求める。
+//: 宣言単位で連続する番号を割り当てるため、名前を変更した型パラメータも宣言順で対応付けられる。
+pub fn rank %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId fn Option &SelfhostInferenceBindingTable FunctionRank \arena\formal\actual\trial:
+    let score argument_score arena formal
+    match trial:
+        Option::None: FunctionRank formal 0 0 score score
+        Option::Some bindings:
+            let count selfhost_inference_binding_table_len bindings
+            let mut first selfhost_type_arena_len arena
+            let mut index 0
+            while lt index count:
+                do:
+                    match selfhost_inference_binding_table_get bindings index:
+                        Option::None: unit
+                        Option::Some item:
+                            if lt item.variable_id.index first:
+                                then: set first item.variable_id.index
+                                else: unit
+                    set index add index 1
+            FunctionRank formal count first (argument_score arena actual) score
+
+//: 複数の候補が呼び出し全体に一致した場合だけ宣言から型パラメータの対応を復元する。
+//: 具体化された型の ID は各候補で独立しているため、比較には宣言時の ID と計算済みの具体度を渡す。
+pub fn call_rank %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn bool Result FunctionRank StdErrorKind \arena\formal\actual\generic:
+    if generic:
+        then:
+            match selfhost_inference_match_expected_result arena formal actual:
+                Result::Err e:
+                    match e:
+                        SelfhostInferenceMatchErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                        _: Result::Err StdErrorKind::InvalidOperation
+                Result::Ok bindings:
+                    let result rank arena formal actual (some &bindings)
+                    selfhost_inference_binding_table_free bindings
+                    Result::Ok result
+        else: Result::Ok rank arena formal actual none
+
+//: 引数の並びで型変数の位置と再出現の仕方を比較する。
+fn same_arguments %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId fn i32 fn i32 fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId bool \arena\left\right\offset\count\argument:
+    let mut index 0
+    let mut same true
+    while and same (lt index count):
+        do:
+            let a argument arena left index
+            let b argument arena right index
+            set same match a:
+                Option::None: false
+                Option::Some x:
+                    match b:
+                        Option::None: false
+                        Option::Some y:
+                            if and (lt x.index left.index) (lt y.index right.index):
+                                then: same_pattern arena x y offset
+                                else: false
+            set index add index 1
+    same
+
+//: 二つの署名で、宣言順を基準として型変数の配置を比較する。
+//: 引数の個数、参照の可変性、effect、型コンストラクタも照合し、型パラメータの綴りだけを無視する。
+fn same_pattern %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId fn i32 bool \arena\left\right\offset:
+    match selfhost_type_arena_get_record arena left:
+        Option::None: false
+        Option::Some a:
+            match a:
+                SelfhostTypeRecord::InferenceVariable value:
+                    match selfhost_type_arena_inference_variable_id arena right:
+                        Option::None: false
+                        Option::Some variable:
+                            let id selfhost_inference_variable_record_id value
+                            eq (sub id.index variable.index) offset
+                SelfhostTypeRecord::Reference x:
+                    match selfhost_type_arena_get_record arena right:
+                        Option::None: false
+                        Option::Some b:
+                            match b:
+                                SelfhostTypeRecord::Reference y:
+                                    if and (eq x.mutable y.mutable) (and (lt x.target.index left.index) (lt y.target.index right.index)):
+                                        then: same_pattern arena x.target y.target offset
+                                        else: false
+                                _: false
+                SelfhostTypeRecord::Function x:
+                    match selfhost_type_arena_get_record arena right:
+                        Option::None: false
+                        Option::Some b:
+                            match b:
+                                SelfhostTypeRecord::Function y:
+                                    let count selfhost_function_type_arg_range_count x.args
+                                    let shape and (eq x.effect y.effect) (eq count (selfhost_function_type_arg_range_count y.args))
+                                    if and shape (and (lt x.result.index left.index) (lt y.result.index right.index)):
+                                        then: and (same_pattern arena x.result y.result offset) (same_arguments arena left right offset count @selfhost_type_arena_function_arg)
+                                        else: false
+                                _: false
+                SelfhostTypeRecord::Applied x:
+                    match selfhost_type_arena_get_record arena right:
+                        Option::None: false
+                        Option::Some b:
+                            match b:
+                                SelfhostTypeRecord::Applied y:
+                                    let count selfhost_applied_type_arg_range_count x.args
+                                    if and (eq x.nominal_id y.nominal_id) (eq count (selfhost_applied_type_arg_range_count y.args)):
+                                        then: same_arguments arena left right offset count @selfhost_type_arena_applied_arg
+                                        else: false
+                                _: false
+                _: selfhost_type_arena_types_equal arena left right
+
+//: 個別の候補を比較した結果。同じ順位でも宣言の型が異なる場合は曖昧さを保持する。
+pub enum Preference:
+    Earlier
+    Later
+    Ambiguous
+
+//: 型パラメータの少ない宣言、引数が具体的な宣言の順に優先する。
+//: 型パラメータ名だけが異なる宣言は一つと数える。trait 制約が異なる宣言は区別する。
+pub fn compare %fn &SelfhostTypeArena fn FunctionRank fn FunctionRank fn str fn &Vec SelfhostToken fn Option TypeBounds fn Option TypeBounds Preference \arena\previous\current\source\tokens\left\right:
+    if ne previous.count current.count:
+        then: if (lt previous.count current.count) Preference::Earlier Preference::Later
+        else:
+            if ne previous.matched current.matched:
+                then: if (gt previous.matched current.matched) Preference::Earlier Preference::Later
+                else:
+                    if ne previous.score current.score:
+                        then: if (gt previous.score current.score) Preference::Earlier Preference::Later
+                        else:
+                            let duplicate and (gt current.count 0) (same_pattern arena previous.formal current.formal (sub previous.first current.first))
+                            if and duplicate (same_bounds source tokens left right) Preference::Earlier Preference::Ambiguous

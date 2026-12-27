@@ -1,0 +1,31 @@
+//: # 式が完結した後に続く値の位置
+//: 名前付きの変数、リテラル、関数呼び出しの後で同じ規則を使用する。位置は UTF-8 バイトで表す。
+
+#indent 4
+
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/token" as *
+
+//: 次の値の先頭を診断範囲にする。単行ブロックは行末まで、負数は符号と数値までを含む。
+pub fn extra_span %fn &Vec SelfhostToken fn &SelfhostExprPrefixList fn i32 fn SelfhostExprPrefixItem SelfhostSourceSpan \tokens\prefix\index\item:
+    let next add index 1
+    let last match item.kind:
+        SelfhostExprPrefixItemKind::BlockMarker: sub (selfhost_expr_prefix_list_len prefix) 1
+        SelfhostExprPrefixItemKind::MinusMarker: next
+        SelfhostExprPrefixItemKind::AtMarker: next
+        _: index
+    match selfhost_expr_prefix_list_get prefix last:
+        Option::None: item.span
+        Option::Some end:
+            match item.kind:
+                SelfhostExprPrefixItemKind::AtMarker: end.span
+                SelfhostExprPrefixItemKind::Group:
+                    match selfhost_expr_group_range tokens item:
+                        SelfhostSyntaxRange::Range inner: inner.span
+                        SelfhostSyntaxRange::Empty: item.span
+                _: source_span_new_unchecked item.span.file_id item.span.start end.span.end

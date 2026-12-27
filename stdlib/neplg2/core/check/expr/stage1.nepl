@@ -650,7 +650,7 @@ fn initial_candidates %impure fn &Vec SelfhostToken impure fn str impure fn Self
                 Result::Ok prefix:
                     let names field::get_ref context "scope"
                     let signatures field::get_ref context "signatures"
-                    let found selfhost_callable_candidates_collect_for_prefix source tokens &prefix names signatures
+                    let found collect_candidates source tokens &prefix names signatures
                     selfhost_expr_prefix_list_free prefix
                     match found:
                         Result::Ok candidates: Result::Ok candidates

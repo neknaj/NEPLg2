@@ -92,6 +92,8 @@ fn delimited_end %fn &Vec SelfhostToken fn i32 fn SelfhostToken fn Delimited Res
     let mut i %i32 first
     let mut empty %bool true
     let mut closed %bool false
+    let mut inline false
+    let mut separated false
     let mut failure %Option SelfhostDiagnostic none
     while and not closed is_none failure:
         do:
@@ -120,11 +122,23 @@ fn delimited_end %fn &Vec SelfhostToken fn i32 fn SelfhostToken fn Delimited Res
                             set failure check_comma token context empty
                             set empty true
                             set i add i 1
+                        TokenKind::Semicolon:
+                            match context:
+                                Delimited::Group: set separated not inline
+                                _: unit
+                            set i add i 1
                         _:
-                            set empty false
-                            match next_inside tokens i token context:
-                                Result::Ok next: set i next
-                                Result::Err diag: set failure some diag
+                            if separated:
+                                then:
+                                    set failure some selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::TokenUnexpected "a parenthesized expression cannot contain another statement" "use `(block ...; ...)` for a sequence of statements"
+                                else:
+                                    match token.kind:
+                                        TokenKind::KwBlock: set inline true
+                                        _: unit
+                                    set empty false
+                                    match next_inside tokens i token context:
+                                        Result::Ok next: set i next
+                                        Result::Err diag: set failure some diag
     match failure:
         Option::Some diag: Result::Err diag
         Option::None: Result::Ok add i 1

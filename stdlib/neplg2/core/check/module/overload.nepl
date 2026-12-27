@@ -15,6 +15,9 @@
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/ty/ty" as *
 #import "../expr/candidate_collection" as *
+#import "../expr/call_candidate" as *
+#import "../expr/trait_bounds" as *
+#import "neplg2/core/syntax/token" as *
 #import "./function_diagnostic" as *
 #import "./signatures" as *
 
@@ -133,17 +136,27 @@ fn check_redefinition %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCalla
         else: check_pair arena previous current
 
 //: 同一ファイルの同名宣言だけを組み合わせる。最初の競合で検査を終了する。
-pub fn check_overload_boundaries %impure fn str impure fn &SelfhostModuleSignatures Option SelfhostDiagnostic \source\module:
-    let entries signature_entries (signature_table module)
+pub fn check_overload_boundaries %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures Option SelfhostDiagnostic \source\tokens\module:
+    check_overload_boundaries source tokens (signature_arena module) (signature_table module) 0
+
+//: 登録済みの候補のうち、今回のスコープで追加したシグネチャだけを先行宣言と比較する。
+//: 同型の宣言を隠す操作は当該スコープの候補表に限り、外側の呼び出しには影響しない。
+pub fn check_overload_boundaries %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeArena impure fn &SelfhostCallableSignatureTable impure fn i32 Option SelfhostDiagnostic \source\tokens\arena\signatures\first:
+    let entries signature_entries signatures
     let count v::len entries
-    let arena signature_arena module
-    let mut index 1
+    let mut index first
     let mut failure %Option SelfhostDiagnostic none
     while and (lt index count) (is_none failure):
         do:
             match v::get entries index:
                 Option::None: set failure some function_check_error StdErrorKind::InvalidOperation (source_span_empty_unchecked 0 0)
                 Option::Some current:
+                    match current.generic_state:
+                        SelfhostGenericInferenceState::Constrained bounds:
+                            match verify_bounds source tokens (trait_facts signatures) arena bounds none:
+                                BoundStatus::Unknown span: set failure some unknown_bound span
+                                _: unit
+                        _: unit
                     let mut previous 0
                     while and (lt previous index) (is_none failure):
                         do:

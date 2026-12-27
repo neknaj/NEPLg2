@@ -30,7 +30,10 @@
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/ty" as *
 #import "./expectation" as *
+#import "./excess" as { extra_span }
 #import "./call_candidate" as *
+#import "./call_choice" as { choose_call }
+#import "./function_value_order" as { Preference }
 #import "./candidate_collection" as *
 #import "./model" as *
 #import "./argument" as *
@@ -67,8 +70,12 @@ fn selfhost_call_reduce_generic_state_error %fn SelfhostCallableCandidate Result
             Result::Ok unit
         SelfhostGenericInferenceState::EvidenceMissing:
             Result::Err selfhost_call_reduce_error_generic SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing candidate.span candidate.generic_state
+        SelfhostGenericInferenceState::Constrained _:
+            Result::Err selfhost_call_reduce_error_generic SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing candidate.span candidate.generic_state
         SelfhostGenericInferenceState::Conflict:
             Result::Err selfhost_call_reduce_error_generic SelfhostCallReduceErrorKind::GenericInferenceConflict candidate.span candidate.generic_state
+        SelfhostGenericInferenceState::UnboundParameter:
+            Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType candidate.span
         SelfhostGenericInferenceState::Unsupported:
             Result::Err selfhost_call_reduce_error_generic SelfhostCallReduceErrorKind::GenericInferenceUnsupported candidate.span candidate.generic_state
 //: `match` の別の分岐から得た[期待型/きたいがた]と[候補/こうほ]の[戻/もど]り[値/ち]の[型/かた]を、一時的な推論変数の束縛表で[照合/しょうごう]する。
@@ -187,6 +194,10 @@ fn selfhost_call_reduce_error_from_argument_match %fn SelfhostExprArgumentMatchE
             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueHeadTokenOutOfBounds error.span
         SelfhostExprArgumentMatchErrorKind::FunctionValueOutOfMemory:
             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueOutOfMemory error.span
+        SelfhostExprArgumentMatchErrorKind::TraitBoundUnsatisfied:
+            Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::TraitBoundUnsatisfied error.span
+        SelfhostExprArgumentMatchErrorKind::FunctionValueTypeArgsMissing:
+            Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType error.span
         SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported:
             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported error.span
         SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch:
@@ -1253,7 +1264,7 @@ fn selfhost_call_reduce_nested_named_candidates_with_source %impure fn &Vec Self
 //: [外側/そとがわ]の[仮引数/かりひきすう]から[期待/きたい]される[型/かた]を[渡/わた]し、[全/すべ]ての[要素/ようそ]を[消費/しょうひ]する[候補/こうほ]を[選/えら]ぶ。
 //: [検査/けんさ][済/ず]みの[値/あたい]と[型/かた]を[保/たも]ち、[外側/そとがわ]の[引数/ひきすう][位置/いち]を[一/ひと]つ[進/すす]める。
 fn check_grouped_argument %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem Result SelfhostCallReduceArgumentMatchState SelfhostCallReduceError \tokens\source\arena\checked_tree\scope\value_types\signatures\candidate\param_count\param_idx\index\expected\item:
-    let range selfhost_expr_group_range tokens item
+    let range expression_body tokens (selfhost_expr_group_range tokens item)
     match selfhost_expr_prefix_list_from_syntax_range tokens range:
         Result::Err error:
             selfhost_type_arena_free arena
@@ -1307,7 +1318,7 @@ fn selfhost_call_reduce_argument_match_at_with_source_or_nested %impure fn &Vec 
                 SelfhostExprPrefixItemKind::Group:
                     check_grouped_argument tokens source arena checked_tree scope value_types signatures outer_candidate outer_param_count outer_param_idx item_index expected_type item
                 SelfhostExprPrefixItemKind::NamedValue:
-                    match selfhost_callable_candidates_collect_for_head_item source tokens item scope signatures:
+                    match collect_candidates source tokens item scope signatures SelfhostCandidatePosition::Operand:
                         Result::Ok nested_candidates:
                             selfhost_call_reduce_nested_named_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures nested_candidates boundary outer_candidate outer_param_count outer_param_idx item_index item_count expected_type item
                         Result::Err collect_error:
@@ -1457,7 +1468,7 @@ fn selfhost_call_reduce_trailing_block_segment_result %impure fn &Vec SelfhostTo
         SelfhostBodySegmentKind::BlockIntro:
             match selfhost_expr_prefix_list_from_syntax_range tokens segment.head:
                 Result::Ok prefix:
-                    match selfhost_callable_candidates_collect_for_prefix source tokens &prefix scope signatures:
+                    match collect_candidates source tokens &prefix scope signatures:
                         Result::Ok candidates:
                             let block_span %SelfhostSourceSpan selfhost_call_reduce_syntax_range_span segment.body
                             let trailing %SelfhostTrailingBlockArgument selfhost_trailing_block_argument_new segment.body block_span
@@ -1669,7 +1680,16 @@ fn selfhost_call_reduce_argument_type_check_loop_with_source %impure fn &Vec Sel
                         Option::None:
                             Result::Ok selfhost_call_reduce_argument_check_state_new arena checked_arguments checked_tree
                 else:
-                    selfhost_call_reduce_free_argument_state_error arena checked_arguments checked_tree selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadNoCandidate head.span
+                    let failure selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadNoCandidate head.span
+                    let error match selfhost_expr_prefix_list_get prefix item_index:
+                        Option::None: failure
+                        Option::Some item:
+                            match item.kind:
+                                SelfhostExprPrefixItemKind::PipeOperator: failure
+                                SelfhostExprPrefixItemKind::MemberMarker: failure
+                                SelfhostExprPrefixItemKind::PathSeparator: failure
+                                _: selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ExtraValue (extra_span tokens prefix item_index item)
+                    selfhost_call_reduce_free_argument_state_error arena checked_arguments checked_tree error
         else:
             if:
                 ge item_index item_count
@@ -1776,8 +1796,8 @@ fn selfhost_call_reduce_single_named_candidate %fn &SelfhostTypeArena fn &Selfho
 //: - parameter 数を p とすると、実引数消費は O(p) 回の検査です。各 argument の検査コストは ascription/nested call/source token lookup に依存します。
 //: `candidate_index` は元の[候補/こうほ]一覧における添字である。[検査/けんさ]後も式木と同じ[定義/ていぎ]を[参照/さんしょう]できるように、[結果/けっか]へそのまま[記録/きろく]する。
 fn selfhost_call_reduce_single_named_candidate_with_source %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn i32 impure fn SelfhostExprPrefixItem impure fn i32 impure fn SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn i32 Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\item_count\head\candidate_index\candidate\expected\trailing_block\argument_start:
-    match candidate.generic_state:
-        SelfhostGenericInferenceState::EvidenceMissing:
+    if needs_inference candidate.generic_state:
+        then:
             match infer_callable tokens source arena prefix scope value_types signatures candidate expected none argument_start item_count head.span:
                 Result::Err e:
                     selfhost_checked_expr_tree_free checked_tree
@@ -1786,47 +1806,51 @@ fn selfhost_call_reduce_single_named_candidate_with_source %impure fn &Vec Selfh
                     let concrete instantiated candidate (selfhost_type_arena_alloc_type_id &allocated)
                     let resolved selfhost_type_arena_alloc_into_arena allocated
                     selfhost_call_reduce_single_named_candidate_with_source tokens source resolved checked_tree prefix scope value_types signatures item_count head candidate_index concrete expected trailing_block argument_start
-        _:
-            match selfhost_call_reduce_generic_state_error candidate:
-                Result::Ok _:
-                    match selfhost_type_arena_function_arg_count &arena candidate.callable_type:
-                        Option::Some param_count:
-                            let checked_arguments_result %Result Vec SelfhostCheckedArgument StdErrorKind v::new
-                            match checked_arguments_result:
-                                Result::Ok checked_arguments:
-                                    match selfhost_call_reduce_argument_type_check_loop_with_source tokens source arena checked_arguments checked_tree prefix scope value_types signatures candidate param_count 0 argument_start item_count trailing_block head:
-                                        Result::Ok state:
-                                            let checked_arena %SelfhostTypeArena field::get state "arena"
-                                            let checked_arguments_result %Vec SelfhostCheckedArgument field::get state "checked_arguments"
-                                            let checked_tree_result %SelfhostCheckedExprTree field::get state "checked_tree"
-                                            match selfhost_call_reduce_expected_result_with_match_inference &checked_arena candidate expected:
-                                                Result::Ok result_type:
-                                                    match selfhost_checked_expr_tree_add_direct_call checked_tree_result candidate result_type head.span head.span &checked_arguments_result:
-                                                        Result::Ok root_alloc:
-                                                            let root_expr %SelfhostCheckedExprId root_alloc.expr_id
-                                                            let root_tree %SelfhostCheckedExprTree into_tree root_alloc
-                                                            let result %SelfhostCallReduceResult SelfhostCallReduceResult::DirectCall selfhost_reduced_call_new candidate_index param_count result_type head.span
-                                                            Result::Ok selfhost_call_reduce_owned_result_new checked_arena result checked_arguments_result root_tree root_expr
-                                                        Result::Err tree_error:
+        else:
+            match candidate.generic_state:
+                SelfhostGenericInferenceState::UnboundParameter:
+                    reject_candidate arena checked_tree SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType head.span
+                _:
+                    match selfhost_call_reduce_generic_state_error candidate:
+                        Result::Ok _:
+                            match selfhost_type_arena_function_arg_count &arena candidate.callable_type:
+                                Option::Some param_count:
+                                    let checked_arguments_result %Result Vec SelfhostCheckedArgument StdErrorKind v::new
+                                    match checked_arguments_result:
+                                        Result::Ok checked_arguments:
+                                            match selfhost_call_reduce_argument_type_check_loop_with_source tokens source arena checked_arguments checked_tree prefix scope value_types signatures candidate param_count 0 argument_start item_count trailing_block head:
+                                                Result::Ok state:
+                                                    let checked_arena %SelfhostTypeArena field::get state "arena"
+                                                    let checked_arguments_result %Vec SelfhostCheckedArgument field::get state "checked_arguments"
+                                                    let checked_tree_result %SelfhostCheckedExprTree field::get state "checked_tree"
+                                                    match selfhost_call_reduce_expected_result_with_match_inference &checked_arena candidate expected:
+                                                        Result::Ok result_type:
+                                                            match selfhost_checked_expr_tree_add_direct_call checked_tree_result candidate result_type head.span head.span &checked_arguments_result:
+                                                                Result::Ok root_alloc:
+                                                                    let root_expr %SelfhostCheckedExprId root_alloc.expr_id
+                                                                    let root_tree %SelfhostCheckedExprTree into_tree root_alloc
+                                                                    let result %SelfhostCallReduceResult SelfhostCallReduceResult::DirectCall selfhost_reduced_call_new candidate_index param_count result_type head.span
+                                                                    Result::Ok selfhost_call_reduce_owned_result_new checked_arena result checked_arguments_result root_tree root_expr
+                                                                Result::Err tree_error:
+                                                                    selfhost_type_arena_free checked_arena
+                                                                    v::free checked_arguments_result
+                                                                    Result::Err selfhost_call_reduce_error_from_checked_tree_std_error tree_error head.span
+                                                        Result::Err e:
                                                             selfhost_type_arena_free checked_arena
                                                             v::free checked_arguments_result
-                                                            Result::Err selfhost_call_reduce_error_from_checked_tree_std_error tree_error head.span
+                                                            selfhost_checked_expr_tree_free checked_tree_result
+                                                            Result::Err e
                                                 Result::Err e:
-                                                    selfhost_type_arena_free checked_arena
-                                                    v::free checked_arguments_result
-                                                    selfhost_checked_expr_tree_free checked_tree_result
                                                     Result::Err e
-                                        Result::Err e:
-                                            Result::Err e
-                                Result::Err _alloc_error:
+                                        Result::Err _alloc_error:
+                                            selfhost_checked_expr_tree_free checked_tree
+                                            selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::OutOfMemory head.span
+                                Option::None:
                                     selfhost_checked_expr_tree_free checked_tree
-                                    selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::OutOfMemory head.span
-                        Option::None:
+                                    selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::NotCallable candidate.span
+                        Result::Err e:
                             selfhost_checked_expr_tree_free checked_tree
-                            selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::NotCallable candidate.span
-                Result::Err e:
-                    selfhost_checked_expr_tree_free checked_tree
-                    selfhost_call_reduce_free_existing_error arena e
+                            selfhost_call_reduce_free_existing_error arena e
 
 //: 採用しなかった[候補/こうほ]の[検査/けんさ][結果/けっか]を消費する。[引数/ひきすう]列と式木を[解放/かいほう]した後、残る[型/かた]の[記録/きろく]領域を[解放/かいほう]する。
 fn selfhost_call_reduce_owned_result_free %impure fn SelfhostCallReduceOwnedResult unit \owned:
@@ -1843,7 +1867,10 @@ fn selfhost_call_reduce_candidate_error_is_retryable %fn SelfhostCallReduceError
                 SelfhostCallReduceErrorKind::NotCallable: true
                 SelfhostCallReduceErrorKind::GenericInferenceConflict: true
                 SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict: true
+                SelfhostCallReduceErrorKind::ExtraValue: true
                 SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType: true
+                SelfhostCallReduceErrorKind::TraitBoundUnsatisfied: true
+                SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType: true
                 SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported: true
                 SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch: true
                 SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch: true
@@ -1890,9 +1917,17 @@ fn rejected_at %fn Option SelfhostCallReduceError fn SelfhostCallReduceError Sel
         Option::None: current
         Option::Some prior:
             match prior.kind:
-                SelfhostCallReduceErrorKind::ExpectedTypeMismatch: prior
+                SelfhostCallReduceErrorKind::ExtraValue: prior
+                SelfhostCallReduceErrorKind::TraitBoundUnsatisfied: prior
+                SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
+                    match current.kind:
+                        SelfhostCallReduceErrorKind::ExtraValue: current
+                        SelfhostCallReduceErrorKind::TraitBoundUnsatisfied: current
+                        _: prior
                 _:
                     match current.kind:
+                        SelfhostCallReduceErrorKind::ExtraValue: current
+                        SelfhostCallReduceErrorKind::TraitBoundUnsatisfied: current
                         SelfhostCallReduceErrorKind::ExpectedTypeMismatch: current
                         _:
                             if (gt current.span.start prior.span.start) current prior
@@ -1920,28 +1955,40 @@ fn report_single %fn Continuation fn i32 bool \continuation\count:
 //: [期待型/きたいがた]が未[指定/してい]の場合も、[引数/ひきすう]を過不足なく消費する[候補/こうほ]に限定する。[確保/かくほ]に[失敗/しっぱい]した場合は[検査/けんさ]を中止する。
 //: 左辺の候補ごとに、入れ子の呼び出しや後続のパイプを末尾まで検査する。末尾の期待型と後続の引数で左辺の型を決定できる。
 //: `pipe` を[指定/してい]した場合は、右辺の各[候補/こうほ]が要求する第 1 [引数/ひきすう]の[型/かた]で左辺を[検査/けんさ]する。
-//: 適合する[候補/こうほ]が二つあれば両方の試行[結果/けっか]を[解放/かいほう]し、[呼/よ]び[出/だ]し形式に対応する曖昧性の[診断/しんだん]を[返/かえ]す。
-fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn Option LeadingArgument impure fn i32 impure fn Continuation impure fn i32 impure fn i32 impure fn Option SelfhostCallReduceError impure fn Option SelfhostCallReduceOwnedResult Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expected\trailing_block\head\pipe\item_count\continuation\idx\candidate_count\rejection\selected:
+//: 成功した候補のうち最も優先する試行だけを保持する。同順位の候補がある場合も後続に優先度の高い候補が残るため、曖昧性の診断は列挙の終了まで保留する。
+fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn Option LeadingArgument impure fn i32 impure fn Continuation impure fn i32 impure fn i32 impure fn Option SelfhostCallReduceError impure fn i32 impure fn Option SelfhostSourceSpan impure fn Option SelfhostCallReduceOwnedResult Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expected\trailing_block\head\pipe\item_count\continuation\idx\candidate_count\rejection\prior\ambiguity\selected:
     if:
         ge idx candidate_count
         then:
             match selected:
-                Option::Some chosen: Result::Ok some chosen
+                Option::Some chosen:
+                    match ambiguity:
+                        Option::None: Result::Ok some chosen
+                        Option::Some span:
+                            selfhost_call_reduce_owned_result_free chosen
+                            let kind if is_none pipe SelfhostCallReduceErrorKind::OverloadAmbiguous SelfhostCallReduceErrorKind::PipeTargetAmbiguous
+                            Result::Err selfhost_call_reduce_error_new kind span
                 Option::None:
                     match rejection:
                         Option::None: Result::Ok none
                         Option::Some failure:
-                            match pipe:
-                                Option::Some _: Result::Ok none
-                                Option::None:
-                                    if report_single continuation candidate_count:
-                                        then: Result::Err failure
-                                        else:
-                                            let span match failure.kind:
-                                                SelfhostCallReduceErrorKind::ArgumentTypeMismatch: failure.span
-                                                SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch: failure.span
-                                                _: head.span
-                                            Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadNoCandidate span
+                            match failure.kind:
+                                SelfhostCallReduceErrorKind::ExtraValue: Result::Err failure
+                                SelfhostCallReduceErrorKind::TraitBoundUnsatisfied: Result::Err failure
+                                _:
+                                    match pipe:
+                                        Option::Some _: Result::Ok none
+                                        Option::None:
+                                            if report_single continuation candidate_count:
+                                                then: Result::Err failure
+                                                else:
+                                                    let span match failure.kind:
+                                                        SelfhostCallReduceErrorKind::ArgumentTypeMismatch: failure.span
+                                                        SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch: failure.span
+                                                        SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType: failure.span
+                                                        SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch: failure.span
+                                                        _: head.span
+                                                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadNoCandidate span
         else:
             match v::get candidates idx:
                 Option::None:
@@ -1986,17 +2033,34 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
                                         Result::Ok owned:
                                             match selected:
                                                 Option::Some previous:
-                                                    let span if (is_none pipe) head.span (ambiguous_pipe_span &previous &owned head.span)
-                                                    selfhost_call_reduce_owned_result_free previous
-                                                    selfhost_call_reduce_owned_result_free owned
-                                                    let kind if is_none pipe SelfhostCallReduceErrorKind::OverloadAmbiguous SelfhostCallReduceErrorKind::PipeTargetAmbiguous
-                                                    Result::Err selfhost_call_reduce_error_new kind span
+                                                    match choose_call arena checked_tree source tokens head.span candidates prior &previous candidate &owned:
+                                                        Result::Err error:
+                                                            selfhost_call_reduce_owned_result_free owned
+                                                            selfhost_call_reduce_owned_result_free previous
+                                                            let kind match error:
+                                                                StdErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                                                                _: SelfhostCallReduceErrorKind::InternalInvariant
+                                                            Result::Err selfhost_call_reduce_error_new kind head.span
+                                                        Result::Ok choice:
+                                                            match choice:
+                                                                Preference::Later:
+                                                                    selfhost_call_reduce_owned_result_free previous
+                                                                    selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count rejection idx none (some owned)
+                                                                Preference::Earlier:
+                                                                    selfhost_call_reduce_owned_result_free owned
+                                                                    selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count rejection prior ambiguity (some previous)
+                                                                Preference::Ambiguous:
+                                                                    let span match ambiguity:
+                                                                        Option::Some marked: marked
+                                                                        Option::None: if (is_none pipe) head.span (ambiguous_pipe_span &previous &owned head.span)
+                                                                    selfhost_call_reduce_owned_result_free owned
+                                                                    selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count rejection prior (some span) (some previous)
                                                 Option::None:
-                                                    selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count rejection some owned
+                                                    selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count rejection idx none (some owned)
                                         Result::Err e:
                                             if:
                                                 selfhost_call_reduce_candidate_error_is_retryable e
-                                                then: selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count (some rejected_at rejection e) selected
+                                                then: selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count (some rejected_at rejection e) prior ambiguity selected
                                                 else:
                                                     match selected:
                                                         Option::Some owned: selfhost_call_reduce_owned_result_free owned
@@ -2008,7 +2072,7 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
 //: 成否にかかわらず、元の[記録/きろく]領域と式木は[解放/かいほう]する。[候補/こうほ]の一覧は[呼/よ]び[出/だ]し元が保持する。
 fn selfhost_call_reduce_expected_candidates_with_source %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn Option LeadingArgument impure fn i32 impure fn Continuation Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expected\trailing_block\head\pipe\item_count\continuation:
     let candidate_count %i32 v::len candidates
-    let selected %Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError selfhost_call_reduce_expected_candidate_transaction_loop tokens source &arena &checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation 0 candidate_count none none
+    let selected %Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError selfhost_call_reduce_expected_candidate_transaction_loop tokens source &arena &checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation 0 candidate_count none 0 none none
     selfhost_type_arena_free arena
     selfhost_checked_expr_tree_free checked_tree
     match selected:
@@ -2356,8 +2420,8 @@ fn finish_with_first_argument %impure fn &Vec SelfhostToken impure fn str impure
 //: 検査済みの式では式 ID と結果型を再利用する。未検査の左辺はパイプ演算子の直前までを消費する必要がある。
 //: 試行時に使用する[型/かた]の表と式木はこの[候補/こうほ]専用であり、ほかの[候補/こうほ]の[検査/けんさ]に影響しない。
 fn check_with_first_argument %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn i32 impure fn SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn i32 impure fn LeadingArgument Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidate_index\candidate\expected\trailing_block\rhs_head\item_count\input:
-    match candidate.generic_state:
-        SelfhostGenericInferenceState::EvidenceMissing:
+    if needs_inference candidate.generic_state:
+        then:
             match infer_callable tokens source arena prefix scope value_types signatures candidate expected (some input) input.suffix_index item_count rhs_head.span:
                 Result::Err e:
                     selfhost_checked_expr_tree_free checked_tree
@@ -2366,42 +2430,46 @@ fn check_with_first_argument %impure fn &Vec SelfhostToken impure fn str impure 
                     let concrete instantiated candidate (selfhost_type_arena_alloc_type_id &allocated)
                     let resolved selfhost_type_arena_alloc_into_arena allocated
                     check_with_first_argument tokens source resolved checked_tree prefix scope value_types signatures candidate_index concrete expected trailing_block rhs_head item_count input
-        _:
-            match selfhost_call_reduce_generic_state_error candidate:
-                Result::Err error: reject_candidate arena checked_tree error
-                Result::Ok _:
-                    match selfhost_type_arena_function_arg_count &arena candidate.callable_type:
-                        Option::None:
-                            reject_candidate arena checked_tree SelfhostCallReduceErrorKind::NotCallable candidate.span
-                        Option::Some param_count:
-                            if eq param_count 0:
-                                then:
-                                    reject_candidate arena checked_tree SelfhostCallReduceErrorKind::PipeTargetRequiresInput rhs_head.span
-                                else:
-                                    match selfhost_type_arena_function_arg &arena candidate.callable_type 0:
-                                        Option::None:
-                                            reject_candidate arena checked_tree SelfhostCallReduceErrorKind::InternalInvariant rhs_head.span
-                                        Option::Some first_arg_type:
-                                            match input.left_argument:
-                                                Option::Some left:
-                                                    if selfhost_type_arena_types_equal &arena left.value_type first_arg_type:
-                                                        then:
-                                                            finish_with_first_argument tokens source arena checked_tree prefix scope value_types signatures candidate_index candidate expected trailing_block rhs_head item_count input.suffix_index param_count left
-                                                        else:
-                                                            reject_candidate arena checked_tree SelfhostCallReduceErrorKind::ArgumentTypeMismatch left.span
+        else:
+            match candidate.generic_state:
+                SelfhostGenericInferenceState::UnboundParameter:
+                    reject_candidate arena checked_tree SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType rhs_head.span
+                _:
+                    match selfhost_call_reduce_generic_state_error candidate:
+                        Result::Err error: reject_candidate arena checked_tree error
+                        Result::Ok _:
+                            match selfhost_type_arena_function_arg_count &arena candidate.callable_type:
+                                Option::None:
+                                    reject_candidate arena checked_tree SelfhostCallReduceErrorKind::NotCallable candidate.span
+                                Option::Some param_count:
+                                    if eq param_count 0:
+                                        then:
+                                            reject_candidate arena checked_tree SelfhostCallReduceErrorKind::PipeTargetRequiresInput rhs_head.span
+                                        else:
+                                            match selfhost_type_arena_function_arg &arena candidate.callable_type 0:
                                                 Option::None:
-                                                    match selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree prefix scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange candidate param_count 0 0 input.pipe_index first_arg_type rhs_head:
-                                                        Result::Err error: Result::Err error
-                                                        Result::Ok state:
-                                                            let left state.checked_argument
-                                                            let matched state.match_value
-                                                            let next_arena state.arena
-                                                            let next_tree state.checked_tree
-                                                            if eq matched.next_index input.pipe_index:
+                                                    reject_candidate arena checked_tree SelfhostCallReduceErrorKind::InternalInvariant rhs_head.span
+                                                Option::Some first_arg_type:
+                                                    match input.left_argument:
+                                                        Option::Some left:
+                                                            if selfhost_type_arena_types_equal &arena left.value_type first_arg_type:
                                                                 then:
-                                                                    finish_with_first_argument tokens source next_arena next_tree prefix scope value_types signatures candidate_index candidate expected trailing_block rhs_head item_count input.suffix_index param_count left
+                                                                    finish_with_first_argument tokens source arena checked_tree prefix scope value_types signatures candidate_index candidate expected trailing_block rhs_head item_count input.suffix_index param_count left
                                                                 else:
-                                                                    reject_candidate next_arena next_tree SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue rhs_head.span
+                                                                    reject_candidate arena checked_tree SelfhostCallReduceErrorKind::ArgumentTypeMismatch left.span
+                                                        Option::None:
+                                                            match selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree prefix scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange candidate param_count 0 0 input.pipe_index first_arg_type rhs_head:
+                                                                Result::Err error: Result::Err error
+                                                                Result::Ok state:
+                                                                    let left state.checked_argument
+                                                                    let matched state.match_value
+                                                                    let next_arena state.arena
+                                                                    let next_tree state.checked_tree
+                                                                    if eq matched.next_index input.pipe_index:
+                                                                        then:
+                                                                            finish_with_first_argument tokens source next_arena next_tree prefix scope value_types signatures candidate_index candidate expected trailing_block rhs_head item_count input.suffix_index param_count left
+                                                                        else:
+                                                                            reject_candidate next_arena next_tree SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue rhs_head.span
 
 //: パイプ右辺と単項の前置式に共通する呼び出し候補の検査を行う。注釈があれば[関数/かんすう][型/かた]を[照合/しょうごう]してから[引数/ひきすう]を[検査/けんさ]する。
 //: 注釈がなく複数の[候補/こうほ]がある場合は、通常の[呼/よ]び[出/だ]しと同様に[候補/こうほ]ごとに独立した[型/かた]情報と式木を用いる。
@@ -2462,7 +2530,7 @@ fn selfhost_call_reduce_pipe_ascribed_target_with_source %impure fn &Vec Selfhos
                                 Option::Some target_item:
                                     match target_item.kind:
                                         SelfhostExprPrefixItemKind::NamedValue:
-                                            match selfhost_callable_candidates_collect_for_head_item source tokens target_item scope signatures:
+                                            match collect_candidates source tokens target_item scope signatures SelfhostCandidatePosition::Application:
                                                 Result::Ok pipe_candidates:
                                                     select_with_first_argument tokens source projected_arena checked_tree prefix scope value_types signatures pipe_candidates expected some target_expectation trailing_block left_argument target_item item_count pipe_index add target_index 1
                                                 Result::Err collect_error:
@@ -2523,7 +2591,7 @@ fn selfhost_call_reduce_pipe_prefix_with_source %impure fn &Vec SelfhostToken im
                         Option::Some rhs_head:
                             match rhs_head.kind:
                                 SelfhostExprPrefixItemKind::NamedValue:
-                                    match selfhost_callable_candidates_collect_for_head_item source tokens rhs_head scope signatures:
+                                    match collect_candidates source tokens rhs_head scope signatures SelfhostCandidatePosition::Application:
                                         Result::Ok pipe_candidates:
                                             select_with_first_argument tokens source arena checked_tree prefix scope value_types signatures pipe_candidates expected none trailing_block none rhs_head item_count pipe_index add rhs_index 1
                                         Result::Err collect_error:
@@ -2631,7 +2699,7 @@ fn selfhost_call_reduce_pipe_chain_continue_with_left %impure fn &Vec SelfhostTo
                         Option::Some rhs_head:
                             match rhs_head.kind:
                                 SelfhostExprPrefixItemKind::NamedValue:
-                                    match selfhost_callable_candidates_collect_for_head_item source tokens rhs_head scope signatures:
+                                    match collect_candidates source tokens rhs_head scope signatures SelfhostCandidatePosition::Application:
                                         Result::Ok pipe_candidates:
                                             match select_with_first_argument tokens source arena checked_tree prefix scope value_types signatures pipe_candidates segment_expected none segment_trailing some left_argument rhs_head segment_end pipe_index add rhs_index 1:
                                                 Result::Ok owned:
@@ -2716,7 +2784,7 @@ fn apply_unary_calls %impure fn &Vec SelfhostToken impure fn str impure fn Selfh
                             selfhost_call_reduce_owned_result_free owned
                             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant source_span_empty_unchecked 0 0
                         Option::Some head:
-                            match selfhost_callable_candidates_collect_for_head_item source tokens head scope signatures:
+                            match collect_candidates source tokens head scope signatures SelfhostCandidatePosition::Application:
                                 Result::Err e:
                                     selfhost_call_reduce_owned_result_free owned
                                     Result::Err selfhost_call_reduce_error_from_candidate_collect e
@@ -2749,7 +2817,7 @@ fn check_named_expression %impure fn &Vec SelfhostToken impure fn str impure fn 
                     match selfhost_expr_prefix_list_get prefix index:
                         Option::None: reject_candidate arena tree SelfhostCallReduceErrorKind::InternalInvariant head.span
                         Option::Some start:
-                            match selfhost_callable_candidates_collect_for_head_item source tokens start scope signatures:
+                            match collect_candidates source tokens start scope signatures SelfhostCandidatePosition::Application:
                                 Result::Err e: reject_candidate arena tree (selfhost_call_reduce_error_from_candidate_collect e)
                                 Result::Ok nested:
                                     let checked selfhost_call_reduce_expected_candidates_with_source tokens source arena tree prefix scope values signatures &nested expected none start none count (Continuation::Unary index)

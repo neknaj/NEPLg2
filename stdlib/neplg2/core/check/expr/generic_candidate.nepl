@@ -20,6 +20,7 @@
 #import "./generic_result" as *
 #import "./argument_payload" as *
 #import "./call_candidate" as *
+#import "./trait_bounds" as *
 #import "./candidate_collection" as *
 #import "./expectation" as *
 #import "./model" as *
@@ -181,18 +182,19 @@ fn collect_arguments %impure fn &SelfhostTypeArena impure fn &SelfhostExprPrefix
 
 //: 既知の型変数の束縛を満たす単相関数を一つ選ぶ。複数の候補があれば次の反復まで選択を保留する。
 fn choose_reference %impure fn &SelfhostTypeArena impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem impure fn SelfhostCallableCandidate Result Option SelfhostTypeId SelfhostCallReduceError \arena\tokens\source\scope\signatures\bindings\parameter\name\candidate:
-    match selfhost_callable_candidates_collect_for_head_item source tokens name scope signatures:
+    match collect_candidates source tokens name scope signatures SelfhostCandidatePosition::Operand:
         Result::Err e:
             match e.kind:
                 SelfhostCallableCandidateCollectErrorKind::OutOfMemory: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory e.span
                 _: Result::Err pending candidate
         Result::Ok overloads:
-            let choice select_function_value arena &overloads (some parameter) (some bindings) name.span
+            let choice select_function_value arena &overloads (some parameter) (some bindings) name.span source tokens (trait_facts signatures)
             v::free overloads
             match choice:
                 Result::Ok callee: Result::Ok some callee.callable_type
                 Result::Err e:
                     match e.kind:
+                        SelfhostExprArgumentMatchErrorKind::TraitBoundUnsatisfied: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::TraitBoundUnsatisfied name.span
                         SelfhostExprArgumentMatchErrorKind::FunctionValueAmbiguous: Result::Ok none
                         SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch name.span
                         SelfhostExprArgumentMatchErrorKind::FunctionValueOutOfMemory: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory name.span
@@ -290,14 +292,22 @@ fn parameter_types %impure fn &Vec Operand Result Vec SelfhostTypeId StdErrorKin
             set index add index 1
     state
 
-//: 戻り値に対する期待型と実引数の制約を同じ表に登録する。期待型が未確定の場合は候補の選択を保留する。
+//: 引数を調べる前に期待型と戻り値を照合する。ここで生じた衝突は結果の型の相違である。
+//: 後続の実引数と既に決まった型引数の衝突は、型パラメータの制約違反として別に報告する。
 fn initial_bindings %impure fn &SelfhostTypeArena impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn Option SelfhostTypeExpectation Result SelfhostInferenceBindingTable SelfhostCallReduceError \arena\candidate\result\expected:
     match selfhost_inference_binding_table_new:
         Result::Err _: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory candidate.span
         Result::Ok table:
             match expected:
                 Option::None: Result::Ok table
-                Option::Some context: constrain arena table result context.expected_type candidate
+                Option::Some context:
+                    match constrain arena table result context.expected_type candidate:
+                        Result::Ok initial: Result::Ok initial
+                        Result::Err e:
+                            match e.kind:
+                                SelfhostCallReduceErrorKind::GenericInferenceConflict:
+                                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ExpectedTypeMismatch context.span
+                                _: Result::Err e
 
 //: 戻り値の期待型は実引数の照合前に制約へ反映済みである。期待型がない場合は各要素を具体化する。
 fn result_type %impure fn SelfhostTypeArena impure fn SelfhostTypeId impure fn &SelfhostInferenceBindingTable impure fn Option SelfhostTypeExpectation Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\result\bindings\expected:
@@ -377,7 +387,21 @@ pub fn infer_callable %impure fn &Vec SelfhostToken impure fn str impure fn Self
                                 Result::Ok args:
                                     let operands args.operands
                                     let bindings args.bindings
-                                    let resolved resolve_references &arena tokens source scope signatures &operands bindings candidate
+                                    let resolved match resolve_references &arena tokens source scope signatures &operands bindings candidate:
+                                        Result::Err e: Result::Err e
+                                        Result::Ok inferred:
+                                            let proof match candidate.generic_state:
+                                                SelfhostGenericInferenceState::Constrained bounds:
+                                                    verify_bounds source tokens (trait_facts signatures) &arena bounds (some &inferred)
+                                                _: BoundStatus::Satisfied
+                                            match proof:
+                                                BoundStatus::Satisfied: Result::Ok inferred
+                                                BoundStatus::Unsatisfied:
+                                                    selfhost_inference_binding_table_free inferred
+                                                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::TraitBoundUnsatisfied candidate.span
+                                                _:
+                                                    selfhost_inference_binding_table_free inferred
+                                                    Result::Err pending candidate
                                     let checked match resolved:
                                         Result::Err e:
                                             selfhost_type_arena_free arena
@@ -396,7 +420,3 @@ pub fn infer_callable %impure fn &Vec SelfhostToken impure fn str impure fn Self
                                                     make_callable (selfhost_type_arena_alloc_into_arena allocated) &operands ty candidate
                                     v::free operands
                                     checked
-
-//: 型を一意に推論できた候補に、宣言の識別子と effect を引き継ぐ。
-pub fn instantiated %fn SelfhostCallableCandidate fn SelfhostTypeId SelfhostCallableCandidate \candidate\ty:
-    SelfhostCallableCandidate candidate.name candidate.def_id ty candidate.effect SelfhostGenericInferenceState::Unique candidate.span

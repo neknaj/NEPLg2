@@ -9,21 +9,26 @@
 //: - [関数/かんすう][値/あたい]の HIR への[変換/へんかん]や `memo_call` の[検査/けんさ]には、[名前/なまえ][解決/かいけつ]で得た `SelfhostDefId` を使用する。
 
 #import "core/traits/copy" as *
+#import "core/option" as *
+#import "core/math" as { and }
 #import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/ty/effect" as *
 #import "neplg2/core/ty/ty" as *
+#import "./trait_bounds" as *
 
 //: SelfhostGenericInferenceState: callable candidate の generic 解決状態
 //:
 //: [目的/もくてき]:
-//: - generic が不要な候補、証拠が一意に揃った候補、証拠不足、制約衝突、未対応の generic solver 境界を enum で分けます。
+//: - generic が不要な候補、証拠が一意に揃った候補、証拠不足、署名に現れない型パラメータ、制約の衝突、未対応の推論を区別する。
 //: - `Option TypeId` では「証拠がない」のか「未対応なので解けない」のかを区別できないため、この分類を reduction input に含めます。
 pub enum SelfhostGenericInferenceState:
     NoneRequired
     Unique
     EvidenceMissing
+    Constrained %TypeBounds
+    UnboundParameter
     Conflict
     Unsupported
 
@@ -118,6 +123,15 @@ impl Eq for SelfhostGenericInferenceState:
                 match b:
                     SelfhostGenericInferenceState::EvidenceMissing: true
                     _: false
+            SelfhostGenericInferenceState::Constrained left:
+                match b:
+                    SelfhostGenericInferenceState::Constrained right:
+                        and (eq left.first right.first) (and (eq left.end right.end) (eq left.variables right.variables))
+                    _: false
+            SelfhostGenericInferenceState::UnboundParameter:
+                match b:
+                    SelfhostGenericInferenceState::UnboundParameter: true
+                    _: false
             SelfhostGenericInferenceState::Conflict:
                 match b:
                     SelfhostGenericInferenceState::Conflict: true
@@ -126,3 +140,20 @@ impl Eq for SelfhostGenericInferenceState:
                 match b:
                     SelfhostGenericInferenceState::Unsupported: true
                     _: false
+
+//: 型を一意に推論できた候補に、宣言の識別子と effect を引き継ぐ。
+pub fn instantiated %fn SelfhostCallableCandidate fn SelfhostTypeId SelfhostCallableCandidate \candidate\ty:
+    SelfhostCallableCandidate candidate.name candidate.def_id ty candidate.effect SelfhostGenericInferenceState::Unique candidate.span
+
+//: 型引数の推論を必要とする候補を選ぶ。制約の照合は引数の型が決まった後に実行する。
+pub fn needs_inference %fn SelfhostGenericInferenceState bool \state:
+    match state:
+        SelfhostGenericInferenceState::EvidenceMissing: true
+        SelfhostGenericInferenceState::Constrained _: true
+        _: false
+
+//: 候補を具体化する前に定義元の制約を取得する。別の制約を持つ宣言を重複定義としてまとめる操作を防ぐ。
+pub fn declared_bounds %fn SelfhostCallableCandidate Option TypeBounds \candidate:
+    match candidate.generic_state:
+        SelfhostGenericInferenceState::Constrained bounds: some bounds
+        _: none

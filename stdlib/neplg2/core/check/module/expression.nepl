@@ -19,6 +19,7 @@
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/ast/prefix_expr" as *
 #import "neplg2/core/syntax/token" as *
+#import "neplg2/core/syntax/parser/body_segmenter" as *
 #import "neplg2/core/ty/ty" as *
 #import "neplg2/core/ty/effect" as *
 #import "../expr/checked_tree" as *
@@ -28,37 +29,47 @@
 #import "../expr/call_reduce" as *
 #import "../expr/candidate_collection" as *
 #import "../expr/expectation" as *
+#import "../expr/excess" as { extra_span }
+#import "../expr/trait_bounds" as { external_candidates }
+#import "neplg2/core/syntax/parser/range" as { selfhost_parser_syntax_range_from_indices }
 #import "../expr/model" as *
 #import "../expr/reference" as *
 #import "../expr/value_evidence" as *
 #import "./function_bindings" as *
+#import "./captures" as *
 
 //: 関数値の期待型を省略できるのは、参照している定義が一意に定まる場合である。
-fn function_value_type %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem impure fn Option SelfhostTypeExpectation Result SelfhostTypeId SelfhostCallReduceError \tokens\source\arena\bindings\signatures\name\expected:
+fn function_value_type %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeId SelfhostCallReduceError \tokens\source\arena\bindings\signatures\name\expected\trace:
     let ty %Option SelfhostTypeId match expected:
         Option::None: none
         Option::Some expectation: some expectation.expected_type
-    match selfhost_callable_candidates_collect_for_head_item source tokens name (names bindings) signatures:
+    match collect_candidates source tokens name (names bindings) signatures SelfhostCandidatePosition::Operand:
         Result::Err error: Result::Err selfhost_call_reduce_error_from_candidate_collect error
         Result::Ok candidates:
-            let selected select_function_value arena &candidates ty none name.span
+            let count v::len &candidates
+            let selected select_function_value arena &candidates ty none name.span source tokens (trait_facts signatures)
             v::free candidates
             match selected:
                 Result::Err error:
                     match error.kind:
                         SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch:
-                            match expected:
-                                Option::Some context:
-                                    match context.source:
-                                        SelfhostTypeExpectationSource::ExplicitAscription: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict context.span
-                                        _: Result::Err selfhost_call_reduce_error_from_argument_match_owned error name
-                                Option::None: Result::Err selfhost_call_reduce_error_from_argument_match_owned error name
+                            if gt count 1:
+                                then: Result::Err selfhost_call_reduce_error_from_argument_match_owned error name
+                                else:
+                                    match expected:
+                                        Option::Some context:
+                                            match context.source:
+                                                SelfhostTypeExpectationSource::ExplicitAscription: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict context.span
+                                                _: Result::Err selfhost_call_reduce_error_from_argument_match_owned error name
+                                        Option::None: Result::Err selfhost_call_reduce_error_from_argument_match_owned error name
                         SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported:
                             match expected:
                                 Option::None: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType name.span
                                 Option::Some _: Result::Err selfhost_call_reduce_error_from_argument_match_owned error name
                         _: Result::Err selfhost_call_reduce_error_from_argument_match_owned error name
-                Result::Ok candidate: Result::Ok candidate.callable_type
+                Result::Ok candidate:
+                    record_callable trace tokens (names bindings) name.span candidate.def_id true
+                    Result::Ok candidate.callable_type
 
 //: 確定した局所変数または仮引数の型を取得する。関数宣言を値として暗黙に参照することはできない。
 fn local_type %fn &SelfhostFunctionBindings fn str fn SelfhostSourceSpan Option SelfhostTypeId \bindings\source\span:
@@ -73,7 +84,7 @@ fn local_type %fn &SelfhostFunctionBindings fn str fn SelfhostSourceSpan Option 
                         Option::None: none
 
 //: 値の式を引数と同じ規則で検査する。整数の範囲、文字列のエスケープ、負号もこの段階で検証する。
-fn check_value %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\head\ty:
+fn check_value %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem impure fn SelfhostTypeId impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\head\ty\trace:
     let count selfhost_expr_prefix_list_len prefix
     match selfhost_expr_argument_match_at_with_source tokens source arena prefix (names bindings) (value_types bindings) signatures 0 count ty:
         Result::Err error:
@@ -83,6 +94,8 @@ fn check_value %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTyp
                 _: Result::Err failure
         Result::Ok matched:
             let info selfhost_expr_argument_owned_match_match &matched
+            let checked selfhost_expr_argument_owned_match_checked_argument &matched
+            record_argument trace tokens (names bindings) checked.span checked.kind
             let next selfhost_expr_argument_owned_match_into_arena matched
             if eq info.next_index count:
                 then: Result::Ok selfhost_type_arena_alloc_new next ty
@@ -91,44 +104,100 @@ fn check_value %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTyp
                     Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem head.span
 
 //: リテラルに期待型を適用する。期待型がない場合は型アリーナ中の既存の型を優先する。
-fn check_literal %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem impure fn SelfhostPrimitiveTypeKind impure fn Option SelfhostTypeExpectation Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\head\kind\expected:
+fn check_literal %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem impure fn SelfhostPrimitiveTypeKind impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\head\kind\expected\trace:
     let known %Option SelfhostTypeId match expected:
         Option::Some outer: some outer.expected_type
         Option::None: selfhost_type_arena_find_kind &arena selfhost_primitive_type_kind_to_type_kind kind
     match known:
-        Option::Some ty: check_value tokens source arena prefix bindings signatures head ty
+        Option::Some ty: check_value tokens source arena prefix bindings signatures head ty trace
         Option::None:
             match selfhost_type_arena_add_primitive arena kind:
                 Result::Err _: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory head.span
                 Result::Ok allocated:
                     let ty selfhost_type_arena_alloc_type_id &allocated
-                    check_value tokens source (selfhost_type_arena_alloc_into_arena allocated) prefix bindings signatures head ty
+                    check_value tokens source (selfhost_type_arena_alloc_into_arena allocated) prefix bindings signatures head ty trace
 
 //: 呼び出しの先頭に対応する候補を収集し、引数列とパイプの検査器へ渡す。
+//: 結果の型を決める関数名を求める。パイプでは最後の右辺を調べる。
+fn result_callee %fn &SelfhostExprPrefixList Option SelfhostExprPrefixItem \prefix:
+    let mut index selfhost_expr_prefix_list_len prefix
+    let mut position 0
+    while and (gt index 0) (eq position 0):
+        do:
+            set index sub index 1
+            match selfhost_expr_prefix_list_get prefix index:
+                Option::None: set index 0
+                Option::Some item:
+                    match item.kind:
+                        SelfhostExprPrefixItemKind::PipeOperator: set position add index 1
+                        _: unit
+    selfhost_expr_prefix_list_get prefix position
+
+//: 関数の戻り値と単独の呼び出しの結果が一致しない場合は、呼び出した関数名を指示する。
+//: 複数候補を試した場合は候補選択時の診断を保持する。明示的な型注釈の位置は注釈の検査側で指定する。
+fn result_conflict %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn SelfhostCallReduceError SelfhostCallReduceError \tokens\source\prefix\scope\signatures\expected\error:
+    let target match expected:
+        Option::None: none
+        Option::Some context:
+            match context.source:
+                SelfhostTypeExpectationSource::BlockResult: result_callee prefix
+                _: none
+    match target:
+        Option::None: error
+        Option::Some callee:
+            match collect_candidates source tokens callee scope signatures SelfhostCandidatePosition::Application:
+                Result::Err e: selfhost_call_reduce_error_from_candidate_collect e
+                Result::Ok candidates:
+                    let count v::len &candidates
+                    v::free candidates
+                    if eq count 1:
+                        then: selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict callee.span
+                        else: error
+
 //: 型と定義の検査後に中間式を解放し、後続の文に必要な結果型とアリーナを保持する。
-fn check_call %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\expected:
+fn check_call %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\expected\trace:
     let scope names bindings
-    match selfhost_callable_candidates_collect_for_prefix source tokens prefix scope signatures:
+    match collect_candidates source tokens prefix scope signatures:
         Result::Err error:
             selfhost_type_arena_free arena
             Result::Err selfhost_call_reduce_error_from_candidate_collect error
         Result::Ok candidates:
-            let result selfhost_call_reduce_prefix_with_source tokens source arena prefix scope (value_types bindings) signatures &candidates expected
+            let local match selfhost_expr_prefix_list_get prefix 0:
+                Option::None: none
+                Option::Some head:
+                    match head.kind:
+                        SelfhostExprPrefixItemKind::NamedValue: local_type bindings source head.span
+                        _: none
+            let indirect match local:
+                Option::None: false
+                Option::Some ty: is_some selfhost_type_arena_function_arg_count &arena ty
+            let complete and (is_some local) (not indirect)
+            let excess if and complete (eq (v::len &candidates) 0):
+                then:
+                    if external_candidates (trait_facts signatures):
+                        then: none
+                        else: following_value tokens bindings source prefix 1
+                else: none
+            let result match excess:
+                Option::Some e:
+                    selfhost_type_arena_free arena
+                    Result::Err e
+                Option::None: selfhost_call_reduce_prefix_with_source tokens source arena prefix scope (value_types bindings) signatures &candidates expected
             v::free candidates
             match result:
                 Result::Err error:
                     match error.kind:
+                        SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
+                            Result::Err result_conflict tokens source prefix scope signatures expected error
                         SelfhostCallReduceErrorKind::ArgumentTypeMismatch:
-                            let local match selfhost_expr_prefix_list_get prefix 0:
-                                Option::None: none
-                                Option::Some head: local_type bindings source head.span
-                            match local:
-                                Option::None: Result::Err error
-                                Option::Some _: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::IndirectArgumentMismatch error.span
+                            if indirect:
+                                then: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::IndirectArgumentMismatch error.span
+                                else: Result::Err error
                         _: Result::Err error
                 Result::Ok owned:
                     let ty match *selfhost_call_reduce_owned_result_result &owned:
                         SelfhostCallReduceResult::DirectCall call: call.result_type
+                    record_calls trace tokens scope (selfhost_call_reduce_owned_result_checked_tree &owned)
                     let forbidden match enclosing_effect bindings:
                         SelfhostEffectKind::Pure: first_impure_call selfhost_call_reduce_owned_result_checked_tree &owned
                         _: none
@@ -140,13 +209,13 @@ fn check_call %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostType
                             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::PureCallsImpure span
 
 //: 式全体が参照演算なら期待型との整合性を調べる。パイプの場合は右辺の仮引数型を用いる。
-fn check_reference_or_call %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem impure fn Option SelfhostTypeExpectation Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\head\expected:
+fn check_reference_or_call %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\head\expected\trace:
     let count selfhost_expr_prefix_list_len prefix
     let whole match reference_operand prefix head 0 count:
         Option::Some operand: if (eq operand.next count) (some operand) none
         Option::None: none
     match whole:
-        Option::None: check_call tokens source arena prefix bindings signatures expected
+        Option::None: check_call tokens source arena prefix bindings signatures expected trace
         Option::Some operand:
             let wanted match expected:
                 Option::Some outer: some outer.expected_type
@@ -158,10 +227,11 @@ fn check_reference_or_call %impure fn &Vec SelfhostToken impure fn str impure fn
                         _: Result::Err selfhost_call_reduce_error_from_argument_match_owned e head
                 Result::Ok matched:
                     let checked selfhost_expr_argument_owned_match_checked_argument &matched
+                    record_argument trace tokens (names bindings) checked.span checked.kind
                     Result::Ok selfhost_type_arena_alloc_new (selfhost_expr_argument_owned_match_into_arena matched) checked.value_type
 
 //: 単独の値と関数値を識別する。複数の項からなる呼び出しはパイプの左辺も含めて一度に検査する。
-fn check_prefix %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\expected:
+fn check_prefix %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\expected\trace:
     let count selfhost_expr_prefix_list_len prefix
     match selfhost_expr_prefix_list_get prefix 0:
         Option::None:
@@ -178,7 +248,7 @@ fn check_prefix %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTy
                             selfhost_type_arena_free arena
                             Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueMissingName head.span
                         Option::Some name:
-                            match function_value_type tokens source &arena bindings signatures name expected:
+                            match function_value_type tokens source &arena bindings signatures name expected trace:
                                 Result::Ok ty: Result::Ok selfhost_type_arena_alloc_new arena ty
                                 Result::Err error:
                                     selfhost_type_arena_free arena
@@ -194,7 +264,7 @@ fn check_prefix %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTy
                                 else: none
                         _: if (eq count 1) (literal_primitive head) none
                     match literal:
-                        Option::Some kind: check_literal tokens source arena prefix bindings signatures head kind expected
+                        Option::Some kind: check_literal tokens source arena prefix bindings signatures head kind expected trace
                         Option::None:
                             let local match head.kind:
                                 SelfhostExprPrefixItemKind::NamedValue: if (eq count 1) (local_type bindings source head.span) none
@@ -206,12 +276,12 @@ fn check_prefix %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTy
                                         Option::None: some ty
                                         Option::Some _: none
                             match direct_value:
-                                Option::None: check_reference_or_call tokens source arena prefix bindings signatures head expected
+                                Option::None: check_reference_or_call tokens source arena prefix bindings signatures head expected trace
                                 Option::Some ty:
                                     let wanted match expected:
                                         Option::Some outer: outer.expected_type
                                         Option::None: ty
-                                    check_value tokens source arena prefix bindings signatures head wanted
+                                    check_value tokens source arena prefix bindings signatures head wanted trace
 
 //: `@name` の対象が局所変数か仮引数で、具体的なプリミティブ型を持つ場合に使用位置を返す。
 //: `@module::name` と `@object.field` は、経路とフィールドの型を解決した後に検査する。
@@ -242,19 +312,145 @@ fn non_callable_name %fn &SelfhostTypeArena fn &SelfhostFunctionBindings fn str 
                                                 _: none
                         _: none
 
-//: 外側の呼び出しの型が未確定でも、同じスコープで型が判明した関数参照は先に検査できる。
+//: 符号付き数値の符号は独立した前置式の項である。数値以外では減算との区別を候補の照合に委ねる。
+fn literal_end %fn &SelfhostExprPrefixList fn i32 fn SelfhostExprPrefixItem Option i32 \prefix\index\head:
+    let after add index 1
+    match head.kind:
+        SelfhostExprPrefixItemKind::MinusMarker:
+            match selfhost_expr_prefix_list_get prefix after:
+                Option::None: none
+                Option::Some item:
+                    match item.kind:
+                        SelfhostExprPrefixItemKind::IntLiteral: some add after 1
+                        SelfhostExprPrefixItemKind::FloatLiteral: some add after 1
+                        _: none
+        _:
+            match literal_primitive head:
+                Option::Some _: some after
+                Option::None: none
+
+//: 完成した値に続くパイプとフィールド参照は同じ式に属する。
+//: 追加の識別子が可視なら余分な値、名前を解決できなければ未定義の識別子として報告する。
+fn following_value %fn &Vec SelfhostToken fn &SelfhostFunctionBindings fn str fn &SelfhostExprPrefixList fn i32 Option SelfhostCallReduceError \tokens\bindings\source\prefix\index:
+    match selfhost_expr_prefix_list_get prefix index:
+        Option::None: none
+        Option::Some item:
+            let invalid SelfhostCallReduceErrorKind::UnexpectedBranch
+            let extra SelfhostCallReduceErrorKind::ExtraValue
+            let kind match item.kind:
+                SelfhostExprPrefixItemKind::PipeOperator: none
+                SelfhostExprPrefixItemKind::MemberMarker: none
+                SelfhostExprPrefixItemKind::PathSeparator: none
+                SelfhostExprPrefixItemKind::ThenMarker: some invalid
+                SelfhostExprPrefixItemKind::ElseMarker: some invalid
+                SelfhostExprPrefixItemKind::CondMarker: some invalid
+                SelfhostExprPrefixItemKind::DoMarker: some invalid
+                SelfhostExprPrefixItemKind::NamedValue:
+                    match selfhost_name_scope_find (names bindings) item.span source:
+                        Option::None: some SelfhostCallReduceErrorKind::UnknownOperand
+                        Option::Some _: some extra
+                _: some extra
+            match kind:
+                Option::None: none
+                Option::Some error: some selfhost_call_reduce_error_new error (extra_span tokens prefix index item)
+
+//: 連続するフィールド参照を一つの式として扱う。識別子が必要な位置に数値があれば、その数値を指示する。
+//: 基底がプリミティブ型なら参照全体に診断を付ける。構造体では射影先の型を確定するまで判定を保留する。
+fn field_access %fn &SelfhostTypeArena fn &SelfhostFunctionBindings fn str fn &SelfhostExprPrefixList fn i32 Option SelfhostCallReduceError \arena\bindings\source\prefix\index:
+    match selfhost_expr_prefix_list_get prefix (sub index 1):
+        Option::None: none
+        Option::Some previous:
+            let local match previous.kind:
+                SelfhostExprPrefixItemKind::NamedValue: local_type bindings source previous.span
+                _: none
+            match local:
+                Option::None: none
+                Option::Some ty:
+                    let count selfhost_expr_prefix_list_len prefix
+                    let mut cursor index
+                    let mut end previous.span.end
+                    let mut invalid %Option SelfhostSourceSpan none
+                    while lt (add cursor 1) count:
+                        do:
+                            let marker match selfhost_expr_prefix_list_get prefix cursor:
+                                Option::None: false
+                                Option::Some token:
+                                    match token.kind:
+                                        SelfhostExprPrefixItemKind::MemberMarker: true
+                                        _: false
+                            if marker:
+                                then:
+                                    match selfhost_expr_prefix_list_get prefix (add cursor 1):
+                                        Option::None: set cursor count
+                                        Option::Some field:
+                                            match field.kind:
+                                                SelfhostExprPrefixItemKind::NamedValue:
+                                                    set end field.span.end
+                                                    set cursor add cursor 2
+                                                _:
+                                                    set invalid some field.span
+                                                    set cursor count
+                                else: set cursor count
+                    match invalid:
+                        Option::Some at: some selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::FieldNameExpected at
+                        Option::None:
+                            let span source_span_new_unchecked previous.span.file_id previous.span.start end
+                            let deferred SelfhostCallReduceErrorKind::UnsupportedPrefixItem
+                            let kind match selfhost_type_arena_get_record arena ty:
+                                Option::None: deferred
+                                Option::Some record:
+                                    match record:
+                                        SelfhostTypeRecord::Primitive _: SelfhostCallReduceErrorKind::InvalidField
+                                        _: deferred
+                            some selfhost_call_reduce_error_new kind span
+
+//: フィールドより前の引数が不適合なら、その引数を診断する。
+//: フィールドを必要とする位置では、基底の型を引数の型として扱った場合の不一致を採用しない。
+fn before_field %impure fn Result SelfhostTypeArenaAlloc SelfhostCallReduceError impure fn SelfhostCallReduceError Result SelfhostTypeArenaAlloc SelfhostCallReduceError \attempt\field:
+    match attempt:
+        Result::Ok value:
+            selfhost_type_arena_free selfhost_type_arena_alloc_into_arena value
+            Result::Err field
+        Result::Err error:
+            let earlier lt error.span.start field.span.start
+            let prefer match error.kind:
+                SelfhostCallReduceErrorKind::OutOfMemory: true
+                SelfhostCallReduceErrorKind::InternalInvariant: true
+                SelfhostCallReduceErrorKind::ArgumentTypeMismatch: earlier
+                SelfhostCallReduceErrorKind::IndirectArgumentMismatch: earlier
+                SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch: earlier
+                SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch: earlier
+                SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType: earlier
+                _: false
+            Result::Err if prefer error field
+
+//: 外側の候補が未確定でも、先頭の値、単行ブロックの本体、関数参照の誤りは判定できる。
 //: 新たな束縛を導入する式に到達した場合は、そのスコープでの名前解決を待つ。
-fn invalid_reference %fn &SelfhostTypeArena fn &SelfhostFunctionBindings fn str fn &SelfhostExprPrefixList Option SelfhostSourceSpan \arena\bindings\source\prefix:
+fn prefix_error %fn &Vec SelfhostToken fn &SelfhostTypeArena fn &SelfhostFunctionBindings fn str fn &SelfhostExprPrefixList Option SelfhostCallReduceError \tokens\arena\bindings\source\prefix:
     let count selfhost_expr_prefix_list_len prefix
     let mut index 0
-    let mut failure %Option SelfhostSourceSpan none
+    let mut failure %Option SelfhostCallReduceError none
+    let mut start true
     while and (is_none failure) (lt (add index 1) count):
         do:
             match selfhost_expr_prefix_list_get prefix index:
                 Option::None: set index count
                 Option::Some item:
+                    if start:
+                        then:
+                            match literal_end prefix index item:
+                                Option::None: unit
+                                Option::Some after: set failure following_value tokens bindings source prefix after
+                        else: unit
+                    set start false
                     match item.kind:
-                        SelfhostExprPrefixItemKind::AtMarker: set failure non_callable_name arena bindings source prefix (add index 1)
+                        SelfhostExprPrefixItemKind::AtMarker:
+                            match non_callable_name arena bindings source prefix (add index 1):
+                                Option::None: unit
+                                Option::Some span: set failure some selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueNotCallable span
+                        SelfhostExprPrefixItemKind::MemberMarker:
+                            set failure field_access arena bindings source prefix index
+                        SelfhostExprPrefixItemKind::BlockMarker: set start true
                         SelfhostExprPrefixItemKind::LambdaMarker: set index count
                         SelfhostExprPrefixItemKind::LetMarker: set index count
                         SelfhostExprPrefixItemKind::MatchMarker: set index count
@@ -262,8 +458,176 @@ fn invalid_reference %fn &SelfhostTypeArena fn &SelfhostFunctionBindings fn str 
             set index add index 1
     failure
 
+//: 末尾のセミコロンはブロックの値を unit にする。宣言の戻り値が異なる場合には区切りの位置を示す。
+fn discarded_result %impure fn SelfhostTypeArena impure fn Option SelfhostTypeExpectation impure fn SelfhostSourceSpan Result SelfhostTypeArenaAlloc SelfhostCallReduceError \arena\expected\span:
+    let known match expected:
+        Option::Some value: some value.expected_type
+        Option::None: selfhost_type_arena_find_kind &arena SelfhostTypeKind::Unit
+    match known:
+        Option::None:
+            match selfhost_type_arena_add_primitive arena SelfhostPrimitiveTypeKind::Unit:
+                Result::Ok result: Result::Ok result
+                Result::Err _: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory span
+        Option::Some ty:
+            let accepts match selfhost_type_arena_get_kind &arena ty:
+                Option::Some kind:
+                    match kind:
+                        SelfhostTypeKind::Unit: true
+                        _: false
+                Option::None: false
+            if accepts:
+                then: Result::Ok selfhost_type_arena_alloc_new arena ty
+                else:
+                    selfhost_type_arena_free arena
+                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ExpectedTypeMismatch span
+
+//: 単行ブロックの各文を記述順に一度ずつ検査する。末尾の値を返す場合に限り、外側の期待型を適用する。
+//: 新たな束縛や複行ブロックが必要な場合は、対応する検査を完了するまでブロック全体を保留する。
+fn check_sequence %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\constructors\arena\tail\bindings\signatures\expected\trace:
+    let last match tail:
+        SelfhostSyntaxRange::Empty: none
+        SelfhostSyntaxRange::Range items: v::get tokens sub (add items.first_token items.token_count) 1
+    let discarded match last:
+        Option::None: none
+        Option::Some token:
+            match token.kind:
+                TokenKind::Semicolon: some token.span
+                _: none
+    match selfhost_body_segment_list_from_envelope tokens tail:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            let kind match e.kind:
+                SelfhostBodySegmentErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                _: SelfhostCallReduceErrorKind::UnsupportedPrefixItem
+            Result::Err selfhost_call_reduce_error_new kind e.span
+        Result::Ok segments:
+            let count selfhost_body_segment_list_len &segments
+            let mut index 0
+            let mut current %Result SelfhostTypeArena SelfhostCallReduceError Result::Ok arena
+            let mut ty %Option SelfhostTypeId none
+            while lt index count:
+                do:
+                    let item selfhost_body_segment_list_get &segments index
+                    set index add index 1
+                    set current match current:
+                        Result::Err e:
+                            set index count
+                            Result::Err e
+                        Result::Ok next:
+                            let range match item:
+                                Option::None: SelfhostSyntaxRange::Empty
+                                Option::Some segment:
+                                    match segment.kind:
+                                        SelfhostBodySegmentKind::ExpressionLine: segment.head
+                                        _: SelfhostSyntaxRange::Empty
+                            match range:
+                                SelfhostSyntaxRange::Empty:
+                                    selfhost_type_arena_free next
+                                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem (source_span_empty_unchecked 0 0)
+                                SelfhostSyntaxRange::Range _:
+                                    let wanted if (and (eq index count) (is_none discarded)) expected none
+                                    match check_expression_range tokens source constructors next range bindings signatures wanted trace:
+                                        Result::Err error: Result::Err error
+                                        Result::Ok checked:
+                                            set ty some selfhost_type_arena_alloc_type_id &checked
+                                            Result::Ok selfhost_type_arena_alloc_into_arena checked
+            selfhost_body_segment_list_free segments
+            match current:
+                Result::Err e: Result::Err e
+                Result::Ok final_arena:
+                    match discarded:
+                        Option::Some semi: discarded_result final_arena expected semi
+                        Option::None:
+                            match ty:
+                                Option::Some result: Result::Ok selfhost_type_arena_alloc_new final_arena result
+                                Option::None:
+                                    selfhost_type_arena_free final_arena
+                                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::EmptyInput (source_span_empty_unchecked 0 0)
+
+//: 余分な値の後にパイプがあれば、左辺全体が一つの値に縮約されなかったことを指示する。
+fn incomplete_pipe %fn &SelfhostExprPrefixList fn SelfhostSourceSpan Option SelfhostSourceSpan \prefix\extra:
+    let count selfhost_expr_prefix_list_len prefix
+    let mut index count
+    let mut found false
+    while and (gt index 0) (not found):
+        do:
+            set index sub index 1
+            match selfhost_expr_prefix_list_get prefix index:
+                Option::None: set index 0
+                Option::Some item:
+                    if le item.span.start extra.start:
+                        then: set index 0
+                        else:
+                            match item.kind:
+                                SelfhostExprPrefixItemKind::PipeOperator: set found true
+                                _: unit
+    if found:
+        then:
+            match selfhost_expr_prefix_list_get prefix 0:
+                Option::None: none
+                Option::Some first:
+                    match selfhost_expr_prefix_list_get prefix (sub count 1):
+                        Option::None: none
+                        Option::Some last: some source_span_new_unchecked first.span.file_id first.span.start last.span.end
+        else: none
+
+//: 型注釈付きの余分な値では、その型を構文から解決し、値の先頭を指示する。
+//: 既存の型コンストラクタ表を使うため、型引数の個数をトークンの形から推測する必要がない。
+fn excess_location %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostExprPrefixList impure fn SelfhostCallReduceError SelfhostCallReduceError \tokens\source\constructors\prefix\error:
+    let count selfhost_expr_prefix_list_len prefix
+    let mut index 0
+    let mut target error.span.start
+    let mut result match incomplete_pipe prefix error.span:
+        Option::None: error
+        Option::Some span:
+            set index count
+            selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::PipeInputCount span
+    while lt index count:
+        do:
+            let current selfhost_expr_prefix_list_get prefix index
+            let here index
+            set index add index 1
+            match current:
+                Option::None: set index count
+                Option::Some item:
+                    if eq item.span.start target:
+                        then:
+                            match item.kind:
+                                SelfhostExprPrefixItemKind::TypeAnnotationMarker:
+                                    match selfhost_expr_prefix_list_get prefix (sub count 1):
+                                        Option::None: set index count
+                                        Option::Some last:
+                                            let end add last.token_index last.token_count
+                                            let range selfhost_parser_syntax_range_from_indices tokens (v::len tokens) item.token_index end
+                                            match after_annotation tokens source constructors range:
+                                                Result::Err e:
+                                                    set result selfhost_call_reduce_error_new (ascription_failed e) item.span
+                                                    set index count
+                                                Result::Ok first:
+                                                    match v::get tokens first:
+                                                        Option::None: set index count
+                                                        Option::Some token: set target token.span.start
+                                _:
+                                    set result selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ExtraValue (extra_span tokens prefix here item)
+                                    set index count
+                        else: unit
+    result
+
+//: 先頭の単行ブロックでのみ文を分離する。関数呼び出しに渡すブロックは引数の検査で扱う。
+fn check_tail %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\constructors\arena\tail\bindings\signatures\expected\trace:
+    let body expression_body tokens tail
+    let nested match tail:
+        SelfhostSyntaxRange::Empty: false
+        SelfhostSyntaxRange::Range original:
+            match body:
+                SelfhostSyntaxRange::Empty: false
+                SelfhostSyntaxRange::Range inner: gt inner.first_token original.first_token
+    if nested:
+        then: check_sequence tokens source constructors arena body bindings signatures expected trace
+        else: check_plain tokens source constructors arena body bindings signatures expected trace
+
 //: 宣言本体と初期化式で同じ前置式列を構築する。候補を検査した後で列を解放する。
-fn check_tail %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\arena\tail\bindings\signatures\expected:
+fn check_plain %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\constructors\arena\tail\bindings\signatures\expected\trace:
     match selfhost_expr_prefix_list_from_syntax_range tokens tail:
         Result::Err error:
             selfhost_type_arena_free arena
@@ -272,16 +636,37 @@ fn check_tail %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostType
                 _: SelfhostCallReduceErrorKind::UnsupportedPrefixItem
             Result::Err selfhost_call_reduce_error_new kind error.span
         Result::Ok prefix:
-            let checked match invalid_reference &arena bindings source &prefix:
-                Option::None: check_prefix tokens source arena &prefix bindings signatures expected
-                Option::Some span:
-                    selfhost_type_arena_free arena
-                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueNotCallable span
+            let single if eq (selfhost_expr_prefix_list_len &prefix) 1 (selfhost_expr_prefix_list_get &prefix 0) none
+            let nested match single:
+                Option::None: SelfhostSyntaxRange::Empty
+                Option::Some item: selfhost_expr_group_range tokens item
+            let checked match nested:
+                SelfhostSyntaxRange::Range _:
+                    check_expression_range tokens source constructors arena nested bindings signatures expected trace
+                SelfhostSyntaxRange::Empty:
+                    match prefix_error tokens &arena bindings source &prefix:
+                        Option::None: check_prefix tokens source arena &prefix bindings signatures expected trace
+                        Option::Some error:
+                            let projection match error.kind:
+                                SelfhostCallReduceErrorKind::InvalidField: true
+                                SelfhostCallReduceErrorKind::UnsupportedPrefixItem: true
+                                _: false
+                            if projection:
+                                then: before_field (check_prefix tokens source arena &prefix bindings signatures expected trace) error
+                                else:
+                                    selfhost_type_arena_free arena
+                                    Result::Err error
+            let result match checked:
+                Result::Ok value: Result::Ok value
+                Result::Err error:
+                    match error.kind:
+                        SelfhostCallReduceErrorKind::ExtraValue: Result::Err excess_location tokens source constructors &prefix error
+                        _: Result::Err error
             selfhost_expr_prefix_list_free prefix
-            checked
+            result
 
 //: 型注釈が不完全な場合と、検査のための領域を確保できない場合を区別する。
-fn ascription_failed %fn SelfhostExprAscriptionError SelfhostCallReduceErrorKind \error:
+pub fn ascription_failed %fn SelfhostExprAscriptionError SelfhostCallReduceErrorKind \error:
     let fallback SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed
     match error:
         SelfhostExprAscriptionError::TypePrefixBuildFailed e:
@@ -299,7 +684,7 @@ fn ascription_failed %fn SelfhostExprAscriptionError SelfhostCallReduceErrorKind
         _: fallback
 
 //: 注釈から求めた期待型を呼び出し全体へ適用する。関数の結果型を同時に指定した場合は両者を照合する。
-pub fn check_expression_range %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\constructors\arena\range\bindings\signatures\expected:
+pub fn check_expression_range %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\constructors\arena\range\bindings\signatures\expected\trace:
     let marker %Option SelfhostSourceSpan match range:
         SelfhostSyntaxRange::Empty: none
         SelfhostSyntaxRange::Range items:
@@ -310,7 +695,7 @@ pub fn check_expression_range %impure fn &Vec SelfhostToken impure fn str impure
                         _: none
                 Option::None: none
     match marker:
-        Option::None: check_tail tokens source arena range bindings signatures expected
+        Option::None: check_tail tokens source constructors arena range bindings signatures expected trace
         Option::Some span:
             match selfhost_expr_ascription_project_expectation tokens source constructors arena range:
                 Result::Err error: Result::Err selfhost_call_reduce_error_new (ascription_failed error) span
@@ -325,11 +710,11 @@ pub fn check_expression_range %impure fn &Vec SelfhostToken impure fn str impure
                         Option::None: true
                         Option::Some outer: selfhost_type_arena_types_equal &next annotation.expected_type outer.expected_type
                     if wildcard:
-                        then: check_tail tokens source next tail bindings signatures expected
+                        then: check_tail tokens source constructors next tail bindings signatures expected trace
                         else:
                             if same:
                                 then:
-                                    match check_tail tokens source next tail bindings signatures (some annotation):
+                                    match check_tail tokens source constructors next tail bindings signatures (some annotation) trace:
                                         Result::Ok value: Result::Ok value
                                         Result::Err error:
                                             match error.kind:

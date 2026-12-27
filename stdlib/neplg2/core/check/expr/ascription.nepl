@@ -648,3 +648,13 @@ pub fn selfhost_expr_ascription_project_head_expectation %impure fn &Vec Selfhos
 //: ```
 pub fn selfhost_expr_ascription_project_expectation %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\arena\syntax_range:
     project_annotation tokens source (Option::Some constructors) arena syntax_range
+
+//: 初期化式の依存先を調べる際、型名と変数名を区別する。注釈は式の検査と同じ規則で解釈し、型の直後のトークン位置を返す。
+//: 一時的な型構文は成功時も失敗時も解放し、呼び出し側の型アリーナは変更しない。
+pub fn after_annotation %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange Result i32 SelfhostExprAscriptionError \tokens\source\constructors\range:
+    match reduce_annotation tokens source (some constructors) range:
+        Result::Err e: Result::Err e
+        Result::Ok reduced:
+            let consumed token_count &reduced
+            free reduced
+            selfhost_expr_ascription_expression_first_token tokens range consumed

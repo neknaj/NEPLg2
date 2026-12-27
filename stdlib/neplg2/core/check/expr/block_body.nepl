@@ -163,7 +163,7 @@ pub fn selfhost_block_body_result_segment_span %fn SelfhostBodySegment SelfhostS
 fn selfhost_block_body_result_from_expression_segment %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn SelfhostBodySegment Result SelfhostBlockBodyResultInput SelfhostBlockBodyResultError \tokens\source\scope\signatures\segment:
     match selfhost_expr_prefix_list_from_syntax_range tokens segment.head:
         Result::Ok prefix:
-            match selfhost_callable_candidates_collect_for_prefix source tokens &prefix scope signatures:
+            match collect_candidates source tokens &prefix scope signatures:
                 Result::Ok candidates:
                     Result::Ok selfhost_block_body_result_input_new prefix candidates selfhost_block_body_result_segment_span segment
                 Result::Err collect_error:

@@ -268,3 +268,90 @@ fn main %impure fn void i32 \void:
             let shown checks_print_report checks
             checks_exit_code shown
 ```
+
+## 型制約を持つ局所関数と本体の区切り
+
+局所関数の型パラメータに付けた制約は宣言のヘッダーに含まれる。本体の範囲は仮引数に続くコロンで始まる。
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "alloc/collections/vec" as v
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as s
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/lexer" as *
+#import "neplg2/core/syntax/parser/body_segmenter" as *
+#import "neplg2/core/syntax/parser/module_parser" as *
+
+fn matches_range %fn str fn SelfhostSyntaxRange fn str bool \source\range\expected:
+    match range:
+        SelfhostSyntaxRange::Empty: false
+        SelfhostSyntaxRange::Range items: s::range_eq source items.span.start items.span.end expected
+
+fn main %impure fn void i32 \void:
+    let source "fn outer %fn void i32 \\void:\n    fn id <.T: Clone> %fn .T .T \\x: x\n    id 3\n"
+    let tokens unwrap_ok lex_all source
+    let ast unwrap_ok selfhost_parse_module_tokens source &tokens
+    let outer unwrap selfhost_module_ast_get &ast 0
+    let body unwrap outer.declaration_body
+    let segments unwrap_ok selfhost_body_segment_list_from_envelope &tokens body.envelope
+    let first unwrap selfhost_body_segment_list_get &segments 0
+    let last unwrap selfhost_body_segment_list_get &segments 1
+    let count eq (selfhost_body_segment_list_len &segments) 2
+    let header matches_range source first.head "fn id <.T: Clone> %fn .T .T \\x"
+    let result matches_range source first.body "x"
+    let call matches_range source last.head "id 3"
+    selfhost_body_segment_list_free segments
+    selfhost_module_ast_free ast
+    v::free tokens
+    if and count and header and result call 0 1
+```
+
+## 単行ブロックに属するセミコロン
+
+括弧で囲んだ初期化式と関数末尾の単行ブロックをそれぞれ 1 個の構文単位として取得する。どちらも内部のセミコロンで分割しない。
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "alloc/collections/vec" as v
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as s
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/lexer" as *
+#import "neplg2/core/syntax/parser/body_segmenter" as *
+#import "neplg2/core/syntax/parser/module_parser" as *
+
+fn matches_range %fn str fn SelfhostSyntaxRange fn str bool \source\range\expected:
+    match range:
+        SelfhostSyntaxRange::Empty: false
+        SelfhostSyntaxRange::Range items: s::range_eq source items.span.start items.span.end expected
+
+fn main %impure fn void i32 \void:
+    let source "fn outer %fn void i32 \\void:\n    let a %i32 (block 1; 2)\n    block a; 3\n"
+    let tokens unwrap_ok lex_all source
+    let ast unwrap_ok selfhost_parse_module_tokens source &tokens
+    let outer unwrap selfhost_module_ast_get &ast 0
+    let body unwrap outer.declaration_body
+    let segments unwrap_ok selfhost_body_segment_list_from_envelope &tokens body.envelope
+    let first unwrap selfhost_body_segment_list_get &segments 0
+    let last unwrap selfhost_body_segment_list_get &segments 1
+    let count eq (selfhost_body_segment_list_len &segments) 2
+    let binding matches_range source first.head "let a %i32 (block 1; 2)"
+    let result matches_range source last.head "block a; 3"
+    selfhost_body_segment_list_free segments
+    selfhost_module_ast_free ast
+    v::free tokens
+    if and count and binding result 0 1
+```

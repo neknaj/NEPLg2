@@ -143,6 +143,30 @@ fn reserved_binding %fn &Vec SelfhostToken fn i32 fn i32 fn TokenKind bool \toke
                         _: unit
     invalid
 
+//: `let` の直後に続く修飾子を 1 回走査する。`mut` と `noshadow` の併用は記述順にかかわらず宣言全体の誤りとなる。
+//: 成功時は変数名の位置を返す。失敗時は宣言の開始位置を示す。
+fn let_modifiers %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostToken Result i32 SelfhostDiagnostic \tokens\count\start\keyword:
+    let mut index start
+    let mut mutable false
+    let mut protected false
+    let mut scan true
+    while and scan lt index count:
+        do:
+            match v::get tokens index:
+                Option::None: set scan false
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::KwMut: set mutable true
+                        TokenKind::KwNoShadow: set protected true
+                        _: set scan false
+            if scan:
+                then: set index add index 1
+                else: unit
+    if and mutable protected:
+        then:
+            Result::Err selfhost_parser_diag_at &keyword SelfhostParserDiagnosticCode::TokenUnexpected "`mut` and `noshadow` cannot be combined in a `let` declaration" "keep `mut` to change the value or `noshadow` to prevent a later declaration from hiding the name"
+        else: Result::Ok index
+
 //: [分岐/ぶんき]の[本体/ほんたい]を[含/ふく]む[各/かく]ブロックで[先頭/せんとう]の[位置/いち]を[別々/べつべつ]に[管理/かんり]する。
 //: [字句/じく]の[個数/こすう]に[比例/ひれい]する[時間/じかん]と[字下/じさ]げの[深/ふか]さに[比例/ひれい]するスタックを[使/つか]う。
 fn check_block %fn str fn &Vec SelfhostToken fn i32 fn i32 fn bool Result i32 SelfhostDiagnostic \source\tokens\n\start\arms:
@@ -175,6 +199,10 @@ fn check_block %fn str fn &Vec SelfhostToken fn i32 fn i32 fn bool Result i32 Se
                                 TokenKind::Newline:
                                     set first i
                                     set match_intro false
+                                TokenKind::KwLet:
+                                    match let_modifiers tokens n i token:
+                                        Result::Err diag: set failure some diag
+                                        Result::Ok after: set i after
                                 TokenKind::KwMatch: set match_intro true
                                 TokenKind::Colon:
                                     set child_arms match_intro

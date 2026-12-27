@@ -354,7 +354,7 @@ assert.match(
 );
 assert.doesNotMatch(
     directCall,
-    /SelfhostExprPrefixList|SelfhostExprPrefixItem|SelfhostToken|selfhost_token_lexeme|selfhost_expr_prefix_list_from_syntax_range|selfhost_callable_candidates_collect_for_head_item/,
+    /SelfhostExprPrefixList|SelfhostExprPrefixItem|SelfhostToken|selfhost_token_lexeme|selfhost_expr_prefix_list_from_syntax_range|collect_candidates/,
     "direct call HIR lowering must not re-read prefix tokens or source lexemes to recover argument or function identity",
 );
 assert.doesNotMatch(

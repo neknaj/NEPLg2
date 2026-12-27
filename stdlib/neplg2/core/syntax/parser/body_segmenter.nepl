@@ -25,7 +25,9 @@
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/token" as *
+#import "neplg2/core/syntax/delimiter" as delimiter
 #import "./range" as *
+#import "./module_parser/delimiter" as { selfhost_parser_after_parameters }
 
 //: SelfhostBodySegmentKind: body segment の[種類/しゅるい]
 //:
@@ -217,55 +219,42 @@ fn selfhost_body_segment_skip_separators %fn &Vec SelfhostToken fn i32 fn i32 fn
                 Option::None:
                     idx
 
-//: selfhost_body_segment_line_end_loop: top-level segment line の終端を[探/さが]す
-//:
-//: [目的/もくてき]:
-//: - newline、semicolon、dedent、EOF、または envelope 終端の直前までを 1 top-level line として扱います。
-//: - nested block の中身は `BlockIntro` の body scan が別に消費するため、この helper は現在行だけを見ます。
-fn selfhost_body_segment_line_end_loop %fn &Vec SelfhostToken fn i32 fn i32 fn i32 i32 \tokens\n\idx\end:
-    if:
-        or ge idx end ge idx n
-        then:
-            idx
-        else:
-            match v::get tokens idx:
-                Option::Some token:
-                    match token.kind:
-                        TokenKind::Newline:
-                            if selfhost_pipe_continuation tokens token idx end:
-                                then: selfhost_body_segment_line_end_loop tokens n add idx 1 end
-                                else: idx
-                        TokenKind::Semicolon:
-                            idx
-                        TokenKind::Dedent:
-                            idx
-                        TokenKind::Eof:
-                            idx
-                        _:
-                            selfhost_body_segment_line_end_loop tokens n add idx 1 end
-                Option::None:
-                    idx
+//: 行の先頭から文の終端と、複行ブロックを導入する最初のコロンを一度に求める。
+//: 丸括弧内の区切りは内側の式に属する。単行の `block` は後続の文も行末まで含む。
+struct StatementBounds:
+    after %i32
+    colon %Option i32
 
-//: selfhost_body_segment_find_colon_loop: 現在行の top-level colon を[探/さが]す
-//:
-//: [目的/もくてき]:
-//: - `:` があれば block introduction segment として扱い、colon より前を `head`、colon 後を nested `body` へ分けます。
-//: - 見つからなかった場合は負の sentinel を返します。sentinel はこの module 内でだけ使います。
-fn selfhost_body_segment_find_colon_loop %fn &Vec SelfhostToken fn i32 fn i32 fn i32 i32 \tokens\n\idx\end:
-    if:
-        or ge idx end ge idx n
-        then:
-            sub 0 1
-        else:
-            match v::get tokens idx:
+//: 区切り記号の対応はモジュール構文解析と共通の規則を使う。
+//: 型パラメータの制約は呼び出し側で除外する。各トークンを高々一度読み、O(n) の時間を要する。
+fn statement_bounds %fn &Vec SelfhostToken fn i32 fn i32 StatementBounds \tokens\start\end:
+    let mut index start
+    let mut colon %Option i32 none
+    let mut inline false
+    let mut scanning true
+    while and scanning (lt index end):
+        do:
+            match v::get tokens index:
+                Option::None: set scanning false
                 Option::Some token:
                     match token.kind:
+                        TokenKind::Newline: set scanning selfhost_pipe_continuation tokens token index end
+                        TokenKind::Semicolon: set scanning inline
+                        TokenKind::Dedent: set scanning false
+                        TokenKind::Eof: set scanning false
+                        TokenKind::KwBlock: set inline true
                         TokenKind::Colon:
-                            idx
-                        _:
-                            selfhost_body_segment_find_colon_loop tokens n add idx 1 end
-                Option::None:
-                    sub 0 1
+                            if is_none colon:
+                                then: set colon some index
+                                else: unit
+                        _: unit
+                    if scanning:
+                        then:
+                            match delimiter::expression_end tokens index token:
+                                Result::Ok next: set index if (lt next end) next end
+                                Result::Err _diag: set index add index 1
+                        else: unit
+    StatementBounds index colon
 
 //: selfhost_body_segment_skip_newlines: colon 後の layout newline を[読/よ]み[飛/と]ばす
 //:
@@ -455,6 +444,13 @@ fn selfhost_body_segment_block_intro %fn &Vec SelfhostToken fn i32 fn i32 fn i32
     let body %SelfhostSyntaxRange selfhost_body_segment_range_or_empty tokens n body_start body_end
     selfhost_body_segment_new SelfhostBodySegmentKind::BlockIntro head body
 
+//: 局所関数では型パラメータの制約にも `:` を使う。宣言のパラメータ列を読み終えた位置から本体の区切りを探索する。
+//: 関数宣言は式の先頭に使用できないため、文の先頭で個別に判定する。
+fn body_header_start %fn &Vec SelfhostToken fn i32 fn SelfhostToken Option i32 \tokens\start\token:
+    match token.kind:
+        TokenKind::KwFn: some selfhost_parser_after_parameters tokens start
+        _: if (selfhost_token_is_expr_start token) (some start) none
+
 //: selfhost_body_segment_loop: envelope から top-level segment を[列挙/れっきょ]する
 //:
 //: [目的/もくてき]:
@@ -477,17 +473,15 @@ fn selfhost_body_segment_loop %impure fn &Vec SelfhostToken impure fn i32 impure
                             v::free out
                             Result::Err selfhost_body_segment_error_new SelfhostBodySegmentErrorKind::InvalidLayout token.span
                         _:
-                            if:
-                                not selfhost_token_is_expr_start token
-                                then:
+                            match body_header_start tokens start token:
+                                Option::None:
                                     v::free out
                                     Result::Err selfhost_body_segment_error_new SelfhostBodySegmentErrorKind::MissingExpressionStart token.span
-                                else:
-                                    let line_end %i32 selfhost_body_segment_line_end_loop tokens n start end
-                                    let colon_idx %i32 selfhost_body_segment_find_colon_loop tokens n start line_end
-                                    if:
-                                        lt colon_idx 0
-                                        then:
+                                Option::Some header:
+                                    let bounds statement_bounds tokens header end
+                                    let line_end bounds.after
+                                    match bounds.colon:
+                                        Option::None:
                                             let segment %SelfhostBodySegment selfhost_body_segment_line tokens n start line_end
                                             match selfhost_body_segment_push out segment:
                                                 Result::Ok next_out:
@@ -495,7 +489,7 @@ fn selfhost_body_segment_loop %impure fn &Vec SelfhostToken impure fn i32 impure
                                                     selfhost_body_segment_loop tokens n next_idx end next_out
                                                 Result::Err e:
                                                     Result::Err e
-                                        else:
+                                        Option::Some colon_idx:
                                             let after_colon %i32 add colon_idx 1
                                             let body_start %i32 selfhost_body_segment_nested_body_start tokens n after_colon end
                                             let indented %bool selfhost_body_segment_has_initial_indent tokens n after_colon end

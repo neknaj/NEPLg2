@@ -1,0 +1,71 @@
+//: # 成功した呼び出し候補の比較
+//: 関数呼び出しとパイプを末尾まで検査してから、各候補で実際に選択された型を比較する。
+//: 入れ子では式全体の根が別の関数になり得るため、呼び出し名の範囲と定義 ID を併用する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "./call_candidate" as *
+#import "./checked_tree" as *
+#import "./checked_tree_id" as *
+#import "./function_value_order" as *
+#import "./model" as *
+
+//: 検査中に追加された節点だけを逆順に調べ、対象の呼び出しが選択した具体的な関数型を返す。
+//: 候補間でアリーナを共有しないため、戻り値は同じ試行のアリーナ内で使用する。
+fn selected_type %fn &SelfhostCheckedExprTree fn i32 fn SelfhostSourceSpan fn SelfhostDefId Option SelfhostTypeId \tree\first\head\id:
+    let mut index selfhost_checked_expr_tree_node_len tree
+    let mut found %Option SelfhostTypeId none
+    while and (is_none found) (gt index first):
+        do:
+            set index sub index 1
+            match selfhost_checked_expr_id_new_result index:
+                Result::Err _: set index first
+                Result::Ok key:
+                    match selfhost_checked_expr_tree_get_node tree key:
+                        Option::None: set index first
+                        Option::Some node:
+                            match node.kind:
+                                SelfhostCheckedExprNodeKind::DirectCall call:
+                                    let same and (eq call.callee_span.start head.start) (eq call.callee_span.end head.end)
+                                    if and same (eq call.candidate.def_id id):
+                                        then: set found some call.candidate.callable_type
+                                        else: unit
+                                _: unit
+    found
+
+//: 総称関数は検査した節点から型引数を得る。単相関数は宣言に記録された型を使用する。
+fn accepted_rank %impure fn &SelfhostCallReduceOwnedResult impure fn SelfhostCallableCandidate impure fn i32 impure fn SelfhostSourceSpan Result FunctionRank StdErrorKind \trial\candidate\first\head:
+    let arena %&SelfhostTypeArena field::get_ref trial "arena"
+    let formal candidate.callable_type
+    if needs_inference candidate.generic_state:
+        then:
+            let tree selfhost_call_reduce_owned_result_checked_tree trial
+            match selected_type tree first head candidate.def_id:
+                Option::None: Result::Err StdErrorKind::InvalidOperation
+                Option::Some actual: call_rank arena formal actual true
+        else: call_rank arena formal formal false
+
+//: 型の比較は宣言を共有するアリーナで行う。選択済みの結果と現在の試行は比較後も呼び出し側が所有する。
+pub fn choose_call %impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSourceSpan impure fn &Vec SelfhostCallableCandidate impure fn i32 impure fn &SelfhostCallReduceOwnedResult impure fn SelfhostCallableCandidate impure fn &SelfhostCallReduceOwnedResult Result Preference StdErrorKind \arena\initial\source\tokens\head\candidates\index\earlier\candidate\later:
+    let first selfhost_checked_expr_tree_node_len initial
+    match v::get candidates index:
+        Option::None: Result::Err StdErrorKind::IndexOutOfBounds
+        Option::Some previous:
+            match accepted_rank earlier previous first head:
+                Result::Err e: Result::Err e
+                Result::Ok left:
+                    match accepted_rank later candidate first head:
+                        Result::Err e: Result::Err e
+                        Result::Ok right:
+                            Result::Ok compare arena left right source tokens (declared_bounds previous) (declared_bounds candidate)

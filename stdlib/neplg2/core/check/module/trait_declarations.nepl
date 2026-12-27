@@ -1,0 +1,127 @@
+//: # 関数の制約に用いる trait と実装の収集
+//: モジュールの宣言を一度走査し、同じモジュールにある trait の宣言と impl の対象を記録する。
+//: 外部モジュールや条件付きの定義を参照する場合には、未収集の実装があり得ることを記録する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "neplg2/core/resolve/type_resolver/reduce/plan" as { primitive_from_span }
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/parser/range" as { lower_bound }
+#import "neplg2/core/syntax/token" as *
+#import "../expr/trait_bounds" as *
+
+//: 型引数のない対象型を、関数の署名と同じ基本型または型宣言の識別子へ解決する。
+fn resolve_target %fn str fn &SelfhostTypeConstructorTable fn SelfhostSourceSpan ImplTarget \source\constructors\span:
+    match primitive_from_span source span:
+        Option::Some kind: ImplTarget::Primitive kind
+        Option::None:
+            match selfhost_type_constructor_table_find_span constructors &source span:
+                Option::None: ImplTarget::Unresolved
+                Option::Some target: ImplTarget::Named target.nominal_id
+
+//: for の右側が単一の型名で終わる場合だけ対象型を確定する。
+fn implementation %fn str fn &Vec SelfhostToken fn &SelfhostTypeConstructorTable fn SelfhostSourceSpan TraitFact \source\tokens\constructors\name:
+    let index lower_bound tokens name.start
+    let direct match v::get tokens (add index 1):
+        Option::None: false
+        Option::Some token:
+            match token.kind:
+                TokenKind::KwFor: true
+                _: false
+    let end match v::get tokens (add index 3):
+        Option::None: false
+        Option::Some token:
+            match token.kind:
+                TokenKind::Colon: true
+                _: false
+    let target if and direct end:
+        then:
+            match v::get tokens (add index 2):
+                Option::None: ImplTarget::Unresolved
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::Ident: resolve_target source constructors token.span
+                        _: ImplTarget::Unresolved
+        else: ImplTarget::Unresolved
+    TraitFact::Implemented (Implementation name target)
+
+//: 宣言の種別と先頭の名前から、制約の照合に必要な項目だけを取り出す。
+fn declaration %fn str fn &Vec SelfhostToken fn &SelfhostTypeConstructorTable fn SelfhostModuleDeclarationHeader Option TraitFact \source\tokens\constructors\header:
+    match header.kind:
+        SelfhostModuleDeclarationKind::Trait:
+            match header.head:
+                Option::None: some TraitFact::Open
+                Option::Some name: some TraitFact::Declared name.span
+        SelfhostModuleDeclarationKind::Impl:
+            match header.head:
+                Option::None: some TraitFact::Open
+                Option::Some name: some implementation source tokens constructors name.span
+        _: none
+
+//: 表の拡張に失敗した場合は、確保済みの領域を解放して原因を返す。
+fn append_fact %impure fn Vec TraitFact impure fn TraitFact Result Vec TraitFact StdErrorKind \table\item:
+    match v::push table item:
+        Result::Ok updated: Result::Ok updated
+        Result::Err e:
+            v::free v::into_owner e
+            Result::Err StdErrorKind::OutOfMemory
+
+//: モジュールの項目数を n、impl の個数を m、トークン数を k とすると宣言の走査と位置の検索に O(n + m log k) を要する。
+//: 名前付き型の解決には、型ごとに既存の型宣言表の検索時間が加わる。
+pub fn collect_traits %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn &SelfhostTypeConstructorTable Result Vec TraitFact StdErrorKind \source\tokens\ast\constructors:
+    let count selfhost_module_ast_len ast
+    let mut index 0
+    let mut open false
+    let mut prelude true
+    let mut conditional false
+    let mut result %Result Vec TraitFact StdErrorKind Result::Ok v::vec_empty
+    while lt index count:
+        do:
+            let current selfhost_module_ast_get ast index
+            set index add index 1
+            set result match result:
+                Result::Err e:
+                    set index count
+                    Result::Err e
+                Result::Ok table:
+                    match current:
+                        Option::None:
+                            v::free table
+                            Result::Err StdErrorKind::IndexOutOfBounds
+                        Option::Some item:
+                            let active not conditional
+                            match item.kind:
+                                SelfhostModuleItemKind::IfTargetDirective: set conditional true
+                                SelfhostModuleItemKind::IfProfileDirective: set conditional true
+                                SelfhostModuleItemKind::DocComment: unit
+                                _: set conditional false
+                            match item.kind:
+                                SelfhostModuleItemKind::ImportDirective: set open true
+                                SelfhostModuleItemKind::UseDirective: set open true
+                                SelfhostModuleItemKind::PreludeDirective: set open true
+                                SelfhostModuleItemKind::NoPreludeDirective: set prelude false
+                                _: unit
+                            let evidence match item.declaration:
+                                Option::None: none
+                                Option::Some header: declaration source tokens constructors header
+                            match evidence:
+                                Option::None: Result::Ok table
+                                Option::Some fact:
+                                    if active:
+                                        then: append_fact table fact
+                                        else:
+                                            set open true
+                                            Result::Ok table
+    match result:
+        Result::Err e: Result::Err e
+        Result::Ok table:
+            if or open prelude:
+                then: append_fact table TraitFact::Open
+                else: Result::Ok table
