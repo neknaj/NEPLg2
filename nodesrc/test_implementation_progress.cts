@@ -33,6 +33,20 @@ test("検証済みだけを数え、Issue の状態と分離する", () => {
     assert.equal(reportFor(source.replace("一部対応", "検証済み"), issues).total.percent, "50.0");
 });
 
+test("作業の種類は登録時期から独立し、分野をまたいで継承されない", () => {
+    const text = source.replace("### A　型検査", "### A　型検査\n#### 新規実装")
+        .replace("## 更新方法", "| B11 | 検証済み | 再検査 | 修正例 |\n### I　コンパイラ基盤\n#### 新規実装\n| I01 | 一部対応 | 検査 | 試験中 |\n## 更新方法");
+    const report = reportFor(text, issues);
+    assert.deepEqual(report.workGroups.map((g: typeof report.workGroups[number]) =>
+        [g.work, g.total.total, g.total.検証済み]), [["修正", 3, 1], ["新規実装", 3, 1]]);
+    assert.deepEqual(report.groups.map((g: typeof report.groups[number]) => g.total.total), [4, 2]);
+    assert.equal(report.total.total, 6);
+    const md = refresh(text, report);
+    assert.equal(refresh(md, reportFor(md, issues)), md);
+    assert.match(md, /### 修正進捗[\s\S]*### 新規実装進捗[\s\S]*### 当初の計画/);
+    assert.throws(() => reportFor(text.replace("#### 新規実装", "#### 不明"), issues), /判定表/);
+});
+
 test("初版と追加項目を分け、分野ごとの件数には両区分を含める", () => {
     const text = source.replace("### B", "| A06 | 検証済み | 追加条件 | 確認した。 |\n### B");
     const report = reportFor(text, issues);

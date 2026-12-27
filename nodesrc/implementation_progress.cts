@@ -23,7 +23,9 @@ const initialIds = new Set([
     "H01 H02 H03 H04 H05",
 ].flatMap(line => line.split(" ")));
 const plans = ["当初の計画", "追加項目"] as const;
-type Item = { id: string; area: string; plan: typeof plans[number]; state: State; goal: string; evidence: string };
+const workKinds = ["修正", "新規実装"] as const;
+type WorkKind = typeof workKinds[number];
+type Item = { id: string; area: string; work: WorkKind; plan: typeof plans[number]; state: State; goal: string; evidence: string };
 type Issue = { id: string; title: string; priority: string; resolved: boolean; status: string; area: string; updated: string };
 
 function parseDocument(source: string) {
@@ -40,6 +42,7 @@ function parseDocument(source: string) {
     const ids = new Set<string>();
     const areas = new Map<string, string>();
     let area = "";
+    let work: WorkKind = "修正";
     for (const line of section.split("\n")) {
         if (!line.trim() || line === "| ID | 状態 | 完了条件 | 根拠・残る確認事項 |" || line === "|---|---|---|---|") continue;
         const heading = line.match(/^### ([A-Z])　(.+)$/);
@@ -47,6 +50,12 @@ function parseDocument(source: string) {
             if (areas.has(heading[1])) throw Error("分野が重複している。 " + line);
             area = heading[1] + "　" + heading[2];
             areas.set(heading[1], area);
+            work = "修正";
+            continue;
+        }
+        const kind = workKinds.find(name => line === "#### " + name);
+        if (area && kind) {
+            work = kind;
             continue;
         }
         const cells = line.split("|").map(cell => cell.trim());
@@ -58,7 +67,7 @@ function parseDocument(source: string) {
         if (ids.has(id)) throw Error("ID が重複している。 " + id);
         ids.add(id);
         const plan = initialIds.has(id) ? plans[0] : plans[1];
-        items.push({ id, area, plan, state: state as State, goal, evidence });
+        items.push({ id, area, work, plan, state: state as State, goal, evidence });
     }
     if (!items.length || [...areas.values()].some(area => !items.some(x => x.area === area))) {
         throw Error("判定項目のない分野がある。");
@@ -96,13 +105,17 @@ function reportFor(source: string, issues: Issue[]) {
         const rows = items.filter(item => item.plan === plan);
         return rows.length ? [{ plan, areas: byArea(rows), total: countItems(rows) }] : [];
     });
-    return { date, states, total: countItems(items), areas: byArea(items), groups, items, legacy: issueStats(issues) };
+    const workGroups = workKinds.flatMap(work => {
+        const rows = items.filter(item => item.work === work);
+        return rows.length ? [{ work, areas: byArea(rows), total: countItems(rows) }] : [];
+    });
+    return { date, states, total: countItems(items), areas: byArea(items), groups, workGroups, items, legacy: issueStats(issues) };
 }
 
 type Report = ReturnType<typeof reportFor>;
 
 function summary(report: Report) {
-    const { total: t, groups, legacy } = report;
+    const { total: t, groups, workGroups, legacy } = report;
     const { byStatus: s, byPriority: p } = legacy;
     const row = (name: string, counts: ReturnType<typeof countItems>) =>
         "| " + [name, counts.total, ...states.map(state => counts[state]), counts.percent + "%"].join(" | ") + " |";
@@ -110,8 +123,9 @@ function summary(report: Report) {
         start,
         "**全 " + t.total + " 件のうち " + t.検証済み + " 件を検証済み（" + t.percent + "%）。残り " + t.remaining + " 件。**",
         "",
-        ...groups.flatMap(({ plan, areas, total }) => [
-            "### " + plan,
+        ...[...workGroups.map(g => ({ title: g.work + "進捗", ...g })),
+            ...groups.map(g => ({ title: g.plan, ...g }))].flatMap(({ title, areas, total }) => [
+            "### " + title,
             "",
             "| 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |",
             "|---|---:|---:|---:|---:|---:|---:|",

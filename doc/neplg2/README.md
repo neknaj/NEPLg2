@@ -6,7 +6,8 @@
 
 | ドキュメント | 内容 |
 |---|---|
-| [修正進捗](./implementation_progress.md) | 分野別の修正件数、完了条件、検証の根拠 |
+| [作業進捗](./implementation_progress.md) | 修正と新規実装の分野別集計、完了条件、検証の根拠 |
+| [コンパイラ基盤](./compiler_infrastructure.md) | 共通 IR の所有権、参照実行器、Wasm と RP2350 への移行条件 |
 | [性能比較](./performance_comparison.md) | コンパイル、Wasm の初回実行と反復実行、画面描画の測定条件と比較表 |
 | [文字列の操作](./stdlib_string_operations.md) | core と alloc の境界、比較・検索・エスケープと利用例 |
 | [WASI コマンドの終了](./wasi_command.md) | `main` の返り値、`_start` の終了コードとトラップの区別 |

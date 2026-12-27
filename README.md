@@ -195,7 +195,7 @@ git diff --check
 
 | ドキュメント | 内容 |
 |---|---|
-| [修正進捗](doc/neplg2/implementation_progress.md) | NEPLg2.1 の分野別の修正件数、完了条件、検証の根拠 |
+| [作業進捗](doc/neplg2/implementation_progress.md) | NEPLg2.1 の修正と新規実装の分野別集計、完了条件、検証の根拠 |
 | [doc/README.md](doc/README.md) | ドキュメント全体の入口 |
 | [Cortex-M0 の最小例](examples/embedded/cortex_m0/README.md) | LLVM IR と起動処理から OS を使用しない ELF とバイナリを生成する手順 |
 | [RP2350 の実行例](examples/embedded/rp2350/README.md) | Pico 2 と Pico 2 W 向けの UF2 を生成し、NEPL の関数の戻り値を USB 経由で検査する手順 |

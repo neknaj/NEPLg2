@@ -2,7 +2,7 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NEPLg2.1 修正進捗</title>
+<title>NEPLg2.1 作業進捗</title>
 <style>
 * {box-sizing:border-box}
 :root {color-scheme:dark;background:#000;color:#eee;font:16px/1.5 "Klee One","Yu Mincho",serif;--blue:#52baff;--amber:#ffa500}
@@ -53,7 +53,21 @@ code,.num,output,time {font:15px/1.5 Consolas,monospace;font-variant-numeric:tab
 #keys button {display:flex;gap:6px;align-items:center;font-size:14px}
 #keys output {margin-left:auto}
 .mark {color:var(--fg);font:600 15px monospace}
-#plans h2 {margin:5px 0 2px;padding-top:2px;font-size:16px}
+#view {display:flex;gap:4px;margin-top:8px}
+#view button {flex:1;font-size:14px;padding:1px 3px}
+#view button[aria-pressed=true] {background:#123345;color:#b8e8ff;border-color:#6095af}
+#plans h2 {margin:7px 0 2px;border-top:none;padding:0;font-size:16px}
+#plans h2 output {font-size:14px;color:#d2e9fa}
+#plans .meter {height:4px;display:flex;gap:1px;background:#161616}
+#plans .meter span {background:var(--fg)}
+#plans .meter .s2 {background:#555}
+#plans .matrix.wide th {font-size:12px}
+#plans .matrix.wide th:first-child {width:19px}
+#shortcuts {display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+#shortcuts button {color:#b8e8ff;background:#10212a;border-color:#477b95;flex:auto;font-size:14px;padding:0 4px}
+#shortcuts button:is(:hover,[aria-pressed=true]) {background:#21445a;color:white}
+#shortcuts output {margin-left:5px;font-size:13px}
+#plans h2 button:hover {text-decoration:underline;text-underline-offset:3px}
 #plans h2 button {background:none;border:0;font-size:inherit;padding:0}
 #plans h2 button[aria-pressed=true] {color:#9cdbff;text-decoration:underline;text-underline-offset:3px}
 #plans .matrix {margin-top:2px}
@@ -65,7 +79,9 @@ code,.num,output,time {font:15px/1.5 Consolas,monospace;font-variant-numeric:tab
 .matrix .cell {background:var(--bg);border:1px solid #333;color:var(--fg)}
 .matrix button.cell:hover,.matrix button.cell[aria-current=true] {outline:1px solid white;outline-offset:-1px}
 .matrix button.dim {opacity:.3}
-.addition {display:inline-block;margin-right:.45em;border:1px solid #33697a;border-radius:3px;padding:0 .25em;font:13px/1.3 sans-serif;color:#a6e5f7;background:#0b2631}
+.work,.addition {display:inline-block;margin-right:.45em;border:1px solid #33697a;border-radius:3px;padding:0 .25em;font:13px/1.3 sans-serif;color:#a6e5f7;background:#0b2631}
+.work {color:#cecdca;background:#202020;border-color:#555}
+.work.feature {color:#b7e4cc;background:#123225;border-color:#357355}
 #areas {display:grid;gap:3px;margin-top:4px}
 #areas button {display:grid;grid-template-columns:21px 1fr 54px;align-items:center;text-align:left;font-size:14px;padding:1px 5px}
 #areas code {color:#91d6ff}
@@ -195,7 +211,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 }
 @media print {
   main,aside,#workspace,#list {display:block!important;height:auto;overflow:visible;color:#111;background:white}
-  #filters,nav,footer,#plans,#keys,#tabs button,#areas,#updates {display:none}
+  #filters,nav,footer,#plans,#view,#shortcuts,#keys,#tabs button,#areas,#updates {display:none}
   td,th,td button,td:nth-child(2),tr[aria-current=true] td:last-child {color:#111;background:white;border-color:#aaa}
   td small {display:block!important;color:#444}
   tr {break-inside:avoid}
@@ -205,8 +221,8 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 <main>
 <aside>
 <div class="line"><h1>NEPLg2.1</h1>
-<nav><a href="https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1">実装方針</a><a href="https://github.com/neknaj/NEPLg2/wiki/review_20261224">レビュー</a></nav></div>
-<div class="line"><b>修正進捗</b><small id="left"></small><small>基準日 <time id="stamp"></time></small></div>
+<nav><a href="https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1">実装方針</a><a href="https://github.com/neknaj/NEPLg2/wiki/review_20261224">初回</a><a href="https://github.com/neknaj/NEPLg2/wiki/review_20261227">再検査</a></nav></div>
+<div class="line"><b>作業進捗</b><small id="left"></small><small>基準日 <time id="stamp"></time></small></div>
 <div id="snapshot">
 <div class="timeline"><span>HTML 生成</span><time id="generated"></time><span>JST</span></div>
 <div class="timeline" id="head"></div>
@@ -214,19 +230,24 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 </div>
 <div id="progress">検証済み <output id="fraction"></output><output id="percent"></output></div>
 <div id="keys"></div>
+<div id="shortcuts"></div>
+<div id="view" role="group" aria-label="集計方法">
+<button id="byWork" aria-controls="plans">作業別</button><button id="byPlan" aria-controls="plans">計画別</button>
+</div>
 <div id="plans"></div>
 <div id="areaGroup"><h2 class="line">分野 <small>検証済み / 対象</small></h2><div id="areas"></div></div>
 <div id="legacy"><h2>Issue 台帳</h2><p id="counts"></p><p id="priority"></p></div>
-<p id="note" class="hint">修正項目と Issue は一部重複するため別に集計する。進捗は検証済みの項目数で表す。工数や未発見の不具合は含まない。</p>
+<p id="note" class="hint">作業項目と Issue は一部重複するため別に集計する。進捗は検証済みの項目数で表す。工数や未発見の不具合は含まない。</p>
 </aside>
 <div id="workspace">
 <header>
-<div id="tabs"><button id="current">修正項目</button><button id="older">未解決 Issue</button>
+<div id="tabs"><button id="current">作業項目</button><button id="older">未解決 Issue</button>
 <button id="compare" aria-haspopup="dialog" aria-controls="performance">性能比較</button>
 <div id="sort" role="group" aria-label="並べ替え"><button id="order">新しい順 ↓</button><button id="byId">ID 順</button></div>
 <output id="counter" role="status"></output></div>
 <div id="filters" class="controls">
-<label id="planFilter">区分<select id="plan" aria-label="区分"></select></label>
+<label id="workFilter">作業<select id="work" aria-label="作業"></select></label>
+<label id="planFilter">計画<select id="plan" aria-label="計画"></select></label>
 <label>分野<select id="area" aria-label="分野"></select></label>
 <label>状態<select id="state" aria-label="状態"></select></label>
 <label id="search">検索<input id="query" type="search" autocomplete="off" aria-label="検索" placeholder="ID・関数名・日時・ハッシュ"></label>
@@ -238,7 +259,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 <summary>最近の更新<small id="scope"></small></summary>
 <div id="recentItems"></div>
 </details>
-<table aria-label="修正項目と判定の根拠">
+<table aria-label="作業項目と判定の根拠">
 <thead><tr><th id="idTitle">ID</th><th id="statusTitle">状態</th><th id="goalTitle">完了条件</th><th id="revisionTitle">コミット日時（JST）・ハッシュ</th></tr></thead>
 <tbody id="items"></tbody>
 </table>
@@ -269,7 +290,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const {date, states, total, areas, groups, items, legacy, generated, head, dirty, benchmarks, benchmarkCommits, comparisonLink} = JSON.parse($("data").textContent);
+const {date, states, total, areas, groups, workGroups, items, legacy, generated, head, dirty, benchmarks, benchmarkCommits, comparisonLink} = JSON.parse($("data").textContent);
 function add(parent, tag, text = "", cls = "") {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -338,7 +359,7 @@ function showUpdates(rows) {
     const panel = $("recentItems");
     panel.replaceChildren();
     $("updates").hidden = !rows.length;
-    $("scope").textContent = (old ? "Issue" : "修正項目") + "　直近 " + rows.length + " 件" + (old ? "" : "（JST）");
+    $("scope").textContent = (old ? "Issue" : "作業項目") + "　直近 " + rows.length + " 件" + (old ? "" : "（JST）");
     for (const x of rows) {
         const row = add(panel,"div","","s"+states.indexOf(x.state));
         const button = add(row,"button");
@@ -439,16 +460,24 @@ states.forEach((s,i) => {
     btn.append(s);
     add(btn, "output", total[s]);
 });
-for (const {plan, areas, total} of groups) {
+function renderMatrix(field, name, areas, total, id) {
+    const label = field === "work" ? name+"進捗" : name;
     const heading = add($("plans"), "h2", "", "line");
-    const filter = linkControl(heading, "plan", plan, plan);
-    filter.title = plan+"だけを表示・解除";
-    add(heading, "small", "検証済み "+total.検証済み+" / "+total.total+" 件");
-    const rows = items.filter(x => x.plan === plan);
+    const filter = linkControl(heading, field, name, label);
+    filter.title = name+"の絞り込みを切り替える";
+    const amount = add(heading, "output", total.検証済み+" / "+total.total+"　"+total.percent+"%");
+    amount.setAttribute("aria-label", "検証済み "+total.検証済み+" 件、対象 "+total.total+" 件");
+    const meter = add($("plans"), "div", "", "meter");
+    meter.title = states.map(s=>s+" "+total[s]+" 件").join("　");
+    for (const [i,s] of states.entries()) {
+        if (total[s]) add(meter, "span", "", "s"+i).style.flex = String(total[s]);
+    }
+    const rows = items.filter(x => x[field] === name);
     const columns = [...new Set(rows.map(x => x.id.slice(1)))].sort((a,b)=>Number(a)-Number(b));
     const grid = add($("plans"), "table", "", "matrix");
-    grid.id = plan === "当初の計画" ? "map" : "addedMap";
-    grid.setAttribute("aria-label", plan+"（行は分野、列は項目番号）");
+    grid.id = id;
+    grid.classList.toggle("wide",columns.length > 13);
+    grid.setAttribute("aria-label", label+"（行は分野、列は項目番号）");
     const head = grid.createTHead().insertRow();
     add(head, "th", "↓", "axis").title = "↓ 分野　→ 番号";
     for (const col of columns) add(head, "th", col, "axis").scope = "col";
@@ -484,7 +513,30 @@ for (const area of areas) {
     add(btn, "code", area.area[0]);
     add(btn, "span", area.area.slice(2));
     add(btn, "output", area.検証済み + "/" + area.total);
+    const shortcut = {C:"標準ライブラリ", F:"セルフホスト版", I:"コンパイラ基盤"}[area.area[0]];
+    if (shortcut) {
+        const target = linkControl($("shortcuts"), "area", area.area, shortcut);
+        add(target, "output", area.検証済み+"/"+area.total);
+    }
 }
+const sharedControls = controls.length;
+function showMatrices(byPlan) {
+    press($("byWork"), !byPlan);
+    press($("byPlan"), byPlan);
+    controls.length = sharedControls;
+    $("plans").replaceChildren();
+    map.clear();
+    if (byPlan) {
+        for (const {plan, areas, total} of groups)
+            renderMatrix("plan", plan, areas, total, plan==="当初の計画" ? "map" : "addedMap");
+    } else {
+        for (const {work, areas, total} of workGroups)
+            renderMatrix("work", work, areas, total, work==="修正" ? "fixMap" : "featureMap");
+    }
+    reflectSelection();
+}
+$("byWork").onclick = () => showMatrices(false);
+$("byPlan").onclick = () => showMatrices(true);
 const s = legacy.byStatus;
 $("counts").textContent = "全 " + legacy.total.toLocaleString("ja-JP") + " 件　検証済み " + s.verified + "　修正済み " +
     s.fixed.toLocaleString("ja-JP") + "　見送り " + s.wontfix + "　調査中 " + s.investigating + "　未対応 " + s.open;
@@ -496,8 +548,10 @@ function setMode(legacyMode) {
     old = legacyMode;
     press($("current"), !old);
     press($("older"), old);
+    $("workFilter").hidden = old || workGroups.length === 1;
+    options("work","全作業",workGroups.map(g=>g.work));
     $("planFilter").hidden = old || groups.length === 1;
-    options("plan","全区分",groups.map(g=>g.plan));
+    options("plan","全計画",groups.map(g=>g.plan));
     options("area","全分野",old?[...new Set(issues.map(x=>x.area))].sort():areas.map(x=>x.area));
     options("state",old?"全優先度":"全状態",old?Object.keys(legacy.byPriority):["残る項目", ...states]);
     $("state").setAttribute("aria-label",old?"優先度":"状態");
@@ -519,7 +573,7 @@ function select(x, scroll = true, focus = false) {
     $("prev").disabled = i <= 0;
     $("next").disabled = i < 0 || i >= matches.length-1;
     $("selectedId").textContent = x?.label || selected;
-    $("selection").textContent = x ? (old ? x.area : x.area.slice(2)+"　"+x.plan) : "";
+    $("selection").textContent = x ? (old ? x.area : x.area.slice(2)+"　"+x.work+"　"+x.plan) : "";
     $("detailState").textContent = x?.state || "";
     $("detailState").className = x ? "s"+states.indexOf(x.state) : "";
     $("detailState").style.color = "var(--fg,#eee)";
@@ -550,14 +604,21 @@ function step(d, focus = false) {
     const x = matches[matches.findIndex(x=>x.id===selected)+d];
     if (x) select(x,true,focus);
 }
+function reflectSelection() {
+    for (const {btn, field, value} of controls) press(btn,!old && $(field).value===value);
+    const visible = new Set(matches.map(x=>x.id));
+    for (const [id,cell] of map) {
+        cell.classList.toggle("dim",!old && !visible.has(id));
+        cell.setAttribute("aria-current",String(id===selected));
+    }
+}
 function update() {
     const query = $("query").value.trim().toLowerCase().split(/\s+/);
-    const plan = $("plan").value, area = $("area").value, state = $("state").value;
-    for (const {btn, field, value} of controls) press(btn,!old && $(field).value===value);
+    const work = $("work").value, plan = $("plan").value, area = $("area").value, state = $("state").value;
     const source = old ? issues : items;
-    matches = source.filter(x => (!plan || plan===x.plan) && (!area || area===x.area) &&
+    matches = source.filter(x => (!work || work===x.work) && (!plan || plan===x.plan) && (!area || area===x.area) &&
         (!state || (state==="残る項目" ? x.state!=="検証済み" : state===x.state)) &&
-        query.every(q=>plain([x.id,x.goal,x.area,x.state,x.evidence,x.updated,
+        query.every(q=>plain([x.id,x.goal,x.area,x.work,x.plan,x.state,x.evidence,x.updated,
             ...(x.entries || []).flatMap(c => [c.hash,clockText(c.at)])].join(" ")).toLowerCase().includes(q)));
     const ranked = matches.filter(x=>x.rank !== undefined).sort((a,b)=>a.rank-b.rank);
     showUpdates(ranked.slice(0,3));
@@ -569,8 +630,7 @@ function update() {
     $("counter").textContent = matches.length+" / "+source.length+" 件";
     $("empty").hidden = matches.length>0;
     $("items").replaceChildren();
-    const visible = new Set(matches.map(x=>x.id));
-    for (const [id,cell] of map) cell.classList.toggle("dim",!old && !visible.has(id));
+    reflectSelection();
     for (const x of matches) {
         const tr = add($("items"),"tr","","s"+states.indexOf(x.state));
         tr.dataset.id = x.id;
@@ -578,6 +638,7 @@ function update() {
         btn.setAttribute("aria-label", x.id + " の詳細");
         add(tr,"td",x.state);
         const goal = add(tr,"td");
+        if (!old) add(goal,"span",x.work,x.work==="新規実装" ? "work feature" : "work");
         if (x.plan === "追加項目") add(goal,"span","追加","addition");
         if (old) goal.append(x.goal);
         else richText(goal,x.goal,x);
@@ -612,9 +673,16 @@ $("expand").onclick = () => {
     press($("expand"), expanded);
     update();
 };
-for (const id of ["plan","area","state","query"]) $(id).oninput = update;
+for (const id of ["work","plan","area","state","query"]) $(id).oninput = update;
 $("reset").onclick = () => setMode(old);
 setMode(false);
+showMatrices(false);
+const areaParam = new URLSearchParams(location.search).get("area");
+const initialArea = areas.find(a=>a.area[0]===areaParam);
+if (initialArea) {
+    $("area").value = initialArea.area;
+    update();
+}
 for (const item of items) for (const entry of item.entries) commits.set(entry.hash,entry);
 const performanceDialog = $("performance");
 if (comparisonLink) $("comparisonSource").href = comparisonLink;

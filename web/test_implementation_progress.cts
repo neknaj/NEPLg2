@@ -12,10 +12,11 @@ const { buildIndex } = require("../nodesrc/issues.js");
 
 type Progress = {
     items: {
-        id: string; goal: string; evidence: string; files: Record<string, string>;
+        id: string; work: string; plan: string; goal: string; evidence: string; files: Record<string, string>;
         entries: { hash: string; subject: string }[];
     }[];
     groups: { total: { total: number } }[];
+    workGroups: { work: string; total: { total: number } }[];
     legacy: { unresolved: { href: string }[] };
 };
 
@@ -27,7 +28,7 @@ function progressPage(): string {
     return renderHtml(template, report, path.join(root, "tmp/implementation_progress.html"));
 }
 
-test("当初計画と追加項目を同じ一覧で参照し、判定根拠の文書と節を開く", async t => {
+test("修正と新規実装を計画と分野から独立して絞り込み、判定根拠の文書と節を開く", async t => {
     const html = progressPage();
     const server: Server = createProgressServer(() => html);
     await new Promise<void>((resolve, reject) => {
@@ -50,7 +51,28 @@ test("当初計画と追加項目を同じ一覧で参照し、判定根拠の�
             return node;
         }
         const report: Progress = JSON.parse(element("#data").textContent!);
-        const grids = Array.from(document.querySelectorAll("#plans table"), table => table.querySelectorAll(".cell").length);
+        const countGrids = () => Array.from(document.querySelectorAll("#plans table"), table => table.querySelectorAll(".cell").length);
+        const workGrids = countGrids();
+        const headings = Array.from(document.querySelectorAll("#plans h2 button"), b => b.textContent);
+        if (document.title !== "NEPLg2.1 作業進捗" || headings.join("/") !== "修正進捗/新規実装進捗") throw Error(document.title);
+        if (element("#items").querySelectorAll(".work").length !== report.items.length) throw Error("作業の分類");
+        element("#plans h2:last-of-type button").click();
+        const features = element<HTMLTableSectionElement>("#items").rows.length;
+        element("#byPlan").click();
+        const grids = countGrids();
+        element("#plans h2:last-of-type button").click();
+        const selected = Array.from(document.querySelectorAll<HTMLTableRowElement>("#items tr"), row=>row.dataset.id).sort();
+        const expectedIds = report.items.filter(x=>x.work==="新規実装" && x.plan==="追加項目").map(x=>x.id).sort();
+        if (!selected.some(id=>id?.startsWith("C")) || !selected.some(id=>id?.startsWith("I"))) throw Error("標準ライブラリとコンパイラ基盤");
+        element("#byWork").click();
+        const activeFilter = element("#plans h2:last-of-type button").getAttribute("aria-pressed");
+        if (activeFilter!=="true" || element("#plans .cell[aria-current=true]").classList.contains("dim")) throw Error("絞り込みと選択");
+        element("#reset").click();
+        element("#shortcuts button:last-child").click();
+        const compiler = Array.from(document.querySelectorAll<HTMLTableRowElement>("#items tr"), row=>row.dataset.id);
+        if (compiler.length !== report.items.filter(x=>x.id.startsWith("I")).length || compiler.some(id=>!id?.startsWith("I"))) throw Error("コンパイラ基盤");
+        element("#reset").click();
+        element("#byPlan").click();
         const allRows = element<HTMLTableSectionElement>("#items");
         const targets = new Set<string>();
         const mismatches: string[] = [];
@@ -106,6 +128,7 @@ test("当初計画と追加項目を同じ一覧で参照し、判定根拠の�
         const legacy = allRows.rows.length;
         element("#addedMap .cell").click();
         return {
+            workGrids, workExpected: report.workGroups.map(group => group.total.total), features, selected, expectedIds,
             grids, expected: report.groups.map(group => group.total.total), added, total, badges,
             legacy, issueCount: report.legacy.unresolved.length, restored: allRows.rows.length,
             mismatches, targets: Array.from(targets), linkCount, commits: commits.size,
@@ -113,6 +136,9 @@ test("当初計画と追加項目を同じ一覧で参照し、判定根拠の�
     });
     assert.deepEqual(audit.mismatches, []);
     assert.deepEqual(audit.grids, audit.expected);
+    assert.deepEqual(audit.workGrids, audit.workExpected);
+    assert.equal(audit.features, audit.workGrids[1]);
+    assert.deepEqual(audit.selected, audit.expectedIds);
     assert.equal(audit.added, audit.grids[1]);
     assert.equal(audit.badges, audit.added);
     assert.equal(audit.total, audit.grids[0] + audit.grids[1]);
@@ -138,6 +164,9 @@ test("当初計画と追加項目を同じ一覧で参照し、判定根拠の�
         }
     }
     t.diagnostic("文書リンク " + audit.linkCount + " 件、節 " + sections + " 件、Issue " + audit.issueCount + " 件、コミット " + audit.commits + " 件");
+    await page.goto(url + "/?area=I");
+    assert.ok(await page.locator('#items tr[data-id^="I"]').count() > 0);
+    assert.equal(await page.locator('#items tr:not([data-id^="I"])').count(), 0);
     await page.goto(url);
     for (const width of [1280, 960, 720, 420, 320]) {
         await page.setViewportSize({ width, height: 820 });
