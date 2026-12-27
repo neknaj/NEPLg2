@@ -11,7 +11,9 @@ use crate::types::{TypeId, TypeKind};
 use super::diagnostics::{effect_error, type_error};
 use super::syntax_helpers::split_qualified_name;
 use super::trait_check::{TraitSelfTypeAmbiguity, TraitSelfTypeInference};
-use super::traits::{infer_type_param_from_instantiated_pair, TraitApplication, TraitId};
+use super::traits::{
+    infer_type_param_from_instantiated_pair, TraitApplication, TraitCapability, TraitId,
+};
 use super::type_argument_inference::TypeArgumentConflict;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
@@ -153,11 +155,57 @@ impl<'a> BlockChecker<'a> {
             return TraitMethodResolution::PureCallsImpure;
         }
 
+        if method_name == "drop" && trait_info.capabilities.contains(&TraitCapability::Drop) {
+            if let Some(arg) = args.first() {
+                self.check_drop_receiver(name, &arg.expr);
+            }
+        }
+
         TraitMethodResolution::Resolved(TraitMethodCall {
             application,
             method: HirTraitMethodId::from_name(method_name.to_string()),
             self_ty,
         })
+    }
+
+    /// 明示的な破棄は所有する変数を消費する。参照の引き渡しだけでは
+    /// 呼び出し元の自動破棄を取り消す対象が確定しない。
+    fn check_drop_receiver(&mut self, method: &str, receiver: &HirExpr) {
+        let (span, note) = match &receiver.kind {
+            HirExprKind::AddrOf(value) => match &value.kind {
+                HirExprKind::Var(_) => return,
+                HirExprKind::Deref(_) => (
+                    receiver.span,
+                    "Borrowing through a reference does not transfer ownership.",
+                ),
+                _ => (
+                    value.span,
+                    "Bind the temporary value to a variable before dropping it.",
+                ),
+            },
+            _ => (
+                receiver.span,
+                "The owner would drop this value again when it leaves scope.",
+            ),
+        };
+        let mut diagnostic = type_error(
+            TypeDiagnosticCode::DropRequiresOwner,
+            format!("`{method}` requires a direct reference to the owner"),
+            span,
+        );
+        if let HirExprKind::Var(name) = &receiver.kind {
+            if let Some(binding) = self.env.lookup_value(name) {
+                diagnostic = diagnostic.with_secondary_label(
+                    binding.span,
+                    Some(format!("`{name}` is a reference to the value")),
+                );
+            }
+        }
+        self.diagnostics.push(
+            diagnostic.with_note(note).with_help(format!(
+                "let the owner leave scope or use `{method} &value` where `value` owns the resource"
+            )),
+        );
     }
 
     fn infer_trait_method_self_ty_from_args(

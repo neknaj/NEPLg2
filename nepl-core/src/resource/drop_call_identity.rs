@@ -5,6 +5,7 @@ use alloc::string::{String, ToString};
 
 use crate::ast::TraitCapability;
 use crate::hir::{FuncRef, HirModule};
+use crate::resolve::DefId;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct DropCallIdentityIndex {
@@ -30,6 +31,7 @@ impl DropCallIdentityIndex {
         }
 
         let mut drop_impl_origins = BTreeSet::new();
+        let mut drop_definitions = BTreeSet::new();
         for imp in &module.impls {
             for method in &imp.methods {
                 if drop_trait_methods.contains(&(
@@ -37,15 +39,25 @@ impl DropCallIdentityIndex {
                     method.name.clone(),
                 )) {
                     drop_impl_origins.insert(method.func.name.clone());
+                    if let Some(id) = DefId::from_span(method.func.span) {
+                        drop_definitions.insert(id);
+                    }
                 }
             }
         }
 
         let mut drop_impl_functions = BTreeSet::new();
         for function in &module.functions {
-            if drop_impl_origins.contains(&function.name)
-                || drop_impl_origins.contains(&function.origin_name)
-            {
+            // 総称実装の単相化後も、宣言位置は元のメソッドと一致する。
+            // 位置を持たない HIR では具体的な実装のシンボルを照合する。
+            let is_drop = match DefId::from_span(function.span) {
+                Some(id) => drop_definitions.contains(&id),
+                None => {
+                    drop_impl_origins.contains(&function.name)
+                        || drop_impl_origins.contains(&function.origin_name)
+                }
+            };
+            if is_drop {
                 drop_impl_functions.insert(function.name.clone());
             }
         }

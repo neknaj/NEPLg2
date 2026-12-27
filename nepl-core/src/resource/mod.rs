@@ -575,6 +575,7 @@ pub use drop_point_resolve::{
 pub use drop_point_resolve_assignment::{
     resolve_resource_drop_point_assignment, ResourceDropPointAssignment,
 };
+pub(crate) use drop_requirement::potential_drop_targets;
 pub use drop_requirement::{
     resource_drop_requirement_for_type, resource_type_needs_drop_code, ResourceDropField,
     ResourceDropRequirement,

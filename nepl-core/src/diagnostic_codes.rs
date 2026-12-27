@@ -112,6 +112,7 @@ pub enum TypeDiagnosticCode {
     CopyImplTargetNotCopy,
     CopyImplRequiresClone,
     DropImplTargetCopy,
+    DropRequiresOwner,
     LinearImplConflict,
     TraitMethodTypeArgsUnsupported,
     TraitMethodNotFound,
@@ -406,6 +407,7 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     DiagnosticCode::Type(TypeDiagnosticCode::CopyImplTargetNotCopy),
     DiagnosticCode::Type(TypeDiagnosticCode::CopyImplRequiresClone),
     DiagnosticCode::Type(TypeDiagnosticCode::DropImplTargetCopy),
+    DiagnosticCode::Type(TypeDiagnosticCode::DropRequiresOwner),
     DiagnosticCode::Resource(ResourceDiagnosticCode::Borrow(
         ResourceBorrowDiagnosticCode::MoveFromShared,
     )),
@@ -940,6 +942,7 @@ impl TypeDiagnosticCode {
             TypeDiagnosticCode::CopyImplTargetNotCopy => "type.copy_impl.target_not_copy",
             TypeDiagnosticCode::CopyImplRequiresClone => "type.copy_impl.requires_clone",
             TypeDiagnosticCode::DropImplTargetCopy => "type.drop_impl.target_copy",
+            TypeDiagnosticCode::DropRequiresOwner => "type.drop.requires_owner",
             TypeDiagnosticCode::LinearImplConflict => "type.linear.impl_conflict",
             TypeDiagnosticCode::TraitMethodTypeArgsUnsupported => {
                 "type.trait_method.type_args_unsupported"
@@ -1164,6 +1167,9 @@ impl TypeDiagnosticCode {
                 "copy impl requires clone impl for the same target type"
             }
             TypeDiagnosticCode::DropImplTargetCopy => "drop impl target type is copyable",
+            TypeDiagnosticCode::DropRequiresOwner => {
+                "explicit drop requires the owner of the value"
+            }
             TypeDiagnosticCode::LinearImplConflict => "a linear value requires explicit consumption",
             TypeDiagnosticCode::TraitMethodTypeArgsUnsupported => {
                 "type arguments are not supported for trait methods yet"

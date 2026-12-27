@@ -74,6 +74,12 @@ assert(
     'Resource effect boundary gate must use typed effect summaries from TypeCtx instead of falling back to untyped Resource IR effects',
 );
 
+const pruneBody = extractFunctionBody(source, 'prune_hir_module_to_entry_reachable');
+assert(
+    /collect_reachable_function_set_with_drops\([^;]+\bdrop_callees\b/.test(pruneBody),
+    'Resource IR reachability must include potential Drop methods and their dependencies',
+);
+
 const cellGate = extractFunctionBody(source, 'run_resource_cell_gate');
 assert(
     cellGate.includes('resource_cell_diagnostic_to_error(diagnostic, types)'),
@@ -119,8 +125,9 @@ const prepareBody = extractFunctionBody(
 );
 const resourceTypecheckIndex = prepareBody.indexOf('let resource_tc = run_typecheck(');
 const resourceMonomorphizeIndex = prepareBody.indexOf(
-    'monomorphize::monomorphize(',
+    'monomorphize::monomorphize_for_resource(',
 );
+const resourcePruneIndex = prepareBody.indexOf('prune_hir_module_to_entry_reachable(');
 const resourcePlanBindingIndex = prepareBody.indexOf(
     'let resource_drop_elaboration_plan =',
 );
@@ -178,7 +185,8 @@ assert(
 );
 assert(
     resourceTypecheckIndex < resourceMonomorphizeIndex
-        && resourceMonomorphizeIndex < resourceCheckIndex
+        && resourceMonomorphizeIndex < resourcePruneIndex
+        && resourcePruneIndex < resourceCheckIndex
         && resourcePlanBindingIndex < resourceCheckIndex
         && resourceCheckIndex < hirBridgeGateIndex
         && hirBridgeGateIndex < dropInsertionIndex,

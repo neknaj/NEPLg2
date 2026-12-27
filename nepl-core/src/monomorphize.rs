@@ -13,9 +13,12 @@ use crate::runtime_helpers::{find_runtime_helper_key, RuntimeHelperKind};
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
+mod implicit_drops;
 mod trait_identity;
 mod trait_lookup;
 
+use implicit_drops::ImplicitDrops;
+pub(crate) use implicit_drops::DropCallees;
 use trait_identity::MonoTraitMethodId;
 use trait_lookup::{
     MonoTraitApplication, MonoTraitLookupKey, MonoTraitMethodKey, TraitImplEntry,
@@ -54,17 +57,25 @@ impl MonomorphizeResult {
 }
 
 pub fn monomorphize(ctx: &mut TypeCtx, module: HirModule) -> MonomorphizeResult {
-    let (module, unresolved_trait_calls) = monomorphize_internal(ctx, module);
-    MonomorphizeResult {
-        module,
-        unresolved_trait_calls,
-    }
+    monomorphize_internal(ctx, module, None)
+}
+
+/// Resource IR は終了時に自動挿入される破棄処理と、その依存先も検査する。
+/// コード生成時は挿入済みの呼び出しから到達可能な実装だけを扱う。
+pub(crate) fn monomorphize_for_resource(
+    ctx: &mut TypeCtx,
+    module: HirModule,
+) -> (MonomorphizeResult, DropCallees) {
+    let mut drops = ImplicitDrops::new(&module);
+    let result = monomorphize_internal(ctx, module, drops.as_mut());
+    (result, drops.map(|drops| drops.calls).unwrap_or_default())
 }
 
 fn monomorphize_internal(
     ctx: &mut TypeCtx,
     module: HirModule,
-) -> (HirModule, Vec<UnresolvedTraitCall>) {
+    mut drops: Option<&mut ImplicitDrops>,
+) -> MonomorphizeResult {
     let mut impl_map: BTreeMap<MonoTraitLookupKey, usize> = BTreeMap::new();
     let mut impl_method_index: BTreeMap<MonoTraitMethodKey, Vec<usize>> = BTreeMap::new();
     let mut impl_entries: Vec<TraitImplEntry> = Vec::new();
@@ -162,7 +173,7 @@ fn monomorphize_internal(
         mono.process_instantiation(orig_name, args);
     }
     loop {
-        mono.resolve_remaining_trait_calls();
+        mono.resolve_remaining_trait_calls(drops.as_deref_mut());
         if mono.worklist.is_empty() {
             break;
         }
@@ -181,8 +192,8 @@ fn monomorphize_internal(
         new_functions.push(f);
     }
 
-    (
-        HirModule {
+    MonomorphizeResult {
+        module: HirModule {
             functions: new_functions,
             entry: module.entry,
             externs: module.externs,
@@ -191,7 +202,7 @@ fn monomorphize_internal(
             impls: module.impls,
         },
         unresolved_trait_calls,
-    )
+    }
 }
 
 struct Monomorphizer<'a> {
@@ -369,21 +380,30 @@ impl<'a> Monomorphizer<'a> {
         out
     }
 
-    fn resolve_remaining_trait_calls(&mut self) {
+    fn resolve_remaining_trait_calls(&mut self, mut drops: Option<&mut ImplicitDrops>) {
         let names: Vec<String> = self.specialized.keys().cloned().collect();
         for name in names {
             let Some(mut func) = self.specialized.remove(&name) else {
                 continue;
             };
-            match &mut func.body {
-                HirBody::Block(block) => self.resolve_trait_calls_in_block(block),
-                HirBody::Wasm(_) | HirBody::LlvmIr(_) => {}
+            if let HirBody::Block(block) = &mut func.body {
+                let pending = drops.as_deref_mut().filter(|d| !d.calls.contains_key(&name));
+                let mut bindings = pending.as_ref().map(|_| BTreeSet::new());
+                self.resolve_trait_calls_in_block(block, bindings.as_mut());
+                if let (Some(drops), Some(mut types)) = (pending, bindings) {
+                    types.extend(func.params.iter().map(|param| param.ty));
+                    drops.register(self, &name, types);
+                }
             }
             self.specialized.insert(name, func);
         }
     }
 
-    fn resolve_trait_calls_in_block(&mut self, block: &mut HirBlock) {
+    fn resolve_trait_calls_in_block(
+        &mut self,
+        block: &mut HirBlock,
+        mut bindings: Option<&mut BTreeSet<TypeId>>,
+    ) {
         let mut stack = Vec::new();
         for line in block.lines.iter_mut().rev() {
             stack.push(&mut line.expr);
@@ -447,6 +467,9 @@ impl<'a> Monomorphizer<'a> {
                 }
                 HirExprKind::Match { scrutinee, arms } => {
                     for arm in arms.iter_mut().rev() {
+                        if let (Some(types), Some(ty)) = (bindings.as_deref_mut(), arm.bind_ty) {
+                            types.insert(ty);
+                        }
                         stack.push(&mut arm.body);
                     }
                     stack.push(scrutinee.as_mut());
@@ -456,10 +479,15 @@ impl<'a> Monomorphizer<'a> {
                         stack.push(&mut line.expr);
                     }
                 }
-                HirExprKind::Let { value, .. }
-                | HirExprKind::Set { value, .. }
-                | HirExprKind::AddrOf(value)
-                | HirExprKind::Deref(value) => stack.push(value.as_mut()),
+                HirExprKind::Let { value, .. } | HirExprKind::Set { value, .. } => {
+                    if let Some(types) = bindings.as_deref_mut() {
+                        types.insert(value.ty);
+                    }
+                    stack.push(value.as_mut());
+                }
+                HirExprKind::AddrOf(value) | HirExprKind::Deref(value) => {
+                    stack.push(value.as_mut())
+                }
                 HirExprKind::TupleConstruct { items }
                 | HirExprKind::Intrinsic { args: items, .. } => {
                     for item in items.iter_mut().rev() {
@@ -809,8 +837,22 @@ impl<'a> Monomorphizer<'a> {
             );
         }
 
-        if !self.specialized.contains_key(&mangled) {
-            if self.queued.insert(mangled.clone()) {
+        if !self.specialized.contains_key(&mangled) && self.queued.insert(mangled.clone()) {
+            // Resource IR の検査後に破棄処理を挿入した具体的な本体を保持する。
+            // 総称実装を再度展開すると、内部の自動破棄が失われる。
+            let checked_body = !args.is_empty()
+                && self.funcs.get(&mangled).is_some_and(|concrete| {
+                    let Some(id) = crate::resolve::DefId::from_span(concrete.span) else {
+                        return false;
+                    };
+                    self.funcs.get(&name).is_some_and(|declaration| {
+                        crate::resolve::DefId::from_span(declaration.span) == Some(id)
+                    })
+                })
+                && !self.function_has_type_params(&mangled);
+            if checked_body {
+                self.worklist.push((mangled.clone(), Vec::new()));
+            } else {
                 self.worklist.push((name, args));
             }
         }

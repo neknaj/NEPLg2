@@ -4873,7 +4873,8 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
             return Err(CoreError::from_diagnostics(diagnostics));
         }
     }
-    let resource_monomorphize = monomorphize::monomorphize(&mut types, typed_module);
+    let (resource_monomorphize, drop_callees) =
+        monomorphize::monomorphize_for_resource(&mut types, typed_module);
     let mut hir_module = resource_monomorphize.module;
     let constructor_errors =
         resource_tc.constructor_checks.check(&mut hir_module, &types, source_map);
@@ -4892,7 +4893,9 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let prune_result = prune_hir_module_to_entry_reachable(module, &mut hir_module, &types, target);
+    let prune_result = prune_hir_module_to_entry_reachable(
+        module, &mut hir_module, &types, target, &drop_callees,
+    );
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_reachable_prune", stage_start);
     stage_recorder.finish("resource_reachable_prune", stage_start_ms);
@@ -5103,6 +5106,7 @@ fn prune_hir_module_to_entry_reachable(
     hir_module: &mut crate::hir::HirModule,
     types: &crate::types::TypeCtx,
     target: CompileTarget,
+    drop_callees: &monomorphize::DropCallees,
 ) -> Result<(), CoreError> {
     // 実行可能 program では、entry から到達できる関数だけが後段の安全性検査と codegen の対象になる。
     // 標準ライブラリの未使用関数を同じ固定点へ入れると、純粋な検査結果を毎回再計算することになるため、
@@ -5111,11 +5115,12 @@ fn prune_hir_module_to_entry_reachable(
         return Ok(());
     };
     let resolved_entry = resolve_hir_entry_name(ast_module, hir_module, entry.as_str())?;
-    let reachable = collect_reachable_function_set(
+    let reachable = collect_reachable_function_set_with_drops(
         hir_module,
         core::slice::from_ref(&resolved_entry),
         types,
         target,
+        drop_callees,
     );
     if reachable.is_conservative_all {
         // 呼び出しグラフが静的に閉じない場合は、安全性検査の取りこぼしを避けるため pruning しない。
@@ -5234,6 +5239,16 @@ fn collect_reachable_function_set(
     types: &crate::types::TypeCtx,
     target: CompileTarget,
 ) -> ReachableFunctionSet {
+    collect_reachable_function_set_with_drops(module, roots, types, target, &BTreeMap::new())
+}
+
+fn collect_reachable_function_set_with_drops(
+    module: &crate::hir::HirModule,
+    roots: &[String],
+    types: &crate::types::TypeCtx,
+    target: CompileTarget,
+    drop_callees: &monomorphize::DropCallees,
+) -> ReachableFunctionSet {
     let mut function_map: BTreeMap<String, &crate::hir::HirFunction> = BTreeMap::new();
     let mut all_names: BTreeSet<String> = BTreeSet::new();
     for f in &module.functions {
@@ -5269,7 +5284,14 @@ fn collect_reachable_function_set(
         if !visited_contexts.insert(resolved_context.clone()) {
             continue;
         }
-        visited.insert(resolved_name.clone());
+        if visited.insert(resolved_name.clone()) {
+            if let Some(callees) = drop_callees.get(&resolved_name) {
+                stack.pending.extend(callees.iter().map(|name| ReachableFunctionContext {
+                    name: name.clone(),
+                    known_function_values: KnownFunctionValueBindings::default(),
+                }));
+            }
+        }
         let Some(func) = function_map.get(resolved_name.as_str()) else {
             continue;
         };

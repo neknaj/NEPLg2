@@ -908,3 +908,283 @@ fn main <()->i32> ():
     let artifact = compile_drop_test(source).expect("loader-based compile should resolve Drop");
     assert!(!artifact.is_empty(), "generated wasm should not be empty");
 }
+
+#[test]
+fn implicit_drop_keeps_transitive_and_nested_cleanup_calls() {
+    let source = r#"
+#target wasm
+#entry main
+#no_prelude
+#import "core/traits/drop" as *
+#extern "env" "tick" fn tick %impure fn i32 unit
+
+struct Inner:
+    dummy %i32
+struct Outer:
+    dummy %i32
+
+fn write_trace %impure fn i32 unit \n:
+    tick n
+
+fn release_outer %impure fn void unit \void:
+    let inner Inner 0;
+    write_trace 1
+
+impl Drop for Inner:
+    fn drop %impure fn &Inner unit \self:
+        write_trace 2
+
+impl Drop for Outer:
+    fn drop %impure fn &Outer unit \self:
+        release_outer
+
+fn main %impure fn void i32 \void:
+    let original Outer 0;
+    let moved original;
+    0
+"#;
+    assert_eq!(run_drop_trace(source), vec![1, 2]);
+}
+
+#[test]
+fn implicit_drop_keeps_generic_helpers_for_nested_enum_payloads() {
+    let source = r#"
+#target wasm
+#entry main
+#no_prelude
+#import "core/traits/drop" as *
+#extern "env" "tick" fn tick %impure fn i32 unit
+
+struct Guard:
+    dummy %i32
+enum State:
+    Ready %Guard
+    Empty
+struct Container:
+    state %State
+
+fn forward <.T> %fn .T .T \x:
+    x
+
+impl Drop for Guard:
+    fn drop %impure fn &Guard unit \self:
+        tick forward 23
+
+fn consume %impure fn Container unit \input:
+    unit
+
+fn main %impure fn void i32 \void:
+    consume (Container (State::Ready (Guard 0)));
+    consume (Container State::Empty);
+    0
+"#;
+    assert_eq!(run_drop_trace(source), vec![23]);
+}
+
+#[test]
+fn implicit_drop_validates_only_reachable_destructor_helpers() {
+    let source = r#"
+#target wasm
+#entry main
+#no_prelude
+#import "core/traits/drop" as *
+
+struct Token:
+    dummy %i32
+struct Guard:
+    dummy %i32
+
+fn consume %fn Token unit \input:
+    unit
+
+fn cleanup %fn void unit \void:
+    let t Token 0
+    consume t;
+    consume t
+
+impl Drop for Guard:
+    fn drop %impure fn &Guard unit \self:
+        cleanup
+
+fn main %impure fn void i32 \void:
+    let g Guard 0;
+    0
+"#;
+    let errors = compile_drop_test(source).expect_err("drop helper must pass resource checks");
+    assert!(
+        errors
+            .iter()
+            .any(|diag| diag.code.as_str() == "resource.cell.moved"),
+        "{errors:?}"
+    );
+    let unused = source.replace("    let g Guard 0;", "");
+    compile_drop_test(&unused).expect("unused drop helper must stay unreachable");
+}
+
+#[test]
+fn explicit_drop_for_generic_owner_runs_once() {
+    let source = r#"
+#target wasm
+#entry main
+#no_prelude
+#import "core/traits/drop" as *
+#import "core/traits/copy/primitive" as *
+#extern "env" "tick" fn tick %impure fn i32 unit
+
+struct Guard <.T>:
+    value %.T
+
+impl<.T: Copy> Drop for Guard<.T>:
+    fn drop %impure fn &Guard .T unit \self:
+        tick 37
+
+fn main %impure fn void i32 \void:
+    let g %Guard i32 Guard 42;
+    Drop::drop &g;
+    0
+"#;
+    assert_eq!(run_drop_trace(source), vec![37]);
+}
+
+#[test]
+fn ordinary_function_named_drop_does_not_suppress_cleanup() {
+    let source = r#"
+#target wasm
+#entry main
+#no_prelude
+#import "core/traits/drop" as *
+#import "core/traits/copy/primitive" as *
+#extern "env" "tick" fn tick %impure fn i32 unit
+
+struct Guard <.T>:
+    value %.T
+
+fn drop %impure fn &Guard i32 unit \argument:
+    tick 1
+
+impl<.T: Copy> Drop for Guard<.T>:
+    fn drop %impure fn &Guard .T unit \self:
+        tick 2
+
+fn main %impure fn void i32 \void:
+    let g %Guard i32 Guard 42;
+    drop &g;
+    0
+"#;
+    assert_eq!(run_drop_trace(source), vec![1, 2]);
+}
+
+#[test]
+fn generic_destructor_preserves_implicit_cleanup_of_its_own_locals() {
+    let source = r#"
+#target wasm
+#entry main
+#no_prelude
+#import "core/traits/drop" as *
+#import "core/traits/copy/primitive" as *
+#extern "env" "tick" fn tick %impure fn i32 unit
+
+struct Guard <.T>:
+    value %.T
+struct Nested:
+    n %i32
+
+impl Drop for Nested:
+    fn drop %impure fn &Nested unit \self:
+        tick 99
+
+impl<.T: Copy> Drop for Guard<.T>:
+    fn drop %impure fn &Guard .T unit \self:
+        let nested Nested 1;
+        tick 37
+
+fn main %impure fn void i32 \void:
+    let g %Guard i32 Guard 42;
+    0
+"#;
+    assert_eq!(run_drop_trace(source), vec![37, 99]);
+}
+
+#[test]
+fn explicit_drop_rejects_borrowed_aliases_and_temporaries() {
+    let source = r#"
+#target wasm
+#entry main
+#no_prelude
+#import "core/traits/drop" as *
+#import "core/traits/copy/primitive" as *
+
+struct Guard:
+    value %i32
+
+impl Drop for Guard:
+    fn drop %impure fn &Guard unit \self:
+        unit
+
+fn main %impure fn void i32 \void:
+    let mut g Guard 42;
+    BODY
+    0
+"#;
+    for body in [
+        "let r &g\n    Drop::drop r;",
+        "let r &mut g\n    Drop::drop r;",
+        "let r &g\n    let second r\n    second |> Drop::drop;",
+        "let r &g\n    Drop::drop &*r;",
+        "Drop::drop &(Guard 5);",
+    ] {
+        let source = source.replace("BODY", body);
+        let errors = compile_drop_test(&source).expect_err("the receiver must identify the owner");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let error = &errors[0];
+        assert_eq!(
+            error.code,
+            DiagnosticCode::Type(TypeDiagnosticCode::DropRequiresOwner)
+        );
+        let span = error.primary.span;
+        let argument = &source[span.start as usize..span.end as usize];
+        assert!(
+            matches!(argument, "r" | "second" | "&*r" | "Guard"),
+            "{argument}"
+        );
+        if matches!(argument, "r" | "second") {
+            assert_eq!(error.secondary.len(), 1);
+            let origin = error.secondary[0].span;
+            assert_eq!(
+                &source[origin.start as usize..origin.end as usize],
+                argument
+            );
+        }
+        assert!(error
+            .helps
+            .iter()
+            .any(|help| help.contains("Drop::drop &value")));
+    }
+    compile_drop_test(&source.replace("BODY", "&g |> Drop::drop;"))
+        .expect("a direct reference to the owner can be piped");
+}
+
+#[test]
+fn explicit_drop_rejects_forwarding_a_borrowed_parameter() {
+    let source = r#"
+#target wasm
+#entry main
+#no_prelude
+#import "core/traits/drop" as *
+
+struct Guard:
+    value %i32
+impl Drop for Guard:
+    fn drop %impure fn &Guard unit \self:
+        unit
+
+fn close %impure fn &Guard unit \guard:
+    Drop::drop guard
+
+fn main %impure fn void i32 \void:
+    let g Guard 42;
+    close &g;
+    0
+"#;
+    compile_drop_err_has_type_code(source, TypeDiagnosticCode::DropRequiresOwner);
+}

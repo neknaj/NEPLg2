@@ -525,6 +525,15 @@ pub fn insert_resource_drops(
 }
 
 fn find_drop_plan(module: &HirModule, unit_ty: TypeId) -> Option<DropPlan> {
+    let (trait_application, method_id) = drop_method(module)?;
+    Some(DropPlan {
+        trait_application,
+        method_id,
+        unit_ty,
+    })
+}
+
+pub(crate) fn drop_method(module: &HirModule) -> Option<(HirTraitApplication, HirTraitMethodId)> {
     for tr in &module.traits {
         if !tr
             .capabilities
@@ -536,11 +545,10 @@ fn find_drop_plan(module: &HirModule, unit_ty: TypeId) -> Option<DropPlan> {
         if !tr.methods.contains_key("drop") {
             continue;
         }
-        return Some(DropPlan {
-            trait_application: HirTraitApplication::new(tr.name.clone(), Vec::new()),
-            method_id: HirTraitMethodId::from_name(String::from("drop")),
-            unit_ty,
-        });
+        return Some((
+            HirTraitApplication::new(tr.name.clone(), Vec::new()),
+            HirTraitMethodId::from_name(String::from("drop")),
+        ));
     }
     None
 }

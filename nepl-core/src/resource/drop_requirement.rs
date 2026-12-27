@@ -34,6 +34,34 @@ pub fn resource_type_needs_drop_code(types: &TypeCtx, ty: TypeId) -> bool {
     )
 }
 
+/// 初期化状態の検査前に、破棄対象になり得る型を列挙する。
+/// 一部のフィールドを移動した場合には、所有者自身の Drop に代わり
+/// 初期化済みのフィールドの Drop が呼び出される。
+pub(crate) fn potential_drop_targets(types: &TypeCtx, root: TypeId) -> Vec<TypeId> {
+    let mut pending = alloc::vec![root];
+    let mut visited = BTreeSet::new();
+    let mut targets = Vec::new();
+    while let Some(ty) = pending.pop() {
+        let ty = types.resolve_named_type_id(types.resolve_id(ty));
+        if !visited.insert(ty) {
+            continue;
+        }
+        if types.has_drop_impl_target(ty) {
+            targets.push(ty);
+        }
+        if let Some(variants) = enum_drop_variants(types, ty) {
+            pending.extend(variants.into_iter().filter_map(|variant| variant.payload));
+        } else {
+            pending.extend(
+                aggregate_fields_with_offsets(types, ty)
+                    .into_iter()
+                    .map(|field| field.ty),
+            );
+        }
+    }
+    targets
+}
+
 fn drop_requirement_inner(
     types: &TypeCtx,
     ty: TypeId,
