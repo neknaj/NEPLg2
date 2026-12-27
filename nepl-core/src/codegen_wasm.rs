@@ -50,7 +50,7 @@ use aggregate::aggregate_field_layout;
 use aggregate_frame::Allocation;
 use enum_helpers::{enum_match_type, enum_variant_tag};
 use local_map::LocalMap;
-use string_data::{lower_strings, StringDataLayout};
+use string_data::StringDataLayout;
 
 macro_rules! wasm_log {
     ($($arg:tt)*) => {{
@@ -182,9 +182,7 @@ pub(crate) fn export_neplobj_direct_call_fragments_for_wasm_with_declarations(
         .iter()
         .map(|function| (function.name.as_str(), function))
         .collect::<BTreeMap<_, _>>();
-    let Ok(strings) = lower_strings(&module.string_literals) else {
-        return Vec::new();
-    };
+    let mut strings = StringDataLayout::new(&module.string_literals);
     let sig_map = BTreeMap::new();
     let mut fragments = Vec::new();
     for request in requests {
@@ -220,7 +218,7 @@ pub(crate) fn export_neplobj_direct_call_fragments_for_wasm_with_declarations(
             function,
             &name_map,
             &sig_map,
-            &strings,
+            &mut strings,
             Allocation::Heap(None),
         ) else {
             continue;
@@ -591,21 +589,7 @@ pub(crate) fn generate_wasm_for_target(
             .collect::<Vec<_>>();
         wasm_log!("wasm codegen functions(new*): {:?}", names);
     }
-    let strings = lower_strings(&module.string_literals).map_err(|index| {
-        vec![codegen_error(
-            format!(
-                "string literal {} ({} bytes) exceeds the Wasm static data limit",
-                index + 1,
-                module.string_literals[index].len(),
-            ),
-            Span::dummy(),
-            DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm(
-                crate::diagnostic_codes::WasmDiagnosticCode::StringDataTooLarge,
-            )),
-        )
-        .with_note("String headers, UTF-8 bytes and alignment padding must fit below byte 2,147,483,640.")
-        .with_help("Reduce the total size of string literals or read large data in smaller chunks at run time.")]
-    })?;
+    let mut strings = StringDataLayout::new(&module.string_literals);
 
     // Build imports / function list (builtins first)
     let mut imports: Vec<ImportLower> = Vec::new();
@@ -813,7 +797,7 @@ pub(crate) fn generate_wasm_for_target(
             function,
             &name_to_index,
             &sig_map,
-            &strings,
+            &mut strings,
             allocation,
         )
         .map_err(|d| vec![d])?;
@@ -874,7 +858,7 @@ pub(crate) fn generate_wasm_for_target(
     );
     data_section.active(0, &ConstExpr::i32_const(4), 0u32.to_le_bytes().to_vec());
     for (offset, bytes) in strings.segments() {
-        data_section.active(0, &ConstExpr::i32_const(*offset as i32), bytes.clone());
+        data_section.active(0, &ConstExpr::i32_const(offset as i32), bytes);
     }
 
     let need_table = !sig_map.is_empty();
@@ -1477,7 +1461,7 @@ fn lower_user_instruction_stream(
     func: &HirFunction,
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
-    strings: &StringDataLayout,
+    strings: &mut StringDataLayout<'_>,
     allocation: Allocation,
 ) -> LowerResult<LoweredUserWasmInstructionStream> {
     let mut locals = LocalMap::new();
@@ -1614,7 +1598,7 @@ fn gen_block(
     block: &HirBlock,
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
-    strings: &StringDataLayout,
+    strings: &mut StringDataLayout<'_>,
     locals: &mut LocalMap,
     insts: &mut Vec<Instruction<'static>>,
 ) -> LowerResult<BlockResult> {
@@ -1791,7 +1775,7 @@ fn gen_simple_expr_iteratively(
     ctx: &TypeCtx,
     expr: &HirExpr,
     name_map: &BTreeMap<String, u32>,
-    strings: &StringDataLayout,
+    strings: &mut StringDataLayout<'_>,
     locals: &mut LocalMap,
     insts: &mut Vec<Instruction<'static>>,
 ) -> LowerResult<Option<ValType>> {
@@ -1811,15 +1795,8 @@ fn gen_simple_expr_iteratively(
                         insts.push(Instruction::I32Const(if *b { 1 } else { 0 }));
                     }
                     HirExprKind::LiteralStr(id) => {
-                        if let Some(off) = strings.offset(*id) {
-                            insts.push(Instruction::I32Const(off as i32));
-                        } else {
-                            return Err(codegen_error(
-                            "string literal not found during codegen",
-                            expr.span,
-                            DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm( crate::diagnostic_codes::WasmDiagnosticCode::StringLiteralNotFound, )),
-                        ));
-                        }
+                        let off = strings.offset(*id, expr.span)?;
+                        insts.push(Instruction::I32Const(off as i32));
                     }
                     HirExprKind::Unit | HirExprKind::Drop { .. } => {}
                     HirExprKind::Var(name) => {
@@ -1904,7 +1881,7 @@ fn gen_if_else_chain(
     expr: &HirExpr,
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
-    strings: &StringDataLayout,
+    strings: &mut StringDataLayout<'_>,
     locals: &mut LocalMap,
     insts: &mut Vec<Instruction<'static>>,
 ) -> LowerResult<Option<ValType>> {
@@ -1963,7 +1940,7 @@ fn gen_scalar_intrinsic(
     span: Span,
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
-    strings: &StringDataLayout,
+    strings: &mut StringDataLayout<'_>,
     locals: &mut LocalMap,
     insts: &mut Vec<Instruction<'static>>,
 ) -> LowerResult<Option<ValType>> {
@@ -2018,7 +1995,7 @@ fn gen_i32_arithmetic_intrinsic(
     span: Span,
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
-    strings: &StringDataLayout,
+    strings: &mut StringDataLayout<'_>,
     locals: &mut LocalMap,
     insts: &mut Vec<Instruction<'static>>,
 ) -> LowerResult<Option<ValType>> {
@@ -2070,7 +2047,7 @@ fn gen_field_store(
     value: &HirExpr,
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
-    strings: &StringDataLayout,
+    strings: &mut StringDataLayout<'_>,
     locals: &mut LocalMap,
     insts: &mut Vec<Instruction<'static>>,
 ) -> LowerResult<()> {
@@ -2096,7 +2073,7 @@ fn gen_expr(
     expr: &HirExpr,
     name_map: &BTreeMap<String, u32>,
     sig_map: &BTreeMap<(Vec<ValType>, Vec<ValType>), u32>,
-    strings: &StringDataLayout,
+    strings: &mut StringDataLayout<'_>,
     locals: &mut LocalMap,
     insts: &mut Vec<Instruction<'static>>,
 ) -> LowerResult<Option<ValType>> {
@@ -2118,18 +2095,9 @@ fn gen_expr(
             Some(ValType::I32)
         }
         HirExprKind::LiteralStr(id) => {
-            if let Some(off) = strings.offset(*id) {
-                insts.push(Instruction::I32Const(off as i32));
-                Some(ValType::I32)
-            } else {
-                return Err(codegen_error(
-                    "string literal not found during codegen",
-                    expr.span,
-                    DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm(
-                        crate::diagnostic_codes::WasmDiagnosticCode::StringLiteralNotFound,
-                    )),
-                ));
-            }
+            let off = strings.offset(*id, expr.span)?;
+            insts.push(Instruction::I32Const(off as i32));
+            Some(ValType::I32)
         }
         HirExprKind::Unit => None,
         HirExprKind::Var(name) => {

@@ -50,6 +50,43 @@ fn main %fn void i32 \void:
 }
 
 #[test]
+fn wasm_data_only_contains_literals_used_by_emitted_code() {
+    let program = |extra: &str| format!(
+        r#"#entry main
+#target core
+#no_prelude
+#import "core/str" as *
+{extra}
+fn identity <.T> %fn .T .T \x: x
+fn choose %fn bool str \flag:
+    if flag identity "表示" "ASCII"
+fn apply %fn fn bool str str \f: f true
+fn main %fn void i32 \void:
+    len apply @choose
+"#
+    );
+    let extra = r#"fn arm %fn void str \void: ".ARM.attributes"
+fn riscv %fn void str \void: "rv32i""#;
+    let src = program(extra);
+    let wasm = compile_src(&src);
+    let mut data = Vec::new();
+    for item in wasmparser::Parser::new(0).parse_all(&wasm) {
+        if let wasmparser::Payload::DataSection(segments) = item.unwrap() {
+            for segment in segments {
+                let bytes = segment.unwrap().data;
+                if bytes.len() > 4 {
+                    data.push(&bytes[4..]);
+                }
+            }
+        }
+    }
+    data.sort();
+    assert_eq!(data, ["ASCII".as_bytes(), "表示".as_bytes()]);
+    assert_eq!(wasm, compile_src(&program("")));
+    assert_eq!(run_main_i32(&src), 6);
+}
+
+#[test]
 fn test_string_literal_keeps_double_slash() {
     let src = r#"
 #entry main

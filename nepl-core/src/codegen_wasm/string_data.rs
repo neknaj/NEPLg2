@@ -1,19 +1,57 @@
 use super::string_bounds::{next_string_offset, pages_for_string_data};
+use super::{codegen_error, LowerResult};
+use crate::diagnostic_codes::{BackendDiagnosticCode, DiagnosticCode, WasmDiagnosticCode};
+use crate::span::Span;
+use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
-#[derive(Debug, Clone)]
-pub(super) struct StringDataLayout {
-    values: Vec<String>,
+/// 実行時に参照する文字列だけを最初の参照時に配置する。
+/// HIR の番号は維持する。フィールド名の検索には元の文字列を使う。
+pub(super) struct StringDataLayout<'a> {
+    values: &'a [String],
     offsets: Vec<u32>,
-    segments: Vec<(u32, Vec<u8>)>,
-    min_pages: u32,
     heap_base: u32,
 }
 
-impl StringDataLayout {
-    pub(super) fn offset(&self, idx: u32) -> Option<u32> {
-        self.offsets.get(idx as usize).copied()
+impl<'a> StringDataLayout<'a> {
+    pub(super) fn new(values: &'a [String]) -> Self {
+        Self {
+            values,
+            offsets: vec![0; values.len()],
+            heap_base: 8,
+        }
+    }
+
+    pub(super) fn offset(&mut self, id: u32, span: Span) -> LowerResult<u32> {
+        let Some(slot) = self.offsets.get_mut(id as usize) else {
+            return Err(codegen_error(
+                "string literal not found during codegen",
+                span,
+                DiagnosticCode::Backend(BackendDiagnosticCode::Wasm(
+                    WasmDiagnosticCode::StringLiteralNotFound,
+                )),
+            ));
+        };
+        // 先頭 8 バイトはアロケータが占有するため、0 は未配置を示す。
+        if *slot == 0 {
+            let start = self.heap_base;
+            let len = self.values[id as usize].len();
+            self.heap_base = next_string_offset(start, len as u64).ok_or_else(|| {
+                codegen_error(
+                    format!("string literal {} ({} bytes) exceeds the Wasm static data limit", id as u64 + 1, len),
+                    span,
+                    DiagnosticCode::Backend(BackendDiagnosticCode::Wasm(
+                        WasmDiagnosticCode::StringDataTooLarge,
+                    )),
+                )
+                .with_note("String headers, UTF-8 bytes and alignment padding must fit below byte 2,147,483,640.")
+                .with_help("Reduce the total size of string literals or read large data in smaller chunks at run time.")
+            })?;
+            *slot = start;
+        }
+        Ok(*slot)
     }
 
     pub(super) fn literal_value(&self, idx: u32) -> Option<&str> {
@@ -21,42 +59,28 @@ impl StringDataLayout {
     }
 
     pub(super) fn min_pages(&self) -> u32 {
-        self.min_pages
+        pages_for_string_data(self.heap_base)
     }
 
     pub(super) fn heap_base(&self) -> u32 {
         self.heap_base
     }
 
-    pub(super) fn segments(&self) -> &[(u32, Vec<u8>)] {
-        &self.segments
+    /// 全参照の配置が確定した後、セグメントを一件ずつ生成する。
+    pub(super) fn segments(self) -> impl Iterator<Item = (u32, Vec<u8>)> + 'a {
+        self.offsets
+            .into_iter()
+            .zip(self.values)
+            .filter_map(|(start, s)| {
+                if start == 0 {
+                    return None;
+                }
+                let mut data = Vec::with_capacity(4 + s.len());
+                data.extend_from_slice(&(s.len() as u32).to_le_bytes());
+                data.extend_from_slice(s.as_bytes());
+                Some((start, data))
+            })
     }
-}
-
-/// 文字列本体を複製する前に全領域の終端を検査する。
-/// 配置できない場合は最初に上限を超える文字列の番号を返す。
-pub(super) fn lower_strings(strings: &[String]) -> Result<StringDataLayout, usize> {
-    let mut offsets = Vec::with_capacity(strings.len());
-    let mut cursor = 8;
-    for (index, s) in strings.iter().enumerate() {
-        offsets.push(cursor);
-        cursor = next_string_offset(cursor, s.len() as u64).ok_or(index)?;
-    }
-    let mut segments = Vec::with_capacity(strings.len());
-    for (&start, s) in offsets.iter().zip(strings) {
-        let bytes = s.as_bytes();
-        let mut data = Vec::with_capacity(4 + bytes.len());
-        data.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-        data.extend_from_slice(bytes);
-        segments.push((start, data));
-    }
-    Ok(StringDataLayout {
-        values: strings.to_vec(),
-        offsets,
-        segments,
-        min_pages: pages_for_string_data(cursor),
-        heap_base: cursor,
-    })
 }
 
 #[cfg(test)]
@@ -65,19 +89,49 @@ mod tests {
 
     #[test]
     fn string_segments_use_byte_lengths_and_disjoint_aligned_ranges() {
-        let empty = lower_strings(&[]).unwrap();
+        let empty = StringDataLayout::new(&[]);
         assert_eq!(empty.heap_base(), 8);
         assert_eq!(empty.min_pages(), 1);
-        assert!(empty.segments().is_empty());
-        let layout = lower_strings(&["".into(), "あ\0A".into(), "xy".into()]).unwrap();
+        assert_eq!(empty.segments().count(), 0);
+        let strings = ["".into(), "あ\0A".into(), "xy".into()];
+        let mut layout = StringDataLayout::new(&strings);
+        let span = Span::dummy();
+        assert_eq!(layout.offset(0, span).unwrap(), 8);
+        assert_eq!(layout.offset(1, span).unwrap(), 12);
+        assert_eq!(layout.offset(2, span).unwrap(), 24);
+        assert!(layout.offset(3, span).is_err());
         assert_eq!(layout.heap_base(), 32);
-        assert_eq!(layout.offset(0), Some(8));
-        assert_eq!(layout.offset(1), Some(12));
-        assert_eq!(layout.offset(2), Some(24));
-        assert_eq!(layout.offset(3), None);
-        assert_eq!(layout.segments()[0].1, [0; 4]);
-        assert_eq!(layout.segments()[1].1, [5, 0, 0, 0, 0xe3, 0x81, 0x82, 0, b'A']);
-        assert_eq!(layout.segments()[2].1, [2, 0, 0, 0, b'x', b'y']);
+        let segments = layout.segments().collect::<Vec<_>>();
+        assert_eq!(segments[0].1, [0; 4]);
+        assert_eq!(segments[1].1, [5, 0, 0, 0, 0xe3, 0x81, 0x82, 0, b'A']);
+        assert_eq!(segments[2].1, [2, 0, 0, 0, b'x', b'y']);
+    }
+
+    #[test]
+    fn unused_and_compile_time_only_literals_do_not_reserve_storage() {
+        let strings = ["x".repeat(65536), "field".into(), "あ".into()];
+        let mut layout = StringDataLayout::new(&strings);
+        assert_eq!(layout.literal_value(1), Some("field"));
+        for _ in 0..2 {
+            assert_eq!(layout.offset(2, Span::dummy()).unwrap(), 8);
+        }
+        assert_eq!(layout.min_pages(), 1);
+        assert_eq!(layout.heap_base(), 16);
+        assert_eq!(
+            layout.segments().collect::<Vec<_>>(),
+            [(8, vec![3, 0, 0, 0, 227, 129, 130])]
+        );
+    }
+
+    #[test]
+    fn overflow_does_not_publish_a_partial_segment() {
+        let strings = ["a".into()];
+        let mut layout = StringDataLayout::new(&strings);
+        let limit = (i32::MAX - 7) as u32;
+        layout.heap_base = limit - 4;
+        assert!(layout.offset(0, Span::dummy()).is_err());
+        assert_eq!(layout.heap_base(), limit - 4);
+        assert_eq!(layout.segments().count(), 0);
     }
 
     #[test]
