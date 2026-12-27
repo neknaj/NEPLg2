@@ -231,6 +231,52 @@ test("HTTP は進捗表と参照先だけを配信し、再生成した内容を
     }
 });
 
+test("進捗の再読み込みは同じ長さの変更を反映し、失敗した版を公開しない", async () => {
+    const { livePage, createProgressServer } = require("./implementation_progress_server.cts");
+    let source = "J02";
+    let revision = "a";
+    let builds = 0;
+    const read = livePage(() => [source, revision], ([code, head]: string[]) => {
+        ++builds;
+        if (code === "?") throw Error("invalid row");
+        const file = code === "J02" ? "lexer.rs" : "string.rs";
+        return '<script type="application/json" id="data">' + JSON.stringify({
+            code, head, items: [{ files: { test: "../nepl-core/tests/"+file } }], legacy: { unresolved: [] },
+        }) + "</script>";
+    });
+    const server: import("node:http").Server = createProgressServer(read);
+    await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    try {
+        const socket = server.address();
+        assert.ok(socket && typeof socket !== "string");
+        const url = "http://127.0.0.1:" + socket.port;
+        const page = () => fetch(url + "/?area=J").then(response => response.text());
+        const doc = (name: string) => fetch(url + "/nepl-core/tests/" + name, { method: "HEAD" });
+        assert.match(await page(), /J02/);
+        assert.equal((await doc("lexer.rs")).status, 200);
+        assert.match(await page(), /J02/);
+        assert.equal(builds, 1);
+        source = "J03";
+        assert.match(await page(), /J03/);
+        assert.equal((await doc("lexer.rs")).status, 404);
+        assert.equal((await doc("string.rs")).status, 200);
+        revision = "b";
+        assert.match(await page(), /"head":"b"/);
+        assert.equal(builds, 3);
+        source = "?";
+        assert.throws(() => read(), /invalid row/);
+        assert.match(read(false), /J03/);
+        source = "J04";
+        assert.match(await page(), /J04/);
+        assert.equal(builds, 5);
+    } finally {
+        server.close();
+    }
+});
+
 test("性能比較は単位と測定条件を保ち、欠けた列を検出する", () => {
     const md = [
         "# 性能比較", "", "## 出力", "",

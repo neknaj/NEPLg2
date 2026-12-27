@@ -215,7 +215,7 @@ function readComparisons() {
     return performanceTables(source, true);
 }
 
-function renderHtml(template: string, report: Report, target?: string, history = progressHistory(report.items)) {
+function renderHtml(template: string, report: Report, target?: string, history = progressHistory(report.items), benchmarks = readComparisons()) {
     const marker = "<!-- REPORT -->";
     if (template.split(marker).length !== 2) throw Error("HTML の挿入位置が不明である。");
     // 文書に HTML の終了タグや置換文字列が含まれる場合も、本文をデータとして扱う。
@@ -235,12 +235,41 @@ function renderHtml(template: string, report: Report, target?: string, history =
         ({ ...item, href: href("issues/items/" + item.id + ".md") })));
     const legacy = { ...report.legacy, unresolved };
     const { generated, head, dirty } = history;
-    const benchmarks = readComparisons();
     const benchmarkCommits = revisions(benchmarks.flatMap(table =>
         (table.perRow ?? (table.common ? [table.common] : [])).map(item => ({ evidence: item.versions }))));
     const comparisonLink = href(comparisonDocument);
     return template.replace(marker, () =>
         JSON.stringify({ ...report, items, legacy, generated, head, dirty, benchmarks, benchmarkCommits, comparisonLink }).replaceAll("<", "\\u003c"));
+}
+
+function checkedReport(source: string) {
+    const dir = path.join(root, "issues");
+    const { errors } = checkIssues(dir);
+    if (errors.length) throw Error(errors.join("\n"));
+    return reportFor(source, buildIndex(dir).issues);
+}
+
+const templatePath = path.join(__dirname, "implementation_progress.html");
+
+function startProgressServer() {
+    const { livePage, serveProgress } = require("./implementation_progress_server.cts");
+    const { spawnSync }: typeof import("node:child_process") = require("node:child_process");
+    const target = path.join(root, "tmp", "implementation_progress.html");
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const read = livePage(() => [
+        fs.readFileSync(documentPath, "utf8").replaceAll("\r\n", "\n"),
+        fs.readFileSync(templatePath, "utf8"),
+        fs.readFileSync(path.join(root, comparisonDocument), "utf8"),
+        fs.statSync(path.join(root, "issues/index.json"), { bigint: true, throwIfNoEntry: false })?.mtimeNs.toString() ?? "",
+        spawnSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, windowsHide: true, encoding: "utf8" }).stdout ?? "",
+    ], ([source, template, comparisons]: string[]) => {
+        const report = checkedReport(source);
+        const html = renderHtml(template, report, target, progressHistory(report.items), performanceTables(comparisons, true));
+        fs.writeFileSync(target, html);
+        return html;
+    });
+    read();
+    serveProgress(read);
 }
 
 function main() {
@@ -249,12 +278,10 @@ function main() {
         write: { type: "boolean" }, check: { type: "boolean" }, json: { type: "boolean" }, html: { type: "string" },
     } });
     if (Object.keys(values).length > 1) throw Error("出力方法を一つ指定する。");
+    if (values.serve) return startProgressServer();
     const raw = fs.readFileSync(documentPath, "utf8");
     const source = raw.replaceAll("\r\n", "\n");
-    const dir = path.join(root, "issues");
-    const { errors } = checkIssues(dir);
-    if (errors.length) throw Error(errors.join("\n"));
-    const report = reportFor(source, buildIndex(dir).issues);
+    const report = checkedReport(source);
     const updated = refresh(source, report);
     if (values.write) {
         if (updated !== source) fs.writeFileSync(documentPath, raw.includes("\r\n") ? updated.replaceAll("\n", "\r\n") : updated);
@@ -265,18 +292,14 @@ function main() {
     } else if (values.json) {
         console.log(JSON.stringify(report, null, 2));
         return;
-    } else if (values.html !== undefined || values.serve) {
-        const target = values.serve ? path.join(root, "tmp", "implementation_progress.html") : path.resolve(values.html!);
-        if (!target.endsWith(".html") || target === path.join(__dirname, "implementation_progress.html")) {
+    } else if (values.html !== undefined) {
+        const target = path.resolve(values.html);
+        if (!target.endsWith(".html") || target === templatePath) {
             throw Error("出力先には別の .html ファイルを指定する。");
         }
-        const template = fs.readFileSync(path.join(__dirname, "implementation_progress.html"), "utf8");
+        const template = fs.readFileSync(templatePath, "utf8");
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, renderHtml(template, report, target));
-        if (values.serve) {
-            require("./implementation_progress_server.cts").serveProgress();
-            return;
-        }
     }
     console.log(summary(report));
 }

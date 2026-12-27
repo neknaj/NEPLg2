@@ -12,20 +12,40 @@ type LinkedFiles = {
     legacy: { unresolved: { href?: string }[] };
 };
 
-function linkedFile(html: string, location: URL) {
+// 各タブからの再読み込み時に入力を照合し、生成に成功した版だけを公開する。
+function livePage(readInputs: () => string[], generate: (inputs: string[]) => string) {
+    let previous: string[] | undefined;
+    let html = "";
+    return (refresh = true) => {
+        if (!refresh && previous) return html;
+        const inputs = readInputs();
+        if (!previous || inputs.length !== previous.length || inputs.some((value, i) => value !== previous![i])) {
+            html = generate(inputs);
+            previous = inputs;
+        }
+        return html;
+    };
+}
+
+function linkedPaths(html: string, location: URL) {
     const text = html.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/)?.[1];
-    if (!text) return;
+    if (!text) return new Set<string>();
     const data: LinkedFiles = JSON.parse(text);
     const files = [...data.items.flatMap(item => Object.values(item.files)),
         ...data.legacy.unresolved.map(issue => issue.href)];
     const base = new URL(page, location.origin);
-    const href = files.find(ref => ref && new URL(ref, base).pathname === location.pathname);
-    if (!href) return;
+    return new Set(files.flatMap(ref => ref ? [new URL(ref, base).pathname] : []));
+}
+
+function linkedFile(paths: Set<string>, location: URL) {
+    if (!paths.has(location.pathname)) return;
     const file = fs.realpathSync(path.resolve(root, "."+decodeURIComponent(location.pathname)));
     if (file.startsWith(root + path.sep)) return file;
 }
 
-function createProgressServer(readHtml = () => fs.readFileSync(path.join(root, page), "utf8")) {
+function createProgressServer(readHtml: (refresh: boolean) => string = () => fs.readFileSync(path.join(root, page), "utf8")) {
+    let indexed: string | undefined;
+    let paths = new Set<string>();
     const server = http.createServer((req, res) => {
         const fail = (status: number) => { res.writeHead(status); res.end(); };
         if (req.method !== "GET" && req.method !== "HEAD") return fail(405);
@@ -38,12 +58,24 @@ function createProgressServer(readHtml = () => fs.readFileSync(path.join(root, p
         try {
             const location = new URL(req.url || "/", "http://" + local);
             if (location.origin !== "http://" + local) return fail(400);
-            const html = readHtml();
-            if (["/", page, "/implementation_progress.html"].includes(location.pathname)) {
+            const isPage = ["/", page, "/implementation_progress.html"].includes(location.pathname);
+            let html: string;
+            try {
+                html = readHtml(isPage);
+            } catch (error) {
+                console.error(error);
+                res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
+                return res.end("作業進捗を生成できなかった。保存した文書の形式を確認し、ページを再読み込みする。");
+            }
+            if (isPage) {
                 res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
                 return res.end(html);
             }
-            const file = linkedFile(html, location);
+            if (indexed !== html) {
+                paths = linkedPaths(html, location);
+                indexed = html;
+            }
+            const file = linkedFile(paths, location);
             if (!file) return fail(404);
             const body = fs.readFileSync(file);
             if (file.endsWith(".md")) {
@@ -60,8 +92,8 @@ function createProgressServer(readHtml = () => fs.readFileSync(path.join(root, p
     return server;
 }
 
-function serveProgress() {
-    const server = createProgressServer();
+function serveProgress(readHtml: (refresh: boolean) => string) {
+    const server = createProgressServer(readHtml);
     server.on("error", (error: NodeJS.ErrnoException) => {
         console.error(error.code === "EADDRINUSE" ? "127.0.0.1 のポート 4173 は使用中である。" : error.message);
         process.exitCode = 1;
@@ -69,4 +101,4 @@ function serveProgress() {
     server.listen(4173, address, () => console.log("http://127.0.0.1:4173/"));
 }
 
-module.exports = { serveProgress, createProgressServer };
+module.exports = { livePage, serveProgress, createProgressServer };
