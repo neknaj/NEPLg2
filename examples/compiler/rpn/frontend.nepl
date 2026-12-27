@@ -1,0 +1,252 @@
+#indent 4
+
+//: # 逆ポーランド記法の式を共通の中間表現に変換する
+//:
+//: 引数 `x` は i32 である。符号付き十進整数と演算子を空白、タブ、改行、復帰で区切る。
+//: 二項演算では `左 右 演算子` の順に記述する。`+`、`-`、`*`、`/`、`%` は i32 を返す。
+//: `==`、`<` は bool を返す。`条件 真の場合の値 偽の場合の値 select` は二つの i32 を評価して一方を選択する。
+//: 式全体の結果は i32 とする。入力の位置は UTF-8 のバイト単位で記録する。
+//:
+//: neplg2:test
+//: ret: 22
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "./frontend" as rpn
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/ir/interpreter" as *
+//: fn main %impure fn void i32 \void:
+//:     match rpn::compile 0 "x 3 * 1 +":
+//:         Result::Err _: 0
+//:         Result::Ok function:
+//:             let value evaluate &function 7
+//:             ir::free function
+//:             unwrap_or value 0
+//: ```
+
+#import "core/math" as *
+#import "core/str" as text
+#import "core/str/number" as *
+#import "core/str/integer/parse" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "alloc/collections/vec" as *
+#import "compiler/ir/model" as *
+#import "compiler/ir/verify" as { IrFunction, verify }
+
+//: 演算子が要求する値の個数と、直前のスタックの要素数を保持する。
+pub struct RpnArity:
+    required %i32
+    available %i32
+
+impl Clone for RpnArity:
+    fn clone %fn &RpnArity RpnArity \self: *self
+
+impl Copy for RpnArity:
+    fn copy_mark %fn RpnArity RpnArity \self: self
+
+//: 整数の解析、スタック操作、領域の確保、共通の型検査で生じた失敗を区別する。
+//: `ExtraValues` の値は式の末尾で残った値の総数である。
+//: `InvalidIr` はエラーを検出した命令と、型が一致しないオペランドの識別子を保持する。
+pub enum RpnErrorKind:
+    UnknownToken
+    InvalidInteger %IntegerParseError
+    MissingOperands %RpnArity
+    EmptyExpression
+    ExtraValues %i32
+    Storage %StdErrorKind
+    InvalidIr %IrError
+
+impl Clone for RpnErrorKind:
+    fn clone %fn &RpnErrorKind RpnErrorKind \self: *self
+
+impl Copy for RpnErrorKind:
+    fn copy_mark %fn RpnErrorKind RpnErrorKind \self: self
+
+//: 原因と入力の半開区間 `[start, end)` を保持する。入力文字列を解放した後も参照できる。
+pub struct RpnError:
+    kind %RpnErrorKind
+    span %IrSpan
+
+impl Clone for RpnError:
+    fn clone %fn &RpnError RpnError \self: *self
+
+impl Copy for RpnError:
+    fn copy_mark %fn RpnError RpnError \self: self
+
+//: 桁または接頭辞の誤りは当該文字に限定する。範囲外の整数は符号を含む全体を示す。
+fn integer_error_span %fn IntegerParseError fn IrSpan IrSpan \error\span:
+    match error:
+        IntegerParseError::InvalidDigit digit: IrSpan span.file_id digit.start digit.end
+        IntegerParseError::UnexpectedPrefix digit: IrSpan span.file_id digit.start digit.end
+        _: span
+
+//: 先頭の符号を一度だけ除き、元の入力上の区間を十進整数として解析する。
+//: 先頭が符号または数字に該当しない字句は、未知の名前として全体を報告する。
+fn literal %fn str fn IrSpan Result IrOp RpnError \source\span:
+    let first text::byte_at_or source span.start -1
+    let negative eq first '-'
+    let signed or negative eq first '+'
+    if or signed (and ge first '0' le first '9'):
+        then:
+            let start if signed add span.start 1 span.start
+            let digits NumberText source start span.end negative
+            match %Result i32 IntegerParseError parse digits:
+                Result::Ok value: Result::Ok IrOp::Const value
+                Result::Err error:
+                    Result::Err RpnError (RpnErrorKind::InvalidInteger error) (integer_error_span error span)
+        else: Result::Err RpnError RpnErrorKind::UnknownToken span
+
+//: 演算子に必要な個数と実際の個数を、演算子の位置に対応付ける。
+fn missing %fn i32 fn i32 fn IrSpan RpnError \required\available\span:
+    RpnError (RpnErrorKind::MissingOperands (RpnArity required available)) span
+
+//: スタックの上から二つ目が左辺、先頭が右辺である。被演算子の順序を引き算と除算でも保つ。
+fn binary %fn &Vec IrValueId fn IrBinaryOp fn IrSpan Result IrOp RpnError \stack\op\span:
+    let depth len stack
+    match get stack (sub depth 2):
+        Option::None: Result::Err missing 2 depth span
+        Option::Some left:
+            match get stack (sub depth 1):
+                Option::None: Result::Err missing 2 depth span
+                Option::Some right: Result::Ok IrOp::Binary (IrBinary op left right)
+
+//: 条件、真の場合の値、偽の場合の値の順で、定義済みの命令を参照する。
+fn choose %fn &Vec IrValueId fn IrSpan Result IrOp RpnError \stack\span:
+    let depth len stack
+    match get stack (sub depth 3):
+        Option::None: Result::Err missing 3 depth span
+        Option::Some condition:
+            match get stack (sub depth 2):
+                Option::None: Result::Err missing 3 depth span
+                Option::Some yes:
+                    match get stack (sub depth 1):
+                        Option::None: Result::Err missing 3 depth span
+                        Option::Some no: Result::Ok IrOp::Select (IrChoice condition yes no)
+
+//: 字句全体を照合する。単独の `+` と `-` は演算子であり、数字に前置した場合は符号である。
+fn lower %fn str fn IrSpan fn &Vec IrValueId Result IrOp RpnError \source\span\stack:
+    if eq (sub span.end span.start) 1:
+        then:
+            match text::byte_at_or source span.start -1:
+                'x': Result::Ok IrOp::Input
+                '+': binary stack IrBinaryOp::Add span
+                '-': binary stack IrBinaryOp::Sub span
+                '*': binary stack IrBinaryOp::Mul span
+                '/': binary stack IrBinaryOp::DivS span
+                '%': binary stack IrBinaryOp::RemS span
+                '<': binary stack IrBinaryOp::LtS span
+                _: literal source span
+        else:
+            if text::range_eq source span.start span.end "==":
+                then: binary stack IrBinaryOp::Eq span
+                else:
+                    if text::range_eq source span.start span.end "select":
+                        then: choose stack span
+                        else: literal source span
+
+//: 命令が参照した値をスタックから除く。命令列では各値の定義を保持する。
+fn consume %impure fn Vec IrValueId impure fn IrOp Vec IrValueId \stack\op:
+    match op:
+        IrOp::Binary _: drop_last drop_last stack
+        IrOp::Select _: drop_last drop_last drop_last stack
+        _: stack
+
+//: 末尾の式の値を返す。入力が空なら末尾の挿入位置を、余分な値があれば最後の式を示す。
+//: 検証を開始するまで命令列を所有し、失敗した場合は未検証の命令列を解放する。
+fn finish %impure fn Vec IrInstruction impure fn i32 impure fn IrSpan Result IrFunction RpnError \code\depth\span:
+    if ne depth 1:
+        then:
+            free code
+            let reason if eq depth 0 RpnErrorKind::EmptyExpression (RpnErrorKind::ExtraValues depth)
+            Result::Err RpnError reason span
+        else:
+            let last IrValueId sub (len &code) 1
+            match push code (IrInstruction (IrOp::Return last) span):
+                Result::Err error:
+                    let kind error_kind &error
+                    free into_owner error
+                    Result::Err RpnError (RpnErrorKind::Storage kind) span
+                Result::Ok complete:
+                    match verify complete:
+                        Result::Err error: Result::Err RpnError (RpnErrorKind::InvalidIr error) error.span
+                        Result::Ok function: Result::Ok function
+
+//: 空白区切りの各字句から命令を一つ生成し、その添字をスタックに積む。
+//: 各段階で命令列とスタックの所有者を一つずつ保持し、最初の失敗で走査を終了する。
+fn scan %impure fn i32 impure fn str impure fn Vec IrInstruction impure fn Vec IrValueId Result IrFunction RpnError \file_id\source\instructions\values:
+    let mut code instructions
+    let mut stack values
+    let size text::len source
+    let mut last IrSpan file_id size size
+    let mut error %Option RpnError none
+    let mut cursor 0
+    while and lt cursor size is_none error:
+        do:
+            if text::is_ascii_space_at source cursor:
+                then: set cursor add cursor 1
+                else:
+                    let start cursor
+                    while and lt cursor size not text::is_ascii_space_at source cursor:
+                        do: set cursor add cursor 1
+                    let span IrSpan file_id start cursor
+                    set last span
+                    match lower source span &stack:
+                        Result::Err failure: set error some failure
+                        Result::Ok op:
+                            let id IrValueId len &code
+                            set code match push code (IrInstruction op span):
+                                Result::Err failure:
+                                    set error some RpnError (RpnErrorKind::Storage (error_kind &failure)) span
+                                    into_owner failure
+                                Result::Ok next: next
+                            if is_none error:
+                                then:
+                                    set stack match push (consume stack op) id:
+                                        Result::Err failure:
+                                            set error some RpnError (RpnErrorKind::Storage (error_kind &failure)) span
+                                            into_owner failure
+                                        Result::Ok next: next
+                                else: unit
+    let depth len &stack
+    free stack
+    match error:
+        Option::Some failure:
+            free code
+            Result::Err failure
+        Option::None: finish code depth last
+
+//: 逆ポーランド記法の式を解析し、型と参照先の検証を終えた関数を返す。
+//: 式の長さ n バイトに対して時間と領域は O(n) である。入力文字列を複製しない。
+//: 呼び出し側は成功時に返された関数を `compiler/ir/verify` の `free` で解放する。
+//:
+//: neplg2:test
+//: ret: 6
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "./frontend" as *
+//:| #import "compiler/ir/verify" as ir
+//: fn main %impure fn void i32 \void:
+//:     match compile 2 "x 3 * 1 +":
+//:         Result::Err _: 0
+//:         Result::Ok function:
+//:             let count ir::len &function
+//:             ir::free function
+//:             count
+//: ```
+pub fn compile %impure fn i32 impure fn str Result IrFunction RpnError \file_id\source:
+    let start IrSpan file_id 0 0
+    match %Result Vec IrInstruction StdErrorKind new:
+        Result::Err kind: Result::Err RpnError (RpnErrorKind::Storage kind) start
+        Result::Ok code:
+            match %Result Vec IrValueId StdErrorKind new:
+                Result::Err kind:
+                    free code
+                    Result::Err RpnError (RpnErrorKind::Storage kind) start
+                Result::Ok stack: scan file_id source code stack

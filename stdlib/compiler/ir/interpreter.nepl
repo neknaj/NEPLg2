@@ -1,0 +1,145 @@
+#indent 4
+
+//: # 共通 IR の参照実行器
+//:
+//: 検証済みの命令を定義順に評価し、値を命令の添字に対応する領域に格納する。
+//: `bool` の表現は偽を 0、真を 1 とする。実行器は入力言語にもコード生成先にも依存しない。
+//: 算術トラップを検出した時点で命令の位置を記録し、後続の命令を実行しない。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/traits/copy" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 実行に失敗した理由。`Storage` は作業領域を確保できなかったことを表す。
+pub enum IrRuntimeErrorKind:
+    DivisionByZero
+    Overflow
+    Storage
+
+impl Clone for IrRuntimeErrorKind:
+    fn clone %fn &IrRuntimeErrorKind IrRuntimeErrorKind \self:
+        *self
+
+impl Copy for IrRuntimeErrorKind:
+    fn copy_mark %fn IrRuntimeErrorKind IrRuntimeErrorKind \self:
+        self
+
+//: 失敗した命令の位置。作業領域の確保に失敗したときは最初の命令を指す。
+pub struct IrRuntimeError:
+    kind %IrRuntimeErrorKind
+    index %i32
+    span %IrSpan
+
+impl Clone for IrRuntimeError:
+    fn clone %fn &IrRuntimeError IrRuntimeError \self:
+        *self
+
+impl Copy for IrRuntimeError:
+    fn copy_mark %fn IrRuntimeError IrRuntimeError \self:
+        self
+
+//: 検証器が参照先を先行命令に限定するため、読み出す値はすでに計算済みである。
+fn read %fn &Vec i32 fn IrValueId i32 \values\id:
+    unwrap v::get values id.index
+
+//: 整数演算の境界条件を明示する。最小値を -1 で割る場合、商は i32 の範囲外だが剰余は 0 である。
+fn binary %fn IrBinaryOp fn i32 fn i32 Result i32 IrRuntimeErrorKind \kind\a\b:
+    match kind:
+        IrBinaryOp::Add: Result::Ok add a b
+        IrBinaryOp::Sub: Result::Ok sub a b
+        IrBinaryOp::Mul: Result::Ok mul a b
+        IrBinaryOp::Eq: Result::Ok if eq a b 1 0
+        IrBinaryOp::LtS: Result::Ok if lt a b 1 0
+        IrBinaryOp::DivS:
+            if:
+                eq b 0
+                then:
+                    Result::Err IrRuntimeErrorKind::DivisionByZero
+                else:
+                    if:
+                        and eq a -2147483648 eq b -1
+                        then: Result::Err IrRuntimeErrorKind::Overflow
+                        else: Result::Ok div_s a b
+        IrBinaryOp::RemS:
+            if:
+                eq b 0
+                then: Result::Err IrRuntimeErrorKind::DivisionByZero
+                else: Result::Ok rem_s a b
+
+//: 命令に必要な値だけを参照する。各命令の処理時間は O(1) である。
+fn step %fn &Vec i32 fn i32 fn IrOp Result i32 IrRuntimeErrorKind \values\input\op:
+    match op:
+        IrOp::Input: Result::Ok input
+        IrOp::Const value: Result::Ok value
+        IrOp::Binary pair:
+            binary pair.kind (read values pair.left) (read values pair.right)
+        IrOp::Select choice:
+            let id if ne read values choice.condition 0 choice.when_true choice.when_false
+            Result::Ok read values id
+        IrOp::Return id: Result::Ok read values id
+
+//: 作業領域を借用して評価する。返却命令は必ず末尾にある。
+fn execute %impure fn &IrFunction impure fn &Vec i32 impure fn i32 Result i32 IrRuntimeError \function\values\input:
+    let mut i 0
+    let count ir::len function
+    let mut failure %Option IrRuntimeError none
+    let mut last 0
+    while and lt i count is_none failure:
+        do:
+            let instruction unwrap ir::get function i
+            match step values input instruction.op:
+                Result::Ok value:
+                    v::replace values i value
+                    set last value
+                Result::Err kind:
+                    set failure some IrRuntimeError kind i instruction.span
+            set i add i 1
+    match failure:
+        Option::Some error: Result::Err error
+        Option::None: Result::Ok last
+
+//: 検証済みの関数を借用して整数の引数を与える。命令数 n に対して時間と作業領域は O(n) である。
+//: 正常終了時とトラップ検出時の両方で作業領域を解放する。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as *
+//:| #import "compiler/ir/interpreter" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 4
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
+//:     let pair IrBinary IrBinaryOp::Mul (IrValueId 0) (IrValueId 1)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) span)
+//:     let function unwrap_ok verify code
+//:     let value unwrap_ok evaluate &function 21
+//:     free function
+//:     value
+//: ```
+pub fn evaluate %impure fn &IrFunction impure fn i32 Result i32 IrRuntimeError \function\input:
+    match v::filled (ir::len function) 0:
+        Result::Err _:
+            let first unwrap ir::get function 0
+            Result::Err IrRuntimeError IrRuntimeErrorKind::Storage 0 first.span
+        Result::Ok values:
+            let result execute function &values input
+            v::free values
+            result

@@ -1,0 +1,167 @@
+#indent 4
+
+//: # 共通 IR の検証
+//:
+//: 値の参照先、型、命令の順序、ソース位置を先頭から検査する。
+//: 初めて検出した違反を命令の添字とともに返す。検査に成功した場合、入力の
+//: 命令列を複製せずに `IrFunction` へ移す。検査に失敗した場合は命令列を解放する。
+
+#import "compiler/ir/model" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 検証済みの命令列。利用側は `get` と `len` で命令を参照し、最後に `free` を呼ぶ。
+pub struct IrFunction:
+    code %Vec IrInstruction
+
+//: 返却命令を含む命令数を定数時間で取得する。
+pub fn len %fn &IrFunction i32 \function:
+    v::len field::get_ref function "code"
+
+//: 命令を添字で参照する。範囲外では `None` を返す。計算量は O(1) である。
+pub fn get %fn &IrFunction fn i32 Option IrInstruction \function\index:
+    let code %&Vec IrInstruction field::get_ref function "code"
+    v::get code index
+
+//: 関数を消費し、所有する命令列の領域を解放する。
+pub fn free %impure fn IrFunction unit \function:
+    v::free field::get function "code"
+
+//: 参照先が生成する値の型。返却命令は末尾にあるため、参照先にならない。
+enum ValueType:
+    Integer
+    Boolean
+
+//: 命令の種類から結果型を求める。オペランドの型は定義順に検査済みである。
+fn result_type %fn IrOp ValueType \op:
+    match op:
+        IrOp::Input: ValueType::Integer
+        IrOp::Const _: ValueType::Integer
+        IrOp::Select _: ValueType::Integer
+        IrOp::Binary binary:
+            match binary.kind:
+                IrBinaryOp::Add: ValueType::Integer
+                IrBinaryOp::Sub: ValueType::Integer
+                IrBinaryOp::Mul: ValueType::Integer
+                IrBinaryOp::DivS: ValueType::Integer
+                IrBinaryOp::RemS: ValueType::Integer
+                IrBinaryOp::Eq: ValueType::Boolean
+                IrBinaryOp::LtS: ValueType::Boolean
+        IrOp::Return _:
+            #intrinsic "unreachable" <> ()
+
+//: 先行する命令への参照と要求型を照合する。負の添字、自己参照、前方参照を拒否する。
+fn operand %fn &Vec IrInstruction fn i32 fn IrValueId fn ValueType Option IrErrorKind \code\index\id\expected:
+    if:
+        or lt id.index 0 ge id.index index
+        then:
+            some IrErrorKind::InvalidReference id
+        else:
+            match v::get code id.index:
+                Option::None: some IrErrorKind::InvalidReference id
+                Option::Some definition:
+                    let actual result_type definition.op
+                    match expected:
+                        ValueType::Integer:
+                            match actual:
+                                ValueType::Integer: none
+                                ValueType::Boolean: some IrErrorKind::ExpectedI32 id
+                        ValueType::Boolean:
+                            match actual:
+                                ValueType::Integer: some IrErrorKind::ExpectedBool id
+                                ValueType::Boolean: none
+
+//: 左右の整数オペランドを順番に検査する。
+fn integers %fn &Vec IrInstruction fn i32 fn IrValueId fn IrValueId Option IrErrorKind \code\index\left\right:
+    match operand code index left ValueType::Integer:
+        Option::Some error: some error
+        Option::None: operand code index right ValueType::Integer
+
+//: 一つの命令に含まれる参照を、オペランドの順序で検査する。
+fn operands %fn &Vec IrInstruction fn i32 fn IrOp Option IrErrorKind \code\index\op:
+    match op:
+        IrOp::Input: none
+        IrOp::Const _: none
+        IrOp::Binary binary:
+            integers code index binary.left binary.right
+        IrOp::Select choice:
+            match operand code index choice.condition ValueType::Boolean:
+                Option::Some error: some error
+                Option::None:
+                    integers code index choice.when_true choice.when_false
+        IrOp::Return id:
+            if:
+                ne index sub v::len code 1
+                then: some IrErrorKind::EarlyReturn
+                else: operand code index id ValueType::Integer
+
+//: ソース位置の範囲を先に確認し、EOF の診断には直前の命令の終了位置を使う。
+fn check %fn &Vec IrInstruction Option IrError \code:
+    let count v::len code
+    let mut i 0
+    let mut error %Option IrError none
+    let mut end IrSpan 0 0 0
+    let mut returned false
+    while and lt i count is_none error:
+        do:
+            match v::get code i:
+                Option::None:
+                    #intrinsic "unreachable" <> ()
+                Option::Some instruction:
+                    let span instruction.span
+                    set end IrSpan span.file_id span.end span.end
+                    if:
+                        or lt span.file_id 0 or lt span.start 0 lt span.end span.start
+                        then:
+                            set error some IrError IrErrorKind::InvalidSpan i span
+                        else:
+                            match operands code i instruction.op:
+                                Option::Some kind:
+                                    set error some IrError kind i span
+                                Option::None:
+                                    match instruction.op:
+                                        IrOp::Return _: set returned true
+                                        _: unit
+            set i add i 1
+    if and is_none error not returned (some IrError IrErrorKind::MissingReturn count end) error
+
+//: 未検証の命令列を一度だけ走査する。命令数 n に対し時間 O(n)、追加の表は不要である。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 1
+//:     let input IrInstruction IrOp::Input span
+//:     let output IrInstruction (IrOp::Return (IrValueId 0)) span
+//:     let code unwrap_ok v::push code input
+//:     let code unwrap_ok v::push code output
+//:     match verify code:
+//:         Result::Err _: 0
+//:         Result::Ok function:
+//:             let count len &function
+//:             free function
+//:             count
+//: ```
+pub fn verify %impure fn Vec IrInstruction Result IrFunction IrError \code:
+    match check &code:
+        Option::Some error:
+            v::free code
+            Result::Err error
+        Option::None:
+            Result::Ok IrFunction code

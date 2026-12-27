@@ -1,0 +1,50 @@
+#indent 4
+
+//: # オブジェクトの[固定長/こていちょう]の[欄/らん]と[入力/にゅうりょく]のバイト[列/れつ]
+//: ELF と COFF で[共有/きょうゆう]する。[機械語/きかいご]は[出力/しゅつりょく]の[成否/せいひ]にかかわらず[消費/しょうひ]する。
+
+#import "alloc/io/bytebuf" as *
+#import "alloc/io/bytebuilder" as *
+#import "compiler/backend/common/output" as { Output, OutputError, byte, word, advance, written }
+#import "core/str" as text
+#import "core/math/i32" as *
+#import "core/result" as *
+
+//: [固定長/こていちょう]の[空欄/くうらん]を 0 で[埋/う]める。
+pub fn zeros %fn Output fn i32 Output \out\count:
+    let mut current out
+    let mut remaining count
+    while ge remaining 4:
+        do:
+            set current word current 0
+            set remaining sub remaining 4
+    while gt remaining 0:
+        do:
+            set current byte current 0
+            set remaining sub remaining 1
+    current
+
+//: [文字列/もじれつ]の[本体/ほんたい]だけを[書/か]く。NUL [終端/しゅうたん]の[有無/うむ]は[形式/けいしき]ごとに[決/き]める。
+pub fn string %fn Output fn str Output \out\value:
+    match out:
+        Output::Failed error: Output::Failed error
+        Output::Count size: advance size (text::len value)
+        Output::Write builder: written byte_builder_push_str builder value
+
+//: [機械語/きかいご]をまとめて[追加/ついか]し、[失敗/しっぱい]の[位置/いち]にかかわらず[元/もと]の[命令列/めいれいれつ]を[解放/かいほう]する。
+pub fn payload %fn Output fn ByteBuf Output \out\code:
+    match out:
+        Output::Failed error:
+            io_bytebuf_free code
+            Output::Failed error
+        Output::Count size:
+            let n io_bytebuf_len &code
+            io_bytebuf_free code
+            advance size n
+        Output::Write builder:
+            match byte_builder_push_bytebuf builder code:
+                Result::Ok next: Output::Write next
+                Result::Err error:
+                    let kind byte_builder_bytebuf_error_kind &error
+                    byte_builder_bytebuf_error_free error
+                    Output::Failed OutputError::Buffer kind

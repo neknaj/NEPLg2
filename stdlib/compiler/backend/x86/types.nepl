@@ -1,0 +1,66 @@
+#indent 4
+
+//: # x86 の[呼/よ]び[出/だ]し[規約/きやく]と[生成時/せいせいじ]の[診断/しんだん]
+//:
+//: [同/おな]じ AMD64 の[命令/めいれい]を[使/つか]う System V と Windows x64 では、[引数/ひきすう]の[位置/いち]と
+//: スタックの[規約/きやく]が[異/こと]なる。[実行先/じっこうさき]に[合/あ]わせて[選/えら]ぶ。
+
+#import "compiler/ir/model" as *
+#import "compiler/backend/common/frame" as { FrameError }
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: [生成対象/せいせいたいしょう]のレジスタ[幅/はば]と[呼/よ]び[出/だ]し[規約/きやく]を[指定/してい]する。
+pub enum X86Target:
+    I386SysV
+    AMD64SysV
+    WindowsX64
+
+impl Clone for X86Target:
+    fn clone %fn &X86Target X86Target \self: *self
+
+impl Copy for X86Target:
+    fn copy_mark %fn X86Target X86Target \self: self
+
+//: [必要/ひつよう]なスロット[数/すう]、[利用可能/りようかのう]なスロット[数/すう]、[最大/さいだい]の[参照距離/さんしょうきょり]を[最初/さいしょ]に[使/つか]う[位置/いち]。
+pub struct X86StackLimit:
+    required %i32
+    capacity %i32
+    span %IrSpan
+
+impl Clone for X86StackLimit:
+    fn clone %fn &X86StackLimit X86StackLimit \self: *self
+
+impl Copy for X86StackLimit:
+    fn copy_mark %fn X86StackLimit X86StackLimit \self: self
+
+//: [生成時/せいせいじ]の[失敗/しっぱい]を[区別/くべつ]する。[診断/しんだん]は[入力/にゅうりょく]の[解放後/かいほうご]も[利用/りよう]できる。
+//:
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/backend/x86" as *
+//: fn main %fn void i32 \void:
+//:     let info X86StackLimit 9 8 (IrSpan 2 14 16)
+//:     match X86Error::StackLimit info:
+//:         X86Error::StackLimit reason: reason.required
+//:         _: -1
+//: ```
+pub enum X86Error:
+    StackLimit %X86StackLimit
+    Planning %FrameError
+    MissingInstruction %i32
+    Unsupported %IrInstruction
+    TooLarge
+    Buffer %StdErrorKind
+    LengthMismatch
+
+impl Clone for X86Error:
+    fn clone %fn &X86Error X86Error \self: *self
+
+impl Copy for X86Error:
+    fn copy_mark %fn X86Error X86Error \self: self

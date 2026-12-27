@@ -1,0 +1,278 @@
+#indent 4
+
+//: # [検証済/けんしょうず]みの[関数/かんすう]から Arm Thumb の[命令列/めいれいれつ]を[生成/せいせい]する
+
+#import "./types" as *
+#import "compiler/ir/model" as *
+#import "compiler/backend/common/frame" as frame
+#import "compiler/backend/common/frame" as { Frame }
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/io/bytebuf" as *
+#import "compiler/backend/common/output" as { Output, OutputError, active, reject, reserve, finish, half, word }
+#import "alloc/io/bytebuilder" as { byte_builder_free }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: AAPCS32 の[整列/せいれつ]を[指定/してい]し、SP から[直接/ちょくせつ][参照/さんしょう]できる[範囲/はんい]に[収/おさ]まるか[確/たし]かめる。
+fn layout %fn &IrFunction Result Frame ThumbError \function:
+    match frame::plan function 8:
+        Result::Err reason: Result::Err ThumbError::Planning reason
+        Result::Ok info:
+            if gt info.slots 1024:
+                then: Result::Err ThumbError::StackLimit (ThumbStackLimit info.distance 1024 info.span)
+                else: Result::Ok info
+
+//: ## stack_size
+//:
+//: ### [契約/けいやく]
+//: [正常/せいじょう]な[呼/よ]び[出/だ]しで[関数/かんすう]が[使/つか]うスタックのバイト[数/すう]を[返/かえ]す。
+//: [上限/じょうげん]を[超/こ]えるときは `StackLimit` に[最大/さいだい]の[参照距離/さんしょうきょり]を[保持/ほじ]する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [引数/ひきすう]または[定数/ていすう]をそのまま[返/かえ]す 2 [命令/めいれい]の[関数/かんすう]は 0 バイトである。
+//: [他/ほか]の[関数/かんすう]は[最大/さいだい]の[参照距離/さんしょうきょり]に 4 を[掛/か]け、8 バイトの[倍数/ばいすう]に[切/き]り[上/あ]げる。
+//: [命令数/めいれいすう] n に[対/たい]して[時間/じかん] O(n)、[追加領域/ついかりょういき] O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/arm/thumb" as thumb
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 1
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let size thumb::stack_size &function
+//:     ir::free function
+//:     unwrap_ok size
+//: ```
+pub fn stack_size %fn &IrFunction Result i32 ThumbError \function:
+    match layout function:
+        Result::Err reason: Result::Err reason
+        Result::Ok info: Result::Ok info.bytes
+
+//: [共通/きょうつう]の[出力/しゅつりょく]の[失敗/しっぱい]を[公開/こうかい]する[診断型/しんだんがた]に[変換/へんかん]し、[拒否/きょひ]した[命令/めいれい]は[元/もと]の[関数/かんすう]から[取得/しゅとく]する。
+fn diagnostic %fn &IrFunction fn OutputError ThumbError \function\error:
+    match error:
+        OutputError::TooLarge: ThumbError::TooLarge
+        OutputError::Buffer kind: ThumbError::Buffer kind
+        OutputError::LengthMismatch: ThumbError::LengthMismatch
+        OutputError::Rejected index:
+            match ir::get function index:
+                Option::None: ThumbError::MissingInstruction index
+                Option::Some item: ThumbError::Unsupported item
+
+//: 32 ビット[命令/めいれい]の[前半/ぜんはん]と[後半/こうはん]を[実行時/じっこうじ]の[読/よ]み[出/だ]し[順/じゅん]に[並/なら]べる。
+fn wide %fn Output fn i32 fn i32 Output \out\first\second:
+    word out (or first (shl second 16))
+
+//: MOVW と MOVT は[即値/そくち]を imm4、i、imm3、imm8 に[分/わ]ける。ADDW と SUBW では[下位/かい] 12 ビットを[使/つか]う。
+fn immediate %fn Output fn i32 fn i32 fn i32 Output \out\base\reg\value:
+    let i shl (and (shr_u value 11) 1) 10
+    let high and (shr_u value 12) 15
+    let mid shl (and (shr_u value 8) 7) 12
+    let low and value 255
+    wide out (or base (or high i)) (or (shl reg 8) (or mid low))
+
+//: [下位/かい] 16 ビットを[指定/してい]レジスタに[入/い]れ、[上位/じょうい] 16 ビットが 0 のときは MOVT を[省/はぶ]く。
+fn literal %fn Output fn i32 fn i32 Output \out\reg\value:
+    let low and value 65535
+    let high shr_u value 16
+    let small or 0x2000 (shl reg 8)
+    let first if lt low 256 (half out (or small low)) (immediate out 0xF240 reg low)
+    if eq high 0 first (immediate first 0xF2C0 reg high)
+
+//: SP の[変更/へんこう]は[確保/かくほ]と[解放/かいほう]で[同/おな]じ[量/りょう]を[使/つか]う。
+enum Adjustment:
+    Reserve
+    Restore
+
+//: 508 バイトまでは 16 ビット[命令/めいれい]、4095 バイトまでは 12 ビット[即値/そくち]を[使/つか]う。
+//: 4096 は[回転/かいてん]を[使/つか]う Thumb の[即値/そくち]として[表/あらわ]す。
+fn adjust %fn Output fn Adjustment fn i32 Output \out\action\size:
+    if le size 508:
+        then:
+            let base match action:
+                Adjustment::Reserve: 0xB080
+                Adjustment::Restore: 0xB000
+            half out (or base (shr_u size 2))
+        else:
+            match action:
+                Adjustment::Reserve:
+                    if eq size 4096 (wide out 0xF5AD 0x5D80) (immediate out 0xF2AD 13 size)
+                Adjustment::Restore:
+                    if eq size 4096 (wide out 0xF50D 0x5D80) (immediate out 0xF20D 13 size)
+
+//: [先頭/せんとう] 256 [語/ご]は[語単位/ごたんい]の 8 ビット[添字/そえじ]、[残/のこ]りはバイト[単位/たんい]の 12 ビット[距離/きょり]を[使/つか]う。
+fn access %fn Output fn i32 fn i32 fn i32 fn i32 Output \out\reg\index\small\large:
+    if lt index 256:
+        then: half out (or small (or (shl reg 8) index))
+        else: wide out large (or (shl reg 12) (shl index 2))
+
+//: [先行/せんこう]する[命令/めいれい]の[値/あたい]を LDR で[読/よ]む。
+fn read %fn Output fn &Frame fn i32 fn IrValueId Output \out\info\reg\id:
+    access out reg (unwrap frame::slot info id.index) 0x9800 0xF8DD
+
+//: [現在/げんざい]の[命令/めいれい]の[結果/けっか]を STR で[保存/ほぞん]する。
+fn save %fn Output fn i32 fn i32 Output \out\reg\index:
+    access out reg index 0x9000 0xF8CD
+
+//: 0 [除算/じょざん]はプロセッサの[設定/せってい]に[依存/いぞん]しないよう、[除数/じょすう]を[調/しら]べて UDF #1 で[例外/れいがい]を[起/お]こす。
+//: CMP r2, #0 と BNE で 16 ビットの UDF を 1 [命令/めいれい]だけ[飛/と]び[越/こ]す。
+fn divisor %fn Output Output \out:
+    out |> half 0x2A00 |> half 0xD100 |> half 0xDE01
+
+//: [除数/じょすう]に 1 を[足/た]して 0 のときだけ RSBS で[被除数/ひじょすう]の[符号/ふごう]を[反転/はんてん]する。
+//: [最小値/さいしょうち]の[反転/はんてん]で V が[立/た]つと UDF #2、それ[以外/いがい]は SDIV r1, r1, r2 に[進/すす]む。
+fn quotient %fn Output Output \out:
+    divisor out
+    |> half 0x1C53
+    |> half 0xD102
+    |> half 0x424B
+    |> half 0xD700
+    |> half 0xDE02
+    |> wide 0xFB91 0xF1F2
+
+//: SDIV で[商/しょう]を r3 に[求/もと]め、MLS で[被除数/ひじょすう]から[商/しょう]と[除数/じょすう]の[積/せき]を[引/ひ]く。
+//: [最小値/さいしょうち]を −1 で[割/わ]るときも[下位/かい] 32 ビットの[差/さ]は 0 である。
+fn remainder %fn Output Output \out:
+    divisor out |> wide 0xFB91 0xF3F2 |> wide 0xFB03 0x1112
+
+//: r3 を 0 にしてから CMP r1, r2 を[実行/じっこう]し、IT の[条件/じょうけん]を[満/み]たすときだけ 1 にする。
+fn compare %fn Output fn i32 Output \out\condition:
+    out |> half 0x2300 |> half 0x4291 |> half condition |> half 0x2301
+
+//: [左辺/さへん]を r1、[右辺/うへん]を r2 に[置/お]く。[算術演算/さんじゅつえんざん]は r1、[比較/ひかく]は r3 に[結果/けっか]を[得/え]る。
+fn binary %fn Output fn &Frame fn i32 fn IrBinary Output \out\info\index\pair:
+    let args out |> read info 1 pair.left |> read info 2 pair.right
+    match pair.kind:
+        IrBinaryOp::Add: args |> half 0x1889 |> save 1 index
+        IrBinaryOp::Sub: args |> half 0x1A89 |> save 1 index
+        IrBinaryOp::Mul: args |> half 0x4351 |> save 1 index
+        IrBinaryOp::DivS: args |> quotient |> save 1 index
+        IrBinaryOp::RemS: args |> remainder |> save 1 index
+        IrBinaryOp::Eq: args |> compare 0xBF08 |> save 3 index
+        IrBinaryOp::LtS: args |> compare 0xBFB8 |> save 3 index
+
+//: [両候補/りょうこうほ]は[評価済/ひょうかず]みである。r2 に[真/しん]の[値/あたい]を[読/よ]み、[条件/じょうけん]が 0 のときだけ
+//: IT EQ に[続/つづ]く 1 [命令/めいれい]の LDR で[偽/ぎ]の[値/あたい]を[読/よ]み[直/なお]す。
+fn choose %fn Output fn &Frame fn i32 fn IrChoice Output \out\info\index\choice:
+    out
+    |> read info 1 choice.condition
+    |> read info 2 choice.when_true
+    |> half 0x2900
+    |> half 0xBF08
+    |> read info 2 choice.when_false
+    |> save 2 index
+
+//: IR の[各命令/かくめいれい]を[記述順/きじゅつじゅん]に[変換/へんかん]し、[末尾/まつび]で r0 に[戻/もど]り[値/ち]を[置/お]く。
+fn instruction %fn Output fn &Frame fn i32 fn IrOp Output \out\info\index\op:
+    match op:
+        IrOp::Input: save out 0 index
+        IrOp::Const value: out |> literal 1 value |> save 1 index
+        IrOp::Binary pair: binary out info index pair
+        IrOp::Select choice: choose out info index choice
+        IrOp::Return id: read out info 0 id
+
+//: SP を[下/さ]げて[命令列/めいれいれつ]を[実行/じっこう]し、SP を[元/もと]に[戻/もど]して BX LR で[復帰/ふっき]する。
+fn stacked %fn Output fn &IrFunction fn Frame Output \out\function\info:
+    let mut current adjust out Adjustment::Reserve info.bytes
+    let count ir::len function
+    let mut i 0
+    while and (lt i count) (active &current):
+        do:
+            match ir::get function i:
+                Option::Some item: set current instruction current &info (unwrap frame::slot &info i) item.op
+                Option::None: set current reject current i
+            set i add i 1
+    current |> adjust Adjustment::Restore info.bytes |> half 0x4770
+
+//: 2 [命令/めいれい]の[検証済/けんしょうず]み[関数/かんすう]では[先頭/せんとう]は Input か Const で、Return はその[値/あたい]を[返/かえ]す。
+//: [引数/ひきすう]は r0 にあり、[定数/ていすう]は r0 に[直接/ちょくせつ][置/お]けるため SP を[変更/へんこう]しない。
+fn body %fn Output fn &IrFunction fn Frame Output \out\function\info:
+    if gt info.bytes 0:
+        then: stacked out function info
+        else:
+            match ir::get function 0:
+                Option::None: reject out 0
+                Option::Some first:
+                    match first.op:
+                        IrOp::Input: half out 0x4770
+                        IrOp::Const value: out |> literal 0 value |> half 0x4770
+                        _: reject out 0
+
+//: [命令/めいれい]の[長/なが]さを[先/さき]に[求/もと]めて[出力先/しゅつりょくさき]を[一度/いちど]だけ[確保/かくほ]する。
+fn generate %fn &IrFunction fn Frame Result ByteBuf ThumbError \function\info:
+    match body (Output::Count 0) function info:
+        Output::Failed error: Result::Err diagnostic function error
+        Output::Write builder:
+            byte_builder_free builder
+            Result::Err ThumbError::LengthMismatch
+        Output::Count count:
+            match finish (body (reserve count) function info) count:
+                Result::Err error: Result::Err diagnostic function error
+                Result::Ok bytes: Result::Ok bytes
+
+//: ## emit
+//:
+//: ### [契約/けいやく]
+//: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]し、[位置/いち]に[依存/いぞん]しない Thumb [命令列/めいれいれつ]を[返/かえ]す。
+//: [成功時/せいこうじ]は[呼/よ]び[出/だ]し[側/がわ]が `ByteBuf` を[所有/しょゆう]し、[利用後/りようご]に `io_bytebuf_free` で[解放/かいほう]する。
+//: [失敗時/しっぱいじ]は[途中/とちゅう]の[出力/しゅつりょく]を[解放/かいほう]する。[配置計算/はいちけいさん]の[失敗/しっぱい]は `Planning`、[参照距離/さんしょうきょり]の[上限超過/じょうげんちょうか]は `StackLimit`、
+//: [出力長/しゅつりょくちょう]が i32 に[収/おさ]まらないときは `TooLarge`、[命令/めいれい]の[欠落/けつらく]は `MissingInstruction`、
+//: [直接/ちょくせつ][返却/へんきゃく]できない[命令/めいれい]は `Unsupported`、[確保/かくほ]や[追加/ついか]の[失敗/しっぱい]は `Buffer`、[長/なが]さの[不一致/ふいっち]は `LengthMismatch` である。
+//: [実行時/じっこうじ]に 0 で[割/わ]ると UDF #1、−2147483648 を −1 で[割/わ]った[商/しょう]を[求/もと]めると UDF #2 で[例外/れいがい]を[起/お]こす。
+//: [最小値/さいしょうち]を −1 で[割/わ]った[剰余/じょうよ]は 0 である。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [命令数/めいれいすう] n に[対/たい]し、[生成時間/せいせいじかん]と[出力領域/しゅつりょくりょういき]は O(n) である。
+//: [実行時/じっこうじ]には[各命令/かくめいれい]を 1 [回/かい]ずつ[評価/ひょうか]する。
+//:
+//: neplg2:test
+//: ret: 22
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/arm/thumb" as thumb
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 5
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
+//:     let sum IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary sum) span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let result thumb::emit &function
+//:     ir::free function
+//:     match result:
+//:         Result::Err _: -1
+//:         Result::Ok bytes:
+//:             let size io_bytebuf_len &bytes
+//:             io_bytebuf_free bytes
+//:             size
+//: ```
+pub fn emit %fn &IrFunction Result ByteBuf ThumbError \function:
+    match layout function:
+        Result::Err error: Result::Err error
+        Result::Ok info: generate function info

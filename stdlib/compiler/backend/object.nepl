@@ -1,0 +1,266 @@
+#indent 4
+
+//: # [複数/ふくすう]の[対象/たいしょう]に[向/む]けて[再配置可能/さいはいちかのう]オブジェクトを[生成/せいせい]する
+//:
+//: ### [契約/けいやく]
+//: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]し、i32 を[一/ひと]つ[取/と]って i32 を[返/かえ]す[外部/がいぶ]シンボルを[定義/ていぎ]する。
+//: ELF では[各/かく] CPU の ABI、COFF では Windows x64 の[呼/よ]び[出/だ]し[規約/きやく]を[使/つか]う。
+//: [入出力/にゅうしゅつりょく]やリンクは[呼/よ]び[出/だ]し[側/がわ]の[責任/せきにん]である。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [対象/たいしょう]に[合/あ]う[機械語/きかいご]を[生成/せいせい]し、[命令列/めいれいれつ]を .text に[置/お]く。
+//: [関数内/かんすうない]に[外部参照/がいぶさんしょう]と[絶対/ぜったい]アドレスがないので[再配置/さいはいち]レコードは[不要/ふよう]である。
+//: [時刻/じこく]やファイル[名/めい]を[埋/う]め[込/こ]まず、[同/おな]じ[入力/にゅうりょく]から[同/おな]じバイト[列/れつ]を[得/え]る。
+
+#import "compiler/ir/verify" as { IrFunction }
+#import "compiler/backend/x86" as x
+#import "compiler/backend/x86" as { X86Target, X86Error }
+#import "alloc/io/bytebuf" as *
+#import "compiler/backend/arm/thumb" as thumb
+#import "compiler/backend/arm/thumb" as { ThumbError }
+#import "compiler/backend/arm/aarch64" as arm
+#import "compiler/backend/arm/aarch64" as { Aarch64Error }
+#import "compiler/backend/riscv" as rv
+#import "compiler/backend/riscv" as { RiscvTarget, RiscvError }
+#import "./object/elf" as elf
+#import "./object/elf" as { Machine, X86Machine }
+#import "./object/coff" as coff
+#import "compiler/backend/common/output" as { OutputError }
+#import "core/str" as text
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: [形式/けいしき]と[呼/よ]び[出/だ]し[規約/きやく]の[組/く]み[合/あ]わせを[一/ひと]つの[値/あたい]で[指定/してい]する。
+pub enum ObjectTarget:
+    AMD64Elf
+    AMD64Coff
+    I386Elf
+
+impl Clone for ObjectTarget:
+    fn clone %fn &ObjectTarget ObjectTarget \self: *self
+
+impl Copy for ObjectTarget:
+    fn copy_mark %fn ObjectTarget ObjectTarget \self: self
+
+//: Cortex-M33 と AArch64 の[命令/めいれい]セットと[呼/よ]び[出/だ]し[規約/きやく]を[選/えら]ぶ。
+pub enum ArmElf:
+    CortexM33
+    Aarch64
+
+impl Clone for ArmElf:
+    fn clone %fn &ArmElf ArmElf \self: *self
+
+impl Copy for ArmElf:
+    fn copy_mark %fn ArmElf ArmElf \self: self
+
+//: [不正/ふせい]な[名前/なまえ]には[先頭/せんとう]からのバイト[位置/いち]、[機械語/きかいご]の[生成失敗/せいせいしっぱい]には[元/もと]の[診断/しんだん]を[保持/ほじ]する。
+pub enum ObjectError:
+    EmptyName
+    InvalidName %i32
+    Code %X86Error
+    TooLarge
+    Buffer %StdErrorKind
+    LengthMismatch
+    Thumb %ThumbError
+    Aarch64 %Aarch64Error
+    Riscv %RiscvError
+
+impl Clone for ObjectError:
+    fn clone %fn &ObjectError ObjectError \self: *self
+
+impl Copy for ObjectError:
+    fn copy_mark %fn ObjectError ObjectError \self: self
+
+//: シンボルの[先頭/せんとう]では ASCII の[英字/えいじ]とアンダースコアを[許/ゆる]す。
+fn initial %fn i32 bool \value:
+    let lower and (ge value 97) (le value 122)
+    let upper and (ge value 65) (le value 90)
+    or (eq value 95) (or lower upper)
+
+//: 2 バイト[目/め]から[数字/すうじ]も[許/ゆる]す。NUL や[区切/くぎ]り[文字/もじ]は[格納前/かくのうまえ]に[拒否/きょひ]する。
+fn validate %fn str Option ObjectError \name:
+    let n text::len name
+    let mut error %Option ObjectError none
+    if eq n 0:
+        then: set error some ObjectError::EmptyName
+        else: unit
+    let mut i 0
+    while and (lt i n) (is_none error):
+        do:
+            let value unwrap text::byte_at name i
+            let digit and (ge value 48) (le value 57)
+            if or (initial value) (and (gt i 0) digit):
+                then: unit
+                else: set error some ObjectError::InvalidName i
+            set i add i 1
+    error
+
+//: オブジェクトの[生成中/せいせいちゅう]に[起/お]きた[失敗/しっぱい]を[公開/こうかい]する[診断型/しんだんがた]に[変換/へんかん]する。
+fn result %fn Result ByteBuf OutputError Result ByteBuf ObjectError \value:
+    match value:
+        Result::Ok bytes: Result::Ok bytes
+        Result::Err error:
+            match error:
+                OutputError::TooLarge: Result::Err ObjectError::TooLarge
+                OutputError::Buffer kind: Result::Err ObjectError::Buffer kind
+                OutputError::LengthMismatch: Result::Err ObjectError::LengthMismatch
+                OutputError::Rejected index: Result::Err ObjectError::InvalidName index
+
+//: ## emit
+//:
+//: ### [契約/けいやく]
+//: [名前/なまえ]の[先頭/せんとう]には ASCII の[英字/えいじ]または _ を、[続/つづ]く[位置/いち]には[数字/すうじ]も[使/つか]える。
+//: [空/から]なら EmptyName、[不正/ふせい]なら InvalidName に[最初/さいしょ]のバイト[位置/いち]を[入/い]れて[返/かえ]す。
+//: [成功時/せいこうじ]の ByteBuf は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]し、[利用後/りようご]に io_bytebuf_free で[解放/かいほう]する。
+//: [機械語/きかいご]の[生成失敗/せいせいしっぱい]は Code、[全長/ぜんちょう]の[上限超過/じょうげんちょうか]は TooLarge、[確保/かくほ]や[追加/ついか]の[失敗/しっぱい]は Buffer、
+//: [予定/よてい]した[長/なが]さとの[不一致/ふいっち]は LengthMismatch である。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [命令数/めいれいすう] n と[名前/なまえ]のバイト[数/すう] m に[対/たい]して[時間/じかん]と[出力領域/しゅつりょくりょういき]は O(n + m) である。
+//: [機械語/きかいご]の[一時領域/いちじりょういき]は O(n) であり、[失敗時/しっぱいじ]も[解放/かいほう]する。
+//:
+//: neplg2:test
+//: ret: 558
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/object" as *
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let at IrSpan 0 0 1
+//:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input at)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
+//:     let function unwrap_ok ir::verify code
+//:     let result emit &function ObjectTarget::AMD64Elf "identity"
+//:     ir::free function
+//:     match result:
+//:         Result::Err _: -1
+//:         Result::Ok bytes:
+//:             let size io_bytebuf_len &bytes
+//:             io_bytebuf_free bytes
+//:             size
+//: ```
+pub fn emit %fn &IrFunction fn ObjectTarget fn str Result ByteBuf ObjectError \function\target\name:
+    match validate name:
+        Option::Some reason: Result::Err reason
+        Option::None:
+            let abi match target:
+                ObjectTarget::I386Elf: X86Target::I386SysV
+                ObjectTarget::AMD64Elf: X86Target::AMD64SysV
+                ObjectTarget::AMD64Coff: X86Target::WindowsX64
+            match x::emit function abi:
+                Result::Err reason: Result::Err ObjectError::Code reason
+                Result::Ok code:
+                    match target:
+                        ObjectTarget::I386Elf: result elf::build code X86Machine::I386 name
+                        ObjectTarget::AMD64Elf: result elf::build code X86Machine::AMD64 name
+                        ObjectTarget::AMD64Coff: result coff::build code name
+
+//: ## emit
+//:
+//: ### [契約/けいやく]
+//: Arm の[対象/たいしょう]に[合/あ]わせて ELF32 または ELF64 を[返/かえ]す。[成功時/せいこうじ]の ByteBuf は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]する。
+//: [命令列/めいれいれつ]の[生成/せいせい]に[失敗/しっぱい]したときは Thumb または Aarch64 に[元/もと]の[診断/しんだん]を[保/たも]つ。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: Cortex-M33 では Thumb の[関数/かんすう]を AAPCS32 で[呼/よ]び[出/だ]す。AArch64 では AAPCS64 に[従/したが]う。
+//: [処理時間/しょりじかん]と[領域/りょういき]は[命令数/めいれいすう]と[名前/なまえ]の[長/なが]さの[合計/ごうけい]に[比例/ひれい]する。
+//:
+//: neplg2:test
+//: ret: 488
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/object" as *
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let at IrSpan 0 0 1
+//:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input at)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
+//:     let function unwrap_ok ir::verify code
+//:     let result emit &function ArmElf::CortexM33 "identity"
+//:     ir::free function
+//:     match result:
+//:         Result::Err _: -1
+//:         Result::Ok bytes:
+//:             let size io_bytebuf_len &bytes
+//:             io_bytebuf_free bytes
+//:             size
+//: ```
+pub fn emit %fn &IrFunction fn ArmElf fn str Result ByteBuf ObjectError \function\target\name:
+    match validate name:
+        Option::Some reason: Result::Err reason
+        Option::None:
+            match target:
+                ArmElf::CortexM33:
+                    match thumb::emit function:
+                        Result::Err error: Result::Err ObjectError::Thumb error
+                        Result::Ok code: result elf::build code Machine::Thumb name
+                ArmElf::Aarch64:
+                    match arm::emit function:
+                        Result::Err error: Result::Err ObjectError::Aarch64 error
+                        Result::Ok code: result elf::build code Machine::Aarch64 name
+
+//: ## emit
+//:
+//: ### [契約/けいやく]
+//: RISC-V の[整数/せいすう] ABI で[呼/よ]び[出/だ]せる ELF を[返/かえ]す。[成功時/せいこうじ]の ByteBuf は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]する。
+//: M [拡張/かくちょう]が[必要/ひつよう]な[演算/えんざん]を RV32I と RV64I に[渡/わた]すと、Riscv に[演算/えんざん]の[位置/いち]を[保/たも]つ。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: RV32 は ILP32、RV64 は LP64 とし、ABI に[合/あ]うクラスと[命令/めいれい]セットを[記録/きろく]する。
+//: [処理時間/しょりじかん]と[領域/りょういき]は[命令数/めいれいすう]と[名前/なまえ]の[長/なが]さの[合計/ごうけい]に[比例/ひれい]する。
+//:
+//: neplg2:test
+//: ret: 710
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/object" as *
+//:| #import "compiler/backend/riscv" as { RiscvTarget }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let at IrSpan 0 0 1
+//:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input at)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
+//:     let function unwrap_ok ir::verify code
+//:     let result emit &function RiscvTarget::RV64IM "identity"
+//:     ir::free function
+//:     match result:
+//:         Result::Err _: -1
+//:         Result::Ok bytes:
+//:             let size io_bytebuf_len &bytes
+//:             io_bytebuf_free bytes
+//:             size
+//: ```
+pub fn emit %fn &IrFunction fn RiscvTarget fn str Result ByteBuf ObjectError \function\target\name:
+    match validate name:
+        Option::Some reason: Result::Err reason
+        Option::None:
+            match rv::emit function target:
+                Result::Err error: Result::Err ObjectError::Riscv error
+                Result::Ok code: result elf::build code (Machine::Riscv target) name

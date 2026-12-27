@@ -1,0 +1,47 @@
+#indent 4
+
+//: # RISC-V の[整数命令/せいすうめいれい]を[生成/せいせい]する
+//:
+//: ### [契約/けいやく]
+//: RV32I、RV32IM、RV64I、RV64IM を[対象/たいしょう]に、i32 を[一/ひと]つ[取/と]って i32 を[返/かえ]す[関数/かんすう]を[生成/せいせい]する。
+//: [引数/ひきすう]と[戻/もど]り[値/ち]は a0 に[置/お]く。RV64 では[符号/ふごう]を 64 ビットまで[拡張/かくちょう]する。
+//: SP を 16 バイト[境界/きょうかい]にそろえ、`stack_size` が[返/かえ]すバイト[数/すう]を[確保/かくほ]する。
+//: [出力/しゅつりょく]はリトルエンディアンの[機械語/きかいご]であり、[先頭/せんとう]を 4 バイト[境界/きょうかい]に[置/お]く。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [共通/きょうつう]の `compiler/backend/common/frame` で[求/もと]めた[配置/はいち]を[使/つか]い、4 バイトずつ LW と SW で[値/あたい]を[読/よ]み[書/か]きする。
+//: t0～t4 を[作業/さぎょう]に[使/つか]い、ra、gp、tp、s0～s11 を[保/たも]つ。[外部関数/がいぶかんすう]、[定数表/ていすうひょう]、ヒープを[使/つか]わない。
+//:
+//: [引数/ひきすう]をそのまま[返/かえ]す[関数/かんすう]の[本体/ほんたい]は RET の 1 [命令/めいれい]である。
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/riscv" as rv
+//:| #import "compiler/backend/riscv" as { RiscvTarget }
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 1
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let result rv::emit &function RiscvTarget::RV64IM
+//:     ir::free function
+//:     match result:
+//:         Result::Err _: -1
+//:         Result::Ok bytes:
+//:             let size io_bytebuf_len &bytes
+//:             io_bytebuf_free bytes
+//:             size
+//: ```
+
+pub #import "./riscv/types" as *
+pub #import "./riscv/generate" as *

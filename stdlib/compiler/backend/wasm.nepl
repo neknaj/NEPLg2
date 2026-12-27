@@ -1,0 +1,47 @@
+#indent 4
+
+//: # [検証済/けんしょうず]みの[中間表現/ちゅうかんひょうげん]から WebAssembly を[生成/せいせい]する
+//:
+//: ### [契約/けいやく]
+//: i32 の[引数/ひきすう]と[戻/もど]り[値/ち]を[一/ひと]つずつ[持/も]つ `main` を[公開/こうかい]する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [命令/めいれい]の[添字/そえじ]に[対応/たいおう]するローカル[変数/へんすう]に[各/かく][命令/めいれい]の[値/あたい]を[保存/ほぞん]し、
+//: [参照/さんしょう]の[回数/かいすう]にかかわらず[各命令/かくめいれい]を[一度/いちど]だけ[実行/じっこう]する。
+//: [生成/せいせい]したモジュールはメモリや[外部関数/がいぶかんすう]を[必要/ひつよう]としない。
+//:
+//: [引数/ひきすう]をそのまま[返/かえ]す[関数/かんすう]を[生成/せいせい]し、[出力/しゅつりょく]のバイト[数/すう]を[調/しら]べる。
+//: neplg2:test
+//: ret: 45
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as *
+//:| #import "compiler/backend/wasm" as wasm
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//:
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 1
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     match verify code:
+//:         Result::Err _: -1
+//:         Result::Ok function:
+//:             let result wasm::emit &function
+//:             free function
+//:             match result:
+//:                 Result::Err _: -2
+//:                 Result::Ok bytes:
+//:                     let count io_bytebuf_len &bytes
+//:                     io_bytebuf_free bytes
+//:                     count
+//: ```
+
+pub #import "./wasm/types" as *
+pub #import "./wasm/generate" as *

@@ -1,0 +1,64 @@
+#indent 4
+
+//: # [中間表現/ちゅうかんひょうげん]の[保存/ほぞん]と[復元/ふくげん]に[関/かん]する[診断/しんだん]
+//:
+//: [形式/けいしき]の[不正/ふせい]、[命令/めいれい]の[検証/けんしょう]、[領域確保/りょういきかくほ]の[失敗/しっぱい]を[区別/くべつ]する。
+//: [診断/しんだん]は[値/あたい]だけを[保持/ほじ]する。[入力/にゅうりょく]を[解放/かいほう]した[後/あと]でも[読/よ]める。
+//:
+//: neplg2:test
+//: ret: 25
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/binary/types" as *
+//: fn main %fn void i32 \void:
+//:     let reason CacheError::InvalidTag (CacheTag 1 25 255)
+//:     match reason:
+//:         CacheError::InvalidTag tag: tag.offset
+//:         _: -1
+//: ```
+
+#import "compiler/ir/model" as { IrError }
+#import "core/traits/copy" as *
+#import "core/result" as *
+
+//: [未定義/みていぎ]のタグを[検出/けんしゅつ]した[命令/めいれい]の[添字/そえじ]、[先頭/せんとう]からのバイト[位置/いち]、タグの[値/あたい]。
+pub struct CacheTag:
+    index %i32
+    offset %i32
+    value %i32
+
+impl Clone for CacheTag:
+    fn clone %fn &CacheTag CacheTag \self:
+        *self
+
+impl Copy for CacheTag:
+    fn copy_mark %fn CacheTag CacheTag \self:
+        self
+
+//: ### [契約/けいやく]
+//: `Truncated` は[先頭/せんとう]から[読/よ]めたバイト[数/すう]、`UnsupportedVersion` と `InvalidCount` はヘッダの[値/あたい]を[持/も]つ。
+//: `LengthMismatch` は[記録/きろく]した[長/なが]さと[実際/じっさい]の[長/なが]さの[不一致/ふいっち]を[示/しめ]す。
+//: `Verification` は[検証器/けんしょうき]の[診断/しんだん]を[保/たも]ち、`Buffer` は[領域/りょういき]の[操作/そうさ]に[失敗/しっぱい]した[原因/げんいん]を[持/も]つ。
+//: `MissingInstruction` は[保存時/ほぞんじ]に[取得/しゅとく]できなかった[命令/めいれい]の[添字/そえじ]を[持/も]つ。
+pub enum CacheError:
+    InvalidMagic
+    UnsupportedVersion %i32
+    InvalidCount %i32
+    Truncated %i32
+    LengthMismatch
+    InvalidTag %CacheTag
+    ChecksumMismatch
+    Verification %IrError
+    Buffer %StdErrorKind
+    TooLarge
+    MissingInstruction %i32
+
+impl Clone for CacheError:
+    fn clone %fn &CacheError CacheError \self:
+        *self
+
+impl Copy for CacheError:
+    fn copy_mark %fn CacheError CacheError \self:
+        self

@@ -1,0 +1,91 @@
+//: # NEPL のソースから検証済みの共通 IR を生成する
+//:
+//: [契約/けいやく]
+//: - `compile` はファイル ID と UTF-8 のソースを受け取る。ファイルシステム、標準入出力、ホスト関数は必要としない。
+//: - 成功時に返す `IrFunction` は `compiler/ir/verify` による検証を完了している。呼び出し側が所有し、使用後に解放する。
+//: - 失敗時は原因と入力ソースの半開バイト範囲を返す。表示言語と書式は呼び出し側が決める。
+//:
+//: [実装/じっそう]
+//: - `#target core` と `#entry` を明示したモジュール中の、1 個の i32 を受け取り i32 を返す単一の純粋関数を扱う。
+//: - 本体は仮引数、整数リテラル、前置式、パイプ式からなる 1 個の式とする。制御構造、局所宣言、他のユーザー定義関数への呼び出しは対象外である。
+//: - `add`、`sub`、`mul`、`div_s`、`rem_s` は `#import "core/math/i32" as *` または `#import "core/math" as *` により利用できる。
+//: - 仮引数の名前は値の参照として扱う。仮引数と同名の算術関数の呼び出しには対応しない。
+//: - 名前解決と型検査にはセルフホスト版の処理系を用いる。定義 ID を参照して演算を決定し、式木から命令列を直接構築する。
+//: - 型検査後の変換と検証は、式木の節点数を n として時間・出力領域とも O(n) である。再帰の深さは式の深さに比例する。
+#indent 4
+
+#import "compiler/ir/verify" as { IrFunction }
+#import "core/math" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/module/loader" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/check/module/signatures" as *
+#import "./ir/check" as *
+#import "./ir/entry" as *
+pub #import "./ir/error" as { NeplLowerError, NeplLowerErrorKind }
+#import "./ir/error" as { failure }
+
+//: 構文木から署名を解決し、検査済みの式を共通 IR に変換する。モジュール固有の表はここで解放する。
+fn lower %impure fn str impure fn &SelfhostLoadedModuleTokens impure fn SelfhostSourceSpan Result IrFunction NeplLowerError \source\loaded\eof:
+    let ast selfhost_loaded_module_ast loaded
+    let tokens selfhost_loaded_module_tokens_tokens loaded
+    match find_entry tokens ast eof:
+        Result::Err e: Result::Err e
+        Result::Ok entry:
+            match selfhost_name_scope_hoist_module_declarations source ast:
+                Result::Err e: Result::Err failure e entry.header.header_span
+                Result::Ok names:
+                    match selfhost_module_signatures source tokens ast names:
+                        Result::Err e: Result::Err failure e entry.header.header_span
+                        Result::Ok module:
+                            let result check_entry source tokens &module entry
+                            free module
+                            result
+
+//: 指定した entry 関数を共通 IR に変換する。
+//:
+//: [引数/ひきすう]
+//: - `file_id` は 0 以上とする。同じソース内の命令と診断に同じ ID を付ける。
+//: - `source` は指令、宣言、関数本体を含む。ソースを中間ファイルに出力する処理は行わない。
+//:
+//: [戻/もど]り[値/ち]
+//: - `Ok` は `compiler/ir/verify` の `free` で解放する。解放まで同じ入力に対して繰り返し実行できる。
+//: - `Err` は構文・型の診断、未対応の構文、確保失敗、検証失敗を区別する。解放操作は不要である。
+//:
+//: 引数だけを返す関数と、入れ子の算術式を返す関数を検査する。
+//:
+//: neplg2:test
+//: ret: 33
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "neplg2/core/lower/ir" as nepl
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/ir/interpreter" as interpreter
+//:| #import "core/math/i32" as *
+//:| #import "core/result" as *
+//: fn run %impure fn str i32 \source:
+//:     let function unwrap_ok nepl::compile 7 source
+//:     let value interpreter::evaluate &function 8
+//:     ir::free function
+//:     unwrap_ok value
+//:
+//: fn main %impure fn void i32 \void:
+//:     let first run "#entry id\n#target core\nfn id %fn i32 i32 \\x: x\n"
+//:     let second run "#entry transform\n#target core\n#import \"core/math/i32\" as *\nfn transform %fn i32 i32 \\x: add mul x 3 1\n"
+//:     add first second
+//: ```
+pub fn compile %impure fn i32 impure fn str Result IrFunction NeplLowerError \file_id\source:
+    let eof source_span_empty_unchecked file_id (text::len source)
+    if lt file_id 0:
+        then: Result::Err failure NeplLowerErrorKind::InvalidFileId eof
+        else:
+            match selfhost_load_module_tokens (SelfhostVirtualFile file_id "input.nepl" source):
+                Result::Err diag: Result::Err failure diag eof
+                Result::Ok loaded:
+                    let result lower source &loaded eof
+                    selfhost_loaded_module_tokens_free loaded
+                    result

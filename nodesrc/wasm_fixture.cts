@@ -16,8 +16,8 @@ before(async () => {
     compiler = new api.CompilerSession();
 });
 
-function compile(source: string, files: Record<string, string> = {}, testMode = false): WebAssembly.Module {
-    const wasm = compiler.compile_source_with_vfs_and_profile_test_mode("/virtual/entry.nepl", source, files, "release", testMode);
+function compile(source: string, files: Record<string, string> = {}, testMode = false, entry = "/virtual/entry.nepl"): WebAssembly.Module {
+    const wasm = compiler.compile_source_with_vfs_and_profile_test_mode(entry, source, files, "release", testMode);
     return new WebAssembly.Module(wasm);
 }
 

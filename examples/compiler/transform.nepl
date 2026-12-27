@@ -1,0 +1,6 @@
+#entry transform
+#target core
+#import "core/math/i32" as *
+
+fn transform %fn i32 i32 \x:
+    x |> mul 3 |> add 1

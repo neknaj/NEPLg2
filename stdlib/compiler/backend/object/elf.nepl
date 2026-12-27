@@ -1,0 +1,270 @@
+#indent 4
+
+//: # [単一/たんいつ]の[関数/かんすう]を[含/ふく]む ELF32 と ELF64
+//:
+//: ### [契約/けいやく]
+//: [検査済/けんさず]みの[公開名/こうかいめい]と[対象/たいしょう]に[合/あ]う[機械語/きかいご]を[受/う]け[取/と]り、リトルエンディアンの ET_REL を[返/かえ]す。
+//: [関数/かんすう]に[外部参照/がいぶさんしょう]と[絶対/ぜったい]アドレスがないため、[再配置/さいはいち]レコードを[作/つく]らない。
+//: [機械語/きかいご]の[所有権/しょゆうけん]は[成功/せいこう]と[失敗/しっぱい]のどちらでも[消費/しょうひ]する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [先頭/せんとう]から ELF ヘッダ、[節/せつ]ヘッダ、シンボル[表/ひょう]、[命令列/めいれいれつ]、[二/ふた]つの[文字列表/もじれつひょう]の[順/じゅん]で[並/なら]べる。
+//: Arm の Thumb と RISC-V では[末尾/まつび]に[属性/ぞくせい]を[追加/ついか]する。
+
+#import "./binary" as { zeros, string, payload }
+#import "compiler/backend/common/output" as { Output, OutputError, reserve, finish, byte, word }
+#import "compiler/backend/riscv/types" as { RiscvTarget }
+#import "alloc/io/bytebuf" as *
+#import "core/str" as text
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: [機械語/きかいご]の[種類/しゅるい]から ELF の[種別/しゅべつ]、[命令/めいれい]の[境界/きょうかい]、[属性/ぞくせい]を[選/えら]ぶ。
+pub enum X86Machine:
+    I386
+    AMD64
+
+//: [属性/ぞくせい]や[命令/めいれい]の[種類/しゅるい]を[示/しめ]すシンボルが[必要/ひつよう]な[対象/たいしょう]を[選/えら]ぶ。
+pub enum Machine:
+    Thumb
+    Aarch64
+    Riscv %RiscvTarget
+
+//: [形式/けいしき]で[決/き]まる[値/あたい]だけを[保持/ほじ]する。アドレスの[幅/はば]は[対象/たいしょう]の ELF クラスから[決/き]める。
+struct Format:
+    machine %i32
+    wide %bool
+    alignment %i32
+    mapping %str
+    arch %str
+
+impl Clone for Format:
+    fn clone %fn &Format Format \self: *self
+
+impl Copy for Format:
+    fn copy_mark %fn Format Format \self: self
+
+//: Thumb の[先頭/せんとう]には $t、A64 と RISC-V には $x を[置/お]く。M [拡張/かくちょう]は Zmmul を[含/ふく]む。
+fn format %fn Machine Format \machine:
+    match machine:
+        Machine::Thumb: Format 40 false 4 "$t" ""
+        Machine::Aarch64: Format 183 true 4 "$x" ""
+        Machine::Riscv target:
+            match target:
+                RiscvTarget::RV32I: Format 243 false 4 "$x" "rv32i2p1"
+                RiscvTarget::RV32IM: Format 243 false 4 "$x" "rv32i2p1_m2p0_zmmul1p0"
+                RiscvTarget::RV64I: Format 243 true 4 "$x" "rv64i2p1"
+                RiscvTarget::RV64IM: Format 243 true 4 "$x" "rv64i2p1_m2p0_zmmul1p0"
+
+//: [属性/ぞくせい]の[節名/せつめい]を[返/かえ]す。[空文字列/からもじれつ]は[節/せつ]が[不要/ふよう]であることを[表/あらわ]す。
+fn attribute_name %fn Format str \abi:
+    match abi.machine:
+        40: ".ARM.attributes"
+        243: ".riscv.attributes"
+        _: ""
+
+//: [形式/けいしき]の 1 バイト、[長/なが]さと[提供者名/ていきょうしゃめい]の 10 バイト、Tag_File の 5 バイトに[属性/ぞくせい]の[長/なが]さを[加/くわ]える。
+fn attribute_size %fn Format i32 \abi:
+    match abi.machine:
+        40: 28
+        243: add 20 (text::len abi.arch)
+        _: 0
+
+//: Armv8-M Mainline は Thumb のみを[使/つか]い、8 バイト[境界/きょうかい]を[維持/いじ]する。
+//: RISC-V は 16 バイト[境界/きょうかい]と[命令/めいれい]セットを[明示/めいじ]する。[各/かく]タグと[整数値/せいすうち]の ULEB128 は 1 バイトである。
+fn attributes %fn Output fn Format Output \out\abi:
+    let n attribute_size abi
+    if eq n 0:
+        then: out
+        else:
+            let vendor if eq abi.machine 40 "aeabi" "riscv"
+            let header out |> byte 65 |> word (sub n 1) |> string vendor |> byte 0 |> byte 1 |> word (sub n 11)
+            if eq abi.machine 40:
+                then:
+                    header
+                    |> byte 6 |> byte 17
+                    |> byte 7 |> byte 77
+                    |> byte 8 |> byte 0
+                    |> byte 9 |> byte 3
+                    |> byte 24 |> byte 1
+                    |> byte 25 |> byte 1
+                else: header |> byte 4 |> byte 16 |> byte 5 |> string abi.arch |> byte 0
+
+//: [節/せつ]ヘッダとシンボル[表/ひょう]の[位置/いち]を[先/さき]に[確定/かくてい]し、[命令/めいれい]の[境界/きょうかい]に[合/あ]わせて[空/あ]きを[設/もう]ける。
+struct Layout:
+    header %i32
+    section %i32
+    sections %i32
+    symbol %i32
+    local %i32
+    symbols %i32
+    text %i32
+    names %i32
+    strings %i32
+    attributes %i32
+    total %i32
+
+impl Clone for Layout:
+    fn clone %fn &Layout Layout \self: *self
+
+impl Copy for Layout:
+    fn copy_mark %fn Layout Layout \self: self
+
+//: [先頭/せんとう]の[空/から]シンボルと $t または $x が[局所/きょくしょ]シンボルである。[関数名/かんすうめい]の[前後/ぜんご]の NUL と[記号/きごう] 2 バイトと NUL に 5 バイトを[使/つか]う。
+//: [固定長/こていちょう]の[欄/らん]を[先/さき]に[集計/しゅうけい]する。[入力/にゅうりょく]の[長/なが]さを[加/くわ]える[前/まえ]に i32 の[上限/じょうげん]を[確認/かくにん]する。
+fn layout %fn Format fn i32 fn i32 Result Layout OutputError \abi\size\length:
+    let header if abi.wide 64 52
+    let section if abi.wide 64 40
+    let symbol if abi.wide 24 16
+    let has_attr gt (attribute_size abi) 0
+    let sections if has_attr 7 6
+    let local 2
+    let symbols add header mul sections section
+    let after add symbols mul (add 1 local) symbol
+    let mask sub abi.alignment 1
+    let code and (add after mask) (sub 0 abi.alignment)
+    let delimiters 5
+    let strings if has_attr (add 50 (text::len (attribute_name abi))) 49
+    let fixed add code add delimiters add strings (attribute_size abi)
+    if gt length (sub (sub 2147483647 fixed) size):
+        then: Result::Err OutputError::TooLarge
+        else:
+            let names add code size
+            let keys add names (add delimiters length)
+            let attributes add keys strings
+            let total add attributes (attribute_size abi)
+            Result::Ok Layout header section sections symbol local symbols code names keys attributes total
+
+//: ELF64 の 8 バイト[欄/らん]は[上位/じょうい] 32 ビットを 0 にする。[全体/ぜんたい]の[長/なが]さは i32 に[収/おさ]まる。
+fn address %fn Output fn bool fn i32 Output \out\wide\value:
+    let low word out value
+    if wide (word low 0) low
+
+//: [節/せつ]ヘッダは ELF ヘッダの[直後/ちょくご]から[始/はじ]まる。プログラムヘッダは[持/も]たない。Arm は EABI [第/だい] 5 [版/はん]を[使/つか]う。
+fn header %fn Output fn Format fn Layout Output \out\abi\plan:
+    out
+    |> word 0x464C457F |> word (if abi.wide 0x00010102 0x00010101) |> zeros 8
+    |> word (or 1 (shl abi.machine 16)) |> word 1
+    |> address abi.wide 0 |> address abi.wide 0 |> address abi.wide plan.header
+    |> word (if eq abi.machine 40 0x05000000 0)
+    |> word plan.header |> word (shl plan.section 16) |> word (or 0x00050000 plan.sections)
+
+//: [節/せつ]ヘッダの[属性/ぞくせい]を[保持/ほじ]する。[仮想/かそう]アドレスはリンク[時/じ]に[決/き]まる。
+struct Section:
+    name %i32
+    kind %i32
+    flags %i32
+    offset %i32
+    size %i32
+    link %i32
+    info %i32
+    alignment %i32
+    entry_size %i32
+
+//: [節/せつ]の[種類/しゅるい]と[索引/さくいん]は[常/つね]に 32 ビットで[書/か]く。
+fn section %fn Output fn bool fn Section Output \out\wide\entry:
+    out
+    |> word entry.name |> word entry.kind
+    |> address wide entry.flags |> address wide 0
+    |> address wide entry.offset |> address wide entry.size
+    |> word entry.link |> word entry.info
+    |> address wide entry.alignment |> address wide entry.entry_size
+
+//: [節/せつ] 1 は[実行可能/じっこうかのう]な .text で、[節/せつ] 2 は[空/から]の .note.GNU-stack である。
+//: シンボル[表/ひょう]の sh_link は[名前/なまえ]の[文字列表/もじれつひょう]、sh_info は[最初/さいしょ]の[大域/たいいき]シンボルを[指/さ]す。
+fn sections %fn Output fn Format fn Layout Output \out\abi\plan:
+    let wide abi.wide
+    let count add plan.local 1
+    let body:
+        out
+        |> zeros plan.section
+        |> section wide (Section 1 1 6 plan.text (sub plan.names plan.text) 0 0 abi.alignment 0)
+        |> section wide (Section 7 1 0 plan.names 0 0 0 1 0)
+        |> section wide (Section 23 2 0 plan.symbols (mul count plan.symbol) 4 plan.local (if wide 8 4) plan.symbol)
+        |> section wide (Section 31 3 0 plan.names (sub plan.strings plan.names) 0 0 1 0)
+        |> section wide (Section 39 3 0 plan.strings (sub plan.attributes plan.strings) 0 0 1 0)
+    if eq plan.sections 7:
+        then: section body wide (Section 49 0x70000003 0 plan.attributes (sub plan.total plan.attributes) 0 0 1 0)
+        else: body
+
+//: ELF32 は[値/あたい]と[大/おお]きさを[属性/ぞくせい]の[前/まえ]に[置/お]き、ELF64 は[後/あと]に[置/お]く。st_shndx は .text の 1 である。
+fn symbol %fn Output fn bool fn i32 fn i32 fn i32 fn i32 Output \out\wide\name\info\value\size:
+    let first word out name
+    let flags or 0x10000 info
+    if wide:
+        then: first |> word flags |> word value |> word 0 |> word size |> word 0
+        else: first |> word value |> word size |> word flags
+
+//: [先頭/せんとう]は[未定義/みていぎ]のシンボルである。Thumb では[関数/かんすう]の[値/あたい]の[最下位/さいかい]ビットを 1 にし、$t の[値/あたい]は 0 にする。
+fn symbols %fn Output fn Format fn Layout Output \out\abi\plan:
+    let empty zeros out plan.symbol
+    let entries if eq plan.local 2:
+        then: symbol empty abi.wide (sub (sub plan.strings plan.names) 3) 0 0 0
+        else: empty
+    let end add plan.symbols mul (add plan.local 1) plan.symbol
+    entries
+    |> symbol abi.wide 1 0x12 (if eq abi.machine 40 1 0) (sub plan.names plan.text)
+    |> zeros (sub plan.text end)
+
+//: [関数名/かんすうめい]の[位置/いち]は 1 である。[命令/めいれい]の[種類/しゅるい]を[示/しめ]すシンボルがあれば[続/つづ]けて[書/か]く。
+fn names %fn Output fn Format fn str Output \out\abi\name:
+    let start out |> byte 0 |> string name |> byte 0
+    if eq (text::len abi.mapping) 0:
+        then: start
+        else: start |> string abi.mapping |> byte 0
+
+//: [節名/せつめい]の[位置/いち]は[順/じゅん]に 1、7、23、31、39、49 である。[属性/ぞくせい]の[節名/せつめい]は[必要/ひつよう]な[場合/ばあい]に[限/かぎ]り[追加/ついか]する。
+fn section_names %fn Output fn str Output \out\extra:
+    let start out |> byte 0 |> string ".text\0.note.GNU-stack\0.symtab\0.strtab\0.shstrtab" |> byte 0
+    if eq (text::len extra) 0:
+        then: start
+        else: start |> string extra |> byte 0
+
+//: [節/せつ]ヘッダから[名前/なまえ]の[文字列表/もじれつひょう]までを[共通/きょうつう]の[規則/きそく]で[書/か]く。
+fn write %fn ByteBuf fn Format fn Layout fn str fn str Output \code\abi\plan\name\extra:
+    reserve plan.total
+    |> header abi plan
+    |> sections abi plan
+    |> symbols abi plan
+    |> payload code
+    |> names abi name
+    |> section_names extra
+
+//: ELF32 はヘッダ 52、[節/せつ] 6 × 40、シンボル 2 × 16 の[計/けい] 324 バイトを 16 バイト[境界/きょうかい]の 336 まで[埋/う]める。
+//: ELF64 は 64 + 6 × 64 + 2 × 24 = 496 バイトで、[追加/ついか]の[詰/つ]め[物/もの]は[不要/ふよう]である。
+//: [追加/ついか]の[属性/ぞくせい]が[不要/ふよう]なので、[共通/きょうつう]の[節名/せつめい]の[直後/ちょくご]で[出力/しゅつりょく]を[終/お]える。
+pub fn build %fn ByteBuf fn X86Machine fn str Result ByteBuf OutputError \code\machine\name:
+    let wide match machine:
+        X86Machine::I386: false
+        X86Machine::AMD64: true
+    let start if wide 496 336
+    let size io_bytebuf_len &code
+    let length text::len name
+    if gt length (sub (sub 2147483647 (add start 51)) size):
+        then:
+            io_bytebuf_free code
+            Result::Err OutputError::TooLarge
+        else:
+            let strings add start size
+            let keys add strings (add 2 length)
+            let total add keys 49
+            let abi Format (if wide 62 3) wide 16 "" ""
+            let plan if wide:
+                then: Layout 64 64 6 24 1 448 496 strings keys total total
+                else: Layout 52 40 6 16 1 292 336 strings keys total total
+            finish (write code abi plan name "") total
+
+//: [対象/たいしょう]の[配置/はいち]に[必要/ひつよう]なバイト[数/すう]を[確認/かくにん]してから[一度/いちど]に[確保/かくほ]する。
+//: [処理時間/しょりじかん]と[出力領域/しゅつりょくりょういき]は[名前/なまえ]と[命令列/めいれいれつ]の[合計/ごうけい]の[長/なが]さに[比例/ひれい]する。
+pub fn build %fn ByteBuf fn Machine fn str Result ByteBuf OutputError \code\machine\name:
+    let abi format machine
+    match layout abi (io_bytebuf_len &code) (text::len name):
+        Result::Err error:
+            io_bytebuf_free code
+            Result::Err error
+        Result::Ok plan:
+            write code abi plan name (attribute_name abi)
+            |> attributes abi
+            |> finish plan.total

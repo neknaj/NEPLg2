@@ -1,0 +1,73 @@
+//: # NEPL から共通 IR への変換に関する診断
+//: 元の診断コードと UTF-8 のバイト範囲を保持する。構文木や IR の解放後も参照できる。
+#indent 4
+
+#import "compiler/ir/model" as *
+#import "core/option" as *
+#import "core/result" as { StdErrorKind }
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/check/expr/model" as *
+
+//: 構文解析、呼び出しの解決、未対応の構文、IR の検証失敗を区別する。
+pub enum NeplLowerErrorKind:
+    FrontEnd %SelfhostDiagnostic
+    InvalidFileId
+    UnsupportedTarget
+    UnsupportedImport
+    UnsupportedDeclaration
+    MissingEntry
+    UnknownEntry
+    AmbiguousEntry
+    InvalidSignature
+    UnsupportedBody
+    UnsupportedExpression
+    UnresolvedName
+    UnsupportedCall
+    Call %SelfhostCallReduceError
+    Verification %IrError
+    OutOfMemory
+
+impl Clone for NeplLowerErrorKind:
+    fn clone %fn &NeplLowerErrorKind NeplLowerErrorKind \self:
+        *self
+
+impl Copy for NeplLowerErrorKind:
+    fn copy_mark %fn NeplLowerErrorKind NeplLowerErrorKind \self:
+        self
+
+//: span は入力ファイル中の半開区間である。必要な指令がなければファイル末尾の空区間を指す。
+pub struct NeplLowerError:
+    kind %NeplLowerErrorKind
+    span %IrSpan
+
+impl Clone for NeplLowerError:
+    fn clone %fn &NeplLowerError NeplLowerError \self:
+        *self
+
+impl Copy for NeplLowerError:
+    fn copy_mark %fn NeplLowerError NeplLowerError \self:
+        self
+
+//: ソース位置を同一のファイル ID とバイト範囲のまま IR へ渡す。
+pub fn location %fn SelfhostSourceSpan IrSpan \span:
+    IrSpan span.file_id span.start span.end
+
+//: 未対応の式や宣言の範囲を失敗の原因と併せて保存する。
+pub fn failure %fn NeplLowerErrorKind fn SelfhostSourceSpan NeplLowerError \kind\span:
+    NeplLowerError kind (location span)
+
+//: 位置を持たない解析エラーには、処理中の構文の範囲を使用する。
+pub fn failure %fn SelfhostDiagnostic fn SelfhostSourceSpan NeplLowerError \diag\fallback:
+    let span match diag.primary_label:
+        Option::Some label: label.span
+        Option::None: fallback
+    failure (NeplLowerErrorKind::FrontEnd diag) span
+
+//: 中間表の構築に失敗した場合、確保失敗と入力の不整合を区別する。
+pub fn failure %fn StdErrorKind fn SelfhostSourceSpan NeplLowerError \cause\span:
+    let kind match cause:
+        StdErrorKind::OutOfMemory: NeplLowerErrorKind::OutOfMemory
+        _: NeplLowerErrorKind::InvalidSignature
+    failure kind span

@@ -1,0 +1,47 @@
+#indent 4
+
+//: # IA-32 と AMD64 の[機械語/きかいご]を[生成/せいせい]する
+//:
+//: ### [契約/けいやく]
+//: i32 を[一/ひと]つ[受/う]け[取/と]り、EAX に i32 を[返/かえ]す[関数/かんすう]を[生成/せいせい]する。
+//: [引数/ひきすう]は i386 System V で[入口/いりぐち]の ESP + 4、AMD64 System V で EDI、Windows x64 で ECX に[置/お]く。
+//: Windows x64 では[呼/よ]び[出/だ]し[元/もと]が[戻/もど]り[先/さき]の[直後/ちょくご]に 32 バイトのホーム[領域/りょういき]を[用意/ようい]する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [各値/かくち]を 4 バイトずつ[保存/ほぞん]し、[最後/さいご]の[参照/さんしょう]が[終/お]わったスロットを[再利用/さいりよう]する。
+//: [外部関数/がいぶかんすう]、[再配置/さいはいち]、[定数表/ていすうひょう]、ヒープを[使/つか]わない。
+//: Windows x64 では RSP と[保存/ほぞん]レジスタを[変/か]えず、8 スロットまでの[関数/かんすう]を[扱/あつか]う。
+//:
+//: AMD64 System V で[引数/ひきすう]をそのまま[返/かえ]す[命令列/めいれいれつ]は MOV EAX, EDI と RET である。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/x86" as x
+//:| #import "compiler/backend/x86" as { X86Target }
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 1
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let result x::emit &function X86Target::AMD64SysV
+//:     ir::free function
+//:     match result:
+//:         Result::Err _: -1
+//:         Result::Ok bytes:
+//:             let size io_bytebuf_len &bytes
+//:             io_bytebuf_free bytes
+//:             size
+//: ```
+
+pub #import "./x86/types" as *
+pub #import "./x86/generate" as *

@@ -1,0 +1,161 @@
+#indent 4
+
+//: # 共通の中間表現
+//:
+//: 言語ごとの名前解決、型推論、所有権と effect の検査を終えた式を、
+//: 1 関数ごとの命令列で表す。各命令は先行する値を添字で参照する。
+//: 命令の並びが評価順であり、各値を定義する命令は一つである。
+//: 最初の形式では、引数と戻り値は i32 を一つずつとする。
+//:
+//: [位置/いち]は入力ファイルの UTF-8 のバイト単位で記録する。
+//: 入力言語の種類、ファイルの実体、出力先の命令番号を保持しない。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//: fn main %fn void i32 \void:
+//:     let instruction IrInstruction (IrOp::Const 5) (IrSpan 0 2 3)
+//:     match instruction.op:
+//:         IrOp::Const value: value
+//:         _: 0
+//: ```
+
+#import "core/traits/copy" as *
+
+//: 入力ファイル内の半開区間 `[start, end)`。空の区間は挿入位置を表す。
+pub struct IrSpan:
+    file_id %i32
+    start %i32
+    end %i32
+
+impl Clone for IrSpan:
+    fn clone %fn &IrSpan IrSpan \self:
+        *self
+
+impl Copy for IrSpan:
+    fn copy_mark %fn IrSpan IrSpan \self:
+        self
+
+//: 現在の関数で値を定義した命令の添字。先頭の命令を 0 とする。
+pub struct IrValueId:
+    index %i32
+
+impl Clone for IrValueId:
+    fn clone %fn &IrValueId IrValueId \self:
+        *self
+
+impl Copy for IrValueId:
+    fn copy_mark %fn IrValueId IrValueId \self:
+        self
+
+//: 二つの i32 を受け取る演算。比較の結果は bool、算術演算の結果は i32 である。
+//: 加算、減算、乗算は下位 32 ビットを返す。除算、剰余、大小比較は符号付きとする。
+pub enum IrBinaryOp:
+    Add
+    Sub
+    Mul
+    DivS
+    RemS
+    Eq
+    LtS
+
+impl Clone for IrBinaryOp:
+    fn clone %fn &IrBinaryOp IrBinaryOp \self:
+        *self
+
+impl Copy for IrBinaryOp:
+    fn copy_mark %fn IrBinaryOp IrBinaryOp \self:
+        self
+
+//: 二項演算とその左右のオペランド。順序はソース言語の表記に依存しない。
+pub struct IrBinary:
+    kind %IrBinaryOp
+    left %IrValueId
+    right %IrValueId
+
+impl Clone for IrBinary:
+    fn clone %fn &IrBinary IrBinary \self:
+        *self
+
+impl Copy for IrBinary:
+    fn copy_mark %fn IrBinary IrBinary \self:
+        self
+
+//: 評価済みの二つの i32 のうち一方を bool の条件で選択する。
+//: 分岐先の評価を省く短絡演算には使用しない。
+pub struct IrChoice:
+    condition %IrValueId
+    when_true %IrValueId
+    when_false %IrValueId
+
+impl Clone for IrChoice:
+    fn clone %fn &IrChoice IrChoice \self:
+        *self
+
+impl Copy for IrChoice:
+    fn copy_mark %fn IrChoice IrChoice \self:
+        self
+
+//: `Input` は関数の引数を参照する。`Return` は命令列の末尾に一つ置く。
+pub enum IrOp:
+    Input
+    Const %i32
+    Binary %IrBinary
+    Select %IrChoice
+    Return %IrValueId
+
+impl Clone for IrOp:
+    fn clone %fn &IrOp IrOp \self:
+        *self
+
+impl Copy for IrOp:
+    fn copy_mark %fn IrOp IrOp \self:
+        self
+
+//: 一つの命令と、その診断を表示する範囲。各命令のサイズは関数長に依存しない。
+pub struct IrInstruction:
+    op %IrOp
+    span %IrSpan
+
+impl Clone for IrInstruction:
+    fn clone %fn &IrInstruction IrInstruction \self:
+        *self
+
+impl Copy for IrInstruction:
+    fn copy_mark %fn IrInstruction IrInstruction \self:
+        self
+
+//: 検査に失敗した理由。参照または型の誤りでは、問題の値を定義した添字を保持する。
+pub enum IrErrorKind:
+    MissingReturn
+    EarlyReturn
+    InvalidSpan
+    InvalidReference %IrValueId
+    ExpectedI32 %IrValueId
+    ExpectedBool %IrValueId
+
+impl Clone for IrErrorKind:
+    fn clone %fn &IrErrorKind IrErrorKind \self:
+        *self
+
+impl Copy for IrErrorKind:
+    fn copy_mark %fn IrErrorKind IrErrorKind \self:
+        self
+
+//: 最初に不正な命令を検出した位置。戻り値の指定がない場合、添字は命令数に等しい。
+pub struct IrError:
+    kind %IrErrorKind
+    index %i32
+    span %IrSpan
+
+impl Clone for IrError:
+    fn clone %fn &IrError IrError \self:
+        *self
+
+impl Copy for IrError:
+    fn copy_mark %fn IrError IrError \self:
+        self

@@ -1,0 +1,51 @@
+#indent 4
+
+//: # [共通/きょうつう] IR の[保存/ほぞん]と[復元/ふくげん]
+//:
+//: ### [契約/けいやく]
+//: `encode` は[検証済/けんしょうず]みの[関数/かんすう]をバイト[列/れつ]へ[変換/へんかん]する。`decode` は[形式/けいしき]と[内容/ないよう]を[検証/けんしょう]し、
+//: [命令/めいれい]とソース[位置/いち]を[復元/ふくげん]する。[双方/そうほう]とも[入力/にゅうりょく]を[借用/しゃくよう]する。
+//: キャッシュキーの[照合/しょうごう]とファイルの[読/よ]み[書/か]きは[呼/よ]び[出/だ]し[側/がわ]が[行/おこな]う。
+//: メモリ[上/じょう]で[関数/かんすう]を[渡/わた]す[場合/ばあい]は `&IrFunction` を[直接/ちょくせつ][使/つか]う。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [第/だい] 1 [版/はん]は[整数/せいすう]をリトルエンディアンの 4 バイトで[保存/ほぞん]する。
+//: ヘッダは 3 バイトの `NIR`、1 バイトの[版番号/はんばんごう]、[命令数/めいれいすう]、[命令列/めいれいれつ]のバイト[数/すう]からなる。
+//: [各命令/かくめいれい]は 1 バイトのタグ、ファイル[番号/ばんごう]、UTF-8 の[開始/かいし]と[終了/しゅうりょう]のバイト[位置/いち]、
+//: [定数/ていすう]または[参照先/さんしょうさき]の[添字/そえじ]の[順/じゅん]に[並/なら]ぶ。[終了位置/しゅうりょういち]は[範囲/はんい]に[含/ふく]まない。
+//: [末尾/まつび]の 4 バイトはヘッダと[命令列/めいれいれつ]に[対/たい]する FNV-1a の 32 ビット[値/ち]である。
+//: この[値/あたい]は[偶発的/ぐうはつてき]な[破損/はそん]を[検出/けんしゅつ]するために[使/つか]う。[認証/にんしょう]には[使/つか]えない。
+//:
+//: [引数/ひきすう]をそのまま[返/かえ]す[関数/かんすう]を[保存/ほぞん]し、[元/もと]の[関数/かんすう]を[解放/かいほう]してから[復元/ふくげん]する。
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/ir/binary" as cache
+//:| #import "compiler/ir/interpreter" as interpreter
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 1
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let data unwrap_ok cache::encode &function
+//:     ir::free function
+//:     let restored unwrap_ok cache::decode &data
+//:     io_bytebuf_free data
+//:     let result interpreter::evaluate &restored 42
+//:     ir::free restored
+//:     unwrap_ok result
+//: ```
+
+pub #import "./binary/types" as *
+pub #import "./binary/encode" as *
+pub #import "./binary/decode" as *

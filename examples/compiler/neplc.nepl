@@ -1,0 +1,8 @@
+#entry main
+#target std
+#no_prelude
+#import "neplg2/cli/main" as compiler
+
+//: [標準入力/ひょうじゅんにゅうりょく]の NEPL ソースを Wasm に[変換/へんかん]する。
+fn main %impure fn void i32 \void:
+    compiler::run

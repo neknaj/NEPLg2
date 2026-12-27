@@ -1,0 +1,45 @@
+#entry main
+#target std
+#no_prelude
+#import "./frontend" as rpn
+#import "./frontend" as { RpnErrorKind }
+#import "compiler/ir/verify" as ir
+#import "compiler/backend/wasm" as wasm
+#import "core/result" as *
+#import "std/stdio/read/text" as { stdio_read_all_text_result }
+#import "std/io/write" as { write_all }
+
+//: [逆/ぎゃく]ポーランド[記法/きほう]の[式/しき]を[読/よ]み、NEPL のコンパイラと[同/おな]じ[生成器/せいせいき]を[使用/しよう]する。
+//: [例/れい]として `x 3 * 1 +` は[引数/ひきすう]を 3 [倍/ばい]して 1 を[加/くわ]える[関数/かんすう]になる。
+fn main %impure fn void i32 \void:
+    match stdio_read_all_text_result:
+        Result::Err _: report "Could not read UTF-8 input.\n"
+        Result::Ok source:
+            match rpn::compile 0 source:
+                Result::Err error: report explain error.kind
+                Result::Ok function:
+                    let result wasm::emit &function
+                    ir::free function
+                    match result:
+                        Result::Err _: report "Could not generate WebAssembly.\n"
+                        Result::Ok bytes:
+                            match write_all 1 bytes:
+                                Result::Ok _: 0
+                                Result::Err _: report "Could not write WebAssembly.\n"
+
+//: [式/しき]の[構造/こうぞう]と[整数/せいすう]の[範囲/はんい]の[誤/あやま]りを[区別/くべつ]する。
+fn explain %fn RpnErrorKind str \cause:
+    match cause:
+        RpnErrorKind::UnknownToken: "Unknown token. Use x, a decimal integer or an operator.\n"
+        RpnErrorKind::InvalidInteger _: "Expected a signed 32-bit decimal integer.\n"
+        RpnErrorKind::MissingOperands _: "An operator is missing an operand. Write the operands first.\n"
+        RpnErrorKind::EmptyExpression: "Expected an expression, for example x 3 * 1 +.\n"
+        RpnErrorKind::ExtraValues _: "The expression leaves more than one value on the stack.\n"
+        RpnErrorKind::Storage _: "Could not allocate space for the expression.\n"
+        RpnErrorKind::InvalidIr _: "The operand types do not match the operation.\n"
+
+//: [診断/しんだん]は Wasm の[出力/しゅつりょく]に[混入/こんにゅう]させない。
+fn report %impure fn str i32 \message:
+    match write_all 2 message:
+        Result::Ok _: 1
+        Result::Err _: 2

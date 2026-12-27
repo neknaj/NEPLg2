@@ -1,0 +1,22 @@
+#indent 4
+
+//: # WebAssembly の[出力/しゅつりょく]に[用/もち]いる[診断/しんだん]と[制約/せいやく]
+
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: [長/なが]さの[上限/じょうげん]、[命令/めいれい]を[取得/しゅとく]できなかった[添字/そえじ]、
+//: バッファの[操作/そうさ]に[失敗/しっぱい]した[原因/げんいん]、[出力長/しゅつりょくちょう]の[不一致/ふいっち]を[区別/くべつ]する。
+pub enum WasmError:
+    TooLarge
+    MissingInstruction %i32
+    Buffer %StdErrorKind
+    LengthMismatch
+
+impl Clone for WasmError:
+    fn clone %fn &WasmError WasmError \self:
+        *self
+
+impl Copy for WasmError:
+    fn copy_mark %fn WasmError WasmError \self:
+        self

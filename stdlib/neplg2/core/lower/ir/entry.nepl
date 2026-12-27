@@ -1,0 +1,252 @@
+//: # 変換対象のモジュールと関数の選択
+//: [契約/けいやく]
+//: - entry、target、関数をそれぞれ一つ要求する。変換できない宣言や式を読み飛ばさない。
+//: - 登録済みの算術演算を一括 import する場合だけ、未束縛の名前を標準ライブラリから解決できる。
+//:
+//: [実装/じっそう]
+//: - モジュールの指令と宣言を収集し、構文解析器が算出した式の範囲とトークン列を照合する。
+//: - 検査に要する時間はトークン数と指令の総バイト数に比例する。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "core/str" as text
+#import "core/math" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/module/import_spec" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/parser/body_segmenter" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/check/module/orchestrate" as *
+#import "./error" as *
+
+//: 関数の宣言範囲と本体の式、entry の指令、明示的な算術ライブラリの import を保持する。
+pub struct Entry:
+    header %SelfhostModuleDeclarationHeader
+    expression %SelfhostSyntaxRangeItems
+    directive %SelfhostModuleItem
+    math %bool
+
+impl Clone for Entry:
+    fn clone %fn &Entry Entry \self:
+        *self
+
+impl Copy for Entry:
+    fn copy_mark %fn Entry Entry \self:
+        self
+
+//: 指令と関数の出現順に関係なく、各項目を独立して収集する。
+struct Items:
+    entry %Option SelfhostModuleItem
+    function %Option SelfhostModuleItem
+    core %bool
+    math %bool
+
+impl Clone for Items:
+    fn clone %fn &Items Items \self:
+        *self
+
+impl Copy for Items:
+    fn copy_mark %fn Items Items \self:
+        self
+
+//: 指令の空白を読み飛ばし、引数の最初のバイト位置を返す。
+fn argument_start %fn str fn i32 i32 \lexeme\start:
+    let mut left start
+    let end text::len lexeme
+    while and (lt left end) (text::is_ascii_space_at lexeme left):
+        do: set left add left 1
+    left
+
+//: 指令の前後の空白を除いて引数全体を照合する。部分文字列は確保しない。
+fn directive_value %fn str fn i32 fn str bool \lexeme\start\expected:
+    let left argument_start lexeme start
+    let mut right text::len lexeme
+    while and (lt left right) (text::is_ascii_space_at lexeme (sub right 1)):
+        do: set right sub right 1
+    text::range_eq lexeme left right expected
+
+//: entry のトークンは指令名に続く部分を保持する。宣言名の前方一致は許可しない。
+pub fn selects %fn Entry fn str bool \entry\name:
+    directive_value entry.directive.lexeme 0 name
+
+//: パスと別名の境界は共通の import 解析器に従う。最初の引数が引用符で囲まれたパスであることを検査する。
+fn math_import %fn SelfhostModuleItem fn i32 Result unit NeplLowerError \item\index:
+    match selfhost_import_spec_parse item index:
+        Result::Err diag: Result::Err failure diag item.span
+        Result::Ok spec:
+            let first eq spec.path_start (add (argument_start item.lexeme (text::len "#import")) 1)
+            let valid or (text::range_eq item.lexeme spec.path_start spec.path_end "core/math/i32") (text::range_eq item.lexeme spec.path_start spec.path_end "core/math")
+            if and first (and valid spec.is_wildcard):
+                then: Result::Ok ()
+                else: Result::Err failure NeplLowerErrorKind::UnsupportedImport item.span
+
+//: 一つのモジュール項目に対応する状態を返す。追加の宣言を検出した場合はその宣言の位置を示す。
+fn collect %fn Items fn SelfhostModuleItem fn i32 Result Items NeplLowerError \items\item\index:
+    match item.kind:
+        SelfhostModuleItemKind::DocComment: Result::Ok items
+        SelfhostModuleItemKind::NoPreludeDirective: Result::Ok items
+        SelfhostModuleItemKind::TargetDirective:
+            if directive_value item.lexeme (text::len "#target") "core":
+                then: Result::Ok Items items.entry items.function true items.math
+                else: Result::Err failure NeplLowerErrorKind::UnsupportedTarget item.span
+        SelfhostModuleItemKind::EntryDirective:
+            Result::Ok Items (some item) items.function items.core items.math
+        SelfhostModuleItemKind::ImportDirective:
+            match math_import item index:
+                Result::Err e: Result::Err e
+                Result::Ok _: Result::Ok Items items.entry items.function items.core true
+        SelfhostModuleItemKind::FunctionDecl:
+            match items.function:
+                Option::None: Result::Ok Items items.entry (some item) items.core items.math
+                Option::Some _:
+                    let span match item.declaration:
+                        Option::Some header: header.keyword_span
+                        Option::None: item.span
+                    Result::Err failure NeplLowerErrorKind::UnsupportedDeclaration span
+        _: Result::Err failure NeplLowerErrorKind::UnsupportedDeclaration item.span
+
+//: entry と target の重複は構文木検査の診断を保持する。失敗時は最初の診断で走査を終了する。
+fn collect %fn &SelfhostModuleAst fn SelfhostSourceSpan Result Items NeplLowerError \ast\eof:
+    let mut state %Result Items NeplLowerError match selfhost_check_module_ast ast:
+        Result::Err diag: Result::Err failure diag eof
+        Result::Ok _: Result::Ok Items none none false false
+    let count selfhost_module_ast_len ast
+    let mut index 0
+    while lt index count:
+        do:
+            let current index
+            set index add index 1
+            set state match state:
+                Result::Err e:
+                    set index count
+                    Result::Err e
+                Result::Ok items:
+                    match selfhost_module_ast_get ast current:
+                        Option::None: Result::Err failure NeplLowerErrorKind::UnsupportedDeclaration eof
+                        Option::Some item: collect items item current
+    state
+
+//: 単一の式だけを受理する。後続の文や入れ子のブロックを省略して変換することを防ぐ。
+fn expression %fn &SelfhostBodySegmentList fn SelfhostSourceSpan Result SelfhostSyntaxRangeItems NeplLowerError \segments\fallback:
+    let extra gt (selfhost_body_segment_list_len segments) 1
+    match selfhost_body_segment_list_get segments (if extra 1 0):
+        Option::None: Result::Err failure NeplLowerErrorKind::UnsupportedBody fallback
+        Option::Some segment:
+            match segment.head:
+                SelfhostSyntaxRange::Empty: Result::Err failure NeplLowerErrorKind::UnsupportedBody fallback
+                SelfhostSyntaxRange::Range items:
+                    let line match segment.kind:
+                        SelfhostBodySegmentKind::ExpressionLine: true
+                        _: false
+                    if and line (not extra):
+                        then: Result::Ok items
+                        else: Result::Err failure NeplLowerErrorKind::UnsupportedBody items.span
+
+//: 関数の本体を構文解析器の行分割規則で分割する。各行の表は検査結果を取り出してから解放する。
+fn expression %impure fn &Vec SelfhostToken impure fn SelfhostModuleItem Result SelfhostSyntaxRangeItems NeplLowerError \tokens\item:
+    match item.declaration_body:
+        Option::None: Result::Err failure NeplLowerErrorKind::UnsupportedBody item.span
+        Option::Some body:
+            match selfhost_body_segment_list_from_envelope tokens body.envelope:
+                Result::Err e:
+                    let kind match e.kind:
+                        SelfhostBodySegmentErrorKind::OutOfMemory: NeplLowerErrorKind::OutOfMemory
+                        _: NeplLowerErrorKind::UnsupportedBody
+                    let span if (lt e.span.start e.span.end) e.span item.span
+                    Result::Err failure kind span
+                Result::Ok segments:
+                    let result expression &segments item.span
+                    selfhost_body_segment_list_free segments
+                    result
+
+//: lambda の引数には 1 個の識別子を要求する。型引数と追加の仮引数を持つ宣言は対象外とする。
+fn unary %fn &Vec SelfhostToken fn SelfhostModuleDeclarationHeader bool \tokens\header:
+    let named match header.lambda_header:
+        SelfhostSyntaxRange::Empty: false
+        SelfhostSyntaxRange::Range range:
+            match v::get tokens (add range.first_token 1):
+                Option::None: false
+                Option::Some parameter:
+                    match parameter.kind:
+                        TokenKind::Ident: eq range.token_count 2
+                        _: false
+    match header.type_annotation:
+        SelfhostSyntaxRange::Empty: false
+        SelfhostSyntaxRange::Range annotation:
+            match v::get tokens (sub annotation.first_token 1):
+                Option::None: false
+                Option::Some previous:
+                    match selfhost_named_declaration header:
+                        Option::None: false
+                        Option::Some name: and named (eq previous.span.start name.span.start)
+
+//: 構文木にはトップレベルの任意の式が記録されない。宣言と本体の外に未処理のトークンを残さない。
+//: セミコロンで終わる式は値を捨てるため、戻り値が必要な本体には使用できない。
+fn covered %fn SelfhostToken fn SelfhostModuleDeclarationHeader fn SelfhostSyntaxRangeItems bool \token\header\body:
+    match token.kind:
+        TokenKind::Newline: true
+        TokenKind::Indent: true
+        TokenKind::Dedent: true
+        TokenKind::Eof: true
+        TokenKind::DirIndentWidth: true
+        TokenKind::DocComment: true
+        TokenKind::DirEntry: true
+        TokenKind::DirTarget: true
+        TokenKind::DirImport: true
+        TokenKind::DirNoPrelude: true
+        TokenKind::Semicolon: false
+        _: and (ge token.span.start header.header_span.start) (le token.span.end body.span.end)
+
+//: 関数以外の構文を検出してから、型検査に必要な情報だけを保持する。
+fn checked %fn &Vec SelfhostToken fn Entry Result Entry NeplLowerError \tokens\entry:
+    let count v::len tokens
+    let mut index 0
+    let mut result %Result Entry NeplLowerError Result::Ok entry
+    while lt index count:
+        do:
+            let current v::get tokens index
+            set index add index 1
+            match current:
+                Option::None:
+                    set index count
+                    set result Result::Err failure NeplLowerErrorKind::UnsupportedBody entry.expression.span
+                Option::Some token:
+                    if not covered token entry.header entry.expression:
+                        then:
+                            set index count
+                            set result Result::Err failure NeplLowerErrorKind::UnsupportedBody token.span
+                        else: ()
+    result
+
+//: 単一の明示した entry の宣言と式を返す。未対応の構文は元の位置とともに返す。
+fn select_entry %impure fn &Vec SelfhostToken impure fn SelfhostModuleItem impure fn SelfhostModuleItem impure fn bool Result Entry NeplLowerError \tokens\directive\item\math:
+    let invalid failure NeplLowerErrorKind::InvalidSignature item.span
+    match item.declaration:
+        Option::None: Result::Err invalid
+        Option::Some header:
+            if not unary tokens header:
+                then: Result::Err invalid
+                else:
+                    match expression tokens item:
+                        Result::Err e: Result::Err e
+                        Result::Ok range: checked tokens (Entry header range directive math)
+
+//: 不足している指令はファイル末尾に、解決できない entry は指令中の関数名に診断を付ける。
+pub fn find_entry %impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn SelfhostSourceSpan Result Entry NeplLowerError \tokens\ast\eof:
+    match collect ast eof:
+        Result::Err e: Result::Err e
+        Result::Ok items:
+            if not items.core:
+                then: Result::Err failure NeplLowerErrorKind::UnsupportedTarget eof
+                else:
+                    match items.entry:
+                        Option::None: Result::Err failure NeplLowerErrorKind::MissingEntry eof
+                        Option::Some directive:
+                            match items.function:
+                                Option::None: Result::Err failure NeplLowerErrorKind::UnknownEntry directive.span
+                                Option::Some item: select_entry tokens directive item items.math

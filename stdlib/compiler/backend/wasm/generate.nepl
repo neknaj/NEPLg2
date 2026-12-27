@@ -1,0 +1,177 @@
+#indent 4
+
+//: # [検証済/けんしょうず]みの[関数/かんすう]から WebAssembly の[命令列/めいれいれつ]を[生成/せいせい]する
+
+#import "./types" as *
+#import "compiler/ir/model" as *
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/io/bytebuf" as *
+#import "compiler/backend/common/output" as { Output, OutputError, active, reject, reserve, finish, byte, measured, advance, written }
+#import "alloc/io/leb128" as leb
+#import "core/cast" as *
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: [共通/きょうつう]の[出力/しゅつりょく]の[失敗/しっぱい]を[公開/こうかい]する[診断型/しんだんがた]に[変換/へんかん]し、[読/よ]み[出/だ]せなかった[命令/めいれい]の[添字/そえじ]を[返/かえ]す。
+fn diagnostic %fn OutputError WasmError \error:
+    match error:
+        OutputError::TooLarge: WasmError::TooLarge
+        OutputError::Buffer kind: WasmError::Buffer kind
+        OutputError::LengthMismatch: WasmError::LengthMismatch
+        OutputError::Rejected index: WasmError::MissingInstruction index
+
+//: セクションの[長/なが]さ、[要素数/ようそすう]、[添字/そえじ]を[符号/ふごう]なし LEB128 で[出力/しゅつりょく]する。
+fn unsigned %fn Output fn i32 Output \out\value:
+    let word %u32 cast value
+    match out:
+        Output::Failed error: Output::Failed error
+        Output::Count size: advance size (leb::len word)
+        Output::Write builder: written leb::append builder word
+
+//: i32.const の[即値/そくち]は[負/ふ]の[値/あたい]を[含/ふく]むため、[符号/ふごう][付/つ]き LEB128 を[用/もち]いる。
+fn signed %fn Output fn i32 Output \out\value:
+    match out:
+        Output::Failed error: Output::Failed error
+        Output::Count size: advance size (leb::len value)
+        Output::Write builder: written leb::append builder value
+
+//: [演算/えんざん]の[種類/しゅるい]を WebAssembly の i32 [命令/めいれい]に[対応/たいおう]させる。
+//: [除数/じょすう]が 0 の[場合/ばあい]と −2147483648 ÷ −1 の[場合/ばあい]は[実行時/じっこうじ]にトラップする。
+fn opcode %fn IrBinaryOp i32 \kind:
+    match kind:
+        IrBinaryOp::Add: 0x6A
+        IrBinaryOp::Sub: 0x6B
+        IrBinaryOp::Mul: 0x6C
+        IrBinaryOp::DivS: 0x6D
+        IrBinaryOp::RemS: 0x6F
+        IrBinaryOp::Eq: 0x46
+        IrBinaryOp::LtS: 0x48
+
+//: [添字/そえじ] 0 は[引数/ひきすう]に[使/つか]う。[命令/めいれい] i の[値/あたい]は local.get (i + 1) で[読/よ]む。
+fn local %fn Output fn IrValueId Output \out\id:
+    out
+    |> byte 0x20
+    |> unsigned (add id.index 1)
+
+//: [値/あたい]を[生成/せいせい]する[命令/めいれい]の[結果/けっか]は local.set で[保存/ほぞん]する。
+//: select は[真/しん]の[値/あたい]、[偽/ぎ]の[値/あたい]、[条件/じょうけん]の[順/じゅん]でスタックに[積/つ]む。
+fn instruction %fn Output fn i32 fn IrOp Output \out\index\op:
+    let value match op:
+        IrOp::Input:
+            out |> byte 0x20 |> unsigned 0
+        IrOp::Const n:
+            out |> byte 0x41 |> signed n
+        IrOp::Binary binary:
+            out |> local binary.left |> local binary.right |> byte (opcode binary.kind)
+        IrOp::Select choice:
+            out |> local choice.when_true |> local choice.when_false |> local choice.condition |> byte 0x1B
+        IrOp::Return id:
+            out |> local id |> byte 0x0F
+    match op:
+        IrOp::Return _: value
+        _: value |> byte 0x21 |> unsigned (add index 1)
+
+//: [関数/かんすう]の[本体/ほんたい]は i32 のローカル[変数/へんすう]の[宣言/せんげん]、[命令列/めいれいれつ]、end の[順/じゅん]に[並/なら]ぶ。
+//: [末尾/まつび]の Return は[値/あたい]を[定義/ていぎ]しないのでローカル[変数/へんすう]を[割/わ]り[当/あ]てない。
+fn body %fn Output fn &IrFunction Output \out\function:
+    let n ir::len function
+    let mut bytes out |> byte 1 |> unsigned (sub n 1) |> byte 0x7F
+    let mut i 0
+    while and (lt i n) (active &bytes):
+        do:
+            match ir::get function i:
+                Option::None:
+                    set bytes reject bytes i
+                    set i n
+                Option::Some item:
+                    set bytes instruction bytes i item.op
+                    set i add i 1
+    byte bytes 0x0B
+
+//: [先頭/せんとう] 8 バイトの[後/あと]に[型/かた]、[関数/かんすう]、[公開名/こうかいめい]、コードの[順/じゅん]でセクションを[置/お]く。
+//: [型/かた] 0 は (i32) → i32、[関数/かんすう] 0 の[公開名/こうかいめい]は `main` である。
+//: コードの[長/なが]さには[関数/かんすう]の[個数/こすう]と[本体/ほんたい]の[長/なが]さを[表/あらわ]すバイトも[含/ふく]める。
+fn header %fn Output fn i32 fn i32 Output \out\size\section:
+    let magic out |> byte 0x00 |> byte 0x61 |> byte 0x73 |> byte 0x6D
+    let version magic |> byte 1 |> byte 0 |> byte 0 |> byte 0
+    let types version |> byte 1 |> byte 6 |> byte 1 |> byte 0x60 |> byte 1 |> byte 0x7F |> byte 1 |> byte 0x7F
+    let functions types |> byte 3 |> byte 2 |> byte 1 |> byte 0
+    let exports functions |> byte 7 |> byte 8 |> byte 1 |> byte 4
+    let name exports |> byte 0x6D |> byte 0x61 |> byte 0x69 |> byte 0x6E |> byte 0 |> byte 0
+    name |> byte 10 |> unsigned section |> byte 1 |> unsigned size
+
+//: [本体/ほんたい]のバイト[数/すう]に[見出/みだ]しを[加/くわ]え、[必要/ひつよう]な[容量/ようりょう]を[一度/いちど]に[確保/かくほ]する。
+fn write %fn &IrFunction fn i32 Result ByteBuf WasmError \function\size:
+    let length %u32 cast size
+    let section_size advance size (add 1 (leb::len length))
+    match measured section_size:
+        Result::Err error: Result::Err diagnostic error
+        Result::Ok section:
+            match measured header (Output::Count size) size section:
+                Result::Err error: Result::Err diagnostic error
+                Result::Ok total:
+                    let output:
+                        reserve total
+                        |> header size section
+                        |> body function
+                        |> finish total
+                    match output:
+                        Result::Err error: Result::Err diagnostic error
+                        Result::Ok bytes: Result::Ok bytes
+
+//: ## emit
+//:
+//: ### [契約/けいやく]
+//: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]して WebAssembly のバイナリを[返/かえ]す。
+//: [入力/にゅうりょく]の[関数/かんすう]は[繰/く]り[返/かえ]し[利用/りよう]できる。[成功時/せいこうじ]に[受/う]け[取/と]った
+//: `ByteBuf` は[呼/よ]び[出/だ]し[側/がわ]が `io_bytebuf_free` で[解放/かいほう]する。
+//: [成功時/せいこうじ]は `Result::Ok` に[完成/かんせい]したモジュールを[格納/かくのう]する。[失敗時/しっぱいじ]は[途中/とちゅう]のバッファを[解放/かいほう]する。
+//: [必要/ひつよう]な[長/なが]さが i32 に[収/おさ]まらないときは `TooLarge`、バッファを[確保/かくほ]または[更新/こうしん]できないときは
+//: `Buffer` に[原因/げんいん]を[保持/ほじ]して[返/かえ]す。[命令/めいれい]の[欠落/けつらく]は `MissingInstruction`、[計数/けいすう]と[出力/しゅつりょく]の[不一致/ふいっち]は
+//: `LengthMismatch` とする。[整数/せいすう]の 0 [除算/じょざん]は[生成/せいせい]した[関数/かんすう]の[実行時/じっこうじ]にトラップする。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [最初/さいしょ]の[走査/そうさ]で[本体/ほんたい]の[長/なが]さを[求/もと]め、[次/つぎ]の[走査/そうさ]で[出力先/しゅつりょくさき]に[直接/ちょくせつ][書/か]き[込/こ]む。
+//: [命令数/めいれいすう] n に[対/たい]して[時間/じかん]と[出力領域/しゅつりょくりょういき]は O(n) である。[入力/にゅうりょく]を[複製/ふくせい]しない。
+//:
+//: [引数/ひきすう]に 2 を[加/くわ]える[関数/かんすう]を[生成/せいせい]する。[出力/しゅつりょく]は[元/もと]の[関数/かんすう]を[解放/かいほう]した[後/あと]も[使/つか]える。
+//: neplg2:test
+//: ret: 56
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/wasm" as wasm
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//:
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 5
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
+//:     let sum IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary sum) span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let result wasm::emit &function
+//:     ir::free function
+//:     match result:
+//:         Result::Err _: -1
+//:         Result::Ok bytes:
+//:             let size io_bytebuf_len &bytes
+//:             io_bytebuf_free bytes
+//:             size
+//: ```
+pub fn emit %fn &IrFunction Result ByteBuf WasmError \function:
+    match measured body (Output::Count 0) function:
+        Result::Ok size: write function size
+        Result::Err error: Result::Err diagnostic error

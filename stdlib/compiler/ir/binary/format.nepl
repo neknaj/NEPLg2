@@ -1,0 +1,60 @@
+#indent 4
+
+//: # [保存形式/ほぞんけいしき]の[識別子/しきべつし]と[命令/めいれい]の[長/なが]さ
+//:
+//: [列挙型/れっきょがた]の[内部表現/ないぶひょうげん]に[依存/いぞん]せず、[形式/けいしき]の[版/はん]ごとにタグと[長/なが]さを[定/さだ]める。
+//:
+//: neplg2:test
+//: ret: 25
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/binary/format" as wire
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let choice IrChoice (IrValueId 2) (IrValueId 0) (IrValueId 1)
+//:     unwrap wire::width (wire::tag (IrOp::Select choice))
+//: ```
+
+#import "compiler/ir/model" as *
+#import "core/option" as *
+
+//: 4 バイトを[下位/かい]から `N`、`I`、`R`、[版番号/はんばんごう] 1 の[順/じゅん]に[並/なら]べる。
+pub fn marker %fn void i32 \void:
+    0x0152494E
+
+//: [命令/めいれい]の[種類/しゅるい]と[二項演算/にこうえんざん]の[種類/しゅるい]から 1 バイトのタグを[求/もと]める。
+pub fn tag %fn IrOp i32 \op:
+    match op:
+        IrOp::Input: 0
+        IrOp::Const _: 1
+        IrOp::Binary binary:
+            match binary.kind:
+                IrBinaryOp::Add: 2
+                IrBinaryOp::Sub: 3
+                IrBinaryOp::Mul: 4
+                IrBinaryOp::DivS: 5
+                IrBinaryOp::RemS: 6
+                IrBinaryOp::Eq: 7
+                IrBinaryOp::LtS: 8
+        IrOp::Select _: 9
+        IrOp::Return _: 10
+
+//: タグ 1 バイトとソース[位置/いち] 12 バイトに、オペランド[数/すう]に[応/おう]じて 4 バイトずつ[加/くわ]える。
+//: [未定義/みていぎ]のタグに[対/たい]しては `None` を[返/かえ]す。
+pub fn width %fn i32 Option i32 \value:
+    match value:
+        0: some 13
+        1: some 17
+        2: some 21
+        3: some 21
+        4: some 21
+        5: some 21
+        6: some 21
+        7: some 21
+        8: some 21
+        9: some 25
+        10: some 17
+        _: none

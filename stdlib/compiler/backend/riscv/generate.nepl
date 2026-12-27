@@ -1,0 +1,300 @@
+#indent 4
+
+//: # RISC-V の[命令選択/めいれいせんたく]と[符号化/ふごうか]
+//:
+//: [命令/めいれい]の[固定部分/こていぶぶん]は opcode、funct3、funct7 を[含/ふく]む。レジスタ[番号/ばんごう]は
+//: x0 = zero、x1 = ra、x2 = sp、x5～x7 = t0～t2、x10 = a0、x28 = t3、x29 = t4 である。
+
+#import "./types" as *
+#import "compiler/ir/model" as *
+#import "compiler/backend/common/frame" as frame
+#import "compiler/backend/common/frame" as { Frame }
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/io/bytebuf" as *
+#import "compiler/backend/common/output" as { Output, OutputError, active, reject, reserve, finish, word }
+#import "alloc/io/bytebuilder" as { byte_builder_free }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: ## stack_size
+//:
+//: ### [契約/けいやく]
+//: [実行時/じっこうじ]に[関数/かんすう]が[使/つか]うスタックのバイト[数/すう]を[返/かえ]す。[例外処理/れいがいしょり]などの[領域/りょういき]は[含/ふく]まない。
+//: RV32 と RV64 に[共通/きょうつう]である。M [拡張/かくちょう]の[要否/ようひ]は emit が[検査/けんさ]する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [引数/ひきすう]か[定数/ていすう]を[直接/ちょくせつ][返/かえ]す[場合/ばあい]は 0、それ[以外/いがい]は[最大/さいだい]の[参照距離/さんしょうきょり]に
+//: 4 を[掛/か]けて 16 の[倍数/ばいすう]に[切/き]り[上/あ]げる。[時間/じかん] O(n)、[追加領域/ついかりょういき] O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/riscv" as riscv
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 1
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let size riscv::stack_size &function
+//:     ir::free function
+//:     unwrap_ok size
+//: ```
+pub fn stack_size %fn &IrFunction Result i32 RiscvError \function:
+    match frame::plan function 16:
+        Result::Err reason: Result::Err RiscvError::Planning reason
+        Result::Ok info: Result::Ok info.bytes
+
+//: 32 ビットの[算術演算/さんじゅつえんざん]に RV64 の W [命令/めいれい]が[必要/ひつよう]かを[判定/はんてい]する。
+fn wide %fn RiscvTarget bool \target:
+    match target:
+        RiscvTarget::RV32I: false
+        RiscvTarget::RV32IM: false
+        RiscvTarget::RV64I: true
+        RiscvTarget::RV64IM: true
+
+//: [生成対象/せいせいたいしょう]に M [拡張/かくちょう]が[含/ふく]まれるかを[判定/はんてい]する。
+fn allows_m %fn RiscvTarget bool \target:
+    match target:
+        RiscvTarget::RV32I: false
+        RiscvTarget::RV32IM: true
+        RiscvTarget::RV64I: false
+        RiscvTarget::RV64IM: true
+
+//: M [拡張/かくちょう]の[命令/めいれい]で[生成/せいせい]する[演算/えんざん]を[区別/くべつ]する。
+fn requires_m %fn IrBinaryOp bool \kind:
+    match kind:
+        IrBinaryOp::Add: false
+        IrBinaryOp::Sub: false
+        IrBinaryOp::Mul: true
+        IrBinaryOp::DivS: true
+        IrBinaryOp::RemS: true
+        IrBinaryOp::Eq: false
+        IrBinaryOp::LtS: false
+
+//: [共通/きょうつう]の[出力/しゅつりょく]の[失敗/しっぱい]を[公開/こうかい]する[診断型/しんだんがた]に[変換/へんかん]し、[拒否/きょひ]した[命令/めいれい]は[元/もと]の[関数/かんすう]から[取得/しゅとく]する。
+fn diagnostic %fn &IrFunction fn OutputError RiscvError \function\error:
+    match error:
+        OutputError::TooLarge: RiscvError::TooLarge
+        OutputError::Buffer kind: RiscvError::Buffer kind
+        OutputError::LengthMismatch: RiscvError::LengthMismatch
+        OutputError::Rejected index:
+            match ir::get function index:
+                Option::None: RiscvError::MissingInstruction index
+                Option::Some item:
+                    match item.op:
+                        IrOp::Binary pair: RiscvError::RequiresM (RiscvOperation pair.kind index item.span)
+                        _: RiscvError::Unsupported item
+
+//: R [形式/けいしき]の rd、rs1、rs2 に[指定/してい]レジスタを[置/お]く。I [形式/けいしき]では rs2 と funct7 に
+//: [当/あ]たる[位置/いち]に[即値/そくち]の[下位/かい] 12 ビットを[置/お]く。
+fn encode %fn Output fn i32 fn i32 fn i32 fn i32 Output \out\base\rd\rs1\high:
+    word out (or base (or (shl rd 7) (or (shl rs1 15) (shl high 20))))
+
+//: [符号付/ふごうつ]き 12 ビットで[表/あらわ]せれば ADDI だけで[定数/ていすう]を[作/つく]る。
+//: LUI は[下位/かい] 12 ビットの[符号/ふごう]を[考慮/こうりょ]して[切/き]り[上/あ]げる。RV64 では ADDIW で[結果/けっか]の[符号/ふごう]を[拡張/かくちょう]する。
+fn literal %fn Output fn RiscvTarget fn i32 fn i32 Output \out\target\rd\value:
+    if and (ge value -2048) (le value 2047):
+        then: encode out 0x13 rd 0 value
+        else:
+            let upper and (add value 2048) -4096
+            let low and value 4095
+            let first word out (or upper (or 0x37 (shl rd 7)))
+            if eq low 0 first (encode first (if wide target 0x1B 0x13) rd rd low)
+
+//: SP の[変更/へんこう]にはレジスタの[全幅/ぜんはば]を[使/つか]う。[大/おお]きなフレームの[長/なが]さは[復帰/ふっき]まで t4 に[残/のこ]す。
+fn reserve %fn Output fn RiscvTarget fn i32 Output \out\target\size:
+    if lt size 2048:
+        then: encode out 0x13 2 2 (sub 0 size)
+        else: out |> literal target 29 size |> encode 0x40000033 2 2 29
+
+//: [確保時/かくほじ]と[同/おな]じバイト[数/すう]だけ SP を[戻/もど]す。
+fn restore %fn Output fn i32 Output \out\size:
+    if lt size 2048 (encode out 0x13 2 2 size) (encode out 0x33 2 2 29)
+
+//: [値/あたい]の[読/よ]み[書/か]きは RV64 でも 4 バイトずつ[行/おこな]う。
+enum Access:
+    Read
+    Write
+
+//: LW は I [形式/けいしき]、SW は S [形式/けいしき]である。SW の[即値/そくち]は[下位/かい] 5 ビットと[上位/じょうい] 7 ビットに[分/わ]ける。
+fn transfer %fn Output fn Access fn i32 fn i32 fn i32 Output \out\action\reg\base\offset:
+    match action:
+        Access::Read: encode out 0x2003 reg base offset
+        Access::Write:
+            let op or 0x2023 (shl (and offset 0xFE0) 20)
+            encode out op (and offset 31) base reg
+
+//: SP からの[距離/きょり]が[即値/そくち]の[上限/じょうげん]を[超/こ]えるときだけ t3 に[実効/じっこう]アドレスを[作/つく]る。
+fn access %fn Output fn RiscvTarget fn Access fn i32 fn i32 Output \out\target\action\reg\offset:
+    if lt offset 2048:
+        then: transfer out action reg 2 offset
+        else: out |> literal target 28 offset |> encode 0x33 28 2 28 |> transfer action reg 28 0
+
+//: [検証済/けんしょうず]みの[参照先/さんしょうさき]を[格納/かくのう]したスロットから LW で[読/よ]む。
+fn read %fn Output fn RiscvTarget fn &Frame fn i32 fn IrValueId Output \out\target\info\reg\id:
+    access out target Access::Read reg (unwrap frame::offset info id.index)
+
+//: ここで[使/つか]う BNE の[飛/と]び[先/さき]は 8、12、20 バイト[先/さき]である。B [形式/けいしき]の[即値/そくち]のうち
+//: ビット 4～1 だけを[使/つか]うので、[偶数/ぐうすう]の[距離/きょり]を rd の[位置/いち]に[置/お]くと[符号化/ふごうか]できる。
+fn unequal %fn Output fn i32 fn i32 fn i32 Output \out\left\right\distance:
+    encode out 0x1063 distance left right
+
+//: [停止理由/ていしりゆう]を t2 に[置/お]く。EBREAK を[処理/しょり]する[実行環境/じっこうかんきょう]が[理由/りゆう]を[受/う]け[取/と]る。
+fn stop %fn Output fn i32 Output \out\reason:
+    out |> encode 0x13 7 0 reason |> word 0x00100073
+
+//: DIV と REM は 0 [除算/じょざん]でも[例外/れいがい]を[起/お]こさないため、[除数/じょすう]を[先/さき]に[検査/けんさ]する。
+fn divisor %fn Output Output \out:
+    out |> unequal 6 0 12 |> stop 1
+
+//: [除数/じょすう]に 1 を[足/た]して 0 になるときだけ、[被除数/ひじょすう]を i32 の[最小値/さいしょうち]と[比/くら]べる。
+//: [剰余/じょうよ]の[計算/けいさん]は[最小値/さいしょうち]と −1 の[組/く]み[合/あ]わせでも 0 になる。
+fn quotient %fn Output Output \out:
+    divisor out
+    |> encode 0x13 7 6 1
+    |> unequal 7 0 20
+    |> word (or -2147483648 0x3B7)
+    |> unequal 5 7 12
+    |> stop 2
+
+//: t0 と t1 を[演算/えんざん]して t0 に[結果/けっか]を[得/え]る。[等値/とうち]は XOR の[結果/けっか]が[符号/ふごう]なしで 1 [未満/みまん]かどうかで[求/もと]める。
+fn calculate %fn Output fn RiscvTarget fn IrBinaryOp Output \out\target\kind:
+    let op if wide target 0x3B 0x33
+    match kind:
+        IrBinaryOp::Add: encode out op 5 5 6
+        IrBinaryOp::Sub: encode out (or op 0x40000000) 5 5 6
+        IrBinaryOp::Mul: encode out (or op 0x02000000) 5 5 6
+        IrBinaryOp::DivS: encode (quotient out) (or op 0x02004000) 5 5 6
+        IrBinaryOp::RemS: encode (divisor out) (or op 0x02006000) 5 5 6
+        IrBinaryOp::Eq: out |> encode 0x4033 5 5 6 |> encode 0x3013 5 5 1
+        IrBinaryOp::LtS: encode out 0x2033 5 5 6
+
+//: [両候補/りょうこうほ]の[評価後/ひょうかご]に[条件/じょうけん]を[調/しら]べる。0 のときだけ t2 の[値/あたい]を t1 に[移/うつ]す。
+fn choose %fn Output fn RiscvTarget fn &Frame fn IrChoice Output \out\target\info\choice:
+    out
+    |> read target info 5 choice.condition
+    |> read target info 6 choice.when_true
+    |> read target info 7 choice.when_false
+    |> unequal 5 0 8
+    |> encode 0x13 6 7 0
+
+//: [参照先/さんしょうさき]を[全/すべ]て[読/よ]んだ[後/あと]にだけスロットを[上書/うわが]きする。
+//: M [拡張/かくちょう]が[必要/ひつよう]な[命令/めいれい]の[位置/いち]は[計数時/けいすうじ]に[判明/はんめい]し、[出力領域/しゅつりょくりょういき]を[確保/かくほ]せずに[返/かえ]せる。
+fn instruction %fn Output fn RiscvTarget fn &Frame fn i32 fn IrInstruction Output \out\target\info\index\item:
+    let offset unwrap frame::offset info index
+    match item.op:
+        IrOp::Input: access out target Access::Write 10 offset
+        IrOp::Const value: out |> literal target 5 value |> access target Access::Write 5 offset
+        IrOp::Binary pair:
+            if and (requires_m pair.kind) (not (allows_m target)):
+                then: reject out index
+                else:
+                    out
+                    |> read target info 5 pair.left
+                    |> read target info 6 pair.right
+                    |> calculate target pair.kind
+                    |> access target Access::Write 5 offset
+        IrOp::Select choice: out |> choose target info choice |> access target Access::Write 6 offset
+        IrOp::Return id: read out target info 10 id
+
+//: SP を[下/さ]げて[値/あたい]の[格納領域/かくのうりょういき]を[確保/かくほ]し、[復帰時/ふっきじ]に SP を[元/もと]に[戻/もど]して JALR で ra へ[移/うつ]る。
+fn stacked %fn Output fn &IrFunction fn Frame fn RiscvTarget Output \out\function\info\target:
+    let mut current reserve out target info.bytes
+    let count ir::len function
+    let mut i 0
+    while and (lt i count) (active &current):
+        do:
+            match ir::get function i:
+                Option::Some item: set current instruction current target &info i item
+                Option::None: set current reject current i
+            set i add i 1
+    current |> restore info.bytes |> word 0x8067
+
+//: 2 [命令/めいれい]の[関数/かんすう]は SP を[変/か]えず、a0 だけで[処理/しょり]する。
+fn body %fn Output fn &IrFunction fn Frame fn RiscvTarget Output \out\function\info\target:
+    if gt info.bytes 0:
+        then: stacked out function info target
+        else:
+            match ir::get function 0:
+                Option::None: reject out 0
+                Option::Some first:
+                    match first.op:
+                        IrOp::Input: word out 0x8067
+                        IrOp::Const value: out |> literal target 10 value |> word 0x8067
+                        _: reject out 0
+
+//: [命令/めいれい]の[長/なが]さを[先/さき]に[求/もと]めて[出力先/しゅつりょくさき]を[一度/いちど]だけ[確保/かくほ]する。
+fn generate %fn &IrFunction fn Frame fn RiscvTarget Result ByteBuf RiscvError \function\info\target:
+    match body (Output::Count 0) function info target:
+        Output::Failed error: Result::Err diagnostic function error
+        Output::Write builder:
+            byte_builder_free builder
+            Result::Err RiscvError::LengthMismatch
+        Output::Count count:
+            match finish (body (reserve count) function info target) count:
+                Result::Err error: Result::Err diagnostic function error
+                Result::Ok bytes: Result::Ok bytes
+
+//: ## emit
+//:
+//: ### [契約/けいやく]
+//: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]し、[位置/いち]に[依存/いぞん]しない[命令列/めいれいれつ]を[返/かえ]す。
+//: [呼/よ]び[出/だ]し[側/がわ]は[成功時/せいこうじ]に ByteBuf を[所有/しょゆう]し、[利用後/りようご]に io_bytebuf_free で[解放/かいほう]する。
+//: M [拡張/かくちょう]を[指定/してい]せずに[乗算/じょうざん]、[除算/じょざん]、[剰余/じょうよ]を[使/つか]うと RequiresM で[原因/げんいん]の[命令/めいれい]を[返/かえ]す。
+//: [実行時/じっこうじ]には 0 [除算/じょざん]で t2 = 1、−2147483648 ÷ −1 の[商/しょう]で t2 = 2 として EBREAK で[停止/ていし]する。
+//: [実行環境/じっこうかんきょう]は[停止時/ていしじ]に[呼/よ]び[出/だ]しを[中断/ちゅうだん]する。[次/つぎ]の[命令/めいれい]から[再開/さいかい]してはならない。
+//: [最小値/さいしょうち]を −1 で[割/わ]った[剰余/じょうよ]は 0 である。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [失敗時/しっぱいじ]には[途中/とちゅう]の[出力/しゅつりょく]を[解放/かいほう]する。[配置計算/はいちけいさん]の[失敗/しっぱい]は Planning、[出力長/しゅつりょくちょう]の[上限超過/じょうげんちょうか]は TooLarge、
+//: [命令/めいれい]の[欠落/けつらく]は MissingInstruction、[直接/ちょくせつ][返却/へんきゃく]できない[命令/めいれい]は Unsupported、[確保/かくほ]や[追加/ついか]の[失敗/しっぱい]は Buffer、
+//: [長/なが]さの[不一致/ふいっち]は LengthMismatch である。[命令数/めいれいすう] n に[対/たい]し、[時間/じかん]と[出力領域/しゅつりょくりょういき]は O(n) である。
+//:
+//: neplg2:test
+//: ret: 44
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/riscv" as rv
+//:| #import "compiler/backend/riscv" as { RiscvTarget }
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 5
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
+//:     let sum IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary sum) span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let result rv::emit &function RiscvTarget::RV32I
+//:     ir::free function
+//:     match result:
+//:         Result::Err _: -1
+//:         Result::Ok bytes:
+//:             let size io_bytebuf_len &bytes
+//:             io_bytebuf_free bytes
+//:             size
+//: ```
+pub fn emit %fn &IrFunction fn RiscvTarget Result ByteBuf RiscvError \function\target:
+    match frame::plan function 16:
+        Result::Err reason: Result::Err RiscvError::Planning reason
+        Result::Ok info: generate function info target

@@ -1,0 +1,200 @@
+#!/usr/bin/env node
+// 一つの関数を全生成器で共有し、出力を解放した後で同じ関数の参照値を求める。
+const assert: typeof import("node:assert/strict") = require("node:assert/strict");
+const path: typeof import("node:path") = require("node:path");
+const { spawnSync }: typeof import("node:child_process") = require("node:child_process");
+const { test }: typeof import("node:test") = require("node:test");
+const { compile }: import("./wasm_fixture.cts").WasmFixture = require("./wasm_fixture.cts");
+const { pack }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
+type Trap = import("./ir_fixture.cts").Trap;
+
+const { compilerSources, rpnSources }: import("./compiler_sources.cts").CompilerSources = require("./compiler_sources.cts");
+const files = { ...compilerSources("neplg2/core/lower/"), ...rpnSources() };
+
+const inputs = [
+    ["nepl", '#entry transform\n#target core\n#import "core/math/i32" as *\nfn transform %fn i32 i32 \\x: add mul x 3 1\n', 7, 22],
+    ["rpn", "x 3 * 1 +", 7, 22],
+    ["rpn", "x", -2147483648, -2147483648],
+    ["rpn", "x 3 * 1 +", 2147483647, 2147483646],
+    ["rpn", "x 0 < x 1 select", -1, -1],
+    ["rpn", "x 0 < x 1 select", 11, 1],
+    ["rpn", "x 2 /", -13, -6],
+    ["rpn", "x -1 %", -2147483648, 0],
+    ["rpn", "x 0 /", 7, "zero"],
+    ["rpn", "x 0 %", -2147483648, "zero"],
+    ["rpn", "x -1 /", -2147483648, "overflow"],
+] as const;
+
+const native = [
+    ["thumb", "thumb::emit", "thumb::stack_size", "thumb"],
+    ["aarch64", "arm::emit", "arm::stack_size", "aarch64"],
+    ["rv32", "rv::emit", "rv::stack_size", "riscv", "32"],
+    ["rv64", "rv::emit", "rv::stack_size", "riscv", "64"],
+    ["ia32", "x::emit", "x::stack_size", "x86", "I386SysV"],
+    ["amd64", "x::emit", "x::stack_size", "x86", "AMD64SysV"],
+    ["windows", "x::emit", "x::stack_size", "x86", "WindowsX64"],
+] as const;
+
+const harness = String.raw`#entry main
+#target core
+#no_prelude
+#import "../examples/compiler/rpn/frontend" as rpn
+#import "neplg2/core/lower/ir" as nepl
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "compiler/ir/interpreter" as interpreter
+#import "compiler/ir/interpreter" as { IrRuntimeErrorKind }
+#import "compiler/backend/arm/thumb" as thumb
+#import "compiler/backend/wasm" as wasm
+#import "compiler/backend/arm/aarch64" as arm
+#import "compiler/backend/riscv" as rv
+#import "compiler/backend/riscv" as { RiscvTarget }
+#import "compiler/backend/x86" as x
+#import "compiler/backend/x86" as { X86Target }
+#import "compiler/backend/object" as object
+#import "compiler/backend/object" as { ObjectTarget }
+#import "alloc/io/bytebuf" as *
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "core/result" as *
+
+#extern "test" "begin" fn begin %impure fn i32 impure fn i32 unit
+#extern "test" "capture" fn capture %impure fn i32 unit
+#extern "test" "stopped" fn stopped %impure fn i32 impure fn i32 i32
+
+fn load %impure fn i32 IrFunction \which:
+    match which:
+${inputs.map(([language, source], i) => `        ${i}: unwrap_ok ${language}::compile 0 ${JSON.stringify(source)}`).join("\n")}
+        _:
+            #intrinsic "unreachable" <> ()
+
+fn send %impure fn ByteBuf impure fn i32 unit \code\frame:
+    let n io_bytebuf_len &code
+    begin n frame
+    let mut i 0
+    while lt i n:
+        do:
+            capture unwrap io_bytebuf_byte_at &code i
+            set i add i 1
+    io_bytebuf_free code
+
+fn main %impure fn i32 impure fn i32 i32 \which\argument:
+    let f load which
+${native.map(([, emit, stack, cpu, option]) => {
+    const abi = cpu === "x86" ? " X86Target::" + option : "";
+    const target = cpu === "riscv" ? ` RiscvTarget::RV${option}IM` : abi;
+    return `    send (unwrap_ok ${emit} &f${target}) (unwrap_ok ${stack} &f${abi})`;
+}).join("\n")}
+    send (unwrap_ok object::emit &f ObjectTarget::AMD64Elf "transform") 0
+    send (unwrap_ok object::emit &f ObjectTarget::AMD64Coff "transform") 0
+    send (unwrap_ok wasm::emit &f) 0
+    let result interpreter::evaluate &f argument
+    ir::free f
+    match result:
+        Result::Ok value: value
+        Result::Err error:
+            match error.kind:
+                IrRuntimeErrorKind::DivisionByZero: stopped 1 error.index
+                IrRuntimeErrorKind::Overflow: stopped 2 error.index
+                IrRuntimeErrorKind::Storage:
+                    #intrinsic "unreachable" <> ()
+`;
+
+type Block = { code: Buffer; frame: number };
+type Run = { blocks: Block[]; argument: number; result: number; traps: [Trap, number][] };
+
+function sample(module: WebAssembly.Module, which: number): Run {
+    const [, source, argument, expected] = inputs[which];
+    const blocks: Block[] = [];
+    const traps: [Trap, number][] = [];
+    let index = 0;
+    const { main } = new WebAssembly.Instance(module, {
+        test: {
+            begin(size: number, frame: number) {
+                if (blocks.length > 0) assert.equal(index, blocks[blocks.length - 1].code.length);
+                assert.ok(size > 0 && size <= 65536 && frame >= 0);
+                blocks.push({ code: Buffer.alloc(size), frame });
+                index = 0;
+            },
+            capture(value: number) {
+                const { code } = blocks[blocks.length - 1];
+                assert.ok(index < code.length && value >= 0 && value <= 255);
+                code[index++] = value;
+            },
+            stopped(kind: number, at: number) {
+                assert.ok(kind === 1 || kind === 2);
+                traps.push([kind === 1 ? "zero" : "overflow", at]);
+                return 0;
+            },
+        },
+    }).exports;
+    assert.ok(typeof main === "function");
+    const result: number = main(which, argument);
+    assert.equal(blocks.length, native.length + 3);
+    assert.equal(index, blocks[blocks.length - 1].code.length);
+    assert.deepEqual(traps, typeof expected === "number" ? [] : [[expected, 2]], source);
+    if (typeof expected === "number") assert.equal(result, expected, source);
+    return { blocks, result, argument, traps };
+}
+
+let runs: Run[] | undefined;
+function generate() {
+    if (!runs) {
+        const module = compile(harness, files);
+        runs = inputs.map((_, index) => sample(module, index));
+    }
+    return runs;
+}
+
+test("NEPL と逆ポーランド記法で同じ式を渡すと全対象で同じ出力を得る", () => {
+    const [nepl, rpn] = generate();
+    assert.deepEqual(nepl, rpn);
+});
+
+test("機械語とオブジェクト内の命令列が一致し、Wasm の実行結果と停止条件が参照実行器に一致する", () => {
+    for (const {blocks, result, argument, traps} of generate()) {
+        const [elf, coff, wasm] = blocks.slice(native.length).map(block => block.code);
+        const linux = blocks[native.findIndex(([name]) => name === "amd64")].code;
+        const windows = blocks[native.findIndex(([name]) => name === "windows")].code;
+        // ELF の先頭の実セクションと COFF の唯一のセクションは .text である。
+        const text = Number(elf.readBigUInt64LE(40)) + elf.readUInt16LE(58);
+        const start = Number(elf.readBigUInt64LE(text + 24));
+        const size = Number(elf.readBigUInt64LE(text + 32));
+        assert.equal(size, linux.length);
+        assert.deepEqual(elf.subarray(start, start + size), linux);
+        const raw = coff.readUInt32LE(40);
+        assert.equal(coff.readUInt32LE(36), windows.length);
+        assert.deepEqual(coff.subarray(raw, raw + windows.length), windows);
+        const bytes = Uint8Array.from(wasm);
+        assert.ok(WebAssembly.validate(bytes));
+        const { main } = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports;
+        assert.ok(typeof main === "function");
+        if (traps.length) assert.throws(() => main(argument), WebAssembly.RuntimeError);
+        else assert.equal(main(argument), result);
+    }
+});
+
+test("同じ関数から得た七つの機械語を二つのアドレスで実行する", t => {
+    if (process.env.NEPL_TARGETS_EMULATE !== "1") {
+        t.skip("Python に unicorn==2.1.4 を導入し、NEPL_TARGETS_EMULATE=1 で実行する");
+        return;
+    }
+    const python = process.env.NEPL_PYTHON ?? "python";
+    const probe = spawnSync(python, ["-X", "utf8", "-c", "from unicorn import UC_ARCH_ARM64, UC_MODE_RISCV64, UC_ARCH_X86; from unicorn.arm_const import UC_CPU_ARM_CORTEX_M33"], { encoding: "utf8" });
+    if ((probe.error && "code" in probe.error && probe.error.code === "ENOENT") || /(?:ImportError|ModuleNotFoundError)/.test(probe.stderr)) {
+        t.skip("NEPL_PYTHON に Python のパスを指定し、unicorn==2.1.4 を導入する");
+        return;
+    }
+    assert.equal(probe.status, 0, String(probe.error ?? probe.stderr));
+    const cases = generate();
+    for (const [i, [name, , , cpu, option]] of native.entries()) {
+        const file = path.resolve(__dirname, `../tests/compiler/${cpu}_emulator.py`);
+        const args = ["-X", "utf8", file];
+        if (option) args.push(option);
+        const input = Buffer.concat(cases.map(run => pack({ ...run, ...run.blocks[i] })));
+        const output = spawnSync(python, args, {input, encoding: "utf8"});
+        assert.equal(output.status, 0, String(output.error ?? output.stderr));
+        assert.equal(Number(output.stdout.trim()), cases.length * 2);
+        t.diagnostic(`${name} で ${cases.length} 入力を 2 箇所に配置して照合した`);
+    }
+});

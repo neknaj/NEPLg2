@@ -1,0 +1,66 @@
+#indent 4
+
+//: # RISC-V の[生成対象/せいせいたいしょう]と[診断/しんだん]
+//:
+//: [対象/たいしょう]の[命令集合/めいれいしゅうごう]を[指定/してい]し、[実行環境/じっこうかんきょう]の[機能/きのう]を[暗黙/あんもく]に[仮定/かてい]しない。
+
+#import "compiler/ir/model" as *
+#import "compiler/backend/common/frame" as { FrameError }
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: I は[基本整数命令/きほんせいすうめいれい]、M は[整数/せいすう]の[乗除算/じょうじょざん]の[拡張/かくちょう]を[表/あらわ]す。
+pub enum RiscvTarget:
+    RV32I
+    RV32IM
+    RV64I
+    RV64IM
+
+impl Clone for RiscvTarget:
+    fn clone %fn &RiscvTarget RiscvTarget \self: *self
+
+impl Copy for RiscvTarget:
+    fn copy_mark %fn RiscvTarget RiscvTarget \self: self
+
+//: [必要/ひつよう]な[演算/えんざん]の[種類/しゅるい]、[命令/めいれい]の[添字/そえじ]、ソース[位置/いち]を[一緒/いっしょ]に[返/かえ]す。
+pub struct RiscvOperation:
+    kind %IrBinaryOp
+    index %i32
+    span %IrSpan
+
+impl Clone for RiscvOperation:
+    fn clone %fn &RiscvOperation RiscvOperation \self: *self
+
+impl Copy for RiscvOperation:
+    fn copy_mark %fn RiscvOperation RiscvOperation \self: self
+
+//: [生成時/せいせいじ]の[診断/しんだん]は[値/あたい]だけを[保持/ほじ]し、[入力/にゅうりょく]の[解放後/かいほうご]も[参照/さんしょう]できる。
+//:
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/backend/riscv" as *
+//: fn main %fn void i32 \void:
+//:     let info RiscvOperation IrBinaryOp::DivS 3 (IrSpan 0 7 8)
+//:     match RiscvError::RequiresM info:
+//:         RiscvError::RequiresM op: op.span.start
+//:         _: -1
+//: ```
+pub enum RiscvError:
+    RequiresM %RiscvOperation
+    Planning %FrameError
+    MissingInstruction %i32
+    Unsupported %IrInstruction
+    TooLarge
+    Buffer %StdErrorKind
+    LengthMismatch
+
+impl Clone for RiscvError:
+    fn clone %fn &RiscvError RiscvError \self: *self
+
+impl Copy for RiscvError:
+    fn copy_mark %fn RiscvError RiscvError \self: self

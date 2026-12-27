@@ -1,0 +1,36 @@
+#indent 4
+
+//: # Arm Thumb の[出力/しゅつりょく]に[用/もち]いる[診断/しんだん]と[制約/せいやく]
+
+#import "compiler/ir/model" as *
+#import "compiler/backend/common/frame" as { FrameError }
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: [参照/さんしょう]の[最大距離/さいだいきょり]、[扱/あつか]える[距離/きょり]の[上限/じょうげん]、[最大距離/さいだいきょり]を[最初/さいしょ]に[使/つか]う[命令/めいれい]のソース[位置/いち]。
+pub struct ThumbStackLimit:
+    required %i32
+    capacity %i32
+    span %IrSpan
+
+impl Clone for ThumbStackLimit:
+    fn clone %fn &ThumbStackLimit ThumbStackLimit \self: *self
+
+impl Copy for ThumbStackLimit:
+    fn copy_mark %fn ThumbStackLimit ThumbStackLimit \self: self
+
+//: [生成時/せいせいじ]の[失敗/しっぱい]を[区別/くべつ]する。[算術/さんじゅつ]の[例外/れいがい]は[生成後/せいせいご]の[実行時/じっこうじ]に[発生/はっせい]する。
+pub enum ThumbError:
+    StackLimit %ThumbStackLimit
+    Planning %FrameError
+    TooLarge
+    Unsupported %IrInstruction
+    MissingInstruction %i32
+    Buffer %StdErrorKind
+    LengthMismatch
+
+impl Clone for ThumbError:
+    fn clone %fn &ThumbError ThumbError \self: *self
+
+impl Copy for ThumbError:
+    fn copy_mark %fn ThumbError ThumbError \self: self

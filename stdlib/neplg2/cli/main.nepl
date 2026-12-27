@@ -1,28 +1,52 @@
 #indent 4
+//: # [標準入力/ひょうじゅんにゅうりょく]から WebAssembly を[生成/せいせい]する CLI
+//:
+//: [契約/けいやく]
+//: - UTF-8 のソースを EOF まで[読/よ]む。[成功時/せいこうじ]は[標準出力/ひょうじゅんしゅつりょく]へ Wasm だけを[出力/しゅつりょく]する。
+//: - [診断/しんだん]を[標準/ひょうじゅん]エラー[出力/しゅつりょく]に[分離/ぶんり]する。
+//: - [終了/しゅうりょう]コードは[成功/せいこう]が 0、コンパイルの[失敗/しっぱい]が 1、[入出力/にゅうしゅつりょく]の[失敗/しっぱい]が 2 である。
+//:
+//: [実装/じっそう]
+//: - [対象/たいしょう]は `neplg2/core/lower/ir` で[検査/けんさ]できる[整数/せいすう]の[関数/かんすう]である。
+//: - [入力/にゅうりょく]と[出力/しゅつりょく]の[転送/てんそう]の[時間/じかん]はそれぞれのバイト[数/すう]に[比例/ひれい]する。
+//:   [中間/ちゅうかん]ファイルは[使用/しよう]しない。
 
-//: # main
-//: NEPLg2.0 self-host compiler の CLI entry を置くモジュールです。
+#import "core/result" as *
+#import "neplg2/core/codegen/wasm/binary" as binary
+#import "neplg2/cli/reporter/compile" as diagnostic
+#import "std/stdio/read/text" as { stdio_read_all_text_result }
+#import "std/io/write" as { write_all }
+
+//: [入出力/にゅうしゅつりょく]エラーの[通知/つうち]が[失敗/しっぱい]しても、[失敗/しっぱい]を[示/しめ]す[終了/しゅうりょう]コードを[返/かえ]す。
+fn io_failure %impure fn str i32 \message:
+    match write_all 2 message:
+        Result::Ok _: 2
+        Result::Err _: 2
+
+//: [入力/にゅうりょく]を[一度/いちど]だけコンパイルする。[出力/しゅつりょく]バッファの[所有権/しょゆうけん]を `write_all` に[渡/わた]す。
 //:
-//: [目的/もくてき]:
-//: - file I/O、diagnostic reporter、driver、artifact write を core pipeline から分離します。
-//: - Stage 0 では CLI entry の配置と focused doctest 経路を固定します。
-//:
-//: [注意/ちゅうい]:
-//: - このファイルの marker は CLI の実装完了を意味しません。WASI / std interface が揃うまで core marker のみを返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - [時間/じかん]: O(1)
-//: - [空間/くうかん]: O(1)
-//:
-//: neplg2:test
+//: neplg2:test[stdio]
+//: exit_code: 1
 //: ```neplg2
 //:| #entry main
-//:| #target core
+//:| #target std
+//:| #no_prelude
 //:| #import "neplg2/cli/main" as *
-//: fn main %fn void i32 \void:
-//:     selfhost_cli_main_stage0
+//: fn main %impure fn void i32 \void:
+//:     run
 //: ```
-
-//: CLI のモジュールを `#target core` から[読/よ]み[込/こ]めるかを確認する。戻り値は常に 0 であり、引数の[解析/かいせき]と入出力は実行しない。
-pub fn selfhost_cli_main_stage0 %fn void i32 \void:
-    0
+pub fn run %impure fn void i32 \void:
+    match stdio_read_all_text_result:
+        Result::Err _:
+            io_failure "error[io.input]: Could not read UTF-8 source from stdin.\n"
+        Result::Ok source:
+            match binary::compile 0 source:
+                Result::Err error:
+                    match diagnostic::report source error:
+                        Result::Ok _: 1
+                        Result::Err _: 2
+                Result::Ok bytes:
+                    match write_all 1 bytes:
+                        Result::Ok _: 0
+                        Result::Err _:
+                            io_failure "error[io.output]: Could not write Wasm to stdout.\n"

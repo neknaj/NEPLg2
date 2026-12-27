@@ -1,0 +1,299 @@
+#indent 4
+
+//: # x86 の[命令選択/めいれいせんたく]と[符号化/ふごうか]
+//:
+//: [計算/けいさん]には EAX、ECX、EDX を[使/つか]う。Windows x64 の[引数/ひきすう]は R8D に[保/たも]つ。
+//: [値/あたい]の[幅/はば]は 32 ビットであり、スタックポインターの[変更/へんこう]だけは AMD64 で 64 ビットの[演算/えんざん]とする。
+
+#import "./types" as *
+#import "compiler/ir/model" as *
+#import "compiler/backend/common/frame" as frame
+#import "compiler/backend/common/frame" as { Frame }
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/io/bytebuf" as *
+#import "compiler/backend/common/output" as { Output, OutputError, active, reject, reserve, finish, byte, word }
+#import "alloc/io/bytebuilder" as { byte_builder_free }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/field" as field
+#import "core/result" as *
+
+//: Windows x64 では[呼/よ]び[出/だ]し[元/もと]が[用意/ようい]する 32 バイトに[収/おさ]まるかを[確/たし]かめる。
+fn layout %fn &IrFunction fn X86Target Result Frame X86Error \function\target:
+    match frame::plan function 16:
+        Result::Err reason: Result::Err X86Error::Planning reason
+        Result::Ok info:
+            match target:
+                X86Target::WindowsX64:
+                    if gt info.slots 8:
+                        then: Result::Err X86Error::StackLimit (X86StackLimit info.distance 8 info.span)
+                        else: Result::Ok info
+                _: Result::Ok info
+
+//: ## stack_size
+//:
+//: ### [契約/けいやく]
+//: [関数/かんすう]の[入口/いりぐち]からスタックポインターを[下/さ]げるバイト[数/すう]を[返/かえ]す。[戻/もど]り[先/さき]と
+//: [呼/よ]び[出/だ]し[元/もと]が[用意/ようい]する[引数/ひきすう]の[領域/りょういき]、[例外処理/れいがいしょり]の[領域/りょういき]は[含/ふく]まない。
+//: Windows x64 では[最大/さいだい]の[参照距離/さんしょうきょり]が 8 [以下/いか]なら 0、[超/こ]えると StackLimit を[返/かえ]す。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: System V では[引数/ひきすう]か[定数/ていすう]を[直接/ちょくせつ][返/かえ]す[場合/ばあい]は 0、それ[以外/いがい]は[最大/さいだい]の[参照距離/さんしょうきょり]に
+//: 4 を[掛/か]けて 16 の[倍数/ばいすう]に[切/き]り[上/あ]げる。[時間/じかん] O(n)、[追加領域/ついかりょういき] O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/x86" as x
+//:| #import "compiler/backend/x86" as { X86Target }
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 1
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let size x::stack_size &function X86Target::WindowsX64
+//:     ir::free function
+//:     unwrap_ok size
+//: ```
+pub fn stack_size %fn &IrFunction fn X86Target Result i32 X86Error \function\target:
+    match layout function target:
+        Result::Err reason: Result::Err reason
+        Result::Ok info:
+            match target:
+                X86Target::WindowsX64: Result::Ok 0
+                _: Result::Ok info.bytes
+
+//: [共通/きょうつう]の[出力/しゅつりょく]の[失敗/しっぱい]を[公開/こうかい]する[診断型/しんだんがた]に[変換/へんかん]し、[拒否/きょひ]した[命令/めいれい]は[元/もと]の[関数/かんすう]から[取得/しゅとく]する。
+fn diagnostic %fn &IrFunction fn OutputError X86Error \function\error:
+    match error:
+        OutputError::TooLarge: X86Error::TooLarge
+        OutputError::Buffer kind: X86Error::Buffer kind
+        OutputError::LengthMismatch: X86Error::LengthMismatch
+        OutputError::Rejected index:
+            match ir::get function index:
+                Option::None: X86Error::MissingInstruction index
+                Option::Some item: X86Error::Unsupported item
+
+//: スタックポインターを[基準/きじゅん]にした MOV である。ModR/M の r/m = 4 と SIB = 0x24 を[使/つか]う。
+//: [変位/へんい]は 0 なら[省略/しょうりゃく]し、1～127 なら 1 バイト、それ[以上/いじょう]なら 4 バイトにする。
+fn memory %fn Output fn i32 fn i32 fn i32 Output \out\op\reg\offset:
+    let start byte out op
+    let rm or 4 (shl reg 3)
+    if eq offset 0:
+        then: start |> byte rm |> byte 0x24
+        else:
+            if lt offset 128:
+                then: start |> byte (or 0x40 rm) |> byte 0x24 |> byte offset
+                else: start |> byte (or 0x80 rm) |> byte 0x24 |> word offset
+
+//: SP [相対/そうたい]の[変位/へんい]を[求/もと]める。Windows x64 のホーム[領域/りょういき]は[戻/もど]り[先/さき]の 8 バイト[後/あと]に[始/はじ]まる。
+fn displacement %fn X86Target fn &Frame fn i32 i32 \target\info\index:
+    let offset unwrap frame::offset info index
+    match target:
+        X86Target::WindowsX64: add 8 offset
+        _: offset
+
+//: [検証済/けんしょうず]みの[参照先/さんしょうさき]を[格納/かくのう]したスロットから[読/よ]む。
+fn read %fn Output fn X86Target fn &Frame fn i32 fn IrValueId Output \out\target\info\reg\id:
+    memory out 0x8B reg (displacement target info id.index)
+
+//: ESP と RSP を[区別/くべつ]し、[確保/かくほ]と[復元/ふくげん]で[同/おな]じ[即値/そくち]の[形式/けいしき]を[使/つか]う。
+fn adjust %fn Output fn X86Target fn i32 fn i32 Output \out\target\op\size:
+    let start match target:
+        X86Target::AMD64SysV: byte out 0x48
+        _: out
+    if lt size 128:
+        then: start |> byte 0x83 |> byte op |> byte size
+        else: start |> byte 0x81 |> byte op |> word size
+
+//: System V の[大/おお]きなフレームは 4096 バイトずつ SP を[下/さ]げ、[各区間/かくくかん]の[先頭/せんとう]に[触/ふ]れる。
+//: [最後/さいご]の[区間/くかん]には[最初/さいしょ]の[値/あたい]を[書/か]く。Windows x64 は RSP を[保/たも]って ECX を R8D に[移/うつ]す。
+fn reserve %fn Output fn X86Target fn i32 Output \out\target\size:
+    match target:
+        X86Target::WindowsX64: out |> byte 0x41 |> byte 0x89 |> byte 0xC8
+        _:
+            let mut remaining size
+            let mut current out
+            while and (gt remaining 4096) (active &current):
+                do:
+                    set current memory (adjust current target 0xEC 4096) 0x89 0 0
+                    set remaining sub remaining 4096
+            adjust current target 0xEC remaining
+
+//: [戻/もど]り[先/さき]を[読/よ]める[位置/いち]に SP を[戻/もど]し、RET で[復帰/ふっき]する。
+fn restore %fn Output fn X86Target fn i32 Output \out\target\size:
+    match target:
+        X86Target::WindowsX64: byte out 0xC3
+        _: out |> adjust target 0xC4 size |> byte 0xC3
+
+//: [商/しょう]は EAX、[剰余/じょうよ]は EDX に[入/はい]る。CDQ で EAX を EDX:EAX に[符号拡張/ふごうかくちょう]し、
+//: IDIV ECX で 0 [除算/じょざん]と[商/しょう]のあふれを #DE として[停止/ていし]させる。
+fn divide %fn Output Output \out:
+    out |> byte 0x99 |> byte 0xF7 |> byte 0xF9
+
+//: [除数/じょすう]が −1 のときは[被除数/ひじょすう]にかかわらず[剰余/じょうよ]は 0 である。
+//: EDX を 0 にして CMP ECX, −1 と JE で CDQ、IDIV の 3 バイトを[飛/と]び[越/こ]す。
+fn remainder %fn Output Output \out:
+    out
+    |> byte 0x31 |> byte 0xD2
+    |> byte 0x83 |> byte 0xF9 |> byte 0xFF
+    |> byte 0x74 |> byte 3
+    |> divide
+
+//: CMP EAX, ECX の[結果/けっか]を SETcc で AL に[得/え]て、MOVZX で 0 または 1 にする。
+fn compare %fn Output fn i32 Output \out\condition:
+    out
+    |> byte 0x39 |> byte 0xC8
+    |> byte 0x0F |> byte condition |> byte 0xC0
+    |> byte 0x0F |> byte 0xB6 |> byte 0xC0
+
+//: [左辺/さへん]は EAX、[右辺/うへん]は ECX に[置/お]く。[剰余/じょうよ]は EDX、それ[以外/いがい]は EAX を[保存/ほぞん]する。
+fn binary %fn Output fn IrBinaryOp fn i32 Output \out\kind\offset:
+    match kind:
+        IrBinaryOp::Add: out |> byte 0x01 |> byte 0xC8 |> memory 0x89 0 offset
+        IrBinaryOp::Sub: out |> byte 0x29 |> byte 0xC8 |> memory 0x89 0 offset
+        IrBinaryOp::Mul: out |> byte 0x0F |> byte 0xAF |> byte 0xC1 |> memory 0x89 0 offset
+        IrBinaryOp::DivS: out |> divide |> memory 0x89 0 offset
+        IrBinaryOp::RemS: out |> remainder |> memory 0x89 2 offset
+        IrBinaryOp::Eq: out |> compare 0x94 |> memory 0x89 0 offset
+        IrBinaryOp::LtS: out |> compare 0x9C |> memory 0x89 0 offset
+
+//: [条件/じょうけん]と[両候補/りょうこうほ]を[読/よ]み、TEST EAX, EAX と JNE で、0 のときだけ EDX の[値/あたい]を ECX に[移/うつ]す。
+fn choose %fn Output fn X86Target fn &Frame fn IrChoice Output \out\target\info\choice:
+    out
+    |> read target info 0 choice.condition
+    |> read target info 1 choice.when_true
+    |> read target info 2 choice.when_false
+    |> byte 0x85 |> byte 0xC0
+    |> byte 0x75 |> byte 2
+    |> byte 0x89 |> byte 0xD1
+
+//: [引数/ひきすう]を[繰/く]り[返/かえ]し[使/つか]えるよう、[呼/よ]び[出/だ]し[規約/きやく]ごとに[値/あたい]の[取得元/しゅとくもと]を[選/えら]ぶ。
+//: i386 は[入口/いりぐち]の ESP + 4、AMD64 System V は EDI、Windows x64 は R8D から[読/よ]む。
+fn input %fn Output fn X86Target fn i32 fn i32 Output \out\target\size\offset:
+    match target:
+        X86Target::I386SysV: out |> memory 0x8B 0 (add size 4) |> memory 0x89 0 offset
+        X86Target::AMD64SysV: memory out 0x89 7 offset
+        X86Target::WindowsX64: out |> byte 0x44 |> memory 0x89 0 offset
+
+//: [全/すべ]ての[参照先/さんしょうさき]を[読/よ]んだ[後/あと]に[限/かぎ]り、[使/つか]い[終/お]えたスロットを[上書/うわが]きする。
+fn instruction %fn Output fn X86Target fn &Frame fn i32 fn IrOp Output \out\target\info\index\op:
+    let offset displacement target info index
+    match op:
+        IrOp::Input:
+            let size %i32 *field::get_ref info "bytes"
+            input out target size offset
+        IrOp::Const value: out |> byte 0xB8 |> word value |> memory 0x89 0 offset
+        IrOp::Binary pair:
+            out
+            |> read target info 0 pair.left
+            |> read target info 1 pair.right
+            |> binary pair.kind offset
+        IrOp::Select choice: out |> choose target info choice |> memory 0x89 1 offset
+        IrOp::Return id: read out target info 0 id
+
+//: [検証済/けんしょうず]みの[命令/めいれい]を[記述順/きじゅつじゅん]に[変換/へんかん]する。
+fn stacked %fn Output fn &IrFunction fn Frame fn X86Target Output \out\function\info\target:
+    let mut current reserve out target info.bytes
+    let count ir::len function
+    let mut i 0
+    while and (lt i count) (active &current):
+        do:
+            match ir::get function i:
+                Option::Some item: set current instruction current target &info i item.op
+                Option::None: set current reject current i
+            set i add i 1
+    restore current target info.bytes
+
+//: 2 [命令/めいれい]の[関数/かんすう]は SP を[変/か]えず、[引数/ひきすう]か[定数/ていすう]を EAX に[直接/ちょくせつ][置/お]く。
+fn body %fn Output fn &IrFunction fn Frame fn X86Target Output \out\function\info\target:
+    if gt info.bytes 0:
+        then: stacked out function info target
+        else:
+            match ir::get function 0:
+                Option::None: reject out 0
+                Option::Some first:
+                    match first.op:
+                        IrOp::Input:
+                            let value match target:
+                                X86Target::I386SysV: memory out 0x8B 0 4
+                                X86Target::AMD64SysV: out |> byte 0x89 |> byte 0xF8
+                                X86Target::WindowsX64: out |> byte 0x89 |> byte 0xC8
+                            byte value 0xC3
+                        IrOp::Const value: out |> byte 0xB8 |> word value |> byte 0xC3
+                        _: reject out 0
+
+//: [命令/めいれい]の[長/なが]さを[先/さき]に[求/もと]めて[出力先/しゅつりょくさき]を[一度/いちど]だけ[確保/かくほ]する。
+fn generate %fn &IrFunction fn Frame fn X86Target Result ByteBuf X86Error \function\info\target:
+    match body (Output::Count 0) function info target:
+        Output::Failed error: Result::Err diagnostic function error
+        Output::Write builder:
+            byte_builder_free builder
+            Result::Err X86Error::LengthMismatch
+        Output::Count count:
+            match finish (body (reserve count) function info target) count:
+                Result::Err error: Result::Err diagnostic function error
+                Result::Ok bytes: Result::Ok bytes
+
+//: ## emit
+//:
+//: ### [契約/けいやく]
+//: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]し、[位置/いち]に[依存/いぞん]しない[機械語/きかいご]を[返/かえ]す。
+//: [成功時/せいこうじ]の ByteBuf は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]し、[利用後/りようご]に io_bytebuf_free で[解放/かいほう]する。
+//: [実行時/じっこうじ]の 0 [除算/じょざん]と −2147483648 ÷ −1 の[商/しょう]は IDIV ECX で #DE を[起/お]こす。
+//: [停止時/ていしじ]に ECX が 0 なら 0 [除算/じょざん]、−1 で EAX が[最小値/さいしょうち]なら[商/しょう]のあふれである。
+//: [実行環境/じっこうかんきょう]が[呼/よ]び[出/だ]しを[中断/ちゅうだん]する。[除数/じょすう]が −1 の[剰余/じょうよ]は 0 である。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [失敗時/しっぱいじ]は[途中/とちゅう]の[出力/しゅつりょく]を[解放/かいほう]する。Windows の[上限超過/じょうげんちょうか]は StackLimit、
+//: [配置計算/はいちけいさん]の[失敗/しっぱい]は Planning、[出力長/しゅつりょくちょう]の[上限超過/じょうげんちょうか]は TooLarge、[命令/めいれい]の[欠落/けつらく]は MissingInstruction、
+//: [直接/ちょくせつ][返却/へんきゃく]できない[命令/めいれい]は Unsupported、[確保/かくほ]や[追加/ついか]の[失敗/しっぱい]は Buffer、[長/なが]さの[不一致/ふいっち]は LengthMismatch となる。
+//: [命令数/めいれいすう] n に[対/たい]し、[時間/じかん]と[出力領域/しゅつりょくりょういき]は O(n) である。
+//:
+//: neplg2:test
+//: ret: 38
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/x86" as x
+//:| #import "compiler/backend/x86" as { X86Target }
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let code %Vec IrInstruction unwrap_ok v::new
+//:     let span IrSpan 0 0 5
+//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
+//:     let sum IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary sum) span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) span)
+//:     let function unwrap_ok ir::verify code
+//:     let result x::emit &function X86Target::AMD64SysV
+//:     ir::free function
+//:     match result:
+//:         Result::Err _: -1
+//:         Result::Ok bytes:
+//:             let size io_bytebuf_len &bytes
+//:             io_bytebuf_free bytes
+//:             size
+//: ```
+pub fn emit %fn &IrFunction fn X86Target Result ByteBuf X86Error \function\target:
+    match layout function target:
+        Result::Err reason: Result::Err reason
+        Result::Ok info: generate function info target

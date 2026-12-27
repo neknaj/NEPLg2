@@ -1,0 +1,155 @@
+#indent 4
+//: # コンパイル[失敗時/しっぱいじ]の[診断/しんだん]
+//:
+//: [契約/けいやく]
+//: - [構造化/こうぞうか]されたエラーから[原因/げんいん]と[対処/たいしょ]を[選/えら]び、[標準/ひょうじゅん]エラー[出力/しゅつりょく]へ[送/おく]る。
+//: - ソースの[位置/いち]は 1 [始/はじ]まりの[行番号/ぎょうばんごう]と UTF-8 のバイト[範囲/はんい]で[示/しめ]す。
+//: - [出力先/しゅつりょくさき]が[失敗/しっぱい]した[場合/ばあい]は[後続/こうぞく]の[書/か]き[込/こ]みを[中止/ちゅうし]する。
+//:
+//: [実装/じっそう]
+//: - [行/ぎょう]の[索引/さくいん]は[診断/しんだん]を[表示/ひょうじ]するときだけ[構築/こうちく]する。[入力長/にゅうりょくちょう]を n、[行数/ぎょうすう]を l として[時間/じかん] O(n)、[索引/さくいん]の[空間/くうかん] O(l) である。
+
+#import "compiler/ir/model" as { IrSpan }
+#import "compiler/backend/wasm" as { WasmError }
+#import "neplg2/core/codegen/wasm/binary" as { CompileError }
+#import "neplg2/core/lower/ir" as { NeplLowerError, NeplLowerErrorKind }
+#import "neplg2/core/infra/diag" as { selfhost_diag_code_name, SelfhostDiagnostic }
+#import "neplg2/core/infra/text" as *
+#import "neplg2/core/check/expr/model" as { SelfhostCallReduceError, SelfhostCallReduceErrorKind }
+#import "neplg2/core/check/module/function_diagnostic" as { function_expression_diagnostic }
+#import "core/traits/copy" as *
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "std/io/write" as *
+
+//: [診断/しんだん]の[識別子/しきべつし]、[直接/ちょくせつ]の[原因/げんいん]、[修正例/しゅうせいれい]を[分/わ]ける。
+struct Explanation:
+    code %str
+    message %str
+    help %str
+
+impl Clone for Explanation:
+    fn clone %fn &Explanation Explanation \self: *self
+
+impl Copy for Explanation:
+    fn copy_mark %fn Explanation Explanation \self: self
+
+//: [処理系/しょりけい]が[選択/せんたく]した[診断/しんだん]コードと[説明/せつめい]を[保持/ほじ]する。
+fn explain %fn SelfhostDiagnostic Explanation \diag:
+    let help unwrap_or diag.note "Check the syntax and declarations at this location."
+    Explanation (selfhost_diag_code_name diag.code) diag.message help
+
+//: [型検査/かたけんさ]で[確定/かくてい]した[診断/しんだん]を[優先/ゆうせん]する。[判定/はんてい]を[保留/ほりゅう]した[呼/よ]び[出/だ]しは[生成器/せいせいき]の[制約/せいやく]を[示/しめ]す。
+fn explain %fn SelfhostCallReduceError Explanation \error:
+    match function_expression_diagnostic error:
+        Option::Some diag: explain diag
+        Option::None:
+            match error.kind:
+                SelfhostCallReduceErrorKind::UnresolvedName: explain NeplLowerErrorKind::UnresolvedName
+                SelfhostCallReduceErrorKind::NotCallable:
+                    Explanation "type.call.not_callable" "This value cannot be called." "Use the parameter as a value or call a function."
+                SelfhostCallReduceErrorKind::PartialApplicationRejected:
+                    Explanation "type.call.arity" "The call is missing an argument." "Supply both operands, for example add x 1."
+                _: explain NeplLowerErrorKind::UnsupportedCall
+
+//: [構文/こうぶん]の[誤/あやま]りと、[生成器/せいせいき]が[扱/あつか]える[範囲/はんい]を[超/こ]えた[入力/にゅうりょく]を[区別/くべつ]する。
+fn explain %fn NeplLowerErrorKind Explanation \kind:
+    match kind:
+        NeplLowerErrorKind::FrontEnd diag: explain diag
+        NeplLowerErrorKind::InvalidFileId:
+            Explanation "source.id" "The source file identifier is invalid." "Use a nonnegative file identifier."
+        NeplLowerErrorKind::UnsupportedTarget:
+            Explanation "wasm.target" "This compiler emits a host-independent function." "Specify #target core."
+        NeplLowerErrorKind::UnsupportedImport:
+            Explanation "wasm.import" "This import is not supported by the Wasm generator." "For integer operations, use #import \"core/math/i32\" as *."
+        NeplLowerErrorKind::UnsupportedDeclaration:
+            Explanation "wasm.declaration" "This declaration cannot be lowered yet." "Declare one integer function and name it in #entry."
+        NeplLowerErrorKind::MissingEntry:
+            Explanation "entry.missing" "The entry function is unspecified." "Add #entry followed by the name of the function."
+        NeplLowerErrorKind::UnknownEntry:
+            Explanation "entry.unknown" "The named entry function was not found." "Use the function name from the declaration in #entry."
+        NeplLowerErrorKind::AmbiguousEntry:
+            Explanation "entry.ambiguous" "Multiple declarations match the entry function." "Provide a single entry function."
+        NeplLowerErrorKind::InvalidSignature:
+            Explanation "wasm.signature" "The entry function must take one i32 and return i32." "Use a pure function such as fn identity %fn i32 i32 \\x: x."
+        NeplLowerErrorKind::UnsupportedBody:
+            Explanation "wasm.body" "This function body cannot be lowered yet." "Use one expression that returns an i32."
+        NeplLowerErrorKind::UnsupportedExpression:
+            Explanation "wasm.expression" "This expression cannot be lowered yet." "Use the parameter, an integer literal or a supported arithmetic call."
+        NeplLowerErrorKind::UnresolvedName:
+            Explanation "resolve.identifier.undefined" "This name is not in scope." "Check the parameter name and import core/math/i32 for arithmetic."
+        NeplLowerErrorKind::UnsupportedCall:
+            Explanation "wasm.call" "The selected function has no lowering rule." "Supported operations are add, sub, mul, div_s and rem_s."
+        NeplLowerErrorKind::Call cause: explain cause
+        NeplLowerErrorKind::Verification _:
+            Explanation "ir.invalid" "The compiler produced an invalid instruction." "Report the input and this location."
+        NeplLowerErrorKind::OutOfMemory:
+            Explanation "compiler.memory" "The compiler ran out of memory." "Reduce the input size or increase the memory limit."
+
+//: [出力/しゅつりょく]バッファの[確保/かくほ]と[命令列/めいれいれつ]の[不整合/ふせいごう]を[区別/くべつ]する。
+fn explain %fn WasmError Explanation \kind:
+    match kind:
+        WasmError::TooLarge:
+            Explanation "wasm.size" "The generated module exceeds the size limit." "Reduce the number of operations."
+        WasmError::MissingInstruction _:
+            Explanation "wasm.instruction" "An instruction is missing." "Report the input that produced this error."
+        WasmError::Buffer _:
+            Explanation "wasm.buffer" "Writing to the output buffer failed." "Check the available memory."
+        WasmError::LengthMismatch:
+            Explanation "wasm.length" "The output length differs from the computed size." "Report the input that produced this error."
+
+//: [先行/せんこう]する[書/か]き[込/こ]みが[成功/せいこう]したときに[次/つぎ]の[文字列/もじれつ]を[送/おく]る。
+fn send %impure fn Result unit WriteError impure fn str Result unit WriteError \status\text:
+    match status:
+        Result::Err e: Result::Err e
+        Result::Ok _: write_all 2 text
+
+//: UTF-8 のバイト[位置/いち]を[十進数/じっしんすう]で[出力/しゅつりょく]する。
+fn send %impure fn Result unit WriteError impure fn i32 Result unit WriteError \status\value:
+    match status:
+        Result::Err e: Result::Err e
+        Result::Ok _: write_decimal 2 value false
+
+//: [原因/げんいん]と[対処/たいしょ]を[分/わ]け、[診断/しんだん]コードを[併記/へいき]する。
+fn heading %impure fn Explanation Result unit WriteError \info:
+    write_all 2 "error["
+    |> send info.code
+    |> send "]: "
+    |> send info.message
+    |> send "\n"
+
+//: [検査/けんさ]に[使用/しよう]した[行番号/ぎょうばんごう]を[求/もと]める。[索引/さくいん]の[確保/かくほ]に[失敗/しっぱい]しても[範囲/はんい]は[残/のこ]す。
+fn locate %impure fn str impure fn IrSpan Option i32 \source\span:
+    match source_text_new span.file_id "<stdin>" source:
+        Result::Err _: none
+        Result::Ok text:
+            let location source_text_location_for_offset &text span.start
+            source_text_free text
+            match location:
+                Option::None: none
+                Option::Some at: some add at.line 1
+
+//: [開始/かいし]を[含/ふく]み[終了/しゅうりょう]を[含/ふく]まない[区間/くかん]を[示/しめ]す。
+fn report_source %impure fn str impure fn NeplLowerError Result unit WriteError \source\error:
+    let info explain error.kind
+    let result heading info |> send "  --> <stdin>"
+    let position match locate source error.span:
+        Option::None: result
+        Option::Some line: result |> send ":" |> send line
+    position
+    |> send " (bytes "
+    |> send error.span.start
+    |> send ".."
+    |> send error.span.end
+    |> send ")\n  help: "
+    |> send info.help
+    |> send "\n"
+
+//: [出力/しゅつりょく]の[成否/せいひ]を[呼/よ]び[出/だ]し[側/がわ]へ[返/かえ]す。[生成/せいせい]エラーにソース[位置/いち]を[補/おぎな]わない。
+pub fn report %impure fn str impure fn CompileError Result unit WriteError \source\error:
+    match error:
+        CompileError::Source cause: report_source source cause
+        CompileError::Generation cause:
+            let info explain cause
+            heading info |> send "  help: " |> send info.help |> send "\n"

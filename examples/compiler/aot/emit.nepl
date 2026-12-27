@@ -1,0 +1,102 @@
+#entry main
+#target std
+#no_prelude
+#import "../rpn/frontend" as rpn
+#import "compiler/ir/verify" as ir
+#import "compiler/backend/object" as object
+#import "compiler/backend/object" as { ObjectTarget, ObjectError, ArmElf }
+#import "compiler/backend/riscv" as { RiscvTarget }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/str" as text
+#import "core/option" as *
+#import "core/result" as *
+#import "std/env/cliarg" as *
+#import "std/io/write" as { write_all }
+
+//: [対象/たいしょう]に[合/あ]うオーバーロードを[選/えら]ぶために、[引数/ひきすう]を[対象/たいしょう]ごとの[型/かた]に[変換/へんかん]する。
+enum Destination:
+    X86 %ObjectTarget
+    Arm %ArmElf
+    Riscv %RiscvTarget
+
+//: コマンド[引数/ひきすう]を[対応/たいおう]する[対象/たいしょう]に[変換/へんかん]する。[未知/みち]の[指定/してい]には none を[返/かえ]す。
+fn destination %fn str Option Destination \name:
+    let mut target %Option Destination none
+    if text::eq name "elf":
+        then: set target some (Destination::X86 ObjectTarget::AMD64Elf)
+        else: unit
+    if text::eq name "coff":
+        then: set target some (Destination::X86 ObjectTarget::AMD64Coff)
+        else: unit
+    if text::eq name "i386":
+        then: set target some (Destination::X86 ObjectTarget::I386Elf)
+        else: unit
+    if text::eq name "thumb":
+        then: set target some (Destination::Arm ArmElf::CortexM33)
+        else: unit
+    if text::eq name "aarch64":
+        then: set target some (Destination::Arm ArmElf::Aarch64)
+        else: unit
+    if text::eq name "rv32i":
+        then: set target some (Destination::Riscv RiscvTarget::RV32I)
+        else: unit
+    if text::eq name "rv32im":
+        then: set target some (Destination::Riscv RiscvTarget::RV32IM)
+        else: unit
+    if text::eq name "rv64i":
+        then: set target some (Destination::Riscv RiscvTarget::RV64I)
+        else: unit
+    if text::eq name "rv64im":
+        then: set target some (Destination::Riscv RiscvTarget::RV64IM)
+        else: unit
+    target
+
+//: [形式/けいしき]を[一/ひと]つ[指定/してい]し、C から[呼/よ]べるオブジェクトを[標準出力/ひょうじゅんしゅつりょく]へ[書/か]く。
+fn main %impure fn void i32 \void:
+    let usage "Usage: emit elf|coff|i386|thumb|aarch64|rv32i|rv32im|rv64i|rv64im\n"
+    if ne cliarg_count 2:
+        then: report usage
+        else:
+            match cliarg_get 1:
+                Option::None: report "Could not read the target argument.\n"
+                Option::Some format:
+                    match destination format:
+                        Option::None: report usage
+                        Option::Some target:
+                            let base or (text::eq format "rv32i") (text::eq format "rv64i")
+                            generate target (if base "x x + x + 1 +" "x 3 * 1 +")
+
+//: x を 3 [倍/ばい]して 1 を[足/た]す[式/しき]を[検証/けんしょう]し、その[関数/かんすう]を[直接/ちょくせつ][生成器/せいせいき]に[渡/わた]す。
+//: RV32I と RV64I の[例/れい]は[乗算/じょうざん]を[使/つか]わず、[同/おな]じ[引数/ひきすう]を 3 [回/かい][加/くわ]える。
+fn generate %impure fn Destination impure fn str i32 \target\source:
+    match rpn::compile 0 source:
+        Result::Err _: report "Could not compile the RPN expression.\n"
+        Result::Ok function:
+            let result match target:
+                Destination::X86 abi: object::emit &function abi "nepl_transform"
+                Destination::Arm abi: object::emit &function abi "nepl_transform"
+                Destination::Riscv abi: object::emit &function abi "nepl_transform"
+            ir::free function
+            match result:
+                Result::Ok bytes:
+                    match write_all 1 bytes:
+                        Result::Ok _: 0
+                        Result::Err _: report "Could not write the object file.\n"
+                Result::Err reason:
+                    match reason:
+                        ObjectError::EmptyName: report "The symbol name is empty.\n"
+                        ObjectError::InvalidName _: report "Invalid symbol name.\n"
+                        ObjectError::Code _: report "Could not generate x86 instructions.\n"
+                        ObjectError::Thumb _: report "Could not generate Thumb instructions.\n"
+                        ObjectError::Aarch64 _: report "Could not generate AArch64 instructions.\n"
+                        ObjectError::Riscv _: report "Could not generate RISC-V instructions.\n"
+                        ObjectError::TooLarge: report "The object file is too large.\n"
+                        ObjectError::Buffer _: report "Could not build the object file.\n"
+                        ObjectError::LengthMismatch: report "The object size is inconsistent.\n"
+
+//: [診断/しんだん]は[標準/ひょうじゅん]エラー[出力/しゅつりょく]だけに[書/か]き、オブジェクトのバイト[列/れつ]に[混/ま]ぜない。
+fn report %impure fn str i32 \message:
+    match write_all 2 message:
+        Result::Ok _: 1
+        Result::Err _: 2

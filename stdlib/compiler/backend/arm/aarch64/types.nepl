@@ -1,0 +1,23 @@
+#indent 4
+
+//: # Arm AArch64 の[出力/しゅつりょく]に[用/もち]いる[診断/しんだん]と[制約/せいやく]
+
+#import "compiler/ir/model" as *
+#import "compiler/backend/common/frame" as { FrameError }
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: [生成時/せいせいじ]の[失敗/しっぱい]を[区別/くべつ]する。[実行時/じっこうじ]に[生/しょう]じる[算術/さんじゅつ]の[例外/れいがい]は BRK で[伝/つた]える。
+pub enum Aarch64Error:
+    Planning %FrameError
+    MissingInstruction %i32
+    Unsupported %IrInstruction
+    TooLarge
+    Buffer %StdErrorKind
+    LengthMismatch
+
+impl Clone for Aarch64Error:
+    fn clone %fn &Aarch64Error Aarch64Error \self: *self
+
+impl Copy for Aarch64Error:
+    fn copy_mark %fn Aarch64Error Aarch64Error \self: self
