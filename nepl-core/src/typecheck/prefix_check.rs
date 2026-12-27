@@ -608,7 +608,7 @@ impl<'a> BlockChecker<'a> {
         base_depth: usize,
         stack: &mut Vec<StackEntry>,
         expected_last_ty: Option<TypeId>,
-    ) -> Option<(HirExpr, bool)> {
+    ) -> Option<HirExpr> {
         // Track indices of functions on the stack to avoid linear scanning in reduce_calls.
         // This makes reduction O(1) amortized instead of O(N^2).
         let mut open_calls: Vec<usize> = Vec::new();
@@ -622,7 +622,6 @@ impl<'a> BlockChecker<'a> {
 
         let diagnostics_start = self.diagnostics.len();
         let mut annotation_labels = Vec::new();
-        let mut dropped = false;
         let mut last_expr: Option<HirExpr> = None;
         let mut pipe_pending: Option<Vec<StackEntry>> = None;
         let mut pipe_inputs = None;
@@ -885,7 +884,7 @@ impl<'a> BlockChecker<'a> {
                             };
                             if let Some(binding) = selected_binding {
                                 if !binding.defined {
-                                    self.generated_functions.reads_forward_binding = true;
+                                    self.generated_functions.record_forward_read(binding.span, id.span, binding.ty);
                                 }
                                 let auto_call = !*forced_value
                                     && !self.expects_function_value(core::iter::once(binding.ty), function_target);
@@ -1464,7 +1463,7 @@ impl<'a> BlockChecker<'a> {
                     let mut args = Vec::new();
                     for arg in &intrin.args {
                         let mut arg_stack = Vec::new();
-                        if let Some((hexpr, _)) = self.check_prefix(arg, 0, &mut arg_stack, None) {
+                        if let Some(hexpr) = self.check_prefix(arg, 0, &mut arg_stack, None) {
                             args.push(hexpr);
                         } else {
                             return None;
@@ -1613,7 +1612,7 @@ impl<'a> BlockChecker<'a> {
                     let mut elem_tys = Vec::new();
                     for elem in items {
                         let mut elem_stack = Vec::new();
-                        if let Some((hexpr, _)) = self.check_prefix(elem, 0, &mut elem_stack, None)
+                        if let Some(hexpr) = self.check_prefix(elem, 0, &mut elem_stack, None)
                         {
                             elem_tys.push(hexpr.ty);
                             elems.push(hexpr);
@@ -1638,7 +1637,7 @@ impl<'a> BlockChecker<'a> {
                 }
                 PrefixItem::Group(inner, _sp) => {
                     let mut group_stack = Vec::new();
-                    if let Some((hexpr, _)) = self.check_prefix(inner, 0, &mut group_stack, nested_expected) {
+                    if let Some(hexpr) = self.check_prefix(inner, 0, &mut group_stack, nested_expected) {
                         stack.push(StackEntry {
                             ty: hexpr.ty,
                             expr: hexpr,
@@ -1901,30 +1900,29 @@ impl<'a> BlockChecker<'a> {
             }
         }
         self.check_annotation_labels(&annotation_labels, diagnostics_start);
-        // Validate final stack depth. `let` is special-cased because its RHS
-        // expression remains on stack until we lower to `HirExprKind::Let`.
-        if leading_let {
-            if stack.len() > base_depth + 2 {
-                let extras = stack.len() - (base_depth + 2);
-                for _ in 0..extras {
-                    stack.pop();
-                }
-                dropped = true;
+        // `let` は束縛と初期値をスタックに残してから HIR に変換する。
+        // 括弧内、タプルの要素、match の対象、組込み関数の引数にも同じ規則を適用する。
+        let expected_depth = base_depth + if leading_let { 2 } else { 1 };
+        if let Some(extra) = stack.get(expected_depth) {
+            if !self.diagnostics[diagnostics_start..]
+                .iter()
+                .any(|d| d.severity == crate::diagnostic::Severity::Error)
+            {
+                let help = if matches!(extra.expr.kind, HirExprKind::Block(_)) {
+                    "use `(block ...)` around each block passed as a separate argument"
+                } else {
+                    "remove this value or start a new statement before it"
+                };
+                self.diagnostics.push(
+                    type_error(
+                        TypeDiagnosticCode::StackExtraValues,
+                        "this expression already has a value",
+                        extra.expr.span,
+                    )
+                    .with_help(help),
+                );
             }
-        } else if stack.len() > base_depth + 1 {
-            let extras = stack.len() - (base_depth + 1);
-            if crate::log::is_verbose() {
-                let tys = stack
-                    .iter()
-                    .map(|e| self.ctx.type_to_string(e.ty))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                prefix_check_log!("prefix final extras before trim [{}]", tys);
-            }
-            for _ in 0..extras {
-                stack.pop();
-            }
-            dropped = true;
+            stack.truncate(expected_depth);
         }
 
         let result_expr = if leading_let && stack.len() >= base_depth + 2 {
@@ -2024,10 +2022,10 @@ impl<'a> BlockChecker<'a> {
                     origin: Default::default(),
                     auto_call: true,
                 });
-                return Some((let_expr, dropped));
+                return Some(let_expr);
             }
         }
 
-        Some((result_expr, dropped))
+        Some(result_expr)
     }
 }

@@ -3,6 +3,7 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use crate::ast::{Block, PrefixExpr, PrefixItem, Stmt, Symbol, Visibility};
+use crate::diagnostic::type_display::type_name;
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirBlock, HirExpr, HirExprKind, HirLine};
 use crate::resolve::DefId;
@@ -48,6 +49,54 @@ macro_rules! block_check_dump {
 }
 
 impl<'a> BlockChecker<'a> {
+    // 初期化式だけでは具体化できない総称関数を先に診断する。
+    // その後で前方参照の型と結合し、別名や後続の使用にも同じ型を伝える。
+    fn check_initializer(
+        &mut self,
+        head: Option<&PrefixItem>,
+        value: &HirExpr,
+        diagnostics_start: usize,
+    ) {
+        if self.diagnostics[diagnostics_start..].iter()
+            .any(|d| d.severity == crate::diagnostic::Severity::Error)
+        {
+            return;
+        }
+        let before = self.diagnostics.len();
+        super::hir_finalize::unresolved_generic_call_type_arg_diagnostics_in_expr(
+            self.ctx, value, &[], &mut self.diagnostics,
+        );
+        if self.diagnostics.len() != before {
+            return;
+        }
+        let Some(PrefixItem::Symbol(Symbol::Let { name, .. })) = head else {
+            return;
+        };
+        let Some((usage, expected)) = self.generated_functions.forward_read(name.span) else {
+            return;
+        };
+        let checkpoint = self.ctx.checkpoint();
+        if self.ctx.unify(expected, value.ty).is_ok() {
+            self.ctx.commit(checkpoint);
+            return;
+        }
+        self.ctx.rollback(checkpoint);
+        self.diagnostics.push(
+            type_error(
+                TypeDiagnosticCode::AssignmentMismatch,
+                format!(
+                    "an earlier use of `{}` requires `{}`, but this initializer has type `{}`",
+                    name.name,
+                    type_name(self.ctx, expected),
+                    type_name(self.ctx, value.ty),
+                ),
+                value.span,
+            )
+            .with_secondary_label(usage, Some(format!("`{}` is first used here", name.name)))
+            .with_help("use the same type for the initializer and the earlier reference"),
+        );
+    }
+
     pub(super) fn check_block(
         &mut self,
         block: &Block,
@@ -263,17 +312,9 @@ impl<'a> BlockChecker<'a> {
                     let checked = self.check_prefix(expr, base_depth, &mut stack, expected_stmt_ty);
                     self.env.scopes.last_mut().unwrap().initializing = None;
                     match checked {
-                        Some((typed, dropped_from_prefix)) => {
-                            // A later use of the binding cannot specialize a
-                            // generic call or function value in its initializer.
+                        Some(typed) => {
                             if let HirExprKind::Let { value, .. } = &typed.kind {
-                                if !self.diagnostics[diagnostics_start..].iter().any(|d| {
-                                    d.severity == crate::diagnostic::Severity::Error
-                                }) {
-                                    super::hir_finalize::unresolved_generic_call_type_arg_diagnostics_in_expr(
-                                        self.ctx, value, &[], &mut self.diagnostics,
-                                    );
-                                }
+                                self.check_initializer(expr.items.first(), value, diagnostics_start);
                             }
                             let is_last_expr = Some(idx) == last_expr_idx;
                             let mut drop_result = !is_last_expr;
@@ -281,14 +322,6 @@ impl<'a> BlockChecker<'a> {
                                 // `;` explicitly discards the statement value even
                                 // when it appears on the last line of a block.
                                 drop_result = true;
-                            }
-
-                            if dropped_from_prefix {
-                                self.diagnostics.push(type_error(
-                                    TypeDiagnosticCode::StackExtraValues,
-                                    "expression left extra values on the stack",
-                                    typed.span,
-                                ));
                             }
 
                             // If there was an explicit semicolon token, require that the

@@ -366,8 +366,23 @@ impl Parser {
         PrefixItem::Symbol(Symbol::AddrOf { span, mutable })
     }
 
-    fn parse_layout_marker_symbol(&mut self, name: &str) -> PrefixItem {
+    fn parse_layout_marker_symbol(&mut self, name: &str, items: &[PrefixItem]) -> PrefixItem {
         let span = self.next().unwrap().span;
+        if !Self::is_allowed_layout_marker_usage(items, name) {
+            let owner = match name {
+                "do" => "`while`",
+                "cond" => "`if` or `while`",
+                _ => "`if`",
+            };
+            self.diagnostics.push(
+                self.error_with_code(
+                    DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
+                    alloc::format!("`{name}` needs a preceding {owner} in the same expression"),
+                    span,
+                )
+                .with_help("use `(block ...)` to end a single-line block before the next branch"),
+            );
+        }
         PrefixItem::Symbol(Symbol::Ident(
             Ident {
                 name: name.to_string(),
@@ -1028,7 +1043,7 @@ impl Parser {
     }
 
     fn parse_expr_stmt(&mut self) -> Option<Stmt> {
-        let expr = self.parse_prefix_expr()?;
+        let expr = self.parse_prefix_expr(TokenEnd::Line)?;
         let semi_span = if expr.trailing_semis > 0 {
             expr.trailing_semi_span
         } else {
@@ -1506,6 +1521,10 @@ impl Parser {
     }
 
     fn parse_block_after_colon(&mut self) -> Option<Block> {
+        self.parse_layout_block(TokenEnd::Line)
+    }
+
+    fn parse_layout_block(&mut self, end: TokenEnd) -> Option<Block> {
         if self.consume_if(&TokenKind::Newline) {
             if self.single_line_block_depth > 0 {
                 let span = self.peek_span().unwrap_or_else(Span::dummy);
@@ -1524,7 +1543,7 @@ impl Parser {
             Some(block)
         } else {
             let start = self.peek_span().unwrap_or_else(Span::dummy);
-            self.parse_single_line_block(start)
+            self.parse_single_line_block(start, end)
         }
     }
 
@@ -1722,9 +1741,9 @@ impl Parser {
             self.parse_block_after_colon()?
         } else {
             let expr = if until_tuple_delim {
-                self.parse_prefix_expr_until_tuple_delim()?
+                self.parse_prefix_expr_until_tuple_delim(false)?
             } else {
-                self.parse_prefix_expr()?
+                self.parse_prefix_expr(TokenEnd::Line)?
             };
             Block {
                 span: expr.span,
@@ -1764,16 +1783,26 @@ impl Parser {
         Some(PrefixItem::Literal(literal, span))
     }
 
-    fn parse_prefix_expr(&mut self) -> Option<PrefixExpr> {
+    fn parse_prefix_expr(&mut self, end: TokenEnd) -> Option<PrefixExpr> {
         let start_span = self.peek_span().unwrap_or_else(Span::dummy);
         let mut items = Vec::new();
         let mut trailing_semis: u32 = 0;
-        let mut in_trailing_semis = false;
         let mut last_semi_span: Option<Span> = None;
         let mut last_pos = usize::MAX;
         let mut no_progress_steps: usize = 0;
 
-        while !self.is_end(&TokenEnd::Line) || self.is_pipe_continuation() {
+        while !self.is_end(&TokenEnd::Line) {
+            // `then:` と `cond:` の同じ行に次の分岐が続く場合だけ、
+            // 分岐名を終端とする。内側の制御式のマーカーは式の中に残す。
+            if !matches!(end, TokenEnd::Line)
+                && self.is_end(&end)
+                && (matches!(self.peek_kind_at(1), Some(TokenKind::Colon))
+                    || !items.iter().any(|item| {
+                        matches!(item, PrefixItem::Symbol(Symbol::If(_) | Symbol::While(_)))
+                    }))
+            {
+                break;
+            }
             if self.pos == last_pos {
                 no_progress_steps += 1;
                 if no_progress_steps >= MAX_NO_PROGRESS_STEPS {
@@ -1805,25 +1834,20 @@ impl Parser {
             }
             match self.peek_kind()? {
                 TokenKind::Semicolon => {
-                    // semicolon marks statement end; collect and ensure nothing follows on same line
-                    let sp = self.next().unwrap().span;
-                    trailing_semis += 1;
-                    in_trailing_semis = true;
-                    last_semi_span = Some(sp);
-                    continue;
-                }
-
-                // If we've seen trailing semicolons, any other token on the same
-                // line is an error: only one statement per line is allowed,
-                // UNLESS we are in a block that allows multiple statements per line.
-                // But parse_prefix_expr itself should stop here.
-                _ if in_trailing_semis => {
+                    while self.consume_if(&TokenKind::Semicolon) {
+                        trailing_semis += 1;
+                    }
+                    last_semi_span = self.previous_span();
                     break;
                 }
                 TokenKind::Newline | TokenKind::Dedent | TokenKind::Eof => break,
                 TokenKind::Colon => {
                     let colon_span = self.next().unwrap().span;
-                    let block = self.parse_block_after_colon()?;
+                    let block = self.parse_layout_block(match Self::sole_non_type_marker(&items) {
+                        Some("cond") => TokenEnd::Condition,
+                        Some("then") => TokenEnd::ThenBranch,
+                        _ => TokenEnd::Line,
+                    })?;
                     let span = colon_span.join(block.span).unwrap_or(colon_span);
 
                     if let Some(last) = items.last() {
@@ -2085,16 +2109,16 @@ impl Parser {
                     items.push(PrefixItem::Symbol(Symbol::While(span)));
                 }
                 TokenKind::KwCond => {
-                    items.push(self.parse_layout_marker_symbol("cond"));
+                    items.push(self.parse_layout_marker_symbol("cond", &items));
                 }
                 TokenKind::KwThen => {
-                    items.push(self.parse_layout_marker_symbol("then"));
+                    items.push(self.parse_layout_marker_symbol("then", &items));
                 }
                 TokenKind::KwElse => {
-                    items.push(self.parse_layout_marker_symbol("else"));
+                    items.push(self.parse_layout_marker_symbol("else", &items));
                 }
                 TokenKind::KwDo => {
-                    items.push(self.parse_layout_marker_symbol("do"));
+                    items.push(self.parse_layout_marker_symbol("do", &items));
                 }
                 TokenKind::KwBlock => {
                     let span = self.next().unwrap().span;
@@ -2108,23 +2132,16 @@ impl Parser {
                                 "block: requires newline after ':' (only whitespace/comment is allowed)",
                                 err_span,
                             );
-                            self.parse_single_line_block(err_span)?
+                            self.parse_single_line_block(err_span, TokenEnd::Line)?
                         };
                         let bspan = block.span;
                         items.push(PrefixItem::Block(block, bspan));
                         break;
                     } else {
-                        let block = self.parse_single_line_block(span)?;
+                        let block = self.parse_single_line_block(span, TokenEnd::Line)?;
                         let bspan = block.span;
                         items.push(PrefixItem::Block(block, bspan));
-                        let continue_outer = match self.peek_kind() {
-                            Some(TokenKind::KwBlock) => true,
-                            Some(TokenKind::Ident(name)) if name == "else" => true,
-                            _ => false,
-                        };
-                        if !continue_outer {
-                            break;
-                        }
+                        break;
                     }
                 }
                 TokenKind::KwMlstr => {
@@ -2223,7 +2240,7 @@ impl Parser {
                     .with_help("supply the missing expression or remove this comma"),
                 );
             } else {
-                elems.push(self.parse_prefix_expr_until_tuple_delim()?);
+                elems.push(self.parse_prefix_expr_until_tuple_delim(false)?);
             }
             if self.consume_if(&TokenKind::Comma) {
                 saw_comma |= !missing;
@@ -2290,11 +2307,10 @@ impl Parser {
         Some(Vec::new())
     }
 
-    fn parse_prefix_expr_until_tuple_delim(&mut self) -> Option<PrefixExpr> {
+    fn parse_prefix_expr_until_tuple_delim(&mut self, in_block: bool) -> Option<PrefixExpr> {
         let start_span = self.peek_span().unwrap_or_else(Span::dummy);
         let mut items = Vec::new();
         let mut trailing_semis: u32 = 0;
-        let mut in_trailing_semis = false;
         let mut last_semi_span: Option<Span> = None;
         let mut last_pos = usize::MAX;
         let mut no_progress_steps: usize = 0;
@@ -2330,32 +2346,39 @@ impl Parser {
             }
             match self.peek_kind()? {
                 TokenKind::Semicolon => {
-                    let sp = self.next().unwrap().span;
-                    trailing_semis += 1;
-                    in_trailing_semis = true;
-                    last_semi_span = Some(sp);
-                    continue;
-                }
-                _ if in_trailing_semis => {
-                    let sp = self.peek_span().unwrap_or_else(Span::dummy);
-                    self.push_error_with_code(
-                        DiagnosticCode::Parser(
-                            crate::diagnostic_codes::ParserDiagnosticCode::TokenUnexpected,
-                        ),
-                        "unexpected token after ';' (only one statement per line)",
-                        sp,
-                    );
-                    while !self.is_end(&TokenEnd::Line)
+                    while self.consume_if(&TokenKind::Semicolon) {
+                        trailing_semis += 1;
+                    }
+                    last_semi_span = self.previous_span();
+                    if !in_block
+                        && !self.is_end(&TokenEnd::Line)
                         && !matches!(self.peek_kind(), Some(TokenKind::Comma | TokenKind::RParen))
                     {
-                        self.next();
+                        let sp = self.peek_span().unwrap_or_else(Span::dummy);
+                        self.diagnostics.push(
+                            self.error_with_code(
+                                DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
+                                "a parenthesized expression cannot contain another statement",
+                                sp,
+                            )
+                            .with_help("use `(block ...; ...)` for a sequence of statements"),
+                        );
+                        while !self.is_end(&TokenEnd::Line)
+                            && !matches!(self.peek_kind(), Some(TokenKind::Comma | TokenKind::RParen))
+                        {
+                            self.next();
+                        }
                     }
                     break;
                 }
                 TokenKind::Newline | TokenKind::Dedent | TokenKind::Eof => break,
                 TokenKind::Colon => {
                     let colon_span = self.next().unwrap().span;
-                    let block = self.parse_block_after_colon()?;
+                    let block = self.parse_layout_block(match Self::sole_non_type_marker(&items) {
+                        Some("cond") => TokenEnd::Condition,
+                        Some("then") => TokenEnd::ThenBranch,
+                        _ => TokenEnd::Line,
+                    })?;
                     let span = colon_span.join(block.span).unwrap_or(colon_span);
 
                     if let Some(last) = items.last() {
@@ -2542,16 +2565,16 @@ impl Parser {
                     items.push(PrefixItem::Symbol(Symbol::While(span)));
                 }
                 TokenKind::KwCond => {
-                    items.push(self.parse_layout_marker_symbol("cond"));
+                    items.push(self.parse_layout_marker_symbol("cond", &items));
                 }
                 TokenKind::KwThen => {
-                    items.push(self.parse_layout_marker_symbol("then"));
+                    items.push(self.parse_layout_marker_symbol("then", &items));
                 }
                 TokenKind::KwElse => {
-                    items.push(self.parse_layout_marker_symbol("else"));
+                    items.push(self.parse_layout_marker_symbol("else", &items));
                 }
                 TokenKind::KwDo => {
-                    items.push(self.parse_layout_marker_symbol("do"));
+                    items.push(self.parse_layout_marker_symbol("do", &items));
                 }
                 TokenKind::KwBlock => {
                     let span = self.next().unwrap().span;
@@ -2565,13 +2588,13 @@ impl Parser {
                                 "block: requires newline after ':' (only whitespace/comment is allowed)",
                                 err_span,
                             );
-                            self.parse_single_line_block(err_span)?
+                            self.parse_single_line_block(err_span, TokenEnd::TupleItem)?
                         };
                         let bspan = block.span;
                         items.push(PrefixItem::Block(block, bspan));
                         break;
                     } else {
-                        let block = self.parse_single_line_block_until_tuple_delim(span)?;
+                        let block = self.parse_single_line_block(span, TokenEnd::TupleItem)?;
                         let bspan = block.span;
                         items.push(PrefixItem::Block(block, bspan));
                     }
@@ -2757,16 +2780,16 @@ impl Parser {
                     items.push(PrefixItem::Symbol(Symbol::While(span)));
                 }
                 TokenKind::KwCond => {
-                    items.push(self.parse_layout_marker_symbol("cond"));
+                    items.push(self.parse_layout_marker_symbol("cond", &items));
                 }
                 TokenKind::KwThen => {
-                    items.push(self.parse_layout_marker_symbol("then"));
+                    items.push(self.parse_layout_marker_symbol("then", &items));
                 }
                 TokenKind::KwElse => {
-                    items.push(self.parse_layout_marker_symbol("else"));
+                    items.push(self.parse_layout_marker_symbol("else", &items));
                 }
                 TokenKind::KwDo => {
-                    items.push(self.parse_layout_marker_symbol("do"));
+                    items.push(self.parse_layout_marker_symbol("do", &items));
                 }
                 TokenKind::Ampersand => {
                     items.push(self.parse_addr_of_symbol());
@@ -4331,6 +4354,17 @@ impl Parser {
             TokenEnd::Dedent => self
                 .peek_kind()
                 .map_or(true, |k| matches!(k, TokenKind::Dedent | TokenKind::Eof)),
+            TokenEnd::TupleItem => {
+                matches!(self.peek_kind(), Some(TokenKind::Comma | TokenKind::RParen))
+                    || self.is_end(&TokenEnd::Line)
+            }
+            TokenEnd::Condition => {
+                matches!(self.peek_kind(), Some(TokenKind::KwThen | TokenKind::KwDo))
+                    || self.is_end(&TokenEnd::Line)
+            }
+            TokenEnd::ThenBranch => {
+                self.check(&TokenKind::KwElse) || self.is_end(&TokenEnd::Line)
+            }
             TokenEnd::Line => {
                 if self.is_pipe_continuation() {
                     false
@@ -4352,115 +4386,35 @@ impl Parser {
         false
     }
 
-    fn parse_single_line_block(&mut self, span: Span) -> Option<Block> {
+    /// 単行ブロックは行末か、外側の構文で指定された区切りまでを含む。
+    /// 文の境界はセミコロンで決まり、先頭の値の種類に依存しない。
+    fn parse_single_line_block(&mut self, span: Span, end: TokenEnd) -> Option<Block> {
         self.single_line_block_depth += 1;
-        let out = (|| {
-            let mut items = Vec::new();
-            while !self.is_end(&TokenEnd::Line) {
-                while self.consume_if(&TokenKind::Semicolon) {} // Skip empty statements/leading semicolons
-                if self.is_end(&TokenEnd::Line) {
-                    break;
-                }
-
-                if matches!(
-                    self.peek_kind(),
-                    Some(
-                        TokenKind::IntLiteral(_)
-                            | TokenKind::FloatLiteral(_)
-                            | TokenKind::BoolLiteral(_)
-                            | TokenKind::UnitLiteral
-                            | TokenKind::CharLiteral(_)
-                            | TokenKind::StringLiteral(_)
-                    )
-                ) {
-                    let next_kind = self.peek_kind_at(1);
-                    let should_stop_after_literal = matches!(
-                        next_kind,
-                        Some(TokenKind::KwBlock)
-                            | Some(TokenKind::KwIf)
-                            | Some(TokenKind::KwWhile)
-                            | Some(TokenKind::KwCond)
-                            | Some(TokenKind::KwThen)
-                            | Some(TokenKind::KwElse)
-                            | Some(TokenKind::KwDo)
-                            | Some(TokenKind::KwMatch)
-                            | Some(TokenKind::At)
-                            | Some(TokenKind::Ident(_))
-                            | Some(TokenKind::LParen)
-                    );
-                    if should_stop_after_literal {
-                        let tok = self.next().unwrap();
-                        let lit = match tok.kind {
-                            TokenKind::IntLiteral(v) => Literal::Int(v),
-                            TokenKind::FloatLiteral(v) => Literal::Float(v),
-                            TokenKind::BoolLiteral(b) => Literal::Bool(b),
-                            TokenKind::CharLiteral(c) => Literal::Char(c),
-                            TokenKind::StringLiteral(s) => Literal::Str(s),
-                            TokenKind::UnitLiteral => Literal::Unit,
-                            _ => unreachable!(),
-                        };
-                        items.push(Stmt::Expr(PrefixExpr {
-                            items: vec![PrefixItem::Literal(lit, tok.span)],
-                            trailing_semis: 0,
-                            trailing_semi_span: None,
-                            span: tok.span,
-                        }));
-                        break;
-                    }
-                }
-
-                if let Some(expr) = self.parse_prefix_expr() {
-                    if expr.trailing_semis > 0 {
-                        items.push(Stmt::ExprSemi(expr.clone(), expr.trailing_semi_span));
-                    } else {
-                        items.push(Stmt::Expr(expr));
-                    }
-                } else {
-                    break;
-                }
+        let mut items = Vec::new();
+        loop {
+            while self.consume_if(&TokenKind::Semicolon) {}
+            if self.is_end(&end) {
+                break;
             }
-            let end_span = self.peek_span().unwrap_or(span);
-            Some(Block {
-                items,
-                span: span.join(end_span).unwrap_or(span),
-            })
-        })();
-        self.single_line_block_depth = self.single_line_block_depth.saturating_sub(1);
-        out
-    }
-
-    fn parse_single_line_block_until_tuple_delim(&mut self, span: Span) -> Option<Block> {
-        self.single_line_block_depth += 1;
-        let out = (|| {
-            let mut items = Vec::new();
-            while !self.is_end(&TokenEnd::Line)
-                && !matches!(self.peek_kind(), Some(TokenKind::Comma | TokenKind::RParen))
-            {
-                while self.consume_if(&TokenKind::Semicolon) {}
-                if self.is_end(&TokenEnd::Line)
-                    || matches!(self.peek_kind(), Some(TokenKind::Comma | TokenKind::RParen))
-                {
-                    break;
-                }
-
-                if let Some(expr) = self.parse_prefix_expr_until_tuple_delim() {
-                    if expr.trailing_semis > 0 {
-                        items.push(Stmt::ExprSemi(expr.clone(), expr.trailing_semi_span));
-                    } else {
-                        items.push(Stmt::Expr(expr));
-                    }
-                } else {
-                    break;
-                }
+            let expression = if matches!(end, TokenEnd::TupleItem) {
+                self.parse_prefix_expr_until_tuple_delim(true)
+            } else {
+                self.parse_prefix_expr(end)
+            };
+            let Some(expr) = expression else { break };
+            let last_semi = expr.trailing_semi_span;
+            if expr.trailing_semis > 0 {
+                items.push(Stmt::ExprSemi(expr, last_semi));
+            } else {
+                items.push(Stmt::Expr(expr));
             }
-            let end_span = self.peek_span().unwrap_or(span);
-            Some(Block {
-                items,
-                span: span.join(end_span).unwrap_or(span),
-            })
-        })();
+        }
         self.single_line_block_depth = self.single_line_block_depth.saturating_sub(1);
-        out
+        let end = self.previous_span().unwrap_or(span);
+        Some(Block {
+            items,
+            span: span.join(end).unwrap_or(span),
+        })
     }
 
     fn parse_mlstr_layout(&mut self, span: Span) -> Option<String> {
@@ -4586,6 +4540,9 @@ enum TokenEnd {
     Eof,
     Dedent,
     Line,
+    TupleItem,
+    Condition,
+    ThenBranch,
 }
 
 fn token_kind_eq(a: &TokenKind, b: &TokenKind) -> bool {

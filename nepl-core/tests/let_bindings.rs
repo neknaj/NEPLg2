@@ -240,6 +240,39 @@ fn earlier_uses_do_not_determine_generic_instantiation() {
 }
 
 #[test]
+fn a_forward_reference_constrains_the_inferred_initializer() {
+    for body in [
+        "let a %i32 later\n    let later true\n    a",
+        "let a %i32 b\n    let b later\n    let later true\n    0",
+        "fn read %fn void i32 \\void: later\n    let later true\n    0",
+    ] {
+        let src = program(body);
+        let ds = errors(body);
+        assert_eq!(ds.len(), 1, "{body}: {ds:?}");
+        let diagnostic = &ds[0];
+        assert_eq!(diagnostic.code.as_str(), "type.assignment.mismatch");
+        let primary = diagnostic.primary.span;
+        assert_eq!(&src[primary.start as usize..primary.end as usize], "true");
+        assert_eq!(diagnostic.secondary[0].span.start as usize, src.find("later").unwrap());
+        assert!(diagnostic.message.contains("i32") && diagnostic.message.contains("bool"));
+    }
+}
+
+#[test]
+fn inferred_types_flow_through_forward_aliases_and_stop_at_shadowing() {
+    let ds = errors("let a b\n    let b true\n    a");
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0].code.as_str(), "type.return.mismatch");
+    for body in [
+        "let a %i32 b\n    let b c\n    let c 7\n    a",
+        "let a %i32 b\n    let b 7\n    let b true\n    a",
+        "let a b\n    let b 7\n    let c %bool block let b true; b\n    a",
+    ] {
+        assert_eq!(run_main_i32(&program(body)), 7);
+    }
+}
+
+#[test]
 fn a_non_copy_forward_read_moves_once() {
     let src = program("let first later\n    let later 5\n    first");
     assert_eq!(run_main_i32(&src), 5);

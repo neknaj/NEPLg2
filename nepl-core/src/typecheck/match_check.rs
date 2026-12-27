@@ -31,7 +31,7 @@ impl<'a> BlockChecker<'a> {
         let pending_trait_bound_checks_len = self.pending_trait_bound_checks.len();
         let pending_struct_values_len = self.pending_struct_values.len();
         let mut tmp_stack = Vec::new();
-        if let Some((scrut_expr, _)) = self.check_prefix(&m.scrutinee, 0, &mut tmp_stack, None) {
+        if let Some(scrut_expr) = self.check_prefix(&m.scrutinee, 0, &mut tmp_stack, None) {
             // 呼び出しが失敗しても、パターンから型を推論できるときは再試行する。
             if expected_scrut_ty.is_none() || !self.failed_call_results.contains(&scrut_expr.ty) {
                 if let Some(result) =
@@ -53,7 +53,7 @@ impl<'a> BlockChecker<'a> {
                 .truncate(pending_struct_values_len);
             self.ctx.rollback(checkpoint);
             let mut tmp_stack = Vec::new();
-            if let Some((scrut_expr, _)) =
+            if let Some(scrut_expr) =
                 self.check_prefix(&m.scrutinee, 0, &mut tmp_stack, expected_scrut_ty)
             {
                 return self.check_match_expr_from_scrutinee(m, scrut_expr, expected_result);

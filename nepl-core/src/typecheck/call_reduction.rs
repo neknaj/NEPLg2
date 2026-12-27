@@ -348,7 +348,8 @@ impl<'a> BlockChecker<'a> {
             span: id.span,
         };
         if !base_binding.defined {
-            self.generated_functions.reads_forward_binding = true;
+            let declaration = base_binding.span;
+            self.generated_functions.record_forward_read(declaration, id.span, current.ty);
         }
 
         // 型引数によって先行フィールドのサイズが変わる。単相化まで

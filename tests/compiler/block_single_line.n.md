@@ -166,8 +166,7 @@ stdout: "test_report name=\"block_sl_arg_position_complex\" count=1 failed=0\nas
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    // add (block 1 (block 2)) と正しく解釈される
-    let actual %i32 add block 1 block 2
+    let actual %i32 add (block 1) (block 2)
     let report:
         test_report_new "block_sl_arg_position_complex"
         |> test_report_push assert_eq "single-line block complex arguments" 3 actual
@@ -189,8 +188,7 @@ stdout: "test_report name=\"block_sl_if_branch\" count=1 failed=0\nassertion ind
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    // blockのルールによると if true (block 1 else (block 2)) と解釈されるため誤り
-    let actual %i32 if true block 1 else block 2
+    let actual %i32 if true (block 1) else (block 2)
     let report:
         test_report_new "block_sl_if_branch"
         |> test_report_push assert_eq "single-line block if branch" 1 actual
@@ -470,4 +468,70 @@ fn main %fn void i32 \void:
         true
         1
         2
+```
+
+## 単行ブロックの引数の境界
+
+単行の `block` は行末までを含む。二つのブロックを別の引数として渡すには `add (block 1) (block 2)` と記述する。
+
+neplg2:test[compile_fail]
+diag_code: type.stack.extra_values
+```neplg2
+#entry main
+#target core
+#import "core/math" as *
+
+fn main %fn void i32 \void: add block 1 block 2
+```
+
+## 分岐の前で単行ブロックを閉じる
+
+`else` は条件式と同じ式に属する。最初の分岐に単行ブロックを渡す場合は `if true (block 1) else block 2` と記述する。
+
+neplg2:test[compile_fail]
+diag_code: parser.token.unexpected
+```neplg2
+#entry main
+#target core
+
+fn main %fn void i32 \void: if true block 1 else block 2
+```
+
+## リテラルの直後の名前
+
+十進整数の桁区切りは定義されていない。`1_000` の `_000` も同じ式に属する識別子として検査する。
+
+neplg2:test[compile_fail]
+diag_code: resolve.identifier.undefined
+```neplg2
+#entry main
+#target core
+
+fn main %fn void i32 \void: 1_000
+```
+
+## 括弧内の余分な値
+
+括弧に含まれる式の値は一つである。後続の値を破棄すると、誤った結果で実行が続く。
+
+neplg2:test[compile_fail]
+diag_code: type.stack.extra_values
+```neplg2
+#entry main
+#target core
+
+fn main %fn void i32 \void: (1 2)
+```
+
+## セミコロンと明示的な分岐
+
+最初の文の値を破棄し、`then:` と `else:` で区切った分岐を評価する。それぞれの分岐には複数の文を記述できる。
+
+neplg2:test
+ret: 3
+```neplg2
+#entry main
+#target core
+
+fn main %fn void i32 \void: 1; if false: then: 2 else: 7; 3
 ```

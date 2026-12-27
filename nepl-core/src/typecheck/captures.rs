@@ -17,13 +17,14 @@ use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::diagnostics::type_error;
+use super::driver_span::span_key;
 use super::env::Env;
 use super::hir_visit::visit;
 use super::initializers::order_initializers;
 
 #[derive(Default)]
 pub(super) struct NestedFunctions {
-    pub(super) reads_forward_binding: bool,
+    forward_reads: BTreeMap<(u32, u32, u32), (Span, TypeId)>,
     functions: Vec<HirFunction>,
     scopes: BTreeMap<DefId, CaptureScope>,
 }
@@ -38,6 +39,15 @@ struct CaptureScope {
 }
 
 impl NestedFunctions {
+    // 宣言位置で識別し、同名の別の束縛に以前の型制約を適用しない。
+    pub(super) fn record_forward_read(&mut self, declaration: Span, usage: Span, ty: TypeId) {
+        self.forward_reads.entry(span_key(declaration)).or_insert((usage, ty));
+    }
+
+    pub(super) fn forward_read(&self, declaration: Span) -> Option<(Span, TypeId)> {
+        self.forward_reads.get(&span_key(declaration)).copied()
+    }
+
     pub(super) fn push(&mut self, function: HirFunction, env: &Env) {
         if let Some(id) = DefId::from_span(function.span) {
             let scope = self.scopes.entry(id).or_default();
@@ -55,7 +65,7 @@ impl NestedFunctions {
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Vec<HirFunction> {
         if self.functions.is_empty() {
-            if self.reads_forward_binding {
+            if !self.forward_reads.is_empty() {
                 order_initializers(parent, diagnostics);
             }
             return self.functions;
