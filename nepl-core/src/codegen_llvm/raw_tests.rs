@@ -137,3 +137,32 @@ fn main %fn void i32 \void:
     assert!(super::llvm_output_has_function(&ll, "same__value"), "{ll}");
     assert!(!super::llvm_output_has_function(&ll, "same"), "{ll}");
 }
+
+#[test]
+fn unit_arguments_keep_their_evaluation_order_without_llvm_storage() {
+    let src = r#"#target llvm
+#no_prelude
+#entry main
+fn touch %fn i32 unit \value: unit
+fn consume %fn unit fn i32 fn unit i32 \first\x\last:
+    first;
+    last;
+    x
+fn main %fn void i32 \void:
+    let apply %fn unit fn i32 fn unit i32 @consume
+    let x consume (touch 1) 42 (touch 2)
+    apply (touch 3) x (touch 4)
+"#;
+    let ll = emit_ll_from_module(&parse_module(src)).unwrap();
+    assert!(!ll.contains("void %p"), "{ll}");
+    assert!(!ll.contains("alloca void"), "{ll}");
+    assert!(ll.contains("(i32 %p1)"), "{ll}");
+    let calls = ll
+        .lines()
+        .filter(|l| l.contains("call void") && l.contains("touch"))
+        .collect::<alloc::vec::Vec<_>>();
+    assert_eq!(calls.len(), 4, "{ll}");
+    for (i, call) in calls.iter().enumerate() {
+        assert!(call.ends_with(&format!("(i32 {})", i + 1)), "{ll}");
+    }
+}

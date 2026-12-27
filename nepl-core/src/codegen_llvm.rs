@@ -431,7 +431,10 @@ fn ast_fn_signature_llty(sig: &TypeExpr) -> Option<(Vec<LlTy>, LlTy)> {
     };
     let mut ps = Vec::new();
     for p in params {
-        ps.push(llty_for_type_expr(p)?);
+        let ty = llty_for_type_expr(p)?;
+        if ty != LlTy::Void {
+            ps.push(ty);
+        }
     }
     let ret = llty_for_type_expr(result.as_ref())?;
     Some((ps, ret))
@@ -1158,11 +1161,7 @@ fn emit_required_externs(
             continue;
         }
         let sig = FnSig {
-            params: external
-                .params
-                .iter()
-                .map(|&ty| llty_for_type(types, ty))
-                .collect(),
+            params: llvm_parameter_types(types, external.params.iter().copied()),
             ret: llty_for_type(types, external.result),
         };
         if declared.insert(external.name.clone()) {
@@ -1447,26 +1446,26 @@ fn emit_alloc_alias_if_needed(out: &mut String) {
     out.push_str("  ret i32 %0\n}\n\n");
 }
 
+/// unit は式の型として保持し、LLVM の関数型からは除く。
+fn llvm_parameter_types(types: &TypeCtx, params: impl Iterator<Item = TypeId>) -> Vec<LlTy> {
+    params
+        .map(|ty| llty_for_type(types, ty))
+        .filter(|&ty| ty != LlTy::Void)
+        .collect()
+}
+
 fn collect_hir_signatures(types: &TypeCtx, module: &HirModule) -> BTreeMap<String, FnSig> {
     let mut out = BTreeMap::new();
     for f in &module.functions {
         if crate::wasm_shared::should_skip_wasm_codegen_for_generic(types, f) {
             continue;
         }
-        let params = f
-            .params
-            .iter()
-            .map(|p| llty_for_type(types, p.ty))
-            .collect::<Vec<_>>();
+        let params = llvm_parameter_types(types, f.params.iter().map(|p| p.ty));
         let ret = llty_for_type(types, f.result);
         out.insert(f.name.clone(), FnSig { params, ret });
     }
     for ex in &module.externs {
-        let params = ex
-            .params
-            .iter()
-            .map(|p| llty_for_type(types, *p))
-            .collect::<Vec<_>>();
+        let params = llvm_parameter_types(types, ex.params.iter().copied());
         let ret = llty_for_type(types, ex.result);
         out.insert(ex.local_name.clone(), FnSig { params, ret });
     }
@@ -1499,7 +1498,9 @@ fn lower_hir_function(
     let mut params = Vec::new();
     for (idx, p) in func.params.iter().enumerate() {
         let pty = llty_for_type(types, p.ty);
-        params.push(format!("{} %p{}", pty.ir(), idx));
+        if pty != LlTy::Void {
+            params.push(format!("{} %p{}", pty.ir(), idx));
+        }
     }
     ctx.push_line(&format!(
         "define {} {}({}) {{",
@@ -1512,6 +1513,10 @@ fn lower_hir_function(
     ctx.begin_scope();
     for (idx, p) in func.params.iter().enumerate() {
         let pty = llty_for_type(types, p.ty);
+        if pty == LlTy::Void {
+            ctx.bind_zero_sized_local(p.name.as_str());
+            continue;
+        }
         let ptr = ctx.next_tmp();
         ctx.push_line(&format!("  {} = alloca {}", ptr, pty.ir()));
         ctx.push_line(&format!(
@@ -1694,6 +1699,23 @@ fn lower_field_store(
     Ok(())
 }
 
+/// unit を返す式にも副作用があり得るため、各実引数をソース順に一度だけ評価する。
+fn lower_call_arguments(
+    types: &TypeCtx,
+    ctx: &mut LowerCtx<'_>,
+    args: &[HirExpr],
+) -> Result<Option<Vec<LlValue>>, LlvmCodegenError> {
+    let mut values = Vec::new();
+    for arg in args {
+        if let Some(value) = lower_hir_expr(types, ctx, arg)? {
+            values.push(value);
+        } else if matches!(types.get(types.resolve_id(arg.ty)), TypeKind::Never) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(values))
+}
+
 fn lower_hir_expr(
     types: &TypeCtx,
     ctx: &mut LowerCtx<'_>,
@@ -1856,12 +1878,9 @@ fn lower_hir_expr(
                     ));
                 }
             };
-            let mut lowered_args = Vec::new();
-            for a in args {
-                if let Some(v) = lower_hir_expr(types, ctx, a)? {
-                    lowered_args.push(v);
-                }
-            }
+            let Some(lowered_args) = lower_call_arguments(types, ctx, args)? else {
+                return Ok(None);
+            };
             let Some(sig) = ctx.sigs.get(callee_name) else {
                 return Err(llvm_codegen_error(
                     format!(
@@ -1874,9 +1893,14 @@ fn lower_hir_expr(
                     )),
                 ));
             };
+            if sig.params.len() != lowered_args.len() {
+                llvm_codegen_bail!(
+                    "internal compiler error: expected {} LLVM arguments for '{}', found {}",
+                    sig.params.len(), callee_name, lowered_args.len()
+                );
+            }
             let mut args_ir = Vec::new();
-            for (idx, v) in lowered_args.iter().enumerate() {
-                let ty = sig.params.get(idx).copied().unwrap_or(v.ty);
+            for (&ty, v) in sig.params.iter().zip(&lowered_args) {
                 if ty != v.ty {
                     llvm_codegen_bail!(
                         "internal compiler error: call argument type mismatch in llvm codegen for '{}' ({:?} vs {:?})",
@@ -1928,20 +1952,10 @@ fn lower_hir_expr(
                 );
             }
 
-            let mut lowered_args = Vec::new();
-            for a in args {
-                let Some(v) = lower_hir_expr(types, ctx, a)? else {
-                    llvm_codegen_bail!(
-                        "internal compiler error: call_indirect argument must produce a value in '{}'",
-                        ctx.function_name
-                    );
-                };
-                lowered_args.push(v);
-            }
-            let param_ll = params
-                .iter()
-                .map(|p| llty_for_type(types, *p))
-                .collect::<Vec<_>>();
+            let Some(lowered_args) = lower_call_arguments(types, ctx, args)? else {
+                return Ok(None);
+            };
+            let param_ll = llvm_parameter_types(types, params.iter().copied());
             let ret_ll = llty_for_type(types, *result);
             if lowered_args.len() != param_ll.len() {
                 llvm_codegen_bail!(
