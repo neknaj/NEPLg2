@@ -35,6 +35,7 @@
 #import "./call_choice" as { choose_call }
 #import "./function_value_order" as { Preference }
 #import "./candidate_collection" as *
+#import "./qualified" as { resolved_prefix }
 #import "./model" as *
 #import "./argument" as *
 #import "./generic_candidate" as *
@@ -1265,15 +1266,11 @@ fn selfhost_call_reduce_nested_named_candidates_with_source %impure fn &Vec Self
 //: [検査/けんさ][済/ず]みの[値/あたい]と[型/かた]を[保/たも]ち、[外側/そとがわ]の[引数/ひきすう][位置/いち]を[一/ひと]つ[進/すす]める。
 fn check_grouped_argument %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem Result SelfhostCallReduceArgumentMatchState SelfhostCallReduceError \tokens\source\arena\checked_tree\scope\value_types\signatures\candidate\param_count\param_idx\index\expected\item:
     let range expression_body tokens (selfhost_expr_group_range tokens item)
-    match selfhost_expr_prefix_list_from_syntax_range tokens range:
+    match resolved_prefix tokens range source signatures scope:
         Result::Err error:
             selfhost_type_arena_free arena
             selfhost_checked_expr_tree_free checked_tree
-            match error.kind:
-                SelfhostExprPrefixBuildErrorKind::OutOfMemory:
-                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory error.span
-                _:
-                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem error.span
+            Result::Err error
         Result::Ok inner:
             let n selfhost_expr_prefix_list_len &inner
             let reduced selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree &inner scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange candidate param_count param_idx 0 n expected item

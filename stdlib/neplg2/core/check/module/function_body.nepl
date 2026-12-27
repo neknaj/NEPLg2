@@ -316,7 +316,7 @@ fn resolve_body %impure fn BodyTypes impure fn str impure fn &Vec SelfhostToken 
                         Option::Some value:
                             let ty selfhost_type_arena_alloc_type_id &value
                             let next selfhost_type_arena_alloc_into_arena value
-                            let resolved SelfhostCallableSignature signature.def_id ty signature.effect SelfhostGenericInferenceState::NoneRequired signature.span signature.visibility
+                            let resolved SelfhostCallableSignature signature.def_id ty signature.effect SelfhostGenericInferenceState::NoneRequired signature.span signature.visibility signature.origin
                             Result::Ok some BodyTypes next labels resolved
 
 //: 関数本体の型検査に使う独立したアリーナを構築する。型パラメータを持たない関数は宣言側の型をそのまま参照する。
@@ -409,7 +409,7 @@ fn bind_labels %impure fn FunctionState impure fn str impure fn &Vec SelfhostTok
                 Option::None: unit
                 Option::Some updated:
                     let entries signature_entries (callables &bindings)
-                    let visible SelfhostCallableSignature updated.def_id updated.callable_type updated.effect updated.generic_state updated.span previous.visibility
+                    let visible SelfhostCallableSignature updated.def_id updated.callable_type updated.effect updated.generic_state updated.span previous.visibility updated.origin
                     v::replace entries index visible
             Result::Ok FunctionState (into_arena target) bindings labels summary
 

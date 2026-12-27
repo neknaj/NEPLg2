@@ -1,0 +1,140 @@
+//: # 列挙型の修飾名
+//:
+//: 型検査で解決した列挙型のコンストラクタを、前置式の一項として扱う。
+//: 元のトークン位置と修飾名全体の範囲を保存する。モジュール経由の参照は名前解決に委ねる。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/token" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "./candidate_collection" as *
+#import "./model" as *
+#import "./trait_bounds" as { external_candidates }
+
+//: 隣接する区切りを検出する。三つ以上の識別子が連なる参照の一部だけを解決することを防ぐ。
+fn path_separator %fn &Vec SelfhostExprPrefixItem fn i32 bool \items\index:
+    match v::get items index:
+        Option::None: false
+        Option::Some item:
+            match item.kind:
+                SelfhostExprPrefixItemKind::PathSeparator: true
+                _: false
+
+//: 型の全バリアントが署名表に含まれるか確認する。未対応のペイロード型がある場合は、
+//: 表にないという理由だけでバリアント名を拒否しない。
+fn complete_enum %fn &SelfhostCallableSignatureTable fn str fn SelfhostSourceSpan bool \signatures\source\name:
+    let entries signature_entries signatures
+    let mut index 0
+    let mut total 0
+    let mut known 0
+    while lt index (v::len entries):
+        do:
+            match v::get entries index:
+                Option::None: unit
+                Option::Some signature:
+                    match signature.origin:
+                        Option::None: unit
+                        Option::Some origin:
+                            if source_span_text_eq source origin.name name:
+                                then:
+                                    set total origin.variant_count
+                                    set known add known 1
+                                else: unit
+            set index add index 1
+    and (gt total 0) (eq known total)
+
+//: 前置式列の範囲内で、区切りの後に続く最後の識別子を特定する。
+fn last_member %fn &Vec SelfhostExprPrefixItem fn i32 fn SelfhostExprPrefixItem SelfhostExprPrefixItem \items\index\first:
+    let mut cursor index
+    let mut last first
+    let mut active true
+    while and active (path_separator items (add cursor 1)):
+        do:
+            set cursor add cursor 2
+            match v::get items cursor:
+                Option::None: set active false
+                Option::Some item:
+                    match item.kind:
+                        SelfhostExprPrefixItemKind::NamedValue: set last item
+                        _: set active false
+    last
+
+//: 型名とバリアント名を照合する。未知の修飾名は外部の候補が存在しない場合に限り、
+//: 修飾名全体の範囲で診断する。外部モジュールからの import と trait メソッドの判定は保留する。
+fn variant_item %fn &Vec SelfhostExprPrefixItem fn i32 fn SelfhostExprPrefixItem fn str fn &SelfhostCallableSignatureTable fn &SelfhostNameScope Result Option SelfhostExprPrefixItem SelfhostCallReduceError \items\index\first\source\signatures\scope:
+    if or (not path_separator items (add index 1)) (path_separator items (sub index 1)):
+        then: Result::Ok none
+        else:
+            let last last_member items index first
+            match source_span_join_result first.span last.span:
+                Result::Err _: Result::Ok none
+                Result::Ok span:
+                    let pair eq last.token_index (add first.token_index 2)
+                    let chosen if pair (qualified_variant signatures source first.span last.span) none
+                    match chosen:
+                        Option::Some _: Result::Ok some SelfhostExprPrefixItem first.kind first.token_index 3 span
+                        Option::None:
+                            let unresolved if or (eq first.token_index last.token_index) (external_candidates (trait_facts signatures)):
+                                then: false
+                                else:
+                                    match selfhost_name_scope_find scope first.span source:
+                                        Option::None: true
+                                        Option::Some _: complete_enum signatures source first.span
+                            if unresolved:
+                                then: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnknownOperand span
+                                else: Result::Ok none
+
+//: 構文列を先頭から縮約する。読み出し位置は書き込み位置より前に戻らず、追加領域を必要としない。
+//: 名前の照合を除く計算量は項数に比例する。照合ごとに署名表を最大一回走査する。
+pub fn resolved_prefix %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn str impure fn &SelfhostCallableSignatureTable impure fn &SelfhostNameScope Result SelfhostExprPrefixList SelfhostCallReduceError \tokens\range\source\signatures\scope:
+    match selfhost_expr_prefix_list_from_syntax_range tokens range:
+        Result::Err e:
+            let kind match e.kind:
+                SelfhostExprPrefixBuildErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                _: SelfhostCallReduceErrorKind::UnsupportedPrefixItem
+            Result::Err selfhost_call_reduce_error_new kind e.span
+        Result::Ok prefix:
+            let mut items into_items prefix
+            let n v::len &items
+            let mut index 0
+            let mut next 0
+            let mut failure %Option SelfhostCallReduceError none
+            while and (lt index n) (is_none failure):
+                do:
+                    match v::get &items index:
+                        Option::None: set failure some selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant (source_span_empty_unchecked 0 0)
+                        Option::Some item:
+                            let merged match item.kind:
+                                SelfhostExprPrefixItemKind::NamedValue: variant_item &items index item source signatures scope
+                                _: Result::Ok none
+                            let selected match merged:
+                                Result::Err e:
+                                    set failure some e
+                                    none
+                                Result::Ok value: value
+                            match selected:
+                                Option::Some variant:
+                                    v::replace &items next variant
+                                    set index add index 3
+                                Option::None:
+                                    if lt next index:
+                                        then: v::replace &items next item
+                                        else: unit
+                                    set index add index 1
+                            set next add next 1
+            match failure:
+                Option::Some e:
+                    v::free items
+                    Result::Err e
+                Option::None:
+                    while lt next (v::len &items):
+                        do: set items v::drop_last items
+                    Result::Ok selfhost_expr_prefix_list_new items

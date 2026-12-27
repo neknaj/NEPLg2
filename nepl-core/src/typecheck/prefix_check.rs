@@ -6,7 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::ast::{
-    Effect, Ident, IntrinsicExpr, Literal, PrefixExpr, PrefixItem, Symbol, Visibility,
+    Effect, IntrinsicExpr, Literal, PrefixExpr, PrefixItem, Symbol, Visibility,
 };
 use crate::backend_scalar_type::BackendScalarType;
 use crate::diagnostic_codes::{EffectDiagnosticCode, ResolveDiagnosticCode, TypeDiagnosticCode};
@@ -689,6 +689,10 @@ impl<'a> BlockChecker<'a> {
                 .unwrap_or(false)
         }
 
+        let leading_let = matches!(
+            expr.items.first(),
+            Some(PrefixItem::Symbol(Symbol::Let { .. }))
+        );
         for (idx, item) in expr.items.iter().enumerate() {
             // std::eprintln!("  Item: {:?}", item);
             let next_is_pipe = matches!(expr.items.get(idx + 1), Some(PrefixItem::Pipe(_)));
@@ -921,30 +925,6 @@ impl<'a> BlockChecker<'a> {
                                             .cloned()
                                             .collect()
                                     };
-                                if bindings.is_empty()
-                                    && qualified_bindings.is_none()
-                                    && !self.import_resolution.has_qualified_targets()
-                                {
-                                    if let Some((ns, member)) = split_qualified_name(&id.name) {
-                                        if !self.enums.contains_key(ns)
-                                            && !self.traits.contains_key(ns)
-                                        {
-                                            let member_id = Ident {
-                                                name: member.to_string(),
-                                                span: id.span,
-                                            };
-                                            let alt = self
-                                                .lookup_all_unqualified_any_defined(&member_id)
-                                                .into_iter()
-                                                .cloned()
-                                                .collect::<Vec<_>>();
-                                            if !alt.is_empty() {
-                                                lookup_name = member.to_string();
-                                                bindings = alt;
-                                            }
-                                        }
-                                    }
-                                }
                                 if !type_args.is_empty() {
                                     let matches_count = |binding: &Binding| {
                                         let ty = self.ctx.resolve_id(binding.ty);
@@ -1231,11 +1211,27 @@ impl<'a> BlockChecker<'a> {
                                             return None;
                                         }
                                     } else {
-                                        self.diagnostics.push(resolve_error(
-                                            ResolveDiagnosticCode::IdentifierUndefined,
-                                            "undefined identifier",
-                                            id.span,
-                                        ));
+                                        let message = if self.enums.contains_key(trait_name) {
+                                            format!("cannot find variant `{method_name}` in enum `{trait_name}`")
+                                        } else {
+                                            format!("cannot resolve `{}` in this scope", id.name)
+                                        };
+                                        self.diagnostics.push(
+                                            resolve_error(
+                                                ResolveDiagnosticCode::IdentifierUndefined,
+                                                message,
+                                                id.span,
+                                            )
+                                            .with_help("check the qualifier and the declaration or import of the member"),
+                                        );
+                                        // 修飾名の解決に失敗すると引数の個数も決定できない。
+                                        // この式の途中結果を破棄し、let の束縛と後続の文を検査する。
+                                        stack.truncate(base_depth + usize::from(leading_let));
+                                        stack.push(self.failed_call_result(id.span));
+                                        pipe_pending = None;
+                                        pending_ascription = None;
+                                        outer_ascriptions.clear();
+                                        break;
                                     }
                                 } else {
                                     self.diagnostics.push(resolve_error(
@@ -1879,10 +1875,6 @@ impl<'a> BlockChecker<'a> {
             ));
         }
 
-        let leading_let = matches!(
-            expr.items.first(),
-            Some(PrefixItem::Symbol(Symbol::Let { .. }))
-        );
         if leading_let {
             let mut open_calls = Vec::new();
             loop {

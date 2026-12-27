@@ -353,3 +353,80 @@ pub fn read %fn &Parcel i32 fn i32 i32 \item\y:
             .unwrap();
     }
 }
+
+#[test]
+fn a_missing_qualifier_never_selects_an_unqualified_binding() {
+    let cases = [
+        ("finish Other::Open 2", "Other::Open"),
+        ("2 |> Other::Open |> finish", "Other::Open"),
+        ("apply @Other::Open", "Other::Open"),
+        ("Other::read 2", "Other::read"),
+        ("Other::zero", "Other::zero"),
+        ("read (Other::read 2)", "Other::read"),
+        ("let n %i32 Other::read 2\n    n", "Other::read"),
+        ("Other::value", "Other::value"),
+        ("Other::Ticket::Open 2 |> finish", "Other::Ticket::Open"),
+        ("Ticket::Missing 2 |> finish", "Ticket::Missing"),
+        ("finish Ticket::Open 2", ""),
+        ("finish Open 2", ""),
+        ("apply @Ticket::Open", ""),
+        ("2 |> Ticket::Open |> finish", ""),
+        ("read 2", ""),
+    ];
+    for imports in ["", "#import \"a/types\" as data"] {
+        for (expression, unresolved) in cases {
+            let main = format!(
+                r#"#entry main
+#target core
+#no_prelude
+{imports}
+enum Ticket:
+    Open %i32
+
+fn finish %fn Ticket i32 \ticket: 1
+fn apply %fn fn i32 Ticket i32 \make: finish make 1
+fn read %fn i32 i32 \x: x
+fn zero %fn void i32 \void: 0
+
+fn main %fn void i32 \void:
+    let value 0
+    {expression}
+"#
+            );
+            let (module, sources) = load_virtual_sources(&main, &[("a/types.nepl", LOCAL)]);
+            let result = nepl_core::typecheck::typecheck(
+                &module,
+                CompileTarget::Wasm,
+                BuildProfile::Debug,
+                Some(&sources),
+            );
+            let mut errors = result
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error);
+            let first = errors.next();
+            if unresolved.is_empty() {
+                assert!(first.is_none(), "{imports} {expression}: {first:?}");
+                continue;
+            }
+            let error = first.unwrap_or_else(|| panic!("accepted {imports} {expression}"));
+            assert_eq!(
+                error.code,
+                DiagnosticCode::Resolve(ResolveDiagnosticCode::IdentifierUndefined),
+                "{imports} {expression}: {error:?}"
+            );
+            assert!(
+                errors.next().is_none(),
+                "{imports} {expression}: {:?}",
+                result.diagnostics
+            );
+            let start = main.rfind(unresolved).unwrap() as u32;
+            let file = FileId(source_file_id(&sources, "main.nepl"));
+            assert_eq!(
+                error.primary.span,
+                Span::new(file, start, start + unresolved.len() as u32),
+                "{imports} {expression}"
+            );
+        }
+    }
+}

@@ -28,6 +28,7 @@
 #import "../expr/call_candidate" as *
 #import "../expr/call_reduce" as *
 #import "../expr/candidate_collection" as *
+#import "../expr/qualified" as { resolved_prefix }
 #import "../expr/expectation" as *
 #import "../expr/excess" as { extra_span }
 #import "../expr/trait_bounds" as { external_candidates }
@@ -188,7 +189,12 @@ fn check_call %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostType
                 Result::Err error:
                     match error.kind:
                         SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
-                            Result::Err result_conflict tokens source prefix scope signatures expected error
+                            let inner match expected:
+                                Option::None: true
+                                Option::Some target: or (ne target.span.start error.span.start) (ne target.span.end error.span.end)
+                            if inner:
+                                then: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict error.span
+                                else: Result::Err result_conflict tokens source prefix scope signatures expected error
                         SelfhostCallReduceErrorKind::ArgumentTypeMismatch:
                             if indirect:
                                 then: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::IndirectArgumentMismatch error.span
@@ -628,13 +634,10 @@ fn check_tail %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTyp
 
 //: 宣言本体と初期化式で同じ前置式列を構築する。候補を検査した後で列を解放する。
 fn check_plain %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\constructors\arena\tail\bindings\signatures\expected\trace:
-    match selfhost_expr_prefix_list_from_syntax_range tokens tail:
+    match resolved_prefix tokens tail source signatures (names bindings):
         Result::Err error:
             selfhost_type_arena_free arena
-            let kind match error.kind:
-                SelfhostExprPrefixBuildErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
-                _: SelfhostCallReduceErrorKind::UnsupportedPrefixItem
-            Result::Err selfhost_call_reduce_error_new kind error.span
+            Result::Err error
         Result::Ok prefix:
             let single if eq (selfhost_expr_prefix_list_len &prefix) 1 (selfhost_expr_prefix_list_get &prefix 0) none
             let nested match single:

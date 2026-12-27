@@ -130,7 +130,7 @@ fn check_redefinition %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCalla
                     match current.visibility:
                         SelfhostSignatureVisibility::NoShadow: some shadow_error false current.span
                         _:
-                            let hidden SelfhostCallableSignature previous.def_id previous.callable_type previous.effect previous.generic_state previous.span SelfhostSignatureVisibility::Hidden
+                            let hidden SelfhostCallableSignature previous.def_id previous.callable_type previous.effect previous.generic_state previous.span SelfhostSignatureVisibility::Hidden previous.origin
                             v::replace entries index hidden
                             none
         else: check_pair arena previous current

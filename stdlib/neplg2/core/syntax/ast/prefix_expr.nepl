@@ -555,6 +555,10 @@ pub fn selfhost_expr_prefix_list_get %fn &SelfhostExprPrefixList fn i32 Option S
     let items %&Vec SelfhostExprPrefixItem field::get_ref list "items"
     v::get items idx
 
+//: 前置式列の所有権を要素列へ移す。構文解析の結果を同じ領域内で縮約できる。
+pub fn into_items %impure fn SelfhostExprPrefixList Vec SelfhostExprPrefixItem \list:
+    list.items
+
 //: selfhost_expr_prefix_list_free: prefix expression item buffer を[解放/かいほう]する
 pub fn selfhost_expr_prefix_list_free %impure fn SelfhostExprPrefixList unit \list:
     v::free field::get list "items"

@@ -1057,7 +1057,86 @@ function fieldAndPipeInputs(): Input[] {
     ];
 }
 
+function qualifiedConstructors(): Input[] {
+    const declaration = "enum Ticket:\n    Open %i32\n    Blank\n";
+    const finish = "fn finish %fn Ticket i32 \\t: 1\n";
+    const call = (expr: string, more = "") => accepted + declaration + finish + more + use + expr + "\n";
+    return [
+        { name: "qualified constructor", source: call("finish Ticket::Open 2"), counts: [2, 0, 0] },
+        { name: "parenthesized constructor", source: call("finish (Ticket::Open 2)"), counts: [2, 0, 0] },
+        { name: "unqualified constructor", source: call("finish Open 2"), counts: [2, 0, 0] },
+        { name: "constructor between pipes", source: call("2 |> Ticket::Open |> finish"), counts: [2, 0, 0] },
+        { name: "constructor before pipe", source: call("Ticket::Open 2 |> finish"), counts: [2, 0, 0] },
+        { name: "constructor with spaces", source: call("finish Ticket :: Open 2"), counts: [2, 0, 0] },
+        { name: "variant without payload", source: call("finish Ticket::Blank"), counts: [2, 0, 0] },
+        {
+            name: "qualified constructor as a function value",
+            source: call("apply @Ticket::Open", "fn apply %fn fn i32 Ticket i32 \\f: 1\n"), counts: [3, 0, 0],
+        },
+        {
+            name: "same variant name in distinct enums",
+            source: call("finish Ticket::Open 2", "enum Permit:\n    Open %i32\n"), counts: [2, 0, 0],
+        },
+        {
+            name: "same name in function and variant",
+            source: call("finish Ticket::Open 2", "fn Open %fn i32 bool \\x: true\n"), counts: [3, 0, 0],
+        },
+        {
+            name: "qualified constructor beside matching function signature",
+            source: call("finish Ticket::Open 2", "fn Open %fn i32 Ticket \\x: Ticket::Open x\n"), counts: [3, 0, 0],
+        },
+        {
+            name: "local name does not hide qualified variant",
+            source: call("\n    let Open 1\n    finish Ticket::Open 2"), counts: [3, 0, 0],
+        },
+        {
+            name: "qualified constructor result in binding",
+            source: call("\n    let t %Ticket Ticket::Open 2\n    t |> finish"), counts: [3, 0, 0],
+        },
+        { name: "wrong variant payload", source: call("finish Ticket::Open true"), code: "type.overload.no_match", marked: "true" },
+        { name: "wrong variant result", source: call("Ticket::Open 2"), code: "type.annotation.mismatch", marked: "Ticket::Open" },
+    ];
+}
+
+function qualifiedDiagnostics(): Input[] {
+    const declaration = "enum Ticket:\n    Open %i32\n";
+    const finish = "fn finish %fn Ticket i32 \\t: 1\n";
+    const id = "fn id %fn i32 i32 \\x: x\n";
+    const permit = "enum Permit:\n    Open %i32\n";
+    const call = (expr: string, more = "") => accepted + declaration + finish + id + more + use + expr + "\n";
+    const unresolved = "resolve.identifier.undefined";
+    const mismatch = "type.annotation.mismatch";
+    return [
+        { name: "missing variant", source: call("finish Ticket::Missing 2"), code: unresolved, marked: "Ticket::Missing" },
+        { name: "ordinary function used as a variant", source: call("Ticket::id 2"), code: unresolved, marked: "Ticket::id" },
+        { name: "missing enum", source: call("finish Other::Open 2"), code: unresolved, marked: "Other::Open" },
+        { name: "missing enum on a pipe", source: call("2 |> Other::Open |> finish"), code: unresolved, marked: "Other::Open" },
+        { name: "missing enum inside a group", source: call("finish (Other::Open 2)"), code: unresolved, marked: "Other::Open" },
+        { name: "missing module alias", source: call("finish Other::Ticket::Open 2"), code: unresolved, marked: "Other::Ticket::Open" },
+        { name: "unresolved qualified function", source: call("Other::id 2"), code: unresolved, marked: "Other::id" },
+        { name: "qualified local", source: call("\n    let x 2\n    Other::x"), code: unresolved, marked: "Other::x" },
+        {
+            name: "unresolved qualified initializer",
+            source: call("\n    let n %i32 Other::id 2\n    n"), code: unresolved, marked: "Other::id",
+        },
+        {
+            name: "unresolved qualified function value",
+            source: call("apply @Other::Open", "fn apply %fn fn i32 Ticket i32 \\_: 1\n"), code: unresolved, marked: "Other::Open",
+        },
+        { name: "nested result location", source: call("finish id 2"), code: mismatch, marked: "id" },
+        { name: "parenthesized result location", source: call("finish (id 2)"), code: mismatch, marked: "id" },
+        { name: "nested piped result location", source: call("id Ticket::Open 2 |> id"), code: mismatch, marked: "Ticket::Open" },
+        { name: "variant belongs to a different enum", source: call("finish Permit::Open 2", permit), code: mismatch, marked: "Permit::Open" },
+        {
+            name: "nested result inside annotated binding",
+            source: call("\n    let x %i32 finish Permit::Open 2\n    x", permit), code: mismatch, marked: "Permit::Open",
+        },
+    ];
+}
+
 const inputs: Input[] = [
+    ...qualifiedDiagnostics(),
+    ...qualifiedConstructors(),
     ...fieldAndPipeInputs(),
     ...completeValues(),
     ...forwardCaptures(),
