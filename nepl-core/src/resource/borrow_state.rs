@@ -462,6 +462,49 @@ impl BorrowTable {
             })
     }
 
+    /// 競合が確定した時点で生きている借用の起点を集める。
+    /// 参照のコピーは同じ起点を持つ。再借用は親の参照を経由した操作にも影響する。
+    pub(super) fn conflicting_origins(
+        &self,
+        place: &Place,
+        active: &BorrowState,
+    ) -> Vec<crate::span::Span> {
+        let deref = place
+            .projections
+            .iter()
+            .position(|p| *p == PlaceProjection::Deref);
+        let mut origins = Vec::new();
+        for binding in &self.bindings {
+            let Some(origin) = binding.origin else { continue };
+            let matches_state = match active {
+                BorrowState::Shared { .. } => binding.kind == BorrowKind::Shared,
+                BorrowState::Unique { source } => {
+                    binding.kind == BorrowKind::Unique && binding.source == **source
+                }
+                BorrowState::Unborrowed | BorrowState::Released => false,
+            };
+            if !matches_state {
+                continue;
+            }
+            let through_token = deref.is_some_and(|end| {
+                binding.token.root == place.root
+                    && binding.token.projections == place.projections[..end]
+            });
+            if through_token
+                || places_overlap(&binding.source, place)
+                || binding
+                    .parents
+                    .iter()
+                    .any(|parent| places_overlap(parent, place))
+            {
+                origins.push(origin);
+            }
+        }
+        origins.sort_unstable_by_key(|span| (span.file_id.0, span.start, span.end));
+        origins.dedup();
+        origins
+    }
+
     pub(super) fn bindings_overlapping_token(&self, place: &Place) -> Vec<BorrowBinding> {
         self.bindings
             .iter()

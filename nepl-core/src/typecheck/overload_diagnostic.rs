@@ -94,6 +94,8 @@ impl CallSite<'_> {
             conflict
         } else if let Some(rejections) = stats.closest_argument_rejections() {
             return self.argument_error(bindings, rejections);
+        } else if let Some(expected) = self.expected.filter(|_| stats.rejected_only_by_result()) {
+            self.result_error(bindings, expected)
         } else {
             type_error(
                 TypeDiagnosticCode::OverloadNoMatch,
@@ -106,6 +108,46 @@ impl CallSite<'_> {
             diagnostic = self.label_candidate(diagnostic, binding);
         }
         note_omitted_candidates(diagnostic, bindings.len())
+    }
+
+    fn result_error(&self, bindings: &[Binding], expected: TypeExpectation) -> Diagnostic {
+        let required = type_name(self.ctx, expected.target());
+        let error = type_error(
+            TypeDiagnosticCode::OverloadNoMatch,
+            format!("no matching definition of `{}` returns `{required}` here", self.name),
+            self.span,
+        );
+        // 結果型の判定は引数の照合より先に行う。引数に合う宣言が確定する前に
+        // 特定の候補を勧めたり、型変数を具体型として示したりしない。
+        let common = || {
+            let mut result = None;
+            for binding in bindings {
+                let TypeKind::Function { result: ty, .. } =
+                    self.ctx.get_ref(self.ctx.resolve_id(binding.ty))
+                else {
+                    return None;
+                };
+                let ty = self.ctx.resolve_id(*ty);
+                if result.is_some_and(|previous| previous != ty)
+                    || type_contains_unbound_var(self.ctx, ty)
+                    || matches!(self.ctx.get_ref(ty), TypeKind::Never)
+                {
+                    return None;
+                }
+                result = Some(ty);
+            }
+            let name = type_name(self.ctx, result?);
+            (name != required && !name.contains('…')).then_some(name)
+        };
+        if let Some(result) = common().filter(|_| expected.diagnostic_span(self.span) != self.span) {
+            error.with_help(format!(
+                "use `%{result}` for the result or explicitly convert the result to `{required}`",
+            ))
+        } else {
+            error.with_help(format!(
+                "check the result type of the definition that accepts these arguments, or convert its result to `{required}`",
+            ))
+        }
     }
 
     fn describe_call(&self, mut diagnostic: Diagnostic) -> Diagnostic {

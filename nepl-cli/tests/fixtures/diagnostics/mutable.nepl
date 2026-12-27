@@ -1,0 +1,12 @@
+#entry main
+#target core
+#no_prelude
+// 複数バイトのコメント 🍎
+
+fn read %fn &mut i32 i32 \_: 0
+
+fn main %fn void i32 \void:
+    let mut x 1
+    let view &mut x
+    let other &x
+    read view

@@ -294,7 +294,7 @@ pub(crate) fn owner_error(error: &ResourceOwnerDiagnostic) -> Diagnostic {
 }
 
 pub(crate) fn borrow_error(error: &ResourceBorrowDiagnostic) -> Diagnostic {
-    let (operation, place, active, span) = match error {
+    let (operation, place, active, borrowed_at, span) = match error {
         ResourceBorrowDiagnostic::StoredReference { source, target, span, .. } => {
             return Diagnostic::error_with_code(
                 error.diagnostic_code(),
@@ -316,8 +316,19 @@ pub(crate) fn borrow_error(error: &ResourceBorrowDiagnostic) -> Diagnostic {
             .with_help("return the updated value, or declare the function with `%impure fn`");
         }
         ResourceBorrowDiagnostic::BorrowConflict {
-            operation, place, active, span, ..
-        } => (operation, place, active, span),
+            operation, place, active, borrowed_at, span, ..
+        } => (operation, place, active, borrowed_at, span),
+    };
+    let with_origins = |mut diagnostic: Diagnostic| {
+        for &origin in borrowed_at {
+            if !origin.is_empty() && origin != *span {
+                diagnostic = diagnostic.with_secondary_label(
+                    origin,
+                    Some(String::from("this borrow starts here")),
+                );
+            }
+        }
+        diagnostic
     };
     let value = match (&place.root, place.projections.as_slice()) {
         (PlaceRoot::Local(name), [PlaceProjection::Deref])
@@ -335,8 +346,8 @@ pub(crate) fn borrow_error(error: &ResourceBorrowDiagnostic) -> Diagnostic {
         BorrowOp::Assign => "assign to",
         BorrowOp::Drop => "drop",
         BorrowOp::ReturnValue => {
-            return Diagnostic::error_with_code(error.diagnostic_code(),
-                format!("returning {value} would let a borrow outlive its owner"), *span)
+            return with_origins(Diagnostic::error_with_code(error.diagnostic_code(),
+                format!("returning {value} would let a borrow outlive its owner"), *span))
                 .with_help("return an owned value or borrow from storage that remains valid after this function returns");
         }
     };
@@ -345,11 +356,11 @@ pub(crate) fn borrow_error(error: &ResourceBorrowDiagnostic) -> Diagnostic {
         BorrowState::Unique { .. } => "a mutable borrow is still active",
         BorrowState::Released | BorrowState::Unborrowed => "the required borrow is not active",
     };
-    Diagnostic::error_with_code(
+    with_origins(Diagnostic::error_with_code(
         error.diagnostic_code(),
         format!("cannot {action} {value} because {why}"),
         *span,
-    )
+    ))
     .with_help("move this operation after the last use of the conflicting borrow")
 }
 
@@ -439,11 +450,14 @@ mod tests {
             operation: BorrowOp::Move,
             place: Place::local("items".into(), TypeCtx::new().i32()),
             active: BorrowState::Shared { count: 1 },
+            borrowed_at: alloc::vec![Span::new(FileId(1), 3, 9), Span::dummy()],
             span: Span::dummy(),
         });
         assert_eq!(
             d.message,
             "cannot move `items` because a shared borrow is still active"
         );
+        assert_eq!(d.secondary.len(), 1);
+        assert_eq!(d.secondary[0].span, Span::new(FileId(1), 3, 9));
     }
 }

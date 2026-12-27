@@ -1,0 +1,8 @@
+#entry main
+#target core
+#no_prelude
+// 複数バイトのコメント 🍎
+
+fn main %fn void i32 \void:
+    let x "🍎🧪\あ"
+    0

@@ -531,13 +531,27 @@ impl ResourceBorrowCheckEngine<'_> {
             .or_else(|| borrows.active_state_overlapping(source));
         match (kind, active) {
             (BorrowKind::Shared, Some(active @ BorrowState::Unique { .. })) => {
-                self.push_conflict(ResourceBorrowOperation::SharedBorrow, source, active, span);
+                let borrowed_at = borrows.conflicting_origins(source, &active);
+                self.push_conflict(
+                    ResourceBorrowOperation::SharedBorrow,
+                    source,
+                    active,
+                    span,
+                    borrowed_at,
+                );
             }
             (
                 BorrowKind::Unique,
                 Some(active @ (BorrowState::Shared { .. } | BorrowState::Unique { .. })),
             ) => {
-                self.push_conflict(ResourceBorrowOperation::UniqueBorrow, source, active, span);
+                let borrowed_at = borrows.conflicting_origins(source, &active);
+                self.push_conflict(
+                    ResourceBorrowOperation::UniqueBorrow,
+                    source,
+                    active,
+                    span,
+                    borrowed_at,
+                );
             }
             _ => {
                 if !borrows.reborrow(source, output, kind) {
@@ -552,7 +566,8 @@ impl ResourceBorrowCheckEngine<'_> {
             .unique_state_overlapping(place)
             .or_else(|| borrows.active_reborrow(place))
         {
-            self.push_conflict(ResourceBorrowOperation::Read, place, active, span);
+            let borrowed_at = borrows.conflicting_origins(place, &active);
+            self.push_conflict(ResourceBorrowOperation::Read, place, active, span, borrowed_at);
         }
     }
 
@@ -572,6 +587,7 @@ impl ResourceBorrowCheckEngine<'_> {
                     &binding.token,
                     active,
                     span,
+                    binding.origin.into_iter().collect(),
                 );
             }
         }
@@ -620,7 +636,8 @@ impl ResourceBorrowCheckEngine<'_> {
         };
         match active {
             Some(active @ (BorrowState::Shared { .. } | BorrowState::Unique { .. })) => {
-                self.push_conflict(operation, place, active, span);
+                let borrowed_at = borrows.conflicting_origins(place, &active);
+                self.push_conflict(operation, place, active, span, borrowed_at);
             }
             Some(BorrowState::Unborrowed | BorrowState::Released) | None => {}
         }
@@ -632,6 +649,7 @@ impl ResourceBorrowCheckEngine<'_> {
         place: &Place,
         active: BorrowState,
         span: Span,
+        borrowed_at: Vec<Span>,
     ) {
         self.diagnostics
             .push(ResourceBorrowDiagnostic::BorrowConflict {
@@ -639,6 +657,7 @@ impl ResourceBorrowCheckEngine<'_> {
                 operation,
                 place: place.clone(),
                 active,
+                borrowed_at,
                 span,
             });
     }

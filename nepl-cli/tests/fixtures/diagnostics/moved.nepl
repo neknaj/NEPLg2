@@ -1,0 +1,16 @@
+#entry main
+#target core
+#no_prelude
+// 複数バイトのコメント 🍎
+
+linear enum Ticket:
+    Open %i32
+fn finish %fn Ticket i32 \ticket:
+    match ticket:
+        Ticket::Open id:
+            id
+
+fn main %fn void i32 \void:
+    let owner Ticket::Open 9
+    let n finish owner
+    finish owner

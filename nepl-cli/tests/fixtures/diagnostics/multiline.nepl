@@ -1,0 +1,11 @@
+#entry main
+#target core
+#no_prelude
+// 複数バイトのコメント 🍎
+
+fn choose %fn i32 fn i32 i32 \x\_: x
+
+fn main %fn void i32 \void:
+    choose 1 block:
+        let y "変数🍎"
+        y

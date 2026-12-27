@@ -1,0 +1,10 @@
+#entry main
+#target core
+#no_prelude
+// 複数バイトのコメント 🍎
+
+fn choose %fn str fn i32 i32 \_\x: x
+fn choose %fn str fn bool i32 \_\_: 1
+
+fn main %fn void i32 \void:
+    choose "名🍎" "型🧪"

@@ -8,7 +8,7 @@ use nepl_core::ast::{
     TraitRef, TypeExpr, TypeParam,
 };
 use nepl_core::compiler::{
-    parse_target_name,
+    check_module_with_typed_hir, parse_target_name,
     compile_nepl_meta_artifact_with_source_identity,
     compile_module_with_source_map_artifact_options_public_interface_artifacts_resource_summary_value_cache_and_neplproof,
     compile_module_with_source_map_artifact_options_public_interface_artifacts_resource_summary_value_cache_neplproof_and_stage_timings,
@@ -37,7 +37,7 @@ use nepl_core::semantic_trace::{
 };
 use nepl_core::source_cache_key::compiled_source_cache_key_part;
 use nepl_core::span::{FileId, Span};
-use nepl_core::typecheck::{typecheck, MaterializedPublicSurfaceInput};
+use nepl_core::typecheck::MaterializedPublicSurfaceInput;
 use nepl_core::{
     BuildProfile, CompilationArtifact, CompilationArtifactOptions, CompileOptions, CompileTarget,
     ResourceSummaryProofArtifactCacheOptions, ResourceSummaryProofArtifactPreseedReport,
@@ -2063,6 +2063,18 @@ fn loader_error(code: LoaderDiagnosticCode, message: impl Into<String>, span: Sp
     Diagnostic::error_with_code(DiagnosticCode::Loader(code), message, span)
 }
 
+// 構文解析中に生じた診断は、読み込み失敗に置き換えずに元のコードと位置で返す。
+fn loader_diagnostics(error: LoaderError) -> Vec<Diagnostic> {
+    match error {
+        LoaderError::Core(CoreError::Diagnostics(diagnostics)) => diagnostics,
+        other => vec![loader_error(
+            LoaderDiagnosticCode::SourceFailure,
+            format!("loader error: {other}"),
+            Span::dummy(),
+        )],
+    }
+}
+
 /// 入力ソースを字句解析し、token 列と診断を JSON で返します。
 ///
 /// VSCode 拡張や LSP 実装で、構文解析前の結果を可視化するための API です。
@@ -2303,17 +2315,12 @@ pub fn analyze_name_resolution_with_vfs(
             );
         }
         Err(e) => {
-            let mut ds = Vec::new();
-            ds.push(loader_error(
-                LoaderDiagnosticCode::SourceFailure,
-                format!("loader error: {}", e),
-                Span::dummy(),
-            ));
+            let ds = loader_diagnostics(e);
             let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(false));
             let _ = Reflect::set(
                 &out,
                 &JsValue::from_str("diagnostics"),
-                &diagnostics_to_js(source, &ds),
+                &diagnostics_to_js_with_map(source, Some(loader.source_map()), &ds),
             );
             let _ = Reflect::set(&out, &JsValue::from_str("definitions"), &js_sys::Array::new());
             let _ = Reflect::set(&out, &JsValue::from_str("references"), &js_sys::Array::new());
@@ -2337,7 +2344,55 @@ pub fn analyze_name_resolution_with_vfs(
     out.into()
 }
 
-/// 字句・構文・型検査の情報を統合し、LSP 向けの詳細解析結果を返します。
+// エディタが参照する型と、所有権や借用の検査に用いる型を同じ型検査から取得する。
+// エラーが単相化後に見つかっても、単相化前に収集した関数や式の情報は返す。
+fn check_semantics(
+    source: &str,
+    module: &nepl_core::ast::Module,
+    target: CompileTarget,
+    source_map: Option<&SourceMap>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<(Vec<SemanticExprTrace>, js_sys::Array)> {
+    let mut analyzed = None;
+    let checked = check_module_with_typed_hir(
+        module,
+        target,
+        BuildProfile::Debug,
+        source_map,
+        |hir_module, types| {
+            let mut exprs = Vec::new();
+            let functions = js_sys::Array::new();
+            for f in &hir_module.functions {
+                let object = js_sys::Object::new();
+                let _ = Reflect::set(&object, &JsValue::from_str("name"), &JsValue::from_str(&f.name));
+                let _ = Reflect::set(
+                    &object,
+                    &JsValue::from_str("span"),
+                    &span_to_js_with_map(source, f.span, source_map),
+                );
+                let _ = Reflect::set(
+                    &object,
+                    &JsValue::from_str("signature"),
+                    &JsValue::from_str(&types.type_to_string(f.func_ty)),
+                );
+                functions.push(&object);
+                if let nepl_core::hir::HirBody::Block(block) = &f.body {
+                    for line in &block.lines {
+                        collect_semantic_expr_from_line(line, &f.name, types, &mut exprs);
+                    }
+                }
+            }
+            analyzed = Some((exprs, functions));
+        },
+    );
+    match checked {
+        Ok(ds) | Err(CoreError::Diagnostics(ds)) => diagnostics.extend(ds),
+        Err(error) => diagnostics.extend(loader_diagnostics(LoaderError::Core(error))),
+    }
+    analyzed
+}
+
+/// 字句解析、構文解析、型検査、所有権検査の結果をエディタに返す。
 ///
 /// 返却する主な情報:
 /// - `expressions`: 各式の範囲・推論型・親子関係・引数範囲
@@ -2390,36 +2445,12 @@ pub fn analyze_semantics(source: &str) -> JsValue {
             .any(|d| matches!(d.severity, Severity::Error));
         all_diags.append(&mut target_diags);
 
-        let tc = typecheck(module, target, BuildProfile::Debug, None);
-        has_error |= tc
-            .diagnostics
-            .iter()
-            .any(|d| matches!(d.severity, Severity::Error));
-        all_diags.extend(tc.diagnostics.clone());
-
+        let analyzed = check_semantics(source, module, target, None, &mut all_diags);
+        has_error |= all_diags.iter().any(|d| matches!(d.severity, Severity::Error));
         let diagnostics = diagnostics_to_js(source, &all_diags);
         let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
 
-        if let Some(hir_module) = tc.module {
-            let mut exprs = Vec::<SemanticExprTrace>::new();
-            let function_arr = js_sys::Array::new();
-            for f in &hir_module.functions {
-                let f_obj = js_sys::Object::new();
-                let _ = Reflect::set(&f_obj, &JsValue::from_str("name"), &JsValue::from_str(&f.name));
-                let _ = Reflect::set(&f_obj, &JsValue::from_str("span"), &span_to_js(source, f.span));
-                let _ = Reflect::set(
-                    &f_obj,
-                    &JsValue::from_str("signature"),
-                    &JsValue::from_str(&tc.types.type_to_string(f.func_ty)),
-                );
-                function_arr.push(&f_obj);
-                if let nepl_core::hir::HirBody::Block(b) = &f.body {
-                    for line in &b.lines {
-                        collect_semantic_expr_from_line(line, &f.name, &tc.types, &mut exprs);
-                    }
-                }
-            }
-
+        if let Some((exprs, function_arr)) = analyzed {
             let expr_arr = js_sys::Array::new();
             for ex in &exprs {
                 expr_arr.push(&semantic_expr_to_js(source, None, ex));
@@ -2490,7 +2521,7 @@ pub fn analyze_semantics(source: &str) -> JsValue {
     out.into()
 }
 
-/// VFS を用いた複数ファイル解析版。
+/// VFS 上の複数のモジュールを対象に、型と所有権を検査する。
 /// import/alias/use で参照された定義について、token_resolution に file_path 付きの
 /// resolved_definition / candidate_definitions を返す。
 #[wasm_bindgen]
@@ -2537,13 +2568,12 @@ pub fn analyze_semantics_with_vfs(entry_path: &str, source: &str, vfs: JsValue) 
         Ok(v) => v,
         Err(e) => {
             let token_classifications = build_lexical_token_classifications(&tokens);
-            let mut ds = all_diags;
-            ds.push(loader_error(
-                LoaderDiagnosticCode::SourceFailure,
-                format!("loader error: {}", e),
-                Span::dummy(),
-            ));
-            let diagnostics = diagnostics_to_js(source, &ds);
+            for diagnostic in loader_diagnostics(e) {
+                if !all_diags.contains(&diagnostic) {
+                    all_diags.push(diagnostic);
+                }
+            }
+            let diagnostics = diagnostics_to_js_with_map(source, Some(loader.source_map()), &all_diags);
             let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
             let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(false));
             let _ = Reflect::set(&out, &JsValue::from_str("expressions"), &js_sys::Array::new());
@@ -2591,40 +2621,12 @@ pub fn analyze_semantics_with_vfs(entry_path: &str, source: &str, vfs: JsValue) 
         .any(|d| matches!(d.severity, Severity::Error));
     all_diags.append(&mut target_diags);
 
-    let tc = typecheck(&module, target, BuildProfile::Debug, Some(&source_map));
-    has_error |= tc
-        .diagnostics
-        .iter()
-        .any(|d| matches!(d.severity, Severity::Error));
-    all_diags.extend(tc.diagnostics.clone());
-
+    let analyzed = check_semantics(source, &module, target, Some(&source_map), &mut all_diags);
+    has_error |= all_diags.iter().any(|d| matches!(d.severity, Severity::Error));
     let diagnostics = diagnostics_to_js_with_map(source, Some(&source_map), &all_diags);
     let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
 
-    if let Some(hir_module) = tc.module {
-        let mut exprs = Vec::<SemanticExprTrace>::new();
-        let function_arr = js_sys::Array::new();
-        for f in &hir_module.functions {
-            let f_obj = js_sys::Object::new();
-            let _ = Reflect::set(&f_obj, &JsValue::from_str("name"), &JsValue::from_str(&f.name));
-            let _ = Reflect::set(
-                &f_obj,
-                &JsValue::from_str("span"),
-                &span_to_js_with_map(source, f.span, Some(&source_map)),
-            );
-            let _ = Reflect::set(
-                &f_obj,
-                &JsValue::from_str("signature"),
-                &JsValue::from_str(&tc.types.type_to_string(f.func_ty)),
-            );
-            function_arr.push(&f_obj);
-            if let nepl_core::hir::HirBody::Block(b) = &f.body {
-                for line in &b.lines {
-                    collect_semantic_expr_from_line(line, &f.name, &tc.types, &mut exprs);
-                }
-            }
-        }
-
+    if let Some((exprs, function_arr)) = analyzed {
         let expr_arr = js_sys::Array::new();
         for ex in &exprs {
             expr_arr.push(&semantic_expr_to_js(source, Some(&source_map), ex));

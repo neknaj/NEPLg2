@@ -795,6 +795,7 @@ fn compile_module_with_source_map_artifact_options_and_dependency_public_surface
         resource_summary_value_cache,
         resource_summary_proof_options,
         stage_recorder,
+        None,
     )?;
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
@@ -901,6 +902,7 @@ pub fn check_module_with_source_map_resource_summary_value_cache_and_neplproof(
         resource_summary_value_cache,
         resource_summary_proof_options,
         &mut stage_recorder,
+        None,
     )?;
 
     Ok(ResourceSummaryProofCheckResult {
@@ -3491,6 +3493,7 @@ mod tests {
             operation: ResourceBorrowOperation::ReturnValue,
             place,
             active: BorrowState::Shared { count: 1 },
+            borrowed_at: Vec::new(),
             span: Span::dummy(),
         };
 
@@ -3564,6 +3567,7 @@ mod tests {
                 operation,
                 place: place.clone(),
                 active,
+                borrowed_at: Vec::new(),
                 span: Span::dummy(),
             };
 
@@ -4661,6 +4665,7 @@ pub fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash
         resource_summary_value_cache,
         ResourceSummaryProofArtifactCacheOptions::none(),
         &mut stage_recorder,
+        None,
     )
 }
 
@@ -4688,7 +4693,36 @@ pub fn prepare_module_for_codegen_with_public_interface_artifacts_and_resource_s
         resource_summary_value_cache,
         ResourceSummaryProofArtifactCacheOptions::none(),
         &mut stage_recorder,
+        None,
     )
+}
+
+/// エディタ向けの型情報を取得し、同じ検査結果を使って所有権まで検査する。
+///
+/// 単相化で型引数を置き換えたり、未使用の関数を除いたりする前の HIR を一度だけ渡す。
+/// 型検査が失敗した場合はコールバックを呼ばない。所有権の誤りがある場合も、
+/// それまでに取得した式の型や定義位置をエディタで利用できる。
+pub fn check_module_with_typed_hir(
+    module: &ast::Module,
+    target: CompileTarget,
+    profile: BuildProfile,
+    source_map: Option<&SourceMap>,
+    mut inspect: impl FnMut(&crate::hir::HirModule, &crate::types::TypeCtx),
+) -> Result<Vec<Diagnostic>, CoreError> {
+    let mut stage_recorder = CompileStageRecorder::disabled();
+    let prepared = prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
+        module,
+        target,
+        profile,
+        false,
+        source_map,
+        PublicInterfaceArtifactInputs::new(None, None, &[]),
+        None,
+        ResourceSummaryProofArtifactCacheOptions::none(),
+        &mut stage_recorder,
+        Some(&mut inspect),
+    )?;
+    Ok(prepared.diagnostics)
 }
 
 fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
@@ -4701,6 +4735,7 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     mut resource_summary_value_cache: Option<&mut crate::resource::ResourceSummaryValueCache>,
     mut resource_summary_proof_options: ResourceSummaryProofArtifactCacheOptions<'_>,
     stage_recorder: &mut CompileStageRecorder<'_>,
+    inspect: Option<&mut dyn FnMut(&crate::hir::HirModule, &crate::types::TypeCtx)>,
 ) -> Result<PreparedProgram, CoreError> {
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
@@ -4732,6 +4767,9 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     log_compile_stage_timing("resource_typecheck", stage_start);
     stage_recorder.finish("resource_typecheck", stage_start_ms);
     let resource_tc = resource_tc?;
+    if let Some(inspect) = inspect {
+        inspect(&resource_tc.module, &resource_tc.types);
+    }
     let mut diagnostics = resource_tc.diagnostics;
     let mut types = resource_tc.types;
     let public_signatures = resource_tc.public_signatures;

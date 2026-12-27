@@ -54,6 +54,7 @@ pub(super) fn check_end_scope(
                     operation: ResourceBorrowOperation::ReturnValue,
                     place: binding.token,
                     active,
+                    borrowed_at: binding.origin.into_iter().collect(),
                     span,
                 });
             }

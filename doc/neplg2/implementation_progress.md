@@ -5,20 +5,20 @@
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、[12 月 27 日の再検査](https://github.com/neknaj/NEPLg2/wiki/review_20261227)と追加要望を反映した。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。既存機能の修正と新規実装を完了条件ごとに数える。作業別と計画別は同じ項目を二つの観点で集計したものである。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
 <!-- progress:start -->
-**全 89 件のうち 60 件を検証済み（67.4%）。残り 29 件。**
+**全 89 件のうち 61 件を検証済み（68.5%）。残り 28 件。**
 
 ### 修正進捗
 
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 6 | 6 | 0 | 0 | 0 | 100.0% |
-| B　名前解決と型検査 | 13 | 12 | 1 | 0 | 0 | 92.3% |
+| B　名前解決と型検査 | 13 | 13 | 0 | 0 | 0 | 100.0% |
 | C　標準ライブラリと利用例 | 15 | 12 | 2 | 1 | 0 | 80.0% |
 | D　Resource IR と所有権 | 13 | 13 | 0 | 0 | 0 | 100.0% |
 | E　コンパイルと実行 | 7 | 5 | 2 | 0 | 0 | 71.4% |
 | F　セルフホスト版 | 2 | 2 | 0 | 0 | 0 | 100.0% |
 | G　エディタと検査基盤 | 6 | 5 | 1 | 0 | 0 | 83.3% |
-| 小計 | 62 | 55 | 6 | 1 | 0 | 88.7% |
+| 小計 | 62 | 56 | 5 | 1 | 0 | 90.3% |
 
 ### 新規実装進捗
 
@@ -36,14 +36,14 @@
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
 | A　仕様と共通テスト | 5 | 5 | 0 | 0 | 0 | 100.0% |
-| B　名前解決と型検査 | 9 | 8 | 1 | 0 | 0 | 88.9% |
+| B　名前解決と型検査 | 9 | 9 | 0 | 0 | 0 | 100.0% |
 | C　標準ライブラリと利用例 | 12 | 10 | 1 | 1 | 0 | 83.3% |
 | D　Resource IR と所有権 | 6 | 6 | 0 | 0 | 0 | 100.0% |
 | E　コンパイルと実行 | 8 | 5 | 3 | 0 | 0 | 62.5% |
 | F　セルフホスト版 | 5 | 1 | 2 | 2 | 0 | 20.0% |
 | G　エディタと検査基盤 | 6 | 5 | 1 | 0 | 0 | 83.3% |
 | H　形式証明 | 5 | 1 | 2 | 2 | 0 | 20.0% |
-| 小計 | 56 | 41 | 10 | 5 | 0 | 73.2% |
+| 小計 | 56 | 42 | 9 | 5 | 0 | 75.0% |
 
 ### 追加項目
 
@@ -102,7 +102,7 @@
 | B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[Vec と Stack の識別](../../nepl-core/tests/overload/pipe_chain.rs)を検証し、両者の用例から冗長な型引数を削除した。[分岐内で借用を渡す例](../../nepl-core/tests/if.rs)では、型注釈のない `let` でも最も内側の関数の仮引数を使う。 [match の分岐の末尾](../../nepl-core/tests/overload/match_results.rs)にも外側の期待型を伝える。照合対象と途中の文は個別に検査する。 [式末の呼び出し](../../tests/compiler/overload_arity.n.md)では引数を取らない同名関数を候補に含める。宣言と取り込みの順を変えて前置式、括弧、パイプを検査した。 |
 | B06 | 検証済み | 同じブロックの再宣言と最初の使用を区別し、非 mut の初期化を一度だけ行う。 | `2e235d55f`。[tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例で出力順、循環、可変変数への依存を照合した。分岐内の参照はその文の直前に初期化する。 |
 | B07 | 検証済み | 選択した定義、型引数、引数型、結果型、effect を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)では、宣言順を入れ替えても同じ候補を選ぶ。入れ子の呼び出しと[パイプ](../../tests/compiler/function_value_arguments.n.md)を含む 12 例で Wasm 版と LLVM 版の値が一致した。[代入と関数値の呼び出し](../../nepl-core/tests/let_bindings.rs)では、同名の関数が存在しても変数の型を使う。[メモリ操作の判定](operation_effects.md)では定義の検査結果を単相化後も保持し、外部関数は接続先のシンボルから effect を求める。[trait 制約と型引数](../../nepl-core/tests/overload/trait_arguments.rs)では、直接の呼び出し、入れ子、パイプの HIR で定義、型引数、引数型、結果型、effect を照合した。関数値でも制約を調べ、宣言順を入れ替えて検査した。 [LLVM の同名関数](../../nepl-core/src/codegen_llvm/raw_tests.rs)は、引数と戻り値の表現が共通する `bool` と `i32` でも選択済みの関数を呼ぶ。 [引数の個数が異なる前置式](../../tests/compiler/overload_arity.n.md)は、短い候補の末尾までに引数の型で区別できる場合に受理する。 [文字リテラルの型注釈](../../nepl-core/tests/overload/pipe_chain.rs)がある場合は指定の型で候補を選択する。 [括弧内の期待型](type_ascription_expected_check_plan.md#先行引数と括弧内の期待型)を先行引数とパイプから推論し、宣言順を反転して照合した。 [コールバックの候補](../../tests/compiler/overload_trait_arguments.n.md)は外側の関数の制約を考慮する。型引数を指定した場合も、先行引数が `Copy` を満たすときに限って値渡しの候補を残す。 [無名関数の期待型](../../tests/compiler/lambda_results.n.md)から引数型、結果型、effect を推論する。パイプの後続位置でも本体が呼ぶオーバーロードの候補を結果型で絞り込む。 [列挙型の構築](../../tests/compiler/driver_declaration_diagnostics.n.md)では、短い名前、修飾名、関数の別名で同じバリアントを選択し、同名の型との宣言順で結果が変化しない。 [結果型の注釈の入れ子](../../nepl-core/tests/overload/grouped_arguments.rs)で、内側の式が完了した時点で外側の期待型を復元する。`%i32 cast (add first (%i64 cast second))` の外側の候補は 5 件から 1 件に絞られる。 [総称関数の直接呼び出しと関数値](../../tests/compiler/function_value_arguments.n.md)で同じ特殊化を共有する。単相化を再度実行しても型引数を重複して適用しない。 |
-| B08 | 一部対応 | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | `933694966`。[nepl-core/src/diagnostic/render.rs](../../nepl-core/src/diagnostic/render.rs) で日本語を含む位置を共有した。候補ごとの不一致理由と所有権診断の網羅性を調べる。 [再借用の診断](../../nepl-core/tests/type_labels.rs)は `&mut` 全体と、参照の型を示す。 [フィールドの更新](../../tests/compiler/field_update.n.md)では型と選択位置を、[参照の保存](../../tests/compiler/field_escape.n.md)では借用元と保存先を示す。 [外部関数の effect](../../nepl-core/tests/effects.rs)が宣言と矛盾する場合は型の範囲を示し、`%impure fn` の指定を提案する。 [オーバーロードの診断](compiler_diagnostics_redesign_plan.md#オーバーロードの引数と修正箇所)は不一致の引数を指し、根拠となる定義と修正案を示す。CLI と Chrome で確認した。 [型引数と trait 制約](compiler_diagnostics_redesign_plan.md#型引数と-trait-制約)の不一致を区別した。Chrome で 4 種類の診断の該当範囲、定義位置、訂正方法を照合した。 [先頭の分岐が値を返さない場合](../../tests/compiler/overload_match_results.n.md)にも、結果型が異なる 2 式の位置と型を示す。 [CLI](../../nepl-cli/tests/cli_output.rs) と [Web API](../../nodesrc/test_structured_diagnostics.cts) で同じ入力を検査した。trait が要求する型に `Self` と型引数を代入し、オーバーロードの候補には `Result` の型引数を含む修正案を示す。 [メモリ操作の診断](operation_effects.md)は領域の確保、読み書き、複製の各操作に対応する API を示す。`MemPtr` の由来を確認できない場合は該当する引数を示す。 |
+| B08 | 検証済み | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | [CLI](../../nepl-cli/tests/cli_output.rs) と [Web API](../../nodesrc/test_structured_diagnostics.cts) で共通の入力から、引数と結果の型、候補の定義、移動元、生存中の借用位置、訂正方法を照合した。[LSP](../../nepl-lsp/src/document_tests.rs) は UTF-16 の位置を用いる。Chrome では複数行、絵文字、全角文字、LF・CRLF を含む 24 例で解析結果とエディタに渡す診断が一致した。[型引数と trait 制約](compiler_diagnostics_redesign_plan.md#型引数と-trait-制約)と[分岐ごとの結果型](../../tests/compiler/overload_match_results.n.md)も区別する。依存先での字句エラーは元の診断を保持する。 |
 | B09 | 検証済み | 戻り値から決まらない型だけを指定する方法を定める。 | [型指定](../../nepl-core/tests/type_labels/type_arguments.rs)には `%Result Vec . StdErrorKind` のような部分注釈を使い、`.` を現在の式内で推論する。対象の型が結果に現れないサイズとアラインメントには `size_of %i64`、`align_of %i64` を使う。未定義の名前と推論が完了しない型変数を別々に診断する。通常の関数の引数にも結果にも現れない型パラメータには引き続き明示指定を要する。 |
 | B10 | 検証済み | 型引数で配置が変わる構造体でも、`.` と `field::get` が同じ値を読み出す。 | [型検査と単相化の分担](field_access.md#型引数によって変わる配置)を統一した。[共通テスト](../../tests/compiler/dotted_fields.n.md)では入れ子のフィールドと所有者の移動を Wasm と LLVM で照合し、存在しないフィールドと領域の内部表現への直接アクセスを拒否した。 |
 | B11 | 検証済み | `@merge` で結合したファイル間の名前と型引数の個数を、読み込み順によらず解決する。 | [結合範囲の規則](name_resolution.md#merge-によるファイルの結合)に従い、親と兄弟の宣言を孫から参照する例と、外部から非公開名を参照する例を検査した。[ローダー](../../nepl-core/src/loader.rs)は結合した型の引数の個数が変わると、解析結果と依存先の公開宣言の情報を再計算する。 [公開名の検査](../../nepl-core/tests/resolve/export_overloads.rs)では改名、選択的なインポート、複数の再公開経路を通して同一の定義を一度だけ参照する。 [型名の解決](../../tests/compiler/imported_type_names.n.md)ではモジュールの別名と選択 import 先の型名を公開元の宣言に結び付ける。型引数の個数、再公開、ローカル型の優先、複数の宣言の衝突、非公開名の診断を検査した。 [列挙型のパターンと戻り型](../../tests/compiler/imported_type_names.n.md)は、宣言元のファイルで別名を解決する。同名のバリアントがある場合は修飾名と照合対象の型を併用する。 |

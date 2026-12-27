@@ -307,6 +307,8 @@ pub enum ResourceBorrowDiagnostic {
         operation: ResourceBorrowOperation,
         place: Place,
         active: BorrowState,
+        /// 競合した借用のうち、ソースで開始位置を特定できるもの。
+        borrowed_at: Vec<Span>,
         span: Span,
     },
 }

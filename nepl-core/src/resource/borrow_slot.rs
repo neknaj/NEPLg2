@@ -174,7 +174,13 @@ impl ResourceBorrowCheckEngine<'_> {
                     state,
                     BorrowState::Shared { .. } | BorrowState::Unique { .. }
                 ) {
-                    self.push_conflict(operation, place, state, span);
+                    self.push_conflict(
+                        operation,
+                        place,
+                        state,
+                        span,
+                        binding.origin.into_iter().collect(),
+                    );
                     break;
                 }
             }

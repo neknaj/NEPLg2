@@ -17,11 +17,15 @@ fn main %fn void i32 \\void:
 `;
 
         const result = api.analyze_semantics(source);
-        assert.equal(result?.stage, 'semantics', 'stage must be semantics');
-        assert.equal(!!result?.ok, true, 'large prefix chain should typecheck');
+        const withVfs = api.analyze_semantics_with_vfs('/virtual/entry.nepl', source, {});
+        for (const analysis of [result, withVfs]) {
+            assert.equal(analysis?.stage, 'semantics', 'stage must be semantics');
+            assert.equal(!!analysis?.ok, true, 'large prefix chain should typecheck');
+            assert.ok(analysis.expressions.length >= callCount, 'each call must retain an expression');
+        }
 
         return {
-            checked: 2,
+            checked: 6,
             call_count: callCount,
             expression_count: Array.isArray(result?.expressions) ? result.expressions.length : 0,
         };

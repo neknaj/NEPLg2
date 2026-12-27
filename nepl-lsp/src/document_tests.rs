@@ -286,3 +286,85 @@ fn diagnostics_use_utf16_columns_for_the_current_source() {
         prefix.encode_utf16().count()
     );
 }
+
+#[test]
+fn cli_examples_keep_utf16_ranges_related_locations_and_repairs() {
+    let mut state = server();
+    let name = "診断.nepl";
+    for (version, input, code, start, end, help, origin) in [
+        (
+            1,
+            include_str!("../../nepl-cli/tests/fixtures/diagnostics/argument.nepl"),
+            "type.overload.no_match",
+            (9, 17),
+            (9, 22),
+            "argument 2",
+            None,
+        ),
+        (
+            2,
+            include_str!("../../nepl-cli/tests/fixtures/diagnostics/multiline.nepl"),
+            "type.overload.no_match",
+            (9, 8),
+            (10, 9),
+            "both arguments",
+            None,
+        ),
+        (
+            3,
+            include_str!("../../nepl-cli/tests/fixtures/diagnostics/shared.nepl"),
+            "resource.borrow.assign_during_shared",
+            (10, 4),
+            (10, 9),
+            "last use",
+            Some((13, 15)),
+        ),
+        (
+            4,
+            include_str!("../../nepl-cli/tests/fixtures/diagnostics/mutable.nepl"),
+            "resource.borrow.borrow_during_unique",
+            (10, 14),
+            (10, 16),
+            "last use",
+            Some((13, 19)),
+        ),
+    ] {
+        let source = input.replace("\r\n", "\n").replace('\n', "\r\n");
+        let output = if version == 1 {
+            open(&mut state, name, version, &source)
+        } else {
+            change(&mut state, name, version, &source)
+        };
+        let errors = diagnostics(&output, name, version);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let error = &errors[0];
+        assert_eq!(error["code"], code);
+        assert_eq!(
+            error["range"],
+            json!({
+                "start": {"line": start.0, "character": start.1},
+                "end": {"line": end.0, "character": end.1}
+            })
+        );
+        assert!(error["data"]["helps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|text| text.as_str().unwrap().contains(help)));
+        if let Some((from, to)) = origin {
+            assert_eq!(
+                error["relatedInformation"],
+                json!([{
+                    "location": {
+                        "uri": uri(name),
+                        "range": {
+                            "start": {"line": 9, "character": from},
+                            "end": {"line": 9, "character": to}
+                        }
+                    },
+                    "message": "this borrow starts here"
+                }])
+            );
+        }
+    }
+}

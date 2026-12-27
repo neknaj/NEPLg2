@@ -22,6 +22,39 @@ fn source(definitions: &[&str], body: &str) -> String {
 }
 
 #[test]
+fn incompatible_result_annotation_explains_the_shared_result_type() {
+    let mut defs = [
+        r"fn choose %fn str fn bool i32 \_\_: 1",
+        r"fn choose %fn str fn i32 i32 \_\x: x",
+    ];
+    for _ in 0..2 {
+        let src = source(&defs, "let chosen %str choose \"名🍎\" 1\n    0");
+        for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+            let error = rejected(&src, target);
+            let label = |s: nepl_core::span::Span| &src[s.start as usize..s.end as usize];
+            assert_eq!(label(error.primary.span), "choose");
+            assert!(error.message.contains("returns `str`"), "{error:?}");
+            assert_eq!(label(error.secondary[0].span), "%str");
+            assert_eq!(error.secondary.len(), 3);
+            assert!(error.helps.iter().any(|s| s.contains("`%i32`")), "{error:?}");
+        }
+        defs.reverse();
+    }
+}
+
+#[test]
+fn incompatible_result_does_not_suggest_an_unchecked_overload() {
+    let defs = [
+        r"fn choose %fn str fn bool bool \_\b: b",
+        r"fn choose %fn str fn i32 i32 \_\x: x",
+    ];
+    let src = source(&defs, "let chosen %str choose \"a\" 1\n    0");
+    let error = rejected(&src, CompileTarget::Wasm);
+    assert!(error.helps.iter().any(|s| s.contains("`str`")), "{error:?}");
+    assert!(!error.helps.iter().any(|s| s.contains("`%bool`") || s.contains("`%i32`")));
+}
+
+#[test]
 fn match_the_result_then_point_to_the_first_incompatible_argument() {
     let mut defs = [
         r"fn combine %fn bool fn bool bool \x\_: x",

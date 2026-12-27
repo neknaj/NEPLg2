@@ -51,6 +51,63 @@ fn hir_block_coverage(
 }
 
 impl HirCoverageContext<'_> {
+    // 長い前置呼び出しでも、呼び出しの深さに比例して実行スタックを消費しない。
+    // 最初の引数をその場で調べ、残りを逆順に積むと、左から右への走査順が保たれる。
+    fn hir_call_coverage(
+        &mut self,
+        mut expr: &HirExpr,
+        counts: &mut ResourceCoverageCounts,
+        types: &TypeCtx,
+        string_literals: &[String],
+    ) {
+        let mut pending = alloc::vec::Vec::new();
+        loop {
+            match &expr.kind {
+                HirExprKind::Call { callee, args } => {
+                    if callee_projects_reference_field(callee, args, expr.ty, types) {
+                        counts.borrows += 1;
+                        counts.deref_projections += 1;
+                    } else if callee_projects_reference_address(callee, args, types) {
+                        counts.deref_projections += 1;
+                    } else {
+                        counts.deref_projections +=
+                            transparent_raw_address_return_deref_projection_count(
+                                self, callee, args, expr.ty, types,
+                            );
+                    }
+                    counts.direct_calls += 1;
+                    if self.call_is_explicit_drop(callee)
+                        && args
+                            .first()
+                            .is_some_and(|arg| matches!(arg.kind, HirExprKind::AddrOf(_)))
+                    {
+                        counts.drops += 1;
+                    }
+                    if self.callee_effects().raw_memory_op(callee)
+                        .filter(|operation| should_count_raw_memory_call(operation, args, types))
+                        .is_some()
+                    {
+                        counts.raw_memory_ops += 1;
+                    }
+                    if let Some((first, rest)) = args.split_first() {
+                        pending.extend(rest.iter().rev());
+                        expr = first;
+                        continue;
+                    }
+                }
+                HirExprKind::CallIndirect { callee, args, .. } => {
+                    counts.indirect_calls += 1;
+                    pending.extend(args.iter().rev());
+                    expr = callee;
+                    continue;
+                }
+                _ => self.hir_expr_coverage(expr, counts, types, string_literals),
+            }
+            let Some(next) = pending.pop() else { break };
+            expr = next;
+        }
+    }
+
     pub(super) fn hir_expr_coverage(
         &mut self,
         expr: &HirExpr,
@@ -77,42 +134,8 @@ impl HirCoverageContext<'_> {
             HirExprKind::FnValue(_) | HirExprKind::MemoizedFunctionValue(_) => {
                 counts.function_values += 1;
             }
-            HirExprKind::Call { callee, args } => {
-                if callee_projects_reference_field(callee, args, expr.ty, types) {
-                    counts.borrows += 1;
-                    counts.deref_projections += 1;
-                } else if callee_projects_reference_address(callee, args, types) {
-                    counts.deref_projections += 1;
-                } else {
-                    counts.deref_projections +=
-                        transparent_raw_address_return_deref_projection_count(
-                            self, callee, args, expr.ty, types,
-                        );
-                }
-                counts.direct_calls += 1;
-                if self.call_is_explicit_drop(callee)
-                    && args
-                        .first()
-                        .is_some_and(|arg| matches!(arg.kind, HirExprKind::AddrOf(_)))
-                {
-                    counts.drops += 1;
-                }
-                if self.callee_effects().raw_memory_op(callee)
-                    .filter(|operation| should_count_raw_memory_call(operation, args, types))
-                    .is_some()
-                {
-                    counts.raw_memory_ops += 1;
-                }
-                for arg in args {
-                    self.hir_expr_coverage(arg, counts, types, string_literals);
-                }
-            }
-            HirExprKind::CallIndirect { callee, args, .. } => {
-                counts.indirect_calls += 1;
-                self.hir_expr_coverage(callee, counts, types, string_literals);
-                for arg in args {
-                    self.hir_expr_coverage(arg, counts, types, string_literals);
-                }
+            HirExprKind::Call { .. } | HirExprKind::CallIndirect { .. } => {
+                self.hir_call_coverage(expr, counts, types, string_literals);
             }
             HirExprKind::If {
                 cond,
