@@ -48,7 +48,7 @@ impl LabelEnv {
         }
     }
 
-    fn import_entry(&self, name: &str, span: Span) -> Option<&Option<String>> {
+    pub(super) fn import_entry(&self, name: &str, span: Span) -> Option<&Option<String>> {
         self.imported_types.names.get(&span.file_id.0)?.get(name)
     }
 

@@ -406,12 +406,10 @@ impl<'a> BlockChecker<'a> {
         arms: &[crate::ast::MatchArm],
     ) -> Option<TypeId> {
         for arm in arms {
-            let variant_name = match &arm.pattern {
-                MatchPattern::Variant { name, .. } => &name.name,
-                _ => continue,
+            let MatchPattern::Variant { name, .. } = &arm.pattern else {
+                continue;
             };
-            let Some((enum_name, _)) = crate::qualified_name::split_member_tail(variant_name)
-            else {
+            let Ok(Some(enum_name)) = self.match_variant_owner(name, None) else {
                 continue;
             };
             let enum_info = self.enums.get(enum_name)?;

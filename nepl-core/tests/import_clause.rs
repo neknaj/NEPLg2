@@ -276,7 +276,7 @@ fn main <()->i32> ():
 }
 
 #[test]
-fn alias_qualified_enum_match_arm_uses_variant_member_tail() {
+fn alias_qualified_enum_match_arm_uses_its_exported_enum() {
     let dependency = r#"
 #indent 4
 #no_prelude
@@ -304,7 +304,7 @@ fn main <()->i32> ():
             0
 "#;
     compile_with_virtual_sources(main, &[("enum_dep.nepl", dependency)])
-        .expect("alias-qualified enum match arms should resolve by variant member tail");
+        .expect("alias-qualified enum match arms should resolve through their exported type");
 }
 
 #[test]
@@ -650,6 +650,61 @@ fn main <()->i32> ():
     assert_undefined_identifier(&diags);
 }
 
+#[test]
+fn function_return_type_is_resolved_in_the_file_that_declared_it() {
+    let helper = r#"#no_prelude
+#import "types" as model
+
+pub fn get %fn i32 model::Seat \n: model::seat n
+pub fn choose %fn bool fn i32 model::Seat \flag\n: model::seat n
+"#;
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "helper" as lib
+
+fn main %fn void i32 \void:
+    let item lib::get 8
+    let selected lib::choose true item.number
+    selected.number
+"#;
+    compile_with_virtual_sources(
+        main,
+        &[("types.nepl", NOMINAL_TYPES), ("helper.nepl", helper)],
+    )
+    .expect("the return type must use the module alias in the helper file");
+}
+
+#[test]
+fn unknown_return_type_is_underlined_in_the_declaring_module() {
+    let helper = r#"#no_prelude
+#import "types" as model
+
+pub fn choose %fn bool fn i32 model::Missing \flag\n: model::seat n
+"#;
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "helper" as lib
+
+fn main %fn void i32 \void: 0
+"#;
+    let Err(CoreError::Diagnostics(errors)) = compile_with_virtual_sources(
+        main,
+        &[("types.nepl", NOMINAL_TYPES), ("helper.nepl", helper)],
+    ) else {
+        panic!("the missing return type must be diagnosed");
+    };
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_undefined_identifier(&errors);
+    let span = errors[0].primary.span;
+    assert_ne!(span.file_id.0, 0);
+    assert_eq!(
+        &helper[span.start as usize..span.end as usize],
+        "model::Missing"
+    );
+}
+
 const NOMINAL_TYPES: &str = r#"
 #no_prelude
 pub struct Seat:
@@ -847,4 +902,163 @@ fn main %fn void i32 \void:
         &main[span.start as usize..span.end as usize],
         "model::Missing"
     );
+}
+
+#[test]
+fn qualified_patterns_disambiguate_an_overloaded_scrutinee() {
+    for (imports, result, pattern) in [
+        ("as model", "model::Slot", "model::Slot::Item"),
+        ("as model", "model::Slot", "model::Item"),
+        ("as { Slot as Room }", "Room", "Room::Item"),
+    ] {
+        let main = format!(
+            r#"#entry main
+#target core
+#no_prelude
+#import "types" {imports}
+
+fn make %fn i32 {result} i32 \n: {result}::Item n
+fn make %fn i32 i32 \n: n
+
+fn main %fn void i32 \void:
+    match make 6:
+        {pattern} value: value
+        _: 0
+"#
+        );
+        compile_with_virtual_sources(&main, &[("types.nepl", NOMINAL_TYPES)])
+            .expect("an enum pattern should constrain the type returned by make");
+    }
+}
+
+#[test]
+fn wrong_enum_or_variant_reports_the_invalid_part_of_the_pattern_only() {
+    for (pattern, expected, code) in [
+        ("Other::Item", "Other", "type.match.variant_unknown"),
+        (
+            "model::Seat::Item",
+            "model::Seat",
+            "type.match.variant_unknown",
+        ),
+        (
+            "missing::Slot::Item",
+            "missing",
+            "resolve.identifier.undefined",
+        ),
+        (
+            "model :: Missing :: Item",
+            "model :: Missing",
+            "resolve.identifier.undefined",
+        ),
+        (
+            "model :: Slot :: Missing",
+            "Missing",
+            "type.match.variant_unknown",
+        ),
+        ("model::Missing", "Missing", "resolve.identifier.undefined"),
+    ] {
+        let main = format!(
+            r#"#entry main
+#target core
+#no_prelude
+#import "types" as model
+
+enum Other:
+    Item %i32
+
+fn main %fn void i32 \void:
+    // 照合対象は Slot i32 である。
+    match model::give 6:
+        {pattern} value: value
+        model::Slot::Empty: 0
+"#
+        );
+        let Err(CoreError::Diagnostics(errors)) =
+            compile_with_virtual_sources(&main, &[("types.nepl", NOMINAL_TYPES)])
+        else {
+            panic!("invalid pattern {pattern} must be rejected");
+        };
+        assert_eq!(errors.len(), 1, "{pattern}: {errors:?}");
+        assert_eq!(errors[0].code.as_str(), code, "{pattern}: {errors:?}");
+        let span = errors[0].primary.span;
+        assert_eq!(&main[span.start as usize..span.end as usize], expected);
+    }
+}
+
+#[test]
+fn borrowed_enum_patterns_must_name_the_subject_enum() {
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "types" as model
+
+enum Other:
+    Item %i32
+
+fn main %fn void i32 \void:
+    let value model::give 9
+    match &value:
+        Other::Item _: 1
+        _: 0
+"#;
+    let Err(CoreError::Diagnostics(errors)) =
+        compile_with_virtual_sources(main, &[("types.nepl", NOMINAL_TYPES)])
+    else {
+        panic!("different enum types share a variant name");
+    };
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code.as_str(), "type.match.variant_unknown");
+    let span = errors[0].primary.span;
+    assert_eq!(&main[span.start as usize..span.end as usize], "Other");
+}
+
+#[test]
+fn a_module_variant_with_several_owners_uses_the_scrutinee_type() {
+    let dependency = r#"#no_prelude
+pub enum One:
+    Item %i32
+pub enum Two:
+    Item %i32
+pub enum Three:
+    Item %i32
+"#;
+    for name in ["One", "Two", "Three"] {
+        let main = format!(
+            r#"#entry main
+#target core
+#no_prelude
+#import "models" as module
+
+fn main %fn void i32 \void:
+    match module::{name}::Item 4:
+        module::Item value: value
+"#
+        );
+        compile_with_virtual_sources(&main, &[("models.nepl", dependency)]).expect(
+            "the subject identifies the declaration even if other variants have the same name",
+        );
+    }
+}
+
+#[test]
+fn an_ambiguous_scrutinee_does_not_cause_dependent_match_errors() {
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "types" as model
+
+fn make %fn i32 model::Slot i32 \n: model::Slot::Item n
+fn make %fn i32 i32 \n: n
+fn main %fn void i32 \void:
+    match make 6:
+        Item value: value
+        _: 0
+"#;
+    let Err(CoreError::Diagnostics(errors)) =
+        compile_with_virtual_sources(main, &[("types.nepl", NOMINAL_TYPES)])
+    else {
+        panic!("a bare variant name must not select an overloaded function");
+    };
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code.as_str(), "type.overload.ambiguous");
 }

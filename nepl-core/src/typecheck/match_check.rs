@@ -1,5 +1,5 @@
 use alloc::boxed::Box;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::ast::{MatchArm, MatchExpr, MatchPattern, Visibility};
@@ -29,13 +29,17 @@ impl<'a> BlockChecker<'a> {
         let failed_calls_len = self.failed_call_results.len();
         let label_mark = self.labels.mark();
         let pending_trait_bound_checks_len = self.pending_trait_bound_checks.len();
+        let pending_struct_values_len = self.pending_struct_values.len();
         let mut tmp_stack = Vec::new();
         if let Some((scrut_expr, _)) = self.check_prefix(&m.scrutinee, 0, &mut tmp_stack, None) {
-            if let Some(result) =
-                self.check_match_expr_from_scrutinee(m, scrut_expr, expected_result)
-            {
-                self.ctx.commit(checkpoint);
-                return Some(result);
+            // 呼び出しが失敗しても、パターンから型を推論できるときは再試行する。
+            if expected_scrut_ty.is_none() || !self.failed_call_results.contains(&scrut_expr.ty) {
+                if let Some(result) =
+                    self.check_match_expr_from_scrutinee(m, scrut_expr, expected_result)
+                {
+                    self.ctx.commit(checkpoint);
+                    return Some(result);
+                }
             }
         }
 
@@ -45,6 +49,8 @@ impl<'a> BlockChecker<'a> {
             self.labels.restore(label_mark);
             self.pending_trait_bound_checks
                 .truncate(pending_trait_bound_checks_len);
+            self.pending_struct_values
+                .truncate(pending_struct_values_len);
             self.ctx.rollback(checkpoint);
             let mut tmp_stack = Vec::new();
             if let Some((scrut_expr, _)) =
@@ -65,9 +71,19 @@ impl<'a> BlockChecker<'a> {
         expected_result: Option<TypeId>,
     ) -> Option<(HirExpr, TypeId)> {
         let scrut_ty = scrut_expr.ty;
+        if self.failed_call_results.contains(&scrut_ty) {
+            return Some((scrut_expr, scrut_ty));
+        }
         let resolved_ty = self.ctx.resolve(scrut_ty);
-        if let Some((variants, bind_mode)) = self.match_enum_subject_for_type(resolved_ty) {
-            return self.check_enum_match_expr(m, scrut_expr, variants, bind_mode, expected_result);
+        if let Some((owner, variants, bind_mode)) = self.match_enum_subject_for_type(resolved_ty) {
+            return self.check_enum_match_expr(
+                m,
+                scrut_expr,
+                &owner,
+                variants,
+                bind_mode,
+                expected_result,
+            );
         }
         let scalar = match self.ctx.get(resolved_ty) {
             TypeKind::I32 => Some(ScalarMatchKind::I32),
@@ -90,69 +106,50 @@ impl<'a> BlockChecker<'a> {
     fn match_enum_subject_for_type(
         &mut self,
         resolved_ty: TypeId,
-    ) -> Option<(Vec<EnumVariantInfo>, HirMatchBindMode)> {
-        let reference_target = match self.ctx.get(resolved_ty) {
-            TypeKind::Reference(target, is_mut) => Some((target, is_mut)),
-            _ => None,
+    ) -> Option<(String, Vec<EnumVariantInfo>, HirMatchBindMode)> {
+        let (target, mode) = match self.ctx.get_ref(resolved_ty) {
+            TypeKind::Reference(target, is_mut) => {
+                (*target, HirMatchBindMode::Borrowed { is_mut: *is_mut })
+            }
+            _ => (resolved_ty, HirMatchBindMode::Owned),
         };
-        if let Some((target, is_mut)) = reference_target {
-            let target = self.ctx.resolve(target);
-            return self
-                .match_enum_variants_for_type(target)
-                .map(|variants| (variants, HirMatchBindMode::Borrowed { is_mut }));
-        }
-        self.match_enum_variants_for_type(resolved_ty)
-            .map(|variants| (variants, HirMatchBindMode::Owned))
-    }
-
-    pub(super) fn match_enum_variants_for_type(
-        &mut self,
-        resolved_ty: TypeId,
-    ) -> Option<Vec<EnumVariantInfo>> {
-        match self.ctx.get(resolved_ty) {
-            TypeKind::Enum { variants, .. } => Some(variants.clone()),
+        let target = self.ctx.resolve(target);
+        match self.ctx.get(target) {
+            TypeKind::Enum { name, variants, .. } => Some((name, variants, mode)),
             TypeKind::Apply { base, args } => {
-                let base_ty = self.ctx.resolve(base);
-                match self.ctx.get(base_ty) {
-                    TypeKind::Enum {
-                        type_params,
-                        variants,
-                        ..
-                    } => {
-                        if type_params.len() != args.len() {
-                            return None;
-                        }
-                        let type_params = type_params.clone();
-                        let variants = variants.clone();
-                        let args = args.clone();
-                        let mut mapping = alloc::collections::BTreeMap::new();
-                        for (tp, arg) in type_params.iter().zip(args.iter()) {
-                            mapping.insert(*tp, *arg);
-                        }
-                        let mut new_vars = Vec::new();
-                        for v in variants {
-                            new_vars.push(EnumVariantInfo {
-                                name: v.name.clone(),
-                                payload: v.payload.map(|p| self.ctx.substitute(p, &mapping)),
-                            });
-                        }
-                        Some(new_vars)
-                    }
-                    _ => None,
+                let base = self.ctx.resolve(base);
+                let TypeKind::Enum {
+                    name,
+                    type_params,
+                    mut variants,
+                    ..
+                } = self.ctx.get(base)
+                else {
+                    return None;
+                };
+                if type_params.len() != args.len() {
+                    return None;
                 }
+                let mapping = type_params.into_iter().zip(args).collect();
+                for variant in &mut variants {
+                    variant.payload = variant.payload.map(|p| self.ctx.substitute(p, &mapping));
+                }
+                Some((name, variants, mode))
             }
             _ => None,
         }
     }
 
-    pub(super) fn check_enum_match_expr(
+    fn check_enum_match_expr(
         &mut self,
         m: &MatchExpr,
         scrut_expr: HirExpr,
+        subject: &str,
         variants: Vec<EnumVariantInfo>,
         subject_bind_mode: HirMatchBindMode,
         expected_result: Option<TypeId>,
     ) -> Option<(HirExpr, TypeId)> {
+        let mut invalid_variant = false;
         let mut seen = alloc::collections::BTreeSet::new();
         let mut saw_wildcard = false;
         let mut arms_hir = Vec::new();
@@ -205,8 +202,35 @@ impl<'a> BlockChecker<'a> {
                     continue;
                 }
             };
-            let arm_var_name = variant_member_tail(&variant.name);
-            if !seen.insert(arm_var_name.to_string()) {
+            let member = variant_member_tail(&variant.name);
+            let owner_error = match self.match_variant_owner(variant, Some(subject)) {
+                Ok(Some(owner)) if owner != subject => {
+                    let prefix = crate::qualified_name::split_member_tail(&variant.name)?.0;
+                    Some(type_error(
+                        TypeDiagnosticCode::MatchVariantUnknown,
+                        alloc::format!("this pattern names `{owner}`, but the matched value has type `{subject}`"),
+                        self.pattern_qualifier_span(variant, prefix),
+                    ).with_help(alloc::format!("use a variant declared by `{subject}`")))
+                }
+                Err(error) => Some(error),
+                _ => None,
+            };
+            if let Some(error) = owner_error {
+                self.diagnostics.push(error);
+                invalid_variant = true;
+                continue;
+            }
+            let Some(var_info) = variants.iter().find(|v| v.name == member) else {
+                let span = Self::pattern_member_span(variant, member);
+                self.diagnostics.push(type_error(
+                    TypeDiagnosticCode::MatchVariantUnknown,
+                    alloc::format!("enum `{subject}` has no variant named `{member}`"),
+                    span,
+                ));
+                invalid_variant = true;
+                continue;
+            };
+            if !seen.insert(member.to_string()) {
                 self.diagnostics.push(type_error(
                     TypeDiagnosticCode::MatchDuplicateArm,
                     "duplicate match arm",
@@ -214,16 +238,6 @@ impl<'a> BlockChecker<'a> {
                 ));
                 continue;
             }
-            let var_info = variants.iter().find(|v| v.name == arm_var_name);
-            if var_info.is_none() {
-                self.diagnostics.push(type_error(
-                    TypeDiagnosticCode::MatchVariantUnknown,
-                    alloc::format!("unknown enum variant '{}' in match", variant.name),
-                    variant.span,
-                ));
-                continue;
-            }
-            let var_info = var_info.unwrap();
             let bind_ty = bind.as_ref().and_then(|_| {
                 var_info.payload.map(|payload| match subject_bind_mode {
                     HirMatchBindMode::Owned => payload,
@@ -282,7 +296,7 @@ impl<'a> BlockChecker<'a> {
                 },
             });
         }
-        if !saw_wildcard {
+        if !saw_wildcard && !invalid_variant {
             for v in variants {
                 if !seen.contains(&v.name) {
                     self.diagnostics.push(type_error(
@@ -294,7 +308,16 @@ impl<'a> BlockChecker<'a> {
                 }
             }
         }
-        let rty = result_ty.map_or(self.ctx.unit(), |(ty, _)| ty);
+        let rty = result_ty.map_or_else(
+            || {
+                if invalid_variant {
+                    self.ctx.fresh_var(None)
+                } else {
+                    self.ctx.unit()
+                }
+            },
+            |(ty, _)| ty,
+        );
         Some((
             HirExpr {
                 ty: rty,

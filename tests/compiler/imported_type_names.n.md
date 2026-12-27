@@ -104,3 +104,60 @@ fn inspect %fn Choice i32 str i32 \_: 0
 
 fn main %fn void i32 \void: 0
 ```
+
+## 修飾したパターンから照合対象の型を推論する
+
+二つの `make` は引数が同じで戻り型が異なる。
+`opt::Option::Some` が指す列挙型により、`Option i32` を返す定義を選択する。
+
+neplg2:test
+ret: 17
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/option" as opt
+
+fn make %fn i32 opt::Option i32 \n: opt::some n
+fn make %fn i32 i32 \n: 0
+
+fn main %fn void i32 \void:
+    match make 17:
+        opt::Option::Some x: x
+        opt::Option::None: 0
+```
+
+## 同名のバリアントを持つ別の列挙型を診断する
+
+neplg2:test[compile_fail]
+diag_code: type.match.variant_unknown
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/option" as opt
+
+enum Other:
+    Some %i32
+
+fn main %fn void i32 \void:
+    match opt::some 5:
+        Other::Some x: x
+        opt::Option::None: 0
+```
+
+## パターンに指定したモジュールの別名を検査する
+
+neplg2:test[compile_fail]
+diag_code: resolve.identifier.undefined
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/option" as opt
+
+fn main %fn void i32 \void:
+    match opt::some 7:
+        unknown::Option::Some x: x
+        opt::Option::None: 0
+```

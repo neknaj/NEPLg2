@@ -195,7 +195,8 @@ impl Parser {
         effect: Effect,
         flatten_nested: bool,
     ) -> TypeExpr {
-        match result.into_unspanned() {
+        // 関数を結合しても、戻り型の名前解決と診断には宣言元のファイルと位置が必要である。
+        match result {
             TypeExpr::Function {
                 params: mut nested_params,
                 result: nested_result,
