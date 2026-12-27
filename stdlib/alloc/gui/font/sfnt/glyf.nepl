@@ -22,8 +22,10 @@
 #indent 4
 
 #import "alloc/io" as *
+#import "core/gui/error" as { GuiError }
 #import "alloc/gui/render2d" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui/color" as *
@@ -32640,7 +32642,7 @@ fn gui_sfnt_simple_glyph_render_stroke_edge_closure_owner_joins_cap %fn &GuiSfnt
 //: GuiSfntSimpleGlyphRenderStrokeEdgeClosureErrorKind: stroke closure failure reason
 //:
 //: neplg2:test[skip]
-enum GuiSfntSimpleGlyphRenderStrokeEdgeClosureErrorKind:
+pub enum GuiSfntSimpleGlyphRenderStrokeEdgeClosureErrorKind:
     SourceSideEdgeOwnerInvariantFailed
     SourceSideEdgeCountNegative
     SourceLineSideEdgeCountNegative

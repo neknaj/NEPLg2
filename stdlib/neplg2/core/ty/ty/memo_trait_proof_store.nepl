@@ -76,8 +76,10 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "neplg2/core/ty/effect" as *
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -1247,12 +1249,19 @@ fn selfhost_memo_trait_proof_store_canonical_nodes_equal_cross %fn &SelfhostCano
                         selfhost_memo_trait_proof_store_key_arg_ranges_equal_cross a_arena a_applied.args b_arena b_applied.args
                 _:
                     false
+        SelfhostCanonicalTypeKeyNode::Reference left:
+            match b:
+                SelfhostCanonicalTypeKeyNode::Reference right:
+                    and (eq left.mutable right.mutable) (selfhost_memo_trait_proof_store_canonical_key_equal_cross a_arena left.target b_arena right.target)
+                _: false
         SelfhostCanonicalTypeKeyNode::Function a_function:
             match b:
                 SelfhostCanonicalTypeKeyNode::Function b_function:
                     and:
-                        selfhost_memo_trait_proof_store_key_arg_ranges_equal_cross a_arena a_function.args b_arena b_function.args
-                        selfhost_memo_trait_proof_store_canonical_key_equal_cross a_arena a_function.result b_arena b_function.result
+                        eq a_function.effect b_function.effect
+                        and:
+                            selfhost_memo_trait_proof_store_key_arg_ranges_equal_cross a_arena a_function.args b_arena b_function.args
+                            selfhost_memo_trait_proof_store_canonical_key_equal_cross a_arena a_function.result b_arena b_function.result
                 _:
                     false
 

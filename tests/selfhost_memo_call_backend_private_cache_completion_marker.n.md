@@ -9,6 +9,7 @@ neplg2:test
 #target std
 
 #import "core/math" as *
+#import "core/result" as { Result }
 #import "neplg2/core/codegen/memo_call_backend_private_cache_proof_gate" as *
 #import "std/test" as *
 

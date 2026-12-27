@@ -4,6 +4,7 @@
 //: [宣言/せんげん]に[続/つづ]く[型/かた]パラメータと[式/しき]の[範囲/はんい]を[区別/くべつ]する。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *

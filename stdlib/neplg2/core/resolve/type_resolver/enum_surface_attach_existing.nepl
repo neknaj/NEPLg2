@@ -9,6 +9,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "core/traits/eq" as *
+//:| #import "core/option" as { Option }
 //:| #import "core/math" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/infra/span" as *
@@ -58,6 +59,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "core/math" as *
+//:| #import "core/option" as { Option }
 //:| #import "core/result" as *
 //:| #import "neplg2/core/resolve/type_resolver/constructor" as *
 //:| #import "neplg2/core/resolve/type_resolver/enum_surface" as *

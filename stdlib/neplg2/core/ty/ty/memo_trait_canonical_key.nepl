@@ -61,6 +61,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/hash/hash32" as *
 #import "core/field" as field
 #import "core/math" as *
@@ -126,6 +127,7 @@ pub enum SelfhostMemoTraitCanonicalFingerprintErrorKind:
     DuplicateNominalKey
     TypeParameterUnsupported
     FunctionTypeUnsupported
+    ReferenceTypeUnsupported
 
 //: SelfhostMemoTraitCanonicalTypeFingerprint: canonical type key root の stable fingerprint
 pub struct SelfhostMemoTraitCanonicalTypeFingerprint:
@@ -478,6 +480,7 @@ fn selfhost_memo_trait_canonical_type_fingerprint_node_result %fn &SelfhostMemoT
                                             Result::Err e
                                 Result::Err e:
                                     Result::Err e
+                        SelfhostCanonicalTypeKeyNode::Reference _: Result::Err SelfhostMemoTraitCanonicalFingerprintErrorKind::ReferenceTypeUnsupported
                         SelfhostCanonicalTypeKeyNode::Function _function:
                             Result::Err SelfhostMemoTraitCanonicalFingerprintErrorKind::FunctionTypeUnsupported
                 Option::None:
@@ -585,6 +588,12 @@ pub fn selfhost_memo_trait_canonical_fingerprint_error_kind_eq %fn SelfhostMemoT
         SelfhostMemoTraitCanonicalFingerprintErrorKind::FunctionTypeUnsupported:
             match b:
                 SelfhostMemoTraitCanonicalFingerprintErrorKind::FunctionTypeUnsupported:
+                    true
+                _:
+                    false
+        SelfhostMemoTraitCanonicalFingerprintErrorKind::ReferenceTypeUnsupported:
+            match b:
+                SelfhostMemoTraitCanonicalFingerprintErrorKind::ReferenceTypeUnsupported:
                     true
                 _:
                     false

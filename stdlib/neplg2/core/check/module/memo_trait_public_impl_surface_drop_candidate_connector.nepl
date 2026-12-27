@@ -62,7 +62,10 @@
 //: ```
 
 #import "core/traits/eq" as *
+#import "neplg2/core/check/module/memo_trait_operation_evidence_producer" as { SelfhostMemoTraitOperationDropEvidence }
+#import "neplg2/core/check/module/memo_trait_operation_public_impl_materializer_record" as { SelfhostMemoTraitOperationPublicImplMaterializerRecord }
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

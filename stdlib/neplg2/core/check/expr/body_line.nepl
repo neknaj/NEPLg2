@@ -23,6 +23,7 @@
 //: - 将来 candidate narrowing を追加しても、candidate table を外側で構築し、この関数は与えられた候補列を 1 回だけ扱う境界を維持します。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/option" as *
 #import "core/result" as *

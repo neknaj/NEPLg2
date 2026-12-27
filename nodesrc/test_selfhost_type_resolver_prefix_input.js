@@ -63,8 +63,8 @@ assert.match(topLevelBlock(source, "fn", "selfhost_type_prefix_list_from_syntax_
 assert.match(topLevelBlock(source, "fn", "type_prefix_for_expression"), /collect_type_prefix tokens syntax_range true/);
 assert.match(
     topLevelBlock(source, "fn", "selfhost_type_prefix_list_from_range_loop"),
-    /label_span tokens pos end token\.span[\s\S]*SelfhostTypePrefixItem kind token_index \(sub pos token_index\) span/,
-    "adjacent dot and identifier tokens must keep their original combined width",
+    /label_span tokens pos end token\.span[\s\S]*borrow_marker_span tokens pos end token\.span[\s\S]*MutableBorrowMarker[\s\S]*SelfhostTypePrefixItem item_kind token_index \(sub pos token_index\) span/,
+    "type labels and mutable borrows must keep their original combined width",
 );
 assert.match(
     fromRange,

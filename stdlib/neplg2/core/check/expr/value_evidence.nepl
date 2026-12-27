@@ -64,6 +64,7 @@
 //: - public API は table の表現を隠しているため、DefId index table へ変更しても caller の契約は変わりません。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

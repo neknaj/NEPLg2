@@ -4,6 +4,7 @@
 
 #indent 4
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "./id" as *
 #import "./range" as *
 #import "./expr" as *

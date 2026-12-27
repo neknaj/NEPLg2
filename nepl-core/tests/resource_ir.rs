@@ -20263,6 +20263,7 @@ fn resource_ir_compiler_rejects_function_value_raw_writes_through_summaries() {
 #entry main
 #indent 4
 #target core
+#import "core/result" as *
 #import "core/mem" as *
 #import "core/mem/internal" as *
 #import "core/mem/allocator" as *
@@ -20297,6 +20298,7 @@ fn main <()*>i32> ():
 #indent 4
 #target core
 #import "core/field" as field
+#import "core/result" as *
 #import "core/mem" as *
 #import "core/mem/internal" as *
 #import "core/mem/allocator" as *
@@ -20332,6 +20334,7 @@ fn main <()*>i32> ():
 #entry main
 #indent 4
 #target core
+#import "core/result" as *
 #import "core/mem" as *
 #import "core/mem/internal" as *
 #import "core/mem/allocator" as *
@@ -26765,6 +26768,7 @@ fn resource_ir_rejects_a_second_move_from_the_same_tuple_field() {
 #indent 4
 #target core
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as *
 #import "core/result" as *
 
@@ -26789,6 +26793,7 @@ fn resource_ir_cell_check_moves_numeric_tuple_fields_independently() {
 #indent 4
 #target core
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as *
 #import "core/math" as *
 #import "core/result" as *
@@ -35930,6 +35935,7 @@ fn resource_ir_compiler_accepts_vec_get_copy_str_option_return() {
 #indent 4
 #target std
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "alloc/string" as *
 #import "core/field" as field
 #import "core/option" as *

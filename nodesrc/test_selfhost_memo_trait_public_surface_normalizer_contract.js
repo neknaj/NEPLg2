@@ -52,7 +52,7 @@ assert.match(
 );
 assert.match(
     source,
-    /#import "alloc\/hash\/hash32" as \*/,
+    /#import "core\/hash\/hash32" as \*/,
     "public declaration payload producer should use the shared fixed-size hash mixing helper",
 );
 assert.match(

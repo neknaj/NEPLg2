@@ -3,6 +3,14 @@
 #indent 4
 
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_count_step" as step_bridge
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_source_contour" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorBatchRangeBridgeErrorKind, GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorByteStorageBridgeErrorKind, GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorFrameEntryBridgeErrorKind, GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePayloadBridgeErrorKind, GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTilePlanBridgeErrorKind }
+#import "alloc/gui/render2d/bitmap_frame" as { GuiRgba8888BitmapFramePrepareErrorKind }
+#import "alloc/gui/render2d/row_tile_payload" as { GuiRgba8888RowTilePayloadPrepareErrorKind }
+#import "alloc/gui/render2d/row_tile_rle" as { GuiRgba8888RowTileRleCursorStatus }
+#import "alloc/gui/render2d/row_tile_rle_count_completed" as { GuiRgba8888RowTileRleCountCompletedErrorKind }
+#import "alloc/gui/render2d/row_tile_rle_storage" as { GuiRgba8888RowTileRleWriteStepStatus }
+#import "core/gui/color" as { Rgba8888 }
+#import "std/gui/tile_present_run_cursor" as { GuiRgba8888RowTileRlePresentRunCursorStepResult }
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_count_completed" as completed_bridge
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_encode_seed" as seed_bridge
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_encode_cursor" as cursor_bridge

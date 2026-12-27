@@ -9,6 +9,7 @@
 #import "core/field" as *
 #import "core/math/i32" as *
 #import "alloc/string/builder" as sb
+#import "alloc/string/builder" as { StringBuilder }
 #import "./types" as *
 #import "./escape" as *
 #import "./serialize" as *

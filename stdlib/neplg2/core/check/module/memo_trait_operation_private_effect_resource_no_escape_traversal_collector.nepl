@@ -73,6 +73,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -551,6 +552,8 @@ fn selfhost_private_effect_resource_graph_effect_is_private %fn SelfhostEffectKi
         SelfhostEffectKind::ExternalIo:
             false
         SelfhostEffectKind::Nondet:
+            false
+        SelfhostEffectKind::Impure:
             false
 
 //: selfhost_private_effect_resource_graph_validate_body_result: body record の受理条件を[確認/かくにん]する

@@ -35,6 +35,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/result" as *
 //:| #import "neplg2/core/builtins/prelude" as *
 //:| #import "neplg2/core/check/expr/argument_payload" as *
@@ -114,6 +115,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *

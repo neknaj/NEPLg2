@@ -103,6 +103,7 @@ pub enum SelfhostTypePrefixItemKind:
     NamedType
     PathSeparator
     BorrowMarker
+    MutableBorrowMarker
     PointerMarker
     DotMarker
 
@@ -261,6 +262,12 @@ pub fn selfhost_type_prefix_item_kind_eq %fn SelfhostTypePrefixItemKind fn Selfh
         SelfhostTypePrefixItemKind::BorrowMarker:
             match b:
                 SelfhostTypePrefixItemKind::BorrowMarker:
+                    true
+                _:
+                    false
+        SelfhostTypePrefixItemKind::MutableBorrowMarker:
+            match b:
+                SelfhostTypePrefixItemKind::MutableBorrowMarker:
                     true
                 _:
                     false

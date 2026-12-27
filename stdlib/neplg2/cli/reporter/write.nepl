@@ -6,6 +6,7 @@
 
 #import "alloc/io/bytebuilder" as bytes
 #import "alloc/string/builder" as sb
+#import "alloc/string/builder" as { StringBuilder }
 #import "core/result" as *
 #import "neplg2/core/infra/diag" as *
 #import "std/stdio/write/fd" as *

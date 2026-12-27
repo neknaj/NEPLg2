@@ -4,6 +4,8 @@
 //: [公開/こうかい][範囲/はんい]と[宣言/せんげん][名/めい]の[位置/いち]を[求/もと]め、[型/かた][式/しき]に[含/ふく]まれる fn を[区別/くべつ]する。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "neplg2/core/syntax/parser/module_parser/state" as { SelfhostParserTokenAction }
 #import "core/str" as search
 #import "core/math" as *
 #import "core/option" as *

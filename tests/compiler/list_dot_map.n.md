@@ -10,6 +10,7 @@ stdout: "test_report name=\"namespace_pathsep_map_with_result\" count=1 failed=0
 #indent 4
 #target std
 #import "core/result" as result
+#import "core/result" as { Result }
 #import "core/math" as *
 #import "std/test" as *
 

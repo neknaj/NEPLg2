@@ -3,7 +3,9 @@
 //: 別の推論経路を[検査/けんさ]するときは各表を[複製/ふくせい]し、経路ごとに[追加/ついか]した[型/かた]を分離して[管理/かんり]する。
 
 #indent 4
+#import "neplg2/core/ty/effect" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -147,19 +149,40 @@ pub fn selfhost_type_arena_alloc_into_arena %impure fn SelfhostTypeArenaAlloc Se
 
 //: selfhost_type_arena_push_record: record を arena に[追加/ついか]する
 pub fn selfhost_type_arena_push_record %impure fn SelfhostTypeArena impure fn SelfhostTypeRecord Result SelfhostTypeArenaAlloc StdErrorKind \arena\record:
-    let type_id %SelfhostTypeId selfhost_type_id_new selfhost_type_arena_len &arena
-    let records %Vec SelfhostTypeRecord field::get arena "records"
-    let function_args %Vec SelfhostTypeId field::get arena "function_args"
-    let type_args %Vec SelfhostTypeId field::get arena "type_args"
-    match v::push records record:
-        Result::Ok next_records:
-            Result::Ok selfhost_type_arena_alloc_new (SelfhostTypeArena next_records function_args type_args) type_id
-        Result::Err e:
-            let error %StdErrorKind field::get e "error"
-            v::free v::into_owner e
-            v::free function_args
-            v::free type_args
-            Result::Err error
+    let valid match record:
+        SelfhostTypeRecord::Reference reference: and (ge reference.target.index 0) (lt reference.target.index selfhost_type_arena_len &arena)
+        _: true
+    if not valid:
+        then:
+            selfhost_type_arena_free arena
+            Result::Err StdErrorKind::IndexOutOfBounds
+        else:
+            let type_id %SelfhostTypeId selfhost_type_id_new selfhost_type_arena_len &arena
+            let records %Vec SelfhostTypeRecord field::get arena "records"
+            let function_args %Vec SelfhostTypeId field::get arena "function_args"
+            let type_args %Vec SelfhostTypeId field::get arena "type_args"
+            match v::push records record:
+                Result::Ok next_records:
+                    Result::Ok selfhost_type_arena_alloc_new (SelfhostTypeArena next_records function_args type_args) type_id
+                Result::Err e:
+                    let error %StdErrorKind field::get e "error"
+                    v::free v::into_owner e
+                    v::free function_args
+                    v::free type_args
+                    Result::Err error
+
+//: 参照先の型は同一の表で先に登録する。参照型の追加は償却定数時間である。
+pub fn selfhost_type_arena_add_reference %impure fn SelfhostTypeArena impure fn SelfhostTypeId impure fn bool Result SelfhostTypeArenaAlloc StdErrorKind \arena\target\mutable:
+    selfhost_type_arena_push_record arena SelfhostTypeRecord::Reference SelfhostReferenceTypeRecord target mutable
+
+//: 参照型から参照先の型と可変性を取得する。
+pub fn selfhost_type_arena_reference %fn &SelfhostTypeArena fn SelfhostTypeId Option SelfhostReferenceTypeRecord \arena\ty:
+    match selfhost_type_arena_get_record arena ty:
+        Option::Some record:
+            match record:
+                SelfhostTypeRecord::Reference reference: some reference
+                _: none
+        Option::None: none
 
 //: selfhost_type_arena_add_primitive: primitive type を arena に[追加/ついか]する
 pub fn selfhost_type_arena_add_primitive %impure fn SelfhostTypeArena impure fn SelfhostPrimitiveTypeKind Result SelfhostTypeArenaAlloc StdErrorKind \arena\kind:
@@ -245,6 +268,10 @@ pub fn selfhost_type_arena_add_applied_named %impure fn SelfhostTypeArena impure
 //: [入力/にゅうりょく]する[型/かた] ID 列の[所有権/しょゆうけん]を受け取る。追記先が空の場合は[入力/にゅうりょく]の[領域/りょういき]を再利用する。
 //: 追記に[失敗/しっぱい]した場合は、[型/かた] ID 列と[型/かた]の表を[解放/かいほう]してエラーを[返/かえ]す。
 pub fn selfhost_type_arena_add_function %impure fn SelfhostTypeArena impure fn Vec SelfhostTypeId impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\params\result:
+    selfhost_type_arena_add_function arena SelfhostEffectKind::Pure params result
+
+//: 宣言の effect を関数型に保存する。引数の配列は成功時も失敗時も消費する。
+pub fn selfhost_type_arena_add_function %impure fn SelfhostTypeArena impure fn SelfhostEffectKind impure fn Vec SelfhostTypeId impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\effect\params\result:
     let first_arg %i32 selfhost_type_arena_function_arg_len &arena
     let arg_count %i32 v::len &params
     let records %Vec SelfhostTypeRecord field::get arena "records"
@@ -254,7 +281,7 @@ pub fn selfhost_type_arena_add_function %impure fn SelfhostTypeArena impure fn V
         Result::Ok next_args:
             let args %SelfhostFunctionTypeArgRange:
                 if eq arg_count 0 selfhost_function_type_arg_range_empty selfhost_function_type_arg_range_new_unchecked first_arg arg_count
-            let record %SelfhostTypeRecord selfhost_type_record_function args result
+            let record %SelfhostTypeRecord selfhost_type_record_function effect args result
             selfhost_type_arena_push_record (SelfhostTypeArena records next_args type_args) record
         Result::Err e:
             v::free records
@@ -286,6 +313,7 @@ pub fn selfhost_type_arena_get_kind %fn &SelfhostTypeArena fn SelfhostTypeId Opt
                     none
                 SelfhostTypeRecord::Applied _applied:
                     some SelfhostTypeKind::Named
+                SelfhostTypeRecord::Reference _: some SelfhostTypeKind::Reference
                 SelfhostTypeRecord::Function _function:
                     some SelfhostTypeKind::Function
         Option::None:
@@ -350,6 +378,7 @@ pub fn selfhost_type_arena_named_id %fn &SelfhostTypeArena fn SelfhostTypeId Opt
                     none
                 SelfhostTypeRecord::Applied _applied:
                     none
+                SelfhostTypeRecord::Reference _: none
                 SelfhostTypeRecord::Function _function:
                     none
         Option::None:
@@ -377,6 +406,7 @@ pub fn selfhost_type_arena_type_parameter_binding %fn &SelfhostTypeArena fn Self
                     none
                 SelfhostTypeRecord::Applied _applied:
                     none
+                SelfhostTypeRecord::Reference _: none
                 SelfhostTypeRecord::Function _function:
                     none
         Option::None:
@@ -397,6 +427,7 @@ pub fn selfhost_type_arena_applied_constructor_id %fn &SelfhostTypeArena fn Self
                     none
                 SelfhostTypeRecord::Applied applied:
                     some selfhost_applied_type_record_id applied
+                SelfhostTypeRecord::Reference _: none
                 SelfhostTypeRecord::Function _function:
                     none
         Option::None:
@@ -417,6 +448,7 @@ pub fn selfhost_type_arena_applied_arg_count %fn &SelfhostTypeArena fn SelfhostT
                     none
                 SelfhostTypeRecord::Applied applied:
                     some selfhost_applied_type_arg_range_count selfhost_applied_type_record_args applied
+                SelfhostTypeRecord::Reference _: none
                 SelfhostTypeRecord::Function _function:
                     none
         Option::None:
@@ -446,6 +478,7 @@ pub fn selfhost_type_arena_applied_arg %fn &SelfhostTypeArena fn SelfhostTypeId 
                         else:
                             let type_args %&Vec SelfhostTypeId field::get_ref arena "type_args"
                             v::get type_args add args.first_arg arg_idx
+                SelfhostTypeRecord::Reference _: none
                 SelfhostTypeRecord::Function _function:
                     none
         Option::None:
@@ -466,6 +499,7 @@ pub fn selfhost_type_arena_function_arg_count %fn &SelfhostTypeArena fn Selfhost
                     none
                 SelfhostTypeRecord::Applied _applied:
                     none
+                SelfhostTypeRecord::Reference _: none
                 SelfhostTypeRecord::Function function:
                     some selfhost_function_type_arg_range_count function.args
         Option::None:
@@ -486,6 +520,7 @@ pub fn selfhost_type_arena_function_arg %fn &SelfhostTypeArena fn SelfhostTypeId
                     none
                 SelfhostTypeRecord::Applied _applied:
                     none
+                SelfhostTypeRecord::Reference _: none
                 SelfhostTypeRecord::Function function:
                     match function.args:
                         SelfhostFunctionTypeArgRange::Empty:
@@ -500,6 +535,15 @@ pub fn selfhost_type_arena_function_arg %fn &SelfhostTypeArena fn SelfhostTypeId
                                     v::get function_args add args.first_arg arg_idx
         Option::None:
             none
+
+//: 関数型の宣言に対応する effect を取得する。他の型と未登録の型 ID は `none` とする。
+pub fn selfhost_type_arena_function_effect %fn &SelfhostTypeArena fn SelfhostTypeId Option SelfhostEffectKind \arena\type_id:
+    match selfhost_type_arena_get_record arena type_id:
+        Option::Some record:
+            match record:
+                SelfhostTypeRecord::Function function: some function.effect
+                _: none
+        Option::None: none
 
 //: selfhost_type_arena_function_result: function type の戻り値 TypeId を[返/かえ]す
 pub fn selfhost_type_arena_function_result %fn &SelfhostTypeArena fn SelfhostTypeId Option SelfhostTypeId \arena\type_id:
@@ -516,6 +560,7 @@ pub fn selfhost_type_arena_function_result %fn &SelfhostTypeArena fn SelfhostTyp
                     none
                 SelfhostTypeRecord::Applied _applied:
                     none
+                SelfhostTypeRecord::Reference _: none
                 SelfhostTypeRecord::Function function:
                     some function.result
         Option::None:

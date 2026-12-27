@@ -19,6 +19,7 @@
 #indent 4
 
 pub #import "core/traits/serialize" as *
+#import "core/math/int128/types" as { i128 }
 #import "alloc/string/integer/format" as *
 #import "alloc/string/float/format" as *
 

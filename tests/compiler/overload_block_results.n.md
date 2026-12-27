@@ -11,6 +11,7 @@ ret: 0
 #target core
 #no_prelude
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 #import "core/traits/copy" as *
 
@@ -44,6 +45,7 @@ ret: 0
 #target core
 #no_prelude
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 #import "core/traits/copy" as *
 

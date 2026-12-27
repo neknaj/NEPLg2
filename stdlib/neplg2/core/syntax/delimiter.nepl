@@ -6,6 +6,7 @@
 //: [各/かく][範囲/はんい]の[終端/しゅうたん]は[閉/と]じ[括弧/かっこ]の[次/つぎ]のトークンを[指/さ]す。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *

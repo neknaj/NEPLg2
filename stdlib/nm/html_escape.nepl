@@ -5,6 +5,7 @@
 #indent 4
 
 #import "alloc/string/builder" as sb
+#import "alloc/string/builder" as { StringBuilder }
 #import "alloc/string/escape" as text
 #import "core/result" as *
 #import "core/str" as str_ops

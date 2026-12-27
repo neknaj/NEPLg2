@@ -70,6 +70,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -605,12 +606,15 @@ fn selfhost_expr_prefix_list_from_range_loop %impure fn &Vec SelfhostToken impur
         else:
             match v::get tokens idx:
                 Option::Some token:
-                    match prefix_item_at tokens idx end token:
-                        Option::Some item:
-                            selfhost_expr_prefix_list_push_and_continue tokens add idx item.token_count end out item
-                        Option::None:
-                            v::free out
-                            Result::Err selfhost_expr_prefix_build_error_new SelfhostExprPrefixBuildErrorKind::InvalidToken token.span
+                    if selfhost_pipe_continuation tokens token idx end:
+                        then: selfhost_expr_prefix_list_from_range_loop tokens (add idx 1) end out
+                        else:
+                            match prefix_item_at tokens idx end token:
+                                Option::Some item:
+                                    selfhost_expr_prefix_list_push_and_continue tokens add idx item.token_count end out item
+                                Option::None:
+                                    v::free out
+                                    Result::Err selfhost_expr_prefix_build_error_new SelfhostExprPrefixBuildErrorKind::InvalidToken token.span
                 Option::None:
                     v::free out
                     Result::Err selfhost_expr_prefix_build_error_new SelfhostExprPrefixBuildErrorKind::TokenOutOfBounds source_span_empty_unchecked 0 0

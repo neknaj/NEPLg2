@@ -284,6 +284,7 @@ fn nested_return_owners(on_ok: &str, on_err: &str) -> ResourceOwnerCheckReport {
 #entry main
 #no_prelude
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as {{ Vec }}
 #import "core/result" as *
 
 fn wrap <.T, .E> %fn Result .T .E fn bool Result Result .T .E Result .T .E \value\success:

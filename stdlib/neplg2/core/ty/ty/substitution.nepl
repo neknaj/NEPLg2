@@ -69,6 +69,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/hash/hash32" as *
 #import "core/field" as field
 #import "core/math" as *
@@ -108,6 +109,7 @@ pub enum SelfhostTypeSubstitutionStepKind:
     ParameterReplaced
     AppliedRebuilt
     FunctionRebuilt
+    ReferenceRebuilt
 
 //: SelfhostTypeSubstitutionStepRecord: typed traversal の 1 step
 //:
@@ -192,6 +194,7 @@ pub enum SelfhostTypeSubstitutionErrorKind:
     MissingFunctionResult %SelfhostTypeId
     AppliedRebuildFailed %StdErrorKind
     FunctionRebuildFailed %StdErrorKind
+    ReferenceRebuildFailed %StdErrorKind
     TraversalFuelExhausted %SelfhostTypeId
     StepStreamHashPlaceholder
     EvidenceHashMismatch
@@ -358,6 +361,8 @@ fn selfhost_type_substitution_step_kind_code %fn SelfhostTypeSubstitutionStepKin
             5
         SelfhostTypeSubstitutionStepKind::FunctionRebuilt:
             6
+        SelfhostTypeSubstitutionStepKind::ReferenceRebuilt:
+            7
 
 //: selfhost_type_substitution_step_record_hash: step record を hash material へ[写/うつ]す
 fn selfhost_type_substitution_step_record_hash %fn SelfhostTypeSubstitutionStepRecord i32 \record:
@@ -470,6 +475,8 @@ fn selfhost_type_substitution_error_kind_code %fn SelfhostTypeSubstitutionErrorK
             15
         SelfhostTypeSubstitutionErrorKind::FunctionRebuildFailed _error:
             16
+        SelfhostTypeSubstitutionErrorKind::ReferenceRebuildFailed _error:
+            21
         SelfhostTypeSubstitutionErrorKind::TraversalFuelExhausted _id:
             17
         SelfhostTypeSubstitutionErrorKind::StepStreamHashPlaceholder:
@@ -513,6 +520,8 @@ fn selfhost_type_substitution_error_kind_payload0 %fn SelfhostTypeSubstitutionEr
         SelfhostTypeSubstitutionErrorKind::AppliedRebuildFailed error:
             selfhost_type_substitution_error_std_code error
         SelfhostTypeSubstitutionErrorKind::FunctionRebuildFailed error:
+            selfhost_type_substitution_error_std_code error
+        SelfhostTypeSubstitutionErrorKind::ReferenceRebuildFailed error:
             selfhost_type_substitution_error_std_code error
         SelfhostTypeSubstitutionErrorKind::TraversalFuelExhausted id:
             id.index
@@ -558,6 +567,8 @@ fn selfhost_type_substitution_error_kind_payload1 %fn SelfhostTypeSubstitutionEr
             0
         SelfhostTypeSubstitutionErrorKind::FunctionRebuildFailed _error:
             0
+        SelfhostTypeSubstitutionErrorKind::ReferenceRebuildFailed _error:
+            0
         SelfhostTypeSubstitutionErrorKind::TraversalFuelExhausted _id:
             0
         SelfhostTypeSubstitutionErrorKind::StepStreamHashPlaceholder:
@@ -601,6 +612,8 @@ fn selfhost_type_substitution_error_kind_payload2 %fn SelfhostTypeSubstitutionEr
         SelfhostTypeSubstitutionErrorKind::AppliedRebuildFailed _error:
             0
         SelfhostTypeSubstitutionErrorKind::FunctionRebuildFailed _error:
+            0
+        SelfhostTypeSubstitutionErrorKind::ReferenceRebuildFailed _error:
             0
         SelfhostTypeSubstitutionErrorKind::TraversalFuelExhausted _id:
             0
@@ -802,6 +815,20 @@ fn selfhost_type_substitution_substitute_type_result %impure fn SelfhostTypeAren
                             selfhost_type_substitution_node_fail arena step_table SelfhostTypeSubstitutionErrorKind::InferenceVariableUnresolved type_id
                         SelfhostTypeRecord::Applied applied:
                             selfhost_type_substitution_substitute_applied_result arena step_table bindings type_id applied sub fuel 1
+                        SelfhostTypeRecord::Reference reference:
+                            match selfhost_type_substitution_substitute_type_result arena step_table bindings reference.target (sub fuel 1):
+                                Result::Err e: Result::Err e
+                                Result::Ok node:
+                                    let steps node.step_table
+                                    match selfhost_type_arena_add_reference node.arena node.output_type_id reference.mutable:
+                                        Result::Err e:
+                                            selfhost_type_substitution_node_fail_after_arena_builder_consumed steps SelfhostTypeSubstitutionErrorKind::ReferenceRebuildFailed e
+                                        Result::Ok allocated:
+                                            let id selfhost_type_arena_alloc_type_id &allocated
+                                            let next selfhost_type_arena_alloc_into_arena allocated
+                                            match selfhost_type_substitution_push_step steps type_id id SelfhostTypeSubstitutionStepKind::ReferenceRebuilt 1:
+                                                Result::Ok updated: Result::Ok selfhost_type_substitution_node_result_new next updated id
+                                                Result::Err e: selfhost_type_substitution_node_fail_after_step_table_consumed next e
                         SelfhostTypeRecord::Function function:
                             selfhost_type_substitution_substitute_function_result arena step_table bindings type_id function sub fuel 1
                 Option::None:
@@ -917,7 +944,7 @@ fn selfhost_type_substitution_substitute_function_result %impure fn SelfhostType
                             let result_arena %SelfhostTypeArena field::get result_node "arena"
                             let result_steps %SelfhostTypeSubstitutionStepTable field::get result_node "step_table"
                             let output_result %SelfhostTypeId field::get result_node "output_type_id"
-                            match selfhost_type_arena_add_function result_arena build_args output_result:
+                            match selfhost_type_arena_add_function result_arena function.effect build_args output_result:
                                 Result::Ok allocated:
                                     let output_type_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated
                                     let next_arena %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated

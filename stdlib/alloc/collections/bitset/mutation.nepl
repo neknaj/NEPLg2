@@ -31,6 +31,7 @@
 //:| #import "alloc/collections/bitset/mutation" as *
 //:| #import "alloc/collections/bitset/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *

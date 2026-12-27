@@ -439,6 +439,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as *
+#import "neplg2/core/infra/span" as { SelfhostSourceSpan }
 #import "alloc/string" as string
 #import "core/field" as field
 #import "core/result" as *
@@ -483,6 +484,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as *
+#import "neplg2/core/infra/span" as { SelfhostSourceSpan }
 #import "alloc/string" as string
 #import "core/field" as field
 #import "core/result" as *
@@ -579,6 +581,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as *
+#import "neplg2/core/infra/span" as { SelfhostSourceSpan }
 #import "core/field" as field
 #import "core/result" as *
 #import "neplg2/core/infra/diag" as *

@@ -81,6 +81,7 @@ stdout: "1\n3\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "std/stdio" as *
 #import "core/result" as *

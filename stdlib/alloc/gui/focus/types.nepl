@@ -17,6 +17,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/gui/focus" as *
+//:| #import "core/gui/event" as { ActionId, WidgetId }
 //:| #import "alloc/gui/tree" as *
 //:| #import "alloc/gui/widget" as *
 //:| #import "alloc/gui/app" as *
@@ -351,6 +352,7 @@ fn focus_arena_last_loop %fn &ViewTreeArena fn i32 fn i32 fn Option WidgetId Opt
 //:| #entry main
 //:| #target std
 //:| #import "alloc/gui/app" as *
+//:| #import "core/gui/event" as { ActionId, WidgetId }
 //:| #import "alloc/gui/focus" as *
 //:| #import "alloc/gui/tree" as *
 //:| #import "alloc/gui/widget" as *
@@ -409,6 +411,7 @@ pub fn focus_next_in_arena %fn &ViewTreeArena fn Option WidgetId Option WidgetId
 //:| #entry main
 //:| #target std
 //:| #import "alloc/gui/app" as *
+//:| #import "core/gui/event" as { ActionId, WidgetId }
 //:| #import "alloc/gui/focus" as *
 //:| #import "alloc/gui/tree" as *
 //:| #import "alloc/gui/widget" as *

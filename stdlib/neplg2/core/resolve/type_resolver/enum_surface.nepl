@@ -35,6 +35,7 @@
 //:| #indent 4
 //:|
 //:| #import "alloc/collections/vec" as v
+//:| #import "neplg2/core/syntax/token/kind" as { TokenKind }
 //:| #import "alloc/string" as string
 //:| #import "core/math" as *
 //:| #import "core/option" as *
@@ -481,6 +482,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "core/field" as field
@@ -832,16 +834,26 @@ fn selfhost_resolved_enum_surface_generic_arity_loop %fn &Vec SelfhostToken fn i
         Option::None:
             Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::GenericHeaderInvalid source_span_empty_unchecked 0 0
 
-//: selfhost_resolved_enum_surface_header_arity: parser enum header を照合して constructor arity を得る
+//: 構造体と列挙型の宣言を構文解析で得た範囲と照合し、型引数の個数を返す。
 //: [契約/けいやく]: keyword/head/colon または generic 列が同一 header origin にある時だけ成功します。
 //: [計算量/けいさんりょう]: generic parameter 数を n として O(n) です。
 //: [error variant]: token origin、generic 形、bounds の違反を別の typed kind で返します。
-fn selfhost_resolved_enum_surface_header_arity %fn &Vec SelfhostToken fn SelfhostModuleDeclarationHeader fn SelfhostModuleDeclarationHead fn i32 Result i32 SelfhostResolvedEnumSurfaceError \tokens\header\head\keyword_idx:
+pub fn aggregate_arity %fn &Vec SelfhostToken fn SelfhostModuleDeclarationHeader fn SelfhostModuleDeclarationHead fn i32 Result i32 SelfhostResolvedEnumSurfaceError \tokens\header\head\keyword_idx:
     let n %i32 v::len tokens
     match v::get tokens keyword_idx:
         Option::Some keyword_token:
-            match keyword_token.kind:
+            let valid match keyword_token.kind:
                 TokenKind::KwEnum:
+                    match header.kind:
+                        SelfhostModuleDeclarationKind::Enum: true
+                        _: false
+                TokenKind::KwStruct:
+                    match header.kind:
+                        SelfhostModuleDeclarationKind::Struct: true
+                        _: false
+                _: false
+            if and valid (eq keyword_token.span header.keyword_span):
+                then:
                     match v::get tokens add keyword_idx 1:
                         Option::Some head_token:
                             if:
@@ -871,7 +883,7 @@ fn selfhost_resolved_enum_surface_header_arity %fn &Vec SelfhostToken fn Selfhos
                                             Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid head_token.span
                         Option::None:
                             Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid head.span
-                _:
+                else:
                     Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid keyword_token.span
         Option::None:
             Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::HeaderTokenInvalid header.keyword_span
@@ -1007,7 +1019,7 @@ fn selfhost_resolved_enum_surface_variant_scan_loop %impure fn str impure fn &Ve
 //: [契約/けいやく]: body segmenter の結果を全件検査し、一時 segment owner は成功・失敗の双方で解放します。
 //: [計算量/けいさんりょう]: token 数を n、variant 数を m として O(n+m^2) です。
 //: [error variant]: segmentation failure と enum surface failure を区別し、allocation failure は OutOfMemory です。
-fn selfhost_resolved_enum_surface_scan_variants %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange Result Vec SelfhostResolvedEnumVariantHeader SelfhostResolvedEnumSurfaceError \source\tokens\envelope:
+pub fn selfhost_resolved_enum_surface_scan_variants %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange Result Vec SelfhostResolvedEnumVariantHeader SelfhostResolvedEnumSurfaceError \source\tokens\envelope:
     match selfhost_body_segment_list_from_envelope tokens envelope:
         Result::Ok segments:
             let variants_result %Result Vec SelfhostResolvedEnumVariantHeader StdErrorKind v::new
@@ -1168,7 +1180,7 @@ fn selfhost_resolved_enum_surface_materialize_header_result %impure fn SelfhostR
                         SelfhostModuleDeclarationHeadKind::Name:
                             match selfhost_resolved_enum_surface_validate_origin tokens item header head body:
                                 Result::Ok keyword_idx:
-                                    match selfhost_resolved_enum_surface_header_arity tokens header head keyword_idx:
+                                    match aggregate_arity tokens header head keyword_idx:
                                         Result::Ok arity:
                                             let parameter_first_token %Option i32 if eq arity 0 none some add keyword_idx 3
                                             if:

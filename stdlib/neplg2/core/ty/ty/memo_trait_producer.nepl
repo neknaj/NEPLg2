@@ -77,6 +77,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -278,6 +279,7 @@ pub enum SelfhostMemoTraitEvidenceProduceRejectKind:
     MissingTypeRecord
     PrimitiveNotAggregate
     FunctionNotAggregate
+    ReferenceNotAggregate
     ParameterUnresolved
     MissingFieldLayout
     InvalidFieldRange
@@ -380,6 +382,8 @@ fn selfhost_memo_trait_evidence_produce_reject_kind_code %fn SelfhostMemoTraitEv
             0
         SelfhostMemoTraitEvidenceProduceRejectKind::PrimitiveNotAggregate:
             1
+        SelfhostMemoTraitEvidenceProduceRejectKind::ReferenceNotAggregate:
+            8
         SelfhostMemoTraitEvidenceProduceRejectKind::FunctionNotAggregate:
             2
         SelfhostMemoTraitEvidenceProduceRejectKind::ParameterUnresolved:
@@ -596,6 +600,7 @@ pub fn selfhost_memo_trait_aggregate_proof_to_record %fn &SelfhostTypeArena fn S
                             let key_result %Result unit SelfhostMemoTraitRejectKind selfhost_memo_trait_aggregate_key_result_with_requirements proof
                             let value_result %Result unit SelfhostMemoTraitRejectKind selfhost_memo_trait_aggregate_value_result_with_requirements proof
                             Result::Ok selfhost_memo_trait_evidence_record_new proof.type_id key_result value_result
+                SelfhostTypeRecord::Reference _: Result::Err SelfhostMemoTraitEvidenceProduceRejectKind::ReferenceNotAggregate
                 SelfhostTypeRecord::Function _function:
                     Result::Err SelfhostMemoTraitEvidenceProduceRejectKind::FunctionNotAggregate
         Option::None:

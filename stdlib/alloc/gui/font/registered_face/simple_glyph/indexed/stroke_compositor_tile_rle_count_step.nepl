@@ -4,6 +4,9 @@
 #indent 4
 
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_count_start" as *
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_source_contour" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompletedOwner }
+#import "alloc/gui/render2d/compositor_frame_entry" as { GuiRgba8888CompositorFrameEntryConfig }
+#import "alloc/gui/render2d/row_tile_plan" as { GuiRgba8888RowTilePlanConfig }
 #import "alloc/gui/render2d/compositor_tile_rle_count_step" as *
 #import "core/result" as *
 

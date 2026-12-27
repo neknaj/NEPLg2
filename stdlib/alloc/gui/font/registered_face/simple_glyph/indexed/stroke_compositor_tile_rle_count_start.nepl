@@ -4,13 +4,20 @@
 #indent 4
 
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_source_contour" as *
+#import "alloc/gui/render2d/row_tile_plan" as { GuiRgba8888RowTilePlanConfig }
 #import "alloc/gui/render2d/compositor_tile_rle_count" as *
 #import "alloc/gui/render2d/compositor_batch_range" as compositor_batch_range
+#import "alloc/gui/render2d/compositor_batch_range" as { GuiRgba8888CompositorBatchRangeOwner }
 #import "alloc/gui/render2d/compositor_byte_storage" as compositor_byte_storage
+#import "alloc/gui/render2d/compositor_byte_storage" as { GuiRgba8888CompositorByteStorageOwner }
 #import "alloc/gui/render2d/compositor_frame_entry" as compositor_frame_entry
+#import "alloc/gui/render2d/compositor_frame_entry" as { GuiRgba8888CompositorFrameEntryConfig, GuiRgba8888CompositorFrameEntryOwner }
 #import "alloc/gui/render2d/compositor_tile_payload" as compositor_tile_payload
+#import "alloc/gui/render2d/compositor_tile_payload" as { GuiRgba8888CompositorTilePayloadOwner }
 #import "alloc/gui/render2d/compositor_tile_plan" as compositor_tile_plan
+#import "alloc/gui/render2d/compositor_tile_plan" as { GuiRgba8888CompositorTilePlanOwner }
 #import "alloc/gui/render2d/dirty_surface" as dirty_surface
+#import "alloc/gui/render2d/dirty_surface" as { GuiRgba8888SoftwareSurfaceDirtyOwner }
 #import "core/gui" as *
 #import "core/option" as *
 #import "core/result" as *

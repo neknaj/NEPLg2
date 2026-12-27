@@ -1,0 +1,300 @@
+//: # 宣言された関数の式検査
+//: 宣言をすべて収集した後、関数ごとに独立した名前と型の対応表を構築する。
+//: 検査済みの式に加え、署名が未確定の関数と型の解決を保留した式を別々に集計する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/parser/body_segmenter" as *
+#import "neplg2/core/syntax/parser/range" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/candidate_collection" as *
+#import "../expr/expectation" as *
+#import "./expression" as *
+#import "./local_type_label" as *
+#import "../expr/model" as *
+#import "./function_bindings" as *
+#import "./function_diagnostic" as *
+#import "./signatures" as *
+#import "./overload" as *
+#import "../expr/call_candidate" as *
+
+//: 完全に検査できた式と、未解決の式または関数を区別する。未解決の関数内の式は重複して数えない。
+pub struct SelfhostFunctionCheckSummary:
+    checked_expressions %i32
+    deferred_expressions %i32
+    deferred_functions %i32
+
+impl Clone for SelfhostFunctionCheckSummary:
+    fn clone %fn &SelfhostFunctionCheckSummary SelfhostFunctionCheckSummary \self:
+        *self
+
+impl Copy for SelfhostFunctionCheckSummary:
+    fn copy_mark %fn SelfhostFunctionCheckSummary SelfhostFunctionCheckSummary \self:
+        self
+
+//: 各式の検査結果と、その関数で確定した局所変数の型を保持する。
+struct FunctionState:
+    arena %SelfhostTypeArena
+    bindings %SelfhostFunctionBindings
+    labels %Vec SelfhostLocalTypeLabel
+    summary %SelfhostFunctionCheckSummary
+
+//: 局所変数の有効範囲が終了した後に型と名前を解放する。
+fn free %impure fn FunctionState unit \state:
+    v::free state.labels
+    free state.bindings
+    selfhost_type_arena_free state.arena
+
+//: 局所変数の名前の範囲と、期待型の注釈を含む初期化式の範囲を取得する。
+struct Statement:
+    name %Option SelfhostSourceSpan
+    expression %SelfhostSyntaxRange
+
+//: 修飾子の数にかかわらず、同じ文の最初の識別子だけを束縛名として扱う。
+fn let_statement %fn &Vec SelfhostToken fn SelfhostSyntaxRangeItems Statement \tokens\items:
+    let end add items.first_token items.token_count
+    let mut index add items.first_token 1
+    let mut search true
+    let mut name %Option SelfhostSourceSpan none
+    while and search lt index end:
+        do:
+            match v::get tokens index:
+                Option::None: set search false
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::KwMut: unit
+                        TokenKind::KwNoShadow: unit
+                        TokenKind::Ident:
+                            set name some token.span
+                            set search false
+                        _: set search false
+            set index add index 1
+    let expression match name:
+        Option::Some _: selfhost_parser_syntax_range_from_indices tokens (v::len tokens) index end
+        Option::None: SelfhostSyntaxRange::Empty
+    Statement name expression
+
+//: `let` だけは初期化式を検査してから名前を導入する。通常の式には関数の結果型を伝播できる。
+fn statement %fn &Vec SelfhostToken fn SelfhostSyntaxRange Statement \tokens\head:
+    match head:
+        SelfhostSyntaxRange::Empty: Statement none head
+        SelfhostSyntaxRange::Range items:
+            match v::get tokens items.first_token:
+                Option::None: Statement none SelfhostSyntaxRange::Empty
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::KwLet: let_statement tokens items
+                        _: Statement none head
+
+//: 先行する局所変数の型情報を維持して名前を登録し、検査済みの式と保留した式の件数を更新する。
+fn finish_statement %impure fn FunctionState impure fn str impure fn Option SelfhostSourceSpan impure fn Option SelfhostTypeId Result FunctionState SelfhostDiagnostic \state\source\name\ty:
+    let previous state.summary
+    let summary match ty:
+        Option::Some _: SelfhostFunctionCheckSummary (add previous.checked_expressions 1) previous.deferred_expressions previous.deferred_functions
+        Option::None: SelfhostFunctionCheckSummary previous.checked_expressions (add previous.deferred_expressions 1) previous.deferred_functions
+    let arena state.arena
+    let bindings state.bindings
+    let labels state.labels
+    match name:
+        Option::None: Result::Ok FunctionState arena bindings labels summary
+        Option::Some span:
+            match bind_value bindings &arena source span SelfhostDefKind::Local ty:
+                Result::Ok updated: Result::Ok FunctionState arena updated labels summary
+                Result::Err e:
+                    v::free labels
+                    selfhost_type_arena_free arena
+                    Result::Err function_check_error e span
+
+//: 型の確定前に作成した型 ID は失敗時に破棄する。未解決の式が後続の型推論に影響することを防ぐ。
+fn check_statement %impure fn FunctionState impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostBodySegment impure fn Option SelfhostTypeExpectation Result FunctionState SelfhostDiagnostic \state\source\tokens\constructors\segment\result:
+    let item statement tokens segment.head
+    let label initializer_label tokens item.expression
+    let known %Option SelfhostTypeExpectation match label:
+        Option::None: none
+        Option::Some occurrence:
+            match label_type (field::get_ref &state "labels") source occurrence:
+                Option::None: none
+                Option::Some ty: some selfhost_type_expectation_new ty SelfhostTypeExpectationSource::ExplicitAscription occurrence
+    let expected match item.name:
+        Option::Some _: known
+        Option::None: result
+    let range %Option SelfhostSourceSpan match segment.kind:
+        SelfhostBodySegmentKind::BlockIntro: none
+        SelfhostBodySegmentKind::ExpressionLine:
+            match item.expression:
+                SelfhostSyntaxRange::Empty: none
+                SelfhostSyntaxRange::Range items: some items.span
+    match range:
+        Option::None: finish_statement state source item.name none
+        Option::Some span:
+            let arena field::get_ref &state "arena"
+            match selfhost_type_arena_fork arena:
+                Result::Err e:
+                    free state
+                    Result::Err function_check_error e span
+                Result::Ok attempt:
+                    let bindings field::get_ref &state "bindings"
+                    match check_expression_range tokens source constructors attempt item.expression bindings (callables bindings) expected:
+                        Result::Err e:
+                            let diagnostic match known:
+                                Option::None: function_expression_diagnostic e
+                                Option::Some prior:
+                                    let annotation match item.expression:
+                                        SelfhostSyntaxRange::Empty: prior.span
+                                        SelfhostSyntaxRange::Range expr: source_span_new_unchecked prior.span.file_id expr.span.start prior.span.end
+                                    match e.kind:
+                                        SelfhostCallReduceErrorKind::ArgumentTypeMismatch: some label_conflict annotation
+                                        SelfhostCallReduceErrorKind::ExpectedTypeMismatch: some label_conflict annotation
+                                        _: function_expression_diagnostic e
+                            match diagnostic:
+                                Option::None: finish_statement state source item.name none
+                                Option::Some diag:
+                                    free state
+                                    Result::Err diag
+                        Result::Ok checked:
+                            let ty selfhost_type_arena_alloc_type_id &checked
+                            let next selfhost_type_arena_alloc_into_arena checked
+                            let summary state.summary
+                            selfhost_type_arena_free state.arena
+                            let active state.bindings
+                            let fresh match known:
+                                Option::Some _: none
+                                Option::None: label
+                            match record_label state.labels fresh (some ty):
+                                Result::Ok labels: finish_statement (FunctionState next active labels summary) source item.name (some ty)
+                                Result::Err e:
+                                    free active
+                                    selfhost_type_arena_free next
+                                    Result::Err function_check_error e span
+
+//: 末尾の式だけに関数の結果型を伝播する。途中の式の結果型は後続の名前解決に使用する。
+fn check_statements %impure fn FunctionState impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn &SelfhostBodySegmentList impure fn SelfhostTypeExpectation Result SelfhostFunctionCheckSummary SelfhostDiagnostic \initial\source\tokens\constructors\segments\result:
+    let count selfhost_body_segment_list_len segments
+    let mut index 0
+    let mut current %Result FunctionState SelfhostDiagnostic Result::Ok initial
+    while lt index count:
+        do:
+            let item selfhost_body_segment_list_get segments index
+            set index add index 1
+            set current match current:
+                Result::Err diag:
+                    set index count
+                    Result::Err diag
+                Result::Ok state:
+                    match item:
+                        Option::None:
+                            free state
+                            Result::Err function_check_error StdErrorKind::IndexOutOfBounds result.span
+                        Option::Some segment:
+                            let expected if (eq index count) (some result) none
+                            check_statement state source tokens constructors segment expected
+    match current:
+        Result::Err diag: Result::Err diag
+        Result::Ok final_state:
+            let summary final_state.summary
+            free final_state
+            Result::Ok summary
+
+//: 関数の宣言に対応する仮引数と結果型を確定し、本体の文を出現順に検査する。
+fn check_segments %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostNameScope impure fn &SelfhostModuleSignatures impure fn SelfhostCallableSignature impure fn SelfhostSyntaxRange impure fn &SelfhostBodySegmentList impure fn SelfhostFunctionCheckSummary Result SelfhostFunctionCheckSummary SelfhostDiagnostic \source\tokens\names\module\signature\params\segments\summary:
+    let arena signature_arena module
+    let callable signature.callable_type
+    match selfhost_type_arena_function_result arena callable:
+        Option::None: Result::Err function_check_error StdErrorKind::InvalidOperation signature.span
+        Option::Some ty:
+            let expected selfhost_type_expectation_new ty SelfhostTypeExpectationSource::BlockResult signature.span
+            match function_bindings names source tokens params arena (signature_table module) signature:
+                Result::Err e: Result::Err function_check_error e signature.span
+                Result::Ok bindings:
+                    match selfhost_type_arena_fork arena:
+                        Result::Err e:
+                            free bindings
+                            Result::Err function_check_error e signature.span
+                        Result::Ok local:
+                            let state FunctionState local bindings v::vec_empty summary
+                            check_statements state source tokens (signature_constructors module) segments expected
+
+//: このモジュール内で型を確定できない関数を 1 件加算する。
+fn deferred %fn SelfhostFunctionCheckSummary SelfhostFunctionCheckSummary \summary:
+    SelfhostFunctionCheckSummary summary.checked_expressions summary.deferred_expressions (add summary.deferred_functions 1)
+
+//: 本体が存在する宣言を検査する。シグネチャと本体の両方が揃った関数だけを対象とする。
+fn check_function %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostNameScope impure fn &SelfhostModuleSignatures impure fn SelfhostDefId impure fn SelfhostSyntaxRange impure fn Option SelfhostModuleDeclarationBody impure fn SelfhostFunctionCheckSummary Result SelfhostFunctionCheckSummary SelfhostDiagnostic \source\tokens\names\module\id\params\body\summary:
+    match body:
+        Option::None: Result::Ok deferred summary
+        Option::Some syntax:
+            match selfhost_callable_signature_table_find (signature_table module) id:
+                Option::None: Result::Ok deferred summary
+                Option::Some signature:
+                    match signature.generic_state:
+                        SelfhostGenericInferenceState::NoneRequired:
+                            match selfhost_body_segment_list_from_envelope tokens syntax.envelope:
+                                Result::Err e:
+                                    match e.kind:
+                                        SelfhostBodySegmentErrorKind::OutOfMemory: Result::Err function_check_error StdErrorKind::OutOfMemory e.span
+                                        _: Result::Ok deferred summary
+                                Result::Ok segments:
+                                    let result check_segments source tokens names module signature params &segments summary
+                                    selfhost_body_segment_list_free segments
+                                    result
+                        _: Result::Ok deferred summary
+
+//: 名前解決で割り当てた ID の順に宣言を参照する。最初の確定した診断で検査を終了する。
+fn check_functions %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn &SelfhostNameScope impure fn &SelfhostModuleSignatures Result SelfhostFunctionCheckSummary SelfhostDiagnostic \source\tokens\ast\names\module:
+    let n selfhost_module_ast_len ast
+    let mut index 0
+    let mut ordinal 0
+    let mut result %Result SelfhostFunctionCheckSummary SelfhostDiagnostic Result::Ok SelfhostFunctionCheckSummary 0 0 0
+    while lt index n:
+        do:
+            let current selfhost_module_ast_get ast index
+            set index add index 1
+            set result match result:
+                Result::Err e:
+                    set index n
+                    Result::Err e
+                Result::Ok summary:
+                    match current:
+                        Option::None: Result::Err function_check_error StdErrorKind::IndexOutOfBounds source_span_empty_unchecked 0 0
+                        Option::Some item:
+                            match item.declaration:
+                                Option::None: Result::Ok summary
+                                Option::Some header:
+                                    match selfhost_named_declaration header:
+                                        Option::None: Result::Ok summary
+                                        Option::Some named:
+                                            let id SelfhostDefId ordinal
+                                            set ordinal add ordinal 1
+                                            match named.kind:
+                                                SelfhostDefKind::Function: check_function source tokens names module id header.lambda_header item.declaration_body summary
+                                                _: Result::Ok summary
+    result
+
+//: モジュールの名前解決とシグネチャの収集はそれぞれ一度行う。
+//: 型の解決が保留されている関数または式を集計し、正常に検査した式と区別する。
+pub fn selfhost_check_module_functions %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst Result SelfhostFunctionCheckSummary SelfhostDiagnostic \source\tokens\ast:
+    let origin source_span_empty_unchecked 0 0
+    match selfhost_name_scope_hoist_module_declarations source ast:
+        Result::Err e: Result::Err function_check_error e origin
+        Result::Ok names:
+            match selfhost_module_signatures source tokens ast names:
+                Result::Err e: Result::Err function_check_error e origin
+                Result::Ok module:
+                    let checked match check_overload_boundaries source &module:
+                        Option::Some diag: Result::Err diag
+                        Option::None: check_functions source tokens ast (signature_names &module) &module
+                    free module
+                    checked

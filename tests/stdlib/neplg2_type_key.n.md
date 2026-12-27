@@ -371,6 +371,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/result" as *
 #import "neplg2/core/ty/ty" as *
@@ -459,6 +460,7 @@ stdout: mlstr:
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -535,4 +537,61 @@ fn main %fn void i32 \void:
     let c SelfhostCanonicalTypeKeyProjectError unresolved selfhost_type_id_new 5
     let d SelfhostCanonicalTypeKeyProjectError missing selfhost_type_id_new 6
     if and eq a b not or eq a c eq a d 0 1
+```
+
+## 参照型の等価判定と型パラメータの置換
+
+参照先を置換した型は同じ可変性と参照先を持つ型に一致する。型の表と正規化したキーの双方で可変性を区別し、キーを別の表に複製しても区別を保持する。
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target core
+#no_prelude
+
+#import "core/math" as *
+#import "core/result" as *
+#import "neplg2/core/ty/ty" as *
+
+fn main %impure fn void i32 \void:
+    let binding SelfhostTypeParameterBinding 0 0
+    let arena unwrap_ok selfhost_type_arena_new
+    let parameter unwrap_ok selfhost_type_arena_add_type_parameter arena binding
+    let parameter_id selfhost_type_arena_alloc_type_id &parameter
+    let pattern unwrap_ok selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena parameter) parameter_id true
+    let pattern_id selfhost_type_arena_alloc_type_id &pattern
+    let value unwrap_ok selfhost_type_arena_add_primitive (selfhost_type_arena_alloc_into_arena pattern) SelfhostPrimitiveTypeKind::I32
+    let value_id selfhost_type_arena_alloc_type_id &value
+    let shared unwrap_ok selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena value) value_id false
+    let shared_id selfhost_type_arena_alloc_type_id &shared
+    let exclusive unwrap_ok selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena shared) value_id true
+    let exclusive_id selfhost_type_arena_alloc_type_id &exclusive
+    let empty unwrap_ok selfhost_type_substitution_binding_table_new
+    let bindings unwrap_ok selfhost_type_substitution_binding_table_push empty (SelfhostTypeSubstitutionBindingRecord binding value_id)
+    let result unwrap_ok selfhost_type_substitution_result (selfhost_type_arena_alloc_into_arena exclusive) &bindings pattern_id
+    selfhost_type_substitution_binding_table_free bindings
+    let output selfhost_type_substitution_result_into_output result
+    let applied output.output_type_id
+    let types into_arena output
+    let same selfhost_type_arena_types_equal &types applied exclusive_id
+    let different not selfhost_type_arena_types_equal &types applied shared_id
+    let a unwrap_ok selfhost_canonical_type_key_project_from_arena &types applied
+    let a_key selfhost_canonical_type_key_arena_alloc_key_id &a
+    let a_keys selfhost_canonical_type_key_arena_alloc_into_arena a
+    let b unwrap_ok selfhost_canonical_type_key_project_from_arena &types exclusive_id
+    let b_key selfhost_canonical_type_key_arena_alloc_key_id &b
+    let b_keys selfhost_canonical_type_key_arena_alloc_into_arena b
+    let c unwrap_ok selfhost_canonical_type_key_project_into_arena &types b_keys shared_id
+    let c_key selfhost_canonical_type_key_arena_alloc_key_id &c
+    let c_keys selfhost_canonical_type_key_arena_alloc_into_arena c
+    let copy unwrap_ok selfhost_canonical_type_key_copy_from_arena &a_keys c_keys a_key
+    let copy_key selfhost_canonical_type_key_arena_alloc_key_id &copy
+    let copy_keys selfhost_canonical_type_key_arena_alloc_into_arena copy
+    let equal selfhost_canonical_type_key_equal &copy_keys copy_key b_key
+    let distinct not selfhost_canonical_type_key_equal &copy_keys copy_key c_key
+    selfhost_canonical_type_key_arena_free copy_keys
+    selfhost_canonical_type_key_arena_free a_keys
+    selfhost_type_arena_free types
+    if (and (and same different) (and equal distinct)) 0 1
 ```

@@ -16,6 +16,7 @@
 //: - 先頭 token と末尾 token だけを参照するため O(1) です。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "neplg2/core/infra/span" as *
@@ -49,3 +50,20 @@ pub fn selfhost_parser_syntax_range_from_indices %fn &Vec SelfhostToken fn i32 f
                             selfhost_syntax_range_empty
                 Option::None:
                     selfhost_syntax_range_empty
+
+//: 改行の直後が同じ構文範囲内の `|>` なら、前の行の結果を入力として式を継続する。
+//: 空行、インデントの変更、セミコロンを越えて後続の式を結合しない。
+pub fn selfhost_pipe_continuation %fn &Vec SelfhostToken fn SelfhostToken fn i32 fn i32 bool \tokens\token\index\end:
+    match token.kind:
+        TokenKind::Newline:
+            let next add index 1
+            if lt next end:
+                then:
+                    match v::get tokens next:
+                        Option::Some item:
+                            match item.kind:
+                                TokenKind::Pipe: true
+                                _: false
+                        Option::None: false
+                else: false
+        _: false

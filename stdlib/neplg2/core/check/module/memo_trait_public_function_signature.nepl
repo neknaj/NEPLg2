@@ -65,6 +65,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/hash/hash32" as *
 #import "core/field" as field
 #import "core/math" as *
@@ -314,6 +315,8 @@ fn selfhost_memo_trait_public_function_signature_effect_code %fn SelfhostEffectK
             332004
         SelfhostEffectKind::Nondet:
             332005
+        SelfhostEffectKind::Impure:
+            332008
 
 //: selfhost_memo_trait_public_function_signature_nominal_error: canonical nominal error を local type hash error へ[写/うつ]す
 fn selfhost_memo_trait_public_function_signature_nominal_error %fn SelfhostMemoTraitCanonicalFingerprintErrorKind SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind \error:
@@ -371,6 +374,12 @@ fn selfhost_memo_trait_public_function_signature_type_hash_with_fuel_result %fn 
                             Result::Err SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::UnresolvedInferenceVariable
                         SelfhostTypeRecord::Applied applied:
                             selfhost_memo_trait_public_function_signature_applied_type_hash_result arena nominal_table applied sub fuel 1
+                        SelfhostTypeRecord::Reference reference:
+                            match selfhost_memo_trait_public_function_signature_type_hash_with_fuel_result arena nominal_table reference.target (sub fuel 1):
+                                Result::Err e: Result::Err e
+                                Result::Ok target:
+                                    selfhost_memo_trait_public_function_signature_nonzero_type_hash_result:
+                                        selfhost_memo_trait_public_function_signature_mix4 333007 selfhost_memo_trait_public_function_signature_schema_version (if reference.mutable 1 0) target
                         SelfhostTypeRecord::Function _function:
                             selfhost_memo_trait_public_function_signature_function_type_hash_result arena nominal_table type_id sub fuel 1
                 Option::None:
@@ -399,13 +408,24 @@ fn selfhost_memo_trait_public_function_signature_function_args_hash_result %fn &
                 Option::None:
                     Result::Err SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingFunctionArgument
 
+//: 関数を引数や結果に含む署名でも、各関数の effect を識別する。
+//: pure の符号は従来の型の符号と共通であり、その他は effect ごとの値を追加する。
+fn function_seed %fn &SelfhostTypeArena fn SelfhostTypeId fn i32 i32 \arena\type_id\count:
+    let seed selfhost_memo_trait_public_function_signature_mix3 333004 selfhost_memo_trait_public_function_signature_schema_version count
+    match selfhost_type_arena_function_effect arena type_id:
+        Option::None: 0
+        Option::Some effect:
+            match effect:
+                SelfhostEffectKind::Pure: seed
+                _: selfhost_memo_trait_public_function_signature_mix3 333008 seed selfhost_memo_trait_public_function_signature_effect_code effect
+
 //: selfhost_memo_trait_public_function_signature_function_type_hash_result: function type hash を[作/つく]る
 fn selfhost_memo_trait_public_function_signature_function_type_hash_result %fn &SelfhostTypeArena fn &SelfhostMemoTraitStableNominalKeyTable fn SelfhostTypeId fn i32 Result i32 SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind \arena\nominal_table\function_type\fuel:
     match selfhost_type_arena_function_arg_count arena function_type:
         Option::Some arg_count:
             match selfhost_type_arena_function_result arena function_type:
                 Option::Some result_type:
-                    match selfhost_memo_trait_public_function_signature_function_args_hash_result arena nominal_table function_type arg_count 0 (selfhost_memo_trait_public_function_signature_mix3 333004 selfhost_memo_trait_public_function_signature_schema_version arg_count) fuel:
+                    match selfhost_memo_trait_public_function_signature_function_args_hash_result arena nominal_table function_type arg_count 0 (function_seed arena function_type arg_count) fuel:
                         Result::Ok args_hash:
                             match selfhost_memo_trait_public_function_signature_type_hash_with_fuel_result arena nominal_table result_type sub fuel 1:
                                 Result::Ok result_hash:

@@ -4,11 +4,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use crate::ast::TypeExpr;
+use crate::ast::{TypeExpr, Visibility};
 use crate::backend_scalar_type::BackendScalarType;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::ResolveDiagnosticCode;
-use crate::resolve::ImportedTypeNames;
+use crate::resolve::{ImportResolution, ImportedTypeNames};
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
@@ -26,6 +26,8 @@ struct LabelBinding {
 #[derive(Default)]
 struct ImportedTypes {
     names: ImportedTypeNames,
+    declarations: BTreeMap<String, (Span, Visibility)>,
+    resolution: Rc<ImportResolution>,
     diagnostics: RefCell<BTreeMap<(u32, u32, u32), Diagnostic>>,
 }
 
@@ -38,11 +40,17 @@ pub(super) struct LabelEnv {
 }
 
 impl LabelEnv {
-    pub(super) fn with_imports(names: ImportedTypeNames) -> Self {
+    pub(super) fn with_imports(
+        names: ImportedTypeNames,
+        declarations: BTreeMap<String, (Span, Visibility)>,
+        resolution: Rc<ImportResolution>,
+    ) -> Self {
         Self {
             bindings: Vec::new(),
             imported_types: Rc::new(ImportedTypes {
                 names,
+                declarations,
+                resolution,
                 diagnostics: RefCell::default(),
             }),
         }
@@ -56,34 +64,67 @@ impl LabelEnv {
         self.import_entry(name, span).and_then(Option::as_ref)
     }
 
+    /// 型注釈とパターンの型名には、値と同じ import と @merge の可視範囲を適用する。
+    /// 前方参照用の未解決名は、宣言が見つかった段階で別途検査する。
+    pub(super) fn check_unqualified_type(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        let Some(&(definition, visibility)) = self.imported_types.declarations.get(name) else {
+            return Ok(());
+        };
+        let imports = &self.imported_types.resolution;
+        let file = span.file_id.0;
+        let owner = definition.file_id.0;
+        if imports.same_module(file, owner)
+            || (visibility == Visibility::Pub
+                && imports.binding_is_visible_unqualified(file, name, owner, name))
+        {
+            return Ok(());
+        }
+        let mut error = if visibility == Visibility::Pub {
+            resolve_error(
+                ResolveDiagnosticCode::IdentifierUndefined,
+                alloc::format!("type `{name}` is not imported into this scope"),
+                span,
+            )
+            .with_help("import the type by name or qualify it with the module alias")
+        } else {
+            resolve_error(
+                ResolveDiagnosticCode::IdentifierUndefined,
+                alloc::format!("type `{name}` is private to its defining module"),
+                span,
+            )
+            .with_help("use a public type exposed by the module")
+        };
+        if !definition.is_empty() {
+            error = error.with_secondary_label(definition, Some(alloc::format!("`{name}` is declared here")));
+        }
+        Err(error)
+    }
+
     fn declared_type_name<'a>(&'a self, name: &'a String, span: Span) -> Option<&'a String> {
-        let ambiguous = match self.import_entry(name, span) {
+        let error = match self.import_entry(name, span) {
             Some(Some(original)) => return Some(original),
-            Some(None) => true,
-            None if name.contains("::") => false,
-            None => return Some(name),
+            Some(None) => resolve_error(
+                ResolveDiagnosticCode::ImportAmbiguous,
+                alloc::format!("more than one imported type is named `{name}`"),
+                span,
+            )
+            .with_help("use distinct import aliases for the two types"),
+            None if name.contains("::") => resolve_error(
+                ResolveDiagnosticCode::IdentifierUndefined,
+                alloc::format!("cannot find a public type named `{name}`"),
+                span,
+            )
+            .with_help("check the module alias and the public type names exported by that module"),
+            None => match self.check_unqualified_type(name, span) {
+                Ok(()) => return Some(name),
+                Err(error) => error,
+            },
         };
         self.imported_types
             .diagnostics
             .borrow_mut()
             .entry(span_key(span))
-            .or_insert_with(|| {
-                if ambiguous {
-                    resolve_error(
-                        ResolveDiagnosticCode::ImportAmbiguous,
-                        alloc::format!("more than one imported type is named `{name}`"),
-                        span,
-                    )
-                    .with_help("use distinct import aliases for the two types")
-                } else {
-                    resolve_error(
-                        ResolveDiagnosticCode::IdentifierUndefined,
-                        alloc::format!("cannot find a public type named `{name}`"),
-                        span,
-                    )
-                    .with_help("check the module alias and the public type names exported by that module")
-                }
-            });
+            .or_insert(error);
         None
     }
 

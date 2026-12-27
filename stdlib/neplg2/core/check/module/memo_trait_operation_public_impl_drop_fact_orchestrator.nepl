@@ -66,7 +66,10 @@
 //: ```
 
 #import "core/traits/eq" as *
+#import "neplg2/core/check/module/memo_trait_operation_method_body_effect_checker" as { SelfhostMemoTraitOperationMethodBodyEffectCheckerErrorKind }
+#import "neplg2/core/check/module/memo_trait_operation_purity_gate" as { SelfhostMemoTraitOperationDropCheck }
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

@@ -4,6 +4,7 @@
 #indent 4
 
 #import "core/result" as *
+#import "alloc/gui/render2d/compositor_tile_rle_encoded" as { GuiRgba8888CompositorTileRleEncodedFinishErrorKind }
 #import "platforms/gui/web/font_registered_begin_frame_retry_success_phase" as *
 #import "platforms/gui/web/font_registered_begin_frame_retry_yield_scheduler" as *
 #import "platforms/gui/web/font_registered_end_frame_command" as *

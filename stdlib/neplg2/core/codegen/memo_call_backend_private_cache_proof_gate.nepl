@@ -1102,6 +1102,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -12553,6 +12554,8 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_call_so
         SelfhostEffectKind::ExternalIo:
             SelfhostMemoCallBackendPrivateCacheActualWalkerTraversalSourceKind::UnsupportedTraversalSource
         SelfhostEffectKind::Nondet:
+            SelfhostMemoCallBackendPrivateCacheActualWalkerTraversalSourceKind::UnsupportedTraversalSource
+        SelfhostEffectKind::Impure:
             SelfhostMemoCallBackendPrivateCacheActualWalkerTraversalSourceKind::UnsupportedTraversalSource
 
 //: selfhost_memo_call_backend_private_cache_actual_traversal_body_reader_validate_child_range_result: HIR child range を module child table に対して[検査/けんさ]する

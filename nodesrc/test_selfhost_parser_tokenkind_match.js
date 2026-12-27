@@ -73,7 +73,7 @@ const actionVariants = enumVariantsFromSource(parser, "stdlib/neplg2/core/syntax
 
 assert.doesNotMatch(
     parser,
-    /#import\s+"alloc\/hash\/hash32"/,
+    /#import\s+"(?:core|alloc)\/hash\/hash32"/,
     "module_parser must not import hash32 for TokenKind classification",
 );
 assert.doesNotMatch(
@@ -96,13 +96,18 @@ assertTokenKindExhaustiveMatch(
 for (const name of [
     "selfhost_parser_token_action",
     "selfhost_parser_item_kind_from_token",
-    "selfhost_parser_declaration_head_kind",
+    "selfhost_parser_declaration_head",
     "selfhost_parser_declaration_visibility",
 ]) {
     const block = functionBlockFromSource(parser, "stdlib/neplg2/core/syntax/parser/module_parser", name);
+    assert.match(
+        block,
+        /\bselfhost_parser_token_role_[a-z_]+\s+selfhost_parser_token_role\s+(?:(?:prev|head)\.)?kind\b/,
+        `${name} must project the token role before using it`,
+    );
     assert.doesNotMatch(
         block,
-        /\bmatch\s+(?:kind|prev\.kind):/,
+        /\bmatch\s+(?:kind|(?:prev|head)\.kind):/,
         `${name} must project from SelfhostParserTokenRole instead of matching TokenKind directly`,
     );
 }

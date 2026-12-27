@@ -13,6 +13,7 @@
 #import "core/traits/copy" as *
 #import "alloc/diag/error" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "./types" as *
 #import "core/field" as *
 
@@ -61,6 +62,7 @@ pub fn heap_normalize_capacity %fn i32 i32 \cap:
 //:| #import "std/test" as *
 //:| #import "alloc/collections/binary_heap/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *
@@ -110,6 +112,7 @@ pub fn heap_item_at <.T: Copy> %fn &Vec Option .T fn i32 Option .T \items\idx:
 //:| #import "std/test" as *
 //:| #import "alloc/collections/binary_heap/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *
@@ -149,6 +152,7 @@ pub fn heap_store_slot <.T: Copy> %impure fn &Vec Option .T impure fn i32 impure
 //:| #import "std/test" as *
 //:| #import "alloc/collections/binary_heap/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -196,6 +200,7 @@ pub fn heap_alloc_slots <.T: Copy> %impure fn i32 Result Vec Option .T Diag \cap
 //:| #import "std/test" as *
 //:| #import "alloc/collections/binary_heap/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *

@@ -161,3 +161,54 @@ fn main %fn void i32 \void:
         unknown::Option::Some x: x
         opt::Option::None: 0
 ```
+
+## モジュール別名と型の選択 import を併用する
+
+`opt::some` のように関数を修飾して使い、型名は `Option` と短く記述できる。
+選択 import の対象外の関数には引き続きモジュールの別名を付ける。
+
+neplg2:test
+ret: 19
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/option" as opt
+#import "core/option" as { Option }
+
+fn main %fn void i32 \void:
+    let value %Option i32 opt::some 19
+    match value:
+        Option::Some n: n
+        Option::None: 0
+```
+
+## import で指定していない型名を非修飾で参照した場合に診断する
+
+neplg2:test[compile_fail]
+diag_code: resolve.identifier.undefined
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/option" as opt
+
+fn read %fn Option i32 i32 \item: opt::unwrap item
+fn main %fn void i32 \void: read opt::some 3
+```
+
+## モジュールの別名だけで import した型名はパターンでも修飾する
+
+neplg2:test[compile_fail]
+diag_code: resolve.identifier.undefined
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/option" as opt
+
+fn main %fn void i32 \void:
+    match opt::some 3:
+        Option::Some n: n
+        opt::Option::None: 0
+```

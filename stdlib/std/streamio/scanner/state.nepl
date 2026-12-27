@@ -13,6 +13,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "alloc/io" as *
 #import "alloc/string" as *
 #import "alloc/string/storage" as *

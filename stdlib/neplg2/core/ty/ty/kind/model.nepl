@@ -45,6 +45,7 @@ pub enum SelfhostTypeKind:
     F64
     Never
     Function
+    Reference
     Named
     Parameter
 

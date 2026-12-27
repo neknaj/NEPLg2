@@ -64,6 +64,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -404,6 +405,8 @@ fn selfhost_memo_trait_layout_validate_field_type %fn &SelfhostTypeArena fn Self
                     Result::Err SelfhostMemoTraitLayoutEvidenceErrorKind::GenericArgumentUnsubstituted
                 SelfhostTypeRecord::Applied _applied:
                     Result::Ok unit
+                SelfhostTypeRecord::Reference _:
+                    Result::Ok unit
                 SelfhostTypeRecord::Function _function:
                     Result::Ok unit
         Option::None:
@@ -480,6 +483,8 @@ fn selfhost_memo_trait_layout_validate_applied_args_loop %fn &SelfhostTypeArena 
                                     Result::Err SelfhostMemoTraitLayoutEvidenceErrorKind::GenericArgumentUnsubstituted
                                 SelfhostTypeRecord::Applied _applied:
                                     selfhost_memo_trait_layout_validate_applied_args_loop types type_id arg_count add idx 1
+                                SelfhostTypeRecord::Reference _:
+                                    selfhost_memo_trait_layout_validate_applied_args_loop types type_id arg_count add idx 1
                                 SelfhostTypeRecord::Function _function:
                                     selfhost_memo_trait_layout_validate_applied_args_loop types type_id arg_count add idx 1
                         Option::None:
@@ -545,6 +550,8 @@ pub fn selfhost_memo_trait_layout_evidence_for_type_result %fn &SelfhostMemoTrai
                     Result::Err SelfhostMemoTraitLayoutEvidenceErrorKind::GenericArgumentUnsubstituted
                 SelfhostTypeRecord::Applied applied:
                     selfhost_memo_trait_layout_applied_result table types type_id applied
+                SelfhostTypeRecord::Reference _:
+                    Result::Err SelfhostMemoTraitLayoutEvidenceErrorKind::TargetNotAggregate
                 SelfhostTypeRecord::Function _function:
                     Result::Err SelfhostMemoTraitLayoutEvidenceErrorKind::TargetNotAggregate
         Option::None:

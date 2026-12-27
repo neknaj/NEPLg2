@@ -63,6 +63,7 @@ exit_code: 0
 #target std
 
 #import "alloc/gui/text" as *
+#import "core/gui/error" as { GuiError }
 #import "core/result" as *
 #import "std/test" as *
 
@@ -102,6 +103,7 @@ exit_code: 0
 #target std
 
 #import "alloc/gui/text" as *
+#import "core/gui/error" as { GuiError }
 #import "core/result" as *
 #import "std/test" as *
 

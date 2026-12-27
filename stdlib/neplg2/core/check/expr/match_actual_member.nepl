@@ -23,8 +23,16 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "neplg2/core/check/expr/argument_payload" as { SelfhostCheckedArgument }
+#import "neplg2/core/check/expr/candidate_collection" as { SelfhostCallableSignatureTable }
+#import "neplg2/core/check/expr/enum_member" as { SelfhostCheckedEnumMember }
+#import "neplg2/core/resolve/type_resolver/enum_payload_projection" as { SelfhostResolvedEnumPayload }
+#import "neplg2/core/syntax/ast/match_pattern" as { SelfhostMatchPatternBind, SelfhostMatchPatternSegment }
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/str" as string
 #import "alloc/io/bytebuf" as bytes
+#import "alloc/io/bytebuf" as { ByteBuf }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/traits/eq" as *

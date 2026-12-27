@@ -1,0 +1,106 @@
+//: # check/expr/reference
+//: 局所変数と仮引数の借用および参照外しを検査する。演算子と対象の変数を 1 個の実引数として扱う。
+//: 型検査の結果に変数の定義と演算の種類を残し、借用の期間と所有権の検査に用いる。
+
+#indent 4
+
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/ty/ty" as *
+#import "./argument_payload" as *
+
+//: 借用では参照型を構築し、参照外しでは参照先の型を取得する。
+pub enum ReferenceOperation:
+    Borrow %bool
+    Dereference
+
+impl Clone for ReferenceOperation:
+    fn clone %fn &ReferenceOperation ReferenceOperation \self:
+        *self
+
+impl Copy for ReferenceOperation:
+    fn copy_mark %fn ReferenceOperation ReferenceOperation \self:
+        self
+
+//: 名前の位置と演算子を含む式全体の範囲を区別する。末尾の位置は次の実引数の先頭を指す。
+pub struct ReferenceOperand:
+    operation %ReferenceOperation
+    name %SelfhostExprPrefixItem
+    span %SelfhostSourceSpan
+    start %i32
+    next %i32
+
+impl Clone for ReferenceOperand:
+    fn clone %fn &ReferenceOperand ReferenceOperand \self:
+        *self
+
+impl Copy for ReferenceOperand:
+    fn copy_mark %fn ReferenceOperand ReferenceOperand \self:
+        self
+
+//: `&mut` は 2 要素を消費する。`*` と `&` は各 1 要素を消費する。
+fn reference_operation %fn &SelfhostExprPrefixList fn SelfhostExprPrefixItem fn i32 Option ReferenceOperation \prefix\head\next:
+    match head.kind:
+        SelfhostExprPrefixItemKind::PointerMarker: some ReferenceOperation::Dereference
+        SelfhostExprPrefixItemKind::BorrowMarker:
+            match selfhost_expr_prefix_list_get prefix next:
+                Option::None: none
+                Option::Some second:
+                    let mutable match second.kind:
+                        SelfhostExprPrefixItemKind::MutMarker: true
+                        _: false
+                    some ReferenceOperation::Borrow mutable
+        _: none
+
+//: パイプの区間と各呼び出しの境界を尊重する。修飾名とフィールドは変数単独の参照から除外する。
+fn operand_name %fn &SelfhostExprPrefixList fn i32 fn i32 Option SelfhostExprPrefixItem \prefix\index\end:
+    if ge index end:
+        then: none
+        else:
+            let next add index 1
+            let qualified if lt next end:
+                then:
+                    match selfhost_expr_prefix_list_get prefix next:
+                        Option::None: false
+                        Option::Some item:
+                            match item.kind:
+                                SelfhostExprPrefixItemKind::PathSeparator: true
+                                SelfhostExprPrefixItemKind::MemberMarker: true
+                                _: false
+                else: false
+            if qualified:
+                then: none
+                else:
+                    match selfhost_expr_prefix_list_get prefix index:
+                        Option::None: none
+                        Option::Some item:
+                            match item.kind:
+                                SelfhostExprPrefixItemKind::NamedValue: some item
+                                _: none
+
+//: 先頭の演算子と変数名を定数時間で取得する。式全体の型不一致と参照外しの対象の誤りを個別に示せる。
+pub fn reference_operand %fn &SelfhostExprPrefixList fn SelfhostExprPrefixItem fn i32 fn i32 Option ReferenceOperand \prefix\head\start\end:
+    let next add start 1
+    match reference_operation prefix head next:
+        Option::None: none
+        Option::Some operation:
+            let index match operation:
+                ReferenceOperation::Borrow mutable: if mutable (add next 1) next
+                ReferenceOperation::Dereference: next
+            match operand_name prefix index end:
+                Option::None: none
+                Option::Some name:
+                    match source_span_join_result head.span name.span:
+                        Result::Err _: none
+                        Result::Ok span: some ReferenceOperand operation name span start (add index 1)
+
+//: 変数の定義 ID と借用の種類を維持し、参照先と参照型のどちらを使用したかを記録する。
+pub fn checked_reference %fn ReferenceOperand fn SelfhostCheckedValueIdentity fn SelfhostTypeId SelfhostCheckedArgument \operand\identity\ty:
+    let kind match operand.operation:
+        ReferenceOperation::Borrow mutable:
+            if mutable (SelfhostCheckedArgumentKind::MutableBorrow identity) (SelfhostCheckedArgumentKind::Borrow identity)
+        ReferenceOperation::Dereference: SelfhostCheckedArgumentKind::Dereference identity
+    selfhost_checked_argument_new kind operand.start operand.next ty operand.span

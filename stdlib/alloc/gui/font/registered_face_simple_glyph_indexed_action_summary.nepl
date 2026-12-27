@@ -110,6 +110,7 @@
 //: ```
 
 #import "alloc/gui/font/registered_face_simple_glyph_collection" as *
+#import "alloc/gui/font/registered_face_simple_glyph_indexed_path" as { GuiFontRegisteredFaceSimpleGlyphIndexedPathErrorKind }
 #import "alloc/gui/font/registered_face_simple_glyph_indexed_action" as *
 #import "alloc/gui/font/sfnt" as *
 #import "core/field" as field

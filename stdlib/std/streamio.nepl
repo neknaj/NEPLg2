@@ -24,6 +24,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/io" as *
+//:| #import "std/streamio/scanner/state" as { StreamScanner }
 //:| #import "core/math" as *
 //:| #import "core/result" as *
 //:| #import "std/streamio" as *

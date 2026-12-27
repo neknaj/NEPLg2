@@ -17,6 +17,7 @@ exit_code: 0
 #target std
 
 #import "alloc/gui/app" as *
+#import "core/gui/event" as { ActionId, WidgetId }
 #import "alloc/gui/focus" as *
 #import "alloc/gui/tree" as *
 #import "alloc/gui/widget" as *
@@ -81,6 +82,7 @@ exit_code: 0
 #target std
 
 #import "alloc/gui/app" as *
+#import "core/gui/event" as { ActionId, WidgetId }
 #import "alloc/gui/focus" as *
 #import "alloc/gui/tree" as *
 #import "alloc/gui/widget" as *
@@ -151,6 +153,7 @@ exit_code: 0
 #target std
 
 #import "alloc/gui/app" as *
+#import "core/gui/event" as { ActionId, WidgetId }
 #import "alloc/gui/focus" as *
 #import "alloc/gui/tree" as *
 #import "alloc/gui/widget" as *

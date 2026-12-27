@@ -70,6 +70,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -398,6 +399,8 @@ pub fn selfhost_memo_trait_operation_private_effect_no_escape_transform_summary_
                 SelfhostEffectKind::ExternalIo:
                     selfhost_memo_trait_operation_private_effect_no_escape_fact_from_summary_result type_id operation summary
                 SelfhostEffectKind::Nondet:
+                    selfhost_memo_trait_operation_private_effect_no_escape_fact_from_summary_result type_id operation summary
+                SelfhostEffectKind::Impure:
                     selfhost_memo_trait_operation_private_effect_no_escape_fact_from_summary_result type_id operation summary
 
 //: selfhost_memo_trait_operation_private_effect_no_escape_push_hir_root_result: HIR root 由来 fact を proof 適用後に table へ[追加/ついか]する

@@ -42,6 +42,7 @@ stdout: "pipe bytes\n"
 #target std
 
 #import "std/io" as *
+#import "alloc/io/bytebuf" as { ByteBuf }
 #import "std/streamio" as *
 #import "core/result" as *
 

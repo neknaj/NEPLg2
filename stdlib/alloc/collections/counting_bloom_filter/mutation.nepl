@@ -9,6 +9,7 @@
 #import "core/math" as *
 #import "core/option" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "./storage" as *
 
 //: ## counting_bloom_counter_inc
@@ -30,6 +31,7 @@
 //:| #import "alloc/collections/counting_bloom_filter/mutation" as *
 //:| #import "alloc/collections/counting_bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *
@@ -84,6 +86,7 @@ pub fn counting_bloom_counter_inc %impure fn &Vec u8 impure fn i32 unit \counter
 //:| #import "alloc/collections/counting_bloom_filter/mutation" as *
 //:| #import "alloc/collections/counting_bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -141,6 +144,7 @@ pub fn counting_bloom_counter_dec %impure fn &Vec u8 impure fn i32 unit \counter
 //:| #import "alloc/collections/counting_bloom_filter/mutation" as *
 //:| #import "alloc/collections/counting_bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/result" as *

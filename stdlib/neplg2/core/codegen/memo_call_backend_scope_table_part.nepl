@@ -4,6 +4,7 @@
 //: 複数の表を一括して[管理/かんり]する[関数/かんすう]情報は、各表の[所有権/しょゆうけん]を個別に処理する。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

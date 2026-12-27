@@ -12,6 +12,7 @@
 #import "core/field" as field
 #import "core/traits/copy" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "../types" as *
 #import "../storage" as *
 #import "core/field" as *

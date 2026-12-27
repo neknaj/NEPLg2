@@ -4,6 +4,7 @@
 #indent 4
 
 #import "core/field" as field
+#import "alloc/gui/render2d/compositor_tile_rle_encoded" as { GuiRgba8888CompositorTileRleEncodedFinishErrorKind }
 #import "core/result" as *
 #import "platforms/gui/web/font_registered_end_frame_command" as *
 #import "platforms/gui/web/font_registered_end_frame_executor" as *

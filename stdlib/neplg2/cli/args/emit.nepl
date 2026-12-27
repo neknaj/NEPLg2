@@ -57,6 +57,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "neplg2/cli/args/emit" as *
+//:| #import "neplg2/cli/args/types" as { SelfhostCliEmitSet }
 //: fn main %fn void i32 \void:
 //:     let emit %SelfhostCliEmitSet selfhost_cli_emit_set_new true false false false false
 //:     if selfhost_cli_emit_is_wasm emit 0 1

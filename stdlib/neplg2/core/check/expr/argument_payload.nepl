@@ -88,6 +88,9 @@ pub enum SelfhostCheckedArgumentKind:
     CharLiteral %char
     StrLiteral %str
     NamedValue %SelfhostCheckedValueIdentity
+    Borrow %SelfhostCheckedValueIdentity
+    MutableBorrow %SelfhostCheckedValueIdentity
+    Dereference %SelfhostCheckedValueIdentity
     TypedExpression
     FunctionValue %SelfhostCallableCandidate
     CheckedExpr %SelfhostCheckedExprId

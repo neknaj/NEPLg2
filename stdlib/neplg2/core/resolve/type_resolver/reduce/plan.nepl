@@ -19,7 +19,9 @@
 
 #indent 4
 
+#import "neplg2/core/ty/effect" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/str" as string
 #import "neplg2/core/syntax/lexer/keyword" as keyword
 #import "core/field" as field
@@ -71,7 +73,8 @@ impl Copy for SelfhostTypeBoundName:
 //: [計算量/けいさんりょう]:
 //: - O(1)
 pub enum SelfhostTypeReduceDispatchKind:
-    Function
+    Function %SelfhostEffectKind
+    Reference %bool
     VoidMarker
     PrimitiveType %SelfhostPrimitiveTypeKind
     NamedType %SelfhostTypeBoundName
@@ -277,6 +280,22 @@ fn bind_label %fn &str fn Option &SelfhostTypeParameterEnv fn SelfhostSourceSpan
                         Option::Some parameter: SelfhostTypeBoundName::TypeParameter parameter
                         Option::None: SelfhostTypeBoundName::Inference *source
 
+//: `impure` は直後の `fn` と組み合わせた場合だけ関数型の指定になる。
+//: 通常の識別子として現れた場合は型名の探索を維持する。
+fn impure_function_marker %fn &str fn &SelfhostTypePrefixList fn SelfhostTypePrefixItem fn i32 Option SelfhostTypePrefixItem \source\items\item\after:
+    match item.kind:
+        SelfhostTypePrefixItemKind::NamedType:
+            if string::range_eq *source item.span.start item.span.end "impure":
+                then:
+                    match get items after:
+                        Option::None: none
+                        Option::Some following:
+                            match following.kind:
+                                SelfhostTypePrefixItemKind::FunctionMarker: some following
+                                _: none
+                else: none
+        _: none
+
 //: classify_type_item: 前置型式の一項目を分類する
 //:
 //: [目的/もくてき]:
@@ -293,8 +312,10 @@ fn bind_label %fn &str fn Option &SelfhostTypeParameterEnv fn SelfhostSourceSpan
 fn classify_type_item %fn &str fn Option &SelfhostTypeConstructorTable fn Option &SelfhostTypeParameterEnv fn SelfhostTypePrefixItem SelfhostTypeReduceDispatchKind \source\constructors\parameters\item:
     let span item.span
     match item.kind:
+        SelfhostTypePrefixItemKind::BorrowMarker: SelfhostTypeReduceDispatchKind::Reference false
+        SelfhostTypePrefixItemKind::MutableBorrowMarker: SelfhostTypeReduceDispatchKind::Reference true
         SelfhostTypePrefixItemKind::FunctionMarker:
-            SelfhostTypeReduceDispatchKind::Function
+            SelfhostTypeReduceDispatchKind::Function SelfhostEffectKind::Pure
         SelfhostTypePrefixItemKind::VoidMarker:
             SelfhostTypeReduceDispatchKind::VoidMarker
         SelfhostTypePrefixItemKind::NamedType:
@@ -355,9 +376,16 @@ pub fn prepare_plan %impure fn &str impure fn Option &SelfhostTypeConstructorTab
                                     v::free items
                                     Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span list
                                 Option::Some item:
-                                    let kind classify_type_item source constructors parameters item
                                     set consumed add consumed item.token_count
-                                    match v::push items (SelfhostTypeBoundPlanItem kind item.span consumed):
+                                    let mut span item.span
+                                    let kind match impure_function_marker source list item pos:
+                                        Option::None: classify_type_item source constructors parameters item
+                                        Option::Some marker:
+                                            set consumed add consumed marker.token_count
+                                            set pos add pos 1
+                                            set span source_span_new_unchecked item.span.file_id item.span.start marker.span.end
+                                            SelfhostTypeReduceDispatchKind::Function SelfhostEffectKind::Impure
+                                    match v::push items (SelfhostTypeBoundPlanItem kind span consumed):
                                         Result::Ok next: Result::Ok next
                                         Result::Err e:
                                             v::free v::into_owner e
@@ -468,7 +496,8 @@ pub fn validate_at %fn &SelfhostTypeBoundPlan fn i32 Result i32 SelfhostTypeRedu
             Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
         Option::Some item:
             match item.dispatch_kind:
-                SelfhostTypeReduceDispatchKind::Function:
+                SelfhostTypeReduceDispatchKind::Reference _: validate_at plan add idx 1
+                SelfhostTypeReduceDispatchKind::Function _:
                     validate_function plan item.span idx
                 SelfhostTypeReduceDispatchKind::VoidMarker:
                     Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::VoidAsType item.span

@@ -51,10 +51,12 @@
 //:| #indent 4
 //:|
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/resolve/type_resolver/resolved" as *
 //:| #import "neplg2/core/ty/ty" as *
+//:| #import "neplg2/core/ty/effect" as *
 //:| #import "std/test" as *
 //:|
 //: fn check_node_kind %fn &SelfhostResolvedTypeTree fn SelfhostResolvedTypeNodeId fn SelfhostResolvedTypeNodeKind Result unit str \tree\node_id\expected:
@@ -93,7 +95,7 @@
 //:                     let params_result %Result Vec SelfhostResolvedTypeNodeId StdErrorKind v::new
 //:                     match params_result:
 //:                         Result::Ok params:
-//:                             match selfhost_resolved_type_tree_add_function tree1 params primitive_id:
+//:                             match selfhost_resolved_type_tree_add_function tree1 SelfhostEffectKind::Pure params primitive_id:
 //:                                 Result::Ok function_alloc:
 //:                                     let function_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_alloc_node_id &function_alloc
 //:                                     let tree2 %SelfhostResolvedTypeTree selfhost_resolved_type_tree_alloc_into_tree function_alloc
@@ -126,7 +128,10 @@
 //:             checks_exit_code shown
 //: ```
 //:
+#import "neplg2/core/ty/effect" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "neplg2/core/resolve/type_resolver/typeparam/id" as { SelfhostTypeParameterId }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -191,6 +196,19 @@ impl Copy for SelfhostResolvedFunctionArgRange:
     fn copy_mark %fn SelfhostResolvedFunctionArgRange SelfhostResolvedFunctionArgRange \self:
         self
 
+//: 型構文の木で参照先を指す。参照先を型の表に登録した後に参照型を構築する。
+pub struct SelfhostResolvedReferenceType:
+    target %SelfhostResolvedTypeNodeId
+    mutable %bool
+
+impl Clone for SelfhostResolvedReferenceType:
+    fn clone %fn &SelfhostResolvedReferenceType SelfhostResolvedReferenceType \self:
+        *self
+
+impl Copy for SelfhostResolvedReferenceType:
+    fn copy_mark %fn SelfhostResolvedReferenceType SelfhostResolvedReferenceType \self:
+        self
+
 //: SelfhostResolvedFunctionType: resolved function type payload
 //:
 //: [目的/もくてき]:
@@ -208,6 +226,7 @@ impl Copy for SelfhostResolvedFunctionArgRange:
 pub struct SelfhostResolvedFunctionType:
     args %SelfhostResolvedFunctionArgRange
     result %SelfhostResolvedTypeNodeId
+    effect %SelfhostEffectKind
 
 impl Clone for SelfhostResolvedFunctionType:
     fn clone %fn &SelfhostResolvedFunctionType SelfhostResolvedFunctionType \self:
@@ -257,6 +276,7 @@ pub enum SelfhostResolvedTypeNode:
     Parameter %SelfhostResolvedTypeParameterRef
     Inference %SelfhostResolvedInferenceLabel
     Applied %SelfhostResolvedAppliedType
+    Reference %SelfhostResolvedReferenceType
     Function %SelfhostResolvedFunctionType
 
 impl Clone for SelfhostResolvedTypeNode:
@@ -359,6 +379,7 @@ pub fn selfhost_resolved_type_node_kind %fn SelfhostResolvedTypeNode SelfhostRes
             SelfhostResolvedTypeNodeKind::Inference
         SelfhostResolvedTypeNode::Applied _applied:
             SelfhostResolvedTypeNodeKind::Applied
+        SelfhostResolvedTypeNode::Reference _: SelfhostResolvedTypeNodeKind::Reference
         SelfhostResolvedTypeNode::Function _function:
             SelfhostResolvedTypeNodeKind::Function
 
@@ -906,8 +927,9 @@ fn selfhost_resolved_type_tree_copy_function_args %impure fn Vec SelfhostResolve
 //: - 失敗時は `nodes` / `type_args` / `params` を閉じます。成功時は更新済み tree owner へ移ります。
 //:
 //: [type boundary]:
-//: - `void` は node ではなく empty range です。`unit` は通常の node id として引数 range に保存します。
-pub fn selfhost_resolved_type_tree_add_function %impure fn SelfhostResolvedTypeTree impure fn Vec SelfhostResolvedTypeNodeId impure fn SelfhostResolvedTypeNodeId Result SelfhostResolvedTypeTreeAlloc StdErrorKind \tree\params\result:
+//: - `void` は empty range を表す。`unit` は引数の型を表す節点として扱う。
+//: - effect は引数列が空の関数でも保持する。
+pub fn selfhost_resolved_type_tree_add_function %impure fn SelfhostResolvedTypeTree impure fn SelfhostEffectKind impure fn Vec SelfhostResolvedTypeNodeId impure fn SelfhostResolvedTypeNodeId Result SelfhostResolvedTypeTreeAlloc StdErrorKind \tree\effect\params\result:
     let first_arg %i32 selfhost_resolved_type_tree_function_arg_len &tree
     let arg_count %i32 v::len &params
     let nodes %Vec SelfhostResolvedTypeNode field::get tree "nodes"
@@ -918,7 +940,7 @@ pub fn selfhost_resolved_type_tree_add_function %impure fn SelfhostResolvedTypeT
             v::free params
             let args %SelfhostResolvedFunctionArgRange:
                 if eq arg_count 0 selfhost_resolved_function_arg_range_empty selfhost_resolved_function_arg_range_new_unchecked first_arg arg_count
-            let function %SelfhostResolvedFunctionType SelfhostResolvedFunctionType args result
+            let function %SelfhostResolvedFunctionType SelfhostResolvedFunctionType args result effect
             selfhost_resolved_type_tree_push_node (SelfhostResolvedTypeTree nodes next_args type_args) SelfhostResolvedTypeNode::Function function
         Result::Err e:
             v::free nodes

@@ -260,6 +260,8 @@ pub fn selfhost_memo_trait_operation_purity_gate_effect_kind %fn SelfhostEffectK
             SelfhostMemoTraitOperationEffectPurityKind::Impure
         SelfhostEffectKind::Nondet:
             SelfhostMemoTraitOperationEffectPurityKind::Impure
+        SelfhostEffectKind::Impure:
+            SelfhostMemoTraitOperationEffectPurityKind::Impure
 
 //: selfhost_memo_trait_operation_purity_gate_method_from_effect: purity 分類を method body evidence へ[写/うつ]す
 fn selfhost_memo_trait_operation_purity_gate_method_from_effect %fn SelfhostMemoTraitOperationEffectPurityKind SelfhostMemoTraitOperationMethodBodyEvidence \purity:

@@ -21,6 +21,8 @@
 #indent 4
 
 #import "core/field" as field
+#import "std/gui/tile_present_host_span_operation_presenter_executor_session_turn_timer" as { GuiRgba8888RowTileRlePresentHostSpanOperationPresenterExecutorSessionTurnTimerPolicy }
+#import "std/gui/virtual_timer" as { GuiVirtualTimerState }
 #import "core/gui/error" as *
 #import "core/option" as *
 #import "core/result" as *

@@ -314,6 +314,7 @@ stdout: mlstr:
 #import "core/result" as *
 #import "core/option" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 
 fn fs_test_push_entry %impure fn Vec str impure fn str Vec str \entries\name:
     match v::push entries name:

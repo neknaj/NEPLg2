@@ -24,6 +24,10 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "neplg2/core/check/expr/argument_payload" as { SelfhostCheckedArgument }
+#import "neplg2/core/check/expr/candidate_collection" as { SelfhostCallableSignatureTable }
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/field" as field
 #import "core/option" as *
 #import "core/result" as *

@@ -37,6 +37,7 @@
 #import "alloc/string/integer/format" as string_format
 #import "alloc/string/concat" as string_concat
 #import "alloc/collections/stack" as stk
+#import "alloc/collections/stack" as { Stack, StackPop }
 #import "alloc/diag/error" as *
 
 //: RpnLegacyOp: 互換 RPN REPL が対応する二項演算子

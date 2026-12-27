@@ -25,6 +25,7 @@
 //: - candidate collection は現在の scope binding 数 b と signature 数 s に依存し、`candidate_collection.nepl` の契約どおり O(b + m*s) です。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

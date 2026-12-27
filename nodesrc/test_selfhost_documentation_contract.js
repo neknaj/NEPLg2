@@ -1437,7 +1437,7 @@ const DOC_SECTION_REQUIREMENTS = [
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_expected_type_is_function", ["purpose", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_function_value_error_from_candidate_collect", ["purpose", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_function_value_candidate_is_monomorphic", ["purpose", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_match_function_value_candidate", ["purpose", "contract", "returns", "complexity"]),
+    requirement("stdlib/neplg2/core/check/expr/argument.nepl", "select_function_value", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_match_function_value_candidates", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_match_function_value_with_source", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_range_from_prefix", ["purpose", "returns", "complexity"]),

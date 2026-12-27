@@ -19,6 +19,9 @@
 #indent 4
 
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/path_command_sink" as *
+#import "alloc/gui/render2d/bitmap_frame" as { GuiRgba8888BitmapFramePrepareErrorKind }
+#import "alloc/gui/render2d/row_batch_drain" as { GuiRgba8888RowBatchDrainErrorKind }
+#import "alloc/gui/render2d/row_tile_payload" as { GuiRgba8888RowTilePayloadPrepareErrorKind, GuiRgba8888RowTilePayloadReadErrorKind }
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/path_command_stream" as *
 #import "alloc/gui/font/sfnt" as *
 #import "alloc/gui/font/sfnt/glyf" as * with tests
@@ -33,6 +36,7 @@
 #import "alloc/gui/render2d/dirty_surface" as *
 #import "alloc/gui/render2d/software_surface" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec, VecPop }
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *

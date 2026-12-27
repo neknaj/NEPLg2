@@ -31,6 +31,7 @@
 //: ```
 
 pub #import "neplg2/core/module/vfs" as *
+#import "core/option" as { Option }
 #import "core/field" as field
 #import "core/result" as *
 #import "neplg2/core/infra/diag" as *
@@ -39,6 +40,7 @@ pub #import "neplg2/core/module/vfs" as *
 #import "core/field" as *
 #import "core/math" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "neplg2/core/syntax/lexer" as *
 #import "neplg2/core/syntax/token" as *
 
@@ -79,15 +81,13 @@ impl Copy for SelfhostLoadedModuleTokensErrorKind:
     fn copy_mark %fn SelfhostLoadedModuleTokensErrorKind SelfhostLoadedModuleTokensErrorKind \self:
         self
 
-//: selfhost_loaded_module_tokens_lex_error: lexer OOMを通常の構文失敗へ潰さず写像する
-fn selfhost_loaded_module_tokens_lex_error %fn LexDiagnostic SelfhostLoadedModuleTokensErrorKind \diag:
+//: 字句・構文の診断を読み込み失敗の分類へ変換する。確保失敗は両段階に共通である。
+fn selfhost_loaded_module_tokens_error %fn SelfhostDiagnostic SelfhostLoadedModuleTokensErrorKind \diag:
     match diag.code:
-        SelfhostLexerDiagnosticCode::OutOfMemory: SelfhostLoadedModuleTokensErrorKind::OutOfMemory
-        _: SelfhostLoadedModuleTokensErrorKind::LexFailed
-
-//: selfhost_loaded_module_tokens_parse_error: parser OOMを通常の構文失敗へ潰さず写像する
-fn selfhost_loaded_module_tokens_parse_error %fn SelfhostDiagnostic SelfhostLoadedModuleTokensErrorKind \diag:
-    match diag.code:
+        SelfhostDiagnosticCode::Lexer code:
+            match code:
+                SelfhostLexerDiagnosticCode::OutOfMemory: SelfhostLoadedModuleTokensErrorKind::OutOfMemory
+                _: SelfhostLoadedModuleTokensErrorKind::LexFailed
         SelfhostDiagnosticCode::Parser code:
             match code:
                 SelfhostParserDiagnosticCode::OutOfMemory: SelfhostLoadedModuleTokensErrorKind::OutOfMemory
@@ -103,15 +103,22 @@ pub fn selfhost_load_module_tokens %impure fn &SelfhostVirtualFileSystem impure 
                 SelfhostVfsExactLookupErrorKind::Duplicate: Result::Err SelfhostLoadedModuleTokensErrorKind::DuplicatePath
                 SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch: Result::Err SelfhostLoadedModuleTokensErrorKind::FileIdOrdinalMismatch
         Result::Ok file:
-            match lex_all_with_file_id file.source file.file_id:
-                Result::Err diag: Result::Err selfhost_loaded_module_tokens_lex_error diag
-                Result::Ok tokens:
-                    match selfhost_parse_module_tokens file.source &tokens:
-                        Result::Err diag:
-                            v::free tokens
-                            Result::Err selfhost_loaded_module_tokens_parse_error diag
-                        Result::Ok ast:
-                            Result::Ok SelfhostLoadedModuleTokens file.path file.source file.file_id tokens ast
+            match selfhost_load_module_tokens file:
+                Result::Ok loaded: Result::Ok loaded
+                Result::Err diag: Result::Err selfhost_loaded_module_tokens_error diag
+
+//: 指定のファイルを一度だけ字句解析し、同じトークン列から AST を構築する。
+//: 失敗時はトークン列を解放し、発生箇所を含む診断を返す。成功時は両方の所有権を呼び出し元へ移す。
+pub fn selfhost_load_module_tokens %impure fn SelfhostVirtualFile Result SelfhostLoadedModuleTokens SelfhostDiagnostic \file:
+    match lex_all_with_file_id file.source file.file_id:
+        Result::Err diag: Result::Err selfhost_parser_diag_from_lex diag
+        Result::Ok tokens:
+            match selfhost_parse_module_tokens file.source &tokens:
+                Result::Err diag:
+                    v::free tokens
+                    Result::Err diag
+                Result::Ok ast:
+                    Result::Ok SelfhostLoadedModuleTokens file.path file.source file.file_id tokens ast
 
 //: selfhost_loaded_module_tokens_free: token stream と AST buffer を両方解放する
 pub fn selfhost_loaded_module_tokens_free %impure fn SelfhostLoadedModuleTokens unit \module:
@@ -147,8 +154,16 @@ pub fn selfhost_load_module %impure fn &SelfhostVirtualFileSystem impure fn str 
 pub fn selfhost_loaded_module_ast %fn &SelfhostLoadedModule &SelfhostModuleAst \module:
     field::get_ref module "ast"
 
+//: トークン列と所有者を共有する AST の参照を返す。
+pub fn selfhost_loaded_module_ast %fn &SelfhostLoadedModuleTokens &SelfhostModuleAst \module:
+    field::get_ref module "ast"
+
 //: selfhost_loaded_module_path: loaded module の logical path を[返/かえ]す
 pub fn selfhost_loaded_module_path %fn &SelfhostLoadedModule str \module:
+    *field::get_ref module "path"
+
+//: トークン列の生成元である論理パスを返す。
+pub fn selfhost_loaded_module_path %fn &SelfhostLoadedModuleTokens str \module:
     *field::get_ref module "path"
 
 //: selfhost_loaded_module_free: loaded module が所有する AST buffer を[解放/かいほう]する

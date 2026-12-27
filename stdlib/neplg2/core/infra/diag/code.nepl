@@ -101,7 +101,7 @@ impl Copy for SelfhostParserDiagnosticCode:
     fn copy_mark %fn SelfhostParserDiagnosticCode SelfhostParserDiagnosticCode \self:
         self
 
-//: SelfhostResolveDiagnosticCode: import path / module graph resolve diagnostic の[分類/ぶんるい]
+//: SelfhostResolveDiagnosticCode: 読み込みと名前解決の診断を分類する
 pub enum SelfhostResolveDiagnosticCode:
     ModulePathOutOfMemory
     ModulePathInvalidImport
@@ -110,6 +110,8 @@ pub enum SelfhostResolveDiagnosticCode:
     ModuleGraphMissingModule
     ModuleGraphCycle
     ModuleGraphInternal
+    ShadowNoShadowViolation
+    ShadowNoShadowConflict
 
 impl Clone for SelfhostResolveDiagnosticCode:
     fn clone %fn &SelfhostResolveDiagnosticCode SelfhostResolveDiagnosticCode \self:
@@ -129,6 +131,20 @@ pub enum SelfhostCheckerDiagnosticCode:
     RawTextWithoutBlock
     RawBlockEmpty
     ModuleDirectiveDuplicate
+    GenericTypeArgsUnresolved
+    AnnotationMismatch
+    ArgumentMismatch
+    PureCallsImpure
+    FunctionReferenceRequiresCallable
+    InvalidDereference
+    GenericConstraintConflict
+    OverloadAmbiguous
+    OverloadNoMatch
+    PipeInvalid
+    ReturnTypeMismatch
+    InvalidInteger
+    OutOfMemory
+    InvalidExpressionState
 
 impl Clone for SelfhostCheckerDiagnosticCode:
     fn clone %fn &SelfhostCheckerDiagnosticCode SelfhostCheckerDiagnosticCode \self:
@@ -247,6 +263,10 @@ pub fn selfhost_resolve_diag_code_name %fn SelfhostResolveDiagnosticCode str \co
             "resolve.import_graph.cycle"
         SelfhostResolveDiagnosticCode::ModuleGraphInternal:
             "resolve.import_graph.internal"
+        SelfhostResolveDiagnosticCode::ShadowNoShadowViolation:
+            "resolve.shadow.no_shadow_violation"
+        SelfhostResolveDiagnosticCode::ShadowNoShadowConflict:
+            "resolve.shadow.no_shadow_conflict"
 
 //: selfhost_checker_diag_code_name: checker diagnostic code の stable string を[返/かえ]す
 pub fn selfhost_checker_diag_code_name %fn SelfhostCheckerDiagnosticCode str \code:
@@ -267,6 +287,34 @@ pub fn selfhost_checker_diag_code_name %fn SelfhostCheckerDiagnosticCode str \co
             "checker.module.raw_block_empty"
         SelfhostCheckerDiagnosticCode::ModuleDirectiveDuplicate:
             "checker.module.directive_duplicate"
+        SelfhostCheckerDiagnosticCode::GenericTypeArgsUnresolved:
+            "type.generic_call.unresolved_type_args"
+        SelfhostCheckerDiagnosticCode::AnnotationMismatch:
+            "type.annotation.mismatch"
+        SelfhostCheckerDiagnosticCode::PureCallsImpure:
+            "effect.pure.calls_impure"
+        SelfhostCheckerDiagnosticCode::ArgumentMismatch:
+            "type.argument.mismatch"
+        SelfhostCheckerDiagnosticCode::InvalidDereference:
+            "type.deref.invalid"
+        SelfhostCheckerDiagnosticCode::FunctionReferenceRequiresCallable:
+            "type.function_ref.requires_callable"
+        SelfhostCheckerDiagnosticCode::GenericConstraintConflict:
+            "type.generic_constraint.conflict"
+        SelfhostCheckerDiagnosticCode::OverloadAmbiguous:
+            "type.overload.ambiguous"
+        SelfhostCheckerDiagnosticCode::OverloadNoMatch:
+            "type.overload.no_match"
+        SelfhostCheckerDiagnosticCode::PipeInvalid:
+            "type.pipe.invalid"
+        SelfhostCheckerDiagnosticCode::ReturnTypeMismatch:
+            "type.return.mismatch"
+        SelfhostCheckerDiagnosticCode::InvalidInteger:
+            "type.literal.int_invalid"
+        SelfhostCheckerDiagnosticCode::OutOfMemory:
+            "checker.out_of_memory"
+        SelfhostCheckerDiagnosticCode::InvalidExpressionState:
+            "checker.expression.invalid_state"
 
 //: selfhost_cli_diag_code_name: CLI diagnostic code の stable string を[返/かえ]す
 pub fn selfhost_cli_diag_code_name %fn SelfhostCliDiagnosticCode str \code:

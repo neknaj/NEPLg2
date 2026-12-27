@@ -1,11 +1,13 @@
 //: # ty/ty/eq
 //: 同じ[記録/きろく][領域/りょういき]に属する 2 個の[型/かた] ID を[解決/かいけつ]し、[型/かた]の[構造/こうぞう]を再帰的に[比較/ひかく]する。
-//: [関数/かんすう]では[引数/ひきすう][型/かた]の並びと[戻/もど]り[値/ち]の[型/かた]、[型/かた]適用ではコンストラクタと[型/かた][引数/ひきすう]列、推論変数では変数の ID を[比較/ひかく]する。
+//: [関数/かんすう]では[引数/ひきすう][型/かた]の並びと[戻/もど]り[値/ち]の[型/かた]、[型/かた]適用ではコンストラクタと[型/かた][引数/ひきすう]列、参照型では可変性と参照先、推論変数では変数の ID を[比較/ひかく]する。
 //: [参照/さんしょう]先の[型/かた]や[引数/ひきすう]を[取得/しゅとく]できない場合は偽を[返/かえ]す。
 
 #indent 4
+#import "neplg2/core/ty/effect" as *
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -147,6 +149,7 @@ pub fn selfhost_type_arena_records_equal %fn &SelfhostTypeArena fn SelfhostTypeR
                     false
                 SelfhostTypeRecord::Applied _b_applied:
                     false
+                SelfhostTypeRecord::Reference _: false
                 SelfhostTypeRecord::Function _b_function:
                     false
         SelfhostTypeRecord::Named a_named:
@@ -161,6 +164,7 @@ pub fn selfhost_type_arena_records_equal %fn &SelfhostTypeArena fn SelfhostTypeR
                     false
                 SelfhostTypeRecord::Applied _b_applied:
                     false
+                SelfhostTypeRecord::Reference _: false
                 SelfhostTypeRecord::Function _b_function:
                     false
         SelfhostTypeRecord::Parameter a_parameter:
@@ -175,6 +179,7 @@ pub fn selfhost_type_arena_records_equal %fn &SelfhostTypeArena fn SelfhostTypeR
                     false
                 SelfhostTypeRecord::Applied _b_applied:
                     false
+                SelfhostTypeRecord::Reference _: false
                 SelfhostTypeRecord::Function _b_function:
                     false
         SelfhostTypeRecord::InferenceVariable a_variable:
@@ -197,8 +202,14 @@ pub fn selfhost_type_arena_records_equal %fn &SelfhostTypeArena fn SelfhostTypeR
                     and:
                         eq (selfhost_applied_type_record_id a_applied) (selfhost_applied_type_record_id b_applied)
                         selfhost_type_arena_applied_arg_ranges_equal arena (selfhost_applied_type_record_args a_applied) (selfhost_applied_type_record_args b_applied)
+                SelfhostTypeRecord::Reference _: false
                 SelfhostTypeRecord::Function _b_function:
                     false
+        SelfhostTypeRecord::Reference left:
+            match b:
+                SelfhostTypeRecord::Reference right:
+                    and (eq left.mutable right.mutable) (selfhost_type_arena_types_equal arena left.target right.target)
+                _: false
         SelfhostTypeRecord::Function a_function:
             match b:
                 SelfhostTypeRecord::Primitive _b_kind:
@@ -211,10 +222,13 @@ pub fn selfhost_type_arena_records_equal %fn &SelfhostTypeArena fn SelfhostTypeR
                     false
                 SelfhostTypeRecord::Applied _b_applied:
                     false
+                SelfhostTypeRecord::Reference _: false
                 SelfhostTypeRecord::Function b_function:
                     and:
-                        selfhost_type_arena_function_arg_ranges_equal arena a_function.args b_function.args
-                        selfhost_type_arena_types_equal arena a_function.result b_function.result
+                        eq a_function.effect b_function.effect
+                        and:
+                            selfhost_type_arena_function_arg_ranges_equal arena a_function.args b_function.args
+                            selfhost_type_arena_types_equal arena a_function.result b_function.result
 
 //: selfhost_type_arena_types_equal: 同じ arena 内の TypeId が構造的に同じ型か[返/かえ]す
 //:

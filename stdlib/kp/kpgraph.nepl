@@ -2,8 +2,10 @@
 #target std
 
 #import "alloc/collections/adjacency_matrix" as am
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "alloc/collections/adjacency_matrix/types" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "alloc/diag/error" as *
 #import "core/field" as field
 #import "core/math" as *
@@ -35,10 +37,12 @@
 //:| #entry main
 //:| #target std
 //:| #import "std/streamio" as *
+//:| #import "std/streamio/scanner/state" as { StreamScanner }
 //:| #import "std/iotarget" as *
 //:| #import "std/stdio" as *
 //:| #import "kp/kpgraph" as *
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *

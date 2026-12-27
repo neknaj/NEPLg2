@@ -12,6 +12,7 @@ stdout: "test_report name=\"selfhost_cliarg_parser\" count=10 failed=0\nassertio
 
 #import "neplg2/cli/args" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "alloc/string" as *
 #import "core/field" as *
 #import "core/math" as *

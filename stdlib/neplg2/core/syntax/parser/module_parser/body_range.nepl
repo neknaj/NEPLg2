@@ -16,6 +16,7 @@
 //: - declaration token index から body envelope の終端までを 1 回ずつ走査するため、対象 token 数を k として O(k) です。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
@@ -136,7 +137,7 @@ fn selfhost_parser_body_has_initial_indent %fn &Vec SelfhostToken fn i32 fn i32 
                 Option::None:
                     false
 
-//: selfhost_parser_body_first_expression_end_loop: body の先頭 expression segment の終端を[探/さが]す
+//: selfhost_parser_body_first_expression_end_loop: body のパイプの継続行を含む先頭式の終端を[探/さが]す
 //:
 //: [目的/もくてき]:
 //: - `SelfhostExprPrefixList` に渡せる最小単位として、newline、dedent、EOF の直前までを先頭 expression として切り出します。
@@ -154,7 +155,9 @@ fn selfhost_parser_body_first_expression_end_loop %fn &Vec SelfhostToken fn i32 
                 Option::Some token:
                     match token.kind:
                         TokenKind::Newline:
-                            idx
+                            if selfhost_pipe_continuation tokens token idx n:
+                                then: selfhost_parser_body_first_expression_end_loop tokens n add idx 1
+                                else: idx
                         TokenKind::Dedent:
                             idx
                         TokenKind::Eof:

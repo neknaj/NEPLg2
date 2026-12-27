@@ -71,6 +71,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -396,6 +397,8 @@ fn selfhost_memo_trait_operation_drop_no_escape_transform_fact_result %fn &Selfh
         SelfhostEffectKind::ExternalIo:
             Result::Ok fact
         SelfhostEffectKind::Nondet:
+            Result::Ok fact
+        SelfhostEffectKind::Impure:
             Result::Ok fact
 
 //: selfhost_memo_trait_operation_drop_no_escape_output_push_result: transformed fact を output table へ[追加/ついか]する

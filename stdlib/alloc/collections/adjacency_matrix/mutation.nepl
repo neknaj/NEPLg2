@@ -31,6 +31,7 @@
 //:| #import "alloc/collections/adjacency_matrix/mutation" as *
 //:| #import "alloc/collections/adjacency_matrix/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *

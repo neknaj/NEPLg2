@@ -17,6 +17,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/gui/routing/focus" as *
+//:| #import "core/gui/event" as { ActionId, WidgetId }
 //:| #import "alloc/gui/tree" as *
 //:| #import "alloc/gui/widget" as *
 //:| #import "alloc/gui/app" as *

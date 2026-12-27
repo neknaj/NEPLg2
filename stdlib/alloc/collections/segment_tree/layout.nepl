@@ -8,6 +8,7 @@
 
 #import "core/math" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 
 //: ## seg_next_pow2
 //: `SegmentTree` の leaf base に使う 2 冪を[求/もと]める

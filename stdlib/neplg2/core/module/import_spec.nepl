@@ -32,6 +32,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/str" as string
 #import "alloc/string/slice" as string_slice
 #import "alloc/string/scanner" as scanner

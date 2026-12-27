@@ -1,0 +1,158 @@
+//: # 前置式で引数の個数が異なる関数の宣言
+//: 短い候補のすべての引数を長い候補の先頭でも受理できる場合、呼び出しの終了位置が定まらない。
+//: 同名の二つの宣言の検査ごとに型変数の束縛を独立させ、別の候補に伝播させない。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/ty/effect" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/candidate_collection" as *
+#import "./function_diagnostic" as *
+#import "./signatures" as *
+
+//: この組の照合で既に具体化した変数を置換する。未確定の型変数はそのまま参照する。
+fn resolved_argument %fn &SelfhostTypeArena fn &SelfhostInferenceBindingTable fn SelfhostTypeId SelfhostTypeId \arena\table\ty:
+    match selfhost_type_arena_inference_variable_id arena ty:
+        Option::None: ty
+        Option::Some variable: unwrap_or (lookup_binding table variable) ty
+
+//: `char`、`i32`、`u8` は少なくとも U+0000 を共通の引数にできる。未束縛の型変数も文字型を選択できる。
+fn accepts_character %fn &SelfhostTypeArena fn SelfhostTypeId bool \arena\ty:
+    match selfhost_type_arena_get_kind arena ty:
+        Option::None: is_some selfhost_type_arena_inference_variable_id arena ty
+        Option::Some kind:
+            match kind:
+                SelfhostTypeKind::Char: true
+                SelfhostTypeKind::I32: true
+                SelfhostTypeKind::U8: true
+                _: false
+
+//: 文字リテラルを共有する組は他の引数が型を確定した後で再検査する。
+//: 型変数を左に置き、既存の束縛と整合する具体型を選択する。
+fn match_arguments %impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \arena\table\first\second:
+    let left resolved_argument arena &table first
+    let right resolved_argument arena &table second
+    if and (accepts_character arena left) (accepts_character arena right):
+        then: Result::Ok table
+        else:
+            if is_some selfhost_type_arena_inference_variable_id arena right:
+                then: selfhost_inference_match_types_result arena table right left
+                else: selfhost_inference_match_types_result arena table left right
+
+//: 一巡で新しい型変数が束縛されたときだけ先頭から再検査する。反復回数は変数の個数に 1 を加えた値以下である。
+fn overlap %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn i32 Result bool StdErrorKind \arena\left\right\length:
+    let mut before 0
+    let mut index 0
+    let mut current %Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind match selfhost_inference_binding_table_new:
+        Result::Ok table: Result::Ok table
+        Result::Err _: Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
+    while lt index length:
+        do:
+            let x selfhost_type_arena_function_arg arena left index
+            let y selfhost_type_arena_function_arg arena right index
+            set index add index 1
+            set current match current:
+                Result::Err e:
+                    set index length
+                    Result::Err e
+                Result::Ok table:
+                    match x:
+                        Option::None:
+                            selfhost_inference_binding_table_free table
+                            Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                        Option::Some first:
+                            match y:
+                                Option::None:
+                                    selfhost_inference_binding_table_free table
+                                    Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                                Option::Some second:
+                                    match match_arguments arena table first second:
+                                        Result::Err e: Result::Err e
+                                        Result::Ok updated:
+                                            if eq index length:
+                                                then:
+                                                    let count selfhost_inference_binding_table_len &updated
+                                                    if gt count before:
+                                                        then:
+                                                            set before count
+                                                            set index 0
+                                                        else: unit
+                                                else: unit
+                                            Result::Ok updated
+    match current:
+        Result::Ok table:
+            selfhost_inference_binding_table_free table
+            Result::Ok true
+        Result::Err error:
+            match error:
+                SelfhostInferenceMatchErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                SelfhostInferenceMatchErrorKind::InvalidTypeId: Result::Err StdErrorKind::InvalidOperation
+                _: Result::Ok false
+
+//: 引数の個数が等しい場合は戻り値の型や外側の期待型を呼び出し時に照合する。
+//: 個数が異なる場合は短い方の引数列までを比較し、後から現れた宣言で曖昧さを報告する。
+fn check_pair %impure fn &SelfhostTypeArena impure fn SelfhostCallableSignature impure fn SelfhostCallableSignature Option SelfhostDiagnostic \arena\first\second:
+    let left first.callable_type
+    let right second.callable_type
+    let a unwrap_or (selfhost_type_arena_function_arg_count arena left) -1
+    let b unwrap_or (selfhost_type_arena_function_arg_count arena right) -1
+    if or (lt a 0) (lt b 0):
+        then: some function_check_error StdErrorKind::InvalidOperation second.span
+        else:
+            if eq a b:
+                then: none
+                else:
+                    match overlap arena left right (if (lt a b) a b):
+                        Result::Err e: some function_check_error e second.span
+                        Result::Ok conflict: if conflict (some overlapping_prefix second.span) none
+
+//: 同一シグネチャを再定義した場合は最後の定義だけを呼び出し候補とする。
+//: `noshadow` がいずれかにあれば後の宣言を診断する。型や effect が異なる関数は両方を保持する。
+fn check_redefinition %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCallableSignature impure fn i32 impure fn SelfhostCallableSignature impure fn SelfhostCallableSignature Option SelfhostDiagnostic \arena\entries\index\previous\current:
+    let same and (eq previous.effect current.effect) (selfhost_type_arena_types_equal arena previous.callable_type current.callable_type)
+    if same:
+        then:
+            match previous.visibility:
+                SelfhostSignatureVisibility::NoShadow: some shadow_error true current.span
+                SelfhostSignatureVisibility::Hidden: none
+                SelfhostSignatureVisibility::Ordinary:
+                    match current.visibility:
+                        SelfhostSignatureVisibility::NoShadow: some shadow_error false current.span
+                        _:
+                            let hidden SelfhostCallableSignature previous.def_id previous.callable_type previous.effect previous.generic_state previous.span SelfhostSignatureVisibility::Hidden
+                            v::replace entries index hidden
+                            none
+        else: check_pair arena previous current
+
+//: 同一ファイルの同名宣言だけを組み合わせる。最初の競合で検査を終了する。
+pub fn check_overload_boundaries %impure fn str impure fn &SelfhostModuleSignatures Option SelfhostDiagnostic \source\module:
+    let entries signature_entries (signature_table module)
+    let count v::len entries
+    let arena signature_arena module
+    let mut index 1
+    let mut failure %Option SelfhostDiagnostic none
+    while and (lt index count) (is_none failure):
+        do:
+            match v::get entries index:
+                Option::None: set failure some function_check_error StdErrorKind::InvalidOperation (source_span_empty_unchecked 0 0)
+                Option::Some current:
+                    let mut previous 0
+                    while and (lt previous index) (is_none failure):
+                        do:
+                            match v::get entries previous:
+                                Option::None: set failure some function_check_error StdErrorKind::InvalidOperation current.span
+                                Option::Some other:
+                                    if source_span_text_eq source other.span current.span:
+                                        then: set failure check_redefinition arena entries previous other current
+                                        else: unit
+                            set previous add previous 1
+            set index add index 1
+    failure

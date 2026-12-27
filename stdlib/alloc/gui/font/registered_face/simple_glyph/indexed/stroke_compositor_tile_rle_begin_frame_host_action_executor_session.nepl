@@ -4,6 +4,8 @@
 #indent 4
 
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_execution_driver" as *
+#import "alloc/gui/render2d/compositor_tile_rle_encoded" as { GuiRgba8888CompositorTileRleEncodedFinishErrorKind }
+#import "std/gui/compositor_tile_present_host_execution_driver" as { GuiRgba8888CompositorTileRlePresentHostExecutionDriverPending }
 #import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch" as *
 #import "core/field" as field
 #import "core/result" as *

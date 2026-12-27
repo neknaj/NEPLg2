@@ -274,6 +274,7 @@ ret: 36
 #import "alloc/collections/btree/slots" as slots
 #import "alloc/collections/btree/search" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 
 fn rejects %fn i32 bool \cap:
     match slots::next_capacity cap:

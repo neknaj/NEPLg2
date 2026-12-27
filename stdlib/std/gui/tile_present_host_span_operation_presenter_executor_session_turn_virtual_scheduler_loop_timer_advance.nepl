@@ -20,6 +20,8 @@
 #indent 4
 
 #import "core/field" as field
+#import "std/gui/tile_present_host_span_operation_presenter_executor_session_turn_timer" as { GuiRgba8888RowTileRlePresentHostSpanOperationPresenterExecutorSessionTurnTimerPolicy }
+#import "std/gui/tile_present_host_span_operation_presenter_executor_session_turn_virtual_timer" as { GuiRgba8888RowTileRlePresentHostSpanOperationPresenterExecutorSessionTurnVirtualTimerPending }
 #import "core/result" as *
 #import "std/gui/tile_present_host_span_operation_presenter_executor_session_turn_virtual_scheduler" as *
 #import "std/gui/tile_present_host_span_operation_presenter_executor_session_turn_virtual_scheduler_loop_action" as *

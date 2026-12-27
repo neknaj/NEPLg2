@@ -14,6 +14,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "std/test" as *
+//:| #import "alloc/diag/error/types" as { Diag }
 //:| #import "core/result" as *
 //:| #import "alloc/diag/error/diag" as *
 //: fn main %impure fn void i32 \void:
@@ -124,6 +125,7 @@ pub fn diag_level %fn &Diag DiagLevel \d:
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/diag/error/diag" as *
+//:| #import "alloc/diag/error/types" as { Diag, DiagLevel }
 //:| #import "core/result" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
@@ -178,6 +180,8 @@ pub fn diag_std_error_kind %fn &Diag Option StdErrorKind \d:
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/diag/error/diag" as *
+//:| #import "alloc/diag/error/types" as { Diag }
+//:| #import "core/option" as { Option }
 //:| #import "core/result" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
@@ -230,6 +234,7 @@ pub fn diag_std_error_kind_str %fn &Diag str \d:
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/diag/error/diag" as *
+//:| #import "alloc/diag/error/types" as { Diag }
 //:| #import "core/result" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:

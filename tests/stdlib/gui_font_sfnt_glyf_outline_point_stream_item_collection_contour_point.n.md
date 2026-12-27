@@ -13,6 +13,7 @@ stdout: ""
 #target std
 
 #import "alloc/gui/font/sfnt/glyf" as *
+#import "core/option" as { Option }
 #import "core/gui/font" as *
 #import "core/math" as *
 #import "core/result" as *

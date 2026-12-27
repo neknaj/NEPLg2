@@ -9,6 +9,7 @@
 //: - 成功時は結果が型アリーナと定義元の情報を[所有/しょゆう]する。失敗時は入力の型アリーナ、型構築子の表、処理中に作成した表を[解放/かいほう]する。
 
 #import "core/traits/eq" as *
+#import "neplg2/core/resolve/type_resolver/enum_payload_projection" as { SelfhostResolvedEnumPayload, SelfhostResolvedEnumPayloadProjectionErrorKind }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

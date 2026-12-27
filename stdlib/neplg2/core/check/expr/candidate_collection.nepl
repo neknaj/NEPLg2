@@ -27,6 +27,7 @@
 //: - b は binding 数、s は callable signature 数です。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *
@@ -41,6 +42,20 @@
 #import "neplg2/core/ty/ty" as *
 #import "./call_candidate" as *
 
+//: 同じモジュール内で宣言を重ねた場合の可視性。非表示の定義も、その本体の検査まで型を保持する。
+pub enum SelfhostSignatureVisibility:
+    Ordinary
+    NoShadow
+    Hidden
+
+impl Clone for SelfhostSignatureVisibility:
+    fn clone %fn &SelfhostSignatureVisibility SelfhostSignatureVisibility \self:
+        *self
+
+impl Copy for SelfhostSignatureVisibility:
+    fn copy_mark %fn SelfhostSignatureVisibility SelfhostSignatureVisibility \self:
+        self
+
 //: SelfhostCallableSignature: DefId に対応する callable signature record
 //:
 //: [目的/もくてき]:
@@ -52,6 +67,7 @@ pub struct SelfhostCallableSignature:
     effect %SelfhostEffectKind
     generic_state %SelfhostGenericInferenceState
     span %SelfhostSourceSpan
+    visibility %SelfhostSignatureVisibility
 
 impl Clone for SelfhostCallableSignature:
     fn clone %fn &SelfhostCallableSignature SelfhostCallableSignature \self:
@@ -106,7 +122,7 @@ impl Copy for SelfhostCallableCandidateCollectError:
 
 //: selfhost_callable_signature_new: callable signature record を[作/つく]る
 pub fn selfhost_callable_signature_new %fn SelfhostDefId fn SelfhostTypeId fn SelfhostEffectKind fn SelfhostGenericInferenceState fn SelfhostSourceSpan SelfhostCallableSignature \def_id\callable_type\effect\generic_state\span:
-    SelfhostCallableSignature def_id callable_type effect generic_state span
+    SelfhostCallableSignature def_id callable_type effect generic_state span SelfhostSignatureVisibility::Ordinary
 
 //: selfhost_callable_signature_table_new: [空/から]の callable signature table を[作/つく]る
 pub fn selfhost_callable_signature_table_new %impure fn void Result SelfhostCallableSignatureTable StdErrorKind \void:
@@ -116,6 +132,16 @@ pub fn selfhost_callable_signature_table_new %impure fn void Result SelfhostCall
             Result::Ok SelfhostCallableSignatureTable entries
         Result::Err e:
             Result::Err e
+
+//: モジュール内の宣言を登録順に検査するため、シグネチャ列を借用する。
+pub fn signature_entries %fn &SelfhostCallableSignatureTable &Vec SelfhostCallableSignature \table:
+    field::get_ref table "entries"
+
+//: 関数の仮引数と局所変数を追加する前に、共有のシグネチャ表を複製する。
+pub fn selfhost_callable_signature_table_fork %impure fn &SelfhostCallableSignatureTable Result SelfhostCallableSignatureTable StdErrorKind \table:
+    match v::try_clone (field::get_ref table "entries"):
+        Result::Err e: Result::Err e
+        Result::Ok entries: Result::Ok SelfhostCallableSignatureTable entries
 
 //: selfhost_callable_signature_table_free: signature table の buffer を[解放/かいほう]する
 pub fn selfhost_callable_signature_table_free %impure fn SelfhostCallableSignatureTable unit \table:
@@ -199,7 +225,9 @@ fn selfhost_callable_candidates_push_binding %impure fn Vec SelfhostCallableCand
         Option::Some def_id:
             match selfhost_callable_signature_table_find signatures def_id:
                 Option::Some signature:
-                    selfhost_callable_candidates_push_signature out binding.name signature binding.span
+                    match signature.visibility:
+                        SelfhostSignatureVisibility::Hidden: Result::Ok out
+                        _: selfhost_callable_candidates_push_signature out binding.name signature binding.span
                 Option::None:
                     v::free out
                     Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::MissingSignature binding.span
@@ -238,7 +266,7 @@ fn selfhost_callable_candidates_collect_scope_loop %impure fn str impure fn &Sel
                     Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::PendingBinding source_span_empty_unchecked 0 0
 
 //: [先頭/せんとう]のトークンが表す[名前/なまえ]を[入力/にゅうりょく]中の[範囲/はんい]で検索する。既存のスコープに[格納/かくのう]された[名前/なまえ]を使用し、一時[文字列/もじれつ]を[生成/せいせい]しない。
-//: 最新の束縛が[関数/かんすう]の場合だけ同名の[関数/かんすう]を[宣言/せんげん]順に収集する。該当する束縛がない場合と、局所変数が同名の[関数/かんすう]を隠す場合は空の[候補/こうほ]一覧を[返/かえ]す。
+//: 関数宣言が可視なら同名の全宣言を収集する。局所変数や仮引数による遮蔽がある場合は、その定義のシグネチャだけを参照する。
 //: トークンの添字が[範囲/はんい]外の場合は `HeadTokenOutOfBounds` を[返/かえ]す。
 fn selfhost_callable_candidates_collect_named %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostExprPrefixItem impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \source\tokens\head\scope\signatures:
     match v::get tokens head.token_index:
@@ -248,7 +276,13 @@ fn selfhost_callable_candidates_collect_named %impure fn str impure fn &Vec Self
                     if eq latest.kind SelfhostDefKind::Function:
                         then:
                             selfhost_callable_candidates_collect_scope_loop latest.name scope signatures 0 (selfhost_name_scope_len scope) v::vec_empty
-                        else: Result::Ok v::vec_empty
+                        else:
+                            match latest.def_id:
+                                Option::None: Result::Ok v::vec_empty
+                                Option::Some id:
+                                    match selfhost_callable_signature_table_find signatures id:
+                                        Option::None: Result::Ok v::vec_empty
+                                        Option::Some signature: selfhost_callable_candidates_push_signature v::vec_empty latest.name signature latest.span
                 Option::None: Result::Ok v::vec_empty
         Option::None:
             Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::HeadTokenOutOfBounds head.span

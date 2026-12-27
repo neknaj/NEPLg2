@@ -164,6 +164,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/gui/font" as *
 #import "core/math" as *

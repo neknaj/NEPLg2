@@ -41,6 +41,8 @@ pub fn selfhost_type_kind_canonical_name %fn SelfhostTypeKind Option str \kind:
             some "never"
         SelfhostTypeKind::Function:
             none
+        SelfhostTypeKind::Reference:
+            none
         SelfhostTypeKind::Named:
             none
         SelfhostTypeKind::Parameter:

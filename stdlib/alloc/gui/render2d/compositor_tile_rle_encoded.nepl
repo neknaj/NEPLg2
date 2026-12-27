@@ -22,6 +22,7 @@
 #indent 4
 
 #import "alloc/gui/render2d/compositor_frame_entry" as *
+#import "alloc/gui/render2d/row_tile_rle_storage" as { GuiRgba8888RowTileRleWriteCursorOwner }
 #import "alloc/gui/render2d/compositor_tile_payload" as *
 #import "alloc/gui/render2d/compositor_tile_rle_write_cursor" as *
 #import "alloc/gui/render2d/row_tile_payload" as *

@@ -47,6 +47,7 @@ stdout: "test_report name=\"fenwick_bounds_error\" count=1 failed=0\nassertion i
 #target std
 
 #import "alloc/collections/fenwick" as fw
+#import "alloc/collections/fenwick" as { Fenwick }
 #import "alloc/diag/error" as *
 #import "core/math" as *
 #import "core/result" as *

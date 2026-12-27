@@ -19,6 +19,7 @@
 #indent 4
 
 #import "alloc/gui/font/registered_face" as *
+#import "alloc/io/bytebuf" as { ByteBuf }
 #import "alloc/gui/font/registered_face_glyph_lookup" as *
 #import "alloc/gui/font/registered_face_table" as *
 #import "alloc/gui/font/resource" as *

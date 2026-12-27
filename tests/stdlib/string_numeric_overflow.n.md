@@ -10,6 +10,7 @@ ret: 1
 #target std
 
 #import "alloc/string" as *
+#import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
     match to_u128 "340282366920938463463374607431768211455":
@@ -29,6 +30,7 @@ ret: 1
 #target std
 
 #import "alloc/string" as *
+#import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
     match to_u128 "340282366920938463463374607431768211456":
@@ -48,6 +50,7 @@ ret: 1
 #target std
 
 #import "alloc/string" as *
+#import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
     match to_u128_radix "100000000000000000000000000000000" 16:
@@ -67,6 +70,7 @@ ret: 1
 #target std
 
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
@@ -93,6 +97,7 @@ ret: 1
 #target std
 
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
@@ -119,6 +124,7 @@ ret: 1
 #target std
 
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
@@ -145,6 +151,7 @@ ret: 1
 #target std
 
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
@@ -171,6 +178,7 @@ ret: 1
 #target std
 
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:

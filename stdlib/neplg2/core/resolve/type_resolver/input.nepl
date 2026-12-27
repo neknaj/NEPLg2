@@ -62,6 +62,7 @@
 //:| #indent 4
 //:|
 //:| #import "alloc/collections/vec" as v
+//:| #import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/resolve/type_resolver/input" as *
@@ -109,6 +110,7 @@
 //: ```
 //:
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/option" as *
 #import "core/result" as *
@@ -305,7 +307,7 @@ pub fn free %impure fn SelfhostTypePrefixList unit \list:
 
 //: `.` と[同/おな]じファイルで[直後/ちょくご]に[連続/れんぞく]する[識別子/しきべつし]を[型/かた]ラベルに[含/ふく]める。
 //: `. T` や[型/かた][注釈/ちゅうしゃく]の[末尾/まつび]の `.` は[匿名/とくめい]の[推論/すいろん][変数/へんすう]である。
-fn label_span %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostSourceSpan SelfhostSourceSpan \tokens\next\end\dot:
+pub fn label_span %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostSourceSpan SelfhostSourceSpan \tokens\next\end\dot:
     if:
         ge next end
         then: dot
@@ -321,6 +323,18 @@ fn label_span %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostSourceSpan Selfhos
                                 then: source_span_new_unchecked dot.file_id dot.start name.end
                                 else: dot
                         _: dot
+
+//: `&mut` は 2 個のトークンから 1 個の参照型を構成する。後続の型の範囲は含めない。
+fn borrow_marker_span %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostSourceSpan SelfhostSourceSpan \tokens\next\end\marker:
+    if lt next end:
+        then:
+            match v::get tokens next:
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::KwMut: source_span_new_unchecked marker.file_id marker.start token.span.end
+                        _: marker
+                Option::None: marker
+        else: marker
 
 //: selfhost_type_prefix_list_from_range_loop: `%` 後続 token を item buffer へ[写/うつ]す
 //:
@@ -377,12 +391,17 @@ fn selfhost_type_prefix_list_from_range_loop %impure fn &Vec SelfhostToken impur
                                 Option::Some kind:
                                     let span match kind:
                                         SelfhostTypePrefixItemKind::DotMarker: label_span tokens pos end token.span
+                                        SelfhostTypePrefixItemKind::BorrowMarker: borrow_marker_span tokens pos end token.span
                                         _: token.span
                                     if:
                                         gt span.end token.span.end
                                         then: set pos add pos 1
                                         else: unit
-                                    let item SelfhostTypePrefixItem kind token_index (sub pos token_index) span
+                                    let item_kind match kind:
+                                        SelfhostTypePrefixItemKind::BorrowMarker:
+                                            if (gt span.end token.span.end) SelfhostTypePrefixItemKind::MutableBorrowMarker kind
+                                        _: kind
+                                    let item SelfhostTypePrefixItem item_kind token_index (sub pos token_index) span
                                     match v::push items item:
                                         Result::Ok added: Result::Ok added
                                         Result::Err e:

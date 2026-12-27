@@ -21,6 +21,7 @@
 #indent 4
 
 #import "core/field" as field
+#import "std/gui/tile_present_host_span_operation_presenter_executor_session_turn_virtual_scheduler" as { GuiRgba8888RowTileRlePresentHostSpanOperationPresenterExecutorSessionTurnVirtualSchedulerCompleted, GuiRgba8888RowTileRlePresentHostSpanOperationPresenterExecutorSessionTurnVirtualSchedulerState }
 #import "core/gui/error" as *
 #import "core/math" as *
 #import "core/option" as *

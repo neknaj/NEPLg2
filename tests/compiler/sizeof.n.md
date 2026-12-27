@@ -300,6 +300,7 @@ stdout: "test_report name=\"sizeof_diag_structs\" count=1 failed=0\nassertion in
 #entry main
 #indent 4
 #import "core/math" as *
+#import "core/result" as { StdErrorKind }
 #import "core/mem" as *
 #import "alloc/diag/error" as *
 #import "std/test" as *

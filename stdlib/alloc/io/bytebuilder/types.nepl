@@ -20,6 +20,7 @@
 #indent 4
 
 #import "alloc/diag/error/types" as *
+#import "core/result" as { StdErrorKind }
 #import "alloc/io/bytebuf" as *
 #import "core/field" as *
 #import "core/math/i32" as *

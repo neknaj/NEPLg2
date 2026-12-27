@@ -26645,9 +26645,19 @@ for (const typeName of [
         `alloc/gui/font/sfnt/glyf F5kz ${typeName} owns resources and must not implement Clone/Copy`,
     );
 }
+assertMatch(
+    allocFontSfntGlyfImpl,
+    /pub enum GuiSfntSimpleGlyphRenderStrokeEdgeClosureErrorKind:/,
+    "the projection failure exposed by the registered face API must have a public payload type",
+);
+assertMatch(
+    allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour,
+    /pub enum GuiFontRegisteredFaceSimpleGlyphIndexedStrokeEdgeClosureErrorKind:\n(?:    [^\n]+\n)*    ProjectionFailed %GuiSfntSimpleGlyphRenderStrokeEdgeClosureErrorKind\b/,
+    "the registered face API must retain the typed stroke projection failure",
+);
 assertNoMatch(
     allocFontSfntGlyfImpl,
-    /pub struct GuiSfntSimpleGlyphRenderStroke(?:EdgeClosureDrainOwner|EdgeClosureOwner|EdgeClosureOwnerStartError|EdgeClosureDrainError)|pub enum GuiSfntSimpleGlyphRenderStroke(?:CapResolution|EdgeClosureAdjacency|EdgeClosureErrorKind|EdgeClosureOwnerStartErrorKind|EdgeClosureDrainTerminal)|pub fn gui_sfnt_simple_glyph_render_stroke_edge_closure_drain_owner_(?:start|step)\b/,
+    /pub struct GuiSfntSimpleGlyphRenderStroke(?:EdgeClosureDrainOwner|EdgeClosureOwner|EdgeClosureOwnerStartError|EdgeClosureDrainError)|pub enum GuiSfntSimpleGlyphRenderStroke(?:CapResolution|EdgeClosureAdjacency|EdgeClosureOwnerStartErrorKind|EdgeClosureDrainTerminal)|pub fn gui_sfnt_simple_glyph_render_stroke_edge_closure_drain_owner_(?:start|step)\b/,
     "alloc/gui/font/sfnt/glyf F5kz owner-bearing boundary and drain start/step must remain private",
 );
 for (const fragment of [

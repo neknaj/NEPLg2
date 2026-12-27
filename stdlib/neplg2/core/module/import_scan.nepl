@@ -16,6 +16,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/module/import_scan" as *
@@ -48,6 +49,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
+//:| #import "neplg2/core/infra/span" as { SelfhostSourceSpan }
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -151,6 +153,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/str" as string
 #import "alloc/string/scanner" as scanner
 #import "core/field" as field

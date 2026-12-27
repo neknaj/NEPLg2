@@ -19,6 +19,8 @@
 //:| #entry main
 //:| #target core
 //:| #import "neplg2/core/infra/span" as *
+//:| #import "core/option" as { Option }
+//:| #import "core/result" as { Result }
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
 //:     match source_span_new_result 0 2 5:

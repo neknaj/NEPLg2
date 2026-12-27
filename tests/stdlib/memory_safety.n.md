@@ -10,6 +10,7 @@ ret: 123
 #target std
 
 #import "core/mem" as *
+#import "core/option" as { Option }
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:

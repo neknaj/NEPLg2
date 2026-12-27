@@ -7,6 +7,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -169,6 +170,7 @@ pub fn selfhost_cli_parse_loop %fn &Vec str fn i32 fn i32 fn Option str fn Optio
 //:| #target std
 //:| #import "alloc/diag/error" as *
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/string" as *
 //:| #import "core/field" as *
 //:| #import "core/math" as *
@@ -243,6 +245,7 @@ pub fn selfhost_cli_parse_args %fn &Vec str Result SelfhostCliOptions SelfhostCl
 //:| #target std
 //:| #import "alloc/diag/error" as *
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/string" as *
 //:| #import "core/field" as *
 //:| #import "core/math" as *

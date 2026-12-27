@@ -42,6 +42,7 @@ ret: 42
 #target core
 #no_prelude
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 
 struct Pair<.T, .E>:
@@ -74,6 +75,7 @@ ret: 42
 #target core
 #no_prelude
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 
 struct Pair:

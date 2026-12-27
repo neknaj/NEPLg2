@@ -193,6 +193,7 @@ pub fn result_like_is_err <.T: Copy, .E: Copy> %fn &Outcome .T .E bool \o:
 //:| #entry main
 //:| #target std
 //:| #import "std/test" as *
+//:| #import "core/result" as { Result, StdErrorKind }
 //:| #import "alloc/diag/error" as *
 //:| fn main %impure fn void i32 \void:
 //:     let o %Outcome i32 StdErrorKind outcome_ok 42;

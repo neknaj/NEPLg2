@@ -45,6 +45,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/expr/argument_payload" as *
@@ -184,6 +185,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/expr/argument_payload" as *
@@ -285,6 +287,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/expr/argument_payload" as *
 //:| #import "neplg2/core/check/expr/call_candidate" as *
@@ -363,6 +366,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/char" as *
 #import "core/field" as field
 #import "core/math" as *

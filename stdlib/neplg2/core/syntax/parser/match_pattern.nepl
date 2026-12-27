@@ -20,6 +20,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -100,6 +101,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *

@@ -13,6 +13,7 @@
 #import "core/result" as *
 #import "alloc/diag/error" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as *
 
 //: ## bloom_byte_at
@@ -33,6 +34,7 @@
 //:| #import "std/test" as *
 //:| #import "alloc/collections/bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -82,6 +84,7 @@ pub fn bloom_byte_at %fn &Vec u8 fn i32 Option i32 \bits\byte_idx:
 //:| #import "std/test" as *
 //:| #import "alloc/collections/bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -121,6 +124,7 @@ pub fn bloom_store_byte %impure fn &Vec u8 impure fn i32 impure fn i32 unit \bit
 //:| #import "std/test" as *
 //:| #import "alloc/collections/bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -163,6 +167,7 @@ pub fn bloom_fill_bytes %impure fn &Vec u8 impure fn i32 impure fn i32 unit \bit
 //:| #import "std/test" as *
 //:| #import "alloc/collections/bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -205,6 +210,7 @@ pub fn bloom_alloc_bits %impure fn i32 impure fn i32 Result Vec u8 Diag \nbytes\
 //:| #import "std/test" as *
 //:| #import "alloc/collections/bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:

@@ -72,6 +72,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -276,6 +277,8 @@ fn selfhost_memo_trait_operation_private_effect_resource_no_escape_validate_effe
         SelfhostEffectKind::ExternalIo:
             Result::Err SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEffectNotPrivate effect
         SelfhostEffectKind::Nondet:
+            Result::Err SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEffectNotPrivate effect
+        SelfhostEffectKind::Impure:
             Result::Err SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeProducerErrorKind::RecordEffectNotPrivate effect
 
 //: selfhost_memo_trait_operation_private_effect_resource_no_escape_validate_record_result: Resource observation record の受理条件を[確認/かくにん]する

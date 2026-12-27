@@ -31,6 +31,7 @@ stdout: "AB\n"
 #target std
 
 #import "std/streamio" as *
+#import "alloc/io/bytebuf" as { ByteBuf }
 #import "std/iotarget" as *
 #import "core/result" as *
 
@@ -52,6 +53,7 @@ neplg2:test
 #target std
 
 #import "core/result" as *
+#import "alloc/io/bytebuf" as { ByteBuf }
 #import "std/streamio" as *
 #import "std/test" as *
 #import "alloc/string" as *
@@ -120,6 +122,7 @@ stdout: "line1\nline2"
 #target std
 
 #import "std/streamio" as *
+#import "alloc/io/bytebuf" as { ByteBuf }
 #import "std/iotarget" as *
 #import "core/result" as *
 
@@ -212,6 +215,7 @@ stdout: "10\n-20\n30\n4.500000\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/result" as *
 fn main %impure fn void i32 \void:
@@ -244,6 +248,7 @@ stdout: "4294967295\n18446744073709551615\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/result" as *
 
@@ -273,6 +278,7 @@ stdout: "abc\n42\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "std/stdio" as *
 #import "core/result" as *
@@ -302,6 +308,8 @@ stdout: mlstr:
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/error" as { StreamScannerError }
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "std/test" as *
 #import "alloc/io" as *
@@ -355,6 +363,8 @@ stdout: mlstr:
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/error" as { StreamScannerError }
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "std/test" as *
 #import "core/result" as *
@@ -465,6 +475,7 @@ stdout: "CD\n"
 #target std
 
 #import "std/streamio" as *
+#import "alloc/io/bytebuf" as { ByteBuf }
 #import "std/iotarget" as *
 #import "core/result" as *
 
@@ -488,6 +499,7 @@ stdout: "13\n24\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/math" as *
 #import "core/result" as *

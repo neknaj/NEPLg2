@@ -9,7 +9,7 @@
 //:
 //: [注意/ちゅうい]:
 //: - filesystem や stdio は扱いません。CLI 層が source map / virtual file system を構築して渡す設計にします。
-//: - `SelfhostPipelineLoadedRoot` は loaded module の AST buffer を所有するため、使用後に `selfhost_pipeline_loaded_root_free` を呼びます。
+//: - `SelfhostPipelineLoadedRoot` はトークン列と AST を所有する。解放には `selfhost_pipeline_loaded_root_free` を使用する。
 //:
 //: [計算量/けいさんりょう]:
 //: - root load は VFS の file 数 n と source byte 数 m に対して O(n + m) です。
@@ -58,6 +58,7 @@
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "neplg2/core/check/checker" as *
+#import "neplg2/core/check/module/function_body" as *
 #import "neplg2/core/infra/diag" as *
 #import "neplg2/core/module/loader" as *
 #import "neplg2/core/options" as *
@@ -86,9 +87,9 @@ impl Copy for SelfhostCompileRequest:
 //: SelfhostPipelineLoadedRoot: pipeline が読み込んだ root module
 //:
 //: [注意/ちゅうい]:
-//: - `module` の AST buffer を所有します。使用後は `selfhost_pipeline_loaded_root_free` で解放します。
+//: - トークン列と AST は同時に解放する。ソースを保持する VFS は解放後まで維持する。
 pub struct SelfhostPipelineLoadedRoot:
-    module %SelfhostLoadedModule
+    module %SelfhostLoadedModuleTokens
     options %SelfhostCompileOptions
 
 //: selfhost_compile_request_new: compile request を[作/つく]る
@@ -108,7 +109,7 @@ pub fn selfhost_compile_request_options %fn SelfhostCompileRequest SelfhostCompi
     request.options
 
 //: selfhost_pipeline_loaded_root_new: loaded root result を[作/つく]る
-pub fn selfhost_pipeline_loaded_root_new %impure fn SelfhostLoadedModule impure fn SelfhostCompileOptions SelfhostPipelineLoadedRoot \module\options:
+pub fn selfhost_pipeline_loaded_root_new %impure fn SelfhostLoadedModuleTokens impure fn SelfhostCompileOptions SelfhostPipelineLoadedRoot \module\options:
     SelfhostPipelineLoadedRoot module options
 
 //: selfhost_pipeline_load_root: VFS から root module を[読/よ]み、compile options と[一緒/いっしょ]に[返/かえ]す
@@ -120,38 +121,57 @@ pub fn selfhost_pipeline_loaded_root_new %impure fn SelfhostLoadedModule impure 
 //: - VFS は borrow するだけで、この関数は所有しません。
 //: - 成功時の `SelfhostPipelineLoadedRoot` は loaded module の AST を所有します。
 pub fn selfhost_pipeline_load_root %impure fn &SelfhostVirtualFileSystem impure fn SelfhostCompileRequest Result SelfhostPipelineLoadedRoot SelfhostDiagnostic \vfs\request:
-    match selfhost_load_module vfs request.root_path:
-        Result::Ok module:
-            Result::Ok selfhost_pipeline_loaded_root_new module request.options
-        Result::Err diag:
-            Result::Err diag
+    match selfhost_vfs_find vfs request.root_path:
+        Option::None: Result::Err selfhost_loader_file_not_found_diag request.root_path
+        Option::Some file:
+            match selfhost_load_module_tokens file:
+                Result::Ok module: Result::Ok selfhost_pipeline_loaded_root_new module request.options
+                Result::Err diag: Result::Err diag
 
 //: selfhost_pipeline_loaded_root_ast: loaded root の AST を[参照/さんしょう]する
 pub fn selfhost_pipeline_loaded_root_ast %fn &SelfhostPipelineLoadedRoot &SelfhostModuleAst \loaded:
-    let module %&SelfhostLoadedModule field::get_ref loaded "module"
+    let module %&SelfhostLoadedModuleTokens field::get_ref loaded "module"
     selfhost_loaded_module_ast module
 
 //: selfhost_pipeline_loaded_root_path: loaded root の logical path を[返/かえ]す
 pub fn selfhost_pipeline_loaded_root_path %fn &SelfhostPipelineLoadedRoot str \loaded:
-    let module %&SelfhostLoadedModule field::get_ref loaded "module"
+    let module %&SelfhostLoadedModuleTokens field::get_ref loaded "module"
     selfhost_loaded_module_path module
 
 //: selfhost_pipeline_loaded_root_options: loaded root に付随する compile options を[返/かえ]す
 pub fn selfhost_pipeline_loaded_root_options %fn &SelfhostPipelineLoadedRoot SelfhostCompileOptions \loaded:
     *field::get_ref loaded "options"
 
-//: selfhost_pipeline_check_loaded_root: loaded root の module item stream を checker へ[渡/わた]す
-//:
-//: [目的/もくてき]:
-//: - pipeline が root load で止まらず、parse 済み AST を最初の checker stage へ接続できるようにします。
-//: - この関数は loaded root を borrow するだけで、AST buffer の所有権を移動しません。
-pub fn selfhost_pipeline_check_loaded_root %fn &SelfhostPipelineLoadedRoot Result SelfhostModuleCheckSummary SelfhostDiagnostic \loaded:
-    let ast %&SelfhostModuleAst selfhost_pipeline_loaded_root_ast loaded
-    selfhost_check_module_ast ast
+//: モジュールの構造と式の検査状況を分離する。解決を保留した式や関数を検査済みの件数に含めない。
+pub struct SelfhostPipelineCheckSummary:
+    module %SelfhostModuleCheckSummary
+    functions %SelfhostFunctionCheckSummary
 
-//: selfhost_pipeline_loaded_root_free: loaded root が所有する AST buffer を[解放/かいほう]する
+impl Clone for SelfhostPipelineCheckSummary:
+    fn clone %fn &SelfhostPipelineCheckSummary SelfhostPipelineCheckSummary \self:
+        *self
+
+impl Copy for SelfhostPipelineCheckSummary:
+    fn copy_mark %fn SelfhostPipelineCheckSummary SelfhostPipelineCheckSummary \self:
+        self
+
+//: モジュールの構造を検査し、読み込み時のトークン列を再利用して関数本体を検査する。
+//: 成功時にも未解決の式または関数の件数が残る場合がある。読み込んだモジュールは呼び出し元が保持する。
+pub fn selfhost_pipeline_check_loaded_root %impure fn &SelfhostPipelineLoadedRoot Result SelfhostPipelineCheckSummary SelfhostDiagnostic \loaded:
+    let ast selfhost_pipeline_loaded_root_ast loaded
+    match selfhost_check_module_ast ast:
+        Result::Err diag: Result::Err diag
+        Result::Ok summary:
+            let module %&SelfhostLoadedModuleTokens field::get_ref loaded "module"
+            let source *field::get_ref module "source"
+            let tokens selfhost_loaded_module_tokens_tokens module
+            match selfhost_check_module_functions source tokens ast:
+                Result::Err diag: Result::Err diag
+                Result::Ok functions: Result::Ok SelfhostPipelineCheckSummary summary functions
+
+//: ルートモジュールが所有するトークン列と AST を解放する。
 pub fn selfhost_pipeline_loaded_root_free %impure fn SelfhostPipelineLoadedRoot unit \loaded:
-    selfhost_loaded_module_free field::get loaded "module"
+    selfhost_loaded_module_tokens_free field::get loaded "module"
 
 //: コンパイル要求からルートのパスと設定を[取得/しゅとく]し、パスおよび既定のコンパイル先が保持されていれば 0 を[返/かえ]す。ファイルの読み込みは行わない。
 pub fn selfhost_pipeline_stage0 %fn void i32 \void:

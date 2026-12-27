@@ -2,7 +2,7 @@
 
 use alloc::format;
 
-use crate::ast::{Ident, Visibility};
+use crate::ast::Ident;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::{ResolveDiagnosticCode, TypeDiagnosticCode};
 use crate::qualified_name::split_member_tail;
@@ -37,14 +37,11 @@ impl BlockChecker<'_> {
             Some(None) => return Err(ambiguous()),
             None => prefix,
         };
-        if let Some(info) = self.enums.get(visible) {
-            if info.visibility == Visibility::Pub
-                || self
-                    .import_resolution
-                    .same_module(variant.span.file_id.0, info.span.file_id.0)
-            {
-                return Ok(Some(visible));
+        if self.enums.contains_key(visible) {
+            if self.labels.import_entry(prefix, variant.span).is_none() {
+                self.labels.check_unqualified_type(prefix, span())?;
             }
+            return Ok(Some(visible));
         }
         if let Some((module, name)) = split_member_tail(prefix) {
             if self

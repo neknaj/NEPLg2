@@ -14,6 +14,7 @@ ret: 5
 #import "core/math" as *
 #import "core/str" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 
 struct Table:
     values %Vec i32
@@ -45,6 +46,7 @@ ret: 5
 #import "core/math" as *
 #import "core/str" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 
 struct Table:
     values %Vec i32

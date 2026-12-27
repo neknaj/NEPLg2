@@ -79,6 +79,7 @@
 //: ```
 
 #import "core/traits/eq" as *
+#import "neplg2/core/ty/ty/memo_trait_operation_proof" as { SelfhostMemoTraitOperationProofRecord }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *

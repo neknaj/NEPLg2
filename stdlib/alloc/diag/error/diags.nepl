@@ -14,6 +14,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "std/test" as *
+//:| #import "alloc/diag/error/types" as { Diag, Diags }
 //:| #import "core/result" as *
 //:| #import "alloc/diag/error/diag" as *
 //:| #import "alloc/diag/error/diags" as *
@@ -113,6 +114,7 @@ pub fn diags_len %fn &Diags i32 \ds:
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/diag/error/diag" as *
+//:| #import "alloc/diag/error/types" as { Diags }
 //:| #import "alloc/diag/error/diags" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
@@ -161,6 +163,7 @@ pub fn diags_has_errors %fn &Diags bool \ds:
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/diag/error/diag" as *
+//:| #import "alloc/diag/error/types" as { Diags }
 //:| #import "alloc/diag/error/diags" as *
 //:| #import "core/math" as *
 //:| #import "core/result" as *
@@ -205,6 +208,7 @@ pub fn diags_has_errors %impure fn Diags bool \ds:
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/diag/error/diag" as *
+//:| #import "alloc/diag/error/types" as { Diags }
 //:| #import "alloc/diag/error/diags" as *
 //:| #import "core/math" as *
 //:| #import "core/result" as *

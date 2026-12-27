@@ -8,11 +8,13 @@
 #indent 4
 
 #import "core/math" as *
+#import "core/result" as { StdErrorKind }
 #import "core/option" as *
 #import "core/field" as field
 #import "core/traits/copy" as *
 #import "alloc/diag/error" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "./types" as *
 #import "core/field" as *
 

@@ -10,6 +10,7 @@
 #import "core/math" as *
 #import "core/option" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "./storage" as *
 
 //: ## dsu_root_storage
@@ -33,6 +34,7 @@
 //:| #import "alloc/collections/disjoint_set/query" as *
 //:| #import "alloc/collections/disjoint_set/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "std/test" as *
@@ -106,6 +108,7 @@ pub fn dsu_root_storage %fn &Vec i32 fn i32 Option i32 \parent\idx:
 //:| #import "alloc/collections/disjoint_set/query" as *
 //:| #import "alloc/collections/disjoint_set/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "std/test" as *

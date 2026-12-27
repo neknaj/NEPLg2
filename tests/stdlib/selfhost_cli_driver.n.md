@@ -14,6 +14,7 @@ exit_code: 0
 #target std
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 #import "neplg2/cli/args" as *
 #import "neplg2/cli/driver" as *
@@ -105,6 +106,7 @@ exit_code: 0
 #target std
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 #import "neplg2/cli/args" as *
 #import "neplg2/cli/driver" as *

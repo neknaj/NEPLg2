@@ -88,6 +88,7 @@
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/gui/font/registered_face_simple_glyph_indexed_outline_storage" as *
+//:| #import "alloc/gui/font/sfnt/glyf" as { GuiSfntSimpleGlyphOutlineStorageAllocErrorKind }
 //:| #import "alloc/gui/font/registered_face_simple_glyph_indexed_action_summary" as *
 //:
 //: fn observe_and_free %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedOutlineStorageOwner bool \owner:

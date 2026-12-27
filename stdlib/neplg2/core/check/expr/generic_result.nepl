@@ -1,0 +1,110 @@
+//: # 推論した型引数による戻り型の具体化
+//: 候補ごとの推論結果を戻り型の構造に適用する。型引数、参照先、関数の引数と戻り値を順に処理する。
+//: 解決した型だけを呼び出し側に返し、未解決の型変数が残る場合は作業用の表を解放する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/ty/ty" as *
+
+//: 具体化した各引数は、同じアリーナの先行するレコードを参照する。
+struct TypeArguments:
+    arena %SelfhostTypeArena
+    args %Vec SelfhostTypeId
+
+//: 型引数と関数の仮引数を同じ手順で処理する。参照元より新しい型を拒否して循環を防ぐ。
+fn arguments %impure fn SelfhostTypeArena impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn i32 impure fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId Result TypeArguments SelfhostInferenceMatchErrorKind \initial\bindings\ty\count\get_arg:
+    let mut index 0
+    let mut current %Result TypeArguments SelfhostInferenceMatchErrorKind Result::Ok TypeArguments initial v::vec_empty
+    while lt index count:
+        do:
+            set current match current:
+                Result::Err e:
+                    set index count
+                    Result::Err e
+                Result::Ok state:
+                    let arena state.arena
+                    let args state.args
+                    let arg get_arg &arena ty index
+                    match component arena bindings ty arg:
+                        Result::Err e:
+                            v::free args
+                            Result::Err e
+                        Result::Ok allocated:
+                            let actual selfhost_type_arena_alloc_type_id &allocated
+                            let next selfhost_type_arena_alloc_into_arena allocated
+                            match v::push args actual:
+                                Result::Ok entries: Result::Ok TypeArguments next entries
+                                Result::Err e:
+                                    selfhost_type_arena_free next
+                                    v::free v::into_owner e
+                                    Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
+            set index add index 1
+    current
+
+//: 新たに構築する型の登録に失敗した場合、候補の棄却と確保失敗を区別する。
+fn registered %impure fn Result SelfhostTypeArenaAlloc StdErrorKind Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \result:
+    match result:
+        Result::Ok allocated: Result::Ok allocated
+        Result::Err e:
+            match e:
+                StdErrorKind::OutOfMemory: Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
+                _: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+
+//: 親の型を追加する前に解決された構成要素だけを参照する。
+fn component %impure fn SelfhostTypeArena impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn Option SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\bindings\parent\entry:
+    match entry:
+        Option::Some ty:
+            if and (ge ty.index 0) (lt ty.index parent.index):
+                then: instantiate_result arena bindings ty
+                else:
+                    selfhost_type_arena_free arena
+                    Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+        Option::None:
+            selfhost_type_arena_free arena
+            Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+
+//: 具体型は既存の ID を再利用する。複合型の処理回数は引数を展開した型構文の節点数に比例する。
+//: 推論変数ごとに候補の束縛表を 1 回検索する。
+pub fn instantiate_result %impure fn SelfhostTypeArena impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\bindings\ty:
+    match selfhost_type_arena_get_record &arena ty:
+        Option::None:
+            selfhost_type_arena_free arena
+            Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+        Option::Some record:
+            match record:
+                SelfhostTypeRecord::InferenceVariable variable:
+                    match lookup_binding bindings variable.variable_id:
+                        Option::Some actual: Result::Ok selfhost_type_arena_alloc_new arena actual
+                        Option::None:
+                            selfhost_type_arena_free arena
+                            Result::Err SelfhostInferenceMatchErrorKind::UnresolvedActualInferenceVariable
+                SelfhostTypeRecord::Reference reference:
+                    match component arena bindings ty (some reference.target):
+                        Result::Err e: Result::Err e
+                        Result::Ok allocated:
+                            let target selfhost_type_arena_alloc_type_id &allocated
+                            registered selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena allocated) target reference.mutable
+                SelfhostTypeRecord::Applied applied:
+                    let count selfhost_applied_type_arg_range_count applied.args
+                    match arguments arena bindings ty count @selfhost_type_arena_applied_arg:
+                        Result::Err e: Result::Err e
+                        Result::Ok state: registered selfhost_type_arena_add_applied_named state.arena applied.nominal_id state.args
+                SelfhostTypeRecord::Function function:
+                    let count selfhost_function_type_arg_range_count function.args
+                    match arguments arena bindings ty count @selfhost_type_arena_function_arg:
+                        Result::Err e: Result::Err e
+                        Result::Ok state:
+                            let params state.args
+                            match component state.arena bindings ty (some function.result):
+                                Result::Err e:
+                                    v::free params
+                                    Result::Err e
+                                Result::Ok allocated:
+                                    let result selfhost_type_arena_alloc_type_id &allocated
+                                    registered selfhost_type_arena_add_function (selfhost_type_arena_alloc_into_arena allocated) function.effect params result
+                _: Result::Ok selfhost_type_arena_alloc_new arena ty

@@ -34,6 +34,8 @@ fn valid %fn &SelfhostCheckedExprTree fn SelfhostCheckedExprId fn SelfhostChecke
     let call_node unwrap selfhost_checked_expr_tree_get_node tree call
     let block_node unwrap selfhost_checked_expr_tree_get_node tree sequence_id
     let last sub n 1
+    let callee unwrap first_impure_call tree
+    let location_ok and (eq callee.start 14) and (eq callee.end 19) (eq call_node.span.start 10)
     let argument_ok match call_node.kind:
         SelfhostCheckedExprNodeKind::DirectCall payload:
             let item unwrap selfhost_checked_expr_tree_get_argument tree payload.arguments last
@@ -51,7 +53,7 @@ fn valid %fn &SelfhostCheckedExprTree fn SelfhostCheckedExprId fn SelfhostChecke
         _:
             false
     let size_ok and (eq 2 selfhost_checked_expr_tree_node_len tree) and (eq n selfhost_checked_expr_tree_argument_len tree) (eq n selfhost_checked_expr_tree_expr_len tree)
-    and size_ok and argument_ok block_ok
+    and location_ok and size_ok and argument_ok block_ok
 
 fn fork_tree %impure fn SelfhostCheckedExprTree impure fn SelfhostCheckedExprId impure fn SelfhostCheckedExprId impure fn i32 i32 \tree\call\sequence_id\n:
     let forked selfhost_checked_expr_tree_fork &tree
@@ -68,10 +70,10 @@ fn fork_tree %impure fn SelfhostCheckedExprTree impure fn SelfhostCheckedExprId 
 fn build %impure fn &Vec SelfhostCheckedArgument impure fn bool i32 \arguments\invalid_block:
     let span source_span_new_unchecked 1 10 20
     let ty selfhost_type_id_new 7
-    let candidate selfhost_callable_candidate_new "callee" (SelfhostDefId 9) ty SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired span
+    let candidate selfhost_callable_candidate_new "callee" (SelfhostDefId 9) ty SelfhostEffectKind::Impure SelfhostGenericInferenceState::NoneRequired span
     let n v::len arguments
     let tree selfhost_checked_expr_tree_new
-    match selfhost_checked_expr_tree_add_direct_call tree candidate ty span arguments:
+    match selfhost_checked_expr_tree_add_direct_call tree candidate ty span (source_span_new_unchecked 1 14 19) arguments:
         Result::Err kind:
             classify kind
         Result::Ok added:

@@ -13,6 +13,7 @@
 //: - token cursor は parser が消費した直後の token index であり、byte offset ではありません。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

@@ -27,7 +27,8 @@
 //: SelfhostEffectKind: self-host compiler が扱う内部 effect 分類
 //:
 //: [目的/もくてき]:
-//: - surface pure / impure へ fold する前の effect を enum として保持します。
+//: - 署名で指定された `impure fn` は `Impure` とする。実装が不明な段階でも pure 関数の引数と区別できる。
+//: - 本体から得た effect の証拠には、I/O や内部確保などの個別の分類を用いる。
 //: - raw memory、I/O、PrivateState、PrivateCache を bool の impure flag に潰さず、proof solver が分類ごとに検査できるようにします。
 pub enum SelfhostEffectKind:
     Pure
@@ -37,6 +38,7 @@ pub enum SelfhostEffectKind:
     UnsafeMemory
     ExternalIo
     Nondet
+    Impure
 
 impl Clone for SelfhostEffectKind:
     fn clone %fn &SelfhostEffectKind SelfhostEffectKind \self:
@@ -111,6 +113,10 @@ impl Eq for SelfhostEffectKind:
             SelfhostEffectKind::Nondet:
                 match b:
                     SelfhostEffectKind::Nondet: true
+                    _: false
+            SelfhostEffectKind::Impure:
+                match b:
+                    SelfhostEffectKind::Impure: true
                     _: false
 
 //: 証明の状態を比較する。未検査の状態と適用対象外の状態を区別する。

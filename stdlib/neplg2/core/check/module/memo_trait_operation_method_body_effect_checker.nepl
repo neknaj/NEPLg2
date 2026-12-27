@@ -65,6 +65,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -155,6 +156,8 @@ fn selfhost_memo_trait_operation_method_body_call_effect_summary %fn SelfhostEff
             selfhost_memo_trait_operation_method_body_effect_summary_new SelfhostEffectKind::ExternalIo SelfhostEffectEscapeState::NotApplicable
         SelfhostEffectKind::Nondet:
             selfhost_memo_trait_operation_method_body_effect_summary_new SelfhostEffectKind::Nondet SelfhostEffectEscapeState::NotApplicable
+        SelfhostEffectKind::Impure:
+            selfhost_memo_trait_operation_method_body_effect_summary_new SelfhostEffectKind::Impure SelfhostEffectEscapeState::NotApplicable
 
 //: selfhost_memo_trait_operation_method_body_effect_rank: effect kind の結合優先度を[返/かえ]す
 //:
@@ -176,6 +179,8 @@ fn selfhost_memo_trait_operation_method_body_effect_rank %fn SelfhostEffectKind 
             5
         SelfhostEffectKind::Nondet:
             6
+        SelfhostEffectKind::Impure:
+            7
 
 //: selfhost_memo_trait_operation_method_body_stronger_effect: 2 つの effect kind から強い方を[返/かえ]す
 fn selfhost_memo_trait_operation_method_body_stronger_effect %fn SelfhostEffectKind fn SelfhostEffectKind SelfhostEffectKind \a\b:
@@ -229,6 +234,8 @@ fn selfhost_memo_trait_operation_method_body_summary_combine %fn SelfhostMemoTra
         SelfhostEffectKind::ExternalIo:
             selfhost_memo_trait_operation_method_body_effect_summary_new effect SelfhostEffectEscapeState::NotApplicable
         SelfhostEffectKind::Nondet:
+            selfhost_memo_trait_operation_method_body_effect_summary_new effect SelfhostEffectEscapeState::NotApplicable
+        SelfhostEffectKind::Impure:
             selfhost_memo_trait_operation_method_body_effect_summary_new effect SelfhostEffectEscapeState::NotApplicable
 
 //: selfhost_memo_trait_operation_method_body_effect_fold_children_loop: child range を左から右へ[畳/たた]む

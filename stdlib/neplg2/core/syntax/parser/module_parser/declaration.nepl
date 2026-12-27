@@ -4,6 +4,8 @@
 
 #indent 4
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "neplg2/core/syntax/parser/module_parser/state" as { SelfhostParserTokenAction }
 #import "alloc/string/slice" as string_slice
 #import "core/field" as field
 #import "core/math" as *

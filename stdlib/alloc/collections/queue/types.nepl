@@ -18,6 +18,7 @@
 #import "core/traits/copy" as *
 #import "alloc/diag/error" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 
 //: ## Queue
 //: FIFO queue の owner

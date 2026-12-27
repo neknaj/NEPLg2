@@ -27,6 +27,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/expr/argument_payload" as *
@@ -37,6 +38,7 @@
 //:| #import "neplg2/core/resolve/name_resolver" as *
 //:| #import "neplg2/core/ty/effect" as *
 //:| #import "neplg2/core/ty/ty" as *
+#import "neplg2/core/ty/effect" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let checks0 checks_new
@@ -48,7 +50,7 @@
 //:     let arg0 %SelfhostCheckedArgument selfhost_checked_argument_unit_value 1 2 arg_ty span
 //:     let args0 %Vec SelfhostCheckedArgument v::vec_empty
 //:     let args1 %Vec SelfhostCheckedArgument unwrap_ok v::push args0 arg0
-//:     match selfhost_checked_expr_tree_add_direct_call tree0 candidate result_ty span args1:
+//:     match selfhost_checked_expr_tree_add_direct_call tree0 candidate result_ty span span args1:
 //:         Result::Ok alloc:
 //:             let expr_id %SelfhostCheckedExprId alloc.expr_id
 //:             let tree1 %SelfhostCheckedExprTree into_tree alloc
@@ -74,7 +76,7 @@
 //:                                     let bad_arg %SelfhostCheckedArgument selfhost_checked_argument_checked_expr 0 1 arg_ty span bad_id
 //:                                     let bad_args0 %Vec SelfhostCheckedArgument v::vec_empty
 //:                                     let bad_args1 %Vec SelfhostCheckedArgument unwrap_ok v::push bad_args0 bad_arg
-//:                                     match selfhost_checked_expr_tree_add_direct_call tree1 candidate result_ty span bad_args1:
+//:                                     match selfhost_checked_expr_tree_add_direct_call tree1 candidate result_ty span span bad_args1:
 //:                                         Result::Ok bad_alloc:
 //:                                             let bad_tree %SelfhostCheckedExprTree into_tree bad_alloc
 //:                                             selfhost_checked_expr_tree_free bad_tree
@@ -115,6 +117,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -123,6 +126,7 @@
 #import "neplg2/core/infra/append_elements" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/ty/ty" as *
+#import "neplg2/core/ty/effect" as *
 #import "./call_candidate" as *
 #import "./checked_tree_id" as *
 #import "./argument_payload" as *
@@ -135,9 +139,11 @@
 //: [契約/けいやく]:
 //: - `candidate` は checker が選択済みの callable candidate です。lowering で同名候補を再探索してはいけません。
 //: - `arguments` は `SelfhostCheckedExprTree.arguments` table 上の範囲です。
+//: - `callee_span` は呼び出した関数名の範囲を表す。パイプ式全体や定義の範囲と区別する。
 pub struct SelfhostCheckedDirectCall:
     candidate %SelfhostCallableCandidate
     arguments %SelfhostCheckedArgumentRange
+    callee_span %SelfhostSourceSpan
 
 impl Clone for SelfhostCheckedDirectCall:
     fn clone %fn &SelfhostCheckedDirectCall SelfhostCheckedDirectCall \self:
@@ -227,26 +233,12 @@ pub struct SelfhostCheckedExprRangeAlloc:
     tree %SelfhostCheckedExprTree
     expr_range %SelfhostCheckedExprRange
 
-//: selfhost_checked_direct_call_new: checked direct call payload を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - selected candidate と checked argument range を 1 つの direct call payload にまとめます。
-//:
-//: [契約/けいやく]:
-//: - `candidate` は checker が選択済みの callable candidate です。この constructor は名前解決や overload 解決を行いません。
-//: - `arguments` は同じ `SelfhostCheckedExprTree` の argument table に対する range でなければなりません。別 tree の range を混ぜてはいけません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。
-pub fn selfhost_checked_direct_call_new %fn SelfhostCallableCandidate fn SelfhostCheckedArgumentRange SelfhostCheckedDirectCall \candidate\arguments:
-    SelfhostCheckedDirectCall candidate arguments
-
 //: selfhost_checked_expr_node_direct_call: checked direct call node を[作/つく]る
 //:
 //: [契約/けいやく]:
 //: - `result_type` は selected candidate の result type と expected type 検査後に一致している必要があります。
-pub fn selfhost_checked_expr_node_direct_call %fn SelfhostTypeId fn SelfhostSourceSpan fn SelfhostCallableCandidate fn SelfhostCheckedArgumentRange SelfhostCheckedExprNode \result_type\span\candidate\arguments:
-    selfhost_checked_expr_node_new result_type span SelfhostCheckedExprNodeKind::DirectCall selfhost_checked_direct_call_new candidate arguments
+pub fn selfhost_checked_expr_node_direct_call %fn SelfhostTypeId fn SelfhostSourceSpan fn SelfhostSourceSpan fn SelfhostCallableCandidate fn SelfhostCheckedArgumentRange SelfhostCheckedExprNode \result_type\span\callee\candidate\arguments:
+    selfhost_checked_expr_node_new result_type span SelfhostCheckedExprNodeKind::DirectCall SelfhostCheckedDirectCall candidate arguments callee
 
 //: selfhost_checked_expr_node_block_result: block result node を[作/つく]る
 //:
@@ -316,6 +308,31 @@ pub fn selfhost_checked_expr_tree_fork %impure fn &SelfhostCheckedExprTree Resul
                             Result::Err e
                         Result::Ok exprs:
                             Result::Ok SelfhostCheckedExprTree nodes arguments exprs
+
+//: 候補選択の完了後に、検査済みの式木を評価順に参照する。
+//: 子の呼び出しは親より前に格納されるため、最初の impure 関数呼び出しを O(n) で検出できる。
+//: 関数値を受け渡すだけの式は呼び出しに含めない。
+pub fn first_impure_call %fn &SelfhostCheckedExprTree Option SelfhostSourceSpan \tree:
+    let nodes %&Vec SelfhostCheckedExprNode field::get_ref tree "nodes"
+    let count v::len nodes
+    let mut index 0
+    let mut found %Option SelfhostSourceSpan none
+    while lt index count:
+        do:
+            let current v::get nodes index
+            set index add index 1
+            match current:
+                Option::None: ()
+                Option::Some node:
+                    match node.kind:
+                        SelfhostCheckedExprNodeKind::DirectCall call:
+                            match call.candidate.effect:
+                                SelfhostEffectKind::Impure:
+                                    set found some call.callee_span
+                                    set index count
+                                _: ()
+                        _: ()
+    found
 
 //: selfhost_checked_expr_tree_node_len: checked expression node table の要素数を[返/かえ]す
 pub fn selfhost_checked_expr_tree_node_len %fn &SelfhostCheckedExprTree i32 \tree:
@@ -411,6 +428,9 @@ fn selfhost_checked_expr_node_refs_existing_before_append %fn &SelfhostCheckedEx
                 SelfhostCheckedArgumentKind::CharLiteral _: true
                 SelfhostCheckedArgumentKind::StrLiteral _: true
                 SelfhostCheckedArgumentKind::NamedValue _: true
+                SelfhostCheckedArgumentKind::Borrow _: true
+                SelfhostCheckedArgumentKind::MutableBorrow _: true
+                SelfhostCheckedArgumentKind::Dereference _: true
                 SelfhostCheckedArgumentKind::FunctionValue _: true
                 _: false
         SelfhostCheckedExprNodeKind::DirectCall call_payload:
@@ -559,27 +579,27 @@ pub fn selfhost_checked_expr_tree_add_node %impure fn SelfhostCheckedExprTree im
 
 //: [検査済/けんさず]みの[引数/ひきすう][範囲/はんい]を[参照/さんしょう]する[直接/ちょくせつ][呼/よ]び[出/だ]しのノードを[追加/ついか]する。
 //: [引数/ひきすう][列/れつ]の[追記/ついき]に[失敗/しっぱい]した[場合/ばあい]は[原因/げんいん]を[呼/よ]び[出/だ]し[側/がわ]へ[返/かえ]す。
-fn finish_direct_call %impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn Result SelfhostCheckedArgumentRangeAlloc StdErrorKind Result SelfhostCheckedExprNodeAlloc StdErrorKind \candidate\result_type\span\added:
+fn finish_direct_call %impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn Result SelfhostCheckedArgumentRangeAlloc StdErrorKind Result SelfhostCheckedExprNodeAlloc StdErrorKind \candidate\result_type\span\callee\added:
     match added:
         Result::Ok range_alloc:
             let argument_range %SelfhostCheckedArgumentRange range_alloc.argument_range
             let next_tree %SelfhostCheckedExprTree into_tree range_alloc
-            let node %SelfhostCheckedExprNode selfhost_checked_expr_node_direct_call result_type span candidate argument_range
+            let node %SelfhostCheckedExprNode selfhost_checked_expr_node_direct_call result_type span callee candidate argument_range
             selfhost_checked_expr_tree_add_node next_tree node
         Result::Err e:
             Result::Err e
 
 //: [引数/ひきすう][列/れつ]の[所有権/しょゆうけん]を[受/う]け[取/と]り、[直接/ちょくせつ][呼/よ]び[出/だ]しのノードを[追加/ついか]する。
-pub fn selfhost_checked_expr_tree_add_direct_call %impure fn SelfhostCheckedExprTree impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn Vec SelfhostCheckedArgument Result SelfhostCheckedExprNodeAlloc StdErrorKind \tree\candidate\result_type\span\arguments_to_add:
+pub fn selfhost_checked_expr_tree_add_direct_call %impure fn SelfhostCheckedExprTree impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn Vec SelfhostCheckedArgument Result SelfhostCheckedExprNodeAlloc StdErrorKind \tree\candidate\result_type\span\callee\arguments_to_add:
     let added selfhost_checked_expr_tree_add_argument_range tree arguments_to_add
-    finish_direct_call candidate result_type span added
+    finish_direct_call candidate result_type span callee added
 
 //: [引数/ひきすう][列/れつ]を[借用/しゃくよう]し、[直接/ちょくせつ][呼/よ]び[出/だ]しのノードを[追加/ついか]する。
 //: [引数/ひきすう]は[式木/しきぎ]の[表/ひょう]に 1 [回/かい]だけ[複製/ふくせい]する。[追加/ついか][後/ご]も[元/もと]の[列/れつ]を[参照/さんしょう]できる。
 //: [失敗/しっぱい][時/じ]には[式木/しきぎ]を[解放/かいほう]する。[引数/ひきすう]の[個数/こすう]を n とすると[償却/しょうきゃく][時間/じかん]は O(n) である。
-pub fn selfhost_checked_expr_tree_add_direct_call %impure fn SelfhostCheckedExprTree impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn &Vec SelfhostCheckedArgument Result SelfhostCheckedExprNodeAlloc StdErrorKind \tree\candidate\result_type\span\arguments_to_add:
+pub fn selfhost_checked_expr_tree_add_direct_call %impure fn SelfhostCheckedExprTree impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn &Vec SelfhostCheckedArgument Result SelfhostCheckedExprNodeAlloc StdErrorKind \tree\candidate\result_type\span\callee\arguments_to_add:
     let added selfhost_checked_expr_tree_add_argument_range tree arguments_to_add
-    finish_direct_call candidate result_type span added
+    finish_direct_call candidate result_type span callee added
 
 //: selfhost_checked_expr_tree_add_block_result: block result node を tree に[追加/ついか]する
 //:

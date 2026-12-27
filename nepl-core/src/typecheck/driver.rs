@@ -1,5 +1,6 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -303,7 +304,7 @@ pub fn typecheck_with_materialized_public_surfaces(
 /// 型を前方参照できるように、対象構成で有効な公開宣言をシグネチャの検査前に収集する。
 fn imported_type_scope(
     module: &crate::ast::Module,
-    import_resolution: &ImportResolution,
+    import_resolution: &Rc<ImportResolution>,
     materialized_public_surfaces: &[MaterializedPublicSurfaceInput],
     source_map: Option<&SourceMap>,
     target: CompileTarget,
@@ -329,7 +330,7 @@ fn imported_type_scope(
             Stmt::StructDef(s) => (&s.name, s.vis),
             _ => continue,
         };
-        declared.insert(name.name.as_str(), name.span.file_id.0);
+        declared.insert(name.name.clone(), (name.span, visibility));
         if visibility == Visibility::Pub {
             exported
                 .entry(name.span.file_id.0)
@@ -346,6 +347,7 @@ fn imported_type_scope(
                         PublicSurfaceShape::Struct(_) | PublicSurfaceShape::Enum(_)
                     )
                 {
+                    declared.insert(entry.name.clone(), (Span::empty(input.file_id, 0), Visibility::Pub));
                     exported
                         .entry(input.file_id.0)
                         .or_default()
@@ -360,10 +362,10 @@ fn imported_type_scope(
         names.retain(|name, _| {
             !declared
                 .get(name.as_str())
-                .is_some_and(|&owner| import_resolution.same_module(file, owner))
+                .is_some_and(|&(span, _)| import_resolution.same_module(file, span.file_id.0))
         });
     }
-    LabelEnv::with_imports(aliases)
+    LabelEnv::with_imports(aliases, declared, Rc::clone(import_resolution))
 }
 
 pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
@@ -389,7 +391,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     let mut pending_copy_clone_checks: Vec<(TypeId, Span)> = Vec::new();
     let mut pending_drop_copy_checks: Vec<(TypeId, Span)> = Vec::new();
     let mut rejected_impl_spans: BTreeSet<(u32, u32, u32)> = BTreeSet::new();
-    let import_resolution = ImportResolution::from_module(module, source_map);
+    let import_resolution = Rc::new(ImportResolution::from_module(module, source_map));
     let root_labels = imported_type_scope(
         module,
         &import_resolution,

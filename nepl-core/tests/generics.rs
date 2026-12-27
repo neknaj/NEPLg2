@@ -713,6 +713,7 @@ fn projected_result_and_vector_move_independently_in_either_field_order() {
 #entry main
 #no_prelude
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as {{ Vec }}
 #import "core/result" as *
 
 struct Pair<.T, .E>:

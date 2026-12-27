@@ -44,6 +44,7 @@ pub #import "../btree/search" as *
 //:| #import "alloc/collections/btreemap/storage" as *
 //:| #import "alloc/collections/btreemap/search" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -108,6 +109,7 @@ pub fn lower_bound <.K: Ord&Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn .K fn i
 //:| #import "alloc/collections/btreemap/storage" as *
 //:| #import "alloc/collections/btreemap/search" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *

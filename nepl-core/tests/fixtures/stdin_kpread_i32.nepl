@@ -8,7 +8,8 @@
 #import "core/result" as *
 
 fn main %impure fn void unit \void:
-    let sc %StreamScanner ReadStream::Stdio |> open |> unwrap_ok;
+    let opened %Result StreamScanner StreamScannerError ReadStream::Stdio |> open;
+    let sc %StreamScanner unwrap_ok opened;
     let a %i32 read &sc;
     let b %i32 read &sc;
     close sc;

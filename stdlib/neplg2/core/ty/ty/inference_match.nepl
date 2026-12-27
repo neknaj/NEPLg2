@@ -5,8 +5,10 @@
 //:
 //: [契約/けいやく] [型/かた]の表は借用し、変更しない。[照合/しょうごう]に[成功/せいこう]すると束縛の表を[返/かえ]し、[失敗/しっぱい]するとその表を[解放/かいほう]する。
 
+#import "neplg2/core/ty/effect" as *
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -61,7 +63,7 @@ pub fn selfhost_inference_binding_table_get %fn &SelfhostInferenceBindingTable f
     v::get bindings idx
 
 //: [候補/こうほ]の束縛を[先頭/せんとう]から走査し、一致する推論変数があれば束縛先の[型/かた] ID を[返/かえ]す。最悪時の[比較/ひかく]回数は登録件数に等しい。
-fn lookup_binding %fn &SelfhostInferenceBindingTable fn SelfhostInferenceVariableId Option SelfhostTypeId \table\variable_id:
+pub fn lookup_binding %fn &SelfhostInferenceBindingTable fn SelfhostInferenceVariableId Option SelfhostTypeId \table\variable_id:
     let count selfhost_inference_binding_table_len table
     let mut cursor 0
     let mut found %Option SelfhostTypeId none
@@ -105,6 +107,10 @@ fn selfhost_inference_actual_type_valid %fn &SelfhostTypeArena fn SelfhostTypeId
                     let args selfhost_applied_type_record_args applied
                     if selfhost_applied_type_arg_range_is_valid args:
                         then validate_actual_arguments arena type_id (selfhost_applied_type_arg_range_count args) 0 @selfhost_type_arena_applied_arg
+                        else Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                SelfhostTypeRecord::Reference reference:
+                    if registered_before reference.target type_id:
+                        then selfhost_inference_actual_type_valid arena reference.target
                         else Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
                 SelfhostTypeRecord::Function function:
                     if not selfhost_function_type_arg_range_is_valid function.args:
@@ -184,7 +190,7 @@ fn match_components %impure fn SelfhostFunctionTypeRecord impure fn SelfhostFunc
     if not and (selfhost_function_type_arg_range_is_valid left.args) (selfhost_function_type_arg_range_is_valid right.args):
         then reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
         else:
-            if not eq count selfhost_function_type_arg_range_count right.args:
+            if not and (eq left.effect right.effect) (eq count selfhost_function_type_arg_range_count right.args):
                 then reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
                 else:
                     match match_type_arguments arena table expected actual count 0 @selfhost_type_arena_function_arg:
@@ -215,6 +221,16 @@ pub fn selfhost_inference_match_types_result %impure fn &SelfhostTypeArena impur
                                 SelfhostTypeRecord::Applied left:
                                     match actual_record:
                                         SelfhostTypeRecord::Applied right: match_components left right arena table expected actual
+                                        _: reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
+                                SelfhostTypeRecord::Reference left:
+                                    match actual_record:
+                                        SelfhostTypeRecord::Reference right:
+                                            if eq left.mutable right.mutable:
+                                                then:
+                                                    if and (registered_before left.target expected) (registered_before right.target actual):
+                                                        then selfhost_inference_match_types_result arena table left.target right.target
+                                                        else reject_candidate table SelfhostInferenceMatchErrorKind::InvalidTypeId
+                                                else reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
                                         _: reject_candidate table SelfhostInferenceMatchErrorKind::BindingConflict
                                 SelfhostTypeRecord::Function left:
                                     match actual_record:

@@ -3,6 +3,7 @@
 //: 全[操作/そうさ]を先行順に番号付けし、各スコープへの辺を明示する。[操作/そうさ]の[順序/じゅんじょ]と親子関係を[検査/けんさ]し、ほかの表との[照合/しょうごう]に用いる。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/traits/eq" as *

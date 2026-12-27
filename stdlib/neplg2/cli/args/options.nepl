@@ -10,6 +10,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "neplg2/cli/args/options" as *
+//:| #import "neplg2/cli/args/types" as { SelfhostCliOptions }
 //:| #import "neplg2/cli/args/emit" as *
 //:| #import "core/field" as *
 //:| #import "std/test" as *
@@ -88,6 +89,7 @@ pub fn selfhost_cli_profile_to_build_profile %fn SelfhostCliProfile SelfhostBuil
 //:| #import "core/traits/eq" as *
 //:| #import "neplg2/core/options" as *
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *

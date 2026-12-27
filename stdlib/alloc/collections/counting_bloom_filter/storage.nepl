@@ -13,6 +13,7 @@
 #import "core/result" as *
 #import "alloc/diag/error" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as *
 
 //: ## counting_bloom_counter_at
@@ -33,6 +34,7 @@
 //:| #import "std/test" as *
 //:| #import "alloc/collections/counting_bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -82,6 +84,7 @@ pub fn counting_bloom_counter_at %fn &Vec u8 fn i32 Option i32 \counters\idx:
 //:| #import "std/test" as *
 //:| #import "alloc/collections/counting_bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -122,6 +125,7 @@ pub fn counting_bloom_store_counter %impure fn &Vec u8 impure fn i32 impure fn i
 //:| #import "std/test" as *
 //:| #import "alloc/collections/counting_bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -165,6 +169,7 @@ pub fn counting_bloom_fill_counters %impure fn &Vec u8 impure fn i32 impure fn i
 //:| #import "std/test" as *
 //:| #import "alloc/collections/counting_bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -207,6 +212,7 @@ pub fn counting_bloom_alloc_counters %impure fn i32 impure fn i32 Result Vec u8 
 //:| #import "std/test" as *
 //:| #import "alloc/collections/counting_bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:

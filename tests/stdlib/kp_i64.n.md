@@ -11,6 +11,7 @@ stdout: "-9223372036854775808\n0\n9223372036854775807\n18446744073709551615\n"
 #target std
 
 #import "core/result" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/streamio" as *
 #import "std/iotarget" as *
 
@@ -41,6 +42,7 @@ stdout: "42\n-17\n0\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/result" as *
 
@@ -69,6 +71,7 @@ stdout: "-9223372036854775807\n9223372036854775806\n1000000000000000000\n-100000
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/result" as *
 
@@ -99,6 +102,7 @@ stdout: "0\n42\n4294967295\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/result" as *
 

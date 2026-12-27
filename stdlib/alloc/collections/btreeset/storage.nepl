@@ -10,6 +10,7 @@
 #import "core/traits/copy" as *
 #import "alloc/diag/error" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "./types" as *
 #import "../btree/slots" as slots
 
@@ -44,6 +45,7 @@
 //:| #import "alloc/collections/btreeset/storage" as *
 //:| #import "alloc/collections/btreeset/types" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/collections/btree/slots" as slots
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
@@ -82,6 +84,7 @@
 //:| #import "alloc/collections/btreeset/storage" as *
 //:| #import "alloc/collections/btreeset/types" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/collections/btree/slots" as slots
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *

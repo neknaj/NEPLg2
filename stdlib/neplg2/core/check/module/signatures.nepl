@@ -1,0 +1,370 @@
+//: # モジュール内の関数シグネチャ
+//: 宣言を先に登録し、同名関数の全候補を呼び出し順によらず参照できるようにする。
+//: 名前解決と同じ順序で定義 ID を割り当てる。型の確定に別のモジュールが必要な宣言も ID を占める。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "alloc/string/slice" as string_slice
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "neplg2/core/resolve/type_resolver/enum_surface" as *
+#import "neplg2/core/resolve/type_resolver/input" as *
+#import "./aggregate_constructor" as *
+#import "neplg2/core/resolve/type_resolver/model" as *
+#import "neplg2/core/resolve/type_resolver/project" as *
+#import "neplg2/core/resolve/type_resolver/reduce" as *
+#import "neplg2/core/resolve/type_resolver/reduce/model" as *
+#import "neplg2/core/resolve/type_resolver/resolved" as *
+#import "neplg2/core/resolve/type_resolver/resolved/id" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/effect" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/call_candidate" as *
+#import "../expr/candidate_collection" as *
+
+//: 宣言の型と候補表を所有する。候補表の型 ID はこのアリーナに限り有効である。
+pub struct SelfhostModuleSignatures:
+    arena %SelfhostTypeArena
+    signatures %SelfhostCallableSignatureTable
+    constructors %SelfhostTypeConstructorTable
+    names %SelfhostNameScope
+
+//: 式の型を照合するため、候補表の型 ID が指すアリーナを借用する。
+pub fn signature_arena %fn &SelfhostModuleSignatures &SelfhostTypeArena \module:
+    field::get_ref module "arena"
+
+//: 本体の型注釈にも、関数の宣言と同じ型コンストラクタの表を用いる。
+pub fn signature_constructors %fn &SelfhostModuleSignatures &SelfhostTypeConstructorTable \module:
+    field::get_ref module "constructors"
+
+//: モジュールの宣言と、列挙型のコンストラクタの定義 ID を同じスコープで解決する。
+pub fn signature_names %fn &SelfhostModuleSignatures &SelfhostNameScope \module:
+    field::get_ref module "names"
+
+//: 名前解決で得た定義 ID を照合するため、候補表を借用する。
+pub fn signature_table %fn &SelfhostModuleSignatures &SelfhostCallableSignatureTable \module:
+    field::get_ref module "signatures"
+
+//: シグネチャの参照が終了した段階で、候補表と型の両方を解放する。
+pub fn free %impure fn SelfhostModuleSignatures unit \module:
+    selfhost_name_scope_free module.names
+    selfhost_type_constructor_table_free module.constructors
+    selfhost_callable_signature_table_free module.signatures
+    selfhost_type_arena_free module.arena
+
+//: アリーナと空の候補表を構築する。後者の確保に失敗した場合はアリーナを解放する。
+fn empty_signatures %impure fn SelfhostTypeConstructorTable impure fn SelfhostNameScope Result SelfhostModuleSignatures StdErrorKind \constructors\names:
+    match selfhost_type_arena_new:
+        Result::Err e:
+            selfhost_name_scope_free names
+            selfhost_type_constructor_table_free constructors
+            Result::Err e
+        Result::Ok arena:
+            match selfhost_callable_signature_table_new:
+                Result::Ok signatures: Result::Ok SelfhostModuleSignatures arena signatures constructors names
+                Result::Err e:
+                    selfhost_name_scope_free names
+                    selfhost_type_constructor_table_free constructors
+                    selfhost_type_arena_free arena
+                    Result::Err e
+
+//: 関数名から型注釈までの範囲で trait 制約を検出する。制約の照合を終えるまで、その候補の具体化を保留する。
+fn constrained %fn &Vec SelfhostToken fn SelfhostSourceSpan fn SelfhostSyntaxRange bool \tokens\name\annotation:
+    match annotation:
+        SelfhostSyntaxRange::Empty: false
+        SelfhostSyntaxRange::Range range:
+            let mut cursor range.first_token
+            let mut found false
+            while and (not found) (gt cursor 0):
+                do:
+                    set cursor sub cursor 1
+                    match v::get tokens cursor:
+                        Option::None: set found true
+                        Option::Some token:
+                            if le token.span.end name.end:
+                                then: set cursor 0
+                                else:
+                                    match token.kind:
+                                        TokenKind::Colon: set found true
+                                        _: unit
+            found
+
+//: 型変数を含む関数は、呼び出し側からの型情報を必要とする。
+//: 未解決のモジュール名を含む型は名前の解決を待つ。型アリーナへの投影前に全節点を一度だけ調べる。
+fn signature_state %fn str fn &SelfhostTypeConstructorTable fn &SelfhostResolvedTypeTreeRoot Option SelfhostGenericInferenceState \source\constructors\root:
+    let tree selfhost_resolved_type_tree_root_tree root
+    let n selfhost_resolved_type_tree_node_len tree
+    let mut index 0
+    let mut complete true
+    let mut generic false
+    while and complete lt index n:
+        do:
+            match selfhost_resolved_type_tree_get_node tree SelfhostResolvedTypeNodeId index:
+                Option::Some node:
+                    match node:
+                        SelfhostResolvedTypeNode::Primitive _: unit
+                        SelfhostResolvedTypeNode::Function _: unit
+                        SelfhostResolvedTypeNode::Reference _: unit
+                        SelfhostResolvedTypeNode::Applied _: unit
+                        SelfhostResolvedTypeNode::Named named:
+                            set complete is_some selfhost_type_constructor_table_find_span constructors &source named.span
+                        SelfhostResolvedTypeNode::Inference _: set generic true
+                        _: set complete false
+                Option::None: set complete false
+            set index add index 1
+    if complete:
+        then: some if generic SelfhostGenericInferenceState::EvidenceMissing SelfhostGenericInferenceState::NoneRequired
+        else: none
+
+//: 型注釈全体を消費してから関数の型を登録する。式中の型注釈と異なり後続の式を含まない。
+fn resolve_signature %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange Result Option SelfhostResolvedTypeTreeRoot StdErrorKind \source\tokens\constructors\annotation:
+    match selfhost_type_prefix_list_from_syntax_range tokens annotation:
+        Result::Err error:
+            match error.kind:
+                SelfhostTypePrefixBuildErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                _: Result::Ok none
+        Result::Ok prefix:
+            let resolved reduce source constructors &prefix
+            free prefix
+            match resolved:
+                Result::Err error:
+                    match error.kind:
+                        SelfhostTypeReduceErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                        SelfhostTypeReduceErrorKind::InternalInvariant: Result::Err StdErrorKind::InvalidOperation
+                        _: Result::Ok none
+                Result::Ok root: Result::Ok some root
+
+//: 一つの宣言を投影する。型の割り当てに成功した後で候補表に追記する。
+fn register_signature %impure fn SelfhostModuleSignatures impure fn str impure fn SelfhostDefId impure fn SelfhostSourceSpan impure fn SelfhostModuleDeclarationModifier impure fn SelfhostGenericInferenceState impure fn SelfhostResolvedTypeTreeRoot Result SelfhostModuleSignatures StdErrorKind \module\source\id\span\modifier\state\root:
+    let table module.signatures
+    let names module.names
+    let constructors module.constructors
+    let projected selfhost_type_project_root_with_constructors_into_arena module.arena &source &constructors &root
+    selfhost_resolved_type_tree_root_free root
+    add_signature projected table constructors names id modifier state span
+
+//: 型の登録に成功した候補だけを定義と関連付ける。すべての確保失敗経路で対応する表を解放する。
+fn add_signature %impure fn Result SelfhostTypeArenaAlloc SelfhostTypeProjectError impure fn SelfhostCallableSignatureTable impure fn SelfhostTypeConstructorTable impure fn SelfhostNameScope impure fn SelfhostDefId impure fn SelfhostModuleDeclarationModifier impure fn SelfhostGenericInferenceState impure fn SelfhostSourceSpan Result SelfhostModuleSignatures StdErrorKind \projected\table\constructors\names\id\modifier\state\span:
+    match projected:
+        Result::Err error:
+            selfhost_name_scope_free names
+            selfhost_type_constructor_table_free constructors
+            selfhost_callable_signature_table_free table
+            match error.kind:
+                SelfhostTypeProjectErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                _: Result::Err StdErrorKind::InvalidOperation
+        Result::Ok allocated:
+            let ty selfhost_type_arena_alloc_type_id &allocated
+            let arena selfhost_type_arena_alloc_into_arena allocated
+            let visibility match modifier:
+                SelfhostModuleDeclarationModifier::NoShadow: SelfhostSignatureVisibility::NoShadow
+                _: SelfhostSignatureVisibility::Ordinary
+            match selfhost_type_arena_function_effect &arena ty:
+                Option::None:
+                    selfhost_name_scope_free names
+                    selfhost_type_constructor_table_free constructors
+                    selfhost_type_arena_free arena
+                    selfhost_callable_signature_table_free table
+                    Result::Err StdErrorKind::InvalidOperation
+                Option::Some effect:
+                    let signature SelfhostCallableSignature id ty effect state span visibility
+                    match selfhost_callable_signature_table_add table signature:
+                        Result::Ok signatures: Result::Ok SelfhostModuleSignatures arena signatures constructors names
+                        Result::Err e:
+                            selfhost_name_scope_free names
+                            selfhost_type_constructor_table_free constructors
+                            selfhost_type_arena_free arena
+                            Result::Err e
+
+//: 列挙型の値を生成する関数型を構築する。ペイロードの有無に応じて引数は 1 個または 0 個である。
+fn variant_type %impure fn SelfhostTypeArena impure fn SelfhostNamedTypeId impure fn Vec SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\owner\params:
+    match selfhost_type_arena_add_named arena owner:
+        Result::Err e:
+            v::free params
+            Result::Err e
+        Result::Ok value:
+            let result selfhost_type_arena_alloc_type_id &value
+            selfhost_type_arena_add_function (selfhost_type_arena_alloc_into_arena value) params result
+
+//: ペイロードの解決に宣言と同じアリーナを用いる。引数と結果に同名の型が出現しても型 ID を共通の表から取得できる。
+fn variant_type %impure fn SelfhostTypeArena impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostNamedTypeId impure fn Option SelfhostResolvedTypeTreeRoot Result SelfhostTypeArenaAlloc StdErrorKind \arena\source\constructors\owner\payload:
+    match payload:
+        Option::None: variant_type arena owner v::vec_empty
+        Option::Some root:
+            let projected selfhost_type_project_root_with_constructors_into_arena arena &source constructors &root
+            selfhost_resolved_type_tree_root_free root
+            match projected:
+                Result::Err e:
+                    match e.kind:
+                        SelfhostTypeProjectErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                        _: Result::Err StdErrorKind::InvalidOperation
+                Result::Ok value:
+                    let ty selfhost_type_arena_alloc_type_id &value
+                    let next selfhost_type_arena_alloc_into_arena value
+                    match v::push v::vec_empty ty:
+                        Result::Err e:
+                            v::free v::into_owner e
+                            selfhost_type_arena_free next
+                            Result::Err StdErrorKind::OutOfMemory
+                        Result::Ok params: variant_type next owner params
+
+//: 未修飾名による参照は同名関数と同じ候補表を使う。名前を追加しても、先に登録した宣言の定義 ID は変化しない。
+fn register_resolved_variant %impure fn SelfhostModuleSignatures impure fn str impure fn SelfhostNamedTypeId impure fn SelfhostSourceSpan impure fn Option SelfhostResolvedTypeTreeRoot Result SelfhostModuleSignatures StdErrorKind \module\source\owner\span\resolved:
+    match string_slice::str_slice_result source span.start span.end:
+        Result::Err _:
+            match resolved:
+                Option::Some pending: selfhost_resolved_type_tree_root_free pending
+                Option::None: unit
+            free module
+            Result::Err StdErrorKind::OutOfMemory
+        Result::Ok name:
+            let table module.signatures
+            let constructors module.constructors
+            let names module.names
+            match variant_type module.arena source &constructors owner resolved:
+                Result::Err e:
+                    selfhost_name_scope_free names
+                    selfhost_type_constructor_table_free constructors
+                    selfhost_callable_signature_table_free table
+                    Result::Err e
+                Result::Ok allocated:
+                    let binding selfhost_name_binding_pending name SelfhostDefKind::Function span
+                    match selfhost_name_scope_add_binding names binding:
+                        Result::Err e:
+                            selfhost_type_arena_free selfhost_type_arena_alloc_into_arena allocated
+                            selfhost_type_constructor_table_free constructors
+                            selfhost_callable_signature_table_free table
+                            Result::Err e
+                        Result::Ok added:
+                            let id selfhost_name_scope_add_result_def_id &added
+                            let next selfhost_name_scope_add_result_into_scope added
+                            add_signature (Result::Ok allocated) table constructors next id SelfhostModuleDeclarationModifier::Ordinary SelfhostGenericInferenceState::NoneRequired span
+
+//: ペイロードを持たないバリアントと、ペイロードの型の解決を保留したバリアントを区別する。
+fn register_variant %impure fn SelfhostModuleSignatures impure fn str impure fn &Vec SelfhostToken impure fn SelfhostNamedTypeId impure fn SelfhostResolvedEnumVariantHeader Result SelfhostModuleSignatures StdErrorKind \module\source\tokens\owner\variant:
+    let span variant.name_span
+    match variant.payload:
+        Option::None: register_resolved_variant module source owner span none
+        Option::Some range:
+            match resolve_signature source tokens (signature_constructors &module) range:
+                Result::Err e:
+                    free module
+                    Result::Err e
+                Result::Ok resolved:
+                    match resolved:
+                        Option::None: Result::Ok module
+                        Option::Some root:
+                            let ready match signature_state source (signature_constructors &module) &root:
+                                Option::None: false
+                                Option::Some status:
+                                    match status:
+                                        SelfhostGenericInferenceState::NoneRequired: true
+                                        _: false
+                            if ready:
+                                then: register_resolved_variant module source owner span (some root)
+                                else:
+                                    selfhost_resolved_type_tree_root_free root
+                                    Result::Ok module
+
+//: 型引数を必要としない列挙型について、宣言順にバリアントを登録する。型引数が必要な場合は具体化を保留する。
+fn register_variants %impure fn SelfhostModuleSignatures impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSourceSpan impure fn SelfhostSyntaxRange Result SelfhostModuleSignatures StdErrorKind \module\source\tokens\span\envelope:
+    let constructor selfhost_type_constructor_table_find_span (signature_constructors &module) &source span
+    let owner match constructor:
+        Option::None: none
+        Option::Some item:
+            match item.kind:
+                SelfhostTypeConstructorKind::Type: some item.nominal_id
+                _: none
+    match owner:
+        Option::None: Result::Ok module
+        Option::Some id:
+            match selfhost_resolved_enum_surface_scan_variants source tokens envelope:
+                Result::Err e:
+                    match e.kind:
+                        SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory:
+                            free module
+                            Result::Err StdErrorKind::OutOfMemory
+                        _: Result::Ok module
+                Result::Ok variants:
+                    let count v::len &variants
+                    let mut index 0
+                    let mut current %Result SelfhostModuleSignatures StdErrorKind Result::Ok module
+                    while lt index count:
+                        do:
+                            set current match current:
+                                Result::Err e:
+                                    set index count
+                                    Result::Err e
+                                Result::Ok state:
+                                    match v::get &variants index:
+                                        Option::Some variant: register_variant state source tokens id variant
+                                        Option::None:
+                                            free state
+                                            Result::Err StdErrorKind::IndexOutOfBounds
+                            set index add index 1
+                    v::free variants
+                    current
+
+//: ソースにある名前付き宣言を順に数え、各関数の型を候補表と共有のアリーナに保存する。
+pub fn selfhost_module_signatures %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn SelfhostNameScope Result SelfhostModuleSignatures StdErrorKind \source\tokens\ast\names:
+    let n selfhost_module_ast_len ast
+    let mut index 0
+    let mut ordinal 0
+    let mut state match module_constructors tokens ast &names:
+        Result::Err e:
+            selfhost_name_scope_free names
+            Result::Err e
+        Result::Ok constructors: empty_signatures constructors names
+    while lt index n:
+        do:
+            let current selfhost_module_ast_get ast index
+            set index add index 1
+            set state match state:
+                Result::Err e:
+                    set index n
+                    Result::Err e
+                Result::Ok module:
+                    match current:
+                        Option::None:
+                            free module
+                            Result::Err StdErrorKind::IndexOutOfBounds
+                        Option::Some item:
+                            match item.declaration:
+                                Option::None: Result::Ok module
+                                Option::Some header:
+                                    match selfhost_named_declaration header:
+                                        Option::None: Result::Ok module
+                                        Option::Some named:
+                                            let id SelfhostDefId ordinal
+                                            set ordinal add ordinal 1
+                                            match named.kind:
+                                                SelfhostDefKind::Enum:
+                                                    match item.declaration_body:
+                                                        Option::None: Result::Ok module
+                                                        Option::Some body: register_variants module source tokens named.span body.envelope
+                                                SelfhostDefKind::Function:
+                                                    match resolve_signature source tokens (signature_constructors &module) header.type_annotation:
+                                                        Result::Err e:
+                                                            free module
+                                                            Result::Err e
+                                                        Result::Ok resolved:
+                                                            match resolved:
+                                                                Option::Some root:
+                                                                    match signature_state source (signature_constructors &module) &root:
+                                                                        Option::Some status:
+                                                                            let state if (constrained tokens named.span header.type_annotation) SelfhostGenericInferenceState::Unsupported status
+                                                                            register_signature module source id named.span header.modifier state root
+                                                                        Option::None:
+                                                                            selfhost_resolved_type_tree_root_free root
+                                                                            Result::Ok module
+                                                                Option::None: Result::Ok module
+                                                _: Result::Ok module
+    state

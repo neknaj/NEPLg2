@@ -96,6 +96,7 @@ ret: 10
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
@@ -121,6 +122,7 @@ ret: 1
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
     match to_bool "1":
@@ -139,6 +141,7 @@ ret: 4
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
     match format_radix 10 2:
@@ -157,6 +160,7 @@ ret: 2
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
@@ -177,6 +181,7 @@ ret: 3
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/cast" as *
 #import "core/math" as *
 
@@ -198,6 +203,7 @@ ret: 10
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
     match to_i32_radix "1010" 2:
@@ -216,6 +222,7 @@ ret: 255
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
@@ -235,6 +242,7 @@ ret: -255
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
@@ -254,6 +262,7 @@ ret: 1
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
     match to_i32_radix "2" 2:
@@ -272,6 +281,7 @@ ret: 1
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
@@ -309,6 +319,7 @@ ret: 17
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 #import "core/cast" as *
 
@@ -330,6 +341,7 @@ ret: 11
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 #import "core/field" as *
 #import "core/cast" as *
@@ -358,6 +370,7 @@ ret: -255
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
@@ -378,6 +391,7 @@ ret: 17
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 #import "core/cast" as *
 
@@ -399,6 +413,7 @@ ret: 7
 #entry main
 #indent 4
 #import "alloc/string" as *
+#import "core/result" as { Result }
 #import "core/math" as *
 #import "core/field" as *
 #import "core/cast" as *

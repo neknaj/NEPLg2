@@ -37,6 +37,7 @@
 
 #import "alloc/encoding/json/escape" as json
 #import "alloc/string/builder" as sb
+#import "alloc/string/builder" as { StringBuilder }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

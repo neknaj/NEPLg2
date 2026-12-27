@@ -12,6 +12,7 @@
 #import "core/traits/copy" as *
 #import "alloc/diag/error" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 
 //: ## BinaryHeap
 //: [最大値/さいだいち]を root に[保/たも]つ priority queue の[所有者/しょゆうしゃ]

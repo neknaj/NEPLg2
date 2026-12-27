@@ -50,6 +50,7 @@
 //:                                     if and and and length_ok inherited_ok local_ok parent_ok 0 1
 //: ```
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/str" as string
 #import "core/field" as field
 #import "core/math" as *

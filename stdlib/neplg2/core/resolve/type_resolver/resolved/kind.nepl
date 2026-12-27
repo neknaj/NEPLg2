@@ -80,6 +80,7 @@ pub enum SelfhostResolvedTypeNodeKind:
     Parameter
     Inference
     Applied
+    Reference
     Function
 
 impl Clone for SelfhostResolvedTypeNodeKind:
@@ -140,6 +141,12 @@ pub fn selfhost_resolved_type_node_kind_eq %fn SelfhostResolvedTypeNodeKind fn S
         SelfhostResolvedTypeNodeKind::Function:
             match b:
                 SelfhostResolvedTypeNodeKind::Function:
+                    true
+                _:
+                    false
+        SelfhostResolvedTypeNodeKind::Reference:
+            match b:
+                SelfhostResolvedTypeNodeKind::Reference:
                     true
                 _:
                     false

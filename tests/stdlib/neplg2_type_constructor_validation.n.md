@@ -137,6 +137,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
@@ -255,6 +256,7 @@ stdout: mlstr:
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
@@ -459,6 +461,7 @@ exit_code: 0
 #entry main
 #no_prelude
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -507,6 +510,7 @@ exit_code: 0
 #entry main
 #no_prelude
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/result" as *
 #import "core/test" as *

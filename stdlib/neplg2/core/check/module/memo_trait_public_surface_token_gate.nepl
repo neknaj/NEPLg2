@@ -19,6 +19,7 @@
 //: - wrapper 自体は error mapping だけなので O(1) です。実際の module scan は shared core が item 数 n に対して O(n) で行います。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "neplg2/core/syntax/ast/module_ast" as *

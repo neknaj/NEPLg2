@@ -10,6 +10,7 @@
 #import "core/math" as *
 #import "core/option" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "./storage" as *
 
 //: ## sparse_set_valid_index

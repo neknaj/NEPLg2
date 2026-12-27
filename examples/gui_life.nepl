@@ -27,6 +27,7 @@
 #target std
 
 #import "alloc/collections/bitset" as bitset
+#import "alloc/collections/bitset" as { BitSet, BitSetUpdateError }
 #import "alloc/gui/app" as *
 #import "alloc/string" as *
 #import "core/cast" as *

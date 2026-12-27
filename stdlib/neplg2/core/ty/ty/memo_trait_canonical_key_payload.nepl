@@ -64,7 +64,9 @@
 //:             checks_exit_code shown
 //: ```
 
+#import "neplg2/core/ty/effect" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/hash/hash32" as *
 #import "core/field" as field
 #import "core/math" as *
@@ -91,6 +93,7 @@ pub enum SelfhostMemoTraitCanonicalKeyPayloadErrorKind:
     DuplicateNominalKey
     TypeParameterUnsupported
     FunctionTypeUnsupported
+    ReferenceTypeUnsupported
 
 //: SelfhostMemoTraitCanonicalKeyPayloadHash: canonical key tree payload の stable hash
 //:
@@ -232,6 +235,7 @@ fn selfhost_memo_trait_canonical_key_payload_error_from_fingerprint %fn Selfhost
             SelfhostMemoTraitCanonicalKeyPayloadErrorKind::DuplicateNominalKey
         SelfhostMemoTraitCanonicalFingerprintErrorKind::TypeParameterUnsupported:
             SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported
+        SelfhostMemoTraitCanonicalFingerprintErrorKind::ReferenceTypeUnsupported: SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported
         SelfhostMemoTraitCanonicalFingerprintErrorKind::FunctionTypeUnsupported:
             SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported
 
@@ -277,6 +281,7 @@ fn selfhost_memo_trait_canonical_key_payload_node_hash_result %fn &SelfhostMemoT
                                             Result::Err e
                                 Result::Err e:
                                     Result::Err selfhost_memo_trait_canonical_key_payload_error_from_fingerprint e
+                        SelfhostCanonicalTypeKeyNode::Reference _: Result::Err SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported
                         SelfhostCanonicalTypeKeyNode::Function _function:
                             Result::Err SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported
                 Option::None:
@@ -355,6 +360,8 @@ pub fn selfhost_memo_trait_canonical_key_payload_error_kind_eq %fn SelfhostMemoT
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
                     false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
+                    false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
                     false
         SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingCanonicalArgument:
@@ -374,6 +381,8 @@ pub fn selfhost_memo_trait_canonical_key_payload_error_kind_eq %fn SelfhostMemoT
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::DuplicateNominalKey:
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
                     false
@@ -395,6 +404,8 @@ pub fn selfhost_memo_trait_canonical_key_payload_error_kind_eq %fn SelfhostMemoT
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
                     false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
+                    false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
                     false
         SelfhostMemoTraitCanonicalKeyPayloadErrorKind::CanonicalPayloadHashPlaceholder:
@@ -414,6 +425,8 @@ pub fn selfhost_memo_trait_canonical_key_payload_error_kind_eq %fn SelfhostMemoT
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::DuplicateNominalKey:
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
                     false
@@ -435,6 +448,8 @@ pub fn selfhost_memo_trait_canonical_key_payload_error_kind_eq %fn SelfhostMemoT
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
                     false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
+                    false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
                     false
         SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingNominalKey:
@@ -454,6 +469,8 @@ pub fn selfhost_memo_trait_canonical_key_payload_error_kind_eq %fn SelfhostMemoT
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::DuplicateNominalKey:
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
                     false
@@ -475,6 +492,8 @@ pub fn selfhost_memo_trait_canonical_key_payload_error_kind_eq %fn SelfhostMemoT
                     true
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
                     false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
+                    false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
                     false
         SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
@@ -495,6 +514,30 @@ pub fn selfhost_memo_trait_canonical_key_payload_error_kind_eq %fn SelfhostMemoT
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
                     true
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
+                    false
+        SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
+            match b:
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingCanonicalNode:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingCanonicalArgument:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::InvalidCanonicalArgumentRange:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::CanonicalPayloadHashPlaceholder:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TraversalFuelExhausted:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingNominalKey:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::DuplicateNominalKey:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
+                    true
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
                     false
         SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
@@ -514,6 +557,8 @@ pub fn selfhost_memo_trait_canonical_key_payload_error_kind_eq %fn SelfhostMemoT
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::DuplicateNominalKey:
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported:
+                    false
+                SelfhostMemoTraitCanonicalKeyPayloadErrorKind::ReferenceTypeUnsupported:
                     false
                 SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported:
                     true
@@ -591,7 +636,7 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_parameter_projection %impure
 fn selfhost_memo_trait_canonical_key_payload_stage0_function_projection %impure fn &SelfhostMemoTraitStableNominalKeyTable Result SelfhostMemoTraitCanonicalKeyPayloadStage0Projection StdErrorKind \table:
     let result %SelfhostCanonicalTypeKeyId selfhost_canonical_type_key_id_new 0
     let args %SelfhostCanonicalTypeKeyArgRange selfhost_canonical_type_key_arg_range_new_unchecked 0 0
-    let function %SelfhostCanonicalFunctionTypeKey SelfhostCanonicalFunctionTypeKey args result
+    let function %SelfhostCanonicalFunctionTypeKey SelfhostCanonicalFunctionTypeKey args result SelfhostEffectKind::Pure
     let node %SelfhostCanonicalTypeKeyNode SelfhostCanonicalTypeKeyNode::Function function
     selfhost_memo_trait_canonical_key_payload_stage0_single_node table node
 

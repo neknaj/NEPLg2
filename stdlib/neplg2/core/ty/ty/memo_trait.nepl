@@ -57,6 +57,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -482,6 +483,7 @@ pub fn selfhost_memo_key_type_result %fn &SelfhostTypeArena fn SelfhostTypeId Re
                     Result::Err SelfhostMemoTraitRejectKind::ParameterUnresolved
                 SelfhostTypeRecord::Applied _applied:
                     Result::Err SelfhostMemoTraitRejectKind::AppliedLayoutUnknown
+                SelfhostTypeRecord::Reference _: Result::Err SelfhostMemoTraitRejectKind::CacheReferenceEscape
                 SelfhostTypeRecord::Function _function:
                     Result::Err SelfhostMemoTraitRejectKind::FunctionUnsupported
         Option::None:
@@ -516,6 +518,7 @@ pub fn selfhost_memo_value_type_result %fn &SelfhostTypeArena fn SelfhostTypeId 
                     Result::Err SelfhostMemoTraitRejectKind::ParameterUnresolved
                 SelfhostTypeRecord::Applied _applied:
                     Result::Err SelfhostMemoTraitRejectKind::AppliedLayoutUnknown
+                SelfhostTypeRecord::Reference _: Result::Err SelfhostMemoTraitRejectKind::CacheReferenceEscape
                 SelfhostTypeRecord::Function _function:
                     Result::Err SelfhostMemoTraitRejectKind::FunctionUnsupported
         Option::None:
@@ -555,6 +558,7 @@ pub fn selfhost_memo_key_type_result_with_evidence %fn &SelfhostTypeArena fn &Se
                             evidence_record.key_result
                         Option::None:
                             Result::Err SelfhostMemoTraitRejectKind::AppliedLayoutUnknown
+                SelfhostTypeRecord::Reference _: Result::Err SelfhostMemoTraitRejectKind::CacheReferenceEscape
                 SelfhostTypeRecord::Function _function:
                     Result::Err SelfhostMemoTraitRejectKind::FunctionUnsupported
         Option::None:
@@ -594,6 +598,7 @@ pub fn selfhost_memo_value_type_result_with_evidence %fn &SelfhostTypeArena fn &
                             evidence_record.value_result
                         Option::None:
                             Result::Err SelfhostMemoTraitRejectKind::AppliedLayoutUnknown
+                SelfhostTypeRecord::Reference _: Result::Err SelfhostMemoTraitRejectKind::CacheReferenceEscape
                 SelfhostTypeRecord::Function _function:
                     Result::Err SelfhostMemoTraitRejectKind::FunctionUnsupported
         Option::None:

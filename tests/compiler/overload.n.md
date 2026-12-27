@@ -241,6 +241,7 @@ stdout: "test_report name=\"overload_len_for_string_and_vec\" count=2 failed=0\n
 #target std
 #import "alloc/string" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 #import "core/math" as *
 #import "std/test" as test
@@ -279,6 +280,7 @@ stdout: "test_report name=\"overload_new_with_pipe_vec\" count=1 failed=0\nasser
 #indent 4
 #target std
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 #import "std/test" as test
 
@@ -312,6 +314,7 @@ stdout: "test_report name=\"overload_pair_field_from_generic_result_keeps_tuple_
 #indent 4
 #target std
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as *
 #import "core/math" as *
 #import "core/result" as *
@@ -381,6 +384,7 @@ stdout: "test_report name=\"overload_star_import_prefers_concrete_over_generic_n
 #indent 4
 #target std
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 #import "std/test" as test
 

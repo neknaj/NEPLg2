@@ -104,6 +104,7 @@ fn pipe_chain_resolves_qualified_collection_overloads_from_the_block_result() {
     let src = r#"#entry main
 #target std
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:

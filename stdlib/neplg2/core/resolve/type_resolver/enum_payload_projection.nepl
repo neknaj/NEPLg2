@@ -16,6 +16,7 @@
 //:| #target std
 //:| #import "core/traits/eq" as *
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //:| #import "neplg2/core/resolve/type_resolver" as *
@@ -130,6 +131,9 @@
 #indent 4
 
 #import "alloc/string/slice" as string_slice
+#import "neplg2/core/resolve/type_resolver/model" as { SelfhostTypePrefixBuildErrorKind }
+#import "neplg2/core/resolve/type_resolver/reduce/model" as { SelfhostTypeReduceErrorKind }
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/traits/eq" as *

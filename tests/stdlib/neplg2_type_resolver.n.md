@@ -18,6 +18,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/resolve/type_resolver" as *
@@ -83,6 +84,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/resolve/type_resolver" as *
@@ -196,6 +198,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/resolve/type_resolver" as *
@@ -299,6 +302,7 @@ stdout: mlstr:
 #indent 4
 
 #import "core/traits/eq" as *
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "alloc/collections/vec" as v
 #import "core/result" as *
 #import "neplg2/core/resolve/type_resolver" as *
@@ -366,6 +370,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/resolve/type_resolver" as *
@@ -466,6 +471,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/result" as *
 #import "neplg2/core/resolve/type_resolver" as *
 #import "neplg2/core/syntax/lexer" as *
@@ -546,6 +552,7 @@ stdout: mlstr:
 #indent 4
 
 #import "core/traits/eq" as *
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "alloc/collections/vec" as v
 #import "core/option" as *
 #import "core/result" as *
@@ -668,6 +675,7 @@ stdout: mlstr:
 #indent 4
 
 #import "core/traits/eq" as *
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "alloc/collections/vec" as v
 #import "core/math" as *
 #import "core/option" as *
@@ -834,6 +842,7 @@ stdout: mlstr:
 #indent 4
 
 #import "core/traits/eq" as *
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "alloc/collections/vec" as v
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
@@ -912,6 +921,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/result" as *
 #import "neplg2/core/resolve/type_resolver" as *
 #import "neplg2/core/syntax/lexer" as *
@@ -1000,6 +1010,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/type_resolver" as *
@@ -1100,6 +1111,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "neplg2/core/syntax/ast/module_ast" as { SelfhostSyntaxRange }
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/resolve/type_resolver" as *

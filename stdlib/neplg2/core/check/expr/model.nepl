@@ -9,6 +9,7 @@
 //: - `SelfhostCallReduceResult::DirectCall` は[呼/よ]び[出/だ]しの[構造/こうぞう]を示す。未対応の構文は `Result::Err` として報告する。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/traits/copy" as *
 #import "core/traits/eq" as *
@@ -127,6 +128,8 @@ pub enum SelfhostCallReduceErrorKind:
     NotCallable
     PartialApplicationRejected
     ArgumentTypeMismatch
+    IndirectArgumentMismatch
+    PureCallsImpure
     ArgumentAscriptionProjectionFailed
     ArgumentAscriptionExpectedTypeConflict
     ArgumentNamedValueUnresolved
@@ -142,6 +145,8 @@ pub enum SelfhostCallReduceErrorKind:
     ArgumentFunctionValueHeadTokenOutOfBounds
     ArgumentFunctionValueOutOfMemory
     ArgumentFunctionValueGenericUnsupported
+    ArgumentFunctionValueNeedsType
+    ArgumentFunctionValueNotCallable
     ArgumentFunctionValueTypeMismatch
     ArgumentLiteralTokenOutOfBounds
     ArgumentLiteralBoolInvalid
@@ -161,6 +166,7 @@ pub enum SelfhostCallReduceErrorKind:
     ArgumentNegativeLiteralOperandNotNumeric
     ArgumentNegativeLiteralSpanJoinFailed
     ArgumentNegativeLiteralTypeMismatch
+    InvalidDereference
     ArgumentNestedCandidatePendingBinding
     ArgumentNestedCandidateMissingSignature
     ArgumentNestedCandidateHeadTokenOutOfBounds
@@ -319,6 +325,14 @@ impl Eq for SelfhostCallReduceErrorKind:
                 match b:
                     SelfhostCallReduceErrorKind::ArgumentTypeMismatch: true
                     _: false
+            SelfhostCallReduceErrorKind::IndirectArgumentMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::IndirectArgumentMismatch: true
+                    _: false
+            SelfhostCallReduceErrorKind::PureCallsImpure:
+                match b:
+                    SelfhostCallReduceErrorKind::PureCallsImpure: true
+                    _: false
             SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed:
                 match b:
                     SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed: true
@@ -378,6 +392,14 @@ impl Eq for SelfhostCallReduceErrorKind:
             SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported:
                 match b:
                     SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentFunctionValueNotCallable:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentFunctionValueNotCallable: true
                     _: false
             SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch:
                 match b:
@@ -450,6 +472,10 @@ impl Eq for SelfhostCallReduceErrorKind:
             SelfhostCallReduceErrorKind::ArgumentNegativeLiteralSpanJoinFailed:
                 match b:
                     SelfhostCallReduceErrorKind::ArgumentNegativeLiteralSpanJoinFailed: true
+                    _: false
+            SelfhostCallReduceErrorKind::InvalidDereference:
+                match b:
+                    SelfhostCallReduceErrorKind::InvalidDereference: true
                     _: false
             SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch:
                 match b:

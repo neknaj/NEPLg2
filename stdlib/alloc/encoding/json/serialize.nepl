@@ -5,6 +5,7 @@
 #indent 4
 
 #import "alloc/string/builder" as sb
+#import "alloc/string/builder" as { StringBuilder }
 #import "core/field" as *
 #import "core/result" as *
 #import "./types" as *

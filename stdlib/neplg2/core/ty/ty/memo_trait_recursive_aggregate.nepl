@@ -66,6 +66,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec, VecPop }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -415,6 +416,8 @@ fn selfhost_memo_trait_recursive_aggregate_visit_type_result %impure fn &Selfhos
                                     selfhost_memo_trait_recursive_aggregate_visit_error_after_free stack SelfhostMemoTraitRecursiveAggregateErrorKind::LayoutRejected SelfhostMemoTraitLayoutEvidenceErrorKind::GenericArgumentUnsubstituted
                                 SelfhostTypeRecord::Applied _applied:
                                     selfhost_memo_trait_recursive_aggregate_visit_known_aggregate_result types layout_table stack type_id depth max_depth
+                                SelfhostTypeRecord::Reference _:
+                                    selfhost_memo_trait_recursive_aggregate_visit_error_after_free stack SelfhostMemoTraitRecursiveAggregateErrorKind::TargetNotAggregate
                                 SelfhostTypeRecord::Function _function:
                                     selfhost_memo_trait_recursive_aggregate_visit_error_after_free stack SelfhostMemoTraitRecursiveAggregateErrorKind::TargetNotAggregate
                         Option::None:
@@ -491,6 +494,8 @@ fn selfhost_memo_trait_recursive_aggregate_field_type_result %impure fn &Selfhos
                             selfhost_memo_trait_recursive_aggregate_fields_loop_result types layout_table child_stack range merged add idx 1 depth max_depth
                         Result::Err e:
                             Result::Err e
+                SelfhostTypeRecord::Reference _:
+                    selfhost_memo_trait_recursive_aggregate_visit_error_after_free stack SelfhostMemoTraitRecursiveAggregateErrorKind::UnsupportedFieldType
                 SelfhostTypeRecord::Function _function:
                     selfhost_memo_trait_recursive_aggregate_visit_error_after_free stack SelfhostMemoTraitRecursiveAggregateErrorKind::UnsupportedFieldType
         Option::None:

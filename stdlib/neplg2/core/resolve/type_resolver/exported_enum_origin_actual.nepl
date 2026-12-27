@@ -9,6 +9,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "core/traits/eq" as *
+//:| #import "neplg2/core/resolve/type_resolver/enum_surface" as { SelfhostResolvedEnumSurfaceErrorKind }
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -106,6 +107,7 @@
 //:| #target std
 //:| #import "core/traits/eq" as *
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *

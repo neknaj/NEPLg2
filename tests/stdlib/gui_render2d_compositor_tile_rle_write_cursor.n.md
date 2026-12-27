@@ -30,6 +30,7 @@ exit_code: 0
 #indent 4
 
 #import "alloc/gui/render2d" as *
+#import "core/gui/error" as { GuiError }
 #import "core/cast" as *
 #import "core/gui/color" as *
 #import "core/gui/dirty_region" as *

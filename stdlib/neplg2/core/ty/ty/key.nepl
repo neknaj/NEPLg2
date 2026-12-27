@@ -8,8 +8,10 @@
 //: [変換/へんかん]の処理時間は走査する[型/かた]ノード数と[型/かた][引数/ひきすう]の総数の和に、[比較/ひかく]の処理時間は[照合/しょうごう]するノード数に比例する。
 
 #indent 4
+#import "neplg2/core/ty/effect" as *
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -35,10 +37,24 @@ pub struct SelfhostCanonicalAppliedTypeKey:
     nominal_id %SelfhostNamedTypeId
     args %SelfhostCanonicalTypeKeyArgRange
 
+//: 参照型の同一性を、参照先の正規化したキーと可変性の組で表す。
+pub struct SelfhostCanonicalReferenceTypeKey:
+    target %SelfhostCanonicalTypeKeyId
+    mutable %bool
+
+impl Clone for SelfhostCanonicalReferenceTypeKey:
+    fn clone %fn &SelfhostCanonicalReferenceTypeKey SelfhostCanonicalReferenceTypeKey \self:
+        *self
+
+impl Copy for SelfhostCanonicalReferenceTypeKey:
+    fn copy_mark %fn SelfhostCanonicalReferenceTypeKey SelfhostCanonicalReferenceTypeKey \self:
+        self
+
 //: [関数/かんすう][型/かた]を[引数/ひきすう][型/かた]のキーの[区間/くかん]と[戻/もど]り[値/ち]のキーの ID で表す。[引数/ひきすう]がない[関数/かんすう]には空[区間/くかん]を使用する。
 pub struct SelfhostCanonicalFunctionTypeKey:
     args %SelfhostCanonicalTypeKeyArgRange
     result %SelfhostCanonicalTypeKeyId
+    effect %SelfhostEffectKind
 
 //: 基本[型/かた]、[名前/なまえ]付きの[型/かた]、[型/かた]パラメータ、[型/かた]適用、[関数/かんすう][型/かた]のいずれかを表す。入れ子の[型/かた]は同じ表に属するキーの ID で[参照/さんしょう]する。
 pub enum SelfhostCanonicalTypeKeyNode:
@@ -46,6 +62,7 @@ pub enum SelfhostCanonicalTypeKeyNode:
     Named %SelfhostNamedTypeId
     Parameter %SelfhostTypeParameterBinding
     Applied %SelfhostCanonicalAppliedTypeKey
+    Reference %SelfhostCanonicalReferenceTypeKey
     Function %SelfhostCanonicalFunctionTypeKey
 
 //: [型/かた]の[構造/こうぞう]を[記録/きろく]するノードの表と、直下の[引数/ひきすう]を順に[参照/さんしょう]する ID の表を所有する。各表の[位置/いち]はこの[領域/りょういき]内でのみ有効である。
@@ -432,7 +449,7 @@ fn selfhost_canonical_type_key_project_function %impure fn &SelfhostTypeArena im
                                 Result::Ok result_alloc:
                                     let result_key_id %SelfhostCanonicalTypeKeyId selfhost_canonical_type_key_arena_alloc_key_id &result_alloc
                                     let next_arena %SelfhostCanonicalTypeKeyArena selfhost_canonical_type_key_arena_alloc_into_arena result_alloc
-                                    let node %SelfhostCanonicalTypeKeyNode SelfhostCanonicalTypeKeyNode::Function SelfhostCanonicalFunctionTypeKey args result_key_id
+                                    let node %SelfhostCanonicalTypeKeyNode SelfhostCanonicalTypeKeyNode::Function SelfhostCanonicalFunctionTypeKey args result_key_id function.effect
                                     selfhost_canonical_type_key_push_node next_arena node type_id
                                 Result::Err e:
                                     Result::Err e
@@ -459,6 +476,14 @@ fn selfhost_canonical_type_key_project_node %impure fn &SelfhostTypeArena impure
                     selfhost_canonical_type_key_project_fail key_arena SelfhostCanonicalTypeKeyProjectErrorKind::InferenceVariableUnresolved type_id
                 SelfhostTypeRecord::Applied applied:
                     selfhost_canonical_type_key_project_applied types key_arena type_id applied
+                SelfhostTypeRecord::Reference reference:
+                    match selfhost_canonical_type_key_project_node types key_arena reference.target:
+                        Result::Err e: Result::Err e
+                        Result::Ok allocated:
+                            let target selfhost_canonical_type_key_arena_alloc_key_id &allocated
+                            let next selfhost_canonical_type_key_arena_alloc_into_arena allocated
+                            let node SelfhostCanonicalTypeKeyNode::Reference SelfhostCanonicalReferenceTypeKey target reference.mutable
+                            selfhost_canonical_type_key_push_node next node type_id
                 SelfhostTypeRecord::Function function:
                     selfhost_canonical_type_key_project_function types key_arena type_id function
         Option::None:
@@ -661,7 +686,7 @@ fn selfhost_canonical_type_key_copy_function_result %impure fn &SelfhostCanonica
                         Result::Ok result_alloc:
                             let result_key %SelfhostCanonicalTypeKeyId selfhost_canonical_type_key_arena_alloc_key_id &result_alloc
                             let next_arena %SelfhostCanonicalTypeKeyArena selfhost_canonical_type_key_arena_alloc_into_arena result_alloc
-                            let copied_function %SelfhostCanonicalFunctionTypeKey SelfhostCanonicalFunctionTypeKey copied_args result_key
+                            let copied_function %SelfhostCanonicalFunctionTypeKey SelfhostCanonicalFunctionTypeKey copied_args result_key function.effect
                             selfhost_canonical_type_key_copy_push_node next_arena SelfhostCanonicalTypeKeyNode::Function copied_function
                         Result::Err e:
                             Result::Err e
@@ -693,6 +718,13 @@ fn selfhost_canonical_type_key_copy_node_result %impure fn &SelfhostCanonicalTyp
                             selfhost_canonical_type_key_copy_push_node target_arena SelfhostCanonicalTypeKeyNode::Parameter parameter
                         SelfhostCanonicalTypeKeyNode::Applied applied:
                             selfhost_canonical_type_key_copy_applied_result source_arena target_arena applied sub fuel 1
+                        SelfhostCanonicalTypeKeyNode::Reference reference:
+                            match selfhost_canonical_type_key_copy_node_result source_arena target_arena reference.target (sub fuel 1):
+                                Result::Err e: Result::Err e
+                                Result::Ok allocated:
+                                    let target selfhost_canonical_type_key_arena_alloc_key_id &allocated
+                                    let next selfhost_canonical_type_key_arena_alloc_into_arena allocated
+                                    selfhost_canonical_type_key_copy_push_node next SelfhostCanonicalTypeKeyNode::Reference SelfhostCanonicalReferenceTypeKey target reference.mutable
                         SelfhostCanonicalTypeKeyNode::Function function:
                             selfhost_canonical_type_key_copy_function_result source_arena target_arena function sub fuel 1
                 Option::None:
@@ -790,12 +822,19 @@ fn selfhost_canonical_type_key_nodes_equal %fn &SelfhostCanonicalTypeKeyArena fn
                         selfhost_canonical_type_key_arg_ranges_equal arena a_applied.args b_applied.args
                 _:
                     false
+        SelfhostCanonicalTypeKeyNode::Reference left:
+            match b:
+                SelfhostCanonicalTypeKeyNode::Reference right:
+                    and (eq left.mutable right.mutable) (selfhost_canonical_type_key_equal arena left.target right.target)
+                _: false
         SelfhostCanonicalTypeKeyNode::Function a_function:
             match b:
                 SelfhostCanonicalTypeKeyNode::Function b_function:
                     and:
-                        selfhost_canonical_type_key_arg_ranges_equal arena a_function.args b_function.args
-                        selfhost_canonical_type_key_equal arena a_function.result b_function.result
+                        eq a_function.effect b_function.effect
+                        and:
+                            selfhost_canonical_type_key_arg_ranges_equal arena a_function.args b_function.args
+                            selfhost_canonical_type_key_equal arena a_function.result b_function.result
                 _:
                     false
 

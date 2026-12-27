@@ -26,6 +26,7 @@
 //:| #target std
 //:| #import "alloc/diag/error" as *
 //:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "core/result" as *
 //:| #import "neplg2/cli/args" as *
 //:| #import "neplg2/cli/driver" as *

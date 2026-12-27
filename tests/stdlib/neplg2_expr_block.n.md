@@ -13,6 +13,7 @@ ret: 0
 #target core
 #indent 4
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *

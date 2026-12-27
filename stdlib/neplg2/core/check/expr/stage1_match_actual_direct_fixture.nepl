@@ -15,7 +15,10 @@
 //: ```
 
 #import "core/traits/eq" as *
+#import "neplg2/core/check/expr/enum_member" as { SelfhostCheckedEnumMember }
+#import "neplg2/core/resolve/name_resolver/id" as { SelfhostDefId }
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/result" as *
 #import "core/math" as *

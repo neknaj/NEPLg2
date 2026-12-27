@@ -10,6 +10,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "alloc/string" as *
 #import "core/math" as *
 #import "core/option" as *

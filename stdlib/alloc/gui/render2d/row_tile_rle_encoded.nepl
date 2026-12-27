@@ -22,6 +22,7 @@
 #indent 4
 
 #import "alloc/gui/render2d/row_byte_storage" as *
+#import "alloc/gui/render2d/row_tile_plan" as { GuiRgba8888RowTileDescriptor, GuiRgba8888RowTilePlan }
 #import "alloc/gui/render2d/row_tile_payload" as *
 #import "alloc/gui/render2d/row_tile_rle" as *
 #import "alloc/gui/render2d/row_tile_rle_storage" as *

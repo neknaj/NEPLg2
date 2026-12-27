@@ -11,6 +11,7 @@ stdout: "10\n20\n30\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "std/stdio" as *
 #import "core/result" as *
@@ -60,6 +61,7 @@ stdout: "6\n14\n15\n"
 #target std
 
 #import "core/math" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "core/result" as *
 #import "core/option" as *
 #import "alloc/collections/vec" as *
@@ -136,6 +138,7 @@ stdout: "13\n"
 #target std
 
 #import "core/math" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "core/result" as *
 #import "core/cast" as *
 #import "std/streamio" as *
@@ -178,6 +181,7 @@ stdout: "3.500000\n-2.250000\n100.000000\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/result" as *
 
@@ -206,6 +210,7 @@ stdout: "1.250000\n"
 #target std
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/result" as *
 

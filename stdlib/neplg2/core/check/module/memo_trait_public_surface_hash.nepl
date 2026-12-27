@@ -78,6 +78,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/hash/hash32" as *
 #import "alloc/string/slice" as string_slice
 #import "core/str" as string

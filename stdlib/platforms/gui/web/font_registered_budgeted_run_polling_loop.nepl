@@ -4,6 +4,8 @@
 #indent 4
 
 #import "core/field" as field
+#import "platforms/gui/web/font_registered_command_driver_budget" as { GuiFontWebRegisteredCommandDriverBudgetOwner }
+#import "platforms/gui/web/font_registered_run_next_command" as { GuiFontWebRegisteredRunNextCommandPhaseRunOwner }
 #import "core/option" as *
 #import "core/result" as *
 #import "platforms/gui/web/font_registered_budgeted_run_driver" as *

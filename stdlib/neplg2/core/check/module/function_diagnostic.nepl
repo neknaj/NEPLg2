@@ -1,0 +1,93 @@
+//: # 関数の検査に関する診断
+//: 名前や型の情報が不足する場合と、候補が確定した上で生じた型の矛盾を区別する。
+//: 資源不足や内部状態の不整合は検査の保留に含めない。
+
+#indent 4
+
+#import "core/result" as { StdErrorKind }
+#import "core/option" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/infra/span" as *
+#import "../expr/model" as *
+
+//: 式を検査する時点で得た範囲を主ラベルとし、追加の情報は注記に表示する。
+fn expression_error %fn SelfhostCheckerDiagnosticCode fn SelfhostSourceSpan fn str fn str fn str SelfhostDiagnostic \code\span\message\label\note:
+    let diag selfhost_diag_error (SelfhostDiagnosticCode::Checker code) message
+    selfhost_diag_with_note (selfhost_diag_with_primary_label diag (selfhost_diag_label_new span label)) note
+
+//: 名前や型に対する操作自体が失敗した場合、型の不一致と区別して報告する。
+pub fn function_check_error %fn StdErrorKind fn SelfhostSourceSpan SelfhostDiagnostic \error\span:
+    match error:
+        StdErrorKind::OutOfMemory:
+            expression_error SelfhostCheckerDiagnosticCode::OutOfMemory span "out of memory while checking a function" "the checker could not allocate storage here" "The function has not been checked."
+        _:
+            expression_error SelfhostCheckerDiagnosticCode::InvalidExpressionState span "invalid function checker state" "the source range or type information is inconsistent" "Report this compiler error with the source of the enclosing function."
+
+//: 期待型と一致する定義が複数ある場合に、候補の選択に必要な型情報を提示する。
+fn ambiguous %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    expression_error SelfhostCheckerDiagnosticCode::OverloadAmbiguous span "more than one overload matches this expression" "these types do not identify a unique definition" "Annotate the argument or the intermediate result to select one overload."
+
+//: 候補が存在し、引数または結果の型で全候補が除外された場合に用いる。
+fn no_match %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    expression_error SelfhostCheckerDiagnosticCode::OverloadNoMatch span "no overload matches this expression" "the argument or result type conflicts with every candidate" "Check the argument types and the type expected by the enclosing expression."
+
+//: 確定した型の矛盾、パイプの構文違反、確保失敗を診断に写す。
+//: 未解決の名前や未対応の構文については検査の保留を表す `None` を返す。
+pub fn function_expression_diagnostic %fn SelfhostCallReduceError Option SelfhostDiagnostic \error:
+    let span error.span
+    match error.kind:
+        SelfhostCallReduceErrorKind::PureCallsImpure:
+            some expression_error SelfhostCheckerDiagnosticCode::PureCallsImpure span "a pure function cannot call an impure function" "this call requires an impure context" "Move this call to an impure function or declare the enclosing function with `%impure fn`."
+        SelfhostCallReduceErrorKind::OverloadAmbiguous: some ambiguous span
+        SelfhostCallReduceErrorKind::ArgumentFunctionValueNotCallable:
+            some expression_error SelfhostCheckerDiagnosticCode::FunctionReferenceRequiresCallable span "a function reference requires a callable value" "this name refers to a non-callable value" "Remove `@` to use the value, or specify the name of a function."
+        SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType:
+            some expression_error SelfhostCheckerDiagnosticCode::GenericTypeArgsUnresolved span "cannot infer all type arguments of this function value" "the function needs a concrete type here" "Write the complete function type on the binding, including the return type."
+        SelfhostCallReduceErrorKind::PipeTargetAmbiguous: some ambiguous span
+        SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous:
+            some expression_error SelfhostCheckerDiagnosticCode::OverloadAmbiguous span "more than one function has the required type" "the function reference is ambiguous" "Specify the complete function type, including the parameter and return types."
+        SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch:
+            some expression_error SelfhostCheckerDiagnosticCode::OverloadNoMatch span "no function has the required type" "this function reference has no matching signature" "Check both the parameter types and the return type of the expected function."
+        SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate: some no_match span
+        SelfhostCallReduceErrorKind::OverloadNoCandidate: some no_match span
+        SelfhostCallReduceErrorKind::ArgumentAscriptionExpectedTypeConflict:
+            some expression_error SelfhostCheckerDiagnosticCode::AnnotationMismatch span "the expression has a different type" "the value does not match this annotation" "Check that the annotation describes the complete type of the value."
+        SelfhostCallReduceErrorKind::IndirectArgumentMismatch:
+            some expression_error SelfhostCheckerDiagnosticCode::ArgumentMismatch span "the argument has a different type" "this argument does not match the function parameter" "Check the type of the function value and the order of its arguments."
+        SelfhostCallReduceErrorKind::GenericInferenceConflict:
+            some expression_error SelfhostCheckerDiagnosticCode::GenericConstraintConflict span "this call requires incompatible types for a type parameter" "the arguments and the expected result cannot share one type" "Check the argument types and the return type for each repeated type parameter."
+        SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
+            some expression_error SelfhostCheckerDiagnosticCode::ReturnTypeMismatch span "the result has a different type" "this expression conflicts with the declared return type" "Check the final expression and the function signature."
+        SelfhostCallReduceErrorKind::InvalidDereference:
+            some expression_error SelfhostCheckerDiagnosticCode::InvalidDereference span "cannot dereference this value" "the operand has a non-reference type" "Remove `*` to use the value, or provide a reference."
+        SelfhostCallReduceErrorKind::ArgumentTypeMismatch: some no_match span
+        SelfhostCallReduceErrorKind::PipeMissingLeftOperand:
+            some expression_error SelfhostCheckerDiagnosticCode::PipeInvalid span "missing value before the pipe" "the pipe needs an input here" "Write a value or a function call before `|>`."
+        SelfhostCallReduceErrorKind::PipeMissingRightTarget:
+            some expression_error SelfhostCheckerDiagnosticCode::PipeInvalid span "missing function after the pipe" "the pipe needs a destination here" "Write the function that should receive this value after `|>`."
+        SelfhostCallReduceErrorKind::ArgumentLiteralI32Invalid:
+            some expression_error SelfhostCheckerDiagnosticCode::InvalidInteger span "invalid integer literal" "the digits or value are invalid for this type" "Check the numeral base, digits and the range of the integer type."
+        SelfhostCallReduceErrorKind::OutOfMemory: some function_check_error StdErrorKind::OutOfMemory span
+        SelfhostCallReduceErrorKind::ArgumentFunctionValueOutOfMemory: some function_check_error StdErrorKind::OutOfMemory span
+        SelfhostCallReduceErrorKind::ArgumentNestedCandidateOutOfMemory: some function_check_error StdErrorKind::OutOfMemory span
+        SelfhostCallReduceErrorKind::PipeTargetOutOfMemory: some function_check_error StdErrorKind::OutOfMemory span
+        SelfhostCallReduceErrorKind::InternalInvariant: some function_check_error StdErrorKind::InvalidOperation span
+        SelfhostCallReduceErrorKind::ArgumentNestedCandidateInternalInvariant: some function_check_error StdErrorKind::InvalidOperation span
+        SelfhostCallReduceErrorKind::PipeTargetInternalInvariant: some function_check_error StdErrorKind::InvalidOperation span
+        _: none
+
+//: 同じ関数内で名前付きの型ラベルに互いに異なる型が指定された場合を報告する。
+pub fn label_conflict %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    expression_error SelfhostCheckerDiagnosticCode::AnnotationMismatch span "this type label already has a different type" "the value conflicts with an earlier use of this label" "Use a separate label or an anonymous `.` if the types may differ."
+
+//: 前置式で引数の境界が決定できない二つの宣言を報告する。
+pub fn overlapping_prefix %fn SelfhostSourceSpan SelfhostDiagnostic \span:
+    expression_error SelfhostCheckerDiagnosticCode::OverloadAmbiguous span "the overloads accept the same leading arguments" "the call could end at two different positions" "Use distinct parameter types before the shorter argument list ends."
+
+//: `noshadow` が既存の宣言と新しい宣言のどちらに指定されたかを区別する。
+pub fn shadow_error %fn bool fn SelfhostSourceSpan SelfhostDiagnostic \previous\span:
+    let code if previous SelfhostResolveDiagnosticCode::ShadowNoShadowViolation SelfhostResolveDiagnosticCode::ShadowNoShadowConflict
+    let message if previous "an earlier declaration forbids shadowing" "this declaration requires a new name"
+    let diag selfhost_diag_error (SelfhostDiagnosticCode::Resolve code) message
+    let label selfhost_diag_label_new span "another function has the same name and signature"
+    selfhost_diag_with_note (selfhost_diag_with_primary_label diag label) "Choose a different name or a distinct function signature."

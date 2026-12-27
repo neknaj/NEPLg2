@@ -4,6 +4,7 @@
 //: `@merge` で[検査/けんさ]を行うモジュール内に取り込み、[検査/けんさ]用の[型/かた]と[関数/かんすう]をその内部に限定する。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

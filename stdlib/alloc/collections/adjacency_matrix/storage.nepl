@@ -13,6 +13,7 @@
 #import "core/result" as *
 #import "alloc/diag/error" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as *
 
 //: ## adjacency_matrix_byte_at
@@ -32,6 +33,7 @@
 //:| #import "std/test" as *
 //:| #import "alloc/collections/adjacency_matrix/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -75,6 +77,7 @@ pub fn adjacency_matrix_byte_at %fn &Vec u8 fn i32 Option i32 \bits\byte_idx:
 //:| #import "std/test" as *
 //:| #import "alloc/collections/adjacency_matrix/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -115,6 +118,7 @@ pub fn adjacency_matrix_store_byte %impure fn &Vec u8 impure fn i32 impure fn i3
 //:| #import "std/test" as *
 //:| #import "alloc/collections/adjacency_matrix/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -158,6 +162,7 @@ pub fn adjacency_matrix_fill_bytes %impure fn &Vec u8 impure fn i32 impure fn i3
 //:| #import "std/test" as *
 //:| #import "alloc/collections/adjacency_matrix/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *

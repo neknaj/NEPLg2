@@ -39,6 +39,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                     false
                 SelfhostTypeKind::Never:
                     false
+                SelfhostTypeKind::Reference:
+                    false
                 SelfhostTypeKind::Function:
                     false
                 SelfhostTypeKind::Named:
@@ -68,6 +70,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                 SelfhostTypeKind::F64:
                     false
                 SelfhostTypeKind::Never:
+                    false
+                SelfhostTypeKind::Reference:
                     false
                 SelfhostTypeKind::Function:
                     false
@@ -99,6 +103,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                     false
                 SelfhostTypeKind::Never:
                     false
+                SelfhostTypeKind::Reference:
+                    false
                 SelfhostTypeKind::Function:
                     false
                 SelfhostTypeKind::Named:
@@ -128,6 +134,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                 SelfhostTypeKind::F64:
                     false
                 SelfhostTypeKind::Never:
+                    false
+                SelfhostTypeKind::Reference:
                     false
                 SelfhostTypeKind::Function:
                     false
@@ -159,6 +167,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                     false
                 SelfhostTypeKind::Never:
                     false
+                SelfhostTypeKind::Reference:
+                    false
                 SelfhostTypeKind::Function:
                     false
                 SelfhostTypeKind::Named:
@@ -188,6 +198,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                 SelfhostTypeKind::F64:
                     false
                 SelfhostTypeKind::Never:
+                    false
+                SelfhostTypeKind::Reference:
                     false
                 SelfhostTypeKind::Function:
                     false
@@ -219,6 +231,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                     false
                 SelfhostTypeKind::Never:
                     false
+                SelfhostTypeKind::Reference:
+                    false
                 SelfhostTypeKind::Function:
                     false
                 SelfhostTypeKind::Named:
@@ -248,6 +262,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                 SelfhostTypeKind::F64:
                     false
                 SelfhostTypeKind::Never:
+                    false
+                SelfhostTypeKind::Reference:
                     false
                 SelfhostTypeKind::Function:
                     false
@@ -279,6 +295,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                     false
                 SelfhostTypeKind::Never:
                     false
+                SelfhostTypeKind::Reference:
+                    false
                 SelfhostTypeKind::Function:
                     false
                 SelfhostTypeKind::Named:
@@ -308,6 +326,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                 SelfhostTypeKind::F64:
                     true
                 SelfhostTypeKind::Never:
+                    false
+                SelfhostTypeKind::Reference:
                     false
                 SelfhostTypeKind::Function:
                     false
@@ -339,6 +359,40 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                     false
                 SelfhostTypeKind::Never:
                     true
+                SelfhostTypeKind::Reference:
+                    false
+                SelfhostTypeKind::Function:
+                    false
+                SelfhostTypeKind::Named:
+                    false
+                SelfhostTypeKind::Parameter:
+                    false
+        SelfhostTypeKind::Reference:
+            match b:
+                SelfhostTypeKind::Error:
+                    false
+                SelfhostTypeKind::Unit:
+                    false
+                SelfhostTypeKind::Bool:
+                    false
+                SelfhostTypeKind::I32:
+                    false
+                SelfhostTypeKind::I64:
+                    false
+                SelfhostTypeKind::U8:
+                    false
+                SelfhostTypeKind::Char:
+                    false
+                SelfhostTypeKind::Str:
+                    false
+                SelfhostTypeKind::F32:
+                    false
+                SelfhostTypeKind::F64:
+                    false
+                SelfhostTypeKind::Never:
+                    false
+                SelfhostTypeKind::Reference:
+                    true
                 SelfhostTypeKind::Function:
                     false
                 SelfhostTypeKind::Named:
@@ -368,6 +422,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                 SelfhostTypeKind::F64:
                     false
                 SelfhostTypeKind::Never:
+                    false
+                SelfhostTypeKind::Reference:
                     false
                 SelfhostTypeKind::Function:
                     true
@@ -399,6 +455,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                     false
                 SelfhostTypeKind::Never:
                     false
+                SelfhostTypeKind::Reference:
+                    false
                 SelfhostTypeKind::Function:
                     false
                 SelfhostTypeKind::Named:
@@ -428,6 +486,8 @@ pub fn selfhost_type_kind_eq %fn SelfhostTypeKind fn SelfhostTypeKind bool \a\b:
                 SelfhostTypeKind::F64:
                     false
                 SelfhostTypeKind::Never:
+                    false
+                SelfhostTypeKind::Reference:
                     false
                 SelfhostTypeKind::Function:
                     false

@@ -1,0 +1,90 @@
+//: # モジュールの型コンストラクタ
+//: 構造体と列挙型の名前と型引数の個数を関数の型検査に先立って登録する。
+//: 関数の宣言と本体の型注釈が同一の型を参照できるように、名前解決で得た名前を再利用する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "neplg2/core/resolve/type_resolver/enum_surface" as { aggregate_arity }
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/token" as *
+
+//: 型コンストラクタを導入する宣言だけを抽出する。制約付きの型は制約を解決する段階で扱う。
+fn declared_arity %fn &Vec SelfhostToken fn SelfhostModuleDeclarationHeader fn i32 Option i32 \tokens\header\index:
+    match header.head:
+        Option::None: none
+        Option::Some head:
+            match aggregate_arity tokens header head index:
+                Result::Ok arity: some arity
+                Result::Err _: none
+
+//: 型コンストラクタの表を 1 個の宣言で更新する。確保に失敗した場合は表も解放する。
+fn register_constructor %impure fn SelfhostTypeConstructorTable impure fn &SelfhostNameScope impure fn SelfhostDefId impure fn i32 Result SelfhostTypeConstructorTable StdErrorKind \table\names\id\arity:
+    match selfhost_name_scope_get names id:
+        Option::None:
+            selfhost_type_constructor_table_free table
+            Result::Err StdErrorKind::IndexOutOfBounds
+        Option::Some binding:
+            match selfhost_type_constructor_table_add_checked table binding.name arity binding.span:
+                Result::Ok added: Result::Ok selfhost_type_constructor_add_result_into_table added
+                Result::Err e:
+                    match e.kind:
+                        SelfhostTypeConstructorTableErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                        _: Result::Err StdErrorKind::InvalidOperation
+
+//: 宣言とトークンを同じ順序で走査する。型の登録時に既存の名前を検査するため、型の数を k、トークン数を n とすると O(n + k²) である。
+pub fn module_constructors %impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn &SelfhostNameScope Result SelfhostTypeConstructorTable StdErrorKind \tokens\ast\names:
+    let n selfhost_module_ast_len ast
+    let end v::len tokens
+    let mut cursor 0
+    let mut index 0
+    let mut ordinal 0
+    let mut current selfhost_type_constructor_table_new
+    while lt index n:
+        do:
+            let item selfhost_module_ast_get ast index
+            set index add index 1
+            set current match current:
+                Result::Err e:
+                    set index n
+                    Result::Err e
+                Result::Ok table:
+                    match item:
+                        Option::None:
+                            selfhost_type_constructor_table_free table
+                            Result::Err StdErrorKind::IndexOutOfBounds
+                        Option::Some declaration:
+                            match declaration.declaration:
+                                Option::None: Result::Ok table
+                                Option::Some header:
+                                    match selfhost_named_declaration header:
+                                        Option::None: Result::Ok table
+                                        Option::Some named:
+                                            let id SelfhostDefId ordinal
+                                            set ordinal add ordinal 1
+                                            let aggregate match named.kind:
+                                                SelfhostDefKind::Enum: true
+                                                SelfhostDefKind::Struct: true
+                                                _: false
+                                            if aggregate:
+                                                then:
+                                                    let mut search true
+                                                    while and search (lt cursor end):
+                                                        do:
+                                                            match v::get tokens cursor:
+                                                                Option::None: set search false
+                                                                Option::Some token:
+                                                                    if lt token.span.start header.keyword_span.start:
+                                                                        then: set cursor add cursor 1
+                                                                        else: set search false
+                                                    match declared_arity tokens header cursor:
+                                                        Option::None: Result::Ok table
+                                                        Option::Some arity: register_constructor table names id arity
+                                                else: Result::Ok table
+    current

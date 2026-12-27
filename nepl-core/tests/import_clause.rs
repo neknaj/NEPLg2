@@ -1062,3 +1062,104 @@ fn main %fn void i32 \void:
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].code.as_str(), "type.overload.ambiguous");
 }
+
+#[test]
+fn unqualified_types_follow_the_same_visibility_as_their_constructors() {
+    for (clause, name, expected_help) in [
+        ("as module", "Seat", "qualify"),
+        ("as { seat, Seat as Chair }", "Seat", "qualify"),
+        ("as { seat }", "Seat", "qualify"),
+        ("as *", "Hidden", "public"),
+    ] {
+        let main = format!(
+            r#"#entry main
+#target core
+#no_prelude
+#import "types" {clause}
+
+fn read %fn {name} i32 \item: item.number
+fn main %fn void i32 \void: 0
+"#
+        );
+        let Err(CoreError::Diagnostics(errors)) =
+            compile_with_virtual_sources(&main, &[("types.nepl", NOMINAL_TYPES)])
+        else {
+            panic!("an unimported type must be diagnosed: {clause} {name}");
+        };
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let diagnostic = &errors[0];
+        assert_eq!(diagnostic.code.as_str(), "resolve.identifier.undefined");
+        let span = diagnostic.primary.span;
+        assert_eq!(&main[span.start as usize..span.end as usize], name);
+        let declared = diagnostic.secondary[0].span;
+        assert_ne!(span.file_id, declared.file_id);
+        assert_eq!(
+            &NOMINAL_TYPES[declared.start as usize..declared.end as usize],
+            name
+        );
+        assert!(diagnostic.helps.iter().any(|s| s.contains(expected_help)));
+    }
+}
+
+#[test]
+fn unqualified_enum_patterns_require_a_visible_enum_name() {
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "types" as model
+
+fn main %fn void i32 \void:
+    match model::give 9:
+        Slot::Item n: n
+        model::Slot::Empty: 0
+"#;
+    let Err(CoreError::Diagnostics(errors)) =
+        compile_with_virtual_sources(main, &[("types.nepl", NOMINAL_TYPES)])
+    else {
+        panic!("the source enum is available under a module alias only");
+    };
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let span = errors[0].primary.span;
+    assert_eq!(&main[span.start as usize..span.end as usize], "Slot");
+    assert_eq!(errors[0].code.as_str(), "resolve.identifier.undefined");
+}
+
+#[test]
+fn an_explicit_type_import_can_coexist_with_a_module_alias() {
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "types" as model
+#import "types" as { Seat, Slot }
+
+fn read %fn Seat i32 \item: item.number
+
+fn main %fn void i32 \void:
+    let value %Slot i32 model::give 9
+    match value:
+        Slot::Item n: read model::seat n
+        Slot::Empty: 0
+"#;
+    compile_with_virtual_sources(main, &[("types.nepl", NOMINAL_TYPES)])
+        .expect("type names and qualified functions should remain visible");
+}
+
+#[test]
+fn a_merged_module_shares_private_types_with_its_parts() {
+    let dependency = r#"#no_prelude
+struct Private:
+    number %i32
+fn private_value %fn i32 Private \n: Private n
+"#;
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "part" as @merge
+
+fn read %fn Private i32 \item: item.number
+fn main %fn void i32 \void:
+    read private_value 7
+"#;
+    compile_with_virtual_sources(main, &[("part.nepl", dependency)])
+        .expect("a merged part belongs to the importing module");
+}

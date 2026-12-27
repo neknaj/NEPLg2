@@ -17,6 +17,7 @@
 //: - envelope 内の token を左から 1 回走査します。nested block の終端探索も走査位置を前へ戻さないため、対象 token 数を k として O(k) です。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -231,7 +232,9 @@ fn selfhost_body_segment_line_end_loop %fn &Vec SelfhostToken fn i32 fn i32 fn i
                 Option::Some token:
                     match token.kind:
                         TokenKind::Newline:
-                            idx
+                            if selfhost_pipe_continuation tokens token idx end:
+                                then: selfhost_body_segment_line_end_loop tokens n add idx 1 end
+                                else: idx
                         TokenKind::Semicolon:
                             idx
                         TokenKind::Dedent:

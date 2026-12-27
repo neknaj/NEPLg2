@@ -20,7 +20,9 @@
 //: - 投影は resolved tree の到達 node 数と function/applied type argument 数に比例します。
 //: - constructor lookup の計算量は `SelfhostTypeConstructorTable` の lookup 実装に従います。この module 自体は追加の全module探索を行いません。
 
+#import "neplg2/core/ty/effect" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -305,8 +307,8 @@ fn selfhost_type_project_push_arg_id %impure fn SelfhostTypeArena impure fn Vec 
 //:
 //: [計算量/けいさんりょう]:
 //: - function 引数数に比例して arena の argument table へ複製します。
-fn selfhost_type_project_alloc_function_type %impure fn SelfhostTypeArena impure fn Vec SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostTypeArenaAlloc SelfhostTypeProjectError \arena\params\result\span:
-    match selfhost_type_arena_add_function arena params result:
+fn selfhost_type_project_alloc_function_type %impure fn SelfhostTypeArena impure fn Vec SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn SelfhostEffectKind Result SelfhostTypeArenaAlloc SelfhostTypeProjectError \arena\params\result\span\effect:
+    match selfhost_type_arena_add_function arena effect params result:
         Result::Ok allocated:
             Result::Ok allocated
         Result::Err e:
@@ -438,7 +440,7 @@ fn selfhost_type_project_function %impure fn SelfhostTypeArena impure fn i32 imp
                 Result::Ok result_alloc:
                     let result_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &result_alloc
                     let result_arena %SelfhostTypeArena selfhost_type_arena_alloc_into_arena result_alloc
-                    selfhost_type_project_alloc_function_type result_arena params result_id span
+                    selfhost_type_project_alloc_function_type result_arena params result_id span function.effect
                 Result::Err e:
                     v::free params
                     Result::Err e
@@ -484,6 +486,16 @@ fn prepare_inference %impure fn SelfhostTypeArena impure fn &SelfhostResolvedTyp
                                 _: Result::Ok out
     current
 
+//: 参照先の型を登録済みの表に参照型を追加し、可変性を保持する。
+fn project_reference %impure fn Result SelfhostTypeArenaAlloc SelfhostTypeProjectError impure fn bool Result SelfhostTypeArenaAlloc SelfhostTypeProjectError \projected\mutable:
+    match projected:
+        Result::Err error: Result::Err error
+        Result::Ok allocated:
+            let target selfhost_type_arena_alloc_type_id &allocated
+            match selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena allocated) target mutable:
+                Result::Ok next: Result::Ok next
+                Result::Err e: Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) selfhost_type_project_empty_span
+
 //: selfhost_type_project_node: constructor table なしで resolved type node を TypeArena へ[投影/とうえい]する
 //:
 //: [目的/もくてき]:
@@ -519,6 +531,8 @@ fn selfhost_type_project_node %impure fn SelfhostTypeArena impure fn i32 impure 
                     Result::Ok selfhost_type_arena_alloc_new arena SelfhostTypeId add base label.index
                 SelfhostResolvedTypeNode::Applied applied:
                     selfhost_type_project_fail arena SelfhostTypeProjectErrorKind::UnsupportedNamedType applied.span
+                SelfhostResolvedTypeNode::Reference reference:
+                    project_reference (selfhost_type_project_node arena base tree reference.target) reference.mutable
                 SelfhostResolvedTypeNode::Function function:
                     selfhost_type_project_function arena base tree node_id function selfhost_type_project_empty_span
         Option::None:
@@ -765,7 +779,7 @@ fn selfhost_type_project_function_with_constructors %impure fn SelfhostTypeArena
                 Result::Ok result_alloc:
                     let result_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &result_alloc
                     let result_arena %SelfhostTypeArena selfhost_type_arena_alloc_into_arena result_alloc
-                    selfhost_type_project_alloc_function_type result_arena params result_id span
+                    selfhost_type_project_alloc_function_type result_arena params result_id span function.effect
                 Result::Err e:
                     v::free params
                     Result::Err e
@@ -807,6 +821,8 @@ fn selfhost_type_project_node_with_constructors %impure fn SelfhostTypeArena imp
                     Result::Ok selfhost_type_arena_alloc_new arena SelfhostTypeId add base label.index
                 SelfhostResolvedTypeNode::Applied applied:
                     selfhost_type_project_applied_with_constructors arena source constructors base tree node_id applied
+                SelfhostResolvedTypeNode::Reference reference:
+                    project_reference (selfhost_type_project_node_with_constructors arena source constructors base tree reference.target) reference.mutable
                 SelfhostResolvedTypeNode::Function function:
                     selfhost_type_project_function_with_constructors arena source constructors base tree node_id function selfhost_type_project_empty_span
         Option::None:

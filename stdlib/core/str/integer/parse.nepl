@@ -43,6 +43,7 @@
 #indent 4
 
 #import "core/result" as *
+#import "core/math/int128/types" as { i128, u128 }
 #import "core/math/i32" as *
 #import "core/math/bool" as *
 #import "core/math/i64" as *
@@ -298,6 +299,7 @@ pub fn parse %fn NumberText Result i32 IntegerParseError \digits:
 //:| #entry main
 //:| #target std
 //:| #import "std/test" as *
+//:| #import "core/math/int128/types" as { i128 }
 //:| #import "core/result" as *
 //:| #import "core/str/integer/parse" as *
 //:| #import "alloc/string/integer/format" as *

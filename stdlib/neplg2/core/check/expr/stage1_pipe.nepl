@@ -3,6 +3,7 @@
 //: [定義/ていぎ]の集合、[入力/にゅうりょく]、期待する式木または[診断/しんだん]を各試験で[指定/してい]する。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/str" as string
 #import "core/math" as *
 #import "core/option" as *

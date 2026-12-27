@@ -13,6 +13,7 @@
 //:| #entry main
 //:| #target std
 //:| #import "core/result" as *
+//:| #import "std/streamio/scanner/state" as { StreamScanner }
 //:| #import "core/math" as *
 //:| #import "std/iotarget" as *
 //:| #import "std/streamio/scanner" as *
@@ -27,6 +28,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "alloc/io" as *
 #import "alloc/string" as *
 #import "core/result" as *
@@ -34,8 +36,9 @@
 #import "std/iotarget" as *
 #import "std/stdio" as *
 #import "std/streamio/scanner/cursor" as *
-#import "std/streamio/scanner/error" as *
+pub #import "std/streamio/scanner/error" as *
 #import "std/streamio/scanner/number" as *
+pub #import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/streamio/scanner/state" as *
 #import "core/field" as *
 #import "core/math" as *

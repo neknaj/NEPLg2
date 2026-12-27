@@ -7,6 +7,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 
 //: ## BloomFilter
 //: bitset と hasher を[保持/ほじ]する[所有者/しょゆうしゃ]

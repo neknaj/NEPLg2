@@ -21,6 +21,7 @@
 #indent 4
 
 #import "alloc/gui/render2d/bitmap_frame" as *
+#import "alloc/gui/render2d/dirty_surface" as { GuiRgba8888SoftwareSurfaceDirtyOwner }
 #import "alloc/gui/render2d/software_surface" as *
 #import "core/field" as field
 #import "core/gui/dirty_region_set" as *

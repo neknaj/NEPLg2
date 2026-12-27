@@ -9,6 +9,7 @@
 #import "core/math" as *
 #import "core/option" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "./layout" as *
 #import "./storage" as *
 
@@ -31,6 +32,7 @@
 //:| #import "alloc/collections/bloom_filter/mutation" as *
 //:| #import "alloc/collections/bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *
@@ -77,6 +79,7 @@ pub fn bloom_set_bit %impure fn &Vec u8 impure fn i32 unit \bits\bit_idx:
 //:| #import "alloc/collections/bloom_filter/mutation" as *
 //:| #import "alloc/collections/bloom_filter/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/result" as *

@@ -10,6 +10,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/result" as *
 #import "std/fs/dir/open" as *
 #import "std/fs/dir/read_fd" as *

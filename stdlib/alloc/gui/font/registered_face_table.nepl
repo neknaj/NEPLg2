@@ -19,6 +19,7 @@
 #indent 4
 
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "alloc/gui/font/registered_face" as *
 #import "alloc/gui/font/resource" as *
 #import "alloc/gui/font/sfnt" as *

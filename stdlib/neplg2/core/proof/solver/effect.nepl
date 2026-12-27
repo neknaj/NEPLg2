@@ -120,7 +120,7 @@ fn selfhost_proof_private_effect_allowed %fn SelfhostEffectObservationFact fn Se
 //: - `SelfhostEffectKind::InternalAlloc` は `selfhost_proof_internal_alloc_allowed` に委譲し、未証明なら `SelfhostEffectBoundaryError::InternalAllocEscapeNotProven` で拒否します。
 //: - `SelfhostEffectKind::PrivateState` / `SelfhostEffectKind::PrivateCache` は `selfhost_proof_private_effect_allowed` に委譲し、未証明なら `SelfhostEffectBoundaryError::PrivateEffectEscapeNotProven` で拒否します。
 //: - `SelfhostEffectKind::UnsafeMemory` は `SelfhostEffectBoundaryError::UnsafeMemoryOutsideBoundary` で拒否します。
-//: - `SelfhostEffectKind::ExternalIo` と `SelfhostEffectKind::Nondet` は `SelfhostEffectBoundaryError::ImpureEffectInPureContext` で拒否します。
+//: - `SelfhostEffectKind::ExternalIo`、`SelfhostEffectKind::Nondet`、`SelfhostEffectKind::Impure` は `SelfhostEffectBoundaryError::ImpureEffectInPureContext` で拒否します。
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Proven(SelfhostProofEvidence::EffectAllowed PureContext)`: pure context で effect が許可されます。
@@ -144,6 +144,8 @@ fn selfhost_proof_solve_effect_pure_context %fn SelfhostEffectObservationFact Se
             selfhost_proof_effect_invalid fact SelfhostEffectContext::PureContext SelfhostEffectBoundaryError::ImpureEffectInPureContext
         SelfhostEffectKind::Nondet:
             selfhost_proof_effect_invalid fact SelfhostEffectContext::PureContext SelfhostEffectBoundaryError::ImpureEffectInPureContext
+        SelfhostEffectKind::Impure:
+            selfhost_proof_effect_invalid fact SelfhostEffectContext::PureContext SelfhostEffectBoundaryError::ImpureEffectInPureContext
 
 //: selfhost_proof_solve_effect_impure_context: impure context の effect boundary を[解/と]く
 //:
@@ -152,7 +154,7 @@ fn selfhost_proof_solve_effect_pure_context %fn SelfhostEffectObservationFact Se
 //: - I/O と nondeterminism は impure context で許可し、raw memory は unsafe boundary なしでは拒否します。
 //:
 //: [契約/けいやく]:
-//: - `SelfhostEffectKind::Pure`、`SelfhostEffectKind::ExternalIo`、`SelfhostEffectKind::Nondet` は `SelfhostEffectContext::ImpureContext` の成功です。
+//: - `SelfhostEffectKind::Pure`、`SelfhostEffectKind::ExternalIo`、`SelfhostEffectKind::Nondet`、`SelfhostEffectKind::Impure` は `SelfhostEffectContext::ImpureContext` の成功です。
 //: - `SelfhostEffectKind::InternalAlloc` は pure context と同じく no-escape proof を要求し、未証明なら `SelfhostEffectBoundaryError::InternalAllocEscapeNotProven` です。
 //: - `SelfhostEffectKind::PrivateState` / `SelfhostEffectKind::PrivateCache` も no-escape proof を要求し、未証明なら `SelfhostEffectBoundaryError::PrivateEffectEscapeNotProven` です。
 //: - `SelfhostEffectKind::UnsafeMemory` は `SelfhostEffectBoundaryError::UnsafeMemoryOutsideBoundary` で拒否します。
@@ -179,6 +181,8 @@ fn selfhost_proof_solve_effect_impure_context %fn SelfhostEffectObservationFact 
             selfhost_proof_effect_allowed_result SelfhostEffectContext::ImpureContext
         SelfhostEffectKind::Nondet:
             selfhost_proof_effect_allowed_result SelfhostEffectContext::ImpureContext
+        SelfhostEffectKind::Impure:
+            selfhost_proof_effect_allowed_result SelfhostEffectContext::ImpureContext
 
 //: selfhost_proof_solve_effect_unsafe_boundary: unsafe boundary 内の effect を[許可/きょか]する
 //:
@@ -187,7 +191,7 @@ fn selfhost_proof_solve_effect_impure_context %fn SelfhostEffectObservationFact 
 //: - safe context の solver と異なり、effect kind ごとの拒否を行わず、`SelfhostEffectContext::UnsafeBoundary` で許可された事実だけを proof evidence に残します。
 //:
 //: [契約/けいやく]:
-//: - `SelfhostEffectKind::Pure`、`SelfhostEffectKind::InternalAlloc`、`SelfhostEffectKind::PrivateState`、`SelfhostEffectKind::PrivateCache`、`SelfhostEffectKind::UnsafeMemory`、`SelfhostEffectKind::ExternalIo`、`SelfhostEffectKind::Nondet` はすべて成功です。
+//: - `SelfhostEffectKind::Pure`、`SelfhostEffectKind::InternalAlloc`、`SelfhostEffectKind::PrivateState`、`SelfhostEffectKind::PrivateCache`、`SelfhostEffectKind::UnsafeMemory`、`SelfhostEffectKind::ExternalIo`、`SelfhostEffectKind::Nondet`、`SelfhostEffectKind::Impure` はすべて成功です。
 //: - `SelfhostProofEvidence::EffectAllowed UnsafeBoundary` は boundary context を示す証拠であり、個別の effect kind は evidence payload には保存されません。
 //: - この helper は unsafe boundary の存在を検証しません。caller が `SelfhostEffectContext::UnsafeBoundary` を選んだ事実が authority です。
 //: - unsafe boundary の導入可否や capability は別の stage が検査します。
@@ -212,6 +216,8 @@ fn selfhost_proof_solve_effect_unsafe_boundary %fn SelfhostEffectObservationFact
         SelfhostEffectKind::ExternalIo:
             selfhost_proof_effect_allowed_result SelfhostEffectContext::UnsafeBoundary
         SelfhostEffectKind::Nondet:
+            selfhost_proof_effect_allowed_result SelfhostEffectContext::UnsafeBoundary
+        SelfhostEffectKind::Impure:
             selfhost_proof_effect_allowed_result SelfhostEffectContext::UnsafeBoundary
 
 //: selfhost_proof_solve_effect_allowed: effect boundary obligation を[解/と]く

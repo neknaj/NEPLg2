@@ -42,6 +42,7 @@
 #import "core/traits/copy" as *
 #import "alloc/diag/error" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "./types" as *
 #import "./hash" as *
 #import "./layout" as *

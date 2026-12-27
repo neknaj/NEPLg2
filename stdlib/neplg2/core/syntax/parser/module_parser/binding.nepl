@@ -1,10 +1,11 @@
 #indent 4
 
-//: # [変数/へんすう]のワイルドカード
+//: # 識別子の束縛と予約語
 //: _ は[値/あたい]を[受/う]け[取/と]る[位置/いち]で[名前/なまえ]を[導入/どうにゅう]しない。
 //: [字句/じく][解析/かいせき]では[識別子/しきべつし]として[扱/あつか]い、[構文/こうぶん][解析/かいせき]で[使用/しよう][位置/いち]を[検査/けんさ]する。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/str" as search
 #import "core/math" as *
 #import "core/option" as *
@@ -68,6 +69,80 @@ fn arm_binding %fn &Vec SelfhostToken fn i32 fn i32 bool \tokens\first\idx:
                     and valid or eq idx first not expect_name
                 _: false
 
+//: 識別子と同じ位置に現れ得る予約語を列挙する。修飾子と引数なしの `\void` は別途判定する。
+fn reserved_word %fn TokenKind bool \kind:
+    match kind:
+        TokenKind::KwFn: true
+        TokenKind::KwLet: true
+        TokenKind::KwMut: true
+        TokenKind::KwNoShadow: true
+        TokenKind::KwSet: true
+        TokenKind::KwIf: true
+        TokenKind::KwWhile: true
+        TokenKind::KwCond: true
+        TokenKind::KwThen: true
+        TokenKind::KwElse: true
+        TokenKind::KwDo: true
+        TokenKind::KwStruct: true
+        TokenKind::KwEnum: true
+        TokenKind::KwMatch: true
+        TokenKind::KwTrait: true
+        TokenKind::KwImpl: true
+        TokenKind::KwFor: true
+        TokenKind::KwPub: true
+        TokenKind::KwBlock: true
+        TokenKind::KwTuple: true
+        TokenKind::KwMlstr: true
+        TokenKind::UnitLiteral: true
+        TokenKind::VoidMarker: true
+        _: false
+
+//: 行頭の関数宣言を、注釈中の `fn` や引数の型に含まれる `fn` と区別する。
+fn function_keyword %fn &Vec SelfhostToken fn i32 fn i32 bool \tokens\first\idx:
+    if eq idx first:
+        then: true
+        else:
+            if ne idx (add first 1):
+                then: false
+                else:
+                    match v::get tokens first:
+                        Option::None: false
+                        Option::Some token:
+                            match token.kind:
+                                TokenKind::KwPub: true
+                                _: false
+
+//: 変数名、関数名、仮引数の位置にある予約語を検出する。宣言の修飾子だけを読み飛ばす。
+fn reserved_binding %fn &Vec SelfhostToken fn i32 fn i32 fn TokenKind bool \tokens\first\idx\kind:
+    let mut cursor idx
+    let mut pending reserved_word kind
+    let mut invalid false
+    while and pending (gt cursor first):
+        do:
+            set cursor sub cursor 1
+            set pending false
+            match v::get tokens cursor:
+                Option::None: unit
+                Option::Some prior:
+                    match prior.kind:
+                        TokenKind::KwMut: set pending true
+                        TokenKind::KwNoShadow: set pending true
+                        TokenKind::KwLet:
+                            match kind:
+                                TokenKind::KwMut: unit
+                                TokenKind::KwNoShadow: unit
+                                _: set invalid true
+                        TokenKind::KwFn:
+                            match kind:
+                                TokenKind::KwNoShadow: unit
+                                _: set invalid function_keyword tokens first cursor
+                        TokenKind::Backslash:
+                            match kind:
+                                TokenKind::VoidMarker: unit
+                                _: set invalid eq (add cursor 1) idx
+                        _: unit
+    invalid
+
 //: [分岐/ぶんき]の[本体/ほんたい]を[含/ふく]む[各/かく]ブロックで[先頭/せんとう]の[位置/いち]を[別々/べつべつ]に[管理/かんり]する。
 //: [字句/じく]の[個数/こすう]に[比例/ひれい]する[時間/じかん]と[字下/じさ]げの[深/ふか]さに[比例/ひれい]するスタックを[使/つか]う。
 fn check_block %fn str fn &Vec SelfhostToken fn i32 fn i32 fn bool Result i32 SelfhostDiagnostic \source\tokens\n\start\arms:
@@ -84,39 +159,42 @@ fn check_block %fn str fn &Vec SelfhostToken fn i32 fn i32 fn bool Result i32 Se
             match v::get tokens idx:
                 Option::None: set failure some selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "the token index is outside the parser input"
                 Option::Some token:
-                    match token.kind:
-                        TokenKind::Indent:
-                            match check_block source tokens n i child_arms:
-                                Result::Ok next:
-                                    set i next
-                                    set first next
-                                Result::Err diag: set failure some diag
-                            set child_arms false
-                            set match_intro false
-                        TokenKind::Dedent: set done true
-                        TokenKind::Newline:
-                            set first i
-                            set match_intro false
-                        TokenKind::KwMatch: set match_intro true
-                        TokenKind::Colon:
-                            set child_arms match_intro
-                            set match_intro false
-                        TokenKind::Ident:
-                            if:
-                                is_underscore source token
-                                then:
-                                    let allowed if arms arm_binding tokens first idx false
+                    if reserved_binding tokens first idx token.kind:
+                        then: set failure some selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::IdentifierReservedKeyword "a keyword cannot be used as a name" "choose an identifier here, such as `value`"
+                        else:
+                            match token.kind:
+                                TokenKind::Indent:
+                                    match check_block source tokens n i child_arms:
+                                        Result::Ok next:
+                                            set i next
+                                            set first next
+                                        Result::Err diag: set failure some diag
+                                    set child_arms false
+                                    set match_intro false
+                                TokenKind::Dedent: set done true
+                                TokenKind::Newline:
+                                    set first i
+                                    set match_intro false
+                                TokenKind::KwMatch: set match_intro true
+                                TokenKind::Colon:
+                                    set child_arms match_intro
+                                    set match_intro false
+                                TokenKind::Ident:
                                     if:
-                                        or allowed ordinary_binding tokens idx
-                                        then: unit
-                                        else: set failure some selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::IdentifierReservedKeyword "`_` binds no name" "choose a name to refer to this value, or use '.' to infer a type"
-                                else: unit
-                        _: unit
+                                        is_underscore source token
+                                        then:
+                                            let allowed if arms arm_binding tokens first idx false
+                                            if:
+                                                or allowed ordinary_binding tokens idx
+                                                then: unit
+                                                else: set failure some selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::IdentifierReservedKeyword "`_` binds no name" "choose a name to refer to this value, or use '.' to infer a type"
+                                        else: unit
+                                _: unit
     match failure:
         Option::Some diag: Result::Err diag
         Option::None: Result::Ok i
 
-//: [入/い]れ[子/こ]の[式/しき]と[型/かた][注釈/ちゅうしゃく]を[含/ふく]めて _ の[使用/しよう][位置/いち]を[検査/けんさ]する。
+//: 入れ子の式と型注釈を含めて、予約語による束縛と `_` の使用位置を検査する。
 pub fn selfhost_parser_validate_bindings %fn str fn &Vec SelfhostToken Result unit SelfhostDiagnostic \source\tokens:
     match check_block source tokens v::len tokens 0 false:
         Result::Ok _next: Result::Ok unit

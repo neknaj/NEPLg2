@@ -14,7 +14,7 @@
 //: - `FloatLiteral` は Rust 実装の現 checkpoint と同じく `f32` として扱います。`f64` defaulting や suffix 解決は後続の numeric literal 設計で扱います。
 //: - source-less borrowed API では `NamedValue`、block、control form、lambda、borrow、pipe などは、full expression checker が型を返せるようになるまで fail-closed にします。
 //: - source-less borrowed API は `%T expr` 形式の ascribed argument を成功扱いしません。`%` を見つけた場合、可変幅式を生の item 数へ潰さず `UnsupportedAscribedArgument` として返します。
-//: - source / token backed owner API は、literal、`%T literal`、型証拠が登録済みの `NamedValue`、`%T NamedValue`、明示 function value の `@ident` を成功させます。型式投影に失敗した場合は `AscriptionProjectionFailed` として返し、位置情報を空 span へ潰しません。
+//: - source / token backed owner API は、literal、`%T literal`、型証拠が登録済みの `NamedValue`、`%T NamedValue`、`&name`、`&mut name`、`*name`、明示 function value の `@ident` を成功させます。型式投影に失敗した場合は `AscriptionProjectionFailed` として返し、位置情報を空 span へ潰しません。
 //: - `NamedValue` は scope binding と DefId-linked value type evidence が両方そろう場合だけ成功させます。名前の spelling だけから型を推測しません。
 //: - `@ident` は callable signature table から monomorphic named function candidate を取り出し、expected parameter type が function type と一致する場合だけ成功します。bare `ident` から暗黙に function value を作ることはありません。
 //:
@@ -24,9 +24,11 @@
 //: - source-backed `@ident` は scope lookup と signature table lookup を行います。現行 table では O(b + s) ですが、candidate collection API の外へ表現を出さないため、後続で interface artifact / DefId index に置き換えられます。
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/option" as *
 #import "core/result" as *
 #import "core/math" as *
+#import "core/cast" as { cast }
 #import "core/field" as field
 #import "core/traits/copy" as *
 #import "neplg2/core/infra/span" as *
@@ -41,6 +43,7 @@
 #import "./call_candidate" as *
 #import "./candidate_collection" as *
 #import "./argument_payload" as *
+#import "./reference" as *
 #import "./literal_payload" as *
 
 //: SelfhostExprArgumentMatch: prefix list 上で 1 つの実引数式を消費した結果
@@ -120,6 +123,8 @@ pub enum SelfhostExprArgumentMatchErrorKind:
     NegativeLiteralOperandNotNumeric
     NegativeLiteralSpanJoinFailed
     NegativeLiteralTypeMismatch
+    InvalidDereference
+    ReferenceAllocationFailed
     UnsupportedArgumentExpression
     InternalInvariant
 
@@ -282,19 +287,25 @@ fn selfhost_expr_argument_named_value_evidence_new %fn SelfhostCheckedValueIdent
 //: - `Some(kind)`: item 自体から primitive type kind が一意に得られます。
 //: - `None`: full expression checker、numeric defaulting、name resolution、block typing などが必要です。
 pub fn selfhost_expr_argument_item_literal_type_kind %fn SelfhostExprPrefixItem Option SelfhostTypeKind \item:
+    match literal_primitive item:
+        Option::Some kind: some selfhost_primitive_type_kind_to_type_kind kind
+        Option::None: none
+
+//: 期待型のないリテラルに割り当てるプリミティブ型を返す。引数と初期化式で同じ規則を用いる。
+pub fn literal_primitive %fn SelfhostExprPrefixItem Option SelfhostPrimitiveTypeKind \item:
     match item.kind:
         SelfhostExprPrefixItemKind::UnitValue:
-            some SelfhostTypeKind::Unit
+            some SelfhostPrimitiveTypeKind::Unit
         SelfhostExprPrefixItemKind::IntLiteral:
-            some SelfhostTypeKind::I32
+            some SelfhostPrimitiveTypeKind::I32
         SelfhostExprPrefixItemKind::FloatLiteral:
-            some SelfhostTypeKind::F32
+            some SelfhostPrimitiveTypeKind::F32
         SelfhostExprPrefixItemKind::BoolLiteral:
-            some SelfhostTypeKind::Bool
+            some SelfhostPrimitiveTypeKind::Bool
         SelfhostExprPrefixItemKind::CharLiteral:
-            some SelfhostTypeKind::Char
+            some SelfhostPrimitiveTypeKind::Char
         SelfhostExprPrefixItemKind::StringLiteral:
-            some SelfhostTypeKind::Str
+            some SelfhostPrimitiveTypeKind::Str
         _:
             none
 
@@ -382,6 +393,30 @@ fn selfhost_expr_argument_match_error_from_literal %fn SelfhostLiteralArgumentEr
         SelfhostLiteralArgumentErrorKind::CharMultipleScalars:
             selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::LiteralCharMultipleScalars error.span
 
+//: 文字リテラルは文脈に応じて char、i32、u8 のいずれかに確定する。
+//: u8 の値域はエスケープと UTF-8 を復号した後に検査する。
+//: 既に型が確定した変数や注釈付きの式には適用しない。
+fn accepts_literal %fn &SelfhostTypeArena fn SelfhostExprPrefixItem fn SelfhostTypeId bool \arena\item\expected:
+    match item.kind:
+        SelfhostExprPrefixItemKind::CharLiteral: true
+        _: selfhost_expr_argument_item_matches_type arena item expected
+
+//: 型検査済みの引数に、確定した整数型と対応するコードポイントを記録する。
+fn contextual_literal %fn &SelfhostTypeArena fn SelfhostCheckedArgument Option SelfhostCheckedArgument \arena\argument:
+    match argument.kind:
+        SelfhostCheckedArgumentKind::CharLiteral c:
+            match selfhost_type_arena_get_kind arena argument.value_type:
+                Option::None: none
+                Option::Some target:
+                    let value %i32 cast c
+                    let converted selfhost_checked_argument_literal argument.start_index argument.next_index argument.value_type argument.span value
+                    match target:
+                        SelfhostTypeKind::Char: some argument
+                        SelfhostTypeKind::I32: some converted
+                        SelfhostTypeKind::U8: if (le value 255) (some converted) none
+                        _: none
+        _: some argument
+
 //: selfhost_expr_argument_match_literal_with_source: source-backed literal payload を持つ argument match を[作/つく]る
 //:
 //: [目的/もくてき]:
@@ -404,7 +439,11 @@ fn selfhost_expr_argument_match_literal_with_source %impure fn SelfhostTypeArena
     let match_value %SelfhostExprArgumentMatch selfhost_expr_argument_match_new next_index
     match selfhost_literal_argument_checked_with_source tokens source item item_index next_index expected_type:
         Result::Ok checked_argument:
-            Result::Ok selfhost_expr_argument_owned_match_new arena match_value checked_argument
+            match contextual_literal &arena checked_argument:
+                Option::Some value: Result::Ok selfhost_expr_argument_owned_match_new arena match_value value
+                Option::None:
+                    selfhost_type_arena_free arena
+                    Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::TypeMismatch item.span
         Result::Err literal_error:
             selfhost_type_arena_free arena
             Result::Err selfhost_expr_argument_match_error_from_literal literal_error
@@ -528,6 +567,47 @@ fn selfhost_expr_argument_named_value_evidence %fn &Vec SelfhostToken fn str fn 
         Option::None:
             Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::InternalInvariant item.span
 
+//: 参照先の型が既知の変数に演算を適用する。候補の照合に失敗した場合は作業用の表を解放する。
+fn reference_result_type %impure fn SelfhostTypeArena impure fn ReferenceOperand impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostExprArgumentMatchError \arena\operand\ty:
+    match operand.operation:
+        ReferenceOperation::Borrow mutable:
+            match selfhost_type_arena_add_reference arena ty mutable:
+                Result::Ok created: Result::Ok created
+                Result::Err e:
+                    let kind match e:
+                        StdErrorKind::OutOfMemory: SelfhostExprArgumentMatchErrorKind::ReferenceAllocationFailed
+                        _: SelfhostExprArgumentMatchErrorKind::InternalInvariant
+                    Result::Err selfhost_expr_argument_match_error_new kind operand.span
+        ReferenceOperation::Dereference:
+            match selfhost_type_arena_reference &arena ty:
+                Option::Some reference: Result::Ok selfhost_type_arena_alloc_new arena reference.target
+                Option::None:
+                    selfhost_type_arena_free arena
+                    Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::InvalidDereference operand.name.span
+
+//: 単独の式、前置式の引数、パイプの左辺で同じ規則を用いる。参照外しの誤りは対象の変数に限定して報告する。
+pub fn match_reference %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn ReferenceOperand impure fn Option SelfhostTypeId Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \tokens\source\arena\scope\value_types\operand\expected:
+    match selfhost_expr_argument_named_value_evidence tokens source scope value_types operand.name:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok named:
+            match reference_result_type arena operand named.value_type:
+                Result::Err e: Result::Err e
+                Result::Ok allocated:
+                    let actual selfhost_type_arena_alloc_type_id &allocated
+                    let next selfhost_type_arena_alloc_into_arena allocated
+                    let compatible match expected:
+                        Option::Some ty: selfhost_type_arena_types_equal &next ty actual
+                        Option::None: true
+                    if compatible:
+                        then:
+                            let checked checked_reference operand named.identity actual
+                            Result::Ok selfhost_expr_argument_owned_match_new next (selfhost_expr_argument_match_new operand.next) checked
+                        else:
+                            selfhost_type_arena_free next
+                            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::TypeMismatch operand.span
+
 //: selfhost_expr_argument_match_named_value_with_source: source-backed `NamedValue` argument を parameter type と[照合/しょうごう]する
 //:
 //: [目的/もくてき]:
@@ -618,83 +698,122 @@ fn selfhost_expr_argument_function_value_candidate_is_monomorphic %fn SelfhostCa
         _:
             false
 
-//: selfhost_expr_argument_match_function_value_candidate: 1 つの `@ident` candidate を expected function type と[照合/しょうごう]する
-//:
-//: [目的/もくてき]:
-//: - 候補が単相化済みで、candidate callable type が expected parameter type と一致する場合だけ function value argument として受理します。
-//: - 成功時は callable candidate を checked payload に保存し、HIR lowering が scope lookup や overload 解決を再実行しないようにします。
-//:
-//: [契約/けいやく]:
-//: - 失敗時はこの関数が `arena` owner を解放します。
-//: - generic candidate、型不一致 candidate はいずれも typed error へ変換し、別候補の推測や部分適用として扱いません。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(match)`: `@ident` の 2 item を消費した function value checked payload です。
-//: - `Err(FunctionValueGenericUnsupported)`: generic state が残っています。
-//: - `Err(FunctionValueTypeMismatch)`: candidate callable type と expected type が一致しません。
-//:
-//: [計算量/けいさんりょう]:
-//: - generic state check と arena type equality だけなので、型比較の実コストは対象型 tree の大きさに依存します。
-fn selfhost_expr_argument_match_function_value_candidate %impure fn SelfhostTypeArena impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \arena\candidate\start_index\next_index\expected_type\span:
-    if:
-        not selfhost_expr_argument_function_value_candidate_is_monomorphic candidate
-        then:
-            selfhost_type_arena_free arena
-            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported span
-        else:
-            if:
-                selfhost_type_arena_types_equal &arena candidate.callable_type expected_type
-                then:
-                    let match_value %SelfhostExprArgumentMatch selfhost_expr_argument_match_new next_index
-                    let checked_argument %SelfhostCheckedArgument selfhost_checked_argument_function_value start_index next_index candidate.callable_type span candidate
-                    Result::Ok selfhost_expr_argument_owned_match_new arena match_value checked_argument
-                else:
-                    selfhost_type_arena_free arena
-                    Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch span
+//: 関数値から求めた型引数と、呼び出しの他の位置で確定した型引数を照合する。
+//: 共通する変数だけを比較し、選択中の候補が別の候補の推論に影響することを防ぐ。
+fn compatible_bindings %fn &SelfhostTypeArena fn &SelfhostInferenceBindingTable fn Option &SelfhostInferenceBindingTable bool \arena\trial\prior:
+    match prior:
+        Option::None: true
+        Option::Some known:
+            let mut index 0
+            let n selfhost_inference_binding_table_len trial
+            let mut valid true
+            while and valid (lt index n):
+                do:
+                    match selfhost_inference_binding_table_get trial index:
+                        Option::None: set valid false
+                        Option::Some entry:
+                            match lookup_binding known entry.variable_id:
+                                Option::None: unit
+                                Option::Some ty: set valid selfhost_type_arena_types_equal arena entry.concrete_type ty
+                    set index add index 1
+            valid
 
-//: selfhost_expr_argument_match_function_value_candidates: `@ident` の候補集合を 1 候補へ[絞/しぼ]る
+//: select_function_value: 関数値を受け取る型から候補を選択する
 //:
 //: [目的/もくてき]:
-//: - callable candidate collection の結果を、function value argument として使える 1 候補へ縮約します。
-//: - 候補なしや複数候補は、暗黙に推測せず typed error として返します。
+//: - `@name` に期待型がある場合、引数と結果の型が一致する候補だけを数える。
+//: - 期待型がない場合はすべての候補を数える。候補の宣言順は選択に影響しない。
 //:
 //: [契約/けいやく]:
-//: - `candidates` owner はこの関数内で必ず解放します。
-//: - 成功時でも candidate は Copy payload として取り出し、候補 Vec owner は残しません。
-//: - 失敗時は `arena` owner も解放します。
+//: - 候補表、型アリーナ、既知の型引数を借用する。候補側の型引数が未確定の場合は選択を保留する。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(match)`: 1 候補だけがあり、expected type と一致した function value argument です。
-//: - `Err(FunctionValueUnresolved)`: 候補が 0 件です。
-//: - `Err(FunctionValueAmbiguous)`: 候補が複数件です。
-//: - `Err(InternalInvariant)`: count と `get` の結果が矛盾しています。
+//: - 適合する候補が一つなら定義 ID を含む値を返す。複数なら曖昧さを報告する。
+//: - 名前が見つからない場合と候補が期待型に一致しない場合は別の診断を返す。
 //:
 //: [計算量/けいさんりょう]:
-//: - candidate count 取得と先頭取得は O(1) です。型一致の実コストは `selfhost_expr_argument_match_function_value_candidate` に従います。
-fn selfhost_expr_argument_match_function_value_candidates %impure fn SelfhostTypeArena impure fn Vec SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \arena\candidates\start_index\next_index\expected_type\span:
-    let candidate_count %i32 v::len &candidates
-    if:
-        eq candidate_count 0
+//: - 候補数を n、型の照合時間を t、変数数を k とすると、束縛表の検索を含めて O(n (t + k²)) の時間と O(k) の一時領域を要する。
+pub fn select_function_value %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeId impure fn Option &SelfhostInferenceBindingTable impure fn SelfhostSourceSpan Result SelfhostCallableCandidate SelfhostExprArgumentMatchError \arena\candidates\expected\prior\span:
+    let count v::len candidates
+    let mut selected %Option SelfhostCallableCandidate none
+    let mut ambiguous false
+    let mut pending false
+    let mut incomplete false
+    let mut allocation_failed false
+    let mut index 0
+    while lt index count:
+        do:
+            match v::get candidates index:
+                Option::None: set incomplete true
+                Option::Some candidate:
+                    if selfhost_expr_argument_function_value_candidate_is_monomorphic candidate:
+                        then:
+                            let applicable match expected:
+                                Option::None: true
+                                Option::Some ty:
+                                    if selfhost_type_arena_types_equal arena candidate.callable_type ty:
+                                        then: true
+                                        else:
+                                            match selfhost_inference_match_expected_result arena ty candidate.callable_type:
+                                                Result::Ok bindings:
+                                                    let applicable compatible_bindings arena &bindings prior
+                                                    selfhost_inference_binding_table_free bindings
+                                                    applicable
+                                                Result::Err error:
+                                                    match error:
+                                                        SelfhostInferenceMatchErrorKind::BindingConflict: unit
+                                                        SelfhostInferenceMatchErrorKind::OutOfMemory: set allocation_failed true
+                                                        _: set incomplete true
+                                                    false
+                            if applicable:
+                                then:
+                                    match selected:
+                                        Option::Some _: set ambiguous true
+                                        Option::None: set selected some candidate
+                                else: unit
+                        else: set pending true
+            set index add index 1
+    if or allocation_failed (or pending incomplete):
         then:
-            v::free candidates
-            selfhost_type_arena_free arena
-            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueUnresolved span
+            let kind if:
+                allocation_failed
+                then: SelfhostExprArgumentMatchErrorKind::FunctionValueOutOfMemory
+                else: if incomplete SelfhostExprArgumentMatchErrorKind::InternalInvariant SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported
+            Result::Err selfhost_expr_argument_match_error_new kind span
         else:
-            if:
-                gt candidate_count 1
-                then:
-                    v::free candidates
-                    selfhost_type_arena_free arena
-                    Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueAmbiguous span
+            if ambiguous:
+                then: Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueAmbiguous span
                 else:
-                    match v::get &candidates 0:
-                        Option::Some candidate:
-                            v::free candidates
-                            selfhost_expr_argument_match_function_value_candidate arena candidate start_index next_index expected_type span
+                    match selected:
+                        Option::Some candidate: Result::Ok candidate
                         Option::None:
-                            v::free candidates
-                            selfhost_type_arena_free arena
-                            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::InternalInvariant span
+                            let kind if (eq count 0) SelfhostExprArgumentMatchErrorKind::FunctionValueUnresolved SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch
+                            Result::Err selfhost_expr_argument_match_error_new kind span
+
+//: selfhost_expr_argument_match_function_value_candidates: 関数値の型を検査し選択した定義を保持する
+//:
+//: [目的/もくてき]:
+//: - 期待型と一致する唯一の定義を検査済みの引数に記録する。後続の処理は名前を再解決しない。
+//:
+//: [契約/けいやく]:
+//: - 候補列は常に解放する。失敗時は型アリーナも解放する。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 成功時は `@` と関数名を消費した直後の位置と検査済みの引数を返す。
+//:
+//: [計算量/けいさんりょう]:
+//: - 候補の型の照合に要する時間に比例する。
+fn selfhost_expr_argument_match_function_value_candidates %impure fn SelfhostTypeArena impure fn Vec SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \arena\candidates\start_index\next_index\expected_type\span:
+    let selected select_function_value &arena &candidates (some expected_type) none span
+    v::free candidates
+    match selected:
+        Result::Err error:
+            selfhost_type_arena_free arena
+            Result::Err error
+        Result::Ok candidate:
+            let match_value selfhost_expr_argument_match_new next_index
+            let checked_argument selfhost_checked_argument_function_value start_index next_index candidate.callable_type span candidate
+            Result::Ok selfhost_expr_argument_owned_match_new arena match_value checked_argument
 
 //: selfhost_expr_argument_match_function_value_with_source: source-backed に `@ident` argument を[検査/けんさ]する
 //:
@@ -935,7 +1054,7 @@ fn selfhost_expr_argument_match_ascribed_with_projection %impure fn &Vec Selfhos
                                     selfhost_expr_argument_match_negative_literal_with_source arena tokens source prefix expression_item_index item_count expectation.expected_type expression_item
                                 _:
                                     if:
-                                        selfhost_expr_argument_item_matches_type &arena expression_item expectation.expected_type
+                                        accepts_literal &arena expression_item expectation.expected_type
                                         then:
                                             let next_index %i32 add expression_item_index 1
                                             selfhost_expr_argument_match_literal_with_source arena tokens source expression_item expression_item_index next_index expectation.expected_type
@@ -1024,17 +1143,19 @@ pub fn selfhost_expr_argument_match_at_with_source %impure fn &Vec SelfhostToken
                             selfhost_expr_argument_match_negative_literal_with_source arena tokens source prefix item_index item_count expected_type item
                         _:
                             if:
-                                selfhost_expr_argument_item_matches_type &arena item expected_type
+                                accepts_literal &arena item expected_type
                                 then:
                                     let next_index %i32 add item_index 1
                                     selfhost_expr_argument_match_literal_with_source arena tokens source item item_index next_index expected_type
                                 else:
-                                    selfhost_type_arena_free arena
-                                    match selfhost_expr_argument_item_literal_type_kind item:
-                                        Option::Some _actual_kind:
-                                            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::TypeMismatch item.span
+                                    match reference_operand prefix item item_index item_count:
+                                        Option::Some operand: match_reference tokens source arena scope value_types operand (some expected_type)
                                         Option::None:
-                                            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::UnsupportedArgumentExpression item.span
+                                            selfhost_type_arena_free arena
+                                            let kind match selfhost_expr_argument_item_literal_type_kind item:
+                                                Option::Some _: SelfhostExprArgumentMatchErrorKind::TypeMismatch
+                                                Option::None: SelfhostExprArgumentMatchErrorKind::UnsupportedArgumentExpression
+                                            Result::Err selfhost_expr_argument_match_error_new kind item.span
                 Option::None:
                     selfhost_type_arena_free arena
                     Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::InternalInvariant source_span_empty_unchecked 0 0

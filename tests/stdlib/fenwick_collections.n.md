@@ -105,6 +105,7 @@ stdout: "test_report name=\"fenwick_add_error_returns_owner\" count=1 failed=0\n
 #target std
 
 #import "alloc/collections/fenwick" as fw
+#import "alloc/collections/fenwick" as { Fenwick }
 #import "alloc/diag/error" as *
 #import "core/result" as *
 #import "core/math" as *

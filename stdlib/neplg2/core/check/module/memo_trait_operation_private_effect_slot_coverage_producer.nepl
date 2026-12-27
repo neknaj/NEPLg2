@@ -76,6 +76,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -261,6 +262,8 @@ fn selfhost_memo_trait_operation_private_effect_slot_coverage_validate_effect %f
         SelfhostEffectKind::ExternalIo:
             Result::Err SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEffectNotPrivate effect
         SelfhostEffectKind::Nondet:
+            Result::Err SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEffectNotPrivate effect
+        SelfhostEffectKind::Impure:
             Result::Err SelfhostMemoTraitOperationPrivateEffectSlotCoverageProducerErrorKind::CoverageEffectNotPrivate effect
 
 //: selfhost_memo_trait_operation_private_effect_slot_coverage_validate_record_result: coverage record の受理条件を[確認/かくにん]する

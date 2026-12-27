@@ -174,6 +174,8 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "neplg2/core/syntax/token/value" as { SelfhostToken }
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/syntax/ast/module_ast" as *

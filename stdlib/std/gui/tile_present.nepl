@@ -19,6 +19,7 @@
 #indent 4
 
 #import "alloc/gui/render2d/row_tile_rle_packet" as *
+#import "alloc/gui/render2d/row_tile_rle_encoded" as { GuiRgba8888RowTileRleEncodedFinishErrorKind }
 #import "core/field" as field
 #import "core/gui/error" as *
 #import "core/math" as *

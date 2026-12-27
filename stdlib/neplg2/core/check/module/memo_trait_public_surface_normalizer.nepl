@@ -55,6 +55,7 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/hash/hash32" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -288,22 +289,8 @@ fn selfhost_memo_trait_public_surface_graph_rejection_kind_from_diag %fn Selfhos
                     SelfhostMemoTraitPublicSurfaceGraphRejectionKind::Cycle
                 SelfhostResolveDiagnosticCode::ModuleGraphInternal:
                     SelfhostMemoTraitPublicSurfaceGraphRejectionKind::Internal
-                SelfhostResolveDiagnosticCode::ModulePathOutOfMemory:
-                    SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
-                SelfhostResolveDiagnosticCode::ModulePathInvalidImport:
-                    SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
-                SelfhostResolveDiagnosticCode::ModulePathEscapeRoot:
-                    SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
-        SelfhostDiagnosticCode::Loader _code:
-            SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
-        SelfhostDiagnosticCode::Lexer _code:
-            SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
-        SelfhostDiagnosticCode::Parser _code:
-            SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
-        SelfhostDiagnosticCode::Checker _code:
-            SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
-        SelfhostDiagnosticCode::Cli _code:
-            SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
+                _: SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
+        _: SelfhostMemoTraitPublicSurfaceGraphRejectionKind::UnexpectedDiagnostic
 
 //: selfhost_memo_trait_public_surface_normalizer_error_kind_code: normalizer error を比較用 code へ[写/うつ]す
 fn selfhost_memo_trait_public_surface_normalizer_error_kind_code %fn SelfhostMemoTraitPublicSurfaceNormalizerErrorKind i32 \kind:

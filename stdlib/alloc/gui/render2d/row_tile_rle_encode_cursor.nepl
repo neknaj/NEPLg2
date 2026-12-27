@@ -22,6 +22,7 @@
 #indent 4
 
 #import "alloc/gui/render2d/row_byte_storage" as *
+#import "alloc/gui/render2d/row_tile_payload" as { GuiRgba8888RowTilePayloadOwner }
 #import "alloc/gui/render2d/row_tile_rle" as *
 #import "alloc/gui/render2d/row_tile_rle_encode_seed" as *
 #import "core/field" as field

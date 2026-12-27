@@ -12,6 +12,7 @@
 #import "core/traits/ord" as *
 #import "core/traits/copy" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "./storage" as *
 
 //: ## heap_parent
@@ -112,6 +113,7 @@ pub fn heap_right %fn i32 i32 \idx:
 //:| #import "alloc/collections/binary_heap/order" as *
 //:| #import "alloc/collections/binary_heap/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *
@@ -164,6 +166,7 @@ pub fn heap_swap_slots <.T: Copy> %impure fn &Vec Option .T impure fn i32 impure
 //:| #import "alloc/collections/binary_heap/order" as *
 //:| #import "alloc/collections/binary_heap/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *
@@ -227,6 +230,7 @@ pub fn heap_sift_up <.T: Ord&Copy> %impure fn &Vec Option .T impure fn i32 unit 
 //:| #import "alloc/collections/binary_heap/order" as *
 //:| #import "alloc/collections/binary_heap/storage" as *
 //:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *

@@ -7,6 +7,7 @@
 
 #indent 4
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "alloc/diag/error" as *
 #import "core/str" as string
 #import "core/field" as field

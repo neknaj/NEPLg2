@@ -44,7 +44,9 @@
 #import "core/str" as string
 #import "alloc/diag/error" as *
 #import "alloc/collections/stack" as stk
+#import "alloc/collections/stack" as { Stack, StackPop }
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 
 //: BfCommand: Brainfuck の 1 byte 命令を分類した値
 //:

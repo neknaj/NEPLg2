@@ -75,6 +75,8 @@
 //: ```
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "neplg2/core/ty/ty/memo_trait_proof_store" as { SelfhostMemoTraitStoredAggregateProof, SelfhostMemoTraitStoredProofKind }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *

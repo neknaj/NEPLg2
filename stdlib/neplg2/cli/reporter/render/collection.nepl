@@ -5,6 +5,7 @@
 //: [件数/けんすう] k、[出力/しゅつりょく]のバイト[数/すう] n に[対/たい]する[償却/しょうきゃく][時間/じかん]は O(k + n) である。
 
 #import "alloc/string/builder" as sb
+#import "alloc/string/builder" as { StringBuilder }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *

@@ -2,15 +2,70 @@
 //: [大小関係/だいしょうかんけい]を `Ord::lt` と `Ord::le` で[定義/ていぎ]し、[整列/せいれつ]と[二分探索/にぶんたんさく]に[使用/しよう]する。
 //: [総称/そうしょう][関数/かんすう]では `lt`、`le`、`gt`、`ge` が `Ord` の[実装/じっそう]を[参照/さんしょう]する。
 //: [各/かく][比較/ひかく]では[対応/たいおう]するメソッドを 1 [回/かい][呼/よ]び[出/だ]す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/ord" as *
+//: fn main %fn void i32 \void:
+//:     if lt false true (if ge true false 0 1) 2
+//: ```
 
 #indent 4
 
 #import "core/math" as math
+#import "core/math" as { i128 }
 
 //: `Ord::lt a b` は `a` が `b` より[小/ちい]さい[場合/ばあい]に[真/しん]を[返/かえ]す。
 //: [整列/せいれつ]と[探索/たんさく]には[推移律/すいいりつ]を[満/み]たす[順序/じゅんじょ]が[必要/ひつよう]である。
 //: `f32` と `f64` は NaN を[含/ふく]むと[全順序/ぜんじゅんじょ]を[構成/こうせい]しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/ord" as *
+//:| #import "core/math/i32/compare" as rank
+//: struct Priority:
+//:     value %i32
+//: impl Ord for Priority:
+//:     fn lt %fn Priority fn Priority bool \a\b:
+//:         rank::lt a.value b.value
+//:     fn le %fn Priority fn Priority bool \a\b:
+//:         rank::le a.value b.value
+//: fn main %fn void i32 \void:
+//:     let low Priority 2
+//:     let high Priority 5
+//:     if lt low high (if le (Priority 3) (Priority 3) 0 1) 2
+//: ```
+//:
+//: `Ord` の実装には `lt` と `le` の両方が必要である。trait 宣言内の本体は既定の実装として使用されない。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.impl.missing_trait_method
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/traits/ord" as *
+//:| #import "core/math/i32/compare" as rank
+//: struct Priority:
+//:     value %i32
+//: impl Ord for Priority:
+//:     fn lt %fn Priority fn Priority bool \a\b:
+//:         rank::lt a.value b.value
+//: fn main %fn void i32 \void:
+//:     0
+//: ```
 trait Ord:
+    //: 第 1 引数が第 2 引数より小さいときに限り真を返す。
     fn lt %fn Self fn Self bool \a\b:
         false
     //: [同順位/どうじゅんい]の[値/あたい]は[真/しん]、[比較不能/ひかくふのう]な[値/あたい]は[偽/ぎ]とする。
@@ -33,14 +88,60 @@ pub fn lt <.T: Ord> %fn .T fn .T bool \a\b:
 
 //: `le a b` は `Ord::le` により `a <= b` を[判定/はんてい]する。
 //: [一方/いっぽう]が NaN のときは[偽/ぎ]を[返/かえ]す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/ord" as *
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/traits/copy/primitive" as *
+//: fn main %fn void i32 \void:
+//:     let nan %f32 div 0.0 0.0
+//:     if le nan 0.0 1 (if le 0.0 nan 2 0)
+//: ```
 pub fn le <.T: Ord> %fn .T fn .T bool \a\b:
     Ord::le a b
 
 //: `gt a b` は[引数/ひきすう]を[交換/こうかん]し、`b < a` を[判定/はんてい]する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/ord" as *
+//:| #import "core/cast" as *
+//:| #import "core/traits/copy/primitive" as *
+//: fn main %fn void i32 \void:
+//:     let above %u8 cast 128
+//:     let below %u8 cast 127
+//:     if gt above below (if gt above above 1 0) 2
+//: ```
 pub fn gt <.T: Ord> %fn .T fn .T bool \a\b:
     Ord::lt b a
 
 //: `ge a b` は[引数/ひきすう]を[交換/こうかん]し、`b <= a` を[判定/はんてい]する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/ord" as *
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/traits/copy/primitive" as *
+//: fn main %fn void i32 \void:
+//:     let nan %f32 div 0.0 0.0
+//:     if ge nan nan 1 (if ge -0.0 0.0 0 2)
+//: ```
 pub fn ge <.T: Ord> %fn .T fn .T bool \a\b:
     Ord::le b a
 

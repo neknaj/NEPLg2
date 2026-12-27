@@ -16,6 +16,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *

@@ -23,6 +23,7 @@ exit_code: 0
 #indent 4
 
 #import "core/math" as *
+#import "core/result" as { Result }
 #import "std/gui/tile_present_schedule" as *
 #import "std/test" as test
 

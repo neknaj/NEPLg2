@@ -63,6 +63,7 @@
 //: ```
 
 #import "core/traits/eq" as *
+#import "neplg2/core/check/module/memo_trait_operation_purity_gate" as { SelfhostMemoTraitOperationDropCheck }
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/copy" as *

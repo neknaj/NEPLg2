@@ -77,6 +77,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -310,6 +311,8 @@ fn selfhost_memo_trait_operation_private_effect_resource_no_escape_materializer_
         SelfhostEffectKind::ExternalIo:
             Result::Err SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeMaterializerErrorKind::TraversalEffectNotPrivate effect
         SelfhostEffectKind::Nondet:
+            Result::Err SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeMaterializerErrorKind::TraversalEffectNotPrivate effect
+        SelfhostEffectKind::Impure:
             Result::Err SelfhostMemoTraitOperationPrivateEffectResourceNoEscapeMaterializerErrorKind::TraversalEffectNotPrivate effect
 
 //: selfhost_memo_trait_operation_private_effect_resource_no_escape_materializer_validate_record_result: traversal summary record の受理条件を[確認/かくにん]する
