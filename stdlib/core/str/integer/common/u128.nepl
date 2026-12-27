@@ -1,9 +1,21 @@
-//: # string/integer/common/u128
+//: # core/str/integer/common/u128
 //: u128 / i128 の補助演算 helper
 //:
 //: [目的/もくてき]:
 //: - integer format / parse が共有する 128-bit 補助演算を[集約/しゅうやく]します。
 //: - digit/radix の文字分類とは分け、long division と overflow 判定を監査しやすくします。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     let qr u128_divrem_small u128_max 10
+//:     qr.remainder
+//: ```
 
 #indent 4
 
@@ -11,10 +23,23 @@
 #import "core/math/bool" as *
 #import "core/math/i64" as *
 #import "core/math/int128" as *
+#import "core/math/convert/width" as *
 #import "core/cast" as *
 #import "core/field" as *
 
 //: U128DivRem: u128 の小基数除算の結果
+//:
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     let qr U128DivRem u128_zero 7
+//:     qr.remainder
+//: ```
 pub struct U128DivRem:
     quotient %u128
     remainder %i32
@@ -29,6 +54,17 @@ pub struct U128DivRem:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     if u128_is_zero u128_zero 1 0
+//: ```
 pub fn u128_zero %fn void u128 \void:
     u128 %i64 cast 0 %i64 cast 0
 
@@ -45,6 +81,17 @@ pub fn u128_zero %fn void u128 \void:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     u128_get_bit u128_max 127
+//: ```
 pub fn u128_max %fn void u128 \void:
     u128 %i64 cast -1 %i64 cast -1
 
@@ -58,6 +105,17 @@ pub fn u128_max %fn void u128 \void:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     if u128_is_zero (u128_set_bit u128_zero 64) 1 0
+//: ```
 pub fn u128_is_zero %fn u128 bool \v:
     and eq get v "hi" %i64 cast 0 eq get v "lo" %i64 cast 0
 
@@ -71,6 +129,20 @@ pub fn u128_is_zero %fn u128 bool \v:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//:| #import "core/math/int128" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let raw u128_from_i128_bits (to_i128 (%i64 cast -1))
+//:     u128_get_bit raw 127
+//: ```
 pub fn u128_from_i128_bits %fn i128 u128 \v:
     u128 get v "hi" get v "lo"
 
@@ -84,6 +156,17 @@ pub fn u128_from_i128_bits %fn i128 u128 \v:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     if i128_is_negative (i128_from_u128_bits u128_max) 1 0
+//: ```
 pub fn i128_from_u128_bits %fn u128 i128 \v:
     i128 get v "hi" get v "lo"
 
@@ -97,6 +180,19 @@ pub fn i128_from_u128_bits %fn u128 i128 \v:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//:| #import "core/math/int128" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if i128_is_negative (to_i128 (%i64 cast 0)) 1 0
+//: ```
 pub fn i128_is_negative %fn i128 bool \v:
     lt get v "hi" %i64 cast 0
 
@@ -113,6 +209,20 @@ pub fn i128_is_negative %fn i128 bool \v:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 17
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//:| #import "core/math/int128" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let result i128_neg (to_i128 (%i64 cast -17))
+//:     cast result.lo
+//: ```
 pub fn i128_neg %fn i128 i128 \v:
     sub %i128 cast 0 v
 
@@ -129,6 +239,18 @@ pub fn i128_neg %fn i128 i128 \v:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     let minimum i128_from_u128_bits (u128_set_bit u128_zero 127)
+//:     u128_get_bit (i128_abs_u128 minimum) 127
+//: ```
 pub fn i128_abs_u128 %fn i128 u128 \v:
     if:
         i128_is_negative v
@@ -150,6 +272,17 @@ pub fn i128_abs_u128 %fn i128 u128 \v:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     u128_get_bit (u128_set_bit u128_zero 64) 63
+//: ```
 pub fn u128_get_bit %fn u128 fn i32 i32 \v\idx:
     if:
         ge idx 64
@@ -165,13 +298,24 @@ pub fn u128_get_bit %fn u128 fn i32 i32 \v\idx:
 //: u128_set_bit: u128 の指定ビットを 1 にする
 //:
 //: [目的/もくてき]:
-//: - 小基数除算で求めた商のビットを立てます。
+//: - 指定した位置のビットを 1 にする。添字は 0 以上 128 未満とする。
 //:
 //: [実装/じっそう]:
 //: - idx に対応する mask を作り、hi または lo に `or` します。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     u128_get_bit (u128_set_bit u128_zero 64) 64
+//: ```
 pub fn u128_set_bit %fn u128 fn i32 u128 \v\idx:
     if:
         ge idx 64
@@ -195,73 +339,82 @@ pub fn u128_set_bit %fn u128 fn i32 u128 \v\idx:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     if u128_is_zero (u128_add_small u128_max 1) 1 0
+//: ```
 pub fn u128_add_small %fn u128 fn i32 u128 \v\digit:
     add v to_u128 %i64 cast digit
 
-//: u128_mul_small: u128 に小さい非負整数を掛ける
+//: ## u128_mul_small
+//: `u128` の[値/あたい]に非負の[整数/せいすう] `factor` を掛け、積の下位 128 ビットを[返/かえ]す。
+//: `mul_wide` で下位 64 ビットとの積を求め、上位 64 ビットとの積をその上位語に加える。
+//: 基数によらず計算時間と[追加/ついか][領域/りょういき]は O(1) である。
+//: [数値/すうち]の[解析/かいせき]では、この[操作/そうさ]に先立って `u128_can_mul_add_small` で桁あふれを[判定/はんてい]する。
 //:
-//: [目的/もくてき]:
-//: - 文字列解析で基数倍を行うための補助です。
-//:
-//: [実装/じっそう]:
-//: - 二進法の繰り返し加算で `v * factor` を作ります。
-//: - factor は 2 / 8 / 10 / 16 のいずれかなので、回数は定数で抑えられます。
-//:
-//: [注意/ちゅうい]:
-//: - この関数自体は `u128` 演算に従ってラップします。
-//: - 解析用途では呼び出し前に `u128_can_mul_add_small` で上限確認してください。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(log factor) だが factor は固定小定数なので実質 O(1)
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     let v u128_set_bit u128_zero 63
+//:     u128_get_bit (u128_mul_small v 2) 64
+//: ```
 pub fn u128_mul_small %fn u128 fn i32 u128 \v\factor:
-    let mut out %u128 u128_zero;
-    let mut base %u128 v;
-    let mut n %i32 factor;
-    while gt n 0:
-        do:
-            if:
-                ne and n 1 0
-                then:
-                    set out add out base;
-                else:
-                    unit;
-            set base add base base;
-            set n shr_u n 1;
-    out
+    if le factor 0:
+        then: u128_zero
+        else:
+            let multiplier %i64 cast factor
+            let low mul_wide v.lo multiplier
+            u128 (add low.hi (mul v.hi multiplier)) low.lo
 
-//: u128_divrem_small: u128 を小さい正基数で割った商と余りを返す
+//: ## u128_divrem_small
+//: `v` を正の `radix` で割り、商と余りを同時に[返/かえ]す。[数値/すうち][変換/へんかん]では `validate_radix` が受理する 2、8、10、16 を用いる。
+//: 上位語が 0 なら下位語を直接除算する。ほかの場合は上位 64 ビットを除算した後、下位語を 32 ビットずつ処理する。
+//: 各段階で直前の余りを 32 ビット左へ移動し、次の 32 ビットを加える。余りは `radix` 未満、`radix` は正の `i32` なので、
+//: 中間[値/あたい]は 64 ビットに収まり、後続 2 段階の商は各 32 ビットに収まる。
+//: 計算時間と[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - `u128` の文字列表現生成で、下位 1 桁ずつを取り出します。
-//:
-//: [実装/じっそう]:
-//: - 128bit の long division を上位ビットから順に行います。
-//: - 余りは `i32` に収まるので、各段階では `rem = rem * 2 + bit` を更新します。
-//:
-//: [注意/ちゅうい]:
-//: - radix は 2 / 8 / 10 / 16 を前提にしています。
-//: - 商は `u128`、余りは 0..radix-1 の `i32` です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(128) = O(1)
+//: neplg2:test
+//: ret: 6
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     let qr u128_divrem_small (u128_set_bit u128_zero 64) 10
+//:     qr.remainder
+//: ```
 pub fn u128_divrem_small %fn u128 fn i32 U128DivRem \v\radix:
-    let mut q %u128 u128_zero;
-    let mut rem %i32 0;
-    let mut idx %i32 127;
-    while ge idx 0:
-        do:
-            let bit %i32 u128_get_bit v idx;
-            let shifted_rem %i32 shl rem 1;
-            set rem add shifted_rem bit;
-            if:
-                ge rem radix
-                then:
-                    set rem sub rem radix;
-                    set q u128_set_bit q idx;
-                else:
-                    unit;
-            set idx sub idx 1;
-    U128DivRem q rem
+    let divisor %i64 cast radix
+    if eq v.hi (%i64 cast 0):
+        then:
+            let quotient to_u128 (div_u v.lo divisor)
+            let remainder %i32 cast (rem_u v.lo divisor)
+            U128DivRem quotient remainder
+        else:
+            let shift %i64 cast 32
+            let mask extend_u_i32_to_i64 -1
+            let high div_u v.hi divisor
+            let rem_high rem_u v.hi divisor
+            let middle or (shl rem_high shift) (shr_u v.lo shift)
+            let upper div_u middle divisor
+            let rem_middle rem_u middle divisor
+            let last or (shl rem_middle shift) (and v.lo mask)
+            let lower div_u last divisor
+            let remainder %i32 cast (rem_u last divisor)
+            U128DivRem (u128 high (or (shl upper shift) lower)) remainder
 
 //: u128_can_mul_add_small: `v * radix + digit` が u128 に収まるかを判定する
 //:
@@ -280,6 +433,18 @@ pub fn u128_divrem_small %fn u128 fn i32 U128DivRem \v\radix:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/u128" as *
+//: fn main %fn void i32 \void:
+//:     let limit u128_divrem_small u128_max 10
+//:     if u128_can_mul_add_small limit.quotient 6 limit.quotient limit.remainder 1 0
+//: ```
 pub fn u128_can_mul_add_small %fn u128 fn i32 fn u128 fn i32 bool \v\digit\max_quotient\max_remainder:
     if:
         lt v max_quotient

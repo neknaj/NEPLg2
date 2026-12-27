@@ -1,0 +1,47 @@
+//: # alloc/traits/serialize
+//: `core/traits/serialize` の公開項目に、`i32`、`i64`、`i128`、`u8`、`f32`、`f64` の[変換/へんかん]を[追加/ついか]する。
+//: [文字列/もじれつ]と真偽[値/あたい]には `core` の実装を用いる。
+//: [整数/せいすう]は十進表記を用いる。[数値/すうち]の表示桁数を `d` とすると、必要な時間と[出力/しゅつりょく][領域/りょういき]は O(d) である。
+//: 浮動小数点数は小数部を最大 6 桁で打ち切り、[末尾/まつび]の 0 を省く。[変換/へんかん]に[失敗/しっぱい]した場合は各書式化[関数/かんすう]の代替[値/あたい]を[返/かえ]す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/traits/serialize" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if eq (serialize -42) "-42" 1 0
+//: ```
+
+#indent 4
+
+pub #import "core/traits/serialize" as *
+#import "alloc/string/integer/format" as *
+#import "alloc/string/float/format" as *
+
+impl Serialize for i32:
+    fn serialize %fn i32 str \x:
+        format x
+
+impl Serialize for i64:
+    fn serialize %fn i64 str \x:
+        format x
+
+impl Serialize for i128:
+    fn serialize %fn i128 str \x:
+        format x
+
+impl Serialize for u8:
+    fn serialize %fn u8 str \x:
+        format x
+
+impl Serialize for f32:
+    fn serialize %fn f32 str \x:
+        format x
+
+impl Serialize for f64:
+    fn serialize %fn f64 str \x:
+        format x

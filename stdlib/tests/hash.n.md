@@ -10,8 +10,7 @@ stdout: "test_report name=\"hash_main\" count=9 failed=0\nassertion index=0 stat
 #entry main
 #indent 4
 #target std
-#import "alloc/hash/fnv1a32" as *
-#import "alloc/hash/hash32" as *
+#import "core/hash/fnv1a32" as fnv
 #import "alloc/hash/sha256" as *
 #import "core/traits/hash" as *
 #import "std/test" as *
@@ -312,12 +311,10 @@ fn sha256_push_digest_checks %impure fn TestReport impure fn str impure fn Resul
             report2
 
 fn main %impure fn void i32 \void:
-    let h0 new_fnv1a32
-    let h1 fnv1a32_update h0 97
-    let result fnv1a32_finalize h1
-    let hash_same_a %i32 hash32_by_trait 123456
-    let hash_same_b %i32 hash32_by_trait 123456
-    let hash_other %i32 hash32_by_trait 123457
+    let result fnv::new |> fnv::update 97 |> fnv::finalize
+    let hash_same_a %i32 hash32 123456
+    let hash_same_b %i32 hash32 123456
+    let hash_other %i32 hash32 123457
 
     let empty_digest %Result Vec i32 StdErrorKind sha256_digest_for_text ""
     let abc_digest %Result Vec i32 StdErrorKind sha256_digest_for_text "abc"

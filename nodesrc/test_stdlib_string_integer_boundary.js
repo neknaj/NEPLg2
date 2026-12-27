@@ -8,12 +8,12 @@ const { stripNeplComments } = require('./source_policy/stdlib_builder_owner');
 const repoRoot = path.resolve(__dirname, '..');
 const rootRelPath = 'stdlib/alloc/string.nepl';
 const integerRelPath = 'stdlib/alloc/string/integer.nepl';
-const commonRelPath = 'stdlib/alloc/string/integer/common.nepl';
-const commonBoolRelPath = 'stdlib/alloc/string/integer/common/bool.nepl';
-const commonRadixRelPath = 'stdlib/alloc/string/integer/common/radix.nepl';
-const commonU128RelPath = 'stdlib/alloc/string/integer/common/u128.nepl';
+const commonRelPath = 'stdlib/core/str/integer/common.nepl';
+const commonBoolRelPath = 'stdlib/core/str/integer/common/bool.nepl';
+const commonRadixRelPath = 'stdlib/core/str/integer/common/radix.nepl';
+const commonU128RelPath = 'stdlib/core/str/integer/common/u128.nepl';
 const formatRelPath = 'stdlib/alloc/string/integer/format.nepl';
-const parseRelPath = 'stdlib/alloc/string/integer/parse.nepl';
+const parseRelPath = 'stdlib/core/str/integer/parse.nepl';
 const rootSrc = fs.readFileSync(path.join(repoRoot, rootRelPath), 'utf8');
 const integerSrc = fs.readFileSync(path.join(repoRoot, integerRelPath), 'utf8');
 const commonSrc = fs.readFileSync(path.join(repoRoot, commonRelPath), 'utf8');
@@ -32,16 +32,16 @@ const formatCode = stripNeplComments(formatSrc);
 const parseCode = stripNeplComments(parseSrc);
 
 assert.match(rootSrc, /pub #import "\.\/string\/integer" as \*/, 'alloc/string facade must re-export string/integer');
-assert.match(integerSrc, /pub #import "\.\/integer\/common" as \*/, 'string/integer must re-export integer/common helpers');
+assert.match(integerSrc, /pub #import "core\/str\/integer\/common" as \*/, 'string/integer must re-export integer/common helpers');
 assert.match(integerSrc, /pub #import "\.\/integer\/format" as \*/, 'string/integer must re-export integer/format APIs');
-assert.match(integerSrc, /pub #import "\.\/integer\/parse" as \*/, 'string/integer must re-export integer/parse APIs');
+assert.match(integerSrc, /pub #import "core\/str\/integer\/parse" as \*/, 'string/integer must re-export integer/parse APIs');
 assert.match(commonSrc, /pub #import "\.\/common\/bool" as \*/, 'string/integer/common facade must re-export bool helpers');
 assert.match(commonSrc, /pub #import "\.\/common\/radix" as \*/, 'string/integer/common facade must re-export radix helpers');
 assert.match(commonSrc, /pub #import "\.\/common\/u128" as \*/, 'string/integer/common facade must re-export u128 helpers');
 
 for (const importPath of [
+    'core/str/integer/common',
     'alloc/string/storage',
-    'alloc/string/builder',
 ]) {
     assert.match(formatSrc, new RegExp(`#import "${importPath}" as \\*`), `string/integer/format must import ${importPath} directly`);
 }
@@ -52,18 +52,11 @@ for (const importPath of [
     assert.match(parseSrc, new RegExp(`#import "${importPath}" as \\*`), `string/integer/parse must import ${importPath} directly`);
 }
 
-for (const name of [
-    'from_bool',
-    'to_bool',
-]) {
-    assert.doesNotMatch(rootCode, new RegExp(`fn\\s+${name}\\b`), `${rootRelPath} must not own ${name}`);
-    assert.doesNotMatch(integerCode, new RegExp(`fn\\s+${name}\\b`), `${integerRelPath} must not own common helper ${name}`);
-    assert.doesNotMatch(commonCode, new RegExp(`fn\\s+${name}\\b`), `${commonRelPath} facade must not own common helper ${name}`);
-    assert.match(commonBoolCode, new RegExp(`fn\\s+${name}\\b`), `${commonBoolRelPath} must own ${name}`);
-    assert.doesNotMatch(commonRadixCode, new RegExp(`fn\\s+${name}\\b`), `${commonRadixRelPath} must not own bool helper ${name}`);
-    assert.doesNotMatch(commonU128Code, new RegExp(`fn\\s+${name}\\b`), `${commonU128RelPath} must not own bool helper ${name}`);
-    assert.doesNotMatch(formatCode, new RegExp(`fn\\s+${name}\\b`), `${formatRelPath} must not own common helper ${name}`);
-    assert.doesNotMatch(parseCode, new RegExp(`fn\\s+${name}\\b`), `${parseRelPath} must not own common helper ${name}`);
+for (const pattern of [/^pub fn format %fn bool str /m, /^pub fn to_bool %fn str Result bool i32 /m]) {
+    assert.match(commonBoolSrc, pattern, `${commonBoolRelPath} must own the bool conversion`);
+    for (const source of [rootSrc, integerSrc, commonSrc, commonRadixSrc, commonU128Src, formatSrc, parseSrc]) {
+        assert.doesNotMatch(source, pattern);
+    }
 }
 
 for (const name of [
@@ -97,16 +90,18 @@ for (const name of [
     assert.doesNotMatch(parseCode, new RegExp(`fn\\s+${name}\\b`), `${parseRelPath} must not own common helper ${name}`);
 }
 
-for (const name of [
-    'from_i32_radix',
-    'from_u128_radix',
-    'from_i128_radix',
-]) {
-    assert.doesNotMatch(rootCode, new RegExp(`fn\\s+${name}\\b`), `${rootRelPath} must not own ${name}`);
-    assert.doesNotMatch(integerCode, new RegExp(`fn\\s+${name}\\b`), `${integerRelPath} facade must not own ${name}`);
-    assert.match(formatCode, new RegExp(`fn\\s+${name}\\b`), `${formatRelPath} must own ${name}`);
-    assert.doesNotMatch(parseCode, new RegExp(`fn\\s+${name}\\b`), `${parseRelPath} must not own format API ${name}`);
+for (const type of ['i32', 'i64', 'u8', 'i128', 'u128']) {
+    const decimal = new RegExp(`^pub fn format %fn ${type} str `, 'm');
+    const radix = new RegExp(`^pub fn format_radix %fn ${type} fn i32 Result str IntegerFormatError `, 'm');
+    for (const pattern of [decimal, radix]) {
+        assert.match(formatSrc, pattern);
+        for (const source of [rootSrc, integerSrc, commonSrc, commonBoolSrc, commonRadixSrc, commonU128Src, parseSrc]) {
+            assert.doesNotMatch(source, pattern);
+        }
+    }
 }
+assert.doesNotMatch(formatCode, /\bfrom_(?:i32|i64|u128|i128)(?:_radix)?\b/);
+assert.match(formatCode, /enum IntegerFormatError:[\s\S]*InvalidRadix\s+%?i32[\s\S]*OutOfMemory/);
 
 for (const name of [
     'to_i64_radix',
@@ -133,17 +128,26 @@ assert.doesNotMatch(
     /\bconcat_result\b/,
     'string/integer/format must not depend on the alloc/string root concat facade',
 );
+assert.doesNotMatch(formatCode, /\b(?:string_builder_with_capacity_result|sb_append_result|sb_build_result)\b/);
+assert.equal((formatCode.match(/\bstring_alloc_region\b/g) || []).length, 1);
 assert.match(
     formatCode,
-    /fn\s+from_i128_radix[\s\S]*string_builder_with_capacity_result[\s\S]*sb_append_byte_result[\s\S]*sb_append_result[\s\S]*sb_build_result/,
-    'negative i128 formatting must prepend the sign through StringBuilder ownership APIs',
+    /match validate_radix radix:[\s\S]*InvalidRadix radix[\s\S]*if negative 1 0[\s\S]*string_alloc_region length[\s\S]*OutOfMemory[\s\S]*store_u8 base '-'[\s\S]*string_finish region length/,
+    'signed and unsigned conversions must share a single allocation that includes the sign',
 );
-const integerChecks = parseCode.slice(parseCode.indexOf("pub enum IntegerParseError:"), parseCode.indexOf("fn legacy_i32 "));
-assert.equal((integerChecks.match(/pub fn parse %fn (?:i32 fn )?NumberText Result i32 IntegerParseError /g) || []).length, 2);
-assert.doesNotMatch(integerChecks, /Result::Err\s+1\b/, 'the typed i32 parser must preserve the cause of failure');
+
+const integerChecks = parseCode.slice(parseCode.indexOf("pub enum IntegerParseError:"), parseCode.indexOf("fn legacy_integer "));
+for (const type of ["u8", "i32", "i64", "u128", "i128"]) {
+    for (const argument of ["NumberText", "i32 fn NumberText"]) {
+        const signature = `pub fn parse %fn ${argument} Result ${type} IntegerParseError `;
+        assert.equal(integerChecks.split(signature).length - 1, 1, signature);
+    }
+}
+assert.doesNotMatch(integerChecks, /Result::Err\s+1\b/, 'the typed integer parsers must preserve the cause of failure');
+
 for (const kind of [
     "InvalidRadix", "InvalidRange", "EmptyInput", "SignWithoutDigits",
-    "UnexpectedPrefix", "InvalidDigit", "PositiveOverflow", "NegativeOverflow",
+    "UnexpectedPrefix", "InvalidDigit", "PositiveOverflow", "NegativeOverflow", "NegativeUnsigned",
 ]) {
     assert.ok(integerChecks.includes("IntegerParseError::" + kind), "the parser must report " + kind);
 }
@@ -162,23 +166,18 @@ assert.match(
     /fn\s+parse_integer_digits\b[\s\S]*div_s\s+bound\s+radix[\s\S]*rem_s\s+bound\s+radix[\s\S]*le\s+digit\s+remainder[\s\S]*set\s+value\s+sub\s+\(mul\s+value\s+radix\)\s+digit/,
     'the i32 parser must check the bounds before multiplying and subtracting each digit',
 );
-assert.match(parseSrc, /fn legacy_i32 [\s\S]*Result::Err _:\s*Result::Err 1/);
-assert.equal((parseSrc.match(/^\s*legacy_i32 parse /gm) || []).length, 3, 'only the three compatibility entry points erase error details');
+assert.match(parseSrc, /fn legacy_integer <\.T> %fn Result \.T IntegerParseError Result \.T i32 [\s\S]*Result::Err _:\s*Result::Err 1/);
+assert.equal((parseCode.match(/Result::Err\s+1\b/g) || []).length, 1, 'only the compatibility adapter can erase error details');
+assert.equal((parseCode.match(/^\s*legacy_integer parsed$/gm) || []).length, 5, 'each range or radix adapter converts the typed result once');
 assert.match(
-    parseCode,
-    /fn\s+to_u128_radix[\s\S]*u128_can_mul_add_small/,
-    'u128 parsing must keep overflow checks before multiply-add',
+    integerChecks,
+    /fn\s+parse_magnitude[\s\S]*validate_integer_input radix digits unsigned[\s\S]*u128_divrem_small u128_max radix[\s\S]*u128_can_mul_add_small[\s\S]*u128_add_small[\s\S]*u128_mul_small/,
+    'check the whole input interval, then check overflow before each multiply-add',
 );
-assert.match(
-    parseCode,
-    /fn\s+parse_u128_radix_digits_from[\s\S]*u128_can_mul_add_small[\s\S]*u128_add_small[\s\S]*u128_mul_small/,
-    'shared u128 digit parsing must check overflow before multiply-add',
-);
-assert.doesNotMatch(
-    parseCode,
-    /fn\s+to_i128_radix[\s\S]*str_slice/,
-    'i128 parsing must avoid allocating a signed-body slice before digit parsing',
-);
+assert.match(integerChecks, /if i128_fits_i64 value:[\s\S]*Result::Ok \(%i64 cast value\)/);
+assert.match(integerChecks, /if i128_magnitude_allowed magnitude digits\.negative:[\s\S]*i128_from_u128_bits magnitude/);
+assert.doesNotMatch(parseCode, /\bstr_slice(?:_result)?\b/, 'the integer parser must borrow the source interval');
+
 assert.doesNotMatch(commonCode, /\b(?:fn|struct|enum)\s+/, `${commonRelPath} must stay as a small common facade`);
 assert.match(formatCode, /\b(?:mem_ptr_addr|store_u8|RegionToken)\b/, 'string/integer/format must carry source-level raw memory evidence');
 assert.doesNotMatch(integerCode, /\b(?:mem_ptr_addr|store_u8|load_u8|mem_copy|RegionToken)\b/, 'string/integer facade must not carry direct raw memory evidence');

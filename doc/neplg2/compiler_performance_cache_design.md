@@ -162,7 +162,7 @@ summary kind ごとにさらに絞り、未使用の branch / return / owner sta
 - Web playground の `trunk build` は Rust/WASM artifact を release profile で生成する。NEPL source 側の `#if[profile=...]` 既定値は `debug` のまま分離し、compiler artifact の最適化状態で source semantics が変わらないようにする。
 - `CompilerSession` は同一 source / VFS / profile / WAT comment mode の compiled output を小さな LRU 風 cache に保持する。これは同一 session の再compileでResource IR全体を再実行しないための応急的な出力cacheであり、typed public surface / Resource IR summary の semantic incremental cache を置き換えるものではない。
 - `PreparedProgram` は `ResourceSummaryCacheNamespaceKey` を保持する。これは target / profile / typed public signature hash / dependency public surface hash option から決定的に作る module-level namespace key であり、Resource IR summary value の再利用はまだ行わない。
-- `stdlib/alloc/string/integer/parse.nepl` の signed integer parse は、`str_slice` で一時 signed body を構築してから `to_u128_radix` の `Result` を再度 match する形をやめ、private digit parser を開始 index 指定で共有する。これは stdlib 実装を軽くするだけでなく、Resource IR の branch / match / owner-state exploration を減らす。
+- [符号付き整数の解析](../../stdlib/core/str/integer/parse.nepl)では、入力文字列と符号を除いたバイト区間を桁の解析に渡す。桁の部分文字列を確保する必要がなく、Resource IR で検査する所有権の分岐も減る。
 - `core/math/i32/decimal` は整数の符号を保ったまま商と剰余から各桁を求める。`std/stdio/print` の整数用の `print` と `println` は `std/io/write` を介して、符号、数字、必要な改行を一括で出力する。RPN の整数表示では文字列を構築しない。
 - Resource path-state replay では、branch / match 後に保持する alternatives と replay 対象 alternatives を所有権移動で渡し、丸ごと clone を避ける。重複排除を常時行う案は equality cost が高く、budget 超過時のみに留める。
 

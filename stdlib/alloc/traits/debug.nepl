@@ -1,0 +1,52 @@
+//: # alloc/traits/debug
+//: `core/traits/debug` の公開項目に、`i32`、`i64`、`i128`、`u8`、`f32`、`f64` の[変換/へんかん]を[追加/ついか]する。
+//: [文字列/もじれつ]には前後に引用符を加える。
+//: [整数/せいすう]は十進表記を用いる。[数値/すうち]の表示桁数を `d` とすると、必要な時間と[出力/しゅつりょく][領域/りょういき]は O(d) である。
+//: 浮動小数点数は小数部を最大 6 桁で打ち切り、[末尾/まつび]の 0 を省く。[変換/へんかん]に[失敗/しっぱい]した場合は各書式化[関数/かんすう]の代替[値/あたい]を[返/かえ]す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/traits/debug" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if eq (debug_string -42) "-42" 1 0
+//: ```
+
+#indent 4
+
+pub #import "core/traits/debug" as *
+#import "alloc/string/integer/format" as *
+#import "alloc/string/float/format" as *
+#import "alloc/string/concat" as *
+
+impl Debug for str:
+    fn debug_string %fn str str \x:
+        concat3 "\"" x "\""
+
+impl Debug for i32:
+    fn debug_string %fn i32 str \x:
+        format x
+
+impl Debug for i64:
+    fn debug_string %fn i64 str \x:
+        format x
+
+impl Debug for i128:
+    fn debug_string %fn i128 str \x:
+        format x
+
+impl Debug for u8:
+    fn debug_string %fn u8 str \x:
+        format x
+
+impl Debug for f32:
+    fn debug_string %fn f32 str \x:
+        format x
+
+impl Debug for f64:
+    fn debug_string %fn f64 str \x:
+        format x

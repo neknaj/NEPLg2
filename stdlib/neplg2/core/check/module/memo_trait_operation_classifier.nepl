@@ -62,7 +62,7 @@
 //: ```
 
 #import "core/traits/eq" as *
-#import "alloc/hash/hash32" as *
+#import "core/hash/hash32" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *

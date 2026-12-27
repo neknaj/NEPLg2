@@ -25,7 +25,7 @@
 #import "core/result" as *
 #import "core/str" as *
 #import "alloc/string/concat" as *
-#import "alloc/string/integer/common/bool" as *
+#import "core/str/integer/common/bool" as *
 #import "alloc/string/integer/format" as *
 #import "std/test/types" as *
 
@@ -92,8 +92,8 @@ pub fn noshadow assert %fn bool TestAssertion \okv:
 //:     if same 1 0
 //: ```
 pub fn noshadow assert_eq %fn str fn i32 fn i32 TestAssertion \label\expected\actual:
-    let se %str from_i32 expected
-    let sa %str from_i32 actual
+    let se %str format expected
+    let sa %str format actual
     if:
         eq expected actual
         then:
@@ -145,8 +145,8 @@ pub fn noshadow assert_eq %fn i32 fn i32 TestAssertion \expected\actual:
 //:     if same 1 0
 //: ```
 pub fn noshadow assert_ne %fn str fn bool fn bool TestAssertion \label\a\b:
-    let sa from_bool a
-    let sb from_bool b
+    let sa format a
+    let sb format b
     let actual concat (concat sa " vs ") sb
     if ne a b:
         then: test_assertion_passed AssertionKind::NeBool label "different" actual
@@ -217,9 +217,9 @@ pub fn noshadow assert_eq %fn str fn str fn str TestAssertion \label\expected\ac
 pub fn noshadow assert_ok %fn str fn Result i32 i32 TestAssertion \label\r:
     match r:
         Result::Ok v:
-            test_assertion_passed AssertionKind::OkI32 label "Ok" from_i32 v
+            test_assertion_passed AssertionKind::OkI32 label "Ok" format v
         Result::Err e:
-            let se %str from_i32 e
+            let se %str format e
             let actual %str concat "Err " se
             let msg %str concat "assert_ok failed: Err=" se
             test_assertion_failed AssertionKind::OkI32 label "Ok" actual msg
@@ -261,12 +261,12 @@ pub fn noshadow assert_ok %fn Result i32 i32 TestAssertion \r:
 pub fn noshadow assert_err %fn str fn Result i32 i32 TestAssertion \label\r:
     match r:
         Result::Ok v:
-            let sv %str from_i32 v
+            let sv %str format v
             let actual %str concat "Ok " sv
             let msg %str concat "assert_err failed: Ok=" sv
             test_assertion_failed AssertionKind::ErrI32 label "Err" actual msg
         Result::Err e:
-            test_assertion_passed AssertionKind::ErrI32 label "Err" from_i32 e
+            test_assertion_passed AssertionKind::ErrI32 label "Err" format e
 
 //: ## assert_err
 //: [項目/こうもく]名を `"assert_err"` として `Err` を[検査/けんさ]する。エラー[値/あたい]が 0 の場合も `Err` なら[成功/せいこう]である。
@@ -339,8 +339,8 @@ pub fn check_eq %fn i32 fn i32 Result unit str \expected\actual:
         then:
             Result::Ok unit
         else:
-            let se %str from_i32 expected
-            let sa %str from_i32 actual
+            let se %str format expected
+            let sa %str format actual
             let m0 %str concat "check_eq failed: expected=" se
             let m1 %str concat m0 " actual="
             Result::Err concat m1 sa
@@ -368,8 +368,8 @@ pub fn check_ne %fn bool fn bool Result unit str \a\b:
     if ne a b:
         then: Result::Ok unit
         else:
-            let left concat "check_ne failed: a=" (from_bool a)
-            Result::Err concat (concat left " b=") (from_bool b)
+            let left concat "check_ne failed: a=" (format a)
+            Result::Err concat (concat left " b=") (format b)
 
 //: ## check_eq
 //: 2 個の[文字列/もじれつ]を UTF-8 のバイト列として[比較/ひかく]する。[一致/いっち]した場合は `Ok unit` を[返/かえ]す。
@@ -426,7 +426,7 @@ pub fn check_ok %fn Result i32 i32 Result unit str \r:
         Result::Ok _:
             Result::Ok unit
         Result::Err e:
-            Result::Err concat "check_ok failed: Err=" from_i32 e
+            Result::Err concat "check_ok failed: Err=" format e
 
 //: ## check_err
 //: `Err` の[値/あたい]を受け取って[成功/せいこう]を[返/かえ]す。`Ok` の場合に限り、[成功/せいこう][値/あたい]を 10 進[表記/ひょうき]に[変換/へんかん]して[失敗/しっぱい]を伝える。
@@ -450,6 +450,6 @@ pub fn check_ok %fn Result i32 i32 Result unit str \r:
 pub fn check_err %fn Result i32 i32 Result unit str \r:
     match r:
         Result::Ok v:
-            Result::Err concat "check_err failed: Ok=" from_i32 v
+            Result::Err concat "check_err failed: Ok=" format v
         Result::Err _:
             Result::Ok unit

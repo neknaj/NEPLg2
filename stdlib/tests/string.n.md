@@ -4,7 +4,7 @@
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
-stdout: "test_report name=\"string_len_and_concat\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"concat length\" expected=\"10\" actual=\"10\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"from_i32 length\" expected=\"4\" actual=\"4\" message=\"\"\n"
+stdout: "test_report name=\"string_len_and_concat\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"concat length\" expected=\"10\" actual=\"10\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"decimal length\" expected=\"4\" actual=\"4\" message=\"\"\n"
 ```neplg2
 #entry main
 #indent 4
@@ -18,11 +18,11 @@ fn main %impure fn void i32 \void:
     let s:
         "hello"
         |> concat "world"
-    let s1234 from_i32 1234;
+    let s1234 format 1234;
     let report:
         test_report_new "string_len_and_concat"
         |> test_report_push assert_eq "concat length" 10 len s
-        |> test_report_push assert_eq "from_i32 length" 4 len s1234
+        |> test_report_push assert_eq "decimal length" 4 len s1234
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

@@ -1,15 +1,10 @@
-//: # string/float/format
-//: f32 / f64 から string への変換
-//:
-//: [目的/もくてき]:
-//: - f64 / f32 の固定小数 formatting をまとめます。
-//: - raw byte 書き込みを伴う fixed-size string allocation boundary を parse から分離します。
-//:
-//: [注意/ちゅうい]:
-//: - 現在の formatter は指数表記を生成せず、小数部は最大 6 桁です。
-//: - 小数部は丸めず、6 桁まで digit を展開した後に末尾の `0` を trim します。
-//: - `NaN` は `"nan"` を返します。Infinity の public contract は未整備であり、`ISS-20260605T194600610Z-STRING-FLOAT-INFINITY-FORMAT-UNSPECIFIED-A5C2D91E` で追跡します。
-//: - raw store は string_alloc_region で確保した出力 region の中だけに閉じます。
+//: # 浮動小数点数の書式化
+//: `format` と `try_format` は `f32` と `f64` を固定小数点表記の[文字列/もじれつ]へ[変換/へんかん]する。
+//: 有限[値/あたい]の小数部は最大 6 桁で打ち切り、[末尾/まつび]の 0 と不要な小数点を除く。指数表記は用いない。
+//: 負の有限[値/あたい]の小数部を打ち切って 0 になる場合は負号を保持し、`"-0"` を[返/かえ]す。
+//: 正負のゼロは `"0"`、正の無限大は `"inf"`、負の無限大は `"-inf"`、NaN は `"nan"` とする。
+//: [文字列/もじれつ]の[解析/かいせき]で受理する構文は有限の十進表記に限る。特殊[値/あたい]の表示を[解析/かいせき]に渡すと[失敗/しっぱい]する。
+//: `try_format` は[確保/かくほ][失敗/しっぱい]を `StdErrorKind::OutOfMemory` で報告し、`format` は[失敗/しっぱい]時に `"0"` を[返/かえ]す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -24,14 +19,14 @@
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let one_sixty_fourth %f64 div %f64 cast 1 %f64 cast 64
-//:     let six_digits %str from_f64 one_sixty_fourth
+//:     let six_digits %str format one_sixty_fourth
 //:     let two_thirds %f64 div %f64 cast 2 %f64 cast 3
-//:     let non_rounded %str from_f64 two_thirds
+//:     let non_rounded %str format two_thirds
 //:     let nan_value %f64 div %f64 cast 0 %f64 cast 0
-//:     let nan_text %str from_f64 nan_value
+//:     let nan_text %str format nan_value
 //:     let f32_source %f64 div %f64 cast 5 %f64 cast 4
 //:     let f32_value %f32 %f32 cast f32_source
-//:     let f32_text %str from_f32 f32_value
+//:     let f32_text %str format f32_value
 //:     let report:
 //:         test_report_new "alloc_string_float_format_module_doc"
 //:         |> test_report_push assert_eq "six digits" "0.015625" six_digits
@@ -52,24 +47,82 @@
 #import "core/mem/raw" as *
 #import "core/char" as *
 #import "core/str" as *
-#import "alloc/string/integer/format" as *
 #import "alloc/string/storage" as *
 
-//: from_f64_fraction_trim_len: 固定 6 桁の小数 digit から出力桁数を決める
+//: 小数部の 6 桁を十進の[整数/せいすう]にまとめる。各[引数/ひきすう]は 0 から 9 までとし、[先頭/せんとう]の 0 は[出力/しゅつりょく]時に補う。
 //:
-//: [目的/もくてき]:
-//: - `from_f64_result` が生成した 6 個の小数 digit について、末尾の `0` を除いた有効桁数を返します。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/format" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if eq (unwrap_ok (format_fixed false "0" 6 0 1 2 3 4 5)) "0.012345" 1 0
+//: ```
+fn pack_fraction %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32 \d0\d1\d2\d3\d4\d5:
+    let first add (mul (add (mul d0 10) d1) 10) d2
+    let last add (mul (add (mul d3 10) d4) 10) d5
+    add (mul first 1000) last
+
+//: 6 桁分を保持する[整数/せいすう]の下位から 0 を除く。0 の場合は 6 回で停止し、桁数 0 を[返/かえ]す。
 //:
-//: [実装/じっそう]:
-//: - 最後の digit から先頭へ向かって非 0 を探し、見つかった位置に応じた長さを返します。
-//: - すべて 0 の場合は小数点自体を出力しないため `0` を返します。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/format" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     fraction_length 0 0 1 0 0 0
+//: ```
+fn trimmed_width %fn i32 i32 \digits:
+    let mut value digits
+    let mut width 6
+    while and gt width 0 eq (rem_s value 10) 0:
+        do:
+            set value div_s value 10
+            set width sub width 1
+    width
+
+//: 上位の `width` 桁を `start` から順に書き込む。`width` は[検査/けんさ]済みの 0 から 6 までとし、除数は 100000 から 1 までを用いる。
 //:
-//: [注意/ちゅうい]:
-//: - digit は `0..9` の範囲で渡される前提です。
-//: - この helper は丸めを行わず、最後に非 0 が現れる位置だけを返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/format" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if eq (unwrap_ok (format_fixed true "1" 2 0 7 8 9 1 2)) "-1.07" 1 0
+//: ```
+fn emit_fraction %fn i32 fn i32 fn i32 unit \start\digits\width:
+    let mut scale 100000
+    let mut i 0
+    while lt i width:
+        do:
+            store_u8 (add start i) (add '0' (rem_s (div_s digits scale) 10))
+            set scale div_s scale 10
+            set i add i 1
+
+//: ## fraction_length
+//: 小数部の 6 桁を上位から受け取り、[末尾/まつび]の 0 を除いた桁数を[返/かえ]す。各桁の[範囲/はんい]は 0 から 9 までである。
+//: [先頭/せんとう]の 0 は桁数に含める。すべての桁が 0 なら[結果/けっか]は 0 となる。[計算量/けいさんりょう]は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -81,10 +134,10 @@
 //:| #import "alloc/string/float/format" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let all_zero %i32 from_f64_fraction_trim_len 0 0 0 0 0 0
-//:     let first_digit %i32 from_f64_fraction_trim_len 7 0 0 0 0 0
-//:     let fifth_digit %i32 from_f64_fraction_trim_len 0 0 0 0 3 0
-//:     let sixth_digit %i32 from_f64_fraction_trim_len 0 0 0 0 0 9
+//:     let all_zero %i32 fraction_length 0 0 0 0 0 0
+//:     let first_digit %i32 fraction_length 7 0 0 0 0 0
+//:     let fifth_digit %i32 fraction_length 0 0 0 0 3 0
+//:     let sixth_digit %i32 fraction_length 0 0 0 0 0 9
 //:     let report:
 //:         test_report_new "alloc_string_float_fraction_trim_doc"
 //:         |> test_report_push assert_eq "all zero" 0 all_zero
@@ -94,55 +147,40 @@
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_f64_fraction_trim_len %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32 \d0\d1\d2\d3\d4\d5:
-    if:
-        ne d5 0
-        then:
-            6
-        else:
-            if:
-                ne d4 0
-                then:
-                    5
-                else:
-                    if:
-                        ne d3 0
-                        then:
-                            4
-                        else:
-                            if:
-                                ne d2 0
-                                then:
-                                    3
-                                else:
-                                    if:
-                                        ne d1 0
-                                        then:
-                                            2
-                                        else:
-                                            if:
-                                                ne d0 0
-                                                then:
-                                                    1
-                                                else:
-                                                    0
+pub fn fraction_length %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32 \d0\d1\d2\d3\d4\d5:
+    trimmed_width (pack_fraction d0 d1 d2 d3 d4 d5)
 
-//: from_f64_write_fraction_digits_result: 小数 digit を出力領域へ書き込む
+//: 桁数と各桁を[出力/しゅつりょく][領域/りょういき]の[確保/かくほ]前に[検査/けんさ]する。符号なし[比較/ひかく]では負の[整数/せいすう]も 9 より大きい[値/あたい]に対応する。
 //:
-//: [目的/もくてき]:
-//: - `from_f64_build_fixed_result` が確保した文字列本文領域へ、trim 済みの小数 digit を書き込みます。
-//:
-//: [実装/じっそう]:
-//: - trim は 0..6 の閉じた集合として `match` で分岐します。
-//: - digit はすべて `0..9` の範囲で計算済みなので、ASCII 数字 byte を順に raw store します。
-//:
-//: [注意/ちゅうい]:
-//: - `base_raw + start` から少なくとも trim byte 書ける領域があることは呼び出し側が保証します。
-//: - raw pointer を受け取るため、通常の利用者はこの helper を直接呼ばず `from_f64_build_fixed_result` 以降を使います。
-//: - `trim` が `0..6` 以外なら raw write を行わず `Result::Err "string.float invalid fraction trim"` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/format" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if is_err (format_fixed false "0" 6 1 2 10 4 5 6) 1 0
+//: ```
+fn checked_fraction %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result i32 str \trim\d0\d1\d2\d3\d4\d5:
+    if or lt trim 0 gt trim 6:
+        then: Result::Err "string.float invalid fraction trim"
+        else:
+            let first and le_u d0 9 and le_u d1 9 le_u d2 9
+            let last and le_u d3 9 and le_u d4 9 le_u d5 9
+            if and first last:
+                then: Result::Ok (pack_fraction d0 d1 d2 d3 d4 d5)
+                else: Result::Err "string.float invalid fraction digit"
+
+//: ## write_fraction
+//: 小数部の 6 桁のうち、上位の `trim` 桁を ASCII の数字で書き込む。
+//: `trim` は 0 から 6 まで、各桁は 0 から 9 までとする。[範囲/はんい]外では書き込みの前にエラーを[返/かえ]す。
+//: [呼/よ]び[出/だ]し側は `base_raw + start` から少なくとも `trim` バイトの書き込みが可能な[領域/りょういき]を与える。
+//: [計算量/けいさんりょう]は `trim` に比例する。[領域/りょういき]を[確保/かくほ]する場合は `format_fixed` を用いる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -153,9 +191,10 @@ pub fn from_f64_fraction_trim_len %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32
 //:| #target std
 //:| #import "alloc/string/float/format" as *
 //:| #import "core/result" as *
+//:| #import "core/str" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let rejected %bool match from_f64_write_fraction_digits_result 0 0 7 0 0 0 0 0 0:
+//:     let rejected %bool match write_fraction 0 0 7 0 0 0 0 0 0:
 //:         Result::Ok _:
 //:             false
 //:         Result::Err e:
@@ -166,61 +205,19 @@ pub fn from_f64_fraction_trim_len %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_f64_write_fraction_digits_result %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result unit str \base_raw\start\trim\d0\d1\d2\d3\d4\d5:
-    match trim:
-        0:
+pub fn write_fraction %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result unit str \base_raw\start\trim\d0\d1\d2\d3\d4\d5:
+    match checked_fraction trim d0 d1 d2 d3 d4 d5:
+        Result::Err e: Result::Err e
+        Result::Ok digits:
+            emit_fraction (add base_raw start) digits trim
             Result::Ok unit
-        1:
-            store_u8 add base_raw start add '0' d0
-            Result::Ok unit
-        2:
-            store_u8 add base_raw start add '0' d0
-            store_u8 add base_raw add start 1 add '0' d1
-            Result::Ok unit
-        3:
-            store_u8 add base_raw start add '0' d0
-            store_u8 add base_raw add start 1 add '0' d1
-            store_u8 add base_raw add start 2 add '0' d2
-            Result::Ok unit
-        4:
-            store_u8 add base_raw start add '0' d0
-            store_u8 add base_raw add start 1 add '0' d1
-            store_u8 add base_raw add start 2 add '0' d2
-            store_u8 add base_raw add start 3 add '0' d3
-            Result::Ok unit
-        5:
-            store_u8 add base_raw start add '0' d0
-            store_u8 add base_raw add start 1 add '0' d1
-            store_u8 add base_raw add start 2 add '0' d2
-            store_u8 add base_raw add start 3 add '0' d3
-            store_u8 add base_raw add start 4 add '0' d4
-            Result::Ok unit
-        6:
-            store_u8 add base_raw start add '0' d0
-            store_u8 add base_raw add start 1 add '0' d1
-            store_u8 add base_raw add start 2 add '0' d2
-            store_u8 add base_raw add start 3 add '0' d3
-            store_u8 add base_raw add start 4 add '0' d4
-            store_u8 add base_raw add start 5 add '0' d5
-            Result::Ok unit
-        _:
-            Result::Err "string.float invalid fraction trim"
 
-//: from_f64_build_fixed_result: 符号、整数部、小数部を 1 つの文字列へ組み立てる
-//:
-//: [目的/もくてき]:
-//: - `from_f64_result` で計算済みの各部品を、1 回だけ確保した `str` 領域へ書き込んで組み立てます。
-//:
-//: [実装/じっそう]:
-//: - 必要 byte 数を先に計算し、`string_alloc_region` で出力領域を確保します。
-//: - 符号、整数部、小数点、小数部を順に raw byte として書き、最後に `string_finish` で `str` として確定します。
-//:
-//: [注意/ちゅうい]:
-//: - fractional digit の一時領域も growable builder も作らず、所有権境界は出力 `RegionToken` 1 つに集約します。
-//: - `Result::Err` の string payload は現状実装の互換境界であり、typed enum error への整理は後続課題です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(len(int_s) + trim)
+//: ## format_fixed
+//: 負号の有無、[整数/せいすう]部の[文字列/もじれつ]、小数部の[先頭/せんとう]から採用する桁数と 6 個の数字から[文字列/もじれつ]を組み立てる。
+//: `int_s` は符号を含まない[整数/せいすう]部とする。`trim` が 0 なら小数点を付けない。
+//: `trim` が 0 から 6 までの[範囲/はんい]外、各桁が 0 から 9 までの[範囲/はんい]外、または[出力/しゅつりょく]が長過ぎる場合はエラーを[返/かえ]す。
+//: 必要な長さを計算してから[領域/りょういき]を 1 回だけ[確保/かくほ]する。[確保/かくほ][失敗/しっぱい]も `Result::Err` で[返/かえ]す。
+//: [整数/せいすう]部を[複製/ふくせい]するため、時間[計算量/けいさんりょう]は `len int_s + trim` に比例する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -240,8 +237,8 @@ pub fn from_f64_write_fraction_digits_result %fn i32 fn i32 fn i32 fn i32 fn i32
 //:             "<err>"
 //:
 //: fn main %impure fn void i32 \void:
-//:     let positive %Result str str from_f64_build_fixed_result false "12" 2 3 4 0 0 0 0
-//:     let negative %Result str str from_f64_build_fixed_result true "0" 1 5 0 0 0 0 0
+//:     let positive %Result str str format_fixed false "12" 2 3 4 0 0 0 0
+//:     let negative %Result str str format_fixed true "0" 1 5 0 0 0 0 0
 //:     let positive_text %str result_or_marker positive
 //:     let negative_text %str result_or_marker negative
 //:     let report:
@@ -251,82 +248,201 @@ pub fn from_f64_write_fraction_digits_result %fn i32 fn i32 fn i32 fn i32 fn i32
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_f64_build_fixed_result %fn bool fn str fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result str str \negative\int_s\trim\d0\d1\d2\d3\d4\d5:
-    let sign_len %i32 if negative:
-        then 1
-        else 0
-    let frac_len %i32 if:
-        gt trim 0
-        then:
-            add 1 trim
-        else:
-            0
-    let total %i32 add add sign_len len int_s frac_len
-    match string_alloc_region total:
-        Result::Err e:
-            Result::Err e
-        Result::Ok out_region:
-            let out_data %MemPtr u8 string_region_data_ptr &out_region
-            let out_raw %i32 mem_ptr_addr out_data
-            let mut pos %i32 0
-            if:
-                negative
-                then:
-                    store_u8 out_raw '-'
-                    set pos 1
+pub fn format_fixed %fn bool fn str fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result str str \negative\int_s\trim\d0\d1\d2\d3\d4\d5:
+    match checked_fraction trim d0 d1 d2 d3 d4 d5:
+        Result::Err e: Result::Err e
+        Result::Ok digits:
+            let sign if negative 1 0
+            let extra add sign (if gt trim 0 (add trim 1) 0)
+            if gt (len int_s) (sub 2147483643 extra):
+                then: Result::Err "string.float invalid length"
                 else:
-                    unit
-            let int_len %i32 len int_s
-            mem_copy add out_raw pos mem_ptr_addr string_data_ptr int_s int_len
-            set pos add pos int_len
-            if:
-                gt trim 0
-                then:
-                    store_u8 add out_raw pos '.'
-                    set pos add pos 1
-                else:
-                    unit
-            match from_f64_write_fraction_digits_result out_raw pos trim d0 d1 d2 d3 d4 d5:
-                Result::Err e:
-                    match dealloc_region<u8> out_region:
-                        Result::Ok _:
-                            unit
-                        Result::Err _free:
-                            unit
-                    Result::Err e
-                Result::Ok _:
-                    Result::Ok string_finish out_region total
+                    let total add (len int_s) extra
+                    match string_alloc_region total:
+                        Result::Err e: Result::Err e
+                        Result::Ok region:
+                            let start mem_ptr_addr (string_region_data_ptr &region)
+                            if negative:
+                                then: store_u8 start '-'
+                                else: unit
+                            let integer add start sign
+                            mem_copy integer (mem_ptr_addr (string_data_ptr int_s)) (len int_s)
+                            if gt trim 0:
+                                then:
+                                    let point add integer (len int_s)
+                                    store_u8 point '.'
+                                    emit_fraction (add point 1) digits trim
+                                else: unit
+                            Result::Ok (string_finish region total)
 
-//: from_f64_result: f64 を固定小数または nan 文字列へ変換する
+//: [整数/せいすう]部 `m × 2^shift` の桁数の上限を求める。`shift = 0` の場合は十進の桁数を数える。
+//: `shift > 0` の場合は `2^52 ≤ m < 2^53` と `log10(2) < 30103/100000` から上限を求める。
+//: `shift ≤ 971` なので乗算は `i32` の[範囲/はんい]内であり、余分な桁は高々 1 桁となる。
 //:
-//: [目的/もくてき]:
-//: - `f64` を固定小数の表示用 `str` に変換します。
-//: - 失敗を呼び出し側で扱えるように `Result` で返します。
+//: neplg2:test
+//: ret: 19
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/format" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let x reinterpret_i64_to_f64 (shl (%i64 cast 1086) (%i64 cast 52))
+//:     len (format x)
+//: ```
+fn whole_width %fn i64 fn i32 i32 \m\shift:
+    if gt shift 0:
+        then: add 1 (div_s (mul (add shift 53) 30103) 100000)
+        else:
+            let ten %i64 cast 10
+            let mut rest m
+            let mut width 1
+            while ge rest ten:
+                do:
+                    set rest div_s rest ten
+                    set width add width 1
+            width
+
+//: `m × 2^shift` の[整数/せいすう]部を十進で書き込み、実際の桁数を[返/かえ]す。仮数の下位桁から[出力/しゅつりょく][領域/りょういき]を埋める。
+//: 1 回の乗算は 2^59 以下とし、積と繰り上がりの和を 10 × 2^59 未満に保つ。
+//: 各段階の積は最終[値/あたい]以下である。上位の余白があれば左に詰め、符号や小数部の[領域/りょういき]には書き込まない。
 //:
-//: [契約/けいやく]:
-//: - finite value は整数部と最大 6 桁の小数部からなる固定小数文字列として返します。
-//: - `NaN` は `Result::Ok "nan"` を返します。
-//: - allocation や固定出力組み立てに失敗した場合は `Result::Err` を返します。
-//: - Infinity はこの関数の public contract としてまだ定義しません。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/format" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let x reinterpret_i64_to_f64 (shl (%i64 cast 1151) (%i64 cast 52))
+//:     if eq (format x) "340282366920938463463374607431768211456" 1 0
+//: ```
+fn emit_whole %fn i32 fn i32 fn i64 fn i32 i32 \start\width\m\shift:
+    let zero %i64 cast 0
+    let ten %i64 cast 10
+    let mut value m
+    let mut first width
+    while or eq first width gt value zero:
+        do:
+            let digit %i32 cast (rem_s value ten)
+            set first sub first 1
+            store_u8 (add start first) (add '0' digit)
+            set value div_s value ten
+    let mut rest shift
+    while gt rest 0:
+        do:
+            let step if gt rest 59 59 rest
+            let factor shl (%i64 cast 1) (%i64 cast step)
+            let mut carry zero
+            let mut pos width
+            while or gt pos first gt carry zero:
+                do:
+                    set pos sub pos 1
+                    let addr add start pos
+                    let digit if lt pos first 0 (sub (load_u8 addr) '0')
+                    let product add (mul (%i64 cast digit) factor) carry
+                    let next %i32 cast (rem_s product ten)
+                    store_u8 addr (add '0' next)
+                    set carry div_s product ten
+            set first pos
+            set rest sub rest step
+    let used sub width first
+    if gt first 0:
+        then:
+            let mut i 0
+            while lt i used:
+                do:
+                    store_u8 (add start i) (load_u8 (add (add start first) i))
+                    set i add i 1
+        else: unit
+    used
+
+//: [整数/せいすう]部と小数部を単一の[領域/りょういき]に書き込む。`shift` が正なら[整数/せいすう]のみを[出力/しゅつりょく]する。
+//: [整数/せいすう]部は最大 309 桁であり、符号を含めても 310 バイト以内に収まる。
 //:
-//: [実装/じっそう]:
-//: - 整数部は `from_i64_radix` で 10 進文字列化します。
-//: - 小数部は局所 `i32` digit へ最大 6 桁だけ展開し、末尾の `0` を削ってから固定長の出力領域へ書き込みます。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/format" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if eq (format (%f32 -12.5)) "-12.5" 1 0
+//: ```
+fn format_finite %fn bool fn i64 fn i32 fn i32 Result str StdErrorKind \negative\m\shift\digits:
+    let sign if negative 1 0
+    let width whole_width m shift
+    let trim trimmed_width digits
+    let extra add sign (if gt trim 0 (add trim 1) 0)
+    match string_alloc_region (add width extra):
+        Result::Err _: Result::Err StdErrorKind::OutOfMemory
+        Result::Ok region:
+            let start mem_ptr_addr (string_region_data_ptr &region)
+            if negative:
+                then: store_u8 start '-'
+                else: unit
+            let integer add start sign
+            let used emit_whole integer width m shift
+            if gt trim 0:
+                then:
+                    let point add integer used
+                    store_u8 point '.'
+                    emit_fraction (add point 1) digits trim
+                else: unit
+            Result::Ok (string_finish region (add used extra))
+
+//: 絶対[値/あたい]が 2^63 未満なら[整数/せいすう]部を `i64` に[変換/へんかん]できる。残りの小数部を上位から順に 6 桁だけ[取得/しゅとく]する。
 //:
-//: [現状/げんじょう]:
-//: - 小数部は丸めず、6 桁まで digit を展開したところで打ち切ります。
-//: - error payload は現状互換の `i32` であり、typed enum error ではありません。
-//:
-//: [注意/ちゅうい]:
-//: - `NaN` は `"nan"` を返します。
-//: - Infinity の public contract は未整備です。現状は `ISS-20260605T194600610Z-STRING-FLOAT-INFINITY-FORMAT-UNSPECIFIED-A5C2D91E` で追跡します。
-//: - 現在は指数表記を生成せず、小数部は最大 6 桁です。
-//: - 小数部は丸めず、6 桁まで digit を展開した後に末尾の `0` を trim します。
-//: - `Result::Err` の `i32` payload は現状実装の互換境界であり、typed enum error への整理は後続課題です。
-//: - `from_f64` は失敗時に `"0"` fallback を返す互換 API です。
-//:
-//: [計算量/けいさんりょう]:
-//: - 整数部の桁数を `d` として O(d)
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/format" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if eq (format (div (%f64 cast 1) (%f64 cast 128))) "0.007812" 1 0
+//: ```
+fn format_small %fn bool fn f64 Result str StdErrorKind \negative\magnitude:
+    let m %i64 cast magnitude
+    let mut fraction sub magnitude (%f64 cast m)
+    let mut digits 0
+    let mut count 0
+    while lt count 6:
+        do:
+            let scaled mul fraction (%f64 cast 10)
+            let digit %i32 cast scaled
+            set digits add (mul digits 10) digit
+            set fraction sub scaled (%f64 cast digit)
+            set count add count 1
+    format_finite negative m 0 digits
+
+//: ## try_format
+//: `f64` の有限[値/あたい]を固定小数点表記に[変換/へんかん]する。非有限[値/あたい]は `"nan"`、`"inf"`、`"-inf"` のいずれかを[返/かえ]す。
+//: 小数部は 10 倍と[整数/せいすう]部の除去を 6 回繰り[返/かえ]し、[末尾/まつび]の 0 を除く。最後の桁は四捨五入しない。
+//: 絶対[値/あたい]が 2^63 以上の有限[値/あたい]はすべて[整数/せいすう]である。
+//: 指数部が 1086 以上なら、仮数部に暗黙の 1 を補い、指数部から 1023 と仮数部の幅 52 の和を引く。
+//: 非有限[値/あたい]と正負のゼロは[文字列/もじれつ]定数を[返/かえ]す。その他の[値/あたい]は[出力/しゅつりょく]を 1 回だけ[確保/かくほ]する。
+//: [確保/かくほ]に[失敗/しっぱい]した場合は `Result::Err StdErrorKind::OutOfMemory` を[返/かえ]す。
+//: [整数/せいすう]部の桁数を `d` とすると、時間[計算量/けいさんりょう]は 2^63 未満の絶対[値/あたい]で O(d)、それ以上で O(d²) となる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -339,8 +455,9 @@ pub fn from_f64_build_fixed_result %fn bool fn str fn i32 fn i32 fn i32 fn i32 f
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
+//:| #import "core/str" as *
 //:| #import "std/test" as *
-//: fn result_eq %fn Result str i32 fn str bool \got\expected:
+//: fn result_eq %fn Result str StdErrorKind fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             eq expected actual
@@ -352,10 +469,10 @@ pub fn from_f64_build_fixed_result %fn bool fn str fn i32 fn i32 fn i32 fn i32 f
 //:     let two_thirds %f64 div %f64 cast 2 %f64 cast 3
 //:     let neg_half %f64 div %f64 cast -1 %f64 cast 2
 //:     let nan_value %f64 div %f64 cast 0 %f64 cast 0
-//:     let six_digit_result %Result str i32 from_f64_result one_sixty_fourth
-//:     let non_rounded_result %Result str i32 from_f64_result two_thirds
-//:     let negative_result %Result str i32 from_f64_result neg_half
-//:     let nan_result %Result str i32 from_f64_result nan_value
+//:     let six_digit_result %Result str StdErrorKind try_format one_sixty_fourth
+//:     let non_rounded_result %Result str StdErrorKind try_format two_thirds
+//:     let negative_result %Result str StdErrorKind try_format neg_half
+//:     let nan_result %Result str StdErrorKind try_format nan_value
 //:     let report:
 //:         test_report_new "alloc_string_float_from_f64_result_doc"
 //:         |> test_report_push assert "six digit result" result_eq six_digit_result "0.015625"
@@ -365,66 +482,31 @@ pub fn from_f64_build_fixed_result %fn bool fn str fn i32 fn i32 fn i32 fn i32 f
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_f64_result %fn f64 Result str i32 \x:
-    if:
-        ne x x
-        then:
-            Result::Ok "nan"
+pub fn try_format %fn f64 Result str StdErrorKind \x:
+    let zero %f64 cast 0
+    if ne x x:
+        then: Result::Ok "nan"
         else:
-            let is_negative %bool lt x %f64 cast 0;
-            let absx %f64 if is_negative:
-                then sub %f64 cast 0 x
-                else x
-            let int_part %i64 cast absx;
-            let int_f %f64 cast int_part;
-            let mut frac %f64 sub absx int_f;
-            match from_i64_radix int_part 10:
-                Result::Err e:
-                    Result::Err e
-                Result::Ok int_s:
-                    set frac mul frac %f64 cast 10
-                    let d0 %i32 cast frac
-                    set frac sub frac %f64 cast d0
-                    set frac mul frac %f64 cast 10
-                    let d1 %i32 cast frac
-                    set frac sub frac %f64 cast d1
-                    set frac mul frac %f64 cast 10
-                    let d2 %i32 cast frac
-                    set frac sub frac %f64 cast d2
-                    set frac mul frac %f64 cast 10
-                    let d3 %i32 cast frac
-                    set frac sub frac %f64 cast d3
-                    set frac mul frac %f64 cast 10
-                    let d4 %i32 cast frac
-                    set frac sub frac %f64 cast d4
-                    set frac mul frac %f64 cast 10
-                    let d5 %i32 cast frac
-                    let trim %i32 from_f64_fraction_trim_len d0 d1 d2 d3 d4 d5
-                    match from_f64_build_fixed_result is_negative int_s trim d0 d1 d2 d3 d4 d5:
-                        Result::Ok out:
-                            Result::Ok out
-                        Result::Err _e:
-                            Result::Err 12
+            if eq x zero:
+                then: Result::Ok "0"
+                else:
+                    let negative lt x zero
+                    let magnitude if negative (sub zero x) x
+                    let bits reinterpret_f64_to_i64 magnitude
+                    let hidden shl (%i64 cast 1) (%i64 cast 52)
+                    let exponent %i32 cast (div_s bits hidden)
+                    if eq exponent 2047:
+                        then: Result::Ok (if negative "-inf" "inf")
+                        else:
+                            if ge exponent 1086:
+                                then:
+                                    let m add (rem_s bits hidden) hidden
+                                    format_finite negative m (sub exponent 1075) 0
+                                else: format_small negative magnitude
 
-//: from_f64: f64 を文字列へ変換し、失敗時は `"0"` に落とす互換 API
-//:
-//: [目的/もくてき]:
-//: - `f64` を表示用 `str` へ変換します。
-//: - 呼び出し側の型を `str` に保つ必要がある既存 API や trait 実装で使います。
-//:
-//: [契約/けいやく]:
-//: - `from_f64_result x` が `Result::Ok text` を返した場合は、その `text` を返します。
-//: - `from_f64_result x` が `Result::Err _` を返した場合は、error reason を捨てて `"0"` を返します。
-//:
-//: [注意/ちゅうい]:
-//: - fallback は互換層のための仕様であり、format 失敗を呼び出し側で扱いたい新規コードでは `from_f64_result` を使ってください。
-//: - NaN は `"nan"` を返します。Infinity は未規定であり、別 issue で扱います。
-//:
-//: [現状/げんじょう]:
-//: - `from_f64_result` の `Result` を `match` し、`Result::Err` だけを `"0"` fallback に畳みます。
-//:
-//: [計算量/けいさんりょう]:
-//: - 成功時は `from_f64_result` に従います。
+//: ## format
+//: `f64` を `try_format` と同じ規則で書式化する。正負の無限大はそれぞれ `"inf"`、`"-inf"` とする。
+//: [確保/かくほ]に[失敗/しっぱい]すると `"0"` を[返/かえ]す。[値/あたい] 0 の表示と[確保/かくほ][失敗/しっぱい]を区別するには `try_format` を用いる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -441,9 +523,9 @@ pub fn from_f64_result %fn f64 Result str i32 \x:
 //:     let one %f64 %f64 cast 1
 //:     let one_sixty_fourth %f64 div %f64 cast 1 %f64 cast 64
 //:     let nan_value %f64 div %f64 cast 0 %f64 cast 0
-//:     let one_text %str from_f64 one
-//:     let six_digit_text %str from_f64 one_sixty_fourth
-//:     let nan_text %str from_f64 nan_value
+//:     let one_text %str format one
+//:     let six_digit_text %str format one_sixty_fourth
+//:     let nan_text %str format nan_value
 //:     let report:
 //:         test_report_new "alloc_string_float_from_f64_doc"
 //:         |> test_report_push assert_eq "integer text" "1" one_text
@@ -452,27 +534,16 @@ pub fn from_f64_result %fn f64 Result str i32 \x:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_f64 %fn f64 str \x:
-    match from_f64_result x:
+pub fn format %fn f64 str \x:
+    match try_format x:
         Result::Ok text:
             text
         Result::Err _e:
             "0"
 
-//: from_f32: f32 を f64 共通経路で文字列化する
-//:
-//: [目的/もくてき]:
-//: - `f32` 値を表示用 `str` へ変換します。
-//:
-//: [実装/じっそう]:
-//: - `f32` を `f64` に拡張し、`from_f64` の formatting に統一します。
-//:
-//: [注意/ちゅうい]:
-//: - 小数桁数や fallback は `from_f64` と同じです。
-//: - f32 から f64 への拡張後に formatting するため、f32 の丸め済み値を表示します。
-//:
-//: [計算量/けいさんりょう]:
-//: - `from_f64` に従います。
+//: ## format
+//: `f32` で表現した[値/あたい]を `f64` に拡張し、同じ書式で表示する。
+//: 正負の無限大は `"inf"` と `"-inf"`、NaN は `"nan"`、[確保/かくほ][失敗/しっぱい]時は `"0"` を[返/かえ]す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -488,12 +559,34 @@ pub fn from_f64 %fn f64 str \x:
 //: fn main %impure fn void i32 \void:
 //:     let value64 %f64 div %f64 cast 5 %f64 cast 4
 //:     let value32 %f32 %f32 cast value64
-//:     let text %str from_f32 value32
+//:     let text %str format value32
 //:     let report:
 //:         test_report_new "alloc_string_float_from_f32_doc"
 //:         |> test_report_push assert_eq "f32 text" "1.25" text
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_f32 %fn f32 str \x:
-    from_f64 %f64 cast x
+pub fn format %fn f32 str \x:
+    format (%f64 cast x)
+
+//: ## try_format
+//: `f32` の[値/あたい]を正確に表現できる `f64` に拡張し、同じ書式を用いる。
+//: 書式化の[失敗/しっぱい]は `Result::Err` で[返/かえ]す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/float/format" as *
+//:| #import "core/str" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let value %f32 1.25
+//:     match try_format value:
+//:         Result::Ok text: if eq text "1.25" 1 0
+//:         Result::Err _: 0
+//: ```
+pub fn try_format %fn f32 Result str StdErrorKind \value:
+    try_format (%f64 cast value)

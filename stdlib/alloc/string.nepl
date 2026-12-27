@@ -19,7 +19,7 @@ pub #import "core/str" as *
 pub #import "./string/builder" as *
 pub #import "./string/slice" as *
 pub #import "./string/split" as *
-pub #import "./string/number" as *
+pub #import "core/str/number" as *
 pub #import "./string/integer" as *
 pub #import "./string/float" as *
 pub #import "./string/concat" as *

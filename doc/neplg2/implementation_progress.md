@@ -134,7 +134,7 @@
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
 | C16 | 検証済み | 入出力の種類と型に応じて read、write、writeln、flush、close を選択する。 | [独自の入出力型](../../tests/stdlib/io_trait_overloads.n.md)に対し、読み取り結果の型と書き込む値の型による選択、曖昧な場合の診断、出力先と本文が同じ型の場合の順序を Wasm と LLVM で確認した。[所有権の検査](../../nodesrc/test_io_ownership.cts)では出力の失敗と未読入力の終了時にバッファの解放を確認した。 |
-| C17 | 検証済み | 範囲と符号を指定して整数・浮動小数点数を読み、不正な桁の位置と丸めの境界を保持する。 | [数値を表す範囲](../../stdlib/alloc/string/number.nepl)を受ける `parse` の戻り型から `i32`、`f32`、`f64` を選択する。[整数解析](../../stdlib/alloc/string/integer/parse.nepl)では原因と元の文字列のバイト位置を返す。[浮動小数点数](../../nodesrc/test_stdlib_string_number.cts)の丸めをゼロ、非正規化数、正規化数、無限大の境界で照合した。[使用例](../../tests/stdlib/string_number.n.md)の値と診断は Wasm と LLVM で一致した。 |
+| C17 | 検証済み | 範囲と符号を指定して整数・浮動小数点数を読み、不正な桁の位置と丸めの境界を保持する。 | [数値の範囲](../../stdlib/core/str/number.nepl)と `parse` の戻り型から `u8`、`i32`、`i64`、`u128`、`i128`、`f32`、`f64` を選択する。[整数解析](../../stdlib/core/str/integer/parse.nepl)の 515 例で値、失敗の原因と元の文字列のバイト位置を検査した。[浮動小数点数](../../nodesrc/test_stdlib_string_number.cts)はゼロ、非正規化数、正規化数、無限大の境界で丸めを照合した。 |
 | C18 | 一部対応 | 符号付き、符号なしの LEB128 を共通 API で出力し、符号と桁数の境界を検査する。 | [既存の符号なし出力](../../stdlib/alloc/io/bytebuilder/append.nepl)と Wasm 生成器の符号付き出力を統合する。整数型ごとに符号の扱いと最短の符号長を照合する。 |
 | C19 | 未着手 | 固定長整数のリトルエンディアン表現をバイト列に追記し、指定位置から復元する。 | [セルフホスト版のキャッシュ](../../stdlib/neplg2/core/ty/ty/memo_trait_artifact_word_codec.nepl)と共通 IR の保存形式で同じ操作を使用する。範囲外の読み出しと確保失敗時の所有権を検査する。 |
 

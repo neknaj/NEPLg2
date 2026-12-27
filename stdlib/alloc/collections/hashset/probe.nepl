@@ -73,7 +73,7 @@ pub fn hashset_find_present <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %fn &HashSetS
                             set cur hashset_next_slot cur cap
                         Option::Some existing:
                             if:
-                                hashkey_eq existing key
+                                HashKey::eq existing key
                                 then:
                                     set found some cur
                                     set done true

@@ -1,16 +1,28 @@
-//: # string/integer/common/bool
+//: # core/str/integer/common/bool
 //: bool と string の表示・解析 helper
 //:
 //: [目的/もくてき]:
 //: - bool の表示用文字列化と、`"true"` / `"false"` の解析を integer common facade から[分離/ぶんり]します。
 //: - 数値 digit / 128-bit arithmetic helper と混ざらない小さな module にして、依存関係を読みやすくします。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/bool" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     if unwrap_ok (to_bool (format true)) 1 0
+//: ```
 
 #indent 4
 
 #import "core/result" as *
 #import "core/str" as *
 
-//: from_bool: bool を表示用文字列へ変換する
+//: format: bool を表示用文字列へ変換する
 //:
 //: [目的/もくてき]:
 //: - `true` を `"true"`、`false` を `"false"` として返します。
@@ -31,18 +43,18 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
-//:| #import "alloc/string" as *
+//:| #import "core/str/integer/common/bool" as *
 //:| #import "core/math" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "string_from_bool_doc"
-//:         |> test_report_push assert_eq "format true" "true" from_bool true
-//:         |> test_report_push assert_eq "format false" "false" from_bool false
+//:         |> test_report_push assert_eq "format true" "true" format true
+//:         |> test_report_push assert_eq "format false" "false" format false
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_bool %fn bool str \b:
+pub fn format %fn bool str \b:
     if:
         b
         then:
@@ -75,7 +87,7 @@ pub fn from_bool %fn bool str \b:
 //:| #target std
 //:| #import "std/test" as *
 //:| #import "core/result" as *
-//:| #import "alloc/string" as *
+//:| #import "core/str/integer/common/bool" as *
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn assert_bool_ok %fn str fn Result bool i32 fn bool TestAssertion \label\got\expected:

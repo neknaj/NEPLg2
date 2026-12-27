@@ -18,7 +18,7 @@
 
 #indent 4
 
-#import "alloc/hash/fnv1a32" as *
+#import "alloc/hash/fnv1a32" as fnv
 #import "alloc/io" as *
 #import "alloc/string" as *
 #import "core/field" as field
@@ -547,34 +547,33 @@ pub fn gui_font_resource_request_expected_hash %fn &GuiFontResourceRequest Optio
 pub fn gui_font_resource_request_decode_policy %fn &GuiFontResourceRequest GuiFontDecodePolicy \request:
     *field::get_ref request "decode_policy"
 
-//: gui_font_resource_bytebuf_fnv1a32_loop: ByteBuf payload を FNV-1a state へ[混/ま]ぜる
+//: ## gui_font_resource_bytes_hash
+//: フォントのバイト列を `ByteBuf` から直接読み出し、FNV-1a の 32 ビット[値/あたい]を `GuiResourceHash` に[格納/かくのう]する。
+//: プロバイダーや描画先に[依存/いぞん]しない。[入力/にゅうりょく]は借用するため、[比較/ひかく]後も同じバッファを字形の[解析/かいせき]に利用できる。
+//: 計算時間は[入力/にゅうりょく]のバイト数に比例する。
 //:
-//: `ByteBuf` owner は借用し、out-of-range は sentinel byte にせず現在の state で停止します。
-//:
-//: neplg2:test[skip]
-fn gui_font_resource_bytebuf_fnv1a32_loop %fn &ByteBuf fn i32 fn i32 fn Fnv1a32 Fnv1a32 \bytes\n\idx\h:
-    if:
-        ge idx n
-        then:
-            h
-        else:
-            match io_bytebuf_byte_at bytes idx:
-                Option::Some b:
-                    gui_font_resource_bytebuf_fnv1a32_loop bytes n add idx 1 fnv1a32_update h b
-                Option::None:
-                    h
-
-//: gui_font_resource_bytes_hash: font resource bytes の stable hash を[計算/けいさん]する
-//:
-//: [目的/もくてき]:
-//: - provider が[返/かえ]した byte payload を、platform API に[依存/いそん]しない FNV-1a 32-bit bit pattern へ[写/うつ]します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: -468965076
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "alloc/gui/font/resource" as *
+//: fn main %fn void i32 \void:
+//:     match from_str "a":
+//:         Result::Ok bytes:
+//:             let hash gui_font_resource_bytes_hash &bytes
+//:             io_bytebuf_free bytes
+//:             gui_resource_hash_raw &hash
+//:         Result::Err _: 0
+//: ```
 pub fn gui_font_resource_bytes_hash %fn &ByteBuf GuiResourceHash \bytes:
-    let n %i32 io_bytebuf_len_ref bytes
-    let h0 %Fnv1a32 new_fnv1a32
-    let h1 %Fnv1a32 gui_font_resource_bytebuf_fnv1a32_loop bytes n 0 h0
-    gui_resource_hash fnv1a32_finalize h1
+    fnv::new
+    |> fnv::update bytes
+    |> fnv::finalize
+    |> gui_resource_hash
 
 //: gui_font_resource_validate_bytes_hash: optional expected hash を provider bytes と[照合/しょうごう]する
 //:

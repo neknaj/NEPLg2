@@ -7,7 +7,7 @@ const { test }: typeof import("node:test") = require("node:test");
 const { compile }: import("./wasm_fixture.cts").WasmFixture = require("./wasm_fixture.cts");
 
 test("丸め境界の計算に用いる 2 と 5 のべきは多倍長整数の値に一致する", () => {
-    const file = path.join(__dirname, "../stdlib/alloc/string/float/round.nepl");
+    const file = path.join(__dirname, "../stdlib/core/str/float/round.nepl");
     const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
     for (const [base, stride, count] of [[2, 32, 9], [2, 320, 3], [5, 16, 13], [5, 224, 4]]) {
         const prefix = "fn power_" + base + "_" + stride + " ";
@@ -81,7 +81,7 @@ for (const bits of [32, 64] as const) {
             '#import "core/math" as *',
             '#import "core/result" as *',
             '#import "core/cast" as *',
-            '#import "alloc/string/float/parse" as *',
+            '#import "core/str/float/parse" as *',
             "fn main %fn i32 " + type + " \\index:",
             "    let text match index:",
             literals,

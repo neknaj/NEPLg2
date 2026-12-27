@@ -79,7 +79,7 @@ assert.match(
 );
 assert.match(
     source,
-    /pub enum SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind:[\s\S]*MissingTypeRecord[\s\S]*FunctionSignatureTypeNotFunction[\s\S]*MissingFunctionArgument[\s\S]*MissingFunctionResult[\s\S]*MissingAppliedArgument[\s\S]*InvalidTypeParameterBinding[\s\S]*NominalKeyRejected %SelfhostMemoTraitCanonicalFingerprintErrorKind[\s\S]*TraversalFuelExhausted[\s\S]*DerivedTypeHashPlaceholder[\s\S]*DerivedSignatureShapeHashPlaceholder/,
+    /pub enum SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind:[\s\S]*MissingTypeRecord[\s\S]*FunctionSignatureTypeNotFunction[\s\S]*MissingFunctionArgument[\s\S]*MissingFunctionResult[\s\S]*MissingAppliedArgument[\s\S]*InvalidTypeParameterBinding[\s\S]*UnresolvedInferenceVariable[\s\S]*NominalKeyRejected %SelfhostMemoTraitCanonicalFingerprintErrorKind[\s\S]*TraversalFuelExhausted[\s\S]*DerivedTypeHashPlaceholder[\s\S]*DerivedSignatureShapeHashPlaceholder/,
     "type shape failures must be typed enum variants with nominal key payload preservation",
 );
 assert.match(
@@ -126,6 +126,11 @@ assert.match(
     source,
     /selfhost_memo_trait_public_function_signature_schema_version[\s\S]*既存 effect の stable code[\s\S]*append-only/,
     "schema contract must document that new effects use append-only codes unless schema version changes",
+);
+assert.match(
+    functionBlock(source, "selfhost_memo_trait_public_function_signature_type_hash_with_fuel_result"),
+    /SelfhostTypeRecord::InferenceVariable _:\s*Result::Err SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::UnresolvedInferenceVariable/,
+    "an inference variable has no stable identity in a public function signature",
 );
 assert.match(
     functionBlock(source, "selfhost_memo_trait_public_function_signature_function_type_hash_result"),

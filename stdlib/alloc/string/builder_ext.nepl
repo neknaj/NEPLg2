@@ -69,7 +69,7 @@ pub fn sb_append_i32_result %fn StringBuilder fn i32 Result StringBuilder str \s
 //: sb_append_i32: i32 を 10 進文字列化して builder に追加する互換 API
 //:
 //: ### [目的/もくてき]
-//: - diagnostic や log の builder pipeline で、数値を `from_i32_radix v 10` 相当の文字列として追加します。
+//: - diagnostic や log の builder pipeline で、数値を `format_radix v 10` 相当の文字列として追加します。
 //:
 //: ### [契約/けいやく]
 //: - `sb` owner を消費し、成功時は `v` の 10 進表現を末尾へ追加した builder owner を返します。

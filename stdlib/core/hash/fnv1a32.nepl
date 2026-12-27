@@ -1,0 +1,229 @@
+//: # core/hash/fnv1a32
+//: FNV-1a の 32 ビット状態を 1 バイトずつ、または[文字列/もじれつ]の[指定/してい][区間/くかん]で[更新/こうしん]する。
+//:
+//: ### [契約/けいやく]
+//: [初期値/しょきち]は `0x811c9dc5`、乗数は `16777619` である。計算[結果/けっか]は符号付き `i32` に 32 ビットのまま[格納/かくのう]する。暗号用途や DoS 対策には使用しない。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: 状態を `Fnv1a32` の[値/あたい]として明示的に受け渡す。大域変数、ホスト[関数/かんすう]、ヒープの動的[確保/かくほ]を必要としない。
+//:
+//: ### [計算量/けいさんりょう]
+//: 1 バイトあたり O(1) の時間で[更新/こうしん]する。[文字列/もじれつ]の走査に必要な[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"fnv1a32_module_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"fnv a vector\" expected=\"-468965076\" actual=\"-468965076\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/fnv1a32" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let h0 %Fnv1a32 new
+//:     let h1 %Fnv1a32 update h0 97
+//:     let actual %i32 finalize h1
+//:     let report:
+//:         test_report_new "fnv1a32_module_doc"
+//:         |> test_report_push assert_eq "fnv a vector" -468965076 actual
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+
+#indent 4
+
+#import "core/math/i32" as *
+#import "core/str" as text
+
+//: ## Fnv1a32
+//: [更新/こうしん]途中の状態を保持する。
+//:
+//: ### [契約/けいやく]
+//: `hash` は直前までの全バイトを処理した 32 ビットの[値/あたい]である。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: `i32` を 1 個だけ[格納/かくのう]する。処理を開始する場合は `new`、既存の状態を復元する場合は `Fnv1a32 value` を用いる。
+//:
+//: ### [計算量/けいさんりょう]
+//: 状態の保持に必要な[領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"fnv1a32_struct_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"struct stores state\" expected=\"-2128831035\" actual=\"-2128831035\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/fnv1a32" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let h %Fnv1a32 Fnv1a32 -2128831035
+//:     let actual %i32 finalize h
+//:     let report:
+//:         test_report_new "fnv1a32_struct_doc"
+//:         |> test_report_push assert_eq "struct stores state" -2128831035 actual
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub struct Fnv1a32:
+    hash %i32
+
+//: ## new
+//: 初期状態を[返/かえ]す。
+//:
+//: ### [契約/けいやく]
+//: 空のバイト列の[結果/けっか]は[初期値/しょきち]と等しい。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: `0x811c9dc5` と同じビット列を持つ `-2128831035` を[格納/かくのう]する。
+//:
+//: ### [計算量/けいさんりょう]
+//: 時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"new_fnv1a32_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"offset basis\" expected=\"-2128831035\" actual=\"-2128831035\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/fnv1a32" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let h %Fnv1a32 new
+//:     let actual %i32 finalize h
+//:     let report:
+//:         test_report_new "new_fnv1a32_doc"
+//:         |> test_report_push assert_eq "offset basis" -2128831035 actual
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn new %fn void Fnv1a32 \void:
+    Fnv1a32 -2128831035
+
+//: ## step
+//: `hash` と 1 バイトの排他的論理和に乗数を掛け、積の下位 32 ビットを[返/かえ]す。`byte` の[値/あたい]域は 0..255 である。
+//: 単独のバイトと連続[区間/くかん]のどちらでもこの式を使用する。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: -468965076
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/hash/fnv1a32" as *
+//: fn main %fn void i32 \void:
+//:     finalize update new 97
+//: ```
+fn step %fn i32 fn i32 i32 \hash\byte:
+    mul (xor hash byte) 16777619
+
+//: ## update
+//: 状態と 1 バイトを受け取り、[更新/こうしん]後の状態を[返/かえ]す。
+//:
+//: ### [契約/けいやく]
+//: `byte` は 0..255 の[整数/せいすう]である。[呼/よ]び[出/だ]し側で[値/あたい]域を保証する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: `(hash xor byte) * 16777619` の下位 32 ビットを保持する。
+//:
+//: ### [計算量/けいさんりょう]
+//: 時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"fnv1a32_update_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"update byte a\" expected=\"-468965076\" actual=\"-468965076\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/fnv1a32" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let h0 %Fnv1a32 new
+//:     let h1 %Fnv1a32 update h0 97
+//:     let actual %i32 finalize h1
+//:     let report:
+//:         test_report_new "fnv1a32_update_doc"
+//:         |> test_report_push assert_eq "update byte a" -468965076 actual
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn update %fn Fnv1a32 fn i32 Fnv1a32 \state\byte:
+    Fnv1a32 step state.hash byte
+
+//: ## update
+//: UTF-8 のバイト列の[区間/くかん] `[start, end)` を現在の状態に[追加/ついか]する。
+//:
+//: ### [契約/けいやく]
+//: 添字はバイト単位であり、文字の途中から処理できる。`start < 0`、`start >= end`、または `start >= len source` の場合は状態を維持する。`end` が[文字列/もじれつ]の長さを超える場合は[末尾/まつび]で停止する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: `byte_at_or` の[範囲/はんい]外の[値/あたい]を `-1` とし、その[値/あたい]が[返/かえ]った時点で走査を終了する。無効な[位置/いち]の[値/あたい]は混合しない。途中の状態は `i32` に保持し、ループの終了時に `Fnv1a32` を構築する。
+//:
+//: ### [計算量/けいさんりょう]
+//: 処理するバイト数を `n` とすると時間は O(n)、[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"hash32_hash_bytes_loop_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"some branch updates byte\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"end branch keeps state\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/fnv1a32" as *
+//:| #import "core/str" as string
+//:| #import "core/math/i32" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let looped new |> update "A" 0 (string::len "A")
+//:     let manual new |> update 65
+//:     let some_ok eq (finalize looped) (finalize manual)
+//:     let stopped new |> update "A" 1 1
+//:     let stop_ok eq (finalize stopped) (finalize new)
+//:     let report:
+//:         test_report_new "hash32_hash_bytes_loop_doc"
+//:         |> test_report_push assert "some branch updates byte" some_ok
+//:         |> test_report_push assert "end branch keeps state" stop_ok
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn update %fn Fnv1a32 fn str fn i32 fn i32 Fnv1a32 \state\source\start\end:
+    let mut hash state.hash
+    let mut index start
+    while lt index end:
+        do:
+            let byte text::byte_at_or source index -1
+            if lt byte 0:
+                then: set index end
+                else:
+                    set hash step hash byte
+                    set index add index 1
+    Fnv1a32 hash
+
+//: ## finalize
+//: [更新/こうしん]済みの状態から 32 ビットの[値/あたい]を[取得/しゅとく]する。
+//:
+//: ### [契約/けいやく]
+//: `Fnv1a32` の現在の[値/あたい]を[返/かえ]す。コレクションの `hash32` はこの[値/あたい]にさらに `mix` を適用する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [追加/ついか]の演算を行わず、`hash` フィールドを[返/かえ]す。
+//:
+//: ### [計算量/けいさんりょう]
+//: 時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"fnv1a32_finalize_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"finalize returns field\" expected=\"123\" actual=\"123\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/fnv1a32" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let h %Fnv1a32 Fnv1a32 123
+//:     let actual %i32 finalize h
+//:     let report:
+//:         test_report_new "fnv1a32_finalize_doc"
+//:         |> test_report_push assert_eq "finalize returns field" 123 actual
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn finalize %fn Fnv1a32 i32 \state:
+    state.hash

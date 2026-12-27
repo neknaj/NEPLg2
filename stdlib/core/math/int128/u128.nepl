@@ -9,11 +9,13 @@
 //: - u128 の除算は未提供です。乗算は `mul_wide` による u64 × u64 の 128-bit 積だけを提供します。
 //:
 //: neplg2:test
+//: ret: 42
 //: ```neplg2
 //:| #entry main
 //:| #target core
 //:| #import "core/field" as *
 //:| #import "core/math/convert/width" as *
+//:| #import "core/math/int128/types" as *
 //:| #import "core/math/int128/u128" as *
 //: fn main %fn void i32 \void:
 //:     let a %u128 to_u128 extend_s_i32_to_i64 40;
@@ -30,14 +32,59 @@
 #import "./types" as *
 
 //: new: hi/lo から u128 値を構築する
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/math/int128/types" as *
+//:| #import "core/math/int128/u128" as *
+//:| #import "core/math/convert/width" as *
+//: fn main %fn void i32 \void:
+//:     let value %u128 new (extend_s_i32_to_i64 42) (extend_s_i32_to_i64 0)
+//:     wrap_i64_to_i32 value.hi
+//: ```
 pub fn new %fn i64 fn i64 u128 \hi\lo:
     u128 hi lo
 
 //: to_u128: u64 値から u128 値を作る
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/math/int128/types" as *
+//:| #import "core/math/int128/u128" as *
+//:| #import "core/math/convert/width" as *
+//: fn main %fn void i32 \void:
+//:     let value to_u128 (extend_s_i32_to_i64 -1)
+//:     wrap_i64_to_i32 value.hi
+//: ```
 pub fn to_u128 %fn i64 u128 \v:
     u128 extend_s_i32_to_i64 0 v
 
 //: add: u128 の加算（mod 2^128）
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/math/int128/types" as *
+//:| #import "core/math/int128/u128" as *
+//:| #import "core/math/convert/width" as *
+//: fn main %fn void i32 \void:
+//:     let zero extend_s_i32_to_i64 0
+//:     let one extend_s_i32_to_i64 1
+//:     let all extend_s_i32_to_i64 -1
+//:     let sum add (u128 zero all) (u128 zero one)
+//:     wrap_i64_to_i32 sum.hi
+//: ```
 pub fn add %fn u128 fn u128 u128 \a\b:
     let a_hi %i64 get a "hi";
     let a_lo %i64 get a "lo";
@@ -52,6 +99,22 @@ pub fn add %fn u128 fn u128 u128 \a\b:
     u128 hi lo
 
 //: sub: u128 の減算（mod 2^128）
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/math/int128/types" as *
+//:| #import "core/math/int128/u128" as *
+//:| #import "core/math/convert/width" as *
+//: fn main %fn void i32 \void:
+//:     let zero extend_s_i32_to_i64 0
+//:     let one extend_s_i32_to_i64 1
+//:     let diff sub (u128 zero zero) (u128 zero one)
+//:     wrap_i64_to_i32 diff.hi
+//: ```
 pub fn sub %fn u128 fn u128 u128 \a\b:
     let a_hi %i64 get a "hi";
     let a_lo %i64 get a "lo";
@@ -66,6 +129,21 @@ pub fn sub %fn u128 fn u128 u128 \a\b:
     u128 hi lo
 
 //: lt: u128 の大小比較（a < b）
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/math/int128/types" as *
+//:| #import "core/math/int128/u128" as *
+//:| #import "core/math/convert/width" as *
+//: fn main %fn void i32 \void:
+//:     let zero extend_s_i32_to_i64 0
+//:     let all extend_s_i32_to_i64 -1
+//:     if lt (u128 all zero) (u128 zero zero) 1 0
+//: ```
 pub fn lt %fn u128 fn u128 bool \a\b:
     let a_hi %i64 get a "hi";
     let b_hi %i64 get b "hi";
@@ -79,22 +157,33 @@ pub fn lt %fn u128 fn u128 bool \a\b:
         else:
             lt_u a_lo b_lo
 
-//: mul_wide: u64 × u64 の 128-bit 積を返す
+//: ## mul_wide
+//: 2 個の `i64` のビット列を符号なし[整数/せいすう]として扱い、積の全 128 ビットを `u128` で[返/かえ]す。
+//: 各[入力/にゅうりょく]を上下 32 ビットずつに分割して 4 個の部分積を求める。
+//: 下位 32 ビットの抽出には `-1` をゼロ拡張した `0x00000000ffffffff` を用いる。
+//: 交差項の和と下位 64 ビットへの加算で生じた桁上がりは `lt_u` で検出し、上位 64 ビットに加える。
+//: 計算時間と[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 64-bit 乗算の上位 64-bit と下位 64-bit を同時に求めます。
-//:
-//: [実装/じっそう]:
-//: - 入力を 32-bit 上位/下位に分割し、部分積を合成します。
-//: - 途中の加算では `lt_u` でキャリーを検出します。
-//:
-//: [注意/ちゅうい]:
-//: - 符号なし演算として扱います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/math/convert/width" as *
+//:| #import "core/math/i64" as *
+//:| #import "core/math/int128" as *
+//: fn main %fn void i32 \void:
+//:     let all extend_s_i32_to_i64 -1
+//:     let square mul_wide all all
+//:     let one extend_s_i32_to_i64 1
+//:     let minus_two extend_s_i32_to_i64 -2
+//:     if eq square.lo one:
+//:         then: if eq square.hi minus_two 0 1
+//:         else: 2
+//: ```
 pub fn mul_wide %fn i64 fn i64 u128 \a\b:
-    let mask32 %i64 extend_s_i32_to_i64 -1;
+    let mask32 %i64 extend_u_i32_to_i64 -1;
     let sh32 %i64 extend_s_i32_to_i64 32;
 
     let a0 %i64 and a mask32;

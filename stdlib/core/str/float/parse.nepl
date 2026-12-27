@@ -1,4 +1,4 @@
-//: # string/float/parse
+//: # core/str/float/parse
 //: string から f32 / f64 への変換
 //:
 //: [目的/もくてき]:
@@ -21,7 +21,7 @@
 //:| #target std
 //:| #import "std/test" as *
 //:| #import "core/result" as *
-//:| #import "alloc/string/float/parse" as *
+//:| #import "core/str/float/parse" as *
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn assert_f64_ok %fn str fn Result f64 i32 fn f64 TestAssertion \label\got\expected:
@@ -80,7 +80,7 @@
 //:| #target std
 //:| #import "std/test" as *
 //:| #import "core/result" as *
-//:| #import "alloc/string/float/parse" as *
+//:| #import "core/str/float/parse" as *
 //: fn assert_f64_ok_any %fn str fn Result f64 i32 TestAssertion \label\got:
 //:     match got:
 //:         Result::Ok _:
@@ -113,6 +113,19 @@ fn float_body %fn str NumberText \source:
 //: 仮数の後に指数部がない場合は 0 を[返/かえ]す。指数部がある場合は `e` または `E`、任意の符号、1 桁以上の十進数字を要求する。
 //: 仮数の小数点の[位置/いち]による補正は最大でも[入力/にゅうりょく]長である。指数の絶対[値/あたい]が `i32` の上限と 343 の和を超えると、
 //: 補正後も `f64` で区別できる[範囲/はんい]を超える。以降は乗算を省略し、[末尾/まつび]まで各桁の妥当性を[検査/けんさ]する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     if is_err (to_f32 "1e9999999999999999999x") 1 0
+//: ```
 fn decimal_exponent %fn str fn i32 fn i32 Result i64 i32 \source\start\end:
     let zero %i64 cast 0
     if eq start end:
@@ -181,7 +194,7 @@ fn decimal_exponent %fn str fn i32 fn i32 Result i64 i32 \source\start\end:
 //:| #target std
 //:| #import "std/test" as *
 //:| #import "core/result" as *
-//:| #import "alloc/string/float/parse" as *
+//:| #import "core/str/float/parse" as *
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn assert_f64_ok %fn str fn Result f64 i32 fn f64 TestAssertion \label\got\expected:
@@ -232,6 +245,19 @@ pub fn to_f64 %fn str Result f64 i32 \s:
 //: `single` が真の場合は `f32` で丸めた[結果/けっか]を `f64` に拡張して[返/かえ]す。最後に符号を適用し、負のゼロを保持する。
 //: 実行時間は[区間/くかん]のバイト数に比例し、[追加/ついか][領域/りょういき]は一定である。
 //: `byte_at_or` は[範囲/はんい]外で -1 を[返/かえ]す。無効な[入力/にゅうりょく]では `Result::Err 1` を[返/かえ]す。
+//:
+//: neplg2:test
+//: ret: 1067450368
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 ".125e1"))
+//: ```
 fn decimal_value %fn NumberText fn bool Result f64 i32 \input\single:
     let s input.source
     let n input.end
@@ -306,7 +332,8 @@ fn decimal_value %fn NumberText fn bool Result f64 i32 \input\single:
 //:| #entry main
 //:| #target core
 //:| #indent 4
-//:| #import "alloc/string" as *
+//:| #import "core/str/number" as *
+//:| #import "core/str/float/parse" as *
 //:| #import "core/result" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
@@ -324,7 +351,8 @@ pub fn parse %fn NumberText Result f64 i32 \input:
 //:| #entry main
 //:| #target core
 //:| #indent 4
-//:| #import "alloc/string" as *
+//:| #import "core/str/number" as *
+//:| #import "core/str/float/parse" as *
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
@@ -359,7 +387,7 @@ pub fn parse %fn NumberText Result f32 i32 \input:
 //:| #target std
 //:| #import "std/test" as *
 //:| #import "core/result" as *
-//:| #import "alloc/string/float/parse" as *
+//:| #import "core/str/float/parse" as *
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn assert_f32_ok %fn str fn Result f32 i32 fn f32 TestAssertion \label\got\expected:

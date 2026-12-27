@@ -1,21 +1,7 @@
-//: hash: [値/あたい]から 32-bit [非暗号/ひあんごう]ハッシュを[得/え]るための trait
-//:
-//: [目的/もくてき]:
-//: - map / set [系/けい]の[実装/じっそう]が、キーごとの[具体的/ぐたいてき]な[関数名/かんすうめい]に[依存/いぞん]せず `Hash` / `Hasher` trait [経由/けいゆ]でハッシュを[取得/しゅとく]できるようにします。
-//: - `i32` や `str` のような[既存/きそん]キー型を、[共通/きょうつう] helper から[同一/どういつ]の[流儀/りゅうぎ]で[扱/あつか]えるようにします。
-//:
-//: [実装/じっそう]:
-//: - [返/かえ]り[値/あたい]は 32-bit の[整数/せいすう]で、[現在/げんざい]の stdlib が[採用/さいよう]している `alloc/hash/hash32::hash32` overload の[分布/ぶんぷ]を[再利用/さいりよう]します。
-//: - trait `Hash` が `hash32 %fn Self i32` を[要求/ようきゅう]し、helper `hash32_by_trait` が[呼/よ]び[出/だ]しを[集約/しゅうやく]します。
-//:
-//: [注意/ちゅうい]:
-//: - [暗号/あんごう]ハッシュではありません。
-//: - [永続化/えいぞくか]や[通信/つうしん]で[安定/あんてい]した[識別子/しきべつし]として[使/つか]うものではなく、[主/おも]に[内部/ないぶ]の[分散/ぶんさん]のために[使/つか]います。
-//: - [同値/どうち]と `Hash` の[実装/じっそう]は[整合/せいごう]している[必要/ひつよう]があります。
-//:
-//: [計算量/けいさんりょう]:
-//: - `i32` は O(1) です。
-//: - `str` は[文字列長/もじれつちょう]を n として O(n) です。
+//: # core/traits/hash
+//: `hash32 value` は[値/あたい]の[型/かた]に対応する `Hash` の実装を用いる。`hash_with hasher key` は[呼/よ]び[出/だ]し側で[指定/してい]した `Hasher` の実装を選ぶ。
+//: 既定のコレクション用のハッシュ[値/あたい]は `HashKey::hash32` で決定する。キーの[等値/とうち]性を確認するには `HashKey::eq` を呼び出す。
+//: 真偽[値/あたい]と固定長[整数/せいすう]の時間は O(1)、[文字列/もじれつ]は UTF-8 のバイト数に比例する。[標準/ひょうじゅん]の実装は[追加/ついか][領域/りょういき] O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -27,9 +13,9 @@
 //:| #import "core/traits/hash" as *
 //:| #import "core/math" as *
 //: fn main %impure fn void i32 \void:
-//:     let h1 %i32 hash32_by_trait 123456
-//:     let h2 %i32 hash32_by_trait 123456
-//:     let h3 %i32 hash32_by_trait 123457
+//:     let h1 %i32 hash32 123456
+//:     let h2 %i32 hash32 123456
+//:     let h3 %i32 hash32 123457
 //:     let same %bool eq h1 h2
 //:     let different %bool ne h1 h3
 //:     let report:
@@ -42,56 +28,75 @@
 
 #indent 4
 
-#import "core/cast" as *
 #import "core/traits/copy" as *
 #import "core/traits/hash_key" as *
-#import "alloc/hash/hash32" as *
-#import "alloc/hash/fnv1a32" as *
-#import "core/str" as string
-#import "alloc/string/byte_index" as string_byte_index
-#import "core/math" as *
-#import "core/option" as *
+#import "core/hash/hash32" as primitive
 
-pub fn trait_hash_bytes_loop %fn str fn i32 fn i32 fn Fnv1a32 Fnv1a32 \s\n\idx\h:
-    if:
-        ge idx n
-        then h
-        else:
-            match string_byte_index::checked_string_byte_at s idx:
-                Option::Some b:
-                    let next_idx %i32 add idx 1
-                    let next_h %Fnv1a32 fnv1a32_update h b
-                    trait_hash_bytes_loop s n next_idx next_h
-                Option::None:
-                    h
-
-//: Hash: map / set [向/む]け 32-bit ハッシュ[能力/のうりょく]
+//: ## Hash
+//: 同じ[値/あたい]に対し同じハッシュ[値/あたい]を[返/かえ]す。独自のデータ[型/かた]では、ハッシュ[値/あたい]を決めるフィールドを実装で[指定/してい]する。
 //:
-//: [目的/もくてき]:
-//: - [型/かた]ごとのハッシュ[計算/けいさん]を trait として[宣言/せんげん]し、[連想配列/れんそうはいれつ]や[集合/しゅうごう]の[実装/じっそう]を[共通化/きょうつうか]します。
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/hash" as *
+//: struct Entry:
+//:     id %i32
 //:
-//: [注意/ちゅうい]:
-//: - `Eq` [相当/そうとう]の[同値性/どうちせい]と[矛盾/むじゅん]しないように[実装/じっそう]する[必要/ひつよう]があります。
+//: impl Hash for Entry:
+//:     fn hash32 %fn Entry i32 \item:
+//:         item.id
+//: fn main %fn void i32 \void:
+//:     hash32 (Entry 42)
+//: ```
 trait Hash:
+    //: 値に対応する 32 ビットのハッシュ値を返す。
     fn hash32 %fn Self i32 \self:
         0
 
-//: Hasher: key [型/かた]ごとの hash [戦略/せんりゃく]
+//: ## Hasher
+//: コレクション用のハッシュ[値/あたい]を計算する。`HashKey::eq` が等しいと[判定/はんてい]するキーには同じ[値/あたい]を[返/かえ]す。
+//: 同じハッシュ[関数/かんすう]を複数回使用する場合は、[呼/よ]び[出/だ]し側が必要に応じて `Copy` も要求する。
 //:
-//: [目的/もくてき]:
-//: - collection が default hash を[内部固定/ないぶこてい]せず、ユーザー[提供/ていきょう]の hasher [値/あたい]を[受/う]け[取/と]れるようにします。
-//: - `Hasher .K` として key [型/かた]ごとに hash [戦略/せんりゃく]を[要求/ようきゅう]し、custom hasher を `impl Hasher MyKey for MyHasher` の[形/かたち]で[実装/じっそう]できるようにします。
+//: neplg2:test
+//: ret: 10
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/hash" as *
+//:| #import "core/traits/hash_key" as *
+//:| #import "core/math/i32" as *
+//: struct Offset:
+//:     amount %i32
 //:
-//: [注意/ちゅうい]:
-//: - `Hasher .K :: hash32` は key の `eq` と[整合/せいごう]している[必要/ひつよう]があります。
-//: - hasher [自体/じたい]が[内部状態/ないぶじょうたい]を[持/も]たない[場合/ばあい]でも、zero-sized struct などの[値/あたい]として[明示的/めいじてき]に[渡/わた]します。
-//: - hasher value を[複数回/ふくすうかい][使/つか]う collection API は、`Hasher` ではなく標準 `Copy` bound を[別/べつ]に[要求/ようきゅう]します。
+//: impl Hasher i32 for Offset:
+//:     fn hash32 %fn Offset fn i32 i32 \state\key:
+//:         add key state.amount
+//: fn main %fn void i32 \void:
+//:     hash_with (Offset 3) 7
+//: ```
 trait Hasher<.K: HashKey>:
+    //: 指定された方式とキーの組からハッシュ値を求める。
     fn hash32 %fn Self fn .K i32 \self\key:
         0
 
 //: ## DefaultHash32
-//: stdlib の[既定/きてい] hasher
+//: キーの `HashKey::hash32` に計算を委譲する。固有の状態を必要としないため、この[値/あたい]は[複製/ふくせい]して使える。
+//:
+//: neplg2:test
+//: ret: -438702384
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/hash" as *
+//:| #import "core/traits/hash_key" as *
+//: fn main %fn void i32 \void:
+//:     hash_with DefaultHash32 42
+//: ```
 pub struct DefaultHash32:
     tag %unit
 
@@ -105,115 +110,58 @@ impl Copy for DefaultHash32:
 
 impl<.K: HashKey> Hasher<.K> for DefaultHash32:
     fn hash32 %fn DefaultHash32 fn .K i32 \_self\key:
-        hashkey_hash32 key
+        HashKey::hash32 key
 
-//: hash_with: hasher [経由/けいゆ]で key を hash する
+//: ## hash_with
+//: 第 1 [引数/ひきすう]でハッシュ[関数/かんすう]を[指定/してい]し、第 2 [引数/ひきすう]のキーを処理する。[計算量/けいさんりょう]は[指定/してい]した `Hasher` に[依存/いぞん]する。
 //:
-//: [目的/もくてき]:
-//: - free function として hasher [呼/よ]び[出/だ]しを 1 [箇所/かしょ]へ[集約/しゅうやく]します。
-//:
-//: [実装/じっそう]:
-//: - `Hasher::hash32` をそのまま[呼/よ]びます。
+//: neplg2:test
+//: ret: -362467182
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/hash" as *
+//:| #import "core/traits/hash_key" as *
+//: fn main %fn void i32 \void:
+//:     hash_with DefaultHash32 "日本語"
+//: ```
 pub fn hash_with <.K: HashKey,.H: Hasher<.K>> %fn .H fn .K i32 \hasher\key:
     Hasher::hash32 hasher key
 
-//: hash32_by_trait: `Hash` trait [経由/けいゆ]で 32-bit ハッシュを[得/え]る
+//: ## hash32
+//: `Hash::hash32` を 1 回呼び出す。具体的な[入力/にゅうりょく][型/かた]に対応する `hash32` も import した場合、[型/かた][検査/けんさ]器は具体的な[定義/ていぎ]を優先する。
+//: [計算量/けいさんりょう]は `Hash` の実装に[依存/いぞん]する。
 //:
-//: [目的/もくてき]:
-//: - trait [呼/よ]び[出/だ]しを 1 [箇所/かしょ]へ[集約/しゅうやく]し、collections [側/がわ]が[具体的/ぐたいてき]な[関数名/かんすうめい]へ[依存/いぞん]しないようにします。
-//:
-//: [実装/じっそう]:
-//: - `Hash::hash32` をそのまま[呼/よ]びます。
-//:
-//: [注意/ちゅうい]:
-//: - [型推論/かたすいろん]が[曖昧/あいまい]な[場合/ばあい]は[周囲/しゅうい]の[型注釈/かたちゅうしゃく]で[解決/かいけつ]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - [実際/じっさい]の[計算量/けいさんりょう]は[対象/たいしょう]型の `Hash` [実装/じっそう]に[従/したが]います。
-pub fn hash32_by_trait <.T: Hash> %fn .T i32 \x:
+//: neplg2:test
+//: ret: -1785862355
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/hash" as *
+//: fn main %fn void i32 \void:
+//:     hash32 "AあB"
+//: ```
+pub fn hash32 <.T: Hash> %fn .T i32 \x:
     Hash::hash32 x
 
-//: Hash i32: `i32` [値/あたい]を[固定長/こていちょう]キーとして[混合/こんごう]する
-//:
-//: [目的/もくてき]:
-//: - `i32` を[連想配列/れんそうはいれつ]や[集合/しゅうごう]のキーに[使/つか]えるようにします。
-//:
-//: [実装/じっそう]:
-//: - `alloc/hash/hash32::hash32` overload を[利用/りよう]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
 impl Hash for i32:
     fn hash32 %fn i32 i32 \self:
-        mix xor self -1640531527
+        primitive::hash32 self
 
-//: Hash bool: `bool` を 0/1 として[混合/こんごう]する
-//:
-//: [目的/もくてき]:
-//: - `bool` を[小/ちい]さな[離散/りさん]キーとして[扱/あつか]えるようにします。
-//:
-//: [実装/じっそう]:
-//: - `bool` を `i32` へ cast してから `hash32` に[委譲/いじょう]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
 impl Hash for bool:
     fn hash32 %fn bool i32 \self:
-        let k %i32 cast self;
-        mix xor k -1640531527
+        primitive::hash32 self
 
-//: Hash u8: `u8` を 0..255 の[小/ちい]さな[整数/せいすう]キーとして[扱/あつか]う
-//:
-//: [目的/もくてき]:
-//: - [文字/もじ]や[小/ちい]さな[分類値/ぶんるいち]を[集合/しゅうごう]や[表/ひょう]のキーへ[使/つか]えるようにします。
-//:
-//: [実装/じっそう]:
-//: - `u8` を `i32` に[拡張/かくちょう]して `hash32` に[渡/わた]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
 impl Hash for u8:
     fn hash32 %fn u8 i32 \self:
-        let k %i32 cast self;
-        mix xor k -1640531527
+        primitive::hash32 self
 
-//: Hash i64: `i64` を 32-bit に[折/お]りたたんで[混合/こんごう]する
-//:
-//: [目的/もくてき]:
-//: - `i64` を[広/ひろ]い[整数/せいすう]キーとして[使/つか]うときの[基本/きほん]ハッシュを[提供/ていきょう]します。
-//:
-//: [実装/じっそう]:
-//: - [上位/じょうい] 32-bit と[下位/かい] 32-bit を XOR で[折/お]りたたみ、その[結果/けっか]を `hash32` に[通/とお]します。
-//:
-//: [注意/ちゅうい]:
-//: - [衝突/しょうとつ]は[理論上/りろんじょう]ありえますが、[内部/ないぶ]のハッシュテーブル[用途/ようと]としては[十分/じゅうぶん]です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
 impl Hash for i64:
     fn hash32 %fn i64 i32 \self:
-        let lo %i32 cast self;
-        let hi64 %i64 shr_u self %i64 cast 32;
-        let hi %i32 cast hi64;
-        let folded %i32 xor lo hi;
-        mix xor folded -1640531527
+        primitive::hash32 self
 
-//: Hash str: `str` の UTF-8 [列/れつ]を[順/じゅん]に[混合/こんごう]する
-//:
-//: [目的/もくてき]:
-//: - `str` を[文字列/もじれつ]キーとして[連想配列/れんそうはいれつ]や[集合/しゅうごう]に[使/つか]えるようにします。
-//:
-//: [実装/じっそう]:
-//: - `alloc/hash/hash32::hash32` overload を[利用/りよう]します。
-//:
-//: [注意/ちゅうい]:
-//: - UTF-8 の[文字数/もじすう]ではなく[バイト列/れつ]に[対/たい]して[計算/けいさん]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - [文字列長/もじれつちょう]を n として O(n)
 impl Hash for str:
     fn hash32 %fn str i32 \self:
-        let n %i32 string::len self;
-        let h0 %Fnv1a32 new_fnv1a32;
-        let h1 %Fnv1a32 hash_bytes_loop self n 0 h0;
-        mix fnv1a32_finalize h1
+        primitive::hash32 self

@@ -72,9 +72,9 @@ pub fn kind_str %fn Diag str \d:
 
 //: span_to_string: `Span` を `file:start-end` へ[整形/せいけい]する
 pub fn span_to_string %fn Span str \sp:
-    let fid %str from_i32 get sp "file_id";
-    let s %str from_i32 get sp "start";
-    let e %str from_i32 get sp "end";
+    let fid %str format get sp "file_id";
+    let s %str format get sp "start";
+    let e %str format get sp "end";
     let t0 %str concat fid ":";
     let t1 %str concat t0 s;
     let t2 %str concat t1 "-";

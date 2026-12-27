@@ -24,7 +24,7 @@
 
 #indent 4
 
-#import "alloc/hash/hash32" as *
+#import "core/hash/hash32" as *
 #import "alloc/string" as *
 #import "core/result" as *
 #import "core/traits/copy" as *

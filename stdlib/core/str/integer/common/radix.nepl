@@ -1,9 +1,23 @@
-//: # string/integer/common/radix
+//: # core/str/integer/common/radix
 //: digit と radix の分類 helper
 //:
 //: [目的/もくてき]:
 //: - integer format / parse の 1 digit 変換と基数検証を[集約/しゅうやく]します。
 //: - 128-bit arithmetic helper と分け、文字分類の責務を小さく保ちます。
+//:
+//: neplg2:test
+//: ret: 102
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/radix" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let digit digit_or 'F' -1
+//:     digit_to_char_lower digit
+//: ```
 
 #indent 4
 
@@ -25,6 +39,19 @@
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 97
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/radix" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     digit_to_char_lower 10
+//: ```
 pub fn digit_to_char_lower %fn i32 i32 \v:
     if:
         lt v 10
@@ -42,7 +69,7 @@ pub fn digit_to_char_lower %fn i32 i32 \v:
 //:| #entry main
 //:| #target core
 //:| #indent 4
-//:| #import "alloc/string/integer/common/radix" as *
+//:| #import "core/str/integer/common/radix" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
 //:     add (digit_or 'd' 0) (digit_or '?' 2)
@@ -67,7 +94,7 @@ pub fn digit_or %fn i32 fn i32 i32 \ch\fallback:
 //:| #entry main
 //:| #target core
 //:| #indent 4
-//:| #import "alloc/string/integer/common/radix" as *
+//:| #import "core/str/integer/common/radix" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
 //:     unwrap_ok digit_from_char 'F'
@@ -90,6 +117,19 @@ pub fn digit_from_char %fn i32 Result i32 i32 \ch:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 16
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common/radix" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     if is_err (validate_radix 3) (unwrap_ok (validate_radix 16)) 0
+//: ```
 pub fn validate_radix %fn i32 Result i32 i32 \radix:
     if:
         or or eq radix 2 eq radix 8 or eq radix 10 eq radix 16

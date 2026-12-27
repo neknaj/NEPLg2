@@ -4,6 +4,45 @@
 
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1) に従い、条件付き import を含め、コメント内の用例を除いて `core/traits/eq` の依存先を調べた。自身を含むモジュールの数は 100 から 45 へ、そのうち `alloc` に属するものは 42 から 0 へ減った。さらに数値演算の import を比較とアドレス計算に必要な範囲に限定した。`StdErrorKind` の [等値比較](../../nodesrc/test_std_error_eq.cts) を含む現在の構成では計 13 モジュールを読み込む。[依存関係の検査](../../nodesrc/test_stdlib_layers.cts) は、文字列の比較にヒープ確保やホストの入出力が必要になる変更を検出する。[実行検査](../../nodesrc/test_core_str.cts) はホスト関数を渡さずに Wasm を実行し、整数と文字列の比較、49,999 バイトの入力、UTF-8 の文字境界と検索位置を照合する。
 
+## 数値の解析と書式化で使うモジュール
+
+数値を読む処理は入力の `str` をそのまま参照する。[NumberText](../../stdlib/core/str/number.nepl) は入力、バイト単位の半開区間、先頭から分離した符号を保持する。[整数の解析](../../stdlib/core/str/integer/parse.nepl)と[浮動小数点数の解析](../../stdlib/core/str/float/parse.nepl)は、同じ `parse` に対する結果型の指定から実装を選ぶ。`alloc/string` 経由の呼び出しも同じ定義を参照する。
+
+| 必要な操作 | import 先 | 契約 |
+|---|---|---|
+| 整数の桁の検査 | `core/str/number` と `core/str/integer/parse` | `IntegerParseError` が不正な桁の位置と桁あふれを区別する |
+| 浮動小数点数の解析 | `core/str/number` と `core/str/float/parse` | 目的の `f32` または `f64` へ直接丸める |
+| `deserialize` | `core/traits/deserialize` と `core/result` | 復元できない場合は `StdErrorKind::ParseError` を返す |
+| 文字列と真偽値の `stringify`、`serialize` | `core/traits/stringify`、`core/traits/serialize` | 入力の文字列または真偽値に対応する定数を返す |
+| 真偽値と独自型の `debug_string` | `core/traits/debug` | 独自型は `Debug` を実装する |
+| 数値の書式化、診断用の引用符付き文字列 | `alloc/traits/stringify`、`alloc/traits/serialize`、`alloc/traits/debug` | 対応する `core` の定義を再公開し、出力領域を必要とする実装を追加する |
+
+数値を文字列に変換する場合は、必要な trait の import 先を `core/traits/` から `alloc/traits/` に変更する。浮動小数点数の標準書式は小数部を最大 6 桁で打ち切るため、`deserialize (serialize value)` で元の値を常に復元できるとは限らない。
+
+### 整数の区間と型
+
+`parse digits` は十進数を、`parse radix digits` は指定した基数の整数を解析する。どちらの形式も `u8`、`i32`、`i64`、`u128`、`i128` の戻り値に対応する。戻り値の型だけで候補を区別するため、呼び出し結果を使わない場合やエラーだけを検査する場合は、`let result %Result i64 IntegerParseError parse digits` のように整数型を指定する。
+
+符号なし整数に負号を指定すると、絶対値が 0 の場合も `IntegerParseError::NegativeUnsigned` を返す。負号だけで本体が空なら `SignWithoutDigits` を返す。符号付き整数は負の最小値を含めて受理する。不正な桁の区間は `NumberText` の元の文字列に対する UTF-8 バイト位置を保持する。[各型の境界例](../../nodesrc/test_core_integer_parse.cts)では多バイト文字の位置と 4 基数の上限・下限を検査する。従来の `to_i32`、`to_i64`、`to_u128`、`to_i128` と基数・区間の指定版は公開関数の境界でエラーを `Result::Err 1` に変換する。
+
+### 数値と真偽値の書式化
+
+`alloc/string` の `format value` は引数の型に応じて、真偽値、`u8`、`i32`、`i64`、`u128`、`i128`、`f32`、`f64` の実装を選択する。関数値を渡す場合も、たとえば `let render %fn i32 str @format` と型を指定できる。真偽値の書式化は `core/str/integer/common/bool` から単独で利用できる。
+
+[整数](../../stdlib/alloc/string/integer/format.nepl)の `format_radix value radix` は 2、8、10、16 進数に対応し、小文字の英字を用いる。負数の場合は絶対値の先頭に負号を付ける。戻り値は `Result str IntegerFormatError` である。`InvalidRadix radix` は指定された基数を保持し、`OutOfMemory` は出力領域の確保失敗を示す。基数の妥当性は 0 の書式化より先に検査する。0 には文字列定数を用い、それ以外の整数では符号を含む必要な長さを計算し、[一度の確保](../../nodesrc/test_integer_format.cts)で書き込む。時間計算量は桁数に比例する。
+
+十進整数の `format` は確保失敗時に `"0"` を返す。失敗と値 0 を区別する場合は `format_radix value 10` を用いる。浮動小数点数では [`try_format value`](../../stdlib/alloc/string/float/format.nepl) が確保失敗を `StdErrorKind::OutOfMemory` で報告する。
+
+浮動小数点数の正負のゼロは `"0"`、正負の無限大は `"inf"`、`"-inf"`、NaN は `"nan"` と表示する。負の有限値を小数第 6 位で打ち切った結果が 0 になる場合は `"-0"` と表示する。`parse` は無限大と NaN の記号名を受理しない。
+
+絶対値が 2^63 以上の有限値は仮数と指数から整数部を計算する。出力の領域を作業用にも用い、2^59 以下の因数を順に乗じる。十進の各桁の積と繰り上がりの和は `i64` の範囲内に収まる。領域は指数から求めた上限で確保し、先頭に余った 1 バイトがある場合は文字列を左へ詰める。[整数表記の検査](../../nodesrc/test_float_format.cts)は、この範囲のすべての指数で仮数の最小値と最大値、途中の 2 点を `BigInt` と照合する。
+
+## コレクションのキーと文字列のハッシュ
+
+[Hash](../../stdlib/core/traits/hash.nepl) の `hash32 key` は型ごとの実装を呼び出す。コレクションは [HashKey](../../stdlib/core/traits/hash_key.nepl) の `HashKey::eq` でキーを比較し、`HashKey::hash32` で既定の配置を決定する。等しいキーには同じハッシュ値が必要である。
+
+整数と文字列の標準実装は [core/hash/hash32](../../stdlib/core/hash/hash32.nepl) に集約した。文字列は終端まで UTF-8 の各バイトを [FNV-1a](../../stdlib/core/hash/fnv1a32.nepl) の状態に加え、最終値のビットを混合する。`ByteBuf` への借用を受け取る [update](../../stdlib/alloc/hash/fnv1a32.nepl) は文字列への変換を要しない。いずれもバイト数に比例する時間で処理する。
+
 ## 型で選ぶ操作と単位を指定する操作
 
 `eq` と `ne` は引数型で整数、真偽値、文字列、GUI の描画状態などを区別する。`len` と `find` の単位はバイトである。`"あい" |> find "い"` の結果は `Some 3` になる。文字の個数を数える操作と単位が異なるため、文字を指定する操作では名前に `char` を残す。

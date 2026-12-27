@@ -1,42 +1,9 @@
-//: # serialize
-//: [機械/きかい][向/む]けの[安定/あんてい][文字列表現/もじれつひょうげん]を[与/あた]える trait [群/ぐん]
+//: # core/traits/serialize
+//: [値/あたい]を[記録/きろく]や転送に用いる表現に[変換/へんかん]する。このモジュールでは `Serialize` と `serialize` を[定義/ていぎ]する。
+//: `bool` は `"true"` または `"false"` を[返/かえ]す。`str` は引用符を加えずに[返/かえ]す。
+//: [数値/すうち]の[変換/へんかん]には `alloc/traits/serialize` を import する。浮動小数点数は小数部を最大 6 桁で打ち切るため、復元した[値/あたい]は元の[値/あたい]と異なる場合がある。
+//: [標準/ひょうじゅん]の真偽[値/あたい]の[変換/へんかん]は既存の[文字列/もじれつ]を選ぶため、計算時間と[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: ### [目的/もくてき]
-//: - `Serialize` trait を[標準化/ひょうじゅんか]し、[保存/ほぞん]・[比較/ひかく]・[通信/つうしん]に[使/つか]う[文字列表現/もじれつひょうげん]を[共通/きょうつう] helper から[得/え]られるようにします。
-//: - `Stringify` が[利用者/りようしゃ][向/む]け、`Debug` が[開発者/かいはつしゃ][向/む]けであるのに[対/たい]し、`Serialize` は[機械/きかい]に[渡/わた]しても[壊/こわ]れにくい[表現/ひょうげん]を[担当/たんとう]します。
-//:
-//: ### [注意/ちゅうい]
-//: - [当面/とうめん]は `str` を[媒体/ばいたい]にした[最小/さいしょう]の trait として[導入/どうにゅう]します。
-//: - [形式/けいしき]を[複数/ふくすう][持/も]つ `Serialize T F` への[一般化/いっぱんか]は[後続/こうぞく]の[課題/かだい]です。
-//:
-//: ### [計算量/けいさんりょう]
-//: - 各 impl に[依存/いそん]します。`str` の[再利用/さいりよう]は O(1)、[数値/すうち]の 10 [進/しん][変換/へんかん]は O(d) です。
-
-#indent 4
-
-#import "alloc/string" as *
-#import "core/cast" as *
-
-//: ## Serialize
-//: [機械/きかい][向/む]け[文字列表現/もじれつひょうげん]
-//:
-//: ### [目的/もくてき]
-//: - [値/あたい]を `str` に[変換/へんかん]し、[保存/ほぞん]や[比較/ひかく]のために[安定/あんてい]した[表現/ひょうげん]を[得/え]られるようにします。
-//:
-//: ### [注意/ちゅうい]
-//: - [現在/げんざい]の stdlib では `Serialize` の[返/かえ]り[値/あたい]は `str` に[固定/こてい]します。
-//: - [人間/にんげん][向/む]けの[簡易/かんい][表示/ひょうじ]は `Stringify`、[調査用/ちょうさよう]の[詳細/しょうさい][表示/ひょうじ]は `Debug` を[使/つか]います。
-trait Serialize:
-    fn serialize %fn Self str \x:
-        ""
-
-//: ## serialize
-//: trait を[通/とお]して[直列化/ちょくれつか][文字列/もじれつ]を[得/え]る
-//:
-//: ### [目的/もくてき]
-//: - [呼/よ]び[出/だ]し[側/がわ]が[具体的/ぐたいてき] impl を[意識/いしき]せず、[共通/きょうつう]の[入口/いりぐち]から[機械/きかい][向/む]け[表現/ひょうげん]を[取得/しゅとく]できるようにします。
-//:
-//: ### [使用例/しようれい]
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
 //: stdout: "test_report name=\"serialize_doc\" count=2 failed=0\nassertion index=0 status=ok kind=str_eq label=\"serialize i32\" expected=\"42\" actual=\"42\" message=\"\"\nassertion index=1 status=ok kind=str_eq label=\"serialize bool\" expected=\"false\" actual=\"false\" message=\"\"\n"
@@ -44,7 +11,7 @@ trait Serialize:
 //:| #entry main
 //:| #target std
 //:| #import "std/test" as *
-//:| #import "core/traits/serialize" as *
+//:| #import "alloc/traits/serialize" as *
 //:| fn main %impure fn void i32 \void:
 //:     let text_i32 %str serialize 42
 //:     let text_bool %str serialize false
@@ -55,15 +22,51 @@ trait Serialize:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
+
+
+#indent 4
+
+#import "core/str/integer/common/bool" as bool_text
+
+//: ## Serialize
+//: [値/あたい]を 1 個の[文字列/もじれつ]で表す。独自の[型/かた]では、表示[対象/たいしょう]とするフィールドや[値/あたい]の[順序/じゅんじょ]を `Serialize::serialize` で定める。
 //:
-//: ### [実装/じっそう]
-//: - `Serialize::serialize x` をそのまま[呼/よ]びます。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/serialize" as *
+//:| #import "core/str" as *
+//: struct Label:
+//:     text %str
 //:
-//: ### [注意/ちゅうい]
-//: - [型推論/かたすいろん]が[曖昧/あいまい]な[場合/ばあい]は[周囲/しゅうい]の[型注釈/かたちゅうしゃく]で[解決/かいけつ]します。
+//: impl Serialize for Label:
+//:     fn serialize %fn Label str \value:
+//:         value.text
+//: fn main %fn void i32 \void:
+//:     if eq (serialize (Label "東")) "東" 1 0
+//: ```
+trait Serialize:
+    //: [値/あたい]を 1 個の[文字列/もじれつ]で表す。
+    fn serialize %fn Self str \x:
+        ""
+
+//: ## serialize
+//: [引数/ひきすう]の[型/かた]に対応する `Serialize::serialize` を 1 回呼び出す。計算時間と[追加/ついか][領域/りょういき]は実装に[依存/いぞん]する。
 //:
-//: ### [計算量/けいさんりょう]
-//: - impl に[依存/いそん]します。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/serialize" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if eq (serialize true) "true" 1 0
+//: ```
 pub fn serialize <.T: Serialize> %fn .T str \x:
     Serialize::serialize x
 
@@ -73,28 +76,4 @@ impl Serialize for str:
 
 impl Serialize for bool:
     fn serialize %fn bool str \x:
-        from_bool x
-
-impl Serialize for i32:
-    fn serialize %fn i32 str \x:
-        from_i32 x
-
-impl Serialize for i64:
-    fn serialize %fn i64 str \x:
-        from_i64 x
-
-impl Serialize for i128:
-    fn serialize %fn i128 str \x:
-        from_i128 x
-
-impl Serialize for u8:
-    fn serialize %fn u8 str \x:
-        from_i32 cast x
-
-impl Serialize for f32:
-    fn serialize %fn f32 str \x:
-        from_f32 x
-
-impl Serialize for f64:
-    fn serialize %fn f64 str \x:
-        from_f64 x
+        bool_text::format x

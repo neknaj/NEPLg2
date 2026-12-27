@@ -35910,14 +35910,13 @@ fn resource_ir_compiler_accepts_stdio_string_temporaries() {
 #import "std/stdio" as *
 #import "alloc/string/integer/format" as string_integer
 
-fn main <()*>()> ():
-    print 12;
-    let text <str> string_integer::from_i32 34;
-    print text;
-    print text;
-    let style <AnsiTextStyle> ansi_bold_color_style AnsiColor::Green;
-    print ansi_text_style_code style;
-    ()
+fn main %impure fn void unit \void:
+    print 12
+    let text string_integer::format 34
+    print text
+    print text
+    let style ansi_bold_color_style AnsiColor::Green
+    print ansi_text_style_code style
 "#;
 
     compile_resource_source_with_target(source, CompileTarget::Wasi)

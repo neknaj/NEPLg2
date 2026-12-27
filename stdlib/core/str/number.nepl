@@ -8,11 +8,13 @@
 //:| #entry main
 //:| #target core
 //:| #indent 4
-//:| #import "alloc/string" as *
+//:| #import "core/str/number" as *
+//:| #import "core/str/integer/parse" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
 //:     let digits NumberText "前0x2a後" 5 7 false
-//:     unwrap_ok parse 16 digits
+//:     let parsed %Result i32 IntegerParseError parse 16 digits
+//:     unwrap_ok parsed
 //: ```
 
 #indent 4
@@ -29,7 +31,8 @@
 //:| #entry main
 //:| #target core
 //:| #indent 4
-//:| #import "alloc/string" as *
+//:| #import "core/str/number" as *
+//:| #import "core/str/integer/parse" as *
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:

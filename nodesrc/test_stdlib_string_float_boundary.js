@@ -9,7 +9,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const rootRelPath = 'stdlib/alloc/string.nepl';
 const floatRelPath = 'stdlib/alloc/string/float.nepl';
 const formatRelPath = 'stdlib/alloc/string/float/format.nepl';
-const parseRelPath = 'stdlib/alloc/string/float/parse.nepl';
+const parseRelPath = 'stdlib/core/str/float/parse.nepl';
 const rootSrc = fs.readFileSync(path.join(repoRoot, rootRelPath), 'utf8');
 const floatSrc = fs.readFileSync(path.join(repoRoot, floatRelPath), 'utf8');
 const formatSrc = fs.readFileSync(path.join(repoRoot, formatRelPath), 'utf8');
@@ -21,12 +21,11 @@ const parseCode = legacyTypeSyntaxView(parseSrc);
 
 assert.match(rootSrc, /pub #import "\.\/string\/float" as \*/, 'alloc/string facade must re-export string/float');
 assert.match(floatSrc, /pub #import "\.\/float\/format" as \*/, 'alloc/string/float facade must re-export float/format');
-assert.match(floatSrc, /pub #import "\.\/float\/parse" as \*/, 'alloc/string/float facade must re-export float/parse');
+assert.match(floatSrc, /pub #import "core\/str\/float\/parse" as \*/, 'alloc/string/float facade must re-export float/parse');
 
 for (const importPath of [
     'core/mem',
     'core/str',
-    'alloc/string/integer/format',
     'alloc/string/storage',
 ]) {
     assert.match(formatSrc, new RegExp(`#import "${importPath}" as \\*`), `string/float/format must import ${importPath} directly`);
@@ -39,17 +38,25 @@ for (const importPath of [
 }
 
 for (const name of [
-    'from_f64_fraction_trim_len',
-    'from_f64_write_fraction_digits_result',
-    'from_f64_build_fixed_result',
-    'from_f64_result',
-    'from_f64',
-    'from_f32',
+    'fraction_length',
+    'write_fraction',
+    'format_fixed',
+    'try_format',
+    'format',
 ]) {
     assert.doesNotMatch(rootCode, new RegExp(`fn\\s+${name}\\b`), `${rootRelPath} must not own ${name}`);
     assert.doesNotMatch(floatCode, new RegExp(`fn\\s+${name}\\b`), `${floatRelPath} facade must not own ${name}`);
     assert.match(formatCode, new RegExp(`fn\\s+${name}\\b`), `${formatRelPath} must own ${name}`);
     assert.doesNotMatch(parseCode, new RegExp(`fn\\s+${name}\\b`), `${parseRelPath} must not own format API ${name}`);
+}
+
+assert.doesNotMatch(formatCode, /alloc\/string\/integer\/format|\bformat_radix\b/, 'a temporary string for the whole part would retain an extra allocation');
+assert.match(formatCode, /fn\s+format_finite[\s\S]*string_alloc_region[\s\S]*emit_whole[\s\S]*emit_fraction[\s\S]*string_finish/, 'write both parts into the same allocation');
+assert.match(formatCode, /fn\s+checked_fraction[\s\S]*le_u\s+d0\s+9[\s\S]*le_u\s+d5\s+9/);
+
+for (const type of ['f32', 'f64']) {
+    assert.match(formatSrc, new RegExp(`^pub fn format %fn ${type} str `, 'm'));
+    assert.match(formatSrc, new RegExp(`^pub fn try_format %fn ${type} Result str StdErrorKind `, 'm'));
 }
 
 for (const name of [
@@ -64,7 +71,7 @@ for (const name of [
 
 assert.match(
     formatCode,
-    /fn\s+from_f64_build_fixed_result[\s\S]*string_alloc_region[\s\S]*mem_copy[\s\S]*from_f64_write_fraction_digits_result[\s\S]*string_finish/,
+    /fn\s+format_fixed[\s\S]*checked_fraction[\s\S]*string_alloc_region[\s\S]*mem_copy[\s\S]*emit_fraction[\s\S]*string_finish/,
     'f64 formatting must build owned output through one fixed-size string storage allocation',
 );
 assert.doesNotMatch(

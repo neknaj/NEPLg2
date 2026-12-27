@@ -73,7 +73,7 @@ for (const key of ['escape', 'serialize']) {
 }
 assert.match(srcByFile.serialize, /serialize %fn JsonArray str [^\n]*\s+get arr "text"/);
 assert.match(srcByFile.serialize, /serialize %fn JsonObject str [^\n]*\s+get obj "text"/);
-assert.doesNotMatch(srcByFile.serialize.replace(/^\/\/:.*$/gm, ''), /\b(?:concat\d*|from_i32|unwrap_ok)\b/);
+assert.doesNotMatch(srcByFile.serialize.replace(/^\/\/:.*$/gm, ''), /\b(?:concat\d*|from_i32|format|format_radix|unwrap_ok)\b/);
 assert.match(
     stdTestReportSrc,
     /#import "alloc\/encoding\/json\/escape" as json/,

@@ -34,7 +34,22 @@ function dependencies(entry: string): Map<string, string> {
     return paths;
 }
 
-for (const entry of ["core/math/i32/decimal", "core/str", "core/traits/eq"]) {
+test("core の実装は core だけを import する", () => {
+    for (const file of fs.readdirSync(path.join(root, "core"), { recursive: true, encoding: "utf8" })) {
+        if (!file.endsWith(".nepl")) continue;
+        const name = "core/" + file.replaceAll(path.sep, "/").slice(0, -5);
+        for (const target of imports(name)) {
+            assert.ok(target.startsWith("core/"), `${name} -> ${target}`);
+        }
+    }
+});
+
+for (const entry of [
+    "core/math/i32/decimal", "core/str", "core/traits/eq",
+    "core/hash/fnv1a32", "core/hash/hash32", "core/traits/hash", "core/traits/hash_key",
+    "core/str/number", "core/str/integer/parse", "core/str/float/parse",
+    "core/traits/debug", "core/traits/deserialize", "core/traits/serialize", "core/traits/stringify",
+]) {
     test(`${entry} は領域の確保とホストの入出力に依存しない`, () => {
         for (const [name, route] of dependencies(entry)) {
             assert.ok(name.startsWith("core/"), route);

@@ -19,7 +19,7 @@ stdout: mlstr:
 #entry main
 #target std
 #import "std/test" as *
-#import "core/traits/serialize" as *
+#import "alloc/traits/serialize" as *
 #import "core/result" as *
 #import "core/cast" as *
 

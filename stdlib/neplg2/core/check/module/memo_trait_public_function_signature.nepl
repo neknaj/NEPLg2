@@ -42,6 +42,7 @@
 //:| #target std
 //:| #import "core/result" as *
 //:| #import "neplg2/core/check/module/memo_trait_public_function_signature" as *
+//:| #import "core/traits/eq" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     match selfhost_memo_trait_public_function_signature_stage0:
@@ -51,12 +52,12 @@
 //:             let checks2 checks_push checks1 check is_ok summary.unit_arg_function
 //:             let checks3 checks_push checks2 check summary.zero_and_unit_arg_differ
 //:             let private_error %SelfhostMemoTraitPublicFunctionSignatureErrorKind unwrap_err summary.private_rejected
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_public_function_signature_error_kind_eq private_error SelfhostMemoTraitPublicFunctionSignatureErrorKind::PrivateVisibilityRejected
+//:             let checks4 checks_push checks3 check eq private_error SelfhostMemoTraitPublicFunctionSignatureErrorKind::PrivateVisibilityRejected
 //:             let missing_key_error %SelfhostMemoTraitPublicFunctionSignatureErrorKind unwrap_err summary.key_missing_rejected
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_public_function_signature_error_kind_eq missing_key_error SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyMissing
+//:             let checks5 checks_push checks4 check eq missing_key_error SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyMissing
 //:             let expected_type %SelfhostMemoTraitPublicFunctionSignatureErrorKind SelfhostMemoTraitPublicFunctionSignatureErrorKind::TypeHashRejected SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::FunctionSignatureTypeNotFunction
 //:             let non_function_error %SelfhostMemoTraitPublicFunctionSignatureErrorKind unwrap_err summary.non_function_rejected
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_public_function_signature_error_kind_eq non_function_error expected_type
+//:             let checks6 checks_push checks5 check eq non_function_error expected_type
 //:             let shown checks_print_report checks6
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -64,12 +65,13 @@
 //: ```
 
 #import "alloc/collections/vec" as v
-#import "alloc/hash/hash32" as *
+#import "core/hash/hash32" as *
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/ty/effect" as *
 #import "neplg2/core/ty/ty" as *
@@ -107,6 +109,7 @@ pub struct SelfhostMemoTraitPublicFunctionSignatureInput:
 //:
 //: [目的/もくてき]:
 //: - arena lookup、function root 検査、argument lookup、nominal key lookup、placeholder hash を typed error として区別します。
+//: `UnresolvedInferenceVariable` は[型/かた]推論中の変数が残っている場合を示す。推論中の変数番号は処理ごとに変わるため公開する[型/かた]の識別には使わない。
 pub enum SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind:
     MissingTypeRecord
     FunctionSignatureTypeNotFunction
@@ -114,6 +117,7 @@ pub enum SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind:
     MissingFunctionResult
     MissingAppliedArgument
     InvalidTypeParameterBinding
+    UnresolvedInferenceVariable
     NominalKeyRejected %SelfhostMemoTraitCanonicalFingerprintErrorKind
     TraversalFuelExhausted
     DerivedTypeHashPlaceholder
@@ -363,6 +367,8 @@ fn selfhost_memo_trait_public_function_signature_type_hash_with_fuel_result %fn 
                             selfhost_memo_trait_public_function_signature_named_type_hash_result nominal_table named.nominal_id
                         SelfhostTypeRecord::Parameter parameter:
                             selfhost_memo_trait_public_function_signature_parameter_type_hash_result parameter.binding
+                        SelfhostTypeRecord::InferenceVariable _:
+                            Result::Err SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::UnresolvedInferenceVariable
                         SelfhostTypeRecord::Applied applied:
                             selfhost_memo_trait_public_function_signature_applied_type_hash_result arena nominal_table applied sub fuel 1
                         SelfhostTypeRecord::Function _function:
@@ -577,115 +583,121 @@ pub fn selfhost_memo_trait_public_function_signature_evidence_result %fn &Selfho
         Result::Err ordinal_error:
             Result::Err ordinal_error
 
-//: selfhost_memo_trait_public_function_signature_type_hash_error_kind_eq: type hash error が同じか[返/かえ]す
-pub fn selfhost_memo_trait_public_function_signature_type_hash_error_kind_eq %fn SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind fn SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::NominalKeyRejected nominal_error:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::NominalKeyRejected other_nominal_error:
-                    selfhost_memo_trait_canonical_fingerprint_error_kind_eq nominal_error other_nominal_error
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingTypeRecord:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingTypeRecord:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::FunctionSignatureTypeNotFunction:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::FunctionSignatureTypeNotFunction:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingFunctionArgument:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingFunctionArgument:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingFunctionResult:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingFunctionResult:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingAppliedArgument:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingAppliedArgument:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::InvalidTypeParameterBinding:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::InvalidTypeParameterBinding:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::TraversalFuelExhausted:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::TraversalFuelExhausted:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::DerivedTypeHashPlaceholder:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::DerivedTypeHashPlaceholder:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::DerivedSignatureShapeHashPlaceholder:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::DerivedSignatureShapeHashPlaceholder:
-                    true
-                _:
-                    false
+//: 公開する[型/かた]の[検査/けんさ][結果/けっか]を[比較/ひかく]する。[名前/なまえ]付き[型/かた]の識別に[失敗/しっぱい]した場合は、その原因も[照合/しょうごう]する。
+impl Eq for SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind:
+    fn eq %fn SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind fn SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::NominalKeyRejected nominal_error:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::NominalKeyRejected other_nominal_error:
+                        selfhost_memo_trait_canonical_fingerprint_error_kind_eq nominal_error other_nominal_error
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingTypeRecord:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingTypeRecord:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::FunctionSignatureTypeNotFunction:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::FunctionSignatureTypeNotFunction:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingFunctionArgument:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingFunctionArgument:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingFunctionResult:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingFunctionResult:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingAppliedArgument:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::MissingAppliedArgument:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::InvalidTypeParameterBinding:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::InvalidTypeParameterBinding:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::UnresolvedInferenceVariable:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::UnresolvedInferenceVariable: true
+                    _: false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::TraversalFuelExhausted:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::TraversalFuelExhausted:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::DerivedTypeHashPlaceholder:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::DerivedTypeHashPlaceholder:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::DerivedSignatureShapeHashPlaceholder:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::DerivedSignatureShapeHashPlaceholder:
+                        true
+                    _:
+                        false
 
-//: selfhost_memo_trait_public_function_signature_error_kind_eq: function signature producer error が同じか[返/かえ]す
-pub fn selfhost_memo_trait_public_function_signature_error_kind_eq %fn SelfhostMemoTraitPublicFunctionSignatureErrorKind fn SelfhostMemoTraitPublicFunctionSignatureErrorKind bool \a\b:
-    match a:
-        SelfhostMemoTraitPublicFunctionSignatureErrorKind::TypeHashRejected type_error:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureErrorKind::TypeHashRejected other_type_error:
-                    selfhost_memo_trait_public_function_signature_type_hash_error_kind_eq type_error other_type_error
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureErrorKind::PublicDeclarationPayloadRejected payload_error:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureErrorKind::PublicDeclarationPayloadRejected other_payload_error:
-                    selfhost_memo_trait_public_surface_normalizer_error_kind_eq payload_error other_payload_error
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureErrorKind::PrivateVisibilityRejected:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureErrorKind::PrivateVisibilityRejected:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureErrorKind::DeclarationOrdinalMissing:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureErrorKind::DeclarationOrdinalMissing:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureErrorKind::DeclarationOrdinalPlaceholder:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureErrorKind::DeclarationOrdinalPlaceholder:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyMissing:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyMissing:
-                    true
-                _:
-                    false
-        SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyPlaceholder:
-            match b:
-                SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyPlaceholder:
-                    true
-                _:
-                    false
+//: [関数/かんすう]の公開情報を構築できない理由を[比較/ひかく]する。[型/かた]の[検査/けんさ]や公開情報の正規化に[失敗/しっぱい]した場合は内側の理由も[比較/ひかく]する。
+impl Eq for SelfhostMemoTraitPublicFunctionSignatureErrorKind:
+    fn eq %fn SelfhostMemoTraitPublicFunctionSignatureErrorKind fn SelfhostMemoTraitPublicFunctionSignatureErrorKind bool \a\b:
+        match a:
+            SelfhostMemoTraitPublicFunctionSignatureErrorKind::TypeHashRejected type_error:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureErrorKind::TypeHashRejected other_type_error:
+                        eq type_error other_type_error
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureErrorKind::PublicDeclarationPayloadRejected payload_error:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureErrorKind::PublicDeclarationPayloadRejected other_payload_error:
+                        selfhost_memo_trait_public_surface_normalizer_error_kind_eq payload_error other_payload_error
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureErrorKind::PrivateVisibilityRejected:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureErrorKind::PrivateVisibilityRejected:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureErrorKind::DeclarationOrdinalMissing:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureErrorKind::DeclarationOrdinalMissing:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureErrorKind::DeclarationOrdinalPlaceholder:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureErrorKind::DeclarationOrdinalPlaceholder:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyMissing:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyMissing:
+                        true
+                    _:
+                        false
+            SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyPlaceholder:
+                match b:
+                    SelfhostMemoTraitPublicFunctionSignatureErrorKind::StableFunctionKeyPlaceholder:
+                        true
+                    _:
+                        false
 
 //: selfhost_memo_trait_public_function_signature_stage0_summary_new: stage0 summary を[作/つく]る
 fn selfhost_memo_trait_public_function_signature_stage0_summary_new %fn Result SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence SelfhostMemoTraitPublicFunctionSignatureErrorKind fn Result SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence SelfhostMemoTraitPublicFunctionSignatureErrorKind fn bool fn Result SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence SelfhostMemoTraitPublicFunctionSignatureErrorKind fn Result SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence SelfhostMemoTraitPublicFunctionSignatureErrorKind fn Result SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence SelfhostMemoTraitPublicFunctionSignatureErrorKind SelfhostMemoTraitPublicFunctionSignatureStage0Summary \zero_arg_function\unit_arg_function\zero_and_unit_arg_differ\private_rejected\key_missing_rejected\non_function_rejected:

@@ -2518,7 +2518,7 @@ fn same_after_store <.T: HashKey> <(.T,.T)*>bool> (a, b):
     store<.T> p a;
     let saved <.T> load<.T> p;
     dealloc_raw p size_of<.T>;
-    hashkey_eq saved b
+    HashKey::eq saved b
 
 fn main <()*>i32> ():
     if same_after_store<Point> (Point 10 20) (Point 10 20) 1 0
@@ -2564,7 +2564,7 @@ impl Copy for Point:
         self
 
 fn hash_then_store <.T: HashKey&Copy> <(.T)*>.T> (x):
-    let _h <i32> hashkey_hash32 x;
+    let _h <i32> HashKey::hash32 x;
     let p <i32> alloc_raw size_of<.T>;
     store<.T> p x;
     let out <.T> load<.T> p;
@@ -2805,7 +2805,7 @@ impl Copy for Point:
         self
 
 fn probe <.T: HashKey&Copy> <(.T)->bool> (key):
-    hashkey_eq key key
+    HashKey::eq key key
 
 fn write_after_probe <.T: HashKey&Copy,.V> <(.T,.V)*>.T> (key, value):
     let _ok <bool> probe<.T> key;

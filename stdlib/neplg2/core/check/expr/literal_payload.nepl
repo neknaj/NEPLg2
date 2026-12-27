@@ -8,8 +8,8 @@
 
 #import "alloc/collections/vec" as v
 #import "alloc/string" as string
-#import "alloc/string/number" as *
-#import "alloc/string/integer/parse" as *
+#import "core/str/number" as *
+#import "core/str/integer/parse" as *
 #import "alloc/string/builder" as *
 #import "core/str" as text
 #import "neplg2/core/syntax/escape" as *
@@ -128,7 +128,7 @@ fn checked_number %fn str fn SelfhostExprPrefixItem fn bool fn SelfhostSourceSpa
                         else:
                             let first if eq radix 10 body.start (add body.start 2)
                             let digits NumberText source first body.end negative
-                            match string::parse radix digits:
+                            match %Result i32 IntegerParseError string::parse radix digits:
                                 Result::Ok value:
                                     Result::Ok selfhost_checked_argument_literal start_index next_index value_type joined_span value
                                 Result::Err error:

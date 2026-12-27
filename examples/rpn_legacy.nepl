@@ -33,7 +33,7 @@
 #import "std/stdio" as *
 #import "core/str" as string
 #import "alloc/string/slice" as string_slice
-#import "alloc/string/integer/parse" as string_parse
+#import "core/str/integer/parse" as string_parse
 #import "alloc/string/integer/format" as string_format
 #import "alloc/string/concat" as string_concat
 #import "alloc/collections/stack" as stk
@@ -272,7 +272,7 @@ fn eval_line %impure fn str unit \line:
                                 then:
                                     stk::free stack
                                 else:
-                                    print_error string_concat::concat3 "stack has " string_format::from_i32 sp " values";
+                                    print_error string_concat::concat3 "stack has " string_format::format sp " values";
                                     stk::free stack
                 Result::Err msg:
                     string::len msg;

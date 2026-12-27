@@ -50,40 +50,43 @@ fn error_name %fn IntegerParseError str \error:
         IntegerParseError::InvalidDigit _: "invalid digit"
         IntegerParseError::PositiveOverflow: "positive overflow"
         IntegerParseError::NegativeOverflow: "negative overflow"
+        IntegerParseError::NegativeUnsigned: "negative unsigned"
 
 fn signed_limits %fn i32 fn str fn str fn str unit \radix\max\magnitude\more:
+    let read_i32 %fn i32 fn NumberText Result i32 IntegerParseError @parse
     let large NumberText max 0 (len max) false
     let low NumberText magnitude 0 (len magnitude) true
-    assert eq (unwrap_ok parse radix large) 2147483647
-    assert eq (unwrap_ok parse radix low) -2147483648
-    assert eq (error_name unwrap_err parse radix (NumberText magnitude 0 (len magnitude) false)) "positive overflow"
-    assert eq (error_name unwrap_err parse radix (NumberText more 0 (len more) true)) "negative overflow"
+    assert eq (unwrap_ok read_i32 radix large) 2147483647
+    assert eq (unwrap_ok read_i32 radix low) -2147483648
+    assert eq (error_name unwrap_err read_i32 radix (NumberText magnitude 0 (len magnitude) false)) "positive overflow"
+    assert eq (error_name unwrap_err read_i32 radix (NumberText more 0 (len more) true)) "negative overflow"
 
 fn main %fn void i32 \void:
+    let read_i32 %fn i32 fn NumberText Result i32 IntegerParseError @parse
     signed_limits 2 "1111111111111111111111111111111" "10000000000000000000000000000000" "10000000000000000000000000000001"
     signed_limits 8 "17777777777" "20000000000" "20000000001"
     signed_limits 10 "2147483647" "2147483648" "2147483649"
     signed_limits 16 "7ffffFFF" "80000000" "80000001"
-    assert eq (unwrap_ok parse 16 (NumberText "-0x2a" 3 5 true)) -42
+    assert eq (unwrap_ok read_i32 16 (NumberText "-0x2a" 3 5 true)) -42
     assert eq (unwrap_ok to_i32_range "前-42後" 3 6) -42
     assert eq (unwrap_ok to_i32_radix "-80000000" 16) -2147483648
     assert eq (unwrap_err to_i32 "+42") 1
     assert eq (unwrap_err to_i32 "-") 1
     assert eq (unwrap_err to_i32 "2147483648") 1
-    assert eq (error_name unwrap_err parse 3 (NumberText "2" 0 1 false)) "invalid radix"
-    assert eq (error_name unwrap_err parse 2 (NumberText "102" 0 3 false)) "invalid digit"
-    assert eq (error_name unwrap_err parse 8 (NumberText "08" 0 2 false)) "invalid digit"
-    assert eq (error_name unwrap_err parse 16 (NumberText "0x1" 0 3 false)) "unexpected prefix"
-    assert eq (error_name unwrap_err parse 16 (NumberText "g" 0 1 false)) "invalid digit"
-    assert eq (error_name unwrap_err parse 10 (NumberText "9" 1 1 false)) "empty input"
-    assert eq (error_name unwrap_err parse 10 (NumberText "-" 1 1 true)) "missing digits"
-    assert eq (error_name unwrap_err parse 10 (NumberText "+" 0 1 false)) "missing digits"
-    assert eq (error_name unwrap_err parse 10 (NumberText "1" -1 1 false)) "invalid range"
-    assert eq (error_name unwrap_err parse 10 (NumberText "前1" 1 4 false)) "invalid range"
-    assert eq (error_name unwrap_err parse 10 (NumberText "1後" 0 2 false)) "invalid range"
-    assert eq (error_name unwrap_err parse 10 (NumberText "2147483648x" 0 11 false)) "invalid digit"
-    assert eq (error_name unwrap_err parse 10 (NumberText "2147483649x" 0 11 false)) "positive overflow"
-    assert eq (unwrap_ok parse 16 (NumberText "0b" 0 2 false)) 11
+    assert eq (error_name unwrap_err read_i32 3 (NumberText "2" 0 1 false)) "invalid radix"
+    assert eq (error_name unwrap_err read_i32 2 (NumberText "102" 0 3 false)) "invalid digit"
+    assert eq (error_name unwrap_err read_i32 8 (NumberText "08" 0 2 false)) "invalid digit"
+    assert eq (error_name unwrap_err read_i32 16 (NumberText "0x1" 0 3 false)) "unexpected prefix"
+    assert eq (error_name unwrap_err read_i32 16 (NumberText "g" 0 1 false)) "invalid digit"
+    assert eq (error_name unwrap_err read_i32 10 (NumberText "9" 1 1 false)) "empty input"
+    assert eq (error_name unwrap_err read_i32 10 (NumberText "-" 1 1 true)) "missing digits"
+    assert eq (error_name unwrap_err read_i32 10 (NumberText "+" 0 1 false)) "missing digits"
+    assert eq (error_name unwrap_err read_i32 10 (NumberText "1" -1 1 false)) "invalid range"
+    assert eq (error_name unwrap_err read_i32 10 (NumberText "前1" 1 4 false)) "invalid range"
+    assert eq (error_name unwrap_err read_i32 10 (NumberText "1後" 0 2 false)) "invalid range"
+    assert eq (error_name unwrap_err read_i32 10 (NumberText "2147483648x" 0 11 false)) "invalid digit"
+    assert eq (error_name unwrap_err read_i32 10 (NumberText "2147483649x" 0 11 false)) "positive overflow"
+    assert eq (unwrap_ok read_i32 16 (NumberText "0b" 0 2 false)) 11
     0
 ```
 
@@ -134,19 +137,21 @@ ret: 0
 #import "core/test" as *
 
 fn invalid %fn i32 fn NumberText fn i32 fn i32 bool \base\digits\start\end:
-    match unwrap_err parse base digits:
+    let read_i32 %fn i32 fn NumberText Result i32 IntegerParseError @parse
+    match unwrap_err read_i32 base digits:
         IntegerParseError::InvalidDigit digit:
             and (eq digit.radix base) and (eq digit.start start) (eq digit.end end)
         _: false
 
 fn main %fn void i32 \void:
+    let read_i32 %fn i32 fn NumberText Result i32 IntegerParseError @parse
     assert invalid 2 (NumberText "前0b102後" 5 8 false) 7 8
     assert invalid 8 (NumberText "前0o78後" 5 7 true) 6 7
     assert invalid 10 (NumberText "前42雪後" 3 8 false) 5 8
     assert invalid 16 (NumberText "前-0xff𠮷後" 6 12 true) 8 12
     assert invalid 16 (NumberText "前00é後" 3 7 true) 5 7
-    let bad_base unwrap_err parse 17 (NumberText "42" 0 2 false)
-    let bad_prefix unwrap_err parse 10 (NumberText "前0x42" 3 7 false)
+    let bad_base unwrap_err read_i32 17 (NumberText "42" 0 2 false)
+    let bad_prefix unwrap_err read_i32 10 (NumberText "前0x42" 3 7 false)
     let rejected match bad_base:
         IntegerParseError::InvalidRadix base: eq base 17
         _: false
@@ -155,6 +160,84 @@ fn main %fn void i32 \void:
             and (eq digit.radix 10) and (eq digit.start 4) (eq digit.end 5)
         _: false
     assert and rejected marked
+    0
+```
+
+## 整数の型を指定した解析
+
+同じ入力を `u8`、`i32`、`i64`、`u128`、`i128` で解析する。関数値の型で候補を選んだ場合と直接呼び出した場合の結果を比較する。
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target core
+#import "core/str/number" as *
+#import "core/str/integer/parse" as *
+#import "core/math" as *
+#import "core/cast" as *
+#import "core/result" as *
+#import "core/test" as *
+
+fn main %fn void i32 \void:
+    let digits NumberText "前ff後" 3 5 false
+    let byte %Result u8 IntegerParseError parse 16 digits
+    let word %Result i32 IntegerParseError parse 16 digits
+    let signed %Result i64 IntegerParseError parse 16 digits
+    let unsigned %Result u128 IntegerParseError parse 16 digits
+    let wide %Result i128 IntegerParseError parse 16 digits
+    let parse_signed %fn i32 fn NumberText Result i64 IntegerParseError @parse
+    let parse_unsigned %fn NumberText Result u128 IntegerParseError @parse
+    let decimal NumberText "255" 0 3 false
+    let low unwrap_ok unsigned
+    let other unwrap_ok (parse_unsigned decimal)
+    let positive unwrap_ok wide
+    assert eq (unwrap_ok byte) (%u8 cast 255)
+    assert eq (unwrap_ok word) 255
+    assert eq (unwrap_ok signed) (unwrap_ok (parse_signed 16 digits))
+    assert eq low.lo other.lo
+    assert eq positive.lo (%i64 cast 255)
+    assert eq positive.hi (%i64 cast 0)
+    0
+```
+
+## 負号と桁あふれ
+
+負号を指定した符号なし整数は 0 でも拒否する。符号付き整数の下限は絶対値が上限を 1 超えるため、符号ごとに判定する。
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target core
+#import "core/str/integer/parse" as *
+#import "core/str/number" as *
+#import "core/result" as *
+#import "core/math" as *
+#import "core/cast" as *
+#import "core/test" as *
+
+fn main %fn void i32 \void:
+    let zero NumberText "-0" 1 2 true
+    let bad %Result u128 IntegerParseError parse zero
+    let rejected match unwrap_err bad:
+        IntegerParseError::NegativeUnsigned: true
+        _: false
+    assert rejected
+    let low %Result i64 IntegerParseError parse (NumberText "9223372036854775808" 0 19 true)
+    assert eq (unwrap_ok low) (shl (%i64 cast 1) (%i64 cast 63))
+    let high %Result i64 IntegerParseError parse (NumberText "9223372036854775808" 0 19 false)
+    let overflow match unwrap_err high:
+        IntegerParseError::PositiveOverflow: true
+        _: false
+    assert overflow
+    let wide %Result i128 IntegerParseError parse (NumberText "170141183460469231731687303715884105729" 0 39 true)
+    let negative match unwrap_err wide:
+        IntegerParseError::NegativeOverflow: true
+        _: false
+    assert negative
+    assert eq (unwrap_err (to_u128 "-0")) 1
+    assert eq (unwrap_err (to_i64 "9223372036854775808")) 1
     0
 ```
 

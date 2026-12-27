@@ -1,0 +1,20 @@
+//: # core/str/integer/common
+//: [整数/せいすう]の[解析/かいせき]と書式化に共通する真偽[値/あたい]の表記、桁の[変換/へんかん]、128 ビットの演算を公開する。
+//: `validate_radix` は 2、8、10、16 に限定して基数を受理する。`digit_or` の[結果/けっか]が基数より小さいことは[呼/よ]び[出/だ]し側で確認する。
+//:
+//: neplg2:test
+//: ret: 15
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/common" as *
+//: fn main %fn void i32 \void:
+//:     digit_or 'F' -1
+//: ```
+
+#indent 4
+
+pub #import "./common/bool" as *
+pub #import "./common/radix" as *
+pub #import "./common/u128" as *

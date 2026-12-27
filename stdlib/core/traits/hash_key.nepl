@@ -1,102 +1,78 @@
-//: # hash_key
-//: hash collection が key の[同値性/どうちせい]と hash [計算/けいさん]に[要求/ようきゅう]する trait
+//: # core/traits/hash_key
+//: `HashKey` はコレクションのキーの[等値/とうち][比較/ひかく]と、既定の 32 ビットハッシュ[値/あたい]を[定義/ていぎ]する。
+//: `HashKey::eq a b` が真なら、`HashKey::hash32 a` と `HashKey::hash32 b` は同じ[値/あたい]を[返/かえ]すことが必要である。
+//: `Copy` と `Clone` は独立した[制約/せいやく]であり、コレクションがキーを[複製/ふくせい]する場合に[追加/ついか]で要求される。
 //:
-//: ### [目的/もくてき]
-//: - `HashMap` / `HashSet` が key [比較/ひかく]と default hash [計算/けいさん]を 1 [個/こ]の trait として[受/う]け[取/と]れるようにします。
-//: - collection は custom hasher を[受/う]け[取/と]れますが、key [側/がわ]にも canonical な hash [実装/じっそう]を[持/も]たせておき、default hasher や[単体/たんたい] helper の[基準/きじゅん]にします。
-//: - key や hasher の[複製/ふくせい]・copy [可能性/かのうせい]は `HashKey` ではなく、標準 `Clone` / `Copy` trait の bound で[表/あらわ]します。
-//:
-//: ### [実装/じっそう]
-//: - trait `HashKey` は `eq` / `hash32` だけを[要求/ようきゅう]します。
-//: - helper `hashkey_eq` / `hashkey_hash32` が trait call を[集約/しゅうやく]します。
-//:
-//: ### [注意/ちゅうい]
-//: - `eq` と `hash32` は[整合/せいごう]している[必要/ひつよう]があります。
-//: - custom key は `HashKey` を impl し、collection に[載/の]せる[場合/ばあい]は必要に応じて標準 `Copy` / `Clone` も impl します。
-//: - `HashKey` は「copy してよい」ことを[意味/いみ]しません。所有権を[持/も]つ key を扱う collection API は、別途 `Copy` や borrow API の[設計/せっけい]で[表現/ひょうげん]します。
+//: neplg2:test
+//: ret: 1538968849
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/hash_key" as *
+//: fn main %fn void i32 \void:
+//:     if (HashKey::eq "猫" "猫") (HashKey::hash32 "猫") 0
+//: ```
 
 #indent 4
 
-#import "core/math" as *
-#import "core/cast" as *
-#import "core/option" as *
-#import "alloc/hash/hash32" as *
-#import "alloc/hash/fnv1a32" as *
-#import "core/str" as *
-#import "alloc/string/byte_index" as *
-
-pub fn hashkey_bytes_loop %fn str fn i32 fn i32 fn Fnv1a32 Fnv1a32 \s\n\idx\h:
-    if:
-        ge idx n
-        then h
-        else:
-            match checked_string_byte_at s idx:
-                Option::Some b:
-                    let next_idx %i32 add idx 1
-                    let next_h %Fnv1a32 fnv1a32_update h b
-                    hashkey_bytes_loop s n next_idx next_h
-                Option::None:
-                    h
+#import "core/traits/eq" as *
+#import "core/hash/hash32" as primitive
 
 //: ## HashKey
-//: hash collection が key に[要求/ようきゅう]する[同値性/どうちせい]と hash [計算/けいさん]
+//: キーの[比較/ひかく]には `HashKey::eq`、既定のハッシュ[値/あたい]の[取得/しゅとく]には `HashKey::hash32` を用いる。
+//: 等しいハッシュ[値/あたい]を持つキーでも、個別に[等値/とうち]性を確認する。[整数/せいすう]と真偽[値/あたい]の[比較/ひかく]は O(1)、[文字列/もじれつ]の[比較/ひかく]は最大で長さに比例する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/hash_key" as *
+//: fn main %fn void i32 \void:
+//:     if (HashKey::eq 1 2) 1 0
+//: ```
 trait HashKey:
+    //: 2 個のキーが同じ項目を表す場合に `true` を返す。
     fn eq %fn Self fn Self bool \a\b:
         false
 
+    //: キーを配置する際の既定のハッシュ値を返す。
     fn hash32 %fn Self i32 \self:
         0
 
-//: ## hashkey_eq
-//: `HashKey` trait [経由/けいゆ]で key [比較/ひかく]する
-pub fn hashkey_eq <.T: HashKey> %fn .T fn .T bool \a\b:
-    HashKey::eq a b
-
-//: ## hashkey_hash32
-//: `HashKey` trait [経由/けいゆ]で 32-bit hash を[得/え]る
-pub fn hashkey_hash32 <.T: HashKey> %fn .T i32 \x:
-    HashKey::hash32 x
-
 impl HashKey for bool:
     fn eq %fn bool fn bool bool \a\b:
-        eq a b
+        Eq::eq a b
 
     fn hash32 %fn bool i32 \self:
-        let k %i32 cast self;
-        mix xor k -1640531527
+        primitive::hash32 self
 
 impl HashKey for i32:
     fn eq %fn i32 fn i32 bool \a\b:
-        eq a b
+        Eq::eq a b
 
     fn hash32 %fn i32 i32 \self:
-        mix xor self -1640531527
+        primitive::hash32 self
 
 impl HashKey for u8:
     fn eq %fn u8 fn u8 bool \a\b:
-        eq a b
+        Eq::eq a b
 
     fn hash32 %fn u8 i32 \self:
-        let k %i32 cast self;
-        mix xor k -1640531527
+        primitive::hash32 self
 
 impl HashKey for i64:
     fn eq %fn i64 fn i64 bool \a\b:
-        eq a b
+        Eq::eq a b
 
     fn hash32 %fn i64 i32 \self:
-        let lo %i32 cast self;
-        let hi64 %i64 shr_u self %i64 cast 32;
-        let hi %i32 cast hi64;
-        let folded %i32 xor lo hi;
-        mix xor folded -1640531527
+        primitive::hash32 self
 
 impl HashKey for str:
     fn eq %fn str fn str bool \a\b:
-        eq a b
+        Eq::eq a b
 
     fn hash32 %fn str i32 \self:
-        let n %i32 len self;
-        let h0 %Fnv1a32 new_fnv1a32;
-        let h1 %Fnv1a32 hashkey_bytes_loop self n 0 h0;
-        mix fnv1a32_finalize h1
+        primitive::hash32 self

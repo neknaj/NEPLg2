@@ -59,7 +59,7 @@
 //:     checks_exit_code shown
 //: ```
 
-#import "alloc/hash/hash32" as *
+#import "core/hash/hash32" as *
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/copy" as *

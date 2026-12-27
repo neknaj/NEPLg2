@@ -41,13 +41,12 @@ function assertReportDoc(code, declarationNeedle, reportName) {
     return doc;
 }
 
-const hash32 = source("stdlib/alloc/hash/hash32.nepl");
-const fnv = source("stdlib/alloc/hash/fnv1a32.nepl");
+const hash32 = source("stdlib/core/hash/hash32.nepl");
+const fnv = source("stdlib/core/hash/fnv1a32.nepl");
 const sha256Api = source("stdlib/alloc/hash/sha256/api.nepl");
 
 for (const [declaration, reportName] of [
     ["pub fn mix %fn i32 i32 \\x:", "hash32_mix_doc"],
-    ["pub fn hash_bytes_loop %fn str fn i32 fn i32 fn Fnv1a32 Fnv1a32 \\s\\n\\idx\\h:", "hash32_hash_bytes_loop_doc"],
     ["pub fn hash32 %fn bool i32 \\key:", "hash32_bool_doc"],
     ["pub fn hash32 %fn i32 i32 \\key:", "hash32_i32_doc"],
     ["pub fn hash32 %fn u8 i32 \\key:", "hash32_u8_doc"],
@@ -59,9 +58,10 @@ for (const [declaration, reportName] of [
 
 for (const [declaration, reportName] of [
     ["pub struct Fnv1a32:", "fnv1a32_struct_doc"],
-    ["pub fn new_fnv1a32 %fn void Fnv1a32 \\void:", "new_fnv1a32_doc"],
-    ["pub fn fnv1a32_update %fn Fnv1a32 fn i32 Fnv1a32 \\h\\byte:", "fnv1a32_update_doc"],
-    ["pub fn fnv1a32_finalize %fn Fnv1a32 i32 \\h:", "fnv1a32_finalize_doc"],
+    ["pub fn new %fn void Fnv1a32 \\void:", "new_fnv1a32_doc"],
+    ["pub fn update %fn Fnv1a32 fn i32 Fnv1a32 \\state\\byte:", "fnv1a32_update_doc"],
+    ["pub fn update %fn Fnv1a32 fn str fn i32 fn i32 Fnv1a32 \\state\\source\\start\\end:", "hash32_hash_bytes_loop_doc"],
+    ["pub fn finalize %fn Fnv1a32 i32 \\state:", "fnv1a32_finalize_doc"],
 ]) {
     assertReportDoc(fnv, declaration, reportName);
 }
@@ -75,35 +75,42 @@ for (const [code, reportName] of [
     assertIncludes(code, `test_report_new "${reportName}"`, `${reportName} module doctest is missing`);
 }
 
-for (const snippet of [
-    "signed `i32`",
-    "32-bit bit pattern",
-    "UTF-8 byte",
-    "`str` overload は文字数ではなく UTF-8 byte",
-    "`Option::Some b`",
-    "`Option::None`",
-    "`checked_string_byte_at s idx`",
-    "`idx >= n`",
-    "O(n - idx)",
-    "MurmurHash3",
-    "下位",
-    "上位",
-    "衝突",
-]) {
-    assertIncludes(hash32, snippet, `hash32 docs must pin hash, string, Option, and fold contracts: ${snippet}`);
+function rubyText(code) {
+    return code.split("\n").filter(line => line.startsWith("//:")).join("\n")
+        .replace(/\[([^\[\]\n/]+)\/[ぁ-ゖー]+\]/gu, "$1");
 }
 
 for (const snippet of [
-    "offset basis `0x811c9dc5`",
-    "prime `16777619`",
+    "`i32` のビット列",
+    "UTF-8 の各バイト",
+    "NUL",
+    "MurmurHash3",
+    "上位 32 ビット",
+    "下位 32 ビット",
+    "衝突",
+    "O(n)",
+    "追加領域は O(1)",
+]) {
+    assertIncludes(rubyText(hash32), snippet, `hash32 must document input, mixing and cost: ${snippet}`);
+}
+
+for (const snippet of [
+    "0x811c9dc5",
+    "16777619",
+    "(hash xor byte) * 16777619",
     "0..255",
-    "signed `i32`",
-    "32-bit bit pattern",
-    "`Fnv1a32` value として明示的に",
-    "global state や platform API",
+    "符号付き `i32`",
+    "32 ビット",
+    "大域変数、ホスト関数、ヒープの動的確保",
+    "[start, end)",
+    "`start < 0`",
+    "`start >= end`",
+    "`start >= len source`",
+    "`byte_at_or`",
+    "無効な位置の値は混合しない",
     "O(1)",
 ]) {
-    assertIncludes(fnv, snippet, `fnv1a32 docs must pin state and byte contract: ${snippet}`);
+    assertIncludes(rubyText(fnv), snippet, `FNV-1a must document state and byte range handling: ${snippet}`);
 }
 
 for (const snippet of [

@@ -24,7 +24,7 @@ fn string_from_i32_len_matches_digits() {
 #import "alloc/string" as *
 
 fn main %fn void i32 \void:
-    1234 |> from_i32 |> len
+    1234 |> format |> len
 "#;
 
     let v = run_main_i32(src);
@@ -38,12 +38,12 @@ fn string_from_to_roundtrip() {
 #indent 4
 #target core
 #import "alloc/string/integer/format" as *
-#import "alloc/string/integer/parse" as *
+#import "core/str/integer/parse" as *
 #import "core/result" as *
 #import "core/test" as *
 
 fn roundtrip %fn i32 unit \value:
-    let restored value |> from_i32 |> to_i32 |> unwrap_ok
+    let restored value |> format |> to_i32 |> unwrap_ok
     assert_eq value restored
 
 fn main %fn void i32 \void:

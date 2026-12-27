@@ -2249,8 +2249,8 @@ assertNoMatch(
 );
 assertMatch(
     fontResourceImpl,
-    /gui_font_resource_bytes_hash[\s\S]*new_fnv1a32[\s\S]*gui_font_resource_bytebuf_fnv1a32_loop[\s\S]*fnv1a32_finalize/,
-    "std/gui/font_resource must hash ByteBuf bytes without delegating to platform APIs",
+    /gui_font_resource_bytes_hash[\s\S]*fnv::new\s*\|>\s*fnv::update\s+bytes\s*\|>\s*fnv::finalize/,
+    "alloc/gui/font/resource must hash ByteBuf bytes without delegating to platform APIs",
 );
 assertMatch(
     fontResourceImpl,

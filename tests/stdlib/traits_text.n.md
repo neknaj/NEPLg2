@@ -3,8 +3,8 @@
 ## [目的/もくてき]
 
 - `core/traits/copy`
-- `core/traits/stringify`
-- `core/traits/debug`
+- `alloc/traits/stringify`
+- `alloc/traits/debug`
 
 を stdlib [側/がわ]の[標準/ひょうじゅん] trait として[読/よ]み[込/こ]めることを[確/たし]かめます。
 
@@ -54,7 +54,7 @@ stdout: "test_report name=\"traits_stringify_basic_values\" count=3 failed=0\nas
 #target std
 
 #import "std/test" as *
-#import "core/traits/stringify" as *
+#import "alloc/traits/stringify" as *
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
@@ -78,7 +78,7 @@ stdout: "test_report name=\"traits_debug_basic_values\" count=3 failed=0\nassert
 #target std
 
 #import "std/test" as *
-#import "core/traits/debug" as *
+#import "alloc/traits/debug" as *
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:

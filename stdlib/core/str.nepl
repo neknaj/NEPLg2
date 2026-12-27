@@ -1,6 +1,19 @@
 //: # core/str
 //: UTF-8 [文字列/もじれつ]の[参照/さんしょう]、[比較/ひかく]、[検索/けんさく]を[行/おこな]う。[長/なが]さと[位置/いち]の[単位/たんい]はバイトである。
 //: [部分/ぶぶん][文字列/もじれつ]を[複製/ふくせい]せず、[各/かく][関数/かんすう]の[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let s "あB"
+//:     if starts_with s "あ" (len s) 0
+//: ```
 
 #indent 4
 #import "core/mem/raw" as raw
@@ -11,11 +24,35 @@
 
 //: ## address
 //: `str` の[先頭/せんとう]にある[長/なが]さの[格納位置/かくのういち]を[取得/しゅとく]する。アドレスはこのモジュールの[内部/ないぶ]だけで[使/つか]う。
+//:
+//: neplg2:test
+//: ret: 65
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     byte_at_or "A" 0 -1
+//: ```
 fn address %fn str i32 \s:
     #intrinsic "str_addr" <> (s)
 
 //: ## len
 //: UTF-8 のバイト[数/すう]を[返/かえ]す。[先頭/せんとう]の 4 バイトから[長/なが]さを[読/よ]むため、[計算量/けいさんりょう]は O(1) である。`len "あ"` は 3 となる。
+//:
+//: neplg2:test
+//: ret: 8
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     len "Aあ🙂"
+//: ```
 pub fn len %fn str i32 \s:
     raw::load_i32 address s
 
@@ -115,11 +152,35 @@ pub fn starts_with_at %fn str fn i32 fn str bool \s\start\prefix:
 
 //: ## starts_with
 //: [先頭/せんとう]の `len prefix` バイトを `prefix` と[比較/ひかく]する。[最悪/さいあく][計算量/けいさんりょう]は O(`len prefix`) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     if and (starts_with "雪山" "雪") (starts_with "" "") 1 0
+//: ```
 pub fn starts_with %fn str fn str bool \s\prefix:
     s |> starts_with_at 0 prefix
 
 //: ## ends_with
 //: [末尾/まつび]の `len suffix` バイトを `suffix` と[比較/ひかく]する。[最悪/さいあく][計算量/けいさんりょう]は O(`len suffix`) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     if and (ends_with "雪山" "山") (not (ends_with "山" "雪山")) 1 0
+//: ```
 pub fn ends_with %fn str fn str bool \s\suffix:
     let start sub len s len suffix
     s |> starts_with_at start suffix
@@ -127,18 +188,54 @@ pub fn ends_with %fn str fn str bool \s\suffix:
 //: ## eq
 //: [長/なが]さが[等/ひと]しい[場合/ばあい]に[先頭/せんとう]からバイト[列/れつ]を[比較/ひかく]する。Unicode の[正規化/せいきか]は[行/おこな]わない。
 //: [最悪/さいあく][計算量/けいさんりょう]は O(`len a`)、[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     if and (eq "雪" "雪") (not (eq "é" "é")) 1 0
+//: ```
 pub fn eq %fn str fn str bool \a\b:
     if eq len a len b then starts_with a b else false
 
 //: ## ne
 //: UTF-8 のバイト[列/れつ]が[異/こと]なるかを[判定/はんてい]する。`eq` と[同/おな]じく Unicode の[正規化/せいきか]は[行/おこな]わない。
 //: [長/なが]さが[異/こと]なる[場合/ばあい]は O(1)、[最悪/さいあく][計算量/けいさんりょう]は O(`len a`) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     if and (ne "abc" "abd") (ne "A" "AB") 1 0
+//: ```
 pub fn ne %fn str fn str bool \a\b:
     not eq a b
 
 //: ## range_eq
 //: [半開区間/はんかいくかん] `[start, end)` のバイト[列/れつ]と `pat` が[等/ひと]しいかを[調/しら]べる。[区間/くかん]が[範囲外/はんいがい]または[逆順/ぎゃくじゅん]なら `false` を[返/かえ]す。
 //: [範囲/はんい]を[確認/かくにん]してから[長/なが]さを[計算/けいさん]するため、[添字/そえじ]の[差/さ]は `i32` に[収/おさ]まる。[最悪/さいあく][計算量/けいさんりょう]は O(`len pat`) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     if and (range_eq "A雪B" 1 4 "雪") (not (range_eq "A雪B" 1 3 "雪")) 1 0
+//: ```
 pub fn range_eq %fn str fn i32 fn i32 fn str bool \s\start\end\pat:
     if or lt start 0 or lt end start gt end len s:
         then:
@@ -165,7 +262,7 @@ pub fn range_eq %fn str fn i32 fn i32 fn str bool \s\start\end\pat:
 //:         Option::Some actual:
 //:             assert_eq label expected actual
 //:         Option::None:
-//:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected "None" "expected Some index"
+//:             test_assertion_failed AssertionKind::EqI32 label format expected "None" "expected Some index"
 //:
 //: fn main %impure fn void i32 \void:
 //:     let missing %Option i32 find "abc" "z"
@@ -197,6 +294,18 @@ pub fn find %fn str fn str Option i32 \s\pat:
 //: ## is_char_boundary
 //: `idx` が Unicode スカラー[値/ち]の[境界/きょうかい]を[指/さ]すかを[判定/はんてい]する。[先頭/せんとう]と[末尾/まつび]を[含/ふく]み、[範囲外/はんいがい]の[位置/いち]を[除/のぞ]く。
 //: UTF-8 の[継続/けいぞく]バイト `0x80` から `0xBF` を[除外/じょがい]する。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     if and (is_char_boundary "あX" 3) (not (is_char_boundary "あX" 1)) 1 0
+//: ```
 pub fn is_char_boundary %fn str fn i32 bool \s\idx:
     if or eq idx 0 eq idx len s:
         then:
@@ -210,6 +319,18 @@ pub fn is_char_boundary %fn str fn i32 bool \s\idx:
 
 //: ## is_ascii_space
 //: SP、HT、LF、CR のいずれかに[一致/いっち]するかを O(1) で[判定/はんてい]する。`trim` と[同/おな]じ 4 [種類/しゅるい]だけを[空白/くうはく]とする。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     if and (is_ascii_space 9) (not (is_ascii_space 11)) 1 0
+//: ```
 pub fn is_ascii_space %fn i32 bool \byte:
     match byte:
         ' ':

@@ -27,7 +27,7 @@ ret: 4
 #import "alloc/string" as *
 
 fn main %impure fn void i32 \void:
-    let s from_i32 1234;
+    let s format 1234;
     len s
 ```
 
@@ -44,9 +44,9 @@ ret: 4
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
-    let s0 from_i32 0;
-    let s5 from_i32 5;
-    let s42 from_i32 42;
+    let s0 format 0;
+    let s5 format 5;
+    let s42 format 42;
     // Simple check: convert back and verify lengths match
     let len0 len s0;
     let len5 len s5;
@@ -66,7 +66,7 @@ ret: 3
 #import "alloc/string" as *
 
 fn main %impure fn void i32 \void:
-    let s from_i32 -42;
+    let s format -42;
     len s
 ```
 
@@ -82,8 +82,8 @@ ret: 9
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
-    let t from_bool true;
-    let f from_bool false;
+    let t format true;
+    let f format false;
     add len t len f
 ```
 
@@ -141,7 +141,7 @@ ret: 4
 #import "alloc/string" as *
 
 fn main %impure fn void i32 \void:
-    match from_i32_radix 10 2:
+    match format_radix 10 2:
         Result::Ok s:
             len s
         Result::Err _:
@@ -161,7 +161,7 @@ ret: 2
 
 fn main %impure fn void i32 \void:
     let v %i64 %i64 cast 255;
-    match from_i64_radix v 16:
+    match format_radix v 16:
         Result::Ok s:
             len s
         Result::Err _:
@@ -182,7 +182,7 @@ ret: 3
 
 fn main %impure fn void i32 \void:
     let n %i64 sub %i64 cast 0 %i64 cast 255;
-    match from_i64_radix n 16:
+    match format_radix n 16:
         Result::Ok s:
             len s
         Result::Err _:
@@ -275,7 +275,7 @@ ret: 1
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
-    match from_i64_radix %i64 cast 7 3:
+    match format_radix %i64 cast 7 3:
         Result::Ok _:
             0
         Result::Err _:
@@ -296,7 +296,7 @@ ret: 20
 
 fn main %impure fn void i32 \void:
     let v %i128 i128 %i64 cast 1 %i64 cast 0;
-    let s %str from_i128 v;
+    let s %str format v;
     len s
 ```
 
@@ -314,7 +314,7 @@ ret: 17
 
 fn main %impure fn void i32 \void:
     let v %i128 i128 %i64 cast 1 %i64 cast 0;
-    match from_i128_radix v 16:
+    match format_radix v 16:
         Result::Ok s:
             len s
         Result::Err _:
@@ -383,7 +383,7 @@ ret: 17
 
 fn main %impure fn void i32 \void:
     let v %u128 u128 %i64 cast 1 %i64 cast 0;
-    match from_u128_radix v 16:
+    match format_radix v 16:
         Result::Ok s:
             len s
         Result::Err _:

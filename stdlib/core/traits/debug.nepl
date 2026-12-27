@@ -1,27 +1,8 @@
-//: debug: [開発者/かいはつしゃ][向/む]け[表示/ひょうじ]を[与/あた]える trait [群/ぐん]
-//:
-//: [目的/もくてき]:
-//: - `Debug` trait を[標準化/ひょうじゅんか]し、[調査/ちょうさ]や[診断/しんだん]に[使/つか]う[文字列表現/もじれつひょうげん]を[揃/そろ]えます。
-//:
-//: [注意/ちゅうい]:
-//: - `Debug` は[利用者/りようしゃ]向け[表示/ひょうじ]とは[限/かぎ]りません。
-//: - [安定/あんてい]した[外部形式/がいぶけいしき]が[必要/ひつよう]な[場合/ばあい]は `Serialize` を[使/つか]う[予定/よてい]です。
-//:
-//: [計算量/けいさんりょう]:
-//: - 各 impl に[依存/いぞん]します。
-
-#indent 4
-
-#import "alloc/string" as *
-#import "core/cast" as *
-#import "core/traits/stringify" as *
-
-//: Debug: [開発者/かいはつしゃ][向/む]け[文字列表現/もじれつひょうげん]
-trait Debug:
-    fn debug_string %fn Self str \x:
-        ""
-
-//: debug_string: trait を[通/とお]して debug [文字列/もじれつ]を[得/え]る
+//: # core/traits/debug
+//: [診断/しんだん]や調査で[値/あたい]を識別するための表現を得る。このモジュールでは `Debug` と `debug_string` を[定義/ていぎ]する。
+//: `bool` は `"true"` または `"false"` を[返/かえ]す。[文字列/もじれつ]の前後に引用符を付ける[操作/そうさ]は、[出力/しゅつりょく]用の[領域/りょういき]を必要とする。
+//: [数値/すうち]と引用符付きの[文字列/もじれつ]を得るには `alloc/traits/debug` を import する。[出力/しゅつりょく]は[診断/しんだん]用であり、[文字列/もじれつ]内部の引用符をエスケープしない。
+//: [標準/ひょうじゅん]の真偽[値/あたい]の[変換/へんかん]は既存の[文字列/もじれつ]を選ぶため、計算時間と[追加/ついか][領域/りょういき]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -30,7 +11,7 @@ trait Debug:
 //:| #entry main
 //:| #target std
 //:| #import "std/test" as *
-//:| #import "core/traits/debug" as *
+//:| #import "alloc/traits/debug" as *
 //:| fn main %impure fn void i32 \void:
 //:     let text_str %str debug_string "hi"
 //:     let text_i32 %str debug_string 7
@@ -41,49 +22,54 @@ trait Debug:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
+
+
+#indent 4
+
+#import "core/str/integer/common/bool" as bool_text
+
+//: ## Debug
+//: [診断/しんだん]に使用する表現を[返/かえ]す。独自の[型/かた]では、表示[対象/たいしょう]とするフィールドや[値/あたい]の[順序/じゅんじょ]を `Debug::debug_string` で定める。
 //:
-//: [目的/もくてき]:
-//: - [呼/よ]び[出/だ]し[側/がわ]で trait [名/めい]を[意識/いしき]せず debug [表示/ひょうじ]を[得/え]ます。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/debug" as *
+//:| #import "core/str" as *
+//: struct Label:
+//:     text %str
 //:
-//: [実装/じっそう]:
-//: - `Debug::debug_string x` をそのまま[呼/よ]びます。
+//: impl Debug for Label:
+//:     fn debug_string %fn Label str \value:
+//:         value.text
+//: fn main %fn void i32 \void:
+//:     if eq (debug_string (Label "東")) "東" 1 0
+//: ```
+trait Debug:
+    //: [診断/しんだん]に使用する表現を[返/かえ]す。
+    fn debug_string %fn Self str \x:
+        ""
+
+//: ## debug_string
+//: [引数/ひきすう]の[型/かた]に対応する `Debug::debug_string` を 1 回呼び出す。計算時間と[追加/ついか][領域/りょういき]は実装に[依存/いぞん]する。
 //:
-//: [注意/ちゅうい]:
-//: - `str` は[通常/つうじょう]の stringify と[区別/くべつ]できるよう、[引用符/いんようふ]を[付/つ]けて[返/かえ]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - impl に[依存/いぞん]します。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/debug" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if eq (debug_string true) "true" 1 0
+//: ```
 pub fn debug_string <.T: Debug> %fn .T str \x:
     Debug::debug_string x
 
-impl Debug for str:
-    fn debug_string %fn str str \x:
-        concat3 "\"" x "\""
-
 impl Debug for bool:
     fn debug_string %fn bool str \x:
-        from_bool x
-
-impl Debug for i32:
-    fn debug_string %fn i32 str \x:
-        from_i32 x
-
-impl Debug for i64:
-    fn debug_string %fn i64 str \x:
-        from_i64 x
-
-impl Debug for i128:
-    fn debug_string %fn i128 str \x:
-        from_i128 x
-
-impl Debug for u8:
-    fn debug_string %fn u8 str \x:
-        from_i32 cast x
-
-impl Debug for f32:
-    fn debug_string %fn f32 str \x:
-        from_f32 x
-
-impl Debug for f64:
-    fn debug_string %fn f64 str \x:
-        from_f64 x
+        bool_text::format x

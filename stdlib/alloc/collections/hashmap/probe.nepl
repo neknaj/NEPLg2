@@ -73,7 +73,7 @@ pub fn hashmap_find_present <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %fn 
                             set cur hashmap_next_slot cur cap
                         Option::Some existing:
                             if:
-                                hashkey_eq existing key
+                                HashKey::eq existing key
                                 then:
                                     set found some cur
                                     set done true

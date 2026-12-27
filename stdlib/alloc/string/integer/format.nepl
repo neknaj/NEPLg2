@@ -1,17 +1,9 @@
-//: # string/integer/format
-//: integer から string への変換
-//:
-//: [目的/もくてき]:
-//: - i32 / i64 / u128 / i128 の表示用文字列化をまとめます。
-//: - 桁生成と符号付与を parse と分け、formatting 側の ownership と allocation boundary を監査しやすくします。
-//: - integer format は parse と分け、Result API と fallback API の境界を明示します。
-//:
-//: [注意/ちゅうい]:
-//: - 基数は common の validate_radix に従い 2 / 8 / 10 / 16 のみを受理します。
-//: - u128 の桁生成は string region を確保し、末尾から byte を埋めて finalized str にします。
-//: - `from_i32` / `from_i64` / `from_u128` / `from_i128` は失敗時に `"0"` fallback を返す互換 API です。
-//: - `from_i32_radix` / `from_i64_radix` / `from_u128_radix` / `from_i128_radix` は `Result` で失敗理由を返す API です。
-//: - 現状の error payload は `i32` であり、typed enum error ではありません。typed enum error への整理は `ISS-20260605T203044028Z-STRING-INTEGER-FORMAT-ERROR-KIND-COLLAPSED-I32-8C63F92A` で追跡します。
+//: # alloc/string/integer/format
+//: `format value` は[整数/せいすう]を十進表記の[文字列/もじれつ]にする。[出力/しゅつりょく]用の[領域/りょういき]を[確保/かくほ]できない場合は `"0"` を[返/かえ]す。
+//: `format_radix value radix` は `Result str IntegerFormatError` を[返/かえ]す。基数は 2、8、10、16 を受理する。
+//: 十六進の英字は `a` から `f` を用いる。負の[整数/せいすう]には[先頭/せんとう]に `-` を付ける。
+//: [出力/しゅつりょく]桁数を `d` とすると、計算時間は O(d)、[出力/しゅつりょく][領域/りょういき]を除く[追加/ついか][領域/りょういき]は O(1) である。
+//: [数値/すうち]を[文字列/もじれつ]に[変換/へんかん]するときは、無効な基数や[確保/かくほ][失敗/しっぱい]を区別する必要に応じて `format_radix` を用いる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -25,7 +17,8 @@
 //:| #import "core/cast" as *
 //:| #import "core/math" as *
 //:| #import "std/test" as *
-//: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
+//:| #import "core/str" as *
+//: fn matches_text %fn Result str IntegerFormatError fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             eq expected actual
@@ -37,10 +30,10 @@
 //:     let neg %i128 sub %i128 cast 0 %i128 cast 255
 //:     let report:
 //:         test_report_new "alloc_string_integer_format_module_doc"
-//:         |> test_report_push assert_eq "decimal i32" "-42" from_i32 -42
-//:         |> test_report_push assert "binary i32" result_str_eq from_i32_radix 10 2 "1010"
-//:         |> test_report_push assert "large u128 hex" result_str_eq from_u128_radix wide 16 "10000000000000000"
-//:         |> test_report_push assert "negative i128 hex" result_str_eq from_i128_radix neg 16 "-ff"
+//:         |> test_report_push assert_eq "decimal i32" "-42" format -42
+//:         |> test_report_push assert "binary i32" matches_text format_radix 10 2 "1010"
+//:         |> test_report_push assert "large u128 hex" matches_text format_radix wide 16 "10000000000000000"
+//:         |> test_report_push assert "negative i128 hex" matches_text format_radix neg 16 "-ff"
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -53,70 +46,113 @@
 #import "core/result" as *
 #import "core/math" as *
 #import "core/cast" as *
-#import "core/char" as *
-#import "core/field" as *
-#import "core/str" as *
+#import "core/str/integer/common" as *
 #import "alloc/string/storage" as *
-#import "alloc/string/builder" as *
-#import "./common" as *
 
-//: from_i32: i32 を符号付き 10 進文字列へ変換する
-//:
-//: [目的/もくてき]:
-//: - `i32` を `"-42"` のような表示用文字列へ変換します。
-//: - 診断文やログで、負数を含む整数をそのまま表示したい時に使います。
-//:
-//: [実装/じっそう]:
-//: - `from_i32_radix x 10` に委譲し、基数付き整数文字列化の実装へ統一します。
-//: - 桁生成と負号処理は `i64` / `i128` の共通経路で扱います。
-//:
-//: [注意/ちゅうい]:
-//: - 返値は新規確保された文字列です。
-//: - allocation failure または内部変換失敗時は `"0"` fallback を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(d)  (d は 10 進桁数)
+//: ## IntegerFormatError
+//: `InvalidRadix` は[指定/してい]した基数を保持する。`OutOfMemory` は[出力/しゅつりょく]用の[領域/りょういき]を[確保/かくほ]できなかったことを示す。
+//: 無効な基数は桁数の計算と[領域/りょういき]の[確保/かくほ]に先立って検出する。
 //:
 //: neplg2:test
+//: ret: 3
 //: ```neplg2
 //:| #entry main
-//:| #target std
-//:| #import "alloc/string" as *
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/integer/format" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     match format_radix 0 3:
+//:         Result::Err error:
+//:             match error:
+//:                 IntegerFormatError::InvalidRadix radix: radix
+//:                 IntegerFormatError::OutOfMemory: 0
+//:         Result::Ok _: 0
+//: ```
+pub enum IntegerFormatError:
+    InvalidRadix %i32
+    OutOfMemory
+
+//: ## format_magnitude
+//: 非負の大きさを基数で繰り[返/かえ]し割り、符号と桁を合わせた長さを求める。[値/あたい]が 0 なら定数 `"0"` を[返/かえ]す。
+//: `string_alloc_region` で[出力/しゅつりょく][領域/りょういき]を 1 回だけ[確保/かくほ]し、除算の余りを[末尾/まつび]から順に書き込む。
+//: 負号が必要な場合は[先頭/せんとう]に 1 バイト書き込む。`string_finish` は[領域/りょういき]の[所有権/しょゆうけん]を受け取り、[文字列/もじれつ]を確定する。
+//: 最大の長さは符号付き 128 ビット[整数/せいすう]の二進表記で 129 バイトである。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/integer/format" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     match format_radix -10 2:
+//:         Result::Ok value: if eq value "-1010" 1 0
+//:         Result::Err _: 0
+//: ```
+fn format_magnitude %fn u128 fn i32 fn bool Result str IntegerFormatError \magnitude\radix\negative:
+    match validate_radix radix:
+        Result::Err _:
+            Result::Err (IntegerFormatError::InvalidRadix radix)
+        Result::Ok _:
+            if u128_is_zero magnitude:
+                then: Result::Ok "0"
+                else:
+                    let mut length if negative 1 0
+                    let mut count_n magnitude
+                    while not u128_is_zero count_n:
+                        do:
+                            let qr u128_divrem_small count_n radix
+                            set length add length 1
+                            set count_n qr.quotient
+                    match string_alloc_region length:
+                        Result::Err _:
+                            Result::Err IntegerFormatError::OutOfMemory
+                        Result::Ok region:
+                            let base mem_ptr_addr (string_region_data_ptr &region)
+                            let mut pos length
+                            let mut write_n magnitude
+                            while not u128_is_zero write_n:
+                                do:
+                                    let qr u128_divrem_small write_n radix
+                                    set pos sub pos 1
+                                    store_u8 (add base pos) (digit_to_char_lower qr.remainder)
+                                    set write_n qr.quotient
+                            if negative:
+                                then: store_u8 base '-'
+                                else: unit
+                            Result::Ok (string_finish region length)
+
+//: ## format
+//: `i32` の[値/あたい]を基数 10 で[変換/へんかん]する。`format_radix` が[失敗/しっぱい]した場合は `"0"` を[返/かえ]す。
+//: [失敗/しっぱい]と[数値/すうち]の 0 を区別する場合は `format_radix value 10` を使用する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "alloc/string/integer/format" as *
+//:| #import "core/str" as *
 //:| #import "core/math" as *
 //: fn main %impure fn void i32 \void:
-//:     let ok0 %bool eq from_i32 42 "42";
-//:     let ok1 %bool eq from_i32 -42 "-42";
+//:     let ok0 %bool eq format 42 "42";
+//:     let ok1 %bool eq format -42 "-42";
 //:     let ok %bool and ok0 ok1;
 //:     if ok 1 0
 //: ```
-pub fn from_i32 %fn i32 str \x:
-    match from_i32_radix x 10:
-        Result::Ok s:
-            s
-        Result::Err _:
-            "0"
+pub fn format %fn i32 str \value:
+    unwrap_or (format_radix value 10) "0"
 
-//: from_i32_radix: i32 を指定した基数の文字列へ変換する
-//:
-//: [目的/もくてき]:
-//: - `i32` を 2 / 8 / 10 / 16 進の文字列へ変換します。
-//: - ログ、テスト、シリアライズで基数を明示した文字列表現が必要な場面に使います。
-//:
-//: [契約/けいやく]:
-//: - `radix` が 2 / 8 / 10 / 16 の場合は `Result::Ok` で符号付き文字列を返します。
-//: - `radix` がそれ以外の場合は `Result::Err 1` を返します。
-//: - 16 進の英字 digit は `a..f` の小文字です。
-//: - 負数はすべての基数で `-...` の形に統一します。
-//:
-//: [実装/じっそう]:
-//: - `i32` を `i64` に符号拡張してから `from_i64_radix` に委譲します。
-//: - 桁列生成の本体は i64 / i128 共通実装に集約します。
-//:
-//: [現状/げんじょう]:
-//: - error payload は現状互換の `i32` であり、typed enum error ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(d)  (d は指定基数での桁数)
+//: ## format_radix
+//: `i32` を[指定/してい]した基数で表す。符号を保ったまま `i128` に拡張して基数を[指定/してい]する。
+//: 未対応の基数には `InvalidRadix`、[確保/かくほ]の[失敗/しっぱい]には `OutOfMemory` を[返/かえ]す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -129,74 +165,57 @@ pub fn from_i32 %fn i32 str \x:
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //:| #import "std/test" as *
-//: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
+//:| #import "core/str" as *
+//: fn matches_text %fn Result str IntegerFormatError fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:
-//: fn result_err_i32 %fn Result str i32 fn i32 bool \got\expected:
+//: fn invalid_radix %fn Result str IntegerFormatError fn i32 bool \got\expected:
 //:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err actual:
-//:             eq expected actual
+//:         Result::Ok _: false
+//:         Result::Err error:
+//:             match error:
+//:                 IntegerFormatError::InvalidRadix radix: eq expected radix
+//:                 IntegerFormatError::OutOfMemory: false
 //:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "alloc_string_integer_from_i32_radix_doc"
-//:         |> test_report_push assert "binary i32" result_str_eq from_i32_radix 10 2 "1010"
-//:         |> test_report_push assert "negative hex i32" result_str_eq from_i32_radix -255 16 "-ff"
-//:         |> test_report_push assert "invalid radix i32" result_err_i32 from_i32_radix 7 3 1
+//:         |> test_report_push assert "binary i32" matches_text format_radix 10 2 "1010"
+//:         |> test_report_push assert "negative hex i32" matches_text format_radix -255 16 "-ff"
+//:         |> test_report_push assert "invalid radix i32" invalid_radix format_radix 7 3 3
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_i32_radix %fn i32 fn i32 Result str i32 \x\radix:
-    from_i64_radix %i64 cast x radix
+pub fn format_radix %fn i32 fn i32 Result str IntegerFormatError \value\radix:
+    format_radix (%i128 cast value) radix
 
-//: from_i64: i64 を符号付き 10 進文字列へ変換する
+//: ## format
+//: `i64` の[値/あたい]を基数 10 で[変換/へんかん]する。`format_radix` が[失敗/しっぱい]した場合は `"0"` を[返/かえ]す。
+//: [失敗/しっぱい]と[数値/すうち]の 0 を区別する場合は `format_radix value 10` を使用する。
 //:
-//: [目的/もくてき]:
-//: - `i64` を `"-42"` のような表示用文字列へ変換します。
-//:
-//: [実装/じっそう]:
-//: - `from_i64_radix x 10` に委譲し、基数付き実装へ統一します。
-//:
-//: [注意/ちゅうい]:
-//: - `i64` 最小値も `i128` 経由で magnitude を扱うため、符号反転 overflow に依存しません。
-//: - 失敗時は `"0"` fallback を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(d)
-pub fn from_i64 %fn i64 str \x:
-    match from_i64_radix x 10:
-        Result::Ok s:
-            s
-        Result::Err _:
-            "0"
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/integer/format" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if eq (format (%i64 cast -23)) "-23" 1 0
+//: ```
+pub fn format %fn i64 str \value:
+    unwrap_or (format_radix value 10) "0"
 
-//: from_i64_radix: i64 を指定した基数の文字列へ変換する
-//:
-//: [目的/もくてき]:
-//: - `i64` を 2 / 8 / 10 / 16 進文字列へ変換します。
-//: - 整数の可視化や、基数を固定したテストデータ生成に使います。
-//:
-//: [契約/けいやく]:
-//: - `radix` が 2 / 8 / 10 / 16 の場合は `Result::Ok` で符号付き文字列を返します。
-//: - `radix` がそれ以外の場合は `Result::Err 1` を返します。
-//: - 16 進の英字 digit は `a..f` の小文字です。
-//: - 負数はすべての基数で `-...` の形に統一します。
-//:
-//: [実装/じっそう]:
-//: - `i64` を `i128` に持ち上げ、符号と magnitude の処理を `from_i128_radix` に統一します。
-//: - `i64` 最小値も `i128` 経由で扱うため、符号反転 overflow に依存しません。
-//:
-//: [現状/げんじょう]:
-//: - error payload は現状互換の `i32` であり、typed enum error ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(d)  (d は指定基数での桁数)
+//: ## format_radix
+//: `i64` を[指定/してい]した基数で表す。`i64` の最小[値/あたい]も `i128` で扱うため、符号の反転で[値/あたい]が失われない。
+//: 未対応の基数には `InvalidRadix`、[確保/かくほ]の[失敗/しっぱい]には `OutOfMemory` を[返/かえ]す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -210,50 +229,38 @@ pub fn from_i64 %fn i64 str \x:
 //:| #import "core/cast" as *
 //:| #import "core/math" as *
 //:| #import "std/test" as *
-//: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
+//:| #import "core/str" as *
+//: fn matches_text %fn Result str IntegerFormatError fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:
-//: fn result_err_i32 %fn Result str i32 fn i32 bool \got\expected:
+//: fn invalid_radix %fn Result str IntegerFormatError fn i32 bool \got\expected:
 //:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err actual:
-//:             eq expected actual
+//:         Result::Ok _: false
+//:         Result::Err error:
+//:             match error:
+//:                 IntegerFormatError::InvalidRadix radix: eq expected radix
+//:                 IntegerFormatError::OutOfMemory: false
 //:
 //: fn main %impure fn void i32 \void:
 //:     let neg %i64 sub %i64 cast 0 %i64 cast 255
 //:     let report:
 //:         test_report_new "alloc_string_integer_from_i64_radix_doc"
-//:         |> test_report_push assert "hex i64" result_str_eq from_i64_radix %i64 cast 255 16 "ff"
-//:         |> test_report_push assert "negative hex i64" result_str_eq from_i64_radix neg 16 "-ff"
-//:         |> test_report_push assert "invalid radix i64" result_err_i32 from_i64_radix %i64 cast 7 3 1
+//:         |> test_report_push assert "hex i64" matches_text format_radix %i64 cast 255 16 "ff"
+//:         |> test_report_push assert "negative hex i64" matches_text format_radix neg 16 "-ff"
+//:         |> test_report_push assert "invalid radix i64" invalid_radix format_radix %i64 cast 7 3 3
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_i64_radix %fn i64 fn i32 Result str i32 \x\radix:
-    from_i128_radix %i128 cast x radix
+pub fn format_radix %fn i64 fn i32 Result str IntegerFormatError \value\radix:
+    format_radix (%i128 cast value) radix
 
-//: from_u128: u128 を 10 進文字列へ変換する
-//:
-//: [目的/もくてき]:
-//: - `u128` の大きな値を 10 進文字列として可視化します。
-//:
-//: [契約/けいやく]:
-//: - 成功時は非負の 10 進文字列を返し、負号は付きません。
-//: - 内部変換や allocation に失敗した場合は `"0"` fallback を返します。
-//:
-//: [実装/じっそう]:
-//: - `from_u128_radix v 10` に委譲します。
-//:
-//: [現状/げんじょう]:
-//: - error reason を呼び出し側で扱う必要がある場合は `from_u128_radix v 10` を使ってください。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(d)
+//: ## format
+//: `u128` の[値/あたい]を基数 10 で[変換/へんかん]する。`format_radix` が[失敗/しっぱい]した場合は `"0"` を[返/かえ]す。
+//: [失敗/しっぱい]と[数値/すうち]の 0 を区別する場合は `format_radix value 10` を使用する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -271,41 +278,17 @@ pub fn from_i64_radix %fn i64 fn i32 Result str i32 \x\radix:
 //:     let wide %u128 u128 %i64 cast 1 %i64 cast 0
 //:     let report:
 //:         test_report_new "alloc_string_integer_from_u128_doc"
-//:         |> test_report_push assert_eq "zero u128" "0" from_u128 zero
-//:         |> test_report_push assert_eq "large u128 decimal" "18446744073709551616" from_u128 wide
+//:         |> test_report_push assert_eq "zero u128" "0" format zero
+//:         |> test_report_push assert_eq "large u128 decimal" "18446744073709551616" format wide
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_u128 %fn u128 str \v:
-    match from_u128_radix v 10:
-        Result::Ok s:
-            s
-        Result::Err _:
-            "0"
+pub fn format %fn u128 str \value:
+    unwrap_or (format_radix value 10) "0"
 
-//: from_u128_radix: u128 を指定基数の文字列へ変換する
-//:
-//: [目的/もくてき]:
-//: - `u128` を 2 / 8 / 10 / 16 進文字列へ変換します。
-//: - `i128` の magnitude 生成にも使うため、符号処理とは分けた純粋な非負 digit 生成を担当します。
-//:
-//: [契約/けいやく]:
-//: - `radix` が 2 / 8 / 10 / 16 の場合は `Result::Ok` で非負文字列を返します。
-//: - `radix` がそれ以外の場合は `Result::Err 1` を返します。
-//: - allocation failure の場合は `Result::Err 12` を返します。
-//: - 英字 digit は `a..f` の小文字です。
-//:
-//: [実装/じっそう]:
-//: - 小さい基数での `u128_divrem_small` を繰り返し、まず必要な桁数を数えます。
-//: - `string_alloc_region digit_count` で確保した出力領域を末尾から埋め、最後に `string_finish` で finalized `str` にします。
-//: - digit reversal 用の scratch raw buffer を作りません。
-//:
-//: [現状/げんじょう]:
-//: - error payload は現状互換の `i32` であり、typed enum error ではありません。
-//: - `Result::Err 1` は invalid radix、`Result::Err 12` は allocation / builder failure の互換境界です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(128 * d) だが 128 は固定幅なので、桁数 d に対して実質 O(d)
+//: ## format_radix
+//: `u128` を[指定/してい]した基数で表す。符号を付けず、上位 64 ビットを含むすべての桁を[変換/へんかん]する。
+//: 未対応の基数には `InvalidRadix`、[確保/かくほ]の[失敗/しっぱい]には `OutOfMemory` を[返/かえ]す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -319,83 +302,39 @@ pub fn from_u128 %fn u128 str \v:
 //:| #import "core/cast" as *
 //:| #import "core/math" as *
 //:| #import "std/test" as *
-//: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
+//:| #import "core/str" as *
+//: fn matches_text %fn Result str IntegerFormatError fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:
-//: fn result_err_i32 %fn Result str i32 fn i32 bool \got\expected:
+//: fn invalid_radix %fn Result str IntegerFormatError fn i32 bool \got\expected:
 //:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err actual:
-//:             eq expected actual
+//:         Result::Ok _: false
+//:         Result::Err error:
+//:             match error:
+//:                 IntegerFormatError::InvalidRadix radix: eq expected radix
+//:                 IntegerFormatError::OutOfMemory: false
 //:
 //: fn main %impure fn void i32 \void:
 //:     let zero %u128 u128 %i64 cast 0 %i64 cast 0
 //:     let wide %u128 u128 %i64 cast 1 %i64 cast 0
 //:     let report:
 //:         test_report_new "alloc_string_integer_from_u128_radix_doc"
-//:         |> test_report_push assert "zero radix" result_str_eq from_u128_radix zero 16 "0"
-//:         |> test_report_push assert "large hex" result_str_eq from_u128_radix wide 16 "10000000000000000"
-//:         |> test_report_push assert "invalid radix" result_err_i32 from_u128_radix wide 3 1
+//:         |> test_report_push assert "zero radix" matches_text format_radix zero 16 "0"
+//:         |> test_report_push assert "large hex" matches_text format_radix wide 16 "10000000000000000"
+//:         |> test_report_push assert "invalid radix" invalid_radix format_radix wide 3 3
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_u128_radix %fn u128 fn i32 Result str i32 \v\radix:
-    match validate_radix radix:
-        Result::Err e:
-            Result::Err e
-        Result::Ok _:
-            if:
-                u128_is_zero v
-                then:
-                    Result::Ok "0"
-                else:
-                    let mut digit_count %i32 0;
-                    let mut count_n %u128 v;
-                    while not u128_is_zero count_n:
-                        do:
-                            let qr_count %U128DivRem u128_divrem_small count_n radix;
-                            set digit_count add digit_count 1;
-                            set count_n get qr_count "quotient";
-                    match string_alloc_region digit_count:
-                        Result::Err _e:
-                            Result::Err 12
-                        Result::Ok out_region:
-                            let out_data %MemPtr u8 string_region_data_ptr &out_region;
-                            let out_raw %i32 mem_ptr_addr out_data;
-                            let mut pos %i32 digit_count;
-                            let mut write_n %u128 v;
-                            while not u128_is_zero write_n:
-                                do:
-                                    let qr_write %U128DivRem u128_divrem_small write_n radix;
-                                    set pos sub pos 1;
-                                    store_u8 add out_raw pos digit_to_char_lower get qr_write "remainder";
-                                    set write_n get qr_write "quotient";
-                            Result::Ok string_finish out_region digit_count
+pub fn format_radix %fn u128 fn i32 Result str IntegerFormatError \value\radix:
+    format_magnitude value radix false
 
-//: from_i128: i128 を 10 進文字列へ変換する
-//:
-//: [目的/もくてき]:
-//: - `i128` を 10 進の符号付き文字列へ変換します。
-//:
-//: [契約/けいやく]:
-//: - 成功時は符号付き 10 進文字列を返します。
-//: - 内部変換や allocation に失敗した場合は `"0"` fallback を返します。
-//: - `i128` 最小値も `u128` magnitude 経由で扱うため、符号反転 overflow に依存しません。
-//:
-//: [実装/じっそう]:
-//: - `from_i128_radix v 10` に委譲します。
-//: - 大きさの処理は `u128` の桁生成へ寄せています。
-//:
-//: [現状/げんじょう]:
-//: - error reason を呼び出し側で扱う必要がある場合は `from_i128_radix v 10` を使ってください。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(d)
+//: ## format
+//: `i128` の[値/あたい]を基数 10 で[変換/へんかん]する。`format_radix` が[失敗/しっぱい]した場合は `"0"` を[返/かえ]す。
+//: [失敗/しっぱい]と[数値/すうち]の 0 を区別する場合は `format_radix value 10` を使用する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -413,40 +352,17 @@ pub fn from_u128_radix %fn u128 fn i32 Result str i32 \v\radix:
 //:     let wide %i128 i128 %i64 cast 1 %i64 cast 0
 //:     let report:
 //:         test_report_new "alloc_string_integer_from_i128_doc"
-//:         |> test_report_push assert_eq "negative i128" "-255" from_i128 neg
-//:         |> test_report_push assert_eq "large i128 decimal" "18446744073709551616" from_i128 wide
+//:         |> test_report_push assert_eq "negative i128" "-255" format neg
+//:         |> test_report_push assert_eq "large i128 decimal" "18446744073709551616" format wide
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_i128 %fn i128 str \v:
-    match from_i128_radix v 10:
-        Result::Ok s:
-            s
-        Result::Err _:
-            "0"
+pub fn format %fn i128 str \value:
+    unwrap_or (format_radix value 10) "0"
 
-//: from_i128_radix: i128 を指定基数の文字列へ変換する
-//:
-//: [目的/もくてき]:
-//: - `i128` を 2 / 8 / 10 / 16 進の符号付き文字列へ変換します。
-//:
-//: [契約/けいやく]:
-//: - `radix` が 2 / 8 / 10 / 16 の場合は `Result::Ok` で符号付き文字列を返します。
-//: - `radix` がそれ以外の場合は `Result::Err 1` を返します。
-//: - allocation / builder failure の場合は `Result::Err 12` を返します。
-//: - 16 進の英字 digit は `a..f` の小文字です。
-//: - 負数はすべての基数で `-...` の形に統一します。
-//:
-//: [実装/じっそう]:
-//: - 負号の有無だけを `i128` 側で判定し、大きさは `i128_abs_u128` を通して `from_u128_radix` に渡します。
-//: - 負数の場合は `StringBuilder` で `-` と magnitude 文字列を結合し、builder owner API の失敗を `Result::Err 12` に畳みます。
-//:
-//: [現状/げんじょう]:
-//: - error payload は現状互換の `i32` であり、typed enum error ではありません。
-//: - `Result::Err 1` は invalid radix、`Result::Err 12` は allocation / builder failure の互換境界です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(d)
+//: ## format_radix
+//: `i128` を[指定/してい]した基数で表す。絶対[値/あたい]は `u128` に[格納/かくのう]する。最小[値/あたい]では 2^127 を大きさとして保持する。
+//: 未対応の基数には `InvalidRadix`、[確保/かくほ]の[失敗/しっぱい]には `OutOfMemory` を[返/かえ]す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -460,57 +376,74 @@ pub fn from_i128 %fn i128 str \v:
 //:| #import "core/cast" as *
 //:| #import "core/math" as *
 //:| #import "std/test" as *
-//: fn result_str_eq %fn Result str i32 fn str bool \got\expected:
+//:| #import "core/str" as *
+//: fn matches_text %fn Result str IntegerFormatError fn str bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             eq expected actual
 //:         Result::Err _:
 //:             false
 //:
-//: fn result_err_i32 %fn Result str i32 fn i32 bool \got\expected:
+//: fn invalid_radix %fn Result str IntegerFormatError fn i32 bool \got\expected:
 //:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err actual:
-//:             eq expected actual
+//:         Result::Ok _: false
+//:         Result::Err error:
+//:             match error:
+//:                 IntegerFormatError::InvalidRadix radix: eq expected radix
+//:                 IntegerFormatError::OutOfMemory: false
 //:
 //: fn main %impure fn void i32 \void:
 //:     let neg %i128 sub %i128 cast 0 %i128 cast 255
 //:     let wide %i128 i128 %i64 cast 1 %i64 cast 0
 //:     let report:
 //:         test_report_new "alloc_string_integer_from_i128_radix_doc"
-//:         |> test_report_push assert "negative hex" result_str_eq from_i128_radix neg 16 "-ff"
-//:         |> test_report_push assert "large hex" result_str_eq from_i128_radix wide 16 "10000000000000000"
-//:         |> test_report_push assert "invalid radix" result_err_i32 from_i128_radix wide 3 1
+//:         |> test_report_push assert "negative hex" matches_text format_radix neg 16 "-ff"
+//:         |> test_report_push assert "large hex" matches_text format_radix wide 16 "10000000000000000"
+//:         |> test_report_push assert "invalid radix" invalid_radix format_radix wide 3 3
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn from_i128_radix %fn i128 fn i32 Result str i32 \v\radix:
-    let is_negative %bool i128_is_negative v;
-    let mag %u128 i128_abs_u128 v;
-    match from_u128_radix mag radix:
-        Result::Ok body:
-            if:
-                is_negative
-                then:
-                    match string_builder_with_capacity_result add 1 len body:
-                        Result::Err _e:
-                            Result::Err 12
-                        Result::Ok sb0:
-                            match sb_append_byte_result sb0 '-':
-                                Result::Err _e:
-                                    Result::Err 12
-                                Result::Ok sb1:
-                                    match sb_append_result sb1 body:
-                                        Result::Err _e:
-                                            Result::Err 12
-                                        Result::Ok sb2:
-                                            match sb_build_result sb2:
-                                                Result::Err _e:
-                                                    Result::Err 12
-                                                Result::Ok text:
-                                                    Result::Ok text
-                else:
-                    Result::Ok body
-        Result::Err e:
-            Result::Err e
+pub fn format_radix %fn i128 fn i32 Result str IntegerFormatError \value\radix:
+    format_magnitude (i128_abs_u128 value) radix (i128_is_negative value)
+
+//: ## format
+//: `u8` の[値/あたい]を基数 10 で[変換/へんかん]する。`format_radix` が[失敗/しっぱい]した場合は `"0"` を[返/かえ]す。
+//: [失敗/しっぱい]と[数値/すうち]の 0 を区別する場合は `format_radix value 10` を使用する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/integer/format" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if eq (format (%u8 cast 255)) "255" 1 0
+//: ```
+pub fn format %fn u8 str \value:
+    unwrap_or (format_radix value 10) "0"
+
+//: ## format_radix
+//: `u8` を[指定/してい]した基数で表す。0 から 255 までの[値/あたい]を `i32` に拡張して処理する。
+//: 未対応の基数には `InvalidRadix`、[確保/かくほ]の[失敗/しっぱい]には `OutOfMemory` を[返/かえ]す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/string/integer/format" as *
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     match format_radix (%u8 cast 255) 16:
+//:         Result::Ok value: if eq value "ff" 1 0
+//:         Result::Err _: 0
+//: ```
+pub fn format_radix %fn u8 fn i32 Result str IntegerFormatError \value\radix:
+    format_radix (%i32 cast value) radix

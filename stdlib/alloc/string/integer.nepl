@@ -1,19 +1,7 @@
-//: integer: string の bool / integer conversion
+//: # [整数/せいすう]と真偽[値/あたい]の[解析/かいせき]と書式化
+//: `i32`、`i64`、`i128`、`u128` の[解析/かいせき]は `core/str/integer/parse`、書式化は `alloc/string/integer/format` を用いる。
+//: 真偽[値/あたい]と[整数/せいすう]の各桁の[操作/そうさ]は `core/str/integer/common` から公開する。
 //:
-//: [目的/もくてき]:
-//: - bool、i32、i64、u128、i128 と str の相互変換を提供します。
-//: - common / format / parse の public facade として、既存の alloc/string import 経路を保ちます。
-//:
-//: [注意/ちゅうい]:
-//: - 実装本体は ./integer/common、./integer/format、./integer/parse が所有します。
-//: - root facade へ helper 本体を戻さず、責務ごとの source policy で分割境界を監視します。
-
-#indent 4
-
-pub #import "./integer/common" as *
-pub #import "./integer/format" as *
-pub #import "./integer/parse" as *
-
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
 //: stdout: "test_report name=\"string_integer_facade_doc\" count=2 failed=0\nassertion index=0 status=ok kind=str_eq label=\"format i32\" expected=\"-42\" actual=\"-42\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"parse i32\" expected=\"42\" actual=\"42\" message=\"\"\n"
@@ -28,13 +16,19 @@ pub #import "./integer/parse" as *
 //:         Result::Ok actual:
 //:             assert_eq label expected actual
 //:         Result::Err _:
-//:             test_assertion_failed AssertionKind::EqI32 label from_i32 expected "Err" "integer parse failed unexpectedly"
+//:             test_assertion_failed AssertionKind::EqI32 label format expected "Err" "integer parse failed unexpectedly"
 //:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "string_integer_facade_doc"
-//:         |> test_report_push assert_eq "format i32" "-42" from_i32 -42
+//:         |> test_report_push assert_eq "format i32" "-42" format -42
 //:         |> test_report_push assert_i32_ok "parse i32" (to_i32 "42") 42
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
+
+#indent 4
+
+pub #import "core/str/integer/common" as *
+pub #import "./integer/format" as *
+pub #import "core/str/integer/parse" as *

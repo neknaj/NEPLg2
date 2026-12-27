@@ -8,6 +8,7 @@
 //: - `wrap_i64_to_i32` は上位 32 bit を破棄します。範囲検査ではありません。
 //:
 //: neplg2:test
+//: ret: 7
 //: ```neplg2
 //:| #entry main
 //:| #target core
@@ -31,6 +32,17 @@
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: -128
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/math/convert/width" as *
+//: fn main %fn void i32 \void:
+//:     extend8_s_i32 384
+//: ```
 pub fn extend8_s_i32 %fn i32 i32 \a:
     #if[target=wasm]
     #wasm:
@@ -59,6 +71,17 @@ pub fn extend8_s_i32 %fn i32 i32 \a:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: -32768
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/math/convert/width" as *
+//: fn main %fn void i32 \void:
+//:     extend16_s_i32 98304
+//: ```
 pub fn extend16_s_i32 %fn i32 i32 \a:
     #if[target=wasm]
     #wasm:
@@ -73,7 +96,7 @@ pub fn extend16_s_i32 %fn i32 i32 \a:
             ret i32 %0
         }
 
-//: %i64 cast: i32 を符号拡張して i64 へ変換する
+//: extend_s_i32_to_i64: i32 を符号拡張して i64 へ変換する
 //:
 //: [目的/もくてき]:
 //: - i32 の符号を保ったまま i64 に拡張します。
@@ -88,17 +111,20 @@ pub fn extend16_s_i32 %fn i32 i32 \a:
 //: - O(1)
 //:
 //: neplg2:test
+//: ret: -1
 //: ```neplg2
 //:| #entry main
 //:| #target core
-//:| #import "core/test" as *
+//:| #indent 4
+//:| #import "core/math/convert/width" as *
+//:| #import "core/math/i64" as *
 //:| #import "core/cast" as *
-//:| #import "core/math" as *
-//: fn main %impure fn void unit \void:
-//:     let v %i64 cast -1;
-//:     assert lt v %i64 cast 0;
-//:     let v %i64 cast 123;
-//:     assert eq v %i64 cast 123;
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let v extend_s_i32_to_i64 -1
+//:     assert lt v (extend_s_i32_to_i64 0)
+//:     assert eq (extend_s_i32_to_i64 123) (%i64 cast 123)
+//:     wrap_i64_to_i32 (shr_u v (extend_s_i32_to_i64 32))
 //: ```
 pub fn extend_s_i32_to_i64 %fn i32 i64 \a:
     #if[target=wasm]
@@ -113,7 +139,7 @@ pub fn extend_s_i32_to_i64 %fn i32 i64 \a:
             ret i64 %0
         }
 
-//: %i64 cast: i32 をゼロ拡張して i64 へ変換する
+//: extend_u_i32_to_i64: i32 をゼロ拡張して i64 へ変換する
 //:
 //: [目的/もくてき]:
 //: - i32 を符号なし値として i64 に拡張します。
@@ -128,17 +154,20 @@ pub fn extend_s_i32_to_i64 %fn i32 i64 \a:
 //: - O(1)
 //:
 //: neplg2:test
+//: ret: 0
 //: ```neplg2
 //:| #entry main
 //:| #target core
-//:| #import "core/test" as *
+//:| #indent 4
+//:| #import "core/math/convert/width" as *
+//:| #import "core/math/i64" as *
 //:| #import "core/cast" as *
-//:| #import "core/math" as *
-//: fn main %impure fn void unit \void:
-//:     let v %i64 cast -1;
-//:     assert gt_u v %i64 cast 0;
-//:     let v %i64 cast 1;
-//:     assert eq v %i64 cast 1;
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let v extend_u_i32_to_i64 -1
+//:     assert gt_u v (extend_s_i32_to_i64 0)
+//:     assert eq (extend_u_i32_to_i64 1) (%i64 cast 1)
+//:     wrap_i64_to_i32 (shr_u v (extend_s_i32_to_i64 32))
 //: ```
 pub fn extend_u_i32_to_i64 %fn i32 i64 \a:
     #if[target=wasm]
@@ -166,6 +195,19 @@ pub fn extend_u_i32_to_i64 %fn i32 i64 \a:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/math/convert/width" as *
+//:| #import "core/math/i64" as *
+//: fn main %fn void i32 \void:
+//:     let high shl (extend_s_i32_to_i64 1) (extend_s_i32_to_i64 32)
+//:     wrap_i64_to_i32 (add high (extend_s_i32_to_i64 7))
+//: ```
 pub fn wrap_i64_to_i32 %fn i64 i32 \a:
     #if[target=wasm]
     #wasm:

@@ -1,0 +1,270 @@
+//: # core/hash/hash32
+//: コレクションのキーを 32 ビットのハッシュ[値/あたい]に[変換/へんかん]する。
+//:
+//: ### [契約/けいやく]
+//: 同じ[入力/にゅうりょく]には同じ `i32` のビット列を[返/かえ]す。異なる[入力/にゅうりょく]のハッシュ[値/あたい]が一致する場合を衝突と呼ぶ。[比較/ひかく]が必要な場合は元のキーも[照合/しょうごう]する。暗号用途や永続的な[識別子/しきべつし]には使用しない。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [整数/せいすう]はシードと排他的論理和をとり、`mix` でビットを分散させる。[文字列/もじれつ]は UTF-8 の各バイトを FNV-1a に[入力/にゅうりょく]し、その[結果/けっか]に `mix` を適用する。
+//:
+//: ### [計算量/けいさんりょう]
+//: 固定長のキーに対して O(1)、長さ `n` バイトの[文字列/もじれつ]に対して O(n) の時間を要する。[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"hash32_module_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"same input stable\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"different input likely differs\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/hash32" as *
+//:| #import "core/math" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let h1 %i32 hash32 123456
+//:     let h2 %i32 hash32 123456
+//:     let h3 %i32 hash32 123457
+//:     let report:
+//:         test_report_new "hash32_module_doc"
+//:         |> test_report_push assert "same input stable" eq h1 h2
+//:         |> test_report_push assert "different input likely differs" ne h1 h3
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+
+#indent 4
+
+#import "core/math/i32" as *
+#import "core/math/i64/bitwise" as *
+#import "core/cast" as *
+#import "core/hash/fnv1a32" as fnv
+#import "core/str" as text
+
+//: ## mix
+//: [入力/にゅうりょく]の各ビットを 32 ビットの全体に分散させる。
+//:
+//: ### [契約/けいやく]
+//: 右シフトは論理シフトである。積の下位 32 ビットを次の演算に使用する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: MurmurHash3 の 32 ビット最終混合と同じ手順で、3 回の排他的論理和と 2 回の乗算を行う。
+//:
+//: ### [計算量/けいさんりょう]
+//: 時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"hash32_mix_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"mix stable\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"mix changes nearby input\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/hash32" as *
+//:| #import "core/math" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let a %i32 mix 42
+//:     let b %i32 mix 42
+//:     let c %i32 mix 43
+//:     let report:
+//:         test_report_new "hash32_mix_doc"
+//:         |> test_report_push assert "mix stable" eq a b
+//:         |> test_report_push assert "mix changes nearby input" ne a c
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn mix %fn i32 i32 \x:
+    let x_s16 %i32 shr_u x 16
+    let h1 %i32 xor x x_s16
+    let h2 %i32 mul h1 -2048144789
+    let h2_s13 %i32 shr_u h2 13
+    let h3 %i32 xor h2 h2_s13
+    let h4 %i32 mul h3 -1028477387
+    let h4_s16 %i32 shr_u h4 16
+    xor h4 h4_s16
+
+//: ## hash32
+//: 真偽[値/あたい]を[整数/せいすう]として混合する。
+//:
+//: ### [契約/けいやく]
+//: `false` は 0、`true` は 1 と同じ[結果/けっか]を[返/かえ]す。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: `i32` に[変換/へんかん]し、[整数/せいすう]用の `hash32` を呼び出す。
+//:
+//: ### [計算量/けいさんりょう]
+//: 時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"hash32_bool_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"bool stable\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"bool values differ\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/hash32" as *
+//:| #import "core/math" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let h_true %i32 hash32 true
+//:     let h_true_again %i32 hash32 true
+//:     let h_false %i32 hash32 false
+//:     let report:
+//:         test_report_new "hash32_bool_doc"
+//:         |> test_report_push assert "bool stable" eq h_true h_true_again
+//:         |> test_report_push assert "bool values differ" ne h_true h_false
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn hash32 %fn bool i32 \key:
+    hash32 (%i32 cast key)
+
+//: ## hash32
+//: `i32` に対する既定のハッシュ[値/あたい]を求める。
+//:
+//: ### [契約/けいやく]
+//: 符号を含む 32 ビットすべてを使用し、負数も同じ手順で処理する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: シード `-1640531527` との排他的論理和を `mix` に渡す。
+//:
+//: ### [計算量/けいさんりょう]
+//: 時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"hash32_i32_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"i32 stable\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"i32 nearby differs\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/hash32" as *
+//:| #import "core/math" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let h1 %i32 hash32 123456
+//:     let h2 %i32 hash32 123456
+//:     let h3 %i32 hash32 123457
+//:     let report:
+//:         test_report_new "hash32_i32_doc"
+//:         |> test_report_push assert "i32 stable" eq h1 h2
+//:         |> test_report_push assert "i32 nearby differs" ne h1 h3
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn hash32 %fn i32 i32 \key:
+    mix xor key -1640531527
+
+//: ## hash32
+//: `u8` の[値/あたい]から既定のハッシュ[値/あたい]を求める。
+//:
+//: ### [契約/けいやく]
+//: 0 から 255 までの[値/あたい]を保ち、同じ[値/あたい]の `i32` と同じ[結果/けっか]を[返/かえ]す。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: 上位 24 ビットを 0 で埋めて `i32` へ[変換/へんかん]する。
+//:
+//: ### [計算量/けいさんりょう]
+//: 時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"hash32_u8_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"u8 stable\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"u8 nearby differs\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/hash32" as *
+//:| #import "core/cast" as *
+//:| #import "core/math" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let key %u8 cast 42
+//:     let same %u8 cast 42
+//:     let other %u8 cast 43
+//:     let h1 %i32 hash32 key
+//:     let h2 %i32 hash32 same
+//:     let h3 %i32 hash32 other
+//:     let report:
+//:         test_report_new "hash32_u8_doc"
+//:         |> test_report_push assert "u8 stable" eq h1 h2
+//:         |> test_report_push assert "u8 nearby differs" ne h1 h3
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn hash32 %fn u8 i32 \key:
+    hash32 (%i32 cast key)
+
+//: ## hash32
+//: `i64` の上位と下位を組み合わせ、32 ビットのハッシュ[値/あたい]を求める。
+//:
+//: ### [契約/けいやく]
+//: 上位 32 ビットと下位 32 ビットの排他的論理和が一致するキーは同じ[結果/けっか]を[返/かえ]す。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: 下位 32 ビットと、32 ビットの論理右シフトで取り出した上位 32 ビットを組み合わせ、[整数/せいすう]用の `hash32` を呼び出す。
+//:
+//: ### [計算量/けいさんりょう]
+//: 時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"hash32_i64_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"i64 stable\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"i64 folded implementation\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/hash32" as *
+//:| #import "core/cast" as *
+//:| #import "core/math" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let key %i64 cast 123
+//:     let h1 %i32 hash32 key
+//:     let h2 %i32 hash32 %i64 cast 123
+//:     let high %i64 mul %i64 cast 65536 %i64 cast 65536
+//:     let wide %i64 add high %i64 cast 123
+//:     let folded_same %bool eq hash32 wide hash32 122
+//:     let report:
+//:         test_report_new "hash32_i64_doc"
+//:         |> test_report_push assert "i64 stable" eq h1 h2
+//:         |> test_report_push assert "i64 folded implementation" folded_same
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn hash32 %fn i64 i32 \key:
+    let low %i32 cast key
+    let high %i32 cast (shr_u key (%i64 cast 32))
+    hash32 (xor low high)
+
+//: ## hash32
+//: [文字列/もじれつ]を UTF-8 のバイト列として混合する。
+//:
+//: ### [契約/けいやく]
+//: [先頭/せんとう]から[末尾/まつび]まで、途中の NUL と UTF-8 の継続バイトも処理する。空[文字列/もじれつ]は FNV-1a の[初期値/しょきち]に `mix` を適用した[結果/けっか]を[返/かえ]す。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: `core/hash/fnv1a32` の[区間/くかん][更新/こうしん]を用いる。[文字列/もじれつ]や部分[文字列/もじれつ]の[複製/ふくせい]を必要としない。
+//:
+//: ### [計算量/けいさんりょう]
+//: `n` バイトの[文字列/もじれつ]に対して時間は O(n)、[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"hash32_str_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"str stable\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"str differs by byte\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "core/hash/hash32" as *
+//:| #import "core/math" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let h1 %i32 hash32 "abc"
+//:     let h2 %i32 hash32 "abc"
+//:     let h3 %i32 hash32 "abd"
+//:     let report:
+//:         test_report_new "hash32_str_doc"
+//:         |> test_report_push assert "str stable" eq h1 h2
+//:         |> test_report_push assert "str differs by byte" ne h1 h3
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn hash32 %fn str i32 \s:
+    fnv::new
+    |> fnv::update s 0 (text::len s)
+    |> fnv::finalize
+    |> mix

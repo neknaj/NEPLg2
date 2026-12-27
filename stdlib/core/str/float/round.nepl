@@ -9,7 +9,7 @@
 //:| #entry main
 //:| #target core
 //:| #indent 4
-//:| #import "alloc/string/float/parse" as *
+//:| #import "core/str/float/parse" as *
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
@@ -25,6 +25,20 @@
 
 //: `source` 中の仮数の最初と最後の非ゼロの桁の[位置/いち]を `first` と `last` に[記録/きろく]する。小数点がない場合の `point` は -1 である。
 //: `order` は[先頭/せんとう]の有効数字が表す十進の指数に 1 を加えた[値/あたい]である。たとえば `0.0123` では -1 となる。
+//:
+//: neplg2:test
+//: ret: 1011451376
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "0.0123"))
+//: ```
 struct DecimalDigits:
     source %str
     first %i32
@@ -38,6 +52,20 @@ impl Copy for DecimalDigits:
     fn copy_mark %fn DecimalDigits DecimalDigits \x: x
 
 //: `5^(224 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 4 までである。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     wrap_i64_to_i32 (reinterpret_f64_to_i64 (unwrap_ok (to_f64 "4.9406564584124654e-324")))
+//: ```
 fn power_5_224 %fn i32 str \n:
     match n:
         1: "3709206150687421385731735261547639513367564778757791002453039058917581340095629358997312082723208437536338919136001159027049567384892725385725498199462890625"
@@ -47,6 +75,20 @@ fn power_5_224 %fn i32 str \n:
         _: "1"
 
 //: `5^(16 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 13 までである。
+//:
+//: neplg2:test
+//: ret: 8388608
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "1.17549435e-38"))
+//: ```
 fn power_5_16 %fn i32 str \n:
     match n:
         1: "152587890625"
@@ -65,6 +107,21 @@ fn power_5_16 %fn i32 str \n:
         _: "1"
 
 //: `2^(320 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 3 までである。
+//:
+//: neplg2:test
+//: ret: 2146435071
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let bits reinterpret_f64_to_i64 (unwrap_ok (to_f64 "1.7976931348623157e308"))
+//:     wrap_i64_to_i32 (shr_u bits (%i64 cast 32))
+//: ```
 fn power_2_320 %fn i32 str \n:
     match n:
         1: "2135987035920910082395021706169552114602704522356652769947041607822219725780640550022962086936576"
@@ -73,6 +130,20 @@ fn power_2_320 %fn i32 str \n:
         _: "1"
 
 //: `2^(32 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 9 までである。
+//:
+//: neplg2:test
+//: ret: 2139095039
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "3.4028234663852886e38"))
+//: ```
 fn power_2_32 %fn i32 str \n:
     match n:
         1: "4294967296"
@@ -87,6 +158,21 @@ fn power_2_32 %fn i32 str \n:
         _: "1"
 
 //: 十進の定数を 8 桁ずつに分け、下位から `index` 番目の[区間/くかん]を[整数/せいすう]として[返/かえ]す。[区間/くかん]の上位が不足する場合は 0 で補う。
+//:
+//: neplg2:test
+//: ret: 372781351
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let bits reinterpret_f64_to_i64 (unwrap_ok (to_f64 "1.23456789012345678901234567890123456789e-201"))
+//:     wrap_i64_to_i32 (shr_u bits (%i64 cast 32))
+//: ```
 fn constant_block %fn str fn i32 i64 \source\index:
     let end sub (len source) (mul index 8)
     let mut i if lt end 8 0 (sub end 8)
@@ -99,6 +185,20 @@ fn constant_block %fn str fn i32 i64 \source\index:
 
 //: [入力/にゅうりょく]の仮数から、10^`position` を最下位の桁とする 8 桁を取り出す。小数点と仮数の[範囲/はんい]外の桁を計算に含めない。
 //: `first` との加算前に添字の差を[検査/けんさ]し、長い[文字列/もじれつ]の[末尾/まつび]でも `i32` の桁あふれを防ぐ。
+//:
+//: neplg2:test
+//: ret: 71362
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "0000.0000000000000000000000000000000000000001"))
+//: ```
 fn source_block %fn DecimalDigits fn i32 i64 \digits\position:
     let mut offset sub (sub digits.order 8) position
     let mut value 0
@@ -124,6 +224,20 @@ fn source_block %fn DecimalDigits fn i32 i64 \digits\position:
 //: 2 と 5 のべきは、二つの表の[値/あたい]と端数の積である。表の[値/あたい]の積は 10^8 を基数とする筆算で下位から 1 [区間/くかん]ずつ求める。
 //: 端数は最大 5^15、`m` は 2^54 未満である。`m` を 2 [区間/くかん]に分けると、繰り上がりを含む各積和は `i64` の[範囲/はんい]に収まる。
 //: [入力/にゅうりょく]で中点の最下位より小さい[位置/いち]に非ゼロの桁があれば、[初期値/しょきち]を 1 とする。上位で差があるたびに[比較/ひかく][結果/けっか]を[更新/こうしん]する。
+//:
+//: neplg2:test
+//: ret: 1065353216
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "1.000000059604644775390625"))
+//: ```
 fn compare_midpoint %fn DecimalDigits fn i64 fn i32 i32 \digits\m\k:
     let negative lt k 0
     let exponent if negative (sub 0 k) k
@@ -181,6 +295,20 @@ fn compare_midpoint %fn DecimalDigits fn i64 fn i32 i32 \digits\m\k:
 //: 正の浮動小数点数のビット列 `lower` と、その直後のビット列が表す[値/あたい]の中点を求めて[入力/にゅうりょく]と[比較/ひかく]する。
 //: 正規化数の仮数には暗黙の 1 を加える。ゼロと非正規化数には最小正規化数と同じ指数を適用する。
 //: [区間/くかん]幅の半分を足した[値/あたい]は `(2 × 仮数 + 1) × 2^(指数 - 仮数部の幅 - 1)` である。
+//:
+//: neplg2:test
+//: ret: 1266679808
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "16777217"))
+//: ```
 fn compare_boundary %fn DecimalDigits fn i64 fn i32 fn i32 i32 \digits\lower\width\bias:
     let one %i64 cast 1
     let hidden shl one (%i64 cast width)
@@ -192,6 +320,20 @@ fn compare_boundary %fn DecimalDigits fn i64 fn i32 fn i32 i32 \digits\lower\wid
 
 //: 近似[値/あたい]から隣接[区間/くかん]を調べ、[入力/にゅうりょく]に最も近い[値/あたい]のビット列を[返/かえ]す。中点では最下位ビットが 0 の側を[選択/せんたく]する。
 //: 0 の下側と無限大の上側は[検査/けんさ]を省略する。移動した方向の[境界/きょうかい]だけを再[検査/けんさ]し、既に[比較/ひかく]した中点の再計算を避ける。
+//:
+//: neplg2:test
+//: ret: 1266679810
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "16777219"))
+//: ```
 fn rounded_bits %fn DecimalDigits fn i64 fn i32 fn i32 i64 \digits\estimate\width\bias:
     let zero %i64 cast 0
     let one %i64 cast 1
@@ -229,6 +371,21 @@ fn rounded_bits %fn DecimalDigits fn i64 fn i32 fn i32 i64 \digits\estimate\widt
 //: 仮数を十進の指数に従って拡大または縮小する。仮数は 0 以上 10^18 以下の[整数/せいすう]である。
 //: 指数の絶対[値/あたい]が 343 を超える場合、0 以外の仮数は拡大で無限大、縮小で 0 になるため、計算を 343 桁に制限する。
 //: 10^22 までは `f64` で正確に表現できるため、最大 22 桁分をまとめて演算する。
+//:
+//: neplg2:test
+//: ret: 1476989163
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let bits reinterpret_f64_to_i64 (unwrap_ok (to_f64 "12345678901234567e100"))
+//:     wrap_i64_to_i32 (shr_u bits (%i64 cast 32))
+//: ```
 fn scale_decimal %fn i64 fn i64 f64 \mantissa\exponent:
     let zero %i64 cast 0
     let shrink lt exponent zero
@@ -252,6 +409,21 @@ fn scale_decimal %fn i64 fn i64 f64 \mantissa\exponent:
 //: 直接[変換/へんかん]では `f32` の 24 ビットまたは `f64` の 53 ビットで表現できる仮数と、正確な 10 のべきだけを用いる。
 //: この[条件/じょうけん]の外では近似[値/あたい]の両側の中点と[入力/にゅうりょく]を[比較/ひかく]する。`f32` の場合も最終的な丸めは `f32` の中点によって決定する。
 //: ゼロと無限大しか取り得ない指数では、仮数の補正後も[値/あたい]が変わらないため中点の[検査/けんさ]を省略する。
+//:
+//: neplg2:test
+//: ret: 1128267776
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/float/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let bits reinterpret_f64_to_i64 (unwrap_ok (to_f64 "9007199254740993"))
+//:     wrap_i64_to_i32 (shr_u bits (%i64 cast 32))
+//: ```
 fn rounded_value %fn DecimalDigits fn i64 fn i64 fn bool fn bool f64 \digits\mantissa\power\exact\single:
     let zero %i64 cast 0
     let one %i64 cast 1

@@ -1,52 +1,15 @@
-//: # deserialize
-//: [機械/きかい][向/む]け[文字列表現/もじれつひょうげん]から[値/あたい]を[復元/ふくげん]する trait [群/ぐん]
+//: # core/traits/deserialize
+//: [文字列/もじれつ]を[期待型/きたいがた]の[値/あたい]に[変換/へんかん]する。[変換/へんかん]に[失敗/しっぱい]した場合は `StdErrorKind::ParseError` を[返/かえ]す。
+//: [入力/にゅうりょく]の `str` を直接[参照/さんしょう]して[数値/すうち]を[解析/かいせき]するため、[文字列/もじれつ]を[複製/ふくせい]する[領域/りょういき]を必要としない。
+//: `u8` は 0 から 255 までを受理する。`bool` は英小文字の `"true"` または `"false"` だけを受理する。
+//: [整数/せいすう]の不正な桁の[位置/いち]や桁あふれを区別するには `core/str/integer/parse` の `parse` を使用する。
 //:
-//: ### [目的/もくてき]
-//: - `Deserialize` trait を[標準化/ひょうじゅんか]し、`Serialize` が[返/かえ]した `str` から[値/あたい]を[戻/もど]す[入口/いりぐち]を[共通化/きょうつうか]します。
-//: - [変換/へんかん][失敗/しっぱい]は `StdErrorKind::ParseError` として[正規化/せいきか]し、trait [利用/りよう][側/がわ]が[個別/こべつ]の整数 error code に[依存/いそん]しなくてよいようにします。
-//:
-//: ### [注意/ちゅうい]
-//: - [当面/とうめん]は `str` だけを[入力/にゅうりょく]にします。
-//: - [文法/ぶんぽう]や[人間/にんげん][向/む]け[入力/にゅうりょく]の[寛容/かんよう]な[扱/あつか]いは `Parse` の[別仕様/べつしよう]で[整理/せいり]します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - 各 impl に[依存/いそん]します。`bool` は O(1)、[文字列長/もじれつちょう]を n とする[整数/せいすう][復元/ふくげん]は O(n) です。
-
-#indent 4
-
-#import "alloc/string" as *
-#import "alloc/diag/error" as *
-#import "core/result" as *
-#import "core/math" as *
-#import "core/cast" as *
-
-//: ## Deserialize
-//: `str` から[値/あたい]を[復元/ふくげん]する[能力/のうりょく]
-//:
-//: ### [目的/もくてき]
-//: - [機械/きかい][向/む]け[文字列表現/もじれつひょうげん]から[値/あたい]を[戻/もど]し、[保存/ほぞん]や[比較/ひかく]の[往復/おうふく]を[共通/きょうつう] helper で[扱/あつか]えるようにします。
-//:
-//: ### [注意/ちゅうい]
-//: - [失敗/しっぱい]は `Result::Err StdErrorKind::ParseError` として[返/かえ]すのを[標準/ひょうじゅん]にします。
-//: - [詳細/しょうさい]な[診断/しんだん]が[必要/ひつよう]な[処理/しょり]は `Outcome` と `Diag` を[使/つか]います。
-trait Deserialize:
-    fn deserialize %fn str Result Self StdErrorKind \s:
-        Result::Err StdErrorKind::ParseError
-
-//: ## deserialize
-//: trait を[通/とお]して `str` から[値/あたい]を[復元/ふくげん]する
-//:
-//: ### [目的/もくてき]
-//: - [呼/よ]び[出/だ]し[側/がわ]が[型/かた]ごとの[具体的/ぐたいてき] API を[意識/いしき]せず、[共通/きょうつう]の[入口/いりぐち]から[復元/ふくげん]できるようにします。
-//:
-//: ### [使用例/しようれい]
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
 //: stdout: "test_report name=\"deserialize_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"deserialize i32\" expected=\"42\" actual=\"42\" message=\"\"\n"
 //: ```neplg2
 //:| #entry main
 //:| #target std
-//:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
 //:| #import "core/traits/deserialize" as *
 //:| #import "std/test" as *
@@ -64,24 +27,83 @@ trait Deserialize:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
+
+
+#indent 4
+
+#import "core/result" as *
+#import "core/math/bool" as *
+#import "core/math/i32" as *
+#import "core/cast" as *
+#import "core/str/integer/common/bool" as *
+#import "core/str/integer/parse" as *
+#import "core/str/float/parse" as *
+
+//: ## Deserialize
+//: `str` からの復元方法を[定義/ていぎ]する。復元する[型/かた]と受理する表記を組にして実装する。
+//: [標準/ひょうじゅん]の[数値/すうち][変換/へんかん]の計算時間は[入力/にゅうりょく]のバイト数に比例する。
 //:
-//: ### [実装/じっそう]
-//: - `Deserialize::deserialize s` をそのまま[呼/よ]びます。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/deserialize" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let value %Result bool StdErrorKind deserialize "false"
+//:     match value:
+//:         Result::Ok b: if b 0 1
+//:         Result::Err _: 0
+//: ```
+trait Deserialize:
+    //: 入力全体を指定された型の値として解釈し、成功時にその値を返す。
+    fn deserialize %fn str Result Self StdErrorKind \s:
+        Result::Err StdErrorKind::ParseError
+
+//: ## deserialize
+//: [結果/けっか]の[型/かた]から `Deserialize::deserialize` の実装を決定する。`Result` の[値/あたい]の[型/かた]が決まらない箇所では明示的に[指定/してい]する。
 //:
-//: ### [注意/ちゅうい]
-//: - NEPLg2.1 では[呼/よ]び[出/だ]し[側/がわ]の[型注釈/かたちゅうしゃく]や[期待型/きたいがた]で[復元先/ふくげんさき]の[型/かた]を[指定/してい]します。
-//: - 例として `let parsed %Result i32 StdErrorKind deserialize text` のように[戻/もど]り[値/ち]を[明示/めいじ]すると、`deserialize` の型引数は[周囲/しゅうい]から[解決/かいけつ]されます。
-//:
-//: ### [計算量/けいさんりょう]
-//: - impl に[依存/いそん]します。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/deserialize" as *
+//:| #import "core/result" as *
+//:| #import "core/traits/eq" as *
+//: fn main %fn void i32 \void:
+//:     let value %Result u8 StdErrorKind deserialize "256"
+//:     match value:
+//:         Result::Ok _: 0
+//:         Result::Err error: if eq error StdErrorKind::ParseError 1 0
+//: ```
 pub fn deserialize <.T: Deserialize> %fn str Result .T StdErrorKind \s:
     Deserialize::deserialize s
 
+//: ## parse_err_to_std
+//: 既存の[数値/すうち][変換/へんかん]が[返/かえ]す `Result .T i32` の[成功/せいこう][値/あたい]をそのまま保持し、[失敗/しっぱい][値/あたい]を `StdErrorKind::ParseError` に[変換/へんかん]する。
+//: [入力/にゅうりょく]を 1 回[照合/しょうごう]する。計算時間と[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 17
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/deserialize" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let parsed %Result i32 i32 Result::Ok 17
+//:     unwrap_or (parse_err_to_std parsed) 0
+//: ```
 pub fn parse_err_to_std <.T> %fn Result .T i32 Result .T StdErrorKind \r:
     match r:
         Result::Ok v:
             Result::Ok v
-        Result::Err _e:
+        Result::Err _:
             Result::Err StdErrorKind::ParseError
 
 impl Deserialize for str:
@@ -115,7 +137,7 @@ impl Deserialize for u8:
                         Result::Ok byte
                     else:
                         Result::Err StdErrorKind::ParseError
-            Result::Err _e:
+            Result::Err _:
                 Result::Err StdErrorKind::ParseError
 
 impl Deserialize for f32:

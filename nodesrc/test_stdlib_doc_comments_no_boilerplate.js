@@ -10,7 +10,7 @@ const targetFiles = [
     'stdlib/core/field.nepl',
     'stdlib/nm/html_gen.nepl',
     'stdlib/core/rand/xorshift32.nepl',
-    'stdlib/alloc/hash/fnv1a32.nepl',
+    'stdlib/core/hash/fnv1a32.nepl',
     'stdlib/alloc/collections/vec/sort.nepl',
 ];
 
@@ -57,7 +57,7 @@ const requiredTopics = {
         /x \^= x << 13; x \^= x >> 17; x \^= x << 5/,
         /暗号.*安全/,
     ],
-    'stdlib/alloc/hash/fnv1a32.nepl': [
+    'stdlib/core/hash/fnv1a32.nepl': [
         /0x811c9dc5/,
         /\(hash xor byte\) \* 16777619/,
         /暗号用途.*DoS/,

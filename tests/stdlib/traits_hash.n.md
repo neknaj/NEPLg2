@@ -5,7 +5,7 @@
 [目的/もくてき]:
 
 - `Hash` trait が `i32` / `str` の[既存/きそん]ハッシュ[実装/じっそう]を[共通/きょうつう] helper から[呼/よ]べることを[確/たし]かめます。
-- `hash32_by_trait` が[決定的/けっていてき]で、[異/こと]なる[値/あたい]に[対/たい]して[区別/くべつ]できることを[確認/かくにん]します。
+- `hash32` が同じ[入力/にゅうりょく]に対して同じ[値/あたい]を[返/かえ]すことと、隣接する 2 個の[整数/せいすう]の計算[結果/けっか]を[検査/けんさ]する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -24,9 +24,9 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
-    set checks checks_push checks check_eq hash32_by_trait 123456 hash32_by_trait 123456;
-    set checks checks_push checks check_eq hash32_by_trait "abc" hash32_by_trait "abc";
-    set checks checks_push checks check ne hash32_by_trait 123456 hash32_by_trait 123457;
+    set checks checks_push checks check_eq hash32 123456 hash32 123456;
+    set checks checks_push checks check_eq hash32 "abc" hash32 "abc";
+    set checks checks_push checks check ne hash32 123456 hash32 123457;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```

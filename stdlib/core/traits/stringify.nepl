@@ -1,36 +1,8 @@
-//: stringify: [文字列表現/もじれつひょうげん]に[変換/へんかん]する trait [群/ぐん]
-//:
-//: [目的/もくてき]:
-//: - [値/あたい]を[利用者/りようしゃ]向けの `str` へ[変換/へんかん]する `Stringify` trait を[標準化/ひょうじゅんか]します。
-//: - `alloc/string` にある[具体的/ぐたいてき]な[変換/へんかん]関数を、trait [経由/けいゆ]で[共通/きょうつう]に[使/つか]えるようにします。
-//:
-//: [注意/ちゅうい]:
-//: - `Stringify` は[人間/にんげん]に[見/み]せるための[安定/あんてい]した[文字列表現/もじれつひょうげん]を[意図/いと]します。
-//: - `Serialize` や `Debug` とは[責務/せきむ]が[異/こと]なります。
-//:
-//: [計算量/けいさんりょう]:
-//: - 各 impl に[依存/いぞん]します。`str` のような[再利用/さいりよう]では O(1)、[数値/すうち]の 10 [進/しん][変換/へんかん]では O(d) です。
-
-#indent 4
-
-#import "alloc/string" as *
-#import "core/cast" as *
-
-//: Stringify: [安定/あんてい]した[利用者向/りようしゃむ]け[文字列表現/もじれつひょうげん]
-//:
-//: [目的/もくてき]:
-//: - [値/あたい]を `str` に[変換/へんかん]し、[表示/ひょうじ]・[説明/せつめい]・[簡易/かんい]ログに[使/つか]えるようにします。
-//:
-//: [注意/ちゅうい]:
-//: - [機械/きかい]向け[保存/ほぞん]や[通信/つうしん]の[形式/けいしき]は `Serialize` で[扱/あつか]う[予定/よてい]です。
-trait Stringify:
-    fn stringify %fn Self str \x:
-        ""
-
-//: stringify: trait を[通/とお]して[文字列表現/もじれつひょうげん]を[得/え]る
-//:
-//: [目的/もくてき]:
-//: - `Stringify` impl を[直接/ちょくせつ] `[呼/よ]び[出/だ]す`のではなく、[共通/きょうつう]の[入口/いりぐち]として[使/つか]います。
+//: # core/traits/stringify
+//: 利用者に提示する表現を得る。このモジュールでは `Stringify` と `stringify` を[定義/ていぎ]する。
+//: `bool` は `"true"` または `"false"` を[返/かえ]す。`str` は[入力/にゅうりょく]をそのまま[返/かえ]す。
+//: [数値/すうち]の[文字列/もじれつ]表現も必要な場合は `alloc/traits/stringify` を import する。
+//: [標準/ひょうじゅん]の真偽[値/あたい]の[変換/へんかん]は既存の[文字列/もじれつ]を選ぶため、計算時間と[追加/ついか][領域/りょういき]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -39,7 +11,7 @@ trait Stringify:
 //:| #entry main
 //:| #target std
 //:| #import "std/test" as *
-//:| #import "core/traits/stringify" as *
+//:| #import "alloc/traits/stringify" as *
 //:| fn main %impure fn void i32 \void:
 //:     let text_i32 %str stringify 42
 //:     let text_bool %str stringify true
@@ -50,15 +22,51 @@ trait Stringify:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
+
+
+#indent 4
+
+#import "core/str/integer/common/bool" as bool_text
+
+//: ## Stringify
+//: 表示用の[文字列/もじれつ]を[生成/せいせい]する。独自の[型/かた]では、表示[対象/たいしょう]とするフィールドや[値/あたい]の[順序/じゅんじょ]を `Stringify::stringify` で定める。
 //:
-//: [実装/じっそう]:
-//: - `Stringify::stringify x` をそのまま[呼/よ]びます。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/stringify" as *
+//:| #import "core/str" as *
+//: struct Label:
+//:     text %str
 //:
-//: [注意/ちゅうい]:
-//: - [型推論/かたすいろん]が[曖昧/あいまい]な[場合/ばあい]は[呼/よ]び[出/だ]し[側/がわ]で[型注釈/かたちゅうしゃく]が[必要/ひつよう]です。
+//: impl Stringify for Label:
+//:     fn stringify %fn Label str \value:
+//:         value.text
+//: fn main %fn void i32 \void:
+//:     if eq (stringify (Label "東")) "東" 1 0
+//: ```
+trait Stringify:
+    //: 表示用の[文字列/もじれつ]を[生成/せいせい]する。
+    fn stringify %fn Self str \x:
+        ""
+
+//: ## stringify
+//: [引数/ひきすう]の[型/かた]に対応する `Stringify::stringify` を 1 回呼び出す。計算時間と[追加/ついか][領域/りょういき]は実装に[依存/いぞん]する。
 //:
-//: [計算量/けいさんりょう]:
-//: - impl に[依存/いぞん]します。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/traits/stringify" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     if eq (stringify true) "true" 1 0
+//: ```
 pub fn stringify <.T: Stringify> %fn .T str \x:
     Stringify::stringify x
 
@@ -68,28 +76,4 @@ impl Stringify for str:
 
 impl Stringify for bool:
     fn stringify %fn bool str \x:
-        from_bool x
-
-impl Stringify for i32:
-    fn stringify %fn i32 str \x:
-        from_i32 x
-
-impl Stringify for i64:
-    fn stringify %fn i64 str \x:
-        from_i64 x
-
-impl Stringify for i128:
-    fn stringify %fn i128 str \x:
-        from_i128 x
-
-impl Stringify for u8:
-    fn stringify %fn u8 str \x:
-        from_i32 cast x
-
-impl Stringify for f32:
-    fn stringify %fn f32 str \x:
-        from_f32 x
-
-impl Stringify for f64:
-    fn stringify %fn f64 str \x:
-        from_f64 x
+        bool_text::format x

@@ -428,7 +428,7 @@ self.onmessage = async (e) => {
       'load', 'store', 'load_i32', 'store_i32', 'load_u8', 'store_u8',
       'alloc', 'dealloc', 'realloc',
       'print', 'println', 'read_line', 'read_all',
-      'cast', 'bitcast', 'from_i32', 'to_i32',
+      'cast', 'bitcast', 'format', 'format_radix', 'try_format', 'to_i32',
       'assert', 'assert_eq', 'assert_ne', 'assert_ok', 'assert_err', 'test_fail',
       'check', 'check_eq', 'check_ne', 'check_ok', 'check_err',
       'vec_new', 'vec_push', 'vec_get', 'vec_len', 'vec_cap', 'vec_is_empty',
