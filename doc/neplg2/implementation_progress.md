@@ -4,21 +4,23 @@
 
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、[12 月 27 日の再検査](https://github.com/neknaj/NEPLg2/wiki/review_20261227)と追加要望を反映した。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。既存機能の修正と新規実装を完了条件ごとに数える。作業別と計画別は同じ項目を二つの観点で集計したものである。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
+公開する実装の基準は [6cd7878b8](https://github.com/neknaj/NEPLg2/commit/6cd7878b85d51ced47a60f9c052e84be69e5b5da) である。各項目で「手元」と記した検証中の変更はこのコミットに含まれない。[分野 L の実装の配置](compiler_language_coverage.md#実装の配置)に公開済みの範囲と検証中の範囲を示す。
+
 <!-- progress:start -->
-**全 114 件のうち 77 件を検証済み（67.5%）。残り 37 件。**
+**全 115 件のうち 77 件を検証済み（67.0%）。残り 38 件。**
 
 ### 修正進捗
 
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
-| A　仕様と共通テスト | 6 | 6 | 0 | 0 | 0 | 100.0% |
+| A　仕様と共通テスト | 7 | 6 | 1 | 0 | 0 | 85.7% |
 | B　名前解決と型検査 | 14 | 14 | 0 | 0 | 0 | 100.0% |
 | C　標準ライブラリと利用例 | 15 | 13 | 2 | 0 | 0 | 86.7% |
 | D　Resource IR と所有権 | 13 | 13 | 0 | 0 | 0 | 100.0% |
 | E　コンパイルと実行 | 7 | 5 | 2 | 0 | 0 | 71.4% |
 | F　セルフホスト版 | 2 | 2 | 0 | 0 | 0 | 100.0% |
 | G　エディタと検査基盤 | 6 | 5 | 1 | 0 | 0 | 83.3% |
-| 小計 | 63 | 58 | 5 | 0 | 0 | 92.1% |
+| 小計 | 64 | 58 | 6 | 0 | 0 | 90.6% |
 
 ### 新規実装進捗
 
@@ -31,8 +33,8 @@
 | I　コンパイラ基盤 | 8 | 7 | 0 | 1 | 0 | 87.5% |
 | J　差分検査・JIT・ホットリロード | 6 | 4 | 2 | 0 | 0 | 66.7% |
 | K　出力先別の AOT・JIT | 6 | 0 | 6 | 0 | 0 | 0.0% |
-| L　NEPL の言語機能と共通 IR | 12 | 0 | 2 | 10 | 0 | 0.0% |
-| 小計 | 51 | 19 | 19 | 13 | 0 | 37.3% |
+| L　NEPL の言語機能と共通 IR | 12 | 0 | 5 | 7 | 0 | 0.0% |
+| 小計 | 51 | 19 | 22 | 10 | 0 | 37.3% |
 
 ### 当初の計画
 
@@ -52,7 +54,7 @@
 
 | 分野 | 対象 | 検証済み | 一部対応 | 未着手 | 未判定 | 検証済みの割合 |
 |---|---:|---:|---:|---:|---:|---:|
-| A　仕様と共通テスト | 1 | 1 | 0 | 0 | 0 | 100.0% |
+| A　仕様と共通テスト | 2 | 1 | 1 | 0 | 0 | 50.0% |
 | B　名前解決と型検査 | 5 | 5 | 0 | 0 | 0 | 100.0% |
 | C　標準ライブラリと利用例 | 7 | 7 | 0 | 0 | 0 | 100.0% |
 | D　Resource IR と所有権 | 7 | 7 | 0 | 0 | 0 | 100.0% |
@@ -61,8 +63,8 @@
 | I　コンパイラ基盤 | 8 | 7 | 0 | 1 | 0 | 87.5% |
 | J　差分検査・JIT・ホットリロード | 6 | 4 | 2 | 0 | 0 | 66.7% |
 | K　出力先別の AOT・JIT | 6 | 0 | 6 | 0 | 0 | 0.0% |
-| L　NEPL の言語機能と共通 IR | 12 | 0 | 2 | 10 | 0 | 0.0% |
-| 小計 | 58 | 34 | 13 | 11 | 0 | 58.6% |
+| L　NEPL の言語機能と共通 IR | 12 | 0 | 5 | 7 | 0 | 0.0% |
+| 小計 | 59 | 34 | 17 | 8 | 0 | 57.6% |
 
 [従来の Issue 台帳](../../issues/index.md)は全 1463 件。検証済み（verified）316 件、修正済み（fixed）1084 件、対応見送り（wontfix）1 件、調査中 3 件、未対応 59 件である。未解決 62 件の内訳は P0 が 1 件、P1 が 41 件、P2 が 18 件、P3 が 2 件。対象の重複と判定基準の違いがあるため、上の件数には加えない。
 <!-- progress:end -->
@@ -96,6 +98,7 @@
 | A04 | 検証済み | シフト幅、ゼロ除算、符号付き最小値の商と剰余を共通テストで規定する。 | [整数演算の 19 例](../../tests/compiler/numeric_integer.n.md)で、加減算と乗算の下位 32 ビット、シフト幅、剰余の符号、ゼロ除算、符号付き除算の上限を Wasm と LLVM で照合した。[Resource IR の比較と値域](numeric_semantics.md)では上限が未知の積を非負と判定しない。 |
 | A05 | 検証済み | NaN と表現範囲の境界で通常変換と飽和変換を区別する。 | [変換とトラップの 28 例](../../tests/compiler/numeric_conversion.n.md)に NaN、無限大、下限をまたぐ負の小数、符号なし整数の境界を含めた。[入力範囲](./numeric_semantics.md)は小数部を除いた値から定めた。 |
 | A06 | 検証済み | 基数を指定した整数の不正な桁を別の引数として受理せず、式とパターンの双方で位置を示す。 | [基数と引数の境界](numeric_semantics.md#整数リテラルの基数と引数の境界)を定め、[Wasm と LLVM](../../tests/compiler/integer_radix.n.md)で 11 例を検査した。負号と数値の間に空白を挿入しても、[不正な桁の位置](../../nepl-core/tests/type_labels.rs)を保持する。 |
+| A07 | 一部対応 | 式、型、宣言とコンパイル指令で丸括弧を拒否し、前置式、パイプ、字下げで呼び出しの範囲を決める。 | [実装範囲](compiler_language_coverage.md#実装の配置)のうち、丸括弧を拒否する変更は手元で検証中である。Rust 版は最初の丸括弧に `parser.parentheses_not_allowed` を報告する。セルフホスト版では公開関数の型を比較する際も仮引数の個数を使う。テストに埋め込んだソースと GUI の利用例に未移行箇所が残る。 |
 
 ### B　名前解決と型検査
 
@@ -105,9 +108,9 @@
 | B02 | 検証済み | 名前付き型パラメータの宣言範囲を守り、同名の型を独立に具体化する。 | `6b6ae6ec2`、`b21fcbf09`。[nepl-core/tests/type_labels.rs](../../nepl-core/tests/type_labels.rs) と [tests/compiler/nested_generics.n.md](../../tests/compiler/nested_generics.n.md) で未宣言の型と矛盾も検査した。 |
 | B03 | 検証済み | 仮引数、let、match の `_` に名前を与えず、右辺の評価と所有権の移動を保つ。 | [型と値のワイルドカード](../../tests/compiler/type_wildcards.n.md)で右辺の評価回数と移動後の再利用を検査した。[領域の所有権](../../nepl-core/tests/resource_ir/owner_discard.rs)では `let _` と `Result::Ok _` による未解放を `_` の位置で検出し、同じ式の診断を一件にまとめた。 [unit を渡す呼び出し](../../tests/compiler/unit_arguments.n.md)では実引数を順に一度ずつ評価する。Wasm と LLVM はどちらも標準出力が `ABCD`、終了コードが `42` となった。 |
 | B04 | 検証済み | 入れ子の関数が定義位置の変数を取り込み、同名の局所変数と区別する。 | `b21fcbf09`。[nepl-core/tests/type_labels/nested_functions.rs](../../nepl-core/tests/type_labels/nested_functions.rs) で兄弟関数、孫関数、再帰と関数値の呼び出しを確認した。 |
-| B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[Vec と Stack の識別](../../nepl-core/tests/overload/pipe_chain.rs)を検証し、両者の用例から冗長な型引数を削除した。[分岐内で借用を渡す例](../../nepl-core/tests/if.rs)では、型注釈のない `let` でも最も内側の関数の仮引数を使う。 [match の分岐の末尾](../../nepl-core/tests/overload/match_results.rs)にも外側の期待型を伝える。照合対象と途中の文は個別に検査する。 [式末の呼び出し](../../tests/compiler/overload_arity.n.md)では引数を取らない同名関数を候補に含める。宣言と取り込みの順を変えて前置式、括弧、パイプを検査した。 |
+| B05 | 検証済み | パイプと前置式で外側の期待型を new、unwrap_ok、push に伝える。 | `fab8479c9`、`d522df091`。[Vec と Stack の識別](../../nepl-core/tests/overload/pipe_chain.rs)を検証し、両者の用例から冗長な型引数を削除した。[分岐内で借用を渡す例](../../nepl-core/tests/if.rs)では、型注釈のない `let` でも最も内側の関数の仮引数を使う。 [match の分岐の末尾](../../nepl-core/tests/overload/match_results.rs)にも外側の期待型を伝える。照合対象と途中の文は個別に検査する。 [式末の呼び出し](../../tests/compiler/overload_arity.n.md)では引数を取らない同名関数を候補に含める。宣言と取り込みの順を変えて前置式、入れ子の呼び出し、パイプを検査した。 手元の検査では、[後続の引数](../../nepl-core/tests/overload/following_arguments.rs)に複数の呼び出しと引数なしの関数を含めても、先行する呼び出しの型が宣言順によらず一致した。 |
 | B06 | 検証済み | 同じブロックの再宣言と最初の使用を区別し、非 mut の初期化を一度だけ行う。 | `2e235d55f`。[tests/compiler/shadowing.n.md](../../tests/compiler/shadowing.n.md) の 10 例で出力順、循環、可変変数への依存を照合した。分岐内の参照はその文の直前に初期化する。 |
-| B07 | 検証済み | 選択した定義、型引数、引数型、結果型、effect を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)では、宣言順を入れ替えても同じ候補を選ぶ。入れ子の呼び出しと[パイプ](../../tests/compiler/function_value_arguments.n.md)を含む 12 例で Wasm 版と LLVM 版の値が一致した。[代入と関数値の呼び出し](../../nepl-core/tests/let_bindings.rs)では、同名の関数が存在しても変数の型を使う。[メモリ操作の判定](operation_effects.md)では定義の検査結果を単相化後も保持し、外部関数は接続先のシンボルから effect を求める。[trait 制約と型引数](../../nepl-core/tests/overload/trait_arguments.rs)では、直接の呼び出し、入れ子、パイプの HIR で定義、型引数、引数型、結果型、effect を照合した。関数値でも制約を調べ、宣言順を入れ替えて検査した。 [LLVM の同名関数](../../nepl-core/src/codegen_llvm/raw_tests.rs)は、引数と戻り値の表現が共通する `bool` と `i32` でも選択済みの関数を呼ぶ。 [引数の個数が異なる前置式](../../tests/compiler/overload_arity.n.md)は、短い候補の末尾までに引数の型で区別できる場合に受理する。 [文字リテラルの型注釈](../../nepl-core/tests/overload/pipe_chain.rs)がある場合は指定の型で候補を選択する。 [括弧内の期待型](type_ascription_expected_check_plan.md#先行引数と括弧内の期待型)を先行引数とパイプから推論し、宣言順を反転して照合した。 [コールバックの候補](../../tests/compiler/overload_trait_arguments.n.md)は外側の関数の制約を考慮する。型引数を指定した場合も、先行引数が `Copy` を満たすときに限って値渡しの候補を残す。 [無名関数の期待型](../../tests/compiler/lambda_results.n.md)から引数型、結果型、effect を推論する。パイプの後続位置でも本体が呼ぶオーバーロードの候補を結果型で絞り込む。 [列挙型の構築](../../tests/compiler/driver_declaration_diagnostics.n.md)では、短い名前、修飾名、関数の別名で同じバリアントを選択し、同名の型との宣言順で結果が変化しない。 [結果型の注釈の入れ子](../../nepl-core/tests/overload/grouped_arguments.rs)で、内側の式が完了した時点で外側の期待型を復元する。`%i32 cast (add first (%i64 cast second))` の外側の候補は 5 件から 1 件に絞られる。 [総称関数の直接呼び出しと関数値](../../tests/compiler/function_value_arguments.n.md)で同じ特殊化を共有する。単相化を再度実行しても型引数を重複して適用しない。 |
+| B07 | 検証済み | 選択した定義、型引数、引数型、結果型、effect を一組で HIR に渡す。 | [関数値の選択](../../nepl-core/tests/overload/function_values.rs)では、宣言順を入れ替えても同じ候補を選ぶ。入れ子の呼び出しと[パイプ](../../tests/compiler/function_value_arguments.n.md)を含む 12 例で Wasm 版と LLVM 版の値が一致した。[代入と関数値の呼び出し](../../nepl-core/tests/let_bindings.rs)では、同名の関数が存在しても変数の型を使う。[メモリ操作の判定](operation_effects.md)では定義の検査結果を単相化後も保持し、外部関数は接続先のシンボルから effect を求める。[trait 制約と型引数](../../nepl-core/tests/overload/trait_arguments.rs)では、直接の呼び出し、入れ子、パイプの HIR で定義、型引数、引数型、結果型、effect を照合した。関数値でも制約を調べ、宣言順を入れ替えて検査した。 [LLVM の同名関数](../../nepl-core/src/codegen_llvm/raw_tests.rs)は、引数と戻り値の表現が共通する `bool` と `i32` でも選択済みの関数を呼ぶ。 [引数の個数が異なる前置式](../../tests/compiler/overload_arity.n.md)は、短い候補の末尾までに引数の型で区別できる場合に受理する。 [文字リテラルの型注釈](../../nepl-core/tests/overload/pipe_chain.rs)がある場合は指定の型で候補を選択する。 [内側の呼び出しの期待型](type_ascription_expected_check_plan.md)を先行引数とパイプから推論し、宣言順を反転して照合した。 [コールバックの候補](../../tests/compiler/overload_trait_arguments.n.md)は外側の関数の制約を考慮する。型引数を指定した場合も、先行引数が `Copy` を満たすときに限って値渡しの候補を残す。 [無名関数の期待型](../../tests/compiler/lambda_results.n.md)から引数型、結果型、effect を推論する。パイプの後続位置でも本体が呼ぶオーバーロードの候補を結果型で絞り込む。 [列挙型の構築](../../tests/compiler/driver_declaration_diagnostics.n.md)では、短い名前、修飾名、関数の別名で同じバリアントを選択し、同名の型との宣言順で結果が変化しない。 結果型の注釈が入れ子になると、内側の式が完了した時点で外側の期待型を復元する。`%i32 cast add first %i64 cast second` の外側の候補は 5 件から 1 件に絞られる。 [総称関数の直接呼び出しと関数値](../../tests/compiler/function_value_arguments.n.md)で同じ特殊化を共有する。単相化を再度実行しても型引数を重複して適用しない。 手元の[関数を返すオーバーロードの検査](../../nepl-core/tests/overload/function_values.rs)では、戻り値を直ちに呼び出す場合と、外側の関数が関数値を受け取る場合を区別する。 |
 | B08 | 検証済み | CLI と Web で原因、該当範囲、訂正方法を一致させる。 | [CLI](../../nepl-cli/tests/cli_output.rs) と [Web API](../../nodesrc/test_structured_diagnostics.cts) で共通の入力から、引数と結果の型、候補の定義、移動元、生存中の借用位置、訂正方法を照合した。[LSP](../../nepl-lsp/src/document_tests.rs) は UTF-16 の位置を用いる。Chrome では複数行、絵文字、全角文字、LF・CRLF を含む 24 例で解析結果とエディタに渡す診断が一致した。[型引数と trait 制約](compiler_diagnostics_redesign_plan.md#型引数と-trait-制約)と[分岐ごとの結果型](../../tests/compiler/overload_match_results.n.md)も区別する。依存先での字句エラーは元の診断を保持する。 |
 | B09 | 検証済み | 戻り値から決まらない型だけを指定する方法を定める。 | [型指定](../../nepl-core/tests/type_labels/type_arguments.rs)には `%Result Vec . StdErrorKind` のような部分注釈を使い、`.` を現在の式内で推論する。対象の型が結果に現れないサイズとアラインメントには `size_of %i64`、`align_of %i64` を使う。未定義の名前と推論が完了しない型変数を別々に診断する。通常の関数の引数にも結果にも現れない型パラメータには引き続き明示指定を要する。 |
 | B10 | 検証済み | 型引数で配置が変わる構造体でも、`.` と `field::get` が同じ値を読み出す。 | [型検査と単相化の分担](field_access.md#型引数によって変わる配置)を統一した。[共通テスト](../../tests/compiler/dotted_fields.n.md)では入れ子のフィールドと所有者の移動を Wasm と LLVM で照合し、存在しないフィールドと領域の内部表現への直接アクセスを拒否した。 |
@@ -123,7 +126,7 @@
 | C01 | 検証済み | 整数の比較だけで alloc/string を読み込む依存を解消する。 | [等値比較の依存先](stdlib_string_operations.md)は自身を含めて 100 件から 45 件、さらに 13 件に減少した。`alloc` に属するモジュールは 42 件から 0 件になった。[整数・文字列](../../nodesrc/test_core_str.cts)と [StdErrorKind・浮動小数点数](../../nodesrc/test_std_error_eq.cts)の実行検査でホスト関数を使用せず、UTF-8 の文字境界、49,999 バイトの入力、`NaN` と 11 種類のエラーの全組み合わせを検査する。 |
 | C02 | 検証済み | 配置の計算とヒープ確保を分離し、core の循環を解く。 | [単独 import の検査](../../nepl-core/tests/neplg2.rs)で、配置計算と値の操作を含む 6 モジュールが `core/mem/allocator` と `core/mem/raw` を読み込まないことを確認した。`core/field`、`core/option` からの逆向きの依存を除き、10 モジュールの循環を解消した。 |
 | C03 | 検証済み | Vec の内部から公開モジュールを読み戻す循環を解く。 | ソート実装から `vec` への直接の参照を 8 件から 0 件に減らし、12 モジュールの循環を解消した。[依存経路](../../nodesrc/test_stdlib_layers.cts)と[各実装の単独読み込み](../../nodesrc/test_vec_sort_imports.cts)を検査した。利用側は [`vec` のみを読み込む例](../../tests/stdlib/sort_simple.n.md)と[並べ替え後の値と再利用](../../tests/stdlib/sort.n.md)を実行した。 |
-| C04 | 一部対応 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | ホストに表示を要求する処理を `std/gui` に移し、`alloc/gui` には字形と画素の計算を残した。[画素の検査](../../nodesrc/test_gui_font_pixels.js)で 4 画像を 3 経路で照合した。入力異常時の解放処理を含む 29 件が通過した。実際のブラウザとネイティブ環境の比較が残る。 |
+| C04 | 一部対応 | フォントの描画結果をホストの有無にかかわらず同じピクセル列にする。 | 手元では表示を要求する処理を `std/gui` に移し、`alloc/gui` に字形と画素の計算を残した。4 画像を 3 経路で照合した。[ホストを使わない検査](../../tests/stdlib/gui_font_bare_headless_resource.n.md)に加え、丸括弧の移行後の `fill` の effect 検査とブラウザ・ネイティブ環境の比較が残る。 |
 | C05 | 検証済み | 診断文の生成を alloc で完結させ、出力先を std が選ぶ。 | [診断文の整形](../../stdlib/alloc/diag/diag.nepl)の依存先は `core` と `alloc` だけになった。標準出力への書き込みは [`std/diag`](../../stdlib/std/diag.nepl) が担当する。[同じ診断 2 件](../../nodesrc/test_diag_output.cts)で、ホスト関数なしで生成した文字列と標準出力の UTF-8 表現を照合した。 |
 | C06 | 一部対応 | 値引数で型が決まる呼び出しから重複する指定と型名付きの迂回用 API を除く。 | `d522df091`。Vec と Stack の一部を移行した。[P0 の構文移行](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md) の標準ライブラリと用例が残る。 整数と文字列を [print と println](../../stdlib/std/stdio/print.nepl) に統一した。[同じ入力の比較](compiler_performance_cache_design.md#整数の十進出力でホストを呼び出す回数)で、整数 1 万行を出力するホスト呼び出しは 12 万回から 1 万回に減った。 [セルフホストの利用例](../../tests/stdlib/selfhost_req.n.md)では `Vec u8` とハッシュ表の構築にパイプを使い、同じハッシュ値を持つキーを区別する。 [文字列操作](stdlib_string_operations.md)は比較を eq、長さを len に統一し、JSON の quote は追記先の有無を引数型から判定する。 [`u8` の 11 演算](numeric_semantics.md#整数の幅は引数型から決定する)を `i32` と同名に統一した。全 65,536 組を Wasm と LLVM で検査し、型の異なる引数を拒否した。 [セルフホスト版の診断出力](../../stdlib/neplg2/cli/reporter.nepl)は、単件、複数件、ドライバの結果を引数型で区別する。[確保と出力に失敗する場合](../../nodesrc/test_selfhost_cli_reporter.cts)も元の診断を再利用できる。 [Vec の整列](stdlib_collection_mem_string_static_safety_design.md#vec-の整列と所有権)は所有者と借用を引数型で区別する。BTreeMap と BTreeSet の探索、領域管理、失敗時の回収を共通の関数名に移行した。 Vec の [`any`、`all`、`count`](../../stdlib/alloc/collections/vec/query/predicate.nepl) は述語の引数型から値渡しと借用を選択する。[同名の述語を渡す例](../../tests/stdlib/vec_query_overloads.n.md)で、両方が適合する場合の診断と `Drop` のみを実装した要素の借用を照合した。 `StringBuilder` の [`try_append`](../../stdlib/alloc/string/builder/append.nepl) は `str`、`char`、`i32` を区別する。セルフホスト版では[リテラルの検査結果](../../stdlib/neplg2/core/check/expr/argument_payload.nepl)を 5 種の値引数で選択する。 [Vec の更新](../../tests/stdlib/vec_mutation_overloads.n.md)では `Copy` と `Drop` の制約から、初期化済みの要素を置換、破棄する処理を選択する。 [Vec の分割結果](../../tests/stdlib/vec_transform_overloads.n.md)は `matched` と `rest` で借用し、既存の `len`、`get`、`free` を用いる。`try_clone` は借用した `Vec` の要素数分の領域を確保する。 [ByteBuf の比較](../../tests/stdlib/bytebuf_range.n.md)では `eq` の第 2 引数に `&ByteBuf` と `str` を指定できる。`from_str_range` は UTF-8 の文字境界を確認してから範囲を複製する。 [UTF-8 変換](stdlib_string_operations.md)は `from_utf8 buf` でバッファの所有権を受け取り、`from_utf8 &buf start end` で区間を借用する。[入力の解放](../../nodesrc/test_bytebuf_range.cts)は変換失敗と確保失敗を含めて検査した。 [前置式の後続引数](../../nepl-core/tests/overload/following_arguments.rs)から、先行する `new` の要素型を同じ式内で推論する。`Vec` の 24 例中 8 例で必要だった明示指定を省けるようになった。 [コレクションの実装](../../stdlib/alloc/collections/hashmap.nepl) 10 モジュールの 308 箇所と使用例の 35 箇所で、通常の呼び出しに付けていた型引数を省略した。変更前後で選択された関数、型引数、戻り型、effect が一致した。[公開範囲](../../tests/stdlib/collection_cleanup_contract.n.md)と[使用済みの Hasher](../../tests/stdlib/traits_hash.n.md)も意図した診断だけが出ることを確認した。 [Vec の追加](../../stdlib/alloc/collections/vec/mutation/push.nepl)・差し替え・変換・整列のエラーを引数型で区別し、`error_kind`、`into_owner`、`into_rejected`、`with_rejected`、`with_error` に統一した。セルフホスト版、標準ライブラリ、チュートリアルも移行した。 |
 | C07 | 検証済み | JSON と HTML で日本語、結合文字、補助平面の文字を保持する。 | [JSON と HTML の出力](../../nodesrc/test_text_escape.cts)で日本語、結合文字、補助平面の文字を照合した。両形式が使う [append_escaped](../../stdlib/alloc/string/escape.nepl) は、置換する ASCII 文字の前後で入力を分割する。 |
@@ -191,7 +194,7 @@
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
 | F01 | 検証済み | 複行文字列と不正な入力の本文、診断、範囲を Rust 版と共通の期待値に合わせる。 | [共通入力](../../nodesrc/test_selfhost_lexer_rust_parity.cts)で 9 例の 203 トークンと、不正なエスケープを含む 35 件の診断コードと範囲を両処理系で照合した。[復号](../../stdlib/neplg2/core/syntax/escape.nepl)では UTF-8 の文字境界を保つ。[長い入力の検査](../../nodesrc/test_selfhost_lexer_scans.cts)は 32,768 バイトの空白と識別子、4,096 個のトークンを扱う。 [整数の診断](../../tests/stdlib/neplg2_negative_literal.n.md)では負号と数値を別々のトークンとして処理し、不正な桁に `type.literal.int_invalid` を表示する。Rust 版と 12 例の診断範囲が一致した。 |
-| F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | [共通入力](../../nodesrc/test_selfhost_delimiter_parity.cts)の括弧・宣言 23 例と `_` の 22 例が期待と一致した。[引数検査](../../tests/stdlib/neplg2_grouped_argument.n.md)のコンパイル時間の中央値は 66.36 秒から 43.79 秒に短縮した（`d6e674e1c`、各 3 回）。`compiler_check` は前置式と型ワイルドカードの 18 例中 6 例、[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例中 6 例を誤って受理した。 [パイプの検査](../../stdlib/neplg2/core/check/expr/stage1_pipe.nepl)は左辺の欠落を演算子の位置で報告する。[型パラメータと具体型](../../nodesrc/test_selfhost_type_labels.cts)の名前を区別し、引数の型と戻り値から候補を絞る。 [パイプとブロック](../../tests/stdlib/neplg2_expr_pipe.n.md)で変数や呼び出しを左辺に置き、候補の宣言順と選択した定義の ID を照合した。[確保失敗の検査](../../nodesrc/test_selfhost_expr_allocation.cts)で 3 例の計 81 箇所を調べ、解放漏れは 0 件であった。 [型の縮約](../../stdlib/neplg2/core/resolve/type_resolver/reduce.nepl)では入力を読み取る処理を共通化し、`%.T x` の型注釈と後続の値を分ける。関数型を注釈した場合の消費位置と値を省いた場合の診断を[検査](../../tests/stdlib/neplg2_type_resolver_type_parameters.n.md)した。 [関数の候補の検査](../../nodesrc/test_selfhost_function_pipeline.cts)に関数値、型引数、参照、同じ名前の型、pure 関数からの呼び出しを追加した。119 例で Rust 版と照合した。別に固定した 1,071 例では受理・拒否の一致が 673 件から 724 件に増えた。誤受理 331 件、誤拒否 16 件が残り、受理した例のうち 833 件は未検査の式を含む。 |
+| F02 | 一部対応 | 前置式、パイプ、型ワイルドカードで共通の定義と型を選択する。 | [共通入力](../../nodesrc/test_selfhost_delimiter_parity.cts)の括弧・宣言 23 例と `_` の 22 例が期待と一致した。[引数検査](../../tests/stdlib/neplg2_grouped_argument.n.md)のコンパイル時間の中央値は 66.36 秒から 43.79 秒に短縮した（`d6e674e1c`、各 3 回）。`compiler_check` は前置式と型ワイルドカードの 18 例中 6 例、[関数値](../../tests/compiler/function_value_arguments.n.md)と[遅延変換](../../tests/compiler/iterator_pipeline.n.md)の 19 例中 6 例を誤って受理した。 [パイプの検査](../../stdlib/neplg2/core/check/expr/stage1_pipe.nepl)は左辺の欠落を演算子の位置で報告する。[型パラメータと具体型](../../nodesrc/test_selfhost_type_labels.cts)の名前を区別し、引数の型と戻り値から候補を絞る。 [パイプとブロック](../../tests/stdlib/neplg2_expr_pipe.n.md)で変数や呼び出しを左辺に置き、候補の宣言順と選択した定義の ID を照合した。[確保失敗の検査](../../nodesrc/test_selfhost_expr_allocation.cts)で 3 例の計 81 箇所を調べ、解放漏れは 0 件であった。 [型の縮約](../../stdlib/neplg2/core/resolve/type_resolver/reduce.nepl)では入力を読み取る処理を共通化し、`%.T x` の型注釈と後続の値を分ける。関数型を注釈した場合の消費位置と値を省いた場合の診断を[検査](../../tests/stdlib/neplg2_type_resolver_type_parameters.n.md)した。 [関数の候補の検査](../../nodesrc/test_selfhost_function_pipeline.cts)に関数値、型引数、参照、同じ名前の型、pure 関数からの呼び出しを追加した。119 例で Rust 版と照合した。別に固定した 1,071 例では受理・拒否の一致が 673 件から 724 件に増えた。誤受理 331 件、誤拒否 16 件が残り、受理した例のうち 833 件は未検査の式を含む。 手元では、丸括弧を診断するセルフホスト版と公開関数の仮引数の個数を検査している。 |
 | F03 | 一部対応 | 局所関数の型パラメータと取り込みを検査する。 | [局所関数](../../stdlib/neplg2/core/check/module/function_body.nepl)の型パラメータを宣言位置と相対的な深さで区別する。[捕捉の検査](../../stdlib/neplg2/core/check/module/captures.nepl)は選択した関数の呼び出しをたどり、間接的に必要な変数も検出する。[入れ子の総称関数](../../tests/compiler/nested_generics.n.md)の 14 例のうち、trait 制約の第 13 例が残る。 |
 | F04 | 一部対応 | 初期化順序と移動を検査し、不正な前方参照を拒否する。 | [初期化の順序](../../stdlib/neplg2/core/check/module/initializers.nepl)を依存関係から決め、循環と未初期化の可変変数を診断する。[前方参照の型](../../nepl-core/tests/let_bindings.rs)では初回の使用位置と初期化式を照合する。[局所関数を介する依存関係](../../stdlib/neplg2/core/check/module/captures.nepl)では、直接・間接に呼び出した関数が参照する外側の変数を検査する。局所関数の宣言より後に定義した不変変数も参照できる。[局所束縛の実行検査](../../nodesrc/test_selfhost_function_pipeline.cts)に加え、線形値の移動に関する照合が残る。 |
 | F05 | 一部対応 | 所有権の判定、診断位置、生成コードの値を同じ入力で比較する。 | セルフホスト版の `compiler_check` は[借用](../../tests/compiler/borrow_loop.n.md)の 44 例中 28 例、[フィールドの操作](field_access.md)の 70 例中 39 例を誤って受理した。[線型値](../../tests/compiler/linear.n.md)の 53 例では 32 例を誤って受理した。診断位置と生成コードの比較が残る。 |
@@ -200,7 +203,7 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| F06 | 検証済み | 入れ子の型適用と関数型で、引数の階層と順序を型の識別と複製に反映する。 | [型のキー](../../stdlib/neplg2/core/ty/ty/key.nepl)は直接の引数を連続した領域に保存する。[射影と複製の検査](../../tests/stdlib/neplg2_type_key.n.md)で `Box i32` と `Box (Box i32)` を区別し、後続の引数が型適用の場合も照合した。未解決の推論変数と不正な引数区間を拒否する。 [列挙型の束縛](../../nodesrc/test_selfhost_enum_definition.cts)は 8,192 件の入力を反復処理し、[式の種別の比較](../../nodesrc/test_selfhost_expr_kind_eq.cts)は 6,291 組を検査した。 |
+| F06 | 検証済み | 入れ子の型適用と関数型で、引数の階層と順序を型の識別と複製に反映する。 | [型のキー](../../stdlib/neplg2/core/ty/ty/key.nepl)は直接の引数を連続した領域に保存する。[射影と複製の検査](../../tests/stdlib/neplg2_type_key.n.md)で `Box i32` と `Box Box i32` を区別し、後続の引数が型適用の場合も照合した。未解決の推論変数と不正な引数区間を拒否する。 [列挙型の束縛](../../nodesrc/test_selfhost_enum_definition.cts)は 8,192 件の入力を反復処理し、[式の種別の比較](../../nodesrc/test_selfhost_expr_kind_eq.cts)は 6,291 組を検査した。 |
 | F07 | 検証済み | セルフホスト版で呼び出しの引数列を式木に格納し、借用元を保持したまま式木を複製する。 | [検査済みの式木](../../stdlib/neplg2/core/check/expr/checked_tree.nepl)は所有する引数列を移動し、借用した列の複製には必要な容量を一度に確保する。[実行検査](../../nodesrc/test_selfhost_checked_tree.cts)で 1 件と 32,768 件の確保回数が一致した。空の式木、自己参照、空ブロック、各確保位置での失敗も検査した。 |
 
 #### 新規実装
@@ -279,13 +282,13 @@
 
 | ID | 状態 | 完了条件 | 根拠・残る確認事項 |
 |---|---|---|---|
-| L01 | 一部対応 | 関数型を含む引数列と結果型を表し、各出力先の ABI に従って渡す。 | [現在の署名](../../stdlib/compiler/ir/model.nepl)は 0〜4 個の `i32` を扱う。[5 引数のコールバック](../../tests/compiler/higher_order.n.md)を含め、引数の個数を出力先のレジスタ数から独立させる。 |
-| L02 | 未着手 | 複数の関数、直接呼び出し、再帰、前方参照を扱う。 | [関数の識別と呼び出し](compiler_language_coverage.md)では、宣言と本体を分けて照合し、呼び出し元の生存値と戻り先を保護する。 |
-| L03 | 未着手 | 高階関数の引数、返却、保持と間接呼び出しを実行する。 | [関数値の利用例](../../tests/compiler/function_value_arguments.n.md)、[合成と返却](../../tests/compiler/higher_order.n.md)、[コンストラクタ](../../tests/compiler/constructor_function_values.n.md)を対象とする。現在の[セルフホスト版の検査](../../nodesrc/test_selfhost_function_pipeline.cts)と、共通 IR からの実行を区別する。 |
+| L01 | 一部対応 | 関数型を含む引数列と結果型を表し、各出力先の ABI に従って渡す。 | [型と関数の配置](compiler_language_coverage.md#実装の配置)に従い、手元のモジュール型表に `i32`、`bool`、関数型を登録した。引数、戻り値、effect を照合し、Wasm では関数表の添字を渡す。各 CPU の ABI における関数値の検査が残る。 |
+| L02 | 一部対応 | 複数の関数、直接呼び出し、再帰、前方参照を扱う。 | [手元の変換処理と参照実行器](compiler_language_coverage.md#実装の配置)では、宣言を本体に先立って登録する。前方参照、再帰後の値の保持、相互再帰の上限を確認した。各 CPU の呼び出し規約との照合が残る。 |
+| L03 | 一部対応 | 高階関数の引数、返却、保持と間接呼び出しを実行する。 | [手元の高階関数の検査](compiler_language_coverage.md#関数値の指定)で引数、返却、返却直後の適用を確認した。直接・間接呼び出しを含む 5 関数から 216 バイトの Wasm を生成し、41 に対して 42 と 40 を得た。関数を返す関数を引数に取る型の照合、集約型への格納と各 CPU の間接呼び出しが残る。 |
 | L04 | 未着手 | 局所関数の捕捉とクロージャ環境の寿命、所有権を検査して実行する。 | [局所関数の検査](../../tests/compiler/functions.n.md)では、現行の Rust 版も環境を捕捉した関数の値化を拒否する。借用した環境の持ち出し、移動した値の再利用と二重破棄を防ぐ。 |
 | L05 | 一部対応 | 基本型、数値変換、比較、境界値と停止経路を扱う。 | [参照実行器](../../stdlib/compiler/ir/interpreter.nepl)は `i32` と比較結果を扱う。[NEPL の型](../../nepl-core/src/types.rs)に従い `unit`、`never`、`bool`、`u8`、`char`、`f32` も検査する。 |
 | L06 | 未着手 | 構造体、タプル、列挙型の構築、射影、分解と受け渡しを実行する。 | [関数型のフィールド](../../nepl-core/tests/resource_ir/function_fields.rs)を含む集約型で、配置、引数、戻り値、タグとペイロードを照合する。 |
-| L07 | 未着手 | 条件分岐、`match`、ループ、途中の復帰を実行する。 | [既存の Select](compiler_infrastructure.md)は評価済みの値を選ぶ。条件分岐は選択した側だけを実行し、他方で定義した値の参照を禁止する。 |
+| L07 | 一部対応 | 条件分岐、`match`、ループ、途中の復帰を実行する。 | [手元の分岐の検査](compiler_language_coverage.md#実装の配置)で分岐先と合流位置を照合する。条件を満たす側だけを実行することを参照実行器で確認した。`match`、ループ、途中の復帰が残る。 |
 | L08 | 未着手 | 文字列、バイト列、参照、Box、動的配列、確保と解放を扱う。 | [Vec の map](../../stdlib/alloc/collections/vec/transform/map.nepl)と [filter](../../stdlib/alloc/collections/vec/transform/filter/select.nepl)を含む実装で、借用、移動と失敗時の所有者を照合する。 |
 | L09 | 未着手 | オーバーロード、総称関数、trait 実装の選択を具体化後まで保持する。 | [関数値と型引数](../../nepl-core/tests/overload/function_values.rs)の定義、型、effect を照合する。選択済みの定義を ID で渡し、再帰する実体を重複生成しない。 |
 | L10 | 未着手 | モジュール間の呼び出し、外部関数、組み込み演算と実行環境の入出力を扱う。 | [import の検査](../../nepl-core/tests/import_clause.rs)を参照し、ホスト非依存の構成、WASI、WASIX、ネイティブを区別する。 |

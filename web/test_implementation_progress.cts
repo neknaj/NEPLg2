@@ -180,6 +180,12 @@ test("修正と新規実装を計画と分野から独立して絞り込み、�
             for (const term of ["Wasm", "x86", "AMD64", "Arm", "AArch64", "RISC-V"]) assert.ok(text.includes(term), term);
         }
     }
+    await page.goto(url + "/#L01");
+    assert.equal(await page.locator("#selectedId").textContent(), "L01");
+    assert.equal(await page.locator('#items tr[aria-current="true"]').getAttribute("data-id"), "L01");
+    await page.goto(url + "/?area=I#L03");
+    assert.equal(await page.locator("#selectedId").textContent(), "L03");
+    assert.equal(await page.locator('#items tr[aria-current="true"]').getAttribute("data-id"), "L03");
     await page.goto(url);
     for (const width of [1280, 960, 720, 420, 320]) {
         await page.setViewportSize({ width, height: 820 });

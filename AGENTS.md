@@ -16,6 +16,12 @@ doc/に適宜ドキュメントを作成してください
 これは自由に書き換えて構いません  
 docは全体として一貫性のある書き方となるようにしてください  
 
+# NEPL の構文
+括弧は，これを許さない。
+NEPL の式と型は括弧なしの前置記法で記述する。式の範囲は引数の個数と型，字下げ，パイプに従う。
+標準ライブラリ，セルフホストコンパイラ，サンプル，文書の用例，テスト，生成する NEPL コードにも適用する。
+括弧なしで正しい式を処理できない場合は，処理系の原因を調査し，括弧を補う迂回実装を避ける。
+
 # 開発方法
 常にPlanを作成して計画的に進めること  
 変更内容に関するコメントは付けないこと 「ここから変更」などのコメントは禁止 変更場所を説明するときはソースコードの外で、「○○を○○に変更しました」とテキストで説明すること  
@@ -44,47 +50,52 @@ stdlib/nmでサポートする拡張markdownの形式で書きます
 各関数の手前に、これは何をする関数で、どのようなアルゴリズムで実装されているかの説明を書きます
 使用する上での注意点、計算量や制約や重要な仕様など、も丁寧に記述します
 
-(例)
-```neplg2
-//: unwrap_err: Err の[中身/なかみ]を[取/と]り[出/だ]す（Ok なら[到達/とうたつ][不能/ふのう]）
-//:
-//: [目的/もくてき]:
-//: - r が Err(e) なら e を[返/かえ]します。
-//: - r が Ok(v) なら unreachable により「異常終了」します。
-//:
+記述例
+
+````neplg2
+//: `unwrap_err` は `Result::Err` の[値/あたい]を[返/かえ]す。
+//: `Result::Ok` を受け取るとトラップを生じる。両方の可能性がある場合は `match` を使う。
 //:
 //: neplg2:test
+//: ret: 4
 //: ```neplg2
-//:| #import "std/test" as *
+//:| #entry main
+//:| #target core
+//:| #no_prelude
 //:| #import "core/result" as *
-//: let r Result::Err "oops";
-//: assert_str_eq "oops" unwrap_err r;
+//: fn main %fn void i32 \void:
+//:     let failure %Result bool i32 err 4
+//:     unwrap_err failure
 //: ```
 //:
 //: neplg2:test[should_panic]
 //: ```neplg2
-//:| #import "std/test" as *
+//:| #entry main
+//:| #target core
+//:| #no_prelude
 //:| #import "core/result" as *
-//: // Ok を渡すと unreachable が呼ばれ、落ちることを期待
-//: let r Result::Ok 123;
-//: unwrap_err r;
+//: fn main %fn void i32 \void:
+//:     let success %Result bool i32 ok true
+//:     unwrap_err success
 //: ```
 //:
 //: neplg2:test[compile_fail]
 //: ```neplg2
-//:| #import "std/test" as *
+//:| #entry main
+//:| #target core
+//:| #no_prelude
 //:| #import "core/result" as *
-//: // E が i32 の Result に文字列 Err を入れているので型エラーを期待
-//: let r <Result<i32, i32>> Result::Err "text";
-//: unwrap_err r;
+//: fn main %fn void i32 \void:
+//:     let failure %Result bool i32 err "text"
+//:     unwrap_err failure
 //: ```
-fn unwrap_err <.T, .E> <(Result<.T, .E>)->.E> (r):
+pub fn unwrap_err <.T, .E> %fn Result .T .E .E \r:
     match r:
-        Result::Ok v:
-            #intrinsic "unreachable" <> ()
         Result::Err e:
             e
-```
+        Result::Ok _:
+            #intrinsic "unreachable"
+````
 
 ## NEPLg3 Compiler
 

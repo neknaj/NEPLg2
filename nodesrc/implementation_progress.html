@@ -727,8 +727,17 @@ $("compare").onclick = () => { location.hash = "performance"; };
 performanceDialog.onclose = () => {
     if (location.hash === "#performance") history.replaceState(null, "", location.href.split("#")[0]);
 };
+function openLinkedItem() {
+    const item = items.find(x=>"#"+x.id === location.hash);
+    if (!item) return;
+    if (old || !matches.includes(item)) setMode(false);
+    select(item);
+    reveal();
+}
 window.addEventListener("hashchange", showPerformance);
+window.addEventListener("hashchange", openLinkedItem);
 showPerformance();
+openLinkedItem();
 const linked = commits.get(location.hash.slice("#commit-".length));
 if (linked && location.hash.startsWith("#commit-")) showRevision(linked);
 </script>

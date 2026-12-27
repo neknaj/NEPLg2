@@ -2,6 +2,35 @@
 
 [コンパイラ基盤](compiler_infrastructure.md)の移行条件は、NEPL で記述した一般のプログラム、標準ライブラリとコンパイラ自身を同じ経路で構築できることである。[作業進捗](implementation_progress.md)の L01〜L12 は言語機能ごとの到達点を示す。I は共通部の最初の動作確認、J は編集と実行の連携、K は各出力先の検査に対応する。
 
+## 実装の配置
+
+分野 L は、NEPL のプログラムを共通 IR に変換して実行するための検査項目である。入力言語に固有の処理は `stdlib/neplg2/` に、他の言語でも使用する処理は `stdlib/compiler/` に置く。
+
+| 役割 | `stdlib/` からの相対パス | 12 月 27 日の到達点 |
+|---|---|---|
+| NEPL の名前解決、型と effect の検査 | `neplg2/core/resolve/`、`neplg2/core/check/` | 同名の候補を照合し、参照する宣言を選ぶ。 |
+| NEPL から共通 IR への変換 | `neplg2/core/lower/ir/` | [単一関数の変換](../../stdlib/neplg2/core/lower/ir.nepl)を公開した。複数の宣言と本体を分けて変換する `module.nepl` は手元で検証中である。 |
+| 型、署名、命令と関数の検査 | `compiler/ir/` | [命令の定義](../../stdlib/compiler/ir/model.nepl)と[単一関数の検査](../../stdlib/compiler/ir/verify.nepl)を公開した。複数関数の型表と実引数の検査は手元の `module/` に置く。 |
+| 参照実行 | `compiler/ir/interpreter.nepl`、`compiler/ir/module/interpreter.nepl` | 手元のモジュール用実行器では呼び出しごとに引数と戻り先を保持し、再帰と間接呼び出しを実行する。 |
+| コード生成 | `compiler/backend/wasm/`、`x86/`、`arm/`、`riscv/` | 単一関数の生成に加え、手元の Wasm 生成器で関数表を介した呼び出しを検査した。 |
+| 保存と復元 | `compiler/ir/binary/` | [単一関数のバイナリ](../../stdlib/compiler/ir/binary.nepl)を扱う。複数関数の保存と依存先の変更時の再検査は L11 で扱う。 |
+
+例えば `xs |> map @double` の [map](../../stdlib/alloc/collections/vec/transform/map.nepl) はコレクションの操作である。`double` の定義を選ぶ処理は NEPL 側に属する。共通 IR には、選択した関数の識別子と型を渡す。変換後は検査済みの値をメモリ上で参照し、ファイルに保存する場合にバイナリへ符号化する。
+
+## 関数値の指定
+
+`@` は直後の名前で指定した関数を値として参照する。無名関数は式自体が関数値を表す。次の例は丸括弧を用いない手元の Rust 版で検査した。
+
+| 式 | 動作 |
+|---|---|
+| `use 42 \x: x` | 第 2 引数に無名関数を渡す。`@\x: x` は `@` の直後に識別子がないため拒否する。 |
+| `let g @choose` | `choose` 自体を `g` に束縛する。 |
+| `let f choose true` | `choose` を呼び、返された関数を `f` に束縛する。 |
+| `apply @f 41` | `f` が参照する関数と整数を `apply` に渡す。 |
+| `apply choose true 41` | `choose true` の結果を第 1 引数に渡す。`apply @choose true 41` では `choose` 自体を渡すため、要求された関数型と一致しない。 |
+
+`fn choose %fn bool fn i32 i32 \forward:` は、仮引数が一つなので、真偽値を受け取って関数を返す。`choose` 自体を `fn factory %fn fn bool fn i32 i32 i32 \g:` に渡す例は、手元の型検査で拒否された。関数型の引数自体が関数を返すときの境界判定が残る。
+
 ## 高階関数を使うプログラム
 
 関数を引数に取る関数と、関数を返す関数を高階関数と呼ぶ。[言語の計画](../../plan.md)の「関数」節は `@` で関数を値として渡すことを定めている。「式の範囲の判定」節には試作時の保留も記載されている。現在は標準ライブラリとセルフホスト版が関数値を使用しており、共通基盤でも実行を必須とする。
